@@ -1002,6 +1002,17 @@ fun BenchmarkWorkspaceView(
                             }
                         }
 
+                        if (benchmarkTask == BenchmarkTask.TTS) {
+                            // Same sample texts as the TTS Playground; editing the field below makes it custom text.
+                            TtsSamplePhraseChips(
+                                count = TtsSamplePhrases.PHRASES.size,
+                                selectedIndex = TtsSamplePhrases.indexOf(promptText),
+                                onClick = { i ->
+                                    prompts = prompts.mapIndexed { pi, txt -> if (pi == index) TtsSamplePhrases.PHRASES[i] else txt }
+                                },
+                                enabled = !isBenchmarkRunning,
+                            )
+                        }
                         val isCurrentExpanded = expandedPromptIndex == index
                         OutlinedTextField(
                             value = promptText,
@@ -1713,7 +1724,7 @@ fun CandidateModelExecutionCard(
                         ) {
                             if (result.isSpeech) {
                                 MetricPill(label = if (result.task == BenchmarkTask.STT) "1st Token" else "1st Audio", value = if (displayTtft > 0) "${displayTtft}ms" else "---", color = Color(0xFF00B0FF))
-                                MetricPill(label = "RTF", value = result.overallRealTimeFactor.takeIf { it > 0 }?.let { String.format("%.2f", it) } ?: "---", color = Color(0xFF00E676))
+                                MetricPill(label = "RTF", value = BenchmarkSpeech.rtfText(result.overallRealTimeFactor), color = BenchmarkSpeech.rtfColor(result.overallRealTimeFactor))
                                 MetricPill(label = "Audio", value = String.format("%.1fs", result.totalAudioMs / 1000.0), color = Color(0xFFCE93D8))
                             } else {
                                 MetricPill(label = "TTFT", value = if (displayTtft > 0) "${displayTtft}ms" else "---", color = Color(0xFF00B0FF))
@@ -1848,6 +1859,15 @@ fun CandidateModelExecutionCard(
                                 text = line,
                                 fontSize = 10.5.sp,
                                 color = BenchmarkThrottle.tpsColor(turn.tpsDropRatio),
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                        if (result.isSpeech) BenchmarkSpeech.turnRtfLine(turn.durationMs, turn.audioDurationMs)?.let { line ->
+                            Text(
+                                text = line,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = BenchmarkSpeech.rtfColor(turn.realTimeFactor),
                                 fontFamily = FontFamily.Monospace,
                             )
                         }
@@ -2437,6 +2457,8 @@ internal data class SummaryMatrixColumn(
     val monospace: Boolean = true,
     /** Numeric columns sort high-to-low on first tap, text columns A-Z. */
     val numeric: Boolean = true,
+    /** Numeric columns where smaller is better (RTF, WER) sort low-to-high on first tap. */
+    val lowerIsBetter: Boolean = false,
 )
 
 /** Natural ("numeric-aware") string compare: "Qwen 1.7B" < "Qwen 14B", case-insensitive. */
@@ -2523,6 +2545,15 @@ internal fun buildSummaryMatrixColumns(
     )
     if (hasText) cols += accelMatrixColumn()
     if (hasSpeech) {
+        // Primary speech metric (TTS and STT): processing time / audio duration, lower is better.
+        cols += SummaryMatrixColumn(
+            id = "rtf", title = "RTF", width = 56.dp, color = BenchmarkSpeech.RTF_FAST_COLOR,
+            text = { r -> BenchmarkSpeech.rtfText(r.overallRealTimeFactor) },
+            sortValue = { r -> r.overallRealTimeFactor.takeIf { it > 0 } },
+            cellColor = { r -> BenchmarkSpeech.rtfColor(r.overallRealTimeFactor) },
+            bold = { true },
+            lowerIsBetter = true,
+        )
         cols += SummaryMatrixColumn(
             id = "ttfa", title = firstOutTitle, width = 70.dp, color = Color(0xFF00B0FF),
             text = { r -> r.turns.firstOrNull()?.takeIf { r.isSpeech && it.ttftMs > 0 }?.let { "${it.ttftMs}ms" } ?: "---" },
@@ -2533,12 +2564,6 @@ internal fun buildSummaryMatrixColumns(
             text = { r -> if (r.totalAudioMs > 0) String.format("%.1fs", r.totalAudioMs / 1000.0) else "---" },
             sortValue = { r -> r.totalAudioMs.takeIf { it > 0 }?.toDouble() },
         )
-        cols += SummaryMatrixColumn(
-            id = "rtf", title = "RTF", width = 56.dp, color = Color(0xFF00E676),
-            text = { r -> r.overallRealTimeFactor.takeIf { it > 0 }?.let { String.format("%.2f", it) } ?: "---" },
-            sortValue = { r -> r.overallRealTimeFactor.takeIf { it > 0 } },
-            bold = { true },
-        )
     }
     if (hasWer) {
         cols += SummaryMatrixColumn(
@@ -2546,6 +2571,7 @@ internal fun buildSummaryMatrixColumns(
             text = { r -> r.meanWordErrorRate?.let { String.format("%.1f%%", it * 100) } ?: "---" },
             sortValue = { r -> r.meanWordErrorRate },
             bold = { true },
+            lowerIsBetter = true,
         )
     }
     if (hasText) cols += textMatrixColumns(maxTurnCount, hasAnyReasoning)
@@ -2785,6 +2811,10 @@ fun BenchmarkSummaryMatrixView(
                 }
             }
 
+            if (columns.any { it.id == "rtf" }) {
+                Text(BenchmarkSpeech.RTF_DEFINITION, color = Color(0xFF9E9E9E), fontSize = 10.sp)
+            }
+
             // Screenshot-friendly Settings Chip Header
             if (benchmarkSettings != null) {
                 Surface(
@@ -2857,7 +2887,7 @@ fun BenchmarkSummaryMatrixView(
                                                 sortAscending = !sortAscending
                                             } else {
                                                 sortColumnId = col.id
-                                                sortAscending = !col.numeric
+                                                sortAscending = !col.numeric || col.lowerIsBetter
                                             }
                                         },
                                 )
@@ -2914,6 +2944,10 @@ internal fun generateMarkdownSummary(
     sb.appendLine("| " + columns.joinToString(" | ") { ":---:" } + " |")
     results.forEach { r ->
         sb.appendLine("| " + columns.joinToString(" | ") { it.text(r) } + " |")
+    }
+    if (columns.any { it.id == "rtf" }) {
+        sb.appendLine()
+        sb.appendLine("_${BenchmarkSpeech.RTF_DEFINITION}_")
     }
     return sb.toString()
 }

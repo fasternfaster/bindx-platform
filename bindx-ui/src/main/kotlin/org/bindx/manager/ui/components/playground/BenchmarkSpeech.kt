@@ -1,5 +1,7 @@
 package org.bindx.manager.ui.components.playground
 
+import androidx.compose.ui.graphics.Color
+import java.util.Locale
 import org.bindx.runtime.common.ui.VoiceNames
 
 /** TTS/STT benchmark helpers (Task 8): voices, WAV payloads and speed ratios. */
@@ -39,6 +41,32 @@ object BenchmarkSpeech {
     /** Processing time / audio time; below 1.0 is faster than real time. 0 when unknown. */
     fun realTimeFactor(processingMs: Long, audioMs: Long): Double =
         if (processingMs > 0 && audioMs > 0) processingMs.toDouble() / audioMs else 0.0
+
+    const val RTF_DEFINITION =
+        "RTF = processing time \u00F7 audio duration (lower is better; below 1.0 is faster than real time)"
+
+    val RTF_FAST_COLOR = Color(0xFF00E676)
+    val RTF_SLOW_COLOR = Color(0xFFFFA726)
+    val RTF_TOO_SLOW_COLOR = Color(0xFFFF5252)
+    val RTF_UNKNOWN_COLOR = Color(0xFF9E9E9E)
+
+    /** Green below 1.0 (faster than real time), amber up to 1.5, red above; grey when unknown. */
+    fun rtfColor(rtf: Double?): Color = when {
+        rtf == null || rtf <= 0.0 -> RTF_UNKNOWN_COLOR
+        rtf < 1.0 -> RTF_FAST_COLOR
+        rtf <= 1.5 -> RTF_SLOW_COLOR
+        else -> RTF_TOO_SLOW_COLOR
+    }
+
+    fun rtfText(rtf: Double?): String =
+        if (rtf == null || rtf <= 0.0) "---" else String.format(Locale.US, "%.2f", rtf)
+
+    /** Results-page line for one speech turn, e.g. "RTF 0.42 = 1.20s processing / 2.86s audio". */
+    fun turnRtfLine(processingMs: Long, audioMs: Long): String? {
+        val rtf = realTimeFactor(processingMs, audioMs)
+        if (rtf <= 0.0) return null
+        return String.format(Locale.US, "RTF %.2f = %.2fs processing / %.2fs audio", rtf, processingMs / 1000.0, audioMs / 1000.0)
+    }
 
     /** Next voice not yet benchmarked for this model, or null when all are used. */
     fun nextUnusedVoice(options: List<String>, used: Collection<String?>): String? =
