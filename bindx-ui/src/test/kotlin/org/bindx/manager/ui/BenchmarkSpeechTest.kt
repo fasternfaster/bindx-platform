@@ -102,7 +102,7 @@ class BenchmarkSpeechTest {
     @Test
     fun matrixShowsSpeechColumnsInsteadOfTokenColumnsForSpeechOnlyRuns() {
         val ids = buildSummaryMatrixColumns(1, hasAnyReasoning = false, hasAnyEval = false, hasText = false, hasSpeech = true).map { it.id }
-        assertEquals(listOf("model", "format", "ttfa", "audio", "rtf", "peakram", "total", "dtemp"), ids)
+        assertEquals(listOf("model", "format", "ttfa", "audio", "rtf", "peakram", "total", "dtemp", "thermal"), ids)
         val textIds = buildSummaryMatrixColumns(1, false, false).map { it.id }
         assertTrue("gen0" in textIds && "rtf" !in textIds)
     }

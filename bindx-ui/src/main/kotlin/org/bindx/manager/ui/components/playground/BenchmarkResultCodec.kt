@@ -68,6 +68,10 @@ object BenchmarkResultCodec {
         peakRssKb = t.peakRssKb,
         backend = t.backend,
         error = t.error,
+        maxThermalStatus = t.maxThermalStatus,
+        minThermalHeadroom = t.minThermalHeadroom,
+        tpsDropRatio = t.tpsDropRatio,
+        peakTokPerSec = t.peakTokPerSec,
     )
 
     fun toTurn(t: SavedTurnResultData) = TurnResult(
@@ -91,6 +95,10 @@ object BenchmarkResultCodec {
         peakRssKb = t.peakRssKb,
         backend = t.backend,
         error = t.error,
+        maxThermalStatus = t.maxThermalStatus,
+        minThermalHeadroom = t.minThermalHeadroom,
+        tpsDropRatio = t.tpsDropRatio,
+        peakTokPerSec = t.peakTokPerSec,
     )
 
     fun toSaved(candidate: BenchmarkCandidate, r: BenchmarkCandidateResult?) = SavedCandidateResultData(

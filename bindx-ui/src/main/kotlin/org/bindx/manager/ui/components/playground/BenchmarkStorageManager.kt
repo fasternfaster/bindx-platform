@@ -144,6 +144,10 @@ data class SavedTurnResultData(
     val peakRssKb: Long = 0L,
     val backend: String = "",
     val error: String? = null,
+    val maxThermalStatus: Int? = null,
+    val minThermalHeadroom: Float? = null,
+    val tpsDropRatio: Double? = null,
+    val peakTokPerSec: Double? = null,
 ) {
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -167,6 +171,10 @@ data class SavedTurnResultData(
         if (peakRssKb > 0L) o.put("peakRssKb", peakRssKb)
         if (backend.isNotEmpty()) o.put("backend", backend)
         error?.let { o.put("error", it) }
+        maxThermalStatus?.let { o.put("maxThermalStatus", it) }
+        minThermalHeadroom?.takeIf { it.isFinite() }?.let { o.put("minThermalHeadroom", it.toDouble()) }
+        tpsDropRatio?.takeIf { it.isFinite() }?.let { o.put("tpsDropRatio", it) }
+        peakTokPerSec?.takeIf { it.isFinite() }?.let { o.put("peakTokPerSec", it) }
         return o
     }
 
@@ -192,6 +200,11 @@ data class SavedTurnResultData(
             peakRssKb = o.optLong("peakRssKb", 0L),
             backend = o.optString("backend", ""),
             error = if (o.has("error")) o.optString("error") else null,
+            // Absent in older saves: unknown, not "not throttled".
+            maxThermalStatus = if (o.has("maxThermalStatus")) o.getInt("maxThermalStatus") else null,
+            minThermalHeadroom = if (o.has("minThermalHeadroom")) o.getDouble("minThermalHeadroom").toFloat() else null,
+            tpsDropRatio = if (o.has("tpsDropRatio")) o.getDouble("tpsDropRatio") else null,
+            peakTokPerSec = if (o.has("peakTokPerSec")) o.getDouble("peakTokPerSec") else null,
         )
     }
 }

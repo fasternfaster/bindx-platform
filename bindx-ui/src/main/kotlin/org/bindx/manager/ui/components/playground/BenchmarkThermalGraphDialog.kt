@@ -35,6 +35,8 @@ data class BenchmarkThermalPoint(
     val batteryTempCelsius: Float = tempCelsius,
     val eventLabel: String? = null,
     val isCooldown: Boolean = false,
+    /** Android thermal status at this sample (PowerManager.THERMAL_STATUS_*); null = not known. Changes get graph markers. */
+    val thermalStatus: Int? = null,
 )
 
 /**
@@ -131,6 +133,18 @@ fun BenchmarkThermalGraphDialog(
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                     )
+                    // Android thermal status (device-wide); markers on the graph where it changed.
+                    val curStatus = points.lastOrNull { it.thermalStatus != null }?.thermalStatus
+                    val peakStatus = points.mapNotNull { it.thermalStatus }.maxOrNull()
+                    if (curStatus != null) {
+                        Text(
+                            text = "Status: ${BenchmarkThrottle.statusName(curStatus)} (Peak ${BenchmarkThrottle.statusName(peakStatus)})",
+                            color = BenchmarkThrottle.statusColor(peakStatus),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
                 }
                 Text(
                     text = "Baseline: ${String.format("%.1f", startingTemp)}°C",
@@ -353,6 +367,24 @@ fun BenchmarkThermalGraphDialog(
                         color = Color(0xFFFF5252),
                         style = Stroke(width = 2.5.dp.toPx()),
                     )
+
+                    // Thermal status changes: dashed vertical line plus the status name, colored like the Thermal column.
+                    BenchmarkThrottle.statusChanges(points).forEach { p ->
+                        val x = xPos(p.timestampMs)
+                        val c = BenchmarkThrottle.statusColor(p.thermalStatus)
+                        drawLine(
+                            color = c.copy(alpha = 0.8f),
+                            start = Offset(x, 0f),
+                            end = Offset(x, h),
+                            strokeWidth = 1.dp.toPx(),
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f),
+                        )
+                        val lbl = textMeasurer.measure(
+                            BenchmarkThrottle.statusName(p.thermalStatus),
+                            style = thresholdLabelStyle.copy(color = c),
+                        )
+                        drawText(lbl, topLeft = Offset((x + 2.dp.toPx()).coerceAtMost(w - lbl.size.width), -lbl.size.height - 2.dp.toPx()))
+                    }
 
                     // Event markers with numbered badges (#)
                     // If multiple points share the same or very close coordinates, offset their badge Y so both are visible
