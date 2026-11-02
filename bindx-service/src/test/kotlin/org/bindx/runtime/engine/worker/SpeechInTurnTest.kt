@@ -226,6 +226,14 @@ class SpeechInTurnTest {
     }
 
     @Test
+    fun asrGenerationIsAudioEncodePlusTranscriptDecode() {
+        assertEquals(300L + 700L, SpeechInTurn.asrGenerationMs(true, audioEncodeMs = 300, durationMs = 1500, ttftMs = 800))
+        assertEquals(0L, SpeechInTurn.asrGenerationMs(true, audioEncodeMs = 0, durationMs = 1500, ttftMs = 800))
+        assertEquals(0L, SpeechInTurn.asrGenerationMs(false, audioEncodeMs = 300, durationMs = 1500, ttftMs = 800))
+        assertEquals(0L, SpeechInTurn.asrGenerationMs(true, audioEncodeMs = 300, durationMs = 1500, ttftMs = -1))
+    }
+
+    @Test
     fun silentTurnWithoutClipsIsNeverATranscription() {
         assertFalse(SpeechInTurn.isTranscription(silent = true, audioCount = 0))
         assertNull(SpeechInTurn.transcriptionProblem(silent = true, audioCount = 0, imageCount = 0, maxThoughtTokens = 0))

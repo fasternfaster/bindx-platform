@@ -55,6 +55,17 @@ internal object SpeechInTurn {
     fun isTranscription(silent: Boolean, audioCount: Int): Boolean = silent && audioCount > 0
 
     /**
+     * LLM ASR generation time for RTF, matching Whisper (encoder + decoder): the native audio-encoder time
+     * (llama: mtmd_encode_chunk on the mmproj audio encoder; LiteRT: the "audio_executor" benchmark mark) plus
+     * the transcript decode after the first token ([durationMs] - [ttftMs]). Excludes model load, the fixed
+     * text-prompt prefill, and the audio preprocess (mel) and audio-embedding prefill, which the runtime
+     * does not time apart. 0 (shown as n/a) when not a transcription or the encode time was not reported.
+     */
+    fun asrGenerationMs(transcription: Boolean, audioEncodeMs: Long, durationMs: Long, ttftMs: Long): Long =
+        if (!transcription || audioEncodeMs <= 0L || ttftMs < 0L) 0L
+        else audioEncodeMs + (durationMs - ttftMs).coerceAtLeast(0L)
+
+    /**
      * The chat slot after a transcription. It is never committed and never switched, so a restored KV leaves
      * the chat's slot id, turns and media key as they were (the next chat turn is a warm hit). A failed restore
      * left the KV cleared, so the turns are cleared too and the next chat turn reads its whole history.

@@ -474,14 +474,15 @@ internal class WorkerTextTurn(
                 .put("audioEncodeMs", counts?.media?.audioEncodeMs ?: 0L)
                 .put("loadDurationMs", loadDurationMs)
                 .put("ttftMs", ttftMs.coerceAtLeast(0L))
-                // LFM3 ASR: the transcript decode after the audio and prompt read.
+                // LLM ASR (LFM3): native audio encode + transcript decode; see SpeechInTurn.asrGenerationMs.
                 .put(
                     "generationMs",
-                    if (SpeechInTurn.isTranscription(request.silent, audio.size) && ttftMs >= 0L) {
-                        (durationMs - ttftMs).coerceAtLeast(1L)
-                    } else {
-                        0L
-                    },
+                    SpeechInTurn.asrGenerationMs(
+                        transcription = SpeechInTurn.isTranscription(request.silent, audio.size),
+                        audioEncodeMs = counts?.media?.audioEncodeMs ?: 0L,
+                        durationMs = durationMs,
+                        ttftMs = ttftMs,
+                    ),
                 )
                 .put("coldLoad", cold)
                 .put("systemPrompt", system ?: "")

@@ -34,6 +34,8 @@ class LiteRtLlmEngine(
 ) : InferenceEngine {
     companion object {
         private const val TAG = "LiteRtLlmEngine"
+        /** LiteRT-LM BenchmarkInfo mark timed around the audio encoder (runtime/core/session_basic.cc). */
+        private const val AUDIO_ENCODE_MARK = "audio_executor"
 
         init {
             try {
@@ -617,6 +619,10 @@ class LiteRtLlmEngine(
         return receivedTokens > 0
     }
 
+    /** Milliseconds of the "audio_executor" benchmark mark; 0 when the turn encoded no audio. */
+    private fun audioEncodeMs(marks: Map<String, Double>): Long =
+        marks[AUDIO_ENCODE_MARK]?.takeIf { it > 0.0 }?.let { Math.round(it * 1000.0).coerceAtLeast(1L) } ?: 0L
+
     @OptIn(ExperimentalApi::class)
     private fun recordTurn(conv: Conversation, hitMaxTokens: Boolean = false) {
         val reason = if (hitMaxTokens) EngineTurnCounts.FINISH_LENGTH else EngineTurnCounts.FINISH_STOP
@@ -645,12 +651,15 @@ class LiteRtLlmEngine(
         }
         val prefillCount = info.lastPrefillTokenCount
         val prefillMs = prefillDurationMs(prefillCount, info.lastPrefillTokensPerSecond)
+        // Native audio-encoder time: LiteRT-LM's SessionBasic marks "audio_executor" around audio_executor->Encode.
+        val audioEncodeMs = audioEncodeMs(info.markDurationsInSecond)
         turnCounts = EngineTurnCounts(
             promptTokens = prefillCount,
             completionTokens = info.lastDecodeTokenCount,
             contextTokens = context,
             prefillMs = prefillMs,
             finishReason = reason,
+            media = if (audioEncodeMs > 0L) MediaReadCounts(audioEncodeMs = audioEncodeMs) else MediaReadCounts.NONE,
         )
         Log.i(
             TAG,
