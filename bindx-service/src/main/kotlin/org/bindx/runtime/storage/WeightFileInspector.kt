@@ -285,23 +285,7 @@ private const val GGUF_TYPE_BOOL = 7
                             .asSequence()
                             .map { it.name.lowercase() }
                             .toList()
-                    val hasVision =
-                        entries.any {
-                            it.contains("vision_encoder") || it.contains("image_preprocessor") ||
-                                it.contains("visual") || it.contains("vision_adapter")
-                        }
-                    val hasAudio =
-                        entries.any {
-                            it.contains("audio_encoder") || it.contains("audio_preprocessor") ||
-                                it.contains("audio_adapter")
-                        }
-                    val modalities = mutableSetOf(Modality.TEXT_LLM)
-                    if (hasVision) modalities.add(Modality.VISION)
-                    if (hasAudio) modalities.add(Modality.STT)
-                    return WeightFileInfo(
-                        primaryModality = Modality.TEXT_LLM,
-                        modalities = modalities,
-                    )
+                    return liteRtBundleInfo(entries)
                 }
             } catch (_: ZipException) {
                 // Not a ZIP archive; fall through to binary stream inspection
@@ -678,23 +662,7 @@ private const val GGUF_TYPE_BOOL = 7
         } catch (_: Exception) {
             // ignore
         }
-        val hasVision =
-            entries.any {
-                it.contains("vision_encoder") || it.contains("image_preprocessor") ||
-                    it.contains("visual") || it.contains("vision_adapter")
-            }
-        val hasAudio =
-            entries.any {
-                it.contains("audio_encoder") || it.contains("audio_preprocessor") ||
-                    it.contains("audio_adapter")
-            }
-        val modalities = mutableSetOf(Modality.TEXT_LLM)
-        if (hasVision) modalities.add(Modality.VISION)
-        if (hasAudio) modalities.add(Modality.STT)
-        return WeightFileInfo(
-            primaryModality = Modality.TEXT_LLM,
-            modalities = modalities,
-        )
+        return liteRtBundleInfo(entries)
     }
 
     private class LittleEndianReader(
@@ -858,5 +826,26 @@ private const val GGUF_TYPE_BOOL = 7
             }
             return buf
         }
+    }
+
+    /** Text plus the vision / audio parts a LiteRT bundle lists among its entries. */
+    private fun liteRtBundleInfo(entries: List<String>): WeightFileInfo {
+        val hasVision =
+            entries.any {
+                it.contains("vision_encoder") || it.contains("image_preprocessor") ||
+                    it.contains("visual") || it.contains("vision_adapter")
+            }
+        val hasAudio =
+            entries.any {
+                it.contains("audio_encoder") || it.contains("audio_preprocessor") ||
+                    it.contains("audio_adapter")
+            }
+        val modalities = mutableSetOf(Modality.TEXT_LLM)
+        if (hasVision) modalities.add(Modality.VISION)
+        if (hasAudio) modalities.add(Modality.STT)
+        return WeightFileInfo(
+            primaryModality = Modality.TEXT_LLM,
+            modalities = modalities,
+        )
     }
 }
