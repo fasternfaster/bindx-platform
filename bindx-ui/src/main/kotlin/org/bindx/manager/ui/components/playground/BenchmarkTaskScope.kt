@@ -46,4 +46,8 @@ internal object BenchmarkTaskScope {
             config.copy(task = t.name, savedResults = res, candidateKeys = candidateKeys)
         }
     }
+
+    /** User saves plus presets; a preset is hidden only by a user save of the same (name, task) slot. */
+    fun withPresets(userSaved: List<SavedBenchmarkConfig>, presets: List<SavedBenchmarkConfig>): List<SavedBenchmarkConfig> =
+        userSaved + presets.filterNot { p -> userSaved.any { isSlot(it, p.name, task(p)) } }
 }

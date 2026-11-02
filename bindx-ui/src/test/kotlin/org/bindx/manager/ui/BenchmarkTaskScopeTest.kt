@@ -72,6 +72,17 @@ class BenchmarkTaskScopeTest {
     }
 
     @Test
+    fun aTtsSaveUnderAPresetNameKeepsThePresetsTextSlot() {
+        val preset = SavedBenchmarkConfig(name = "Bakery Arithmetic", prompts = listOf("48 croissants..."))
+        val ttsSave = SavedBenchmarkConfig(name = "Bakery Arithmetic", task = "TTS", prompts = listOf("Hello"))
+        val merged = BenchmarkTaskScope.withPresets(listOf(ttsSave), listOf(preset))
+        assertEquals(listOf("TTS", "TEXT"), merged.map { it.task })
+        assertEquals(listOf("48 croissants..."), BenchmarkTaskScope.find(merged, "Bakery Arithmetic", BenchmarkTask.TEXT)!!.prompts)
+        val textSave = preset.copy(prompts = listOf("edited"))
+        assertEquals(listOf("edited"), BenchmarkTaskScope.find(BenchmarkTaskScope.withPresets(listOf(textSave), listOf(preset)), "Bakery Arithmetic", BenchmarkTask.TEXT)!!.prompts)
+    }
+
+    @Test
     fun matrixAndCopyMdOnlySeeTheSelectedTask() {
         val stt = BenchmarkCandidate(PlaygroundModel(id = "whisper-base", displayName = "Whisper Base", modality = Modality.STT))
         val tts = BenchmarkCandidate(PlaygroundModel(id = "kokoro", displayName = "Kokoro", modality = Modality.TTS), voiceId = "A")

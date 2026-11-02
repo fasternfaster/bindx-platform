@@ -327,9 +327,7 @@ object BenchmarkStorageManager {
 
     fun loadAllMergedBenchmarks(context: Context): List<SavedBenchmarkConfig> {
         val userSaved = loadAllBenchmarks(context)
-        return userSaved + SAMPLE_BENCHMARKS.filterNot { sample ->
-            userSaved.any { user -> user.name.equals(sample.name, ignoreCase = true) }
-        }
+        return BenchmarkTaskScope.withPresets(userSaved, SAMPLE_BENCHMARKS)
     }
 
     fun loadAllBenchmarks(context: Context): List<SavedBenchmarkConfig> {

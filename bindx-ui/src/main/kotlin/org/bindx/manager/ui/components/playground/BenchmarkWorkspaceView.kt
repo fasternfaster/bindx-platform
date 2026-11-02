@@ -382,8 +382,8 @@ fun BenchmarkWorkspaceView(
         }
     }
 
-    fun autoSaveResults(currentResults: Map<String, BenchmarkCandidateResult>) {
-        if (currentResults.isEmpty()) return
+    fun autoSaveResults(currentResults: Map<String, BenchmarkCandidateResult>, evenWithoutResults: Boolean = false) {
+        if (currentResults.isEmpty() && !evenWithoutResults) return
         val resultsList = selectedCandidates.map { candidate ->
             BenchmarkResultCodec.toSaved(candidate, currentResults[candidate.uniqueKey], benchmarkTask)
         }
@@ -440,7 +440,8 @@ fun BenchmarkWorkspaceView(
     /** Task chip: saves this task's slot, then opens [task]'s own slot under the same name (empty when never run). */
     fun switchTask(task: BenchmarkTask) {
         if (task == benchmarkTask) return
-        autoSaveResults(results)
+        // Keep this task's inputs and picks even before it has run, so coming back restores them.
+        autoSaveResults(results, evenWithoutResults = true)
         val slot = BenchmarkTaskScope.find(BenchmarkStorageManager.loadAllMergedBenchmarks(context), currentBenchmarkName, task)
         if (slot != null) {
             applyConfig(slot)
