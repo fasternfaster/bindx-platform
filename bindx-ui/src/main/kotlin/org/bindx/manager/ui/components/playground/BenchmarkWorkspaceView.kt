@@ -237,6 +237,7 @@ fun BenchmarkWorkspaceView(
                 .map { key ->
                     BenchmarkResultCodec.resolveCandidate(
                         key, availableModels, cfg.savedResults.firstOrNull { it.candidateKey == key }, BenchmarkTask.fromName(cfg.task),
+                        BenchmarkResultCodec.keysOf(cfg),
                     )
                 }
                 .filter { it.isModelAvailable }
@@ -272,7 +273,9 @@ fun BenchmarkWorkspaceView(
     var results by remember {
         val initialResultsMap = mutableMapOf<String, BenchmarkCandidateResult>()
         initialConfig?.savedResults?.forEach { s ->
-            val cand = BenchmarkResultCodec.resolveCandidate(s.candidateKey, availableModels, s, BenchmarkTask.fromName(initialConfig?.task))
+            val cand = BenchmarkResultCodec.resolveCandidate(
+                s.candidateKey, availableModels, s, BenchmarkTask.fromName(initialConfig?.task), BenchmarkResultCodec.keysOf(initialConfig),
+            )
             initialResultsMap[cand.uniqueKey] = BenchmarkResultCodec.toResult(cand, s)
         }
         // Only the opened task's results: Text, TTS and STT never share a matrix.
@@ -452,6 +455,7 @@ fun BenchmarkWorkspaceView(
             candidatesList.add(
                 BenchmarkResultCodec.resolveCandidate(
                     key, availableModels, config.savedResults.firstOrNull { it.candidateKey == key }, benchmarkTask,
+                    BenchmarkResultCodec.keysOf(config),
                 ),
             )
         }
@@ -461,7 +465,7 @@ fun BenchmarkWorkspaceView(
         // Restore previous runs and results matrix from saved config
         val restored = mutableMapOf<String, BenchmarkCandidateResult>()
         config.savedResults.forEach { s ->
-            val resolved = BenchmarkResultCodec.resolveCandidate(s.candidateKey, availableModels, s, benchmarkTask)
+            val resolved = BenchmarkResultCodec.resolveCandidate(s.candidateKey, availableModels, s, benchmarkTask, BenchmarkResultCodec.keysOf(config))
             val cand = selectedCandidates.firstOrNull { it.uniqueKey == resolved.uniqueKey } ?: resolved
             restored[cand.uniqueKey] = BenchmarkResultCodec.toResult(cand, s)
         }

@@ -31,13 +31,21 @@ object BenchmarkAcceleration {
         BenchmarkCandidate(model, voiceId, acceleration = defaultFor(model, task))
 
     /**
-     * Saved text entries without a profile (the old "Hub" entry) become the backend they ran on when it was one
-     * tier, else the model's saved setting. Other tasks and entries with a profile are unchanged.
+     * Saved text entries without a profile (the old "Hub" entry) or on AUTO become the backend they ran on when it was
+     * one tier, else the model's saved concrete setting. AUTO stays when neither is known, or when the new key is
+     * [taken] by another saved entry. Other tasks and entries on GPU / NPU / CPU are unchanged.
      */
-    fun migrate(c: BenchmarkCandidate, task: BenchmarkTask, savedBackends: List<String> = emptyList()): BenchmarkCandidate {
-        if (task != BenchmarkTask.TEXT || c.acceleration != null) return c
-        val ran = savedBackends.map(::tierOf).filter { it.isNotEmpty() }.distinct().singleOrNull()
-        return c.copy(acceleration = ran ?: defaultFor(c.model, task))
+    fun migrate(
+        c: BenchmarkCandidate,
+        task: BenchmarkTask,
+        savedBackends: List<String> = emptyList(),
+        taken: Set<String> = emptySet(),
+    ): BenchmarkCandidate {
+        if (task != BenchmarkTask.TEXT || (c.acceleration != null && c.acceleration != Acceleration.AUTO)) return c
+        val ran = savedBackends.map(::tierOf).filter { it in Acceleration.ALL }.distinct().singleOrNull()
+        val target = ran ?: defaultFor(c.model, task) ?: return c
+        val migrated = c.copy(acceleration = target)
+        return if (c.acceleration == Acceleration.AUTO && migrated.uniqueKey in taken) c else migrated
     }
 
     /**

@@ -16,11 +16,16 @@ object BenchmarkResultCodec {
         availableModels: List<PlaygroundModel>,
         saved: SavedCandidateResultData?,
         task: BenchmarkTask? = null,
+        /** Every key in the same saved benchmark: a migrated AUTO entry never takes another entry's key. */
+        taken: Set<String> = emptySet(),
     ): BenchmarkCandidate {
         val c = resolveRaw(key, availableModels, saved)
         val t = task ?: saved?.task?.let(BenchmarkTask::fromName) ?: return c
-        return BenchmarkAcceleration.migrate(c, t, saved?.turns?.map { it.backend }.orEmpty())
+        return BenchmarkAcceleration.migrate(c, t, saved?.turns?.map { it.backend }.orEmpty(), taken)
     }
+
+    /** All entry keys of [cfg] (run list and saved results). */
+    fun keysOf(cfg: SavedBenchmarkConfig?): Set<String> = cfg?.let { (it.candidateKeys + it.savedResults.map { r -> r.candidateKey }).toSet() }.orEmpty()
 
     private fun resolveRaw(
         key: String,

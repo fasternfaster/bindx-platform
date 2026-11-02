@@ -122,4 +122,20 @@ class BenchmarkAccelerationTest {
         assertEquals(ids.indexOf("format") + 1, ids.indexOf("accel"))
         assertFalse("accel" in buildSummaryMatrixColumns(1, false, false, hasText = false, hasSpeech = true).map { it.id })
     }
+
+    @Test
+    fun autoEntriesFromOlderSavesShowTheBackendThatRanOrTheHubsValue() {
+        val m = org.bindx.manager.ui.model.PlaygroundModel(id = "q", displayName = "q", modality = org.bindx.core.Modality.TEXT_LLM, format = "GGUF", acceleration = "GPU")
+        val auto = BenchmarkCandidate(m, acceleration = "AUTO")
+        // Ran on CPU: that is what it shows.
+        assertEquals("CPU", BenchmarkAcceleration.migrate(auto, BenchmarkTask.TEXT, listOf("CPU (llama.cpp)")).acceleration)
+        // Never ran: the Hub's concrete value.
+        assertEquals("GPU", BenchmarkAcceleration.migrate(auto, BenchmarkTask.TEXT).acceleration)
+        // Hub value unknown and never ran: stays AUTO (nothing invented).
+        assertEquals("AUTO", BenchmarkAcceleration.migrate(auto.copy(model = m.copy(acceleration = "")), BenchmarkTask.TEXT).acceleration)
+        // A GPU entry already exists: AUTO keeps its own key and results.
+        assertEquals("AUTO", BenchmarkAcceleration.migrate(auto, BenchmarkTask.TEXT, taken = setOf("q|accel=GPU")).acceleration)
+        // Explicit profiles are untouched.
+        assertEquals("CPU", BenchmarkAcceleration.migrate(auto.copy(acceleration = "CPU"), BenchmarkTask.TEXT, listOf("GPU")).acceleration)
+    }
 }
