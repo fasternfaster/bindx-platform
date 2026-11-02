@@ -1,4 +1,4 @@
-package org.bindx.chat.ui.components
+package org.bindx.runtime.common.ui.syntax
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
