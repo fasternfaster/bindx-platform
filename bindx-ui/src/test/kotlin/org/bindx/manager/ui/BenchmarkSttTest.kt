@@ -54,4 +54,15 @@ class BenchmarkSttTest {
         assertEquals("20.0%", cols.first { it.id == "wer" }.text(r))
         assertTrue(cols.none { it.id.startsWith("gen") })
     }
+
+    @Test
+    fun speechInLlmsAreTaggedAndLongClipsAreRefusedNotCut() {
+        val gemma = PlaygroundModel(id = "gemma-4-e2b", displayName = "Gemma", modality = Modality.TEXT_LLM, modalitiesCsv = "TEXT_LLM,VISION,STT")
+        assertTrue(gemma.isSpeechInLlm)
+        assertTrue(!PlaygroundModel(id = "qwen", displayName = "Qwen", modality = Modality.TEXT_LLM).isSpeechInLlm)
+        assertTrue(!PlaygroundModel(id = "whisper", displayName = "Whisper", modality = Modality.STT, modalitiesCsv = "STT").isSpeechInLlm)
+        assertEquals(300_000L, BenchmarkSttInputs.MAX_CLIP_MS)
+        val why = BenchmarkSttInputs.tooLong("talk.mp3")
+        assertTrue(why, why.contains("longer than 300 s") && why.contains("10 chunks of 30 s") && why.contains("never cut short"))
+    }
 }

@@ -915,7 +915,13 @@ fun BenchmarkWorkspaceView(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Test Audio Clips (one turn each, max 30s)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("Test Audio Clips (one turn each, up to ${BenchmarkSttInputs.MAX_CLIP_MS / 1000} s)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Speech-in LLMs (Gemma audio, LFM3): max ${org.bindx.core.AudioMemoryHelper.MAX_CLIP_SECONDS} s per chunk; " +
+                            "longer clips are cut near silence into chunks and the transcripts joined.",
+                        color = Color.Gray,
+                        fontSize = 11.sp,
+                    )
                     if (benchmarkClips.isEmpty()) {
                         Text("Add at least one clip to run an STT benchmark.", color = Color.Gray, fontSize = 11.sp)
                     }

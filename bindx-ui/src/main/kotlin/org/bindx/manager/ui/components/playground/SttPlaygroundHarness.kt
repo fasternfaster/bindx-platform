@@ -1342,7 +1342,7 @@ fun SttPlaygroundHarness(
                                 }
                             } else if (currentAudioBytes != null) {
                                 val isLongAudio = selectedFileMetadata != null && selectedFileMetadata!!.chunkCount > 1
-                                if (isLongAudio && selectedFileUri != null && isStreamingStt) {
+                                if (isLongAudio && selectedFileUri != null && (isStreamingStt || selectedModel.isSpeechInLlm)) {
                                     Button(
                                         onClick = {
                                             selectedFileUri?.let { uri ->
@@ -1385,7 +1385,16 @@ fun SttPlaygroundHarness(
                             }
                         }
 
-                        if (!isStreamingStt && selectedFileMetadata != null && selectedFileMetadata!!.chunkCount > 1) {
+                        if (selectedModel.isSpeechInLlm) {
+                            Text(
+                                "Speech-in LLM: max ${org.bindx.core.AudioMemoryHelper.MAX_CLIP_SECONDS} s of audio per chunk. " +
+                                    "Longer files: All Chunks transcribes each ${org.bindx.core.AudioMemoryHelper.MAX_CLIP_SECONDS} s chunk and joins them.",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                        if (!isStreamingStt && !selectedModel.isSpeechInLlm && selectedFileMetadata != null && selectedFileMetadata!!.chunkCount > 1) {
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = Color(0xFFF59E0B).copy(alpha = 0.12f),

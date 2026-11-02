@@ -21,7 +21,11 @@ data class BenchmarkClip(
 
 /** STT benchmark inputs (Task 8): clip import, persistence and word error rate. */
 object BenchmarkSttInputs {
-    const val MAX_CLIP_MS = 30_000L
+    /**
+     * Longest clip a benchmark turn takes: one speech-in request's budget ([SpeechInTranscription.MAX_REQUEST_SECONDS],
+     * 10 chunks of 30 s for an LLM). A longer file is refused, never cut short.
+     */
+    const val MAX_CLIP_MS = org.bindx.core.SpeechInTranscription.MAX_REQUEST_SECONDS * 1000L
     const val SAMPLE_ASSET = "sample_speech.wav"
 
     /**
@@ -31,13 +35,23 @@ object BenchmarkSttInputs {
     const val SAMPLE_TRANSCRIPT =
         "After early nightfall the yellow lamps would light up here and there the squalid quarter of the brothels."
 
-    /** Decodes a picked audio file (first 30 s) into a stored WAV clip. Throws when it cannot be decoded. */
+    /**
+     * Decodes a picked audio file into a stored WAV clip. Throws when it cannot be decoded or runs past
+     * [MAX_CLIP_MS] (never truncated).
+     */
     fun importClip(context: Context, uri: Uri): BenchmarkClip {
-        val decoded = AudioDecoder.decodeAudioUri(context, uri, maxDurationMs = MAX_CLIP_MS)
+        val decoded = AudioDecoder.decodeAudioUri(context, uri, maxDurationMs = MAX_CLIP_MS + 1_000L)
         require(decoded != null && decoded.wavBytes.isNotEmpty()) { "Could not decode audio ${uri.lastPathSegment}" }
+        require(decoded.durationMs <= MAX_CLIP_MS) { tooLong(uri.lastPathSegment ?: "clip") }
         val file = store(context, decoded.wavBytes)
         return BenchmarkClip(uri.lastPathSegment?.substringAfterLast('/') ?: "clip", file.absolutePath, decoded.durationMs)
     }
+
+    /** Why a picked file is refused for running past [MAX_CLIP_MS]. */
+    fun tooLong(name: String): String =
+        "$name is longer than ${MAX_CLIP_MS / 1000} s, the most one STT benchmark turn takes " +
+            "(speech-in LLMs: ${org.bindx.core.AudioMemoryHelper.MAX_CLIPS} chunks of ${org.bindx.core.AudioMemoryHelper.MAX_CLIP_SECONDS} s). " +
+            "Trim it first; clips are never cut short."
 
     /** The bundled STT Playground sample. */
     fun importSample(context: Context): BenchmarkClip {

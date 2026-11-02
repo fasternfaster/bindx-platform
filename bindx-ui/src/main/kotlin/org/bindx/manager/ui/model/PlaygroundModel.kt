@@ -22,6 +22,15 @@ data class PlaygroundModel(
 ) {
     val sizeMb: Long get() = sizeBytes / (1024 * 1024)
 
+    /**
+     * A text model whose tags include STT (audio encoder in its LiteRT bundle or GGUF mmproj: Gemma 4 audio,
+     * LFM3 Audio/Omni). The daemon runs its STT as a speech-in transcription, at most
+     * [org.bindx.core.AudioMemoryHelper.MAX_CLIP_SECONDS] s of audio per chunk.
+     */
+    val isSpeechInLlm: Boolean
+        get() = modality.equals(org.bindx.core.Modality.TEXT_LLM, ignoreCase = true) &&
+            ModalityTags.of(modality, modalitiesCsv).any { it.equals(org.bindx.core.Modality.STT, ignoreCase = true) }
+
     /** Modalities this session can test. Embeddings have no playground harness. */
     fun testModalities(): List<String> =
         ModalityTags.of(modality, modalitiesCsv).filter { it != "EMBEDDINGS" }
