@@ -1,0 +1,553 @@
+package org.bindx.manager.ui.components.playground
+
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.draw.clip
+import java.util.UUID
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import org.bindx.client.BindXClient
+import org.bindx.client.InferenceEvent
+import org.bindx.core.ExecutionMode
+import org.bindx.core.FrameMemoryHelper
+import org.bindx.core.InferenceRequest
+import org.bindx.core.Modality
+import org.bindx.core.TextGenerationParams
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
+import org.bindx.manager.ui.components.ParkingModality
+import org.bindx.runtime.common.frame.ImageFrameLoader
+import org.bindx.runtime.common.hardware.HardwareThermalMonitor
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** Suite thermal sample interval. On-die sensors change faster than this; a read of ~45 zones costs ~1.5 ms. */
+internal const val THERMAL_SAMPLE_MS = 250L
+
+/**
+ * Execution runner running Thermal gate -> Load -> Turn 1 -> Turn 2 -> Unload serially.
+ */
+internal suspend fun runSerialBenchmarkSuite(
+    context: Context,
+    client: BindXClient?,
+    candidates: List<BenchmarkCandidate>,
+    prompts: List<String>,
+    expectedAnswers: List<String>,
+    images: List<BenchmarkImage> = emptyList(),
+    task: BenchmarkTask = BenchmarkTask.TEXT,
+    clips: List<BenchmarkClip> = emptyList(),
+    settings: BenchmarkSettings,
+    onUpdateResult: (BenchmarkCandidateResult) -> Unit,
+    onRecordThermalRaw: (BenchmarkThermalPoint) -> Unit,
+    onStatusChange: (Int, String?, ModelChromeStatus, ParkingModality) -> Unit,
+    isCancelRequested: () -> Boolean,
+    isSkipCooldownRequested: () -> Boolean = { false },
+    onCooldownActive: (Boolean) -> Unit = {},
+    previousResult: (BenchmarkCandidate) -> BenchmarkCandidateResult? = { null },
+) {
+    if (client == null) return
+
+    // Thermal status is device-wide, so the Manager watches it for the whole suite; every sample carries it and is logged.
+    lateinit var onRecordThermal: (BenchmarkThermalPoint) -> Unit
+    var platformTts: android.speech.tts.TextToSpeech? = null
+    val watcher = BenchmarkThermalWatcher(context) { status ->
+        val snap = HardwareThermalMonitor.takeSnapshot(context)
+        onRecordThermal(
+            BenchmarkThermalPoint(
+                timestampMs = System.currentTimeMillis(),
+                tempCelsius = snap.socTempCelsius,
+                batteryTempCelsius = snap.batteryTempCelsius,
+                thermalStatus = status,
+            ),
+        )
+    }
+    onRecordThermal = { p ->
+        val pt = if (p.thermalStatus == null) p.copy(thermalStatus = watcher.status) else p
+        android.util.Log.i(
+            "BenchmarkWorkspace",
+            BenchmarkThrottle.logLine(pt.tempCelsius, pt.batteryTempCelsius, pt.thermalStatus, watcher.headroom(), pt.eventLabel),
+        )
+        onRecordThermalRaw(pt)
+    }
+    // Real SoC samples every THERMAL_SAMPLE_MS for the whole suite (every task); the read runs on IO, no smoothing.
+    val thermalSampler = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext()).launch {
+        while (true) {
+            val snap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { HardwareThermalMonitor.takeSnapshot(context) }
+            onRecordThermalRaw(
+                BenchmarkThermalPoint(
+                    timestampMs = snap.timestampMs,
+                    tempCelsius = snap.socTempCelsius,
+                    batteryTempCelsius = snap.batteryTempCelsius,
+                    thermalStatus = watcher.status,
+                ),
+            )
+            kotlinx.coroutines.delay(THERMAL_SAMPLE_MS)
+        }
+    }
+    try {
+
+        for ((index, candidate) in candidates.withIndex()) {
+            if (isCancelRequested()) break
+
+            val candidateModality = ParkingModality.fromHubCode(candidate.model.modality) ?: ParkingModality.TEXT
+            val candidateNumber = index + 1
+
+            // Installed check right before each candidate: a missing model is skipped and keeps its old results.
+            val installedIds = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                Modality.ALL.flatMap { client.getAvailableModels(it) }.map { it.id }.toSet()
+            }
+            val skipped = BenchmarkInstallCheck.skipResult(candidate, task, installedIds, previousResult(candidate))
+            if (skipped != null) {
+                android.util.Log.w("BenchmarkWorkspace", "BENCH_SKIP_NOT_INSTALLED model=${candidate.model.id} installed=${installedIds.size}")
+                onUpdateResult(skipped)
+                onStatusChange(index, BenchmarkInstallCheck.SKIPPED_NOT_INSTALLED, ModelChromeStatus.IDLE, candidateModality)
+                continue
+            }
+
+            // Thermal gate before EVERY run (first one included): hold until SoC/Bat are at or below resume.
+            if (settings.enableThermalCooldown) {
+                val batResume = settings.cooldownTargetCelsius
+                var cooldownStarted = false
+                val outcome = try {
+                    BenchmarkCooldownPolicy.awaitResume(
+                        batteryResumeCelsius = batResume,
+                        read = {
+                            val snap = HardwareThermalMonitor.takeSnapshot(context)
+                            BenchmarkCooldownPolicy.Reading(snap.socTempCelsius, snap.batteryTempCelsius)
+                        },
+                        isCancelled = isCancelRequested,
+                        isSkipped = isSkipCooldownRequested,
+                        onWaiting = { r, elapsedMs ->
+                            if (!cooldownStarted) {
+                                cooldownStarted = true
+                                onCooldownActive(true)
+                            }
+                            onRecordThermal(
+                                BenchmarkThermalPoint(
+                                    timestampMs = System.currentTimeMillis(),
+                                    tempCelsius = r.socCelsius,
+                                    batteryTempCelsius = r.batteryCelsius,
+                                    eventLabel = if (elapsedMs == 0L) "$candidateNumber Cooldown Start" else null,
+                                    isCooldown = elapsedMs == 0L,
+                                )
+                            )
+                            onStatusChange(
+                                index,
+                                BenchmarkCooldownPolicy.statusText(r, batResume, elapsedMs),
+                                ModelChromeStatus.IDLE,
+                                candidateModality,
+                            )
+                        },
+                    )
+                } catch (e: BenchmarkCooldownPolicy.SensorUnavailableException) {
+                    onCooldownActive(false)
+                    onUpdateResult(
+                        BenchmarkCandidateResult(
+                            candidate = candidate,
+                            isFinished = true,
+                            errorMessage = e.message,
+                        )
+                    )
+                    onStatusChange(index, null, ModelChromeStatus.IDLE, candidateModality)
+                    break
+                }
+                if (cooldownStarted) {
+                    val endCd = HardwareThermalMonitor.takeSnapshot(context)
+                    onRecordThermal(
+                        BenchmarkThermalPoint(
+                            timestampMs = System.currentTimeMillis(),
+                            tempCelsius = endCd.socTempCelsius,
+                            batteryTempCelsius = endCd.batteryTempCelsius,
+                            eventLabel = if (outcome == BenchmarkCooldownPolicy.Outcome.SKIPPED) "$candidateNumber Cooldown Skipped" else "$candidateNumber Cooldown End",
+                            isCooldown = true,
+                        )
+                    )
+                    onCooldownActive(false)
+                }
+                if (outcome == BenchmarkCooldownPolicy.Outcome.CANCELLED) break
+            }
+
+            val startSnap = HardwareThermalMonitor.takeSnapshot(context)
+            val startTemp = startSnap.socTempCelsius
+            onRecordThermal(
+                BenchmarkThermalPoint(
+                    timestampMs = System.currentTimeMillis(),
+                    tempCelsius = startSnap.socTempCelsius,
+                    batteryTempCelsius = startSnap.batteryTempCelsius,
+                    eventLabel = "$candidateNumber Start: ${candidate.model.displayName}",
+                )
+            )
+
+            // Kept so a Stop before this entry's first turn completes restores its earlier data.
+            val prior = previousResult(candidate)
+            var result = BenchmarkCandidateResult(
+                candidate = candidate,
+                task = task,
+                isRunning = true,
+                startTempCelsius = startTemp,
+            )
+            onUpdateResult(result)
+            onStatusChange(index, null, ModelChromeStatus.LOADING_WEIGHTS, candidateModality)
+
+            val completedTurns = mutableListOf<TurnResult>()
+            var suiteTokens = 0
+            var totalDuration = 0L
+
+            try {
+                onStatusChange(index, "Unloading previous model...", ModelChromeStatus.UNLOADING, candidateModality)
+                sendUnloadBroadcast(context)
+                delay(250)
+
+                // Warm Priming if enabled
+                if (settings.runMode == BenchmarkRunMode.WARM_PRIMED) {
+                    onStatusChange(index, "Priming ${candidate.model.displayName}...", ModelChromeStatus.WARMING_UP, candidateModality)
+                    val primeReq = if (task == BenchmarkTask.TTS && PlatformTts.isPlatform(candidate.model.id)) {
+                        null
+                    } else if (task == BenchmarkTask.STT && candidate.model.id == BenchmarkSttInputs.PLATFORM_STT_ID) {
+                        null
+                    } else if (task == BenchmarkTask.TTS) {
+                        ttsBenchmarkRequest(candidate, "Hi.")
+                    } else if (task == BenchmarkTask.STT) {
+                        sttBenchmarkRequest(candidate, readClipWav(clips.first()))
+                    } else {
+                        InferenceRequest(
+                            requestId = UUID.randomUUID().toString(),
+                            prompt = "Hi",
+                            modality = Modality.TEXT_LLM,
+                            preferredModelId = candidate.model.id,
+                            executionMode = ExecutionMode.INTERACTIVE,
+                            textParams = TextGenerationParams(temperature = 0.0f, maxTokens = 4),
+                            acceleration = candidate.acceleration,
+                        )
+                    }
+                    if (primeReq != null) try {
+                        client.streamEvents(primeReq).collect {}
+                    } catch (_: Throwable) {}
+                    delay(150)
+                }
+
+                // Decode shared test images once per candidate at this model's max edge.
+                val frames = if (images.isEmpty() || task != BenchmarkTask.TEXT) {
+                    emptyList()
+                } else {
+                    val maxEdge = candidate.model.maxImageEdge.takeIf { it > 0 } ?: ImageFrameLoader.MAX_PATCH_EDGE
+                    withContext(Dispatchers.IO) {
+                        images.map { img ->
+                            try {
+                                ImageFrameLoader.load(context, Uri.parse(img.uri), maxEdge)
+                            } catch (e: IllegalArgumentException) {
+                                throw IllegalStateException("Could not decode test image ${img.name}: ${e.message}", e)
+                            }
+                        }
+                    }
+                }
+
+                // Execute each prompt in queue
+                for ((turnIdx, promptText) in prompts.withIndex()) {
+                    if (isCancelRequested()) break
+                    val turnExpected = expectedAnswers.getOrNull(turnIdx) ?: ""
+                    onStatusChange(index, "Generating Turn ${turnIdx + 1} with ${candidate.model.displayName}...", ModelChromeStatus.GENERATING, candidateModality)
+
+                    if (task != BenchmarkTask.TEXT) {
+                        result = result.copy(activeTurnStartTime = System.currentTimeMillis(), activeTurnFirstTokenTime = 0L)
+                        onUpdateResult(result)
+                        val speechThermal = watcher.beginTurn()
+                        val turn = try { if (task == BenchmarkTask.TTS && PlatformTts.isPlatform(candidate.model.id)) {
+                            // OS engine, run here in the Manager; opened once per suite, fails clearly if init fails.
+                            val engine = platformTts ?: PlatformTts.open(context).also { platformTts = it }
+                            runPlatformTtsBenchmarkTurn(context, engine, candidate, promptText)
+                        } else if (task == BenchmarkTask.TTS) {
+                            runTtsBenchmarkTurn(context, client, candidate, promptText) { startMs, firstMs ->
+                                result = result.copy(activeTurnStartTime = startMs, activeTurnFirstTokenTime = firstMs)
+                                onUpdateResult(result)
+                            }
+                        } else if (candidate.model.id == BenchmarkSttInputs.PLATFORM_STT_ID) {
+                            // OS recognizer, run here in the Manager on the clip's PCM (API 33 audio-source pipe, no mic).
+                            runPlatformSttBenchmarkTurn(context, clips[turnIdx])
+                        } else {
+                            runSttBenchmarkTurn(client, candidate, clips[turnIdx]) { startMs, firstMs, count, text ->
+                                result = result.copy(
+                                    activeTurnStartTime = startMs,
+                                    activeTurnFirstTokenTime = firstMs,
+                                    activeTurnTokenCount = count,
+                                    currentStreamingResponse = text,
+                                )
+                                onUpdateResult(result)
+                            }
+                        } } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            // Record the failed turn so its error shows on the results page and in the matrix.
+                            val msg = e.message ?: "Execution failed"
+                            watcher.endTurn(speechThermal)
+                            completedTurns.add(
+                                TurnResult(
+                                    prompt = promptText, expectedAnswer = turnExpected, response = "", error = msg,
+                                    maxThermalStatus = speechThermal.maxStatus, minThermalHeadroom = speechThermal.minHeadroom,
+                                ),
+                            )
+                            result = result.copy(
+                                turns = completedTurns.toList(),
+                                currentStreamingResponse = "",
+                                activeTurnStartTime = 0L,
+                                activeTurnFirstTokenTime = 0L,
+                                activeTurnTokenCount = 0,
+                                errorMessage = result.errorMessage ?: msg,
+                            )
+                            onUpdateResult(result)
+                            break
+                        }
+                        watcher.endTurn(speechThermal)
+                        completedTurns.add(turn.copy(maxThermalStatus = speechThermal.maxStatus, minThermalHeadroom = speechThermal.minHeadroom))
+                        totalDuration += turn.durationMs
+                        val snap = HardwareThermalMonitor.takeSnapshot(context)
+                        onRecordThermal(
+                            BenchmarkThermalPoint(
+                                timestampMs = System.currentTimeMillis(),
+                                tempCelsius = snap.socTempCelsius,
+                                batteryTempCelsius = snap.batteryTempCelsius,
+                                eventLabel = null,
+                            )
+                        )
+                        suiteTokens += turn.tokens
+                        result = result.copy(
+                            turns = completedTurns.toList(),
+                            currentStreamingResponse = "",
+                            activeTurnStartTime = 0L,
+                            activeTurnFirstTokenTime = 0L,
+                            activeTurnTokenCount = 0,
+                            totalTokens = suiteTokens,
+                            totalDurationMs = totalDuration,
+                        )
+                        onUpdateResult(result)
+                        continue
+                    }
+
+                    val turnStartTime = System.currentTimeMillis()
+                    val turnThermal = watcher.beginTurn()
+                    // Token arrival times, stamped off the main thread (flowOn below) so UI work does not skew the slices.
+                    val tokenTimesNs = ArrayList<Long>()
+                    var firstTokenTime = 0L
+                    var tokenCount = 0
+                    val rawAccumulated = StringBuilder()
+                    var promptTokensCount = 0
+                    var prefillDurationMs = 0L
+                    var prefillTps = 0.0
+                    var peakRssKb = 0L
+                    var backend = ""
+
+                    val baseReq = InferenceRequest(
+                        requestId = UUID.randomUUID().toString(),
+                        prompt = promptText,
+                        modality = BenchmarkVisionInputs.requestModality(candidate.model.modality, frames.isNotEmpty()),
+                        preferredModelId = candidate.model.id,
+                        executionMode = ExecutionMode.INTERACTIVE,
+                        textParams = TextGenerationParams(
+                            temperature = settings.temperature,
+                            maxTokens = settings.maxTokens,
+                            applyChatTemplate = true,
+                            thoughtTier = BenchmarkThought.wire(settings.thoughtTier),
+                        ),
+                        acceleration = candidate.acceleration,
+                    )
+                    // Client closes these shared-memory regions after the send.
+                    val req = if (frames.isEmpty()) baseReq else FrameMemoryHelper.attachFrames(baseReq, frames.map { it.toFrameInput() })
+
+                    var turnError: String? = null
+                    var turnComplete = false
+                    client.streamEvents(req)
+                        .map { it to System.nanoTime() }
+                        .flowOn(Dispatchers.Default)
+                        // Stop ends the stream mid-turn instead of waiting for the reply to finish.
+                        .takeWhile { !isCancelRequested() }
+                        .catch { e ->
+                            turnError = e.message ?: "Stream error"
+                            result = result.copy(errorMessage = result.errorMessage ?: turnError)
+                        }
+                        .collect { (event, atNs) ->
+                            when (event) {
+                                is InferenceEvent.Prefill -> {
+                                    promptTokensCount = event.promptTokens
+                                    prefillDurationMs = event.prefillMs
+                                    if (prefillDurationMs > 0 && promptTokensCount > 0) {
+                                        prefillTps = (promptTokensCount.toDouble() * 1000.0) / prefillDurationMs
+                                    }
+                                }
+                                is InferenceEvent.Token -> {
+                                    val now = System.currentTimeMillis()
+                                    if (firstTokenTime == 0L) {
+                                        firstTokenTime = now
+                                    }
+                                    tokenCount++
+                                    tokenTimesNs.add(atNs)
+                                    rawAccumulated.append(event.text)
+
+                                    val parsed = parseThoughtTags(rawAccumulated.toString(), isStreaming = true)
+                                    result = result.copy(
+                                        currentStreamingResponse = parsed.answer,
+                                        currentStreamingThinking = parsed.thinking,
+                                        isStillThinking = parsed.isStillThinking,
+                                        activeTurnStartTime = turnStartTime,
+                                        activeTurnFirstTokenTime = firstTokenTime,
+                                        activeTurnTokenCount = tokenCount,
+                                    )
+                                    onUpdateResult(result)
+                                }
+                                is InferenceEvent.Complete -> {
+                                    turnComplete = true
+                                    val stats = event.stats
+                                    if (stats != null) {
+                                        peakRssKb = stats.peakRssKb
+                                        backend = stats.backend
+                                        if (promptTokensCount == 0 && stats.promptTokens > 0) {
+                                            promptTokensCount = stats.promptTokens
+                                        }
+                                        if (prefillDurationMs == 0L && stats.prefillMs > 0L) {
+                                            prefillDurationMs = stats.prefillMs
+                                        }
+                                        if (prefillDurationMs > 0L && promptTokensCount > 0) {
+                                            prefillTps = (promptTokensCount.toDouble() * 1000.0) / prefillDurationMs
+                                        }
+                                    }
+                                }
+                                is InferenceEvent.Error -> {
+                                    turnError = event.message.ifBlank { "Inference failed" }
+                                    result = result.copy(errorMessage = result.errorMessage ?: turnError)
+                                }
+                                else -> {}
+                            }
+                        }
+
+                    watcher.endTurn(turnThermal)
+                    // A turn cut short by Stop has no real metrics: it is dropped, not recorded.
+                    if (!turnComplete && turnError == null && isCancelRequested()) break
+                    val turnEndTime = System.currentTimeMillis()
+                    val turnDuration = turnEndTime - turnStartTime
+                    val ttft = if (firstTokenTime > 0) firstTokenTime - turnStartTime else 0L
+                    val tps = if (turnDuration > 0 && tokenCount > 0) (tokenCount.toDouble() / (turnDuration / 1000.0)) else 0.0
+
+                    // Fallback for prefill if engine did not report explicit prefill event
+                    if (prefillDurationMs == 0L && ttft > 0L) {
+                        prefillDurationMs = ttft
+                    }
+                    if (promptTokensCount == 0) {
+                        promptTokensCount = (promptText.length / 4).coerceAtLeast(1)
+                    }
+                    if (prefillTps == 0.0 && prefillDurationMs > 0L) {
+                        prefillTps = (promptTokensCount.toDouble() * 1000.0) / prefillDurationMs
+                    }
+
+                    val finalParsed = parseThoughtTags(rawAccumulated.toString(), isStreaming = false)
+                    val isEvalTurn = settings.enableAutomatedEval && turnExpected.isNotBlank()
+                    val evalPassed = if (isEvalTurn && turnError == null) {
+                        finalParsed.answer.contains(turnExpected.trim(), ignoreCase = true)
+                    } else {
+                        null
+                    }
+
+                    val thoughtTokensCount = if (!finalParsed.thinking.isNullOrBlank()) {
+                        (finalParsed.thinking.length / 4).coerceAtLeast(1)
+                    } else 0
+
+                    completedTurns.add(
+                        TurnResult(
+                            prompt = promptText,
+                            expectedAnswer = turnExpected,
+                            response = finalParsed.answer,
+                            thinkingText = finalParsed.thinking,
+                            ttftMs = ttft,
+                            tokPerSec = tps,
+                            promptTokens = promptTokensCount,
+                            prefillMs = prefillDurationMs,
+                            prefillTokPerSec = prefillTps,
+                            tokens = tokenCount,
+                            thoughtTokens = thoughtTokensCount,
+                            durationMs = turnDuration,
+                            evalPassed = evalPassed,
+                            peakRssKb = peakRssKb,
+                            backend = backend,
+                            error = turnError,
+                            maxThermalStatus = turnThermal.maxStatus,
+                            minThermalHeadroom = turnThermal.minHeadroom,
+                            tpsDropRatio = BenchmarkThrottle.tpsDropRatio(tokenTimesNs),
+                            peakTokPerSec = BenchmarkThrottle.peakSliceTps(tokenTimesNs),
+                        )
+                    )
+
+                    suiteTokens += tokenCount
+                    totalDuration += turnDuration
+
+                    result = result.copy(
+                        turns = completedTurns.toList(),
+                        currentStreamingResponse = "",
+                        currentStreamingThinking = null,
+                        isStillThinking = false,
+                        activeTurnStartTime = 0L,
+                        activeTurnFirstTokenTime = 0L,
+                        activeTurnTokenCount = 0,
+                        totalTokens = suiteTokens,
+                        totalThoughtTokens = completedTurns.sumOf { it.thoughtTokens },
+                        totalDurationMs = totalDuration,
+                    )
+                    onUpdateResult(result)
+                    // Fail fast: later turns build on this one, so the candidate stops at its first error.
+                    if (turnError != null) break
+                }
+            } catch (e: Exception) {
+                result = result.copy(errorMessage = e.message ?: "Execution failed")
+            } finally {
+                val endSnap = HardwareThermalMonitor.takeSnapshot(context)
+                onRecordThermal(
+                    BenchmarkThermalPoint(
+                        timestampMs = System.currentTimeMillis(),
+                        tempCelsius = endSnap.socTempCelsius,
+                        batteryTempCelsius = endSnap.batteryTempCelsius,
+                        eventLabel = "$candidateNumber End: ${candidate.model.displayName}",
+                    )
+                )
+
+                // Stopped before every turn ran: Partial (not finished). Nothing ran: the earlier data stays.
+                val stopped = isCancelRequested() && result.errorMessage == null && completedTurns.size < prompts.size
+                result = result.copy(
+                    isRunning = false,
+                    isFinished = !stopped,
+                    endTempCelsius = endSnap.socTempCelsius,
+                    currentStreamingResponse = "",
+                    currentStreamingThinking = null,
+                    isStillThinking = false,
+                    activeTurnStartTime = 0L,
+                    activeTurnFirstTokenTime = 0L,
+                    activeTurnTokenCount = 0,
+                )
+                onUpdateResult(if (stopped && completedTurns.isEmpty() && prior != null) prior else result)
+
+                onStatusChange(index, "Unloading model...", ModelChromeStatus.UNLOADING, candidateModality)
+                sendUnloadBroadcast(context)
+                delay(250)
+
+                onStatusChange(index, null, ModelChromeStatus.IDLE, candidateModality)
+            }
+        }
+    } finally {
+        watcher.close()
+        thermalSampler.cancel()
+        platformTts?.shutdown()
+    }
+}
+
+internal fun sendUnloadBroadcast(context: Context) {
+    try {
+        val intent = Intent("org.bindx.runtime.action.UNLOAD_KEEP_WARM").apply {
+            setPackage("org.bindx.runtime")
+        }
+        context.startService(intent)
+    } catch (_: Throwable) {}
+}
