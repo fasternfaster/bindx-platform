@@ -37,13 +37,13 @@ class BenchmarkBatch3UiTextTest {
         val all = listOf(
             BenchmarkAboutResults.text(setOf("rtf", "ttfa", "wer", "gen0", "tpsdrop", "accel", "peakram", "dtemp", "thermal", "eval"), BenchmarkTask.values().toSet()),
             BenchmarkSttInputs.CLIPS_INFO,
-        ) + FeatureTutorials.ALL.flatMap { listOf(it.what, it.why) + it.how + it.notes }
+        ) + FeatureTutorials.ALL.map { java.io.File("src/main/assets/" + it.asset).readText() }
         all.forEach { assertFalse(it, modelNames.containsMatchIn(it)) }
     }
 
     @Test
     fun guidanceCoversThermalCooldownSetupAndIncrementalRuns() {
-        val g = FeatureTutorials.BENCHMARK.notes.joinToString(" ")
+        val g = java.io.File("src/main/assets/" + FeatureTutorials.BENCHMARK.asset).readText()
         listOf("100 \u00B0C", "Throttled", "cooldown", "case", "not charging", "out of the sun", "add models to a saved benchmark", "Re-run Selected", "Close other apps", "screen on", "Battery")
             .forEach { assertTrue(it, g.contains(it)) }
     }

@@ -2,6 +2,7 @@ package org.bindx.manager.ui
 
 import android.content.SharedPreferences
 import org.bindx.manager.ui.components.FeatureTutorials
+import org.bindx.manager.ui.components.TutorialMarkdown
 import org.bindx.manager.ui.components.TutorialPrefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,10 +77,19 @@ class FeatureTutorialPrefsTest {
     }
 
     @Test
-    fun everyTutorialHasWhatWhyAndSteps() {
+    fun everyTutorialHasAReadableMarkdownFile() {
         FeatureTutorials.ALL.forEach { t ->
-            assertTrue(t.id, t.what.isNotBlank() && t.why.isNotBlank() && t.how.size >= 2)
+            val file = java.io.File("src/main/assets/" + t.asset)
+            assertTrue("${t.asset} exists", file.isFile)
+            val blocks = org.bindx.runtime.common.ui.markdown.MarkdownParser.parseMarkdownBlocks(TutorialMarkdown.check(t, file.readText()))
+            assertTrue(t.id, blocks.any { it is org.bindx.runtime.common.ui.markdown.MarkdownBlock.BulletItem })
+            assertTrue(t.id, blocks.any { it is org.bindx.runtime.common.ui.markdown.MarkdownBlock.Paragraph })
         }
-        assertTrue(FeatureTutorials.BENCHMARK.notes.isNotEmpty())
+    }
+
+    @Test
+    fun emptyTutorialFileFailsNamingTheAsset() {
+        val msg = runCatching { TutorialMarkdown.check(FeatureTutorials.CATALOG, "  \n") }.exceptionOrNull()?.message.orEmpty()
+        assertTrue(msg, msg.contains("tutorials/catalog.md") && msg.contains("empty"))
     }
 }
