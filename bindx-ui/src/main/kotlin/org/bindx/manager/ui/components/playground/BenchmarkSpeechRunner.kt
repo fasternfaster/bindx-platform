@@ -191,6 +191,8 @@ internal suspend fun runSttBenchmarkTurn(
         audioDurationMs = clip.durationMs,
         realTimeFactor = BenchmarkSpeech.realTimeFactor(generationMs, clip.durationMs),
         wordErrorRate = BenchmarkSttInputs.wordErrorRate(clip.expectedTranscript, text),
+        // The input clip, so the results page can play it next to the transcript and WER.
+        audioPath = clip.path,
         peakRssKb = peakRssKb,
         generationMs = generationMs,
     )

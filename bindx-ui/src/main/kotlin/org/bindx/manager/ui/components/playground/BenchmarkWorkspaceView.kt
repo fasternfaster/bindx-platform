@@ -945,6 +945,13 @@ fun BenchmarkWorkspaceView(
                                     Icon(Icons.Default.Close, contentDescription = "Remove clip", tint = Color.Gray, modifier = Modifier.size(14.dp))
                                 }
                             }
+                            // Listen before, during or after a run (plays in the Manager, not the runtime).
+                            val clipFile = remember(clip.path) { java.io.File(clip.path) }
+                            if (clipFile.exists()) {
+                                PlaygroundAudioPlayerCard(audioFile = clipFile, decodedWav = null, caption = "Input clip")
+                            } else {
+                                Text("Clip file missing: ${clip.path}", color = Color(0xFFFF8A80), fontSize = 11.sp)
+                            }
                             OutlinedTextField(
                                 value = clip.expectedTranscript,
                                 onValueChange = { v ->
@@ -1902,7 +1909,13 @@ fun CandidateModelExecutionCard(
                         }
                         turn.audioPath?.let { path ->
                             val wavFile = remember(path) { java.io.File(path) }
-                            if (wavFile.exists()) PlaygroundAudioPlayerCard(audioFile = wavFile, decodedWav = null)
+                            if (wavFile.exists()) {
+                                PlaygroundAudioPlayerCard(
+                                    audioFile = wavFile,
+                                    decodedWav = null,
+                                    caption = if (result.task == BenchmarkTask.STT) "Input clip" else null,
+                                )
+                            }
                         }
                     }
 

@@ -31,6 +31,10 @@ import kotlinx.coroutines.delay
  * Audio Player Card reused from BindX Inspector (InspectorAudioPlayerCard).
  * Provides robust Android MediaPlayer audio playback, seeking, elapsed time,
  * and audio specs without buffer underruns or premature cutoff.
+ *
+ * Shared by TTS output and STT input (Playground clip, benchmark clip rows, benchmark results).
+ * [caption] replaces the TTS wording; [pauseWhen] pauses playback (e.g. while the mic records, so the
+ * clip is not picked up). Plays in the Manager only (USAGE_MEDIA, no audio-focus request), never in the runtime.
  */
 @Composable
 fun PlaygroundAudioPlayerCard(
@@ -38,6 +42,8 @@ fun PlaygroundAudioPlayerCard(
     decodedWav: DecodedWav?,
     autoPlay: Boolean = false,
     modifier: Modifier = Modifier,
+    caption: String? = null,
+    pauseWhen: Boolean = false,
 ) {
     var isPlaying by remember { mutableStateOf(false) }
     var currentPositionMs by remember { mutableIntStateOf(0) }
@@ -86,6 +92,15 @@ fun PlaygroundAudioPlayerCard(
         }
     }
 
+    LaunchedEffect(pauseWhen, mediaPlayer) {
+        if (pauseWhen && isPlaying) {
+            try {
+                mediaPlayer?.pause()
+            } catch (_: Exception) {}
+            isPlaying = false
+        }
+    }
+
     LaunchedEffect(isPlaying, mediaPlayer) {
         while (isPlaying && mediaPlayer != null) {
             try {
@@ -119,7 +134,7 @@ fun PlaygroundAudioPlayerCard(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (isPlaying) Color(0xFF1B3828) else Color(0xFF1F352B))
-                        .clickable(enabled = audioFile != null && audioFile.exists()) {
+                        .clickable(enabled = audioFile != null && audioFile.exists() && !pauseWhen) {
                             val mp = mediaPlayer
                             if (mp != null) {
                                 if (isPlaying) {
@@ -157,7 +172,7 @@ fun PlaygroundAudioPlayerCard(
                 Spacer(modifier = Modifier.width(10.dp))
 
                 Text(
-                    text = if (isPlaying) "Synthesized Neural Speech" else "Speech Ready",
+                    text = caption ?: if (isPlaying) "Synthesized Neural Speech" else "Speech Ready",
                     fontSize = 12.sp,
                     color = Color(0xFF90A4AE),
                     fontWeight = FontWeight.Medium,
@@ -211,9 +226,10 @@ fun PlaygroundAudioPlayerCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        val sampleRate = decodedWav?.sampleRate ?: 22050
+                        val headerRate = remember(audioFile) { audioFile?.let { wavFileSampleRate(it) } }
+                        val sampleRate = decodedWav?.sampleRate ?: headerRate
                         Text(
-                            text = "$sizeText • ${sampleRate}Hz 16-bit WAV",
+                            text = if (sampleRate != null) "$sizeText • ${sampleRate}Hz WAV" else "$sizeText • ${audioFile?.extension?.uppercase() ?: ""}",
                             fontSize = 11.sp,
                             color = Color(0xFF81C784),
                             fontWeight = FontWeight.Medium,
@@ -236,4 +252,20 @@ fun PlaygroundAudioPlayerCard(
             }
         }
     }
+}
+
+/** Sample rate from a RIFF/WAVE header (bytes 24..27, little-endian), or null when the file is not a WAV. */
+internal fun wavSampleRate(header: ByteArray): Int? {
+    if (header.size < 28) return null
+    if (String(header, 0, 4, Charsets.US_ASCII) != "RIFF" || String(header, 8, 4, Charsets.US_ASCII) != "WAVE") return null
+    return (header[24].toInt() and 0xFF) or ((header[25].toInt() and 0xFF) shl 8) or
+        ((header[26].toInt() and 0xFF) shl 16) or ((header[27].toInt() and 0xFF) shl 24)
+}
+
+private fun wavFileSampleRate(file: File): Int? = try {
+    val header = ByteArray(28)
+    val read = file.inputStream().use { it.read(header) }
+    if (read < 28) null else wavSampleRate(header)
+} catch (_: Exception) {
+    null
 }

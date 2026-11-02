@@ -773,8 +773,19 @@ fun SttPlaygroundHarness(
                     val meta = AudioDecoder.extractMetadata(context, uri)
                     val decoded = AudioDecoder.decodeAudioUri(context, uri, maxDurationMs = 30_000L)
                     if (decoded != null && decoded.wavBytes.isNotEmpty()) {
-                        val cached = File(context.cacheDir, "stt_picked_${System.currentTimeMillis()}.wav")
-                        cached.writeBytes(decoded.wavBytes)
+                        // Playback plays the whole picked file (not just the first 30 s decoded here).
+                        val longFile = meta != null && meta.chunkCount > 1
+                        val cached = if (longFile) {
+                            val ext = android.webkit.MimeTypeMap.getSingleton()
+                                .getExtensionFromMimeType(context.contentResolver.getType(uri)) ?: "audio"
+                            File(context.cacheDir, "stt_picked_full_${System.currentTimeMillis()}.$ext").also { out ->
+                                val input = context.contentResolver.openInputStream(uri)
+                                    ?: throw IllegalStateException("Cannot reopen ${uri.lastPathSegment} for playback")
+                                input.use { src -> out.outputStream().use { src.copyTo(it) } }
+                            }
+                        } else {
+                            File(context.cacheDir, "stt_picked_${System.currentTimeMillis()}.wav").apply { writeBytes(decoded.wavBytes) }
+                        }
 
                         withContext(Dispatchers.Main) {
                             selectedFileUri = uri
@@ -1567,10 +1578,13 @@ fun SttPlaygroundHarness(
                         )
                     }
                 }
+                val wholeFile = cachedAudioFile?.name?.startsWith("stt_picked_full_") == true
                 PlaygroundAudioPlayerCard(
                     audioFile = cachedAudioFile,
-                    decodedWav = decodedWav,
+                    decodedWav = if (wholeFile) null else decodedWav,
                     autoPlay = false,
+                    caption = "Input: ${selectedFileName ?: "mic recording"}",
+                    pauseWhen = isRecording,
                 )
             }
         }
