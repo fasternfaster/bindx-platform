@@ -509,7 +509,6 @@ private fun BenchmarkStateLabel(s: EntryStateChip, modifier: Modifier = Modifier
 }
 
 private fun entryStateColor(s: EntryState): Color = when (s) {
-    EntryState.NOT_RUN -> Color(0xFF9E9E9E)
     EntryState.QUEUED -> Color(0xFFB0BEC5)
     EntryState.COOLING -> Color(0xFF00B0FF)
     EntryState.LOADING, EntryState.GENERATING, EntryState.RUNNING -> Color(0xFF00E5FF)

@@ -4,9 +4,9 @@ import org.bindx.manager.ui.components.ModelChromeStatus
 
 /**
  * States an entry card's third row can show: live run updates and alerts only (Task 12 inventory C1..C15, B6).
- * No OK: 'Results available' on row 2 says that. No metrics.
+ * No OK and no Not run: 'Results available' on row 2 (or its absence) says that. No metrics.
  */
-enum class EntryState { NOT_RUN, QUEUED, COOLING, LOADING, GENERATING, RUNNING, PARTIAL, FAILED, SKIPPED, NOT_INSTALLED, THROTTLED, SPEED_DROP, ACCEL_MISMATCH }
+enum class EntryState { QUEUED, COOLING, LOADING, GENERATING, RUNNING, PARTIAL, FAILED, SKIPPED, NOT_INSTALLED, THROTTLED, SPEED_DROP, ACCEL_MISMATCH }
 
 data class EntryStateChip(val state: EntryState, val text: String)
 
@@ -63,8 +63,7 @@ object BenchmarkEntryState {
             msg != null -> EntryStateChip(EntryState.FAILED, "Failed: " + BenchmarkErrors.shorten(msg, ERROR_CHARS))
             r != null && r.isFinished -> null
             r != null && r.turns.isNotEmpty() -> EntryStateChip(EntryState.PARTIAL, "Partial")
-            // Not installed and never run: the Not installed chip says it all.
-            cand.isModelAvailable -> EntryStateChip(EntryState.NOT_RUN, "Not run")
+            // Never run: no Results available says it; not installed: the Not installed chip does.
             else -> null
         }
     }

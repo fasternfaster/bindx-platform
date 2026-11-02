@@ -22,8 +22,8 @@ class BenchmarkEntryStateTest {
         val run = BenchmarkRunProgress(queue = listOf("a", "c"), currentKey = "a", coolingDown = false, status = ModelChromeStatus.GENERATING)
         assertEquals(listOf(EntryState.GENERATING), states(a, null, run))
         assertEquals(listOf(EntryState.QUEUED), states(c, null, run))
-        // Not in this run (unticked): its own last state.
-        assertEquals(listOf(EntryState.NOT_RUN), states(b, null, run))
+        // Not in this run (unticked) and never run: no row 3.
+        assertEquals(emptyList<EntryState>(), states(b, null, run))
         // Cooling and loading belong to the entry about to run.
         assertEquals(listOf(EntryState.COOLING), states(c, null, run.copy(currentKey = "c", coolingDown = true)))
         assertEquals(listOf(EntryState.LOADING), states(c, null, run.copy(currentKey = "c", status = ModelChromeStatus.LOADING_WEIGHTS)))
