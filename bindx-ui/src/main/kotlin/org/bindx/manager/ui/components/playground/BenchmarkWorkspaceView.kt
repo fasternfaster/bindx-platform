@@ -427,12 +427,6 @@ fun BenchmarkWorkspaceView(
         if (removal.needsConfirm) pendingRemoval = removal else removeEntries(entries)
     }
 
-    fun deleteSaved(config: SavedBenchmarkConfig) {
-        BenchmarkStorageManager.deleteBenchmark(context, config.name, BenchmarkTaskScope.task(config))
-        savedBenchmarks = BenchmarkStorageManager.loadAllMergedBenchmarks(context)
-        if (BenchmarkTaskScope.isSlot(config, currentBenchmarkName, benchmarkTask)) currentBenchmarkName = DEFAULT_BENCHMARK_NAME
-    }
-
     /** Opens one saved (name, task) slot: its inputs, candidates and only its own results. */
     fun applyConfig(config: SavedBenchmarkConfig) {
         currentBenchmarkName = config.name
@@ -468,6 +462,21 @@ fun BenchmarkWorkspaceView(
             restored[cand.uniqueKey] = BenchmarkResultCodec.toResult(cand, s)
         }
         results = BenchmarkTaskScope.resultsFor(restored, benchmarkTask)
+    }
+
+    fun deleteSaved(config: SavedBenchmarkConfig) {
+        BenchmarkStorageManager.deleteBenchmark(context, config.name, BenchmarkTaskScope.task(config))
+        savedBenchmarks = BenchmarkStorageManager.loadAllMergedBenchmarks(context)
+        if (BenchmarkTaskScope.isSlot(config, currentBenchmarkName, benchmarkTask)) {
+            // The open benchmark was deleted: its results go too (the dialog said so), entries and inputs stay.
+            val fallback = BenchmarkTaskScope.find(savedBenchmarks, DEFAULT_BENCHMARK_NAME, benchmarkTask)
+            if (fallback != null && !config.name.equals(DEFAULT_BENCHMARK_NAME, ignoreCase = true)) {
+                applyConfig(fallback)
+            } else {
+                currentBenchmarkName = DEFAULT_BENCHMARK_NAME
+                results = emptyMap()
+            }
+        }
     }
 
     /** Task chip: saves this task's slot, then opens [task]'s own slot under the same name (empty when never run). */
