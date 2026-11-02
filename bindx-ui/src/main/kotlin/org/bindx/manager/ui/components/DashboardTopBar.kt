@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -53,31 +54,35 @@ fun DashboardHeaderTabs(
             ) {
                 ManagerTab.entries.forEach { tab ->
                     val selected = currentTab == tab
+                    // Content overload: no 16 dp text padding, so labels get the full tab width and never wrap.
                     Tab(
                         selected = selected,
                         onClick = { onTabSelected(tab) },
-                        icon = {
+                        modifier = if (compact) Modifier.height(34.dp) else Modifier.height(72.dp),
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp),
+                        ) {
                             Icon(
                                 imageVector = tab.icon,
                                 contentDescription = tab.title,
                                 tint = if (selected) Color(0xFF00E676) else Color(0xFF888888),
                                 modifier = Modifier.size(if (compact) 18.dp else 20.dp),
                             )
-                        },
-                        text = if (!compact) {
-                            {
-                                Text(
+                            if (!compact) {
+                                Spacer(Modifier.height(4.dp))
+                                SingleLineFitText(
                                     text = tab.title,
+                                    color = if (selected) Color(0xFF00E676) else Color(0xFF888888),
                                     fontSize = 13.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (selected) Color(0xFF00E676) else Color(0xFF888888),
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
-                        } else {
-                            null
-                        },
-                        modifier = if (compact) Modifier.height(34.dp) else Modifier,
-                    )
+                        }
+                    }
                 }
             }
         }
