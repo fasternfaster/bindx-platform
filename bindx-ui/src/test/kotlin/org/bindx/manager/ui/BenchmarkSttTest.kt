@@ -43,8 +43,8 @@ class BenchmarkSttTest {
             candidate = whisper,
             task = BenchmarkTask.STT,
             turns = listOf(
-                TurnResult(prompt = "a", response = "x", durationMs = 500, audioDurationMs = 2000, wordErrorRate = 0.1),
-                TurnResult(prompt = "b", response = "y", durationMs = 500, audioDurationMs = 2000, wordErrorRate = 0.3),
+                TurnResult(prompt = "a", response = "x", durationMs = 900, audioDurationMs = 2000, wordErrorRate = 0.1, generationMs = 500),
+                TurnResult(prompt = "b", response = "y", durationMs = 900, audioDurationMs = 2000, wordErrorRate = 0.3, generationMs = 500),
             ),
         )
         assertEquals(0.2, r.meanWordErrorRate!!, 1e-9)

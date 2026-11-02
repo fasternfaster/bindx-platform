@@ -148,6 +148,8 @@ data class SavedTurnResultData(
     val minThermalHeadroom: Float? = null,
     val tpsDropRatio: Double? = null,
     val peakTokPerSec: Double? = null,
+    /** Absent in saves from before generation-only RTF: those turns show RTF n/a. */
+    val generationMs: Long = 0L,
 ) {
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -175,6 +177,7 @@ data class SavedTurnResultData(
         minThermalHeadroom?.takeIf { it.isFinite() }?.let { o.put("minThermalHeadroom", it.toDouble()) }
         tpsDropRatio?.takeIf { it.isFinite() }?.let { o.put("tpsDropRatio", it) }
         peakTokPerSec?.takeIf { it.isFinite() }?.let { o.put("peakTokPerSec", it) }
+        if (generationMs > 0L) o.put("generationMs", generationMs)
         return o
     }
 
@@ -205,6 +208,7 @@ data class SavedTurnResultData(
             minThermalHeadroom = if (o.has("minThermalHeadroom")) o.getDouble("minThermalHeadroom").toFloat() else null,
             tpsDropRatio = if (o.has("tpsDropRatio")) o.getDouble("tpsDropRatio") else null,
             peakTokPerSec = if (o.has("peakTokPerSec")) o.getDouble("peakTokPerSec") else null,
+            generationMs = o.optLong("generationMs", 0L),
         )
     }
 }

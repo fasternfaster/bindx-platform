@@ -92,7 +92,7 @@ data class TurnResult(
     val evalPassed: Boolean? = null,
     /** TTS: synthesized audio length. STT: input clip length. */
     val audioDurationMs: Long = 0L,
-    /** Processing time / audio time (below 1.0 = faster than real time). */
+    /** Generation time / audio time (below 1.0 = faster than real time); 0 = generation time not reported. */
     val realTimeFactor: Double = 0.0,
     /** TTS: saved WAV for playback. */
     val audioPath: String? = null,
@@ -112,9 +112,18 @@ data class TurnResult(
     val tpsDropRatio: Double? = null,
     /** Fastest 16-token decode slice (tok/s); null = fewer than 17 tokens or not text. */
     val peakTokPerSec: Double? = null,
-    /** Speech: runtime generation time (InferenceStats.generationMs, no load or prompt read); 0 = not reported. Playground RTF only; the benchmark RTF uses [durationMs]. */
+    /**
+     * Speech: runtime generation time (InferenceStats.generationMs, no load or prompt read); for Android platform
+     * TTS the synthesize-to-file wall clock. 0 = not reported (and in saves from before generation-only RTF).
+     */
     val generationMs: Long = 0L,
-)
+) {
+    /** Platform TTS reports wall-clock synth time, not a runtime generation phase. */
+    val rtfWallClock: Boolean get() = backend == PlatformTts.BACKEND
+
+    /** Generation-only RTF; 0 (n/a) when the generation time was not reported. Never uses [durationMs]. */
+    val generationRtf: Double get() = BenchmarkSpeech.realTimeFactor(generationMs, audioDurationMs)
+}
 
 data class BenchmarkCandidateResult(
     val candidate: BenchmarkCandidate,
@@ -141,8 +150,14 @@ data class BenchmarkCandidateResult(
     val overallTokPerSec: Double
         get() = if (totalDurationMs > 0 && totalTokens > 0) (totalTokens * 1000.0) / totalDurationMs else 0.0
     val totalAudioMs: Long get() = turns.sumOf { it.audioDurationMs }
+    /** Sum of generation time / sum of audio; 0 (n/a) when any audio turn did not report generation time. */
     val overallRealTimeFactor: Double
-        get() = BenchmarkSpeech.realTimeFactor(turns.filter { it.audioDurationMs > 0 }.sumOf { it.durationMs }, totalAudioMs)
+        get() {
+            val audioTurns = turns.filter { it.audioDurationMs > 0 }
+            if (audioTurns.isEmpty() || audioTurns.any { it.generationMs <= 0L }) return 0.0
+            return BenchmarkSpeech.realTimeFactor(audioTurns.sumOf { it.generationMs }, audioTurns.sumOf { it.audioDurationMs })
+        }
+    val rtfWallClock: Boolean get() = turns.any { it.rtfWallClock }
     val isSpeech: Boolean get() = task != BenchmarkTask.TEXT
     val meanWordErrorRate: Double?
         get() = turns.mapNotNull { it.wordErrorRate }.takeIf { it.isNotEmpty() }?.average()
@@ -1723,7 +1738,7 @@ fun CandidateModelExecutionCard(
                         ) {
                             if (result.isSpeech) {
                                 MetricPill(label = if (result.task == BenchmarkTask.STT) "1st Token" else "1st Audio", value = if (displayTtft > 0) "${displayTtft}ms" else "---", color = Color(0xFF00B0FF))
-                                MetricPill(label = "RTF", value = BenchmarkSpeech.rtfText(result.overallRealTimeFactor), color = BenchmarkSpeech.rtfColor(result.overallRealTimeFactor))
+                                MetricPill(label = if (result.rtfWallClock) "RTF (wall-clock)" else "RTF (gen)", value = BenchmarkSpeech.rtfText(result.overallRealTimeFactor), color = BenchmarkSpeech.rtfColor(result.overallRealTimeFactor))
                                 MetricPill(label = "Audio", value = String.format("%.1fs", result.totalAudioMs / 1000.0), color = Color(0xFFCE93D8))
                             } else {
                                 MetricPill(label = "TTFT", value = if (displayTtft > 0) "${displayTtft}ms" else "---", color = Color(0xFF00B0FF))
@@ -1861,12 +1876,12 @@ fun CandidateModelExecutionCard(
                                 fontFamily = FontFamily.Monospace,
                             )
                         }
-                        if (result.isSpeech) BenchmarkSpeech.turnRtfLine(turn.durationMs, turn.audioDurationMs)?.let { line ->
+                        if (result.isSpeech) BenchmarkSpeech.turnRtfLine(turn.generationMs, turn.audioDurationMs, turn.rtfWallClock)?.let { line ->
                             Text(
                                 text = line,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = BenchmarkSpeech.rtfColor(turn.realTimeFactor),
+                                color = BenchmarkSpeech.rtfColor(turn.generationRtf),
                                 fontFamily = FontFamily.Monospace,
                             )
                         }
@@ -2556,10 +2571,10 @@ internal fun buildSummaryMatrixColumns(
     )
     if (hasText) cols += accelMatrixColumn()
     if (hasSpeech) {
-        // Primary speech metric (TTS and STT): processing time / audio duration, lower is better.
+        // Primary speech metric (TTS and STT): generation time / audio duration, lower is better; n/a when not reported.
         cols += SummaryMatrixColumn(
             id = "rtf", title = "RTF", width = 56.dp, color = BenchmarkSpeech.RTF_FAST_COLOR,
-            text = { r -> BenchmarkSpeech.rtfText(r.overallRealTimeFactor) },
+            text = { r -> BenchmarkSpeech.rtfCell(r.overallRealTimeFactor, r.rtfWallClock) },
             sortValue = { r -> r.overallRealTimeFactor.takeIf { it > 0 } },
             cellColor = { r -> BenchmarkSpeech.rtfColor(r.overallRealTimeFactor) },
             bold = { true },

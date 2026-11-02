@@ -84,7 +84,7 @@ class BenchmarkSpeechTest {
         val result = BenchmarkCandidateResult(
             candidate = cand,
             task = BenchmarkTask.TTS,
-            turns = listOf(TurnResult(prompt = "Hello", response = "", ttftMs = 120, durationMs = 500, audioDurationMs = 2000, realTimeFactor = 0.25, audioPath = "/x.wav")),
+            turns = listOf(TurnResult(prompt = "Hello", response = "", ttftMs = 120, durationMs = 900, audioDurationMs = 2000, realTimeFactor = 0.25, audioPath = "/x.wav", generationMs = 500)),
             totalDurationMs = 500,
             isFinished = true,
         )

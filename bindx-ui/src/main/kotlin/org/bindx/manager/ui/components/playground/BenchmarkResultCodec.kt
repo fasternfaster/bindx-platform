@@ -72,6 +72,7 @@ object BenchmarkResultCodec {
         minThermalHeadroom = t.minThermalHeadroom,
         tpsDropRatio = t.tpsDropRatio,
         peakTokPerSec = t.peakTokPerSec,
+        generationMs = t.generationMs,
     )
 
     fun toTurn(t: SavedTurnResultData) = TurnResult(
@@ -89,7 +90,8 @@ object BenchmarkResultCodec {
         durationMs = t.durationMs,
         evalPassed = t.evalPassed,
         audioDurationMs = t.audioDurationMs,
-        realTimeFactor = t.realTimeFactor,
+        // Saves from before generation-only RTF hold an end-to-end value; without generationMs it is not reused.
+        realTimeFactor = if (t.generationMs > 0L) t.realTimeFactor else 0.0,
         audioPath = t.audioPath,
         wordErrorRate = t.wordErrorRate,
         peakRssKb = t.peakRssKb,
@@ -99,6 +101,7 @@ object BenchmarkResultCodec {
         minThermalHeadroom = t.minThermalHeadroom,
         tpsDropRatio = t.tpsDropRatio,
         peakTokPerSec = t.peakTokPerSec,
+        generationMs = t.generationMs,
     )
 
     fun toSaved(candidate: BenchmarkCandidate, r: BenchmarkCandidateResult?) = SavedCandidateResultData(

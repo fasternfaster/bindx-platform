@@ -76,10 +76,11 @@ internal suspend fun runTtsBenchmarkTurn(
         val dir = audioDir.apply { mkdirs() }
         File(dir, "tts_${UUID.randomUUID()}.wav").apply { writeBytes(wav) }
     }
-    val rtf = BenchmarkSpeech.realTimeFactor(elapsedMs, audioMs)
+    // Generation-only RTF (no load or prompt read); n/a when the runtime did not report generation time.
+    val rtf = BenchmarkSpeech.realTimeFactor(generationMs, audioMs)
     return TurnResult(
         prompt = text,
-        response = String.format(Locale.US, "Audio %.1fs · RTF %.2f", audioMs / 1000.0, rtf),
+        response = String.format(Locale.US, "Audio %.1fs · RTF %s", audioMs / 1000.0, BenchmarkSpeech.rtfText(rtf)),
         ttftMs = if (firstAudio > 0L) firstAudio - start else 0L,
         durationMs = elapsedMs,
         audioDurationMs = audioMs,
@@ -103,6 +104,7 @@ internal suspend fun runPlatformTtsBenchmarkTurn(
 ): TurnResult {
     val dir = audioDir.apply { mkdirs() }
     val s = PlatformTts.synthesize(tts, text, candidate.voiceId, File(dir, "tts_${UUID.randomUUID()}.wav"))
+    // The OS engine reports no phases: RTF is the synthesize-to-file wall clock, labelled as such.
     val rtf = BenchmarkSpeech.realTimeFactor(s.totalMs, s.audioMs)
     return TurnResult(
         prompt = text,
@@ -113,6 +115,7 @@ internal suspend fun runPlatformTtsBenchmarkTurn(
         realTimeFactor = rtf,
         audioPath = s.file.absolutePath,
         backend = PlatformTts.BACKEND,
+        generationMs = s.totalMs,
     )
 }
 
@@ -154,6 +157,7 @@ internal suspend fun runSttBenchmarkTurn(
     val transcript = StringBuilder()
     var streamError: String? = null
     var peakRssKb = 0L
+    var generationMs = 0L
     client.streamEvents(sttBenchmarkRequest(candidate, wav))
         .catch { e -> streamError = e.message ?: "Stream error" }
         .collect { event ->
@@ -164,7 +168,10 @@ internal suspend fun runSttBenchmarkTurn(
                     transcript.append(event.text)
                     onToken(start, firstToken, tokens, transcript.toString())
                 }
-                is InferenceEvent.Complete -> peakRssKb = event.stats?.peakRssKb ?: 0L
+                is InferenceEvent.Complete -> {
+                    peakRssKb = event.stats?.peakRssKb ?: 0L
+                    generationMs = event.stats?.generationMs ?: 0L
+                }
                 is InferenceEvent.Error -> streamError = event.message
                 else -> {}
             }
@@ -182,8 +189,9 @@ internal suspend fun runSttBenchmarkTurn(
         tokens = tokens,
         durationMs = elapsedMs,
         audioDurationMs = clip.durationMs,
-        realTimeFactor = BenchmarkSpeech.realTimeFactor(elapsedMs, clip.durationMs),
+        realTimeFactor = BenchmarkSpeech.realTimeFactor(generationMs, clip.durationMs),
         wordErrorRate = BenchmarkSttInputs.wordErrorRate(clip.expectedTranscript, text),
         peakRssKb = peakRssKb,
+        generationMs = generationMs,
     )
 }

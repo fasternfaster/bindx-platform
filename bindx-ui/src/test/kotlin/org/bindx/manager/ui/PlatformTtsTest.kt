@@ -57,13 +57,15 @@ class PlatformTtsTest {
         val r = BenchmarkCandidateResult(
             BenchmarkCandidate(platform, voiceId = PlatformTts.DEFAULT_VOICE),
             task = BenchmarkTask.TTS,
-            turns = listOf(TurnResult(prompt = "p", response = "r", durationMs = 500, audioDurationMs = 2000, realTimeFactor = 0.25, backend = PlatformTts.BACKEND)),
+            turns = listOf(TurnResult(prompt = "p", response = "r", durationMs = 500, audioDurationMs = 2000, realTimeFactor = 0.25, backend = PlatformTts.BACKEND, generationMs = 500)),
             isFinished = true,
         )
         assertEquals("Platform", BenchmarkAcceleration.cellText(r))
         assertFalse(BenchmarkAcceleration.isMismatch(r))
         val cols = matrixColumnsFor(listOf(r), 1, false, false)
         assertEquals("---", cols.first { it.id == "peakram" }.text(r))
-        assertEquals("0.25", cols.first { it.id == "rtf" }.text(r))
+        // Wall-clock synth-to-file, marked in the cell and labelled in RTF_DEFINITION.
+        assertEquals("0.25*", cols.first { it.id == "rtf" }.text(r))
+        assertTrue(r.rtfWallClock)
     }
 }

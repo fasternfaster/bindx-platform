@@ -45,7 +45,12 @@ object BenchmarkSpeech {
         if (processingMs > 0 && audioMs > 0) processingMs.toDouble() / audioMs else 0.0
 
     const val RTF_DEFINITION =
-        "RTF = processing time \u00F7 audio duration (lower is better; below 1.0 is faster than real time)"
+        "RTF = generation time \u00F7 audio duration (model load and prompt read excluded; Total is separate; " +
+            "lower is better; below 1.0 is faster than real time). * = Android platform TTS, wall-clock " +
+            "synthesize-to-file. n/a = the runtime did not report generation time."
+
+    /** Marks a wall-clock RTF (Android platform TTS) in cells. */
+    const val WALL_CLOCK_MARK = "*"
 
     val RTF_FAST_COLOR = Color(0xFF00E676)
     val RTF_SLOW_COLOR = Color(0xFFFFA726)
@@ -60,14 +65,24 @@ object BenchmarkSpeech {
         else -> RTF_TOO_SLOW_COLOR
     }
 
+    /** "n/a" when the generation time was not reported (never the total time). */
     fun rtfText(rtf: Double?): String =
-        if (rtf == null || rtf <= 0.0) "---" else String.format(Locale.US, "%.2f", rtf)
+        if (rtf == null || rtf <= 0.0) "n/a" else String.format(Locale.US, "%.2f", rtf)
 
-    /** Results-page line for one speech turn, e.g. "RTF 0.42 = 1.20s processing / 2.86s audio". */
-    fun turnRtfLine(processingMs: Long, audioMs: Long): String? {
-        val rtf = realTimeFactor(processingMs, audioMs)
-        if (rtf <= 0.0) return null
-        return String.format(Locale.US, "RTF %.2f = %.2fs processing / %.2fs audio", rtf, processingMs / 1000.0, audioMs / 1000.0)
+    /** Matrix cell: [rtfText], with [WALL_CLOCK_MARK] when the value is wall-clock (platform TTS). */
+    fun rtfCell(rtf: Double?, wallClock: Boolean): String =
+        rtfText(rtf) + if (wallClock && rtf != null && rtf > 0.0) WALL_CLOCK_MARK else ""
+
+    /**
+     * Results-page line for one speech turn, e.g. "RTF 0.42 = 1.20s generation / 2.86s audio";
+     * null when there is no audio length.
+     */
+    fun turnRtfLine(generationMs: Long, audioMs: Long, wallClock: Boolean = false): String? {
+        if (audioMs <= 0L) return null
+        val rtf = realTimeFactor(generationMs, audioMs)
+        if (rtf <= 0.0) return "RTF n/a (generation time not reported)"
+        val what = if (wallClock) "wall-clock synth" else "generation"
+        return String.format(Locale.US, "RTF %.2f = %.2fs %s / %.2fs audio", rtf, generationMs / 1000.0, what, audioMs / 1000.0)
     }
 
     /** Next voice not yet benchmarked for this model, or null when all are used. */

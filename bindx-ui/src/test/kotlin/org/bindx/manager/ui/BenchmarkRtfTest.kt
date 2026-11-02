@@ -4,8 +4,10 @@ import org.bindx.core.Modality
 import org.bindx.manager.ui.components.playground.BenchmarkCandidate
 import org.bindx.manager.ui.components.playground.BenchmarkCandidateResult
 import org.bindx.manager.ui.components.playground.BenchmarkMatrixColumns
+import org.bindx.manager.ui.components.playground.BenchmarkResultCodec
 import org.bindx.manager.ui.components.playground.BenchmarkSpeech
 import org.bindx.manager.ui.components.playground.BenchmarkTask
+import org.bindx.manager.ui.components.playground.SavedTurnResultData
 import org.bindx.manager.ui.components.playground.TtsSamplePhrases
 import org.bindx.manager.ui.components.playground.TurnResult
 import org.bindx.manager.ui.components.playground.generateMarkdownSummary
@@ -24,8 +26,8 @@ class BenchmarkRtfTest {
         task = task,
         turns = listOf(
             TurnResult(
-                prompt = "p", response = "r", durationMs = procMs, audioDurationMs = audioMs,
-                realTimeFactor = BenchmarkSpeech.realTimeFactor(procMs, audioMs),
+                prompt = "p", response = "r", durationMs = procMs * 3, audioDurationMs = audioMs,
+                realTimeFactor = BenchmarkSpeech.realTimeFactor(procMs, audioMs), generationMs = procMs,
             ),
         ),
         totalDurationMs = procMs,
@@ -38,10 +40,37 @@ class BenchmarkRtfTest {
         assertEquals(BenchmarkSpeech.RTF_SLOW_COLOR, BenchmarkSpeech.rtfColor(1.2))
         assertEquals(BenchmarkSpeech.RTF_TOO_SLOW_COLOR, BenchmarkSpeech.rtfColor(2.0))
         assertEquals(BenchmarkSpeech.RTF_UNKNOWN_COLOR, BenchmarkSpeech.rtfColor(0.0))
-        assertEquals("---", BenchmarkSpeech.rtfText(null))
+        assertEquals("n/a", BenchmarkSpeech.rtfText(null))
         assertEquals("0.42", BenchmarkSpeech.rtfText(0.4234))
-        assertEquals("RTF 0.50 = 1.00s processing / 2.00s audio", BenchmarkSpeech.turnRtfLine(1000, 2000))
+        assertEquals("RTF 0.50 = 1.00s generation / 2.00s audio", BenchmarkSpeech.turnRtfLine(1000, 2000))
+        assertEquals("RTF 0.50 = 1.00s wall-clock synth / 2.00s audio", BenchmarkSpeech.turnRtfLine(1000, 2000, wallClock = true))
+        assertEquals("RTF n/a (generation time not reported)", BenchmarkSpeech.turnRtfLine(0, 2000))
         assertNull(BenchmarkSpeech.turnRtfLine(1000, 0))
+    }
+
+    @Test
+    fun rtfIsGenerationOnlyAndNeverFallsBackToTotal() {
+        // Total 1500 ms, generation 500 ms: RTF uses generation.
+        assertEquals(0.25, tts("a", 500, 2000).overallRealTimeFactor, 1e-9)
+        val noGen = tts("b", 500, 2000).let { r -> r.copy(turns = r.turns.map { it.copy(generationMs = 0) }) }
+        assertEquals(0.0, noGen.overallRealTimeFactor, 0.0)
+        assertEquals("n/a", matrixColumnsFor(listOf(noGen), 1, false, false).first { it.id == "rtf" }.text(noGen))
+        // One turn without generation time makes the whole RTF n/a rather than a partial sum.
+        val mixed = tts("c", 500, 2000).let { r -> r.copy(turns = r.turns + r.turns.map { it.copy(generationMs = 0) }) }
+        assertEquals(0.0, mixed.overallRealTimeFactor, 0.0)
+    }
+
+    @Test
+    fun oldSavesWithoutGenerationTimeShowNa() {
+        val cand = BenchmarkCandidate(PlaygroundModel(id = "old", displayName = "old", modality = Modality.TTS))
+        val old = SavedTurnResultData(prompt = "p", response = "r", durationMs = 500, audioDurationMs = 2000, realTimeFactor = 0.25)
+        val json = old.toJson()
+        assertFalse(json.has("generationMs"))
+        val turn = BenchmarkResultCodec.toTurn(SavedTurnResultData.fromJson(json))
+        assertEquals(0L, turn.generationMs)
+        assertEquals(0.0, turn.realTimeFactor, 0.0)
+        val r = BenchmarkCandidateResult(cand, task = BenchmarkTask.TTS, turns = listOf(turn), isFinished = true)
+        assertEquals("n/a", BenchmarkSpeech.rtfText(r.overallRealTimeFactor))
     }
 
     @Test
