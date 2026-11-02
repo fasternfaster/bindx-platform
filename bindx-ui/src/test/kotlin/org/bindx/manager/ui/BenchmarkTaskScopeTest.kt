@@ -83,6 +83,23 @@ class BenchmarkTaskScopeTest {
     }
 
     @Test
+    fun textPresetsAreNeverOfferedOrReusedForSpeech() {
+        val preset = SavedBenchmarkConfig(name = "Bakery Arithmetic", prompts = listOf("48 croissants..."))
+        val ttsSave = SavedBenchmarkConfig(name = "Bakery Arithmetic", task = "TTS", prompts = listOf("Hello"))
+        val merged = BenchmarkTaskScope.withPresets(listOf(ttsSave), listOf(preset))
+        // Only the task's own slots are offered; the old TTS save keeps its own name and is not a preset.
+        assertEquals(listOf(preset), BenchmarkTaskScope.offeredFor(merged, BenchmarkTask.TEXT))
+        assertEquals(listOf(ttsSave), BenchmarkTaskScope.offeredFor(merged, BenchmarkTask.TTS))
+        assertTrue(BenchmarkTaskScope.offeredFor(merged, BenchmarkTask.STT).isEmpty())
+        assertTrue(BenchmarkTaskScope.isPreset(preset, listOf(preset)))
+        assertFalse(BenchmarkTaskScope.isPreset(ttsSave, listOf(preset)))
+        // Switching from the preset: TTS opens the existing save, STT falls back instead of reusing the preset name.
+        assertEquals("Bakery Arithmetic", BenchmarkTaskScope.slotNameFor("Bakery Arithmetic", BenchmarkTask.TTS, merged, listOf(preset), "Quick"))
+        assertEquals("Quick", BenchmarkTaskScope.slotNameFor("Bakery Arithmetic", BenchmarkTask.STT, merged, listOf(preset), "Quick"))
+        assertEquals("Mine", BenchmarkTaskScope.slotNameFor("Mine", BenchmarkTask.STT, merged, listOf(preset), "Quick"))
+    }
+
+    @Test
     fun matrixAndCopyMdOnlySeeTheSelectedTask() {
         val stt = BenchmarkCandidate(PlaygroundModel(id = "whisper-base", displayName = "Whisper Base", modality = Modality.STT))
         val tts = BenchmarkCandidate(PlaygroundModel(id = "kokoro", displayName = "Kokoro", modality = Modality.TTS), voiceId = "A")

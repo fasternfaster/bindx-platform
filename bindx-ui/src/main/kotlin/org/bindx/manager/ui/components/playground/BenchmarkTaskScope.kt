@@ -47,6 +47,29 @@ internal object BenchmarkTaskScope {
         }
     }
 
+    /** Built-in presets are Text-only; a user save under a preset's name (any task) is not a preset. */
+    fun isPreset(c: SavedBenchmarkConfig, presets: List<SavedBenchmarkConfig>): Boolean = c in presets
+
+    /** Saved benchmarks offered on [task]: only that task's slots, so Text presets never show on TTS or STT. */
+    fun offeredFor(configs: List<SavedBenchmarkConfig>, task: BenchmarkTask): List<SavedBenchmarkConfig> =
+        configs.filter { task(it) == task }
+
+    /**
+     * Name of [task]'s slot when switching from [name]: the same name, unless [name] is a preset of another task and
+     * no user slot exists under it (then [fallback], so no TTS/STT slot is created under a Text preset's name).
+     */
+    fun slotNameFor(
+        name: String,
+        task: BenchmarkTask,
+        configs: List<SavedBenchmarkConfig>,
+        presets: List<SavedBenchmarkConfig>,
+        fallback: String,
+    ): String {
+        if (find(configs, name, task) != null) return name
+        val presetOfOtherTask = presets.any { it.name.equals(name, ignoreCase = true) && task(it) != task }
+        return if (presetOfOtherTask) fallback else name
+    }
+
     /** User saves plus presets; a preset is hidden only by a user save of the same (name, task) slot. */
     fun withPresets(userSaved: List<SavedBenchmarkConfig>, presets: List<SavedBenchmarkConfig>): List<SavedBenchmarkConfig> =
         userSaved + presets.filterNot { p -> userSaved.any { isSlot(it, p.name, task(p)) } }

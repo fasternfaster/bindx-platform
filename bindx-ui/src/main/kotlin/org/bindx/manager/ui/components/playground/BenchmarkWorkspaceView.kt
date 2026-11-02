@@ -257,7 +257,7 @@ fun BenchmarkWorkspaceView(
     // Dynamic prompt list: Initial prompt + optional follow-ups
     var prompts by remember {
         val initPrompts = initialConfig?.prompts?.takeIf { it.isNotEmpty() }
-            ?: listOf("Explain quantum computing in three clear, simple sentences.")
+            ?: listOf(DEFAULT_PROMPT)
         mutableStateOf(initPrompts)
     }
     var expectedAnswers by remember {
@@ -327,7 +327,7 @@ fun BenchmarkWorkspaceView(
 
     // Benchmark Suite Name & Management
     var currentBenchmarkName by remember {
-        mutableStateOf(initialConfig?.name ?: "Quick Benchmark")
+        mutableStateOf(initialConfig?.name ?: DEFAULT_BENCHMARK_NAME)
     }
     var showSaveDialog by remember { mutableStateOf(false) }
     var newBenchmarkNameInput by remember { mutableStateOf("") }
@@ -425,7 +425,7 @@ fun BenchmarkWorkspaceView(
     fun deleteSaved(config: SavedBenchmarkConfig) {
         BenchmarkStorageManager.deleteBenchmark(context, config.name, BenchmarkTaskScope.task(config))
         savedBenchmarks = BenchmarkStorageManager.loadAllMergedBenchmarks(context)
-        if (BenchmarkTaskScope.isSlot(config, currentBenchmarkName, benchmarkTask)) currentBenchmarkName = "Quick Benchmark"
+        if (BenchmarkTaskScope.isSlot(config, currentBenchmarkName, benchmarkTask)) currentBenchmarkName = DEFAULT_BENCHMARK_NAME
     }
 
     /** Opens one saved (name, task) slot: its inputs, candidates and only its own results. */
@@ -467,10 +467,18 @@ fun BenchmarkWorkspaceView(
         if (task == benchmarkTask) return
         // Keep this task's inputs and picks even before it has run, so coming back restores them.
         autoSaveResults(results, evenWithoutResults = true)
-        val slot = BenchmarkTaskScope.find(BenchmarkStorageManager.loadAllMergedBenchmarks(context), currentBenchmarkName, task)
+        val all = BenchmarkStorageManager.loadAllMergedBenchmarks(context)
+        // Text presets are Text-only: leaving one for TTS/STT opens that task's own slot, never one under the preset's name.
+        val name = BenchmarkTaskScope.slotNameFor(currentBenchmarkName, task, all, SAMPLE_BENCHMARKS, DEFAULT_BENCHMARK_NAME)
+        val slot = BenchmarkTaskScope.find(all, name, task)
         if (slot != null) {
             applyConfig(slot)
         } else {
+            if (name != currentBenchmarkName) {
+                currentBenchmarkName = name
+                prompts = listOf(DEFAULT_PROMPT)
+                expectedAnswers = listOf("")
+            }
             benchmarkTask = task
             results = emptyMap()
         }
@@ -656,7 +664,8 @@ fun BenchmarkWorkspaceView(
                         )
                         BenchmarkStorageManager.saveBenchmark(context, config)
                         val userSaved = BenchmarkStorageManager.loadAllBenchmarks(context)
-                        savedBenchmarks = SAMPLE_BENCHMARKS + userSaved.filterNot { u -> SAMPLE_BENCHMARKS.any { s -> s.name.equals(u.name, ignoreCase = true) } }
+                        // Same merge as everywhere else: a preset is hidden only by a save of its own (name, task) slot.
+                        savedBenchmarks = BenchmarkTaskScope.withPresets(userSaved, SAMPLE_BENCHMARKS)
                         currentBenchmarkName = name
                         showSaveDialog = false
                     },
@@ -796,8 +805,8 @@ fun BenchmarkWorkspaceView(
                         },
                     )
                     HorizontalDivider(color = Color(0xFF333333))
-                    savedBenchmarks.forEach { config ->
-                        val isPreset = SAMPLE_BENCHMARKS.any { it.name.equals(config.name, ignoreCase = true) }
+                    BenchmarkTaskScope.offeredFor(savedBenchmarks, benchmarkTask).forEach { config ->
+                        val isPreset = BenchmarkTaskScope.isPreset(config, SAMPLE_BENCHMARKS)
                         val isCurrent = BenchmarkTaskScope.isSlot(config, currentBenchmarkName, benchmarkTask)
                         DropdownMenuItem(
                             text = {
@@ -2847,6 +2856,10 @@ private fun evalLabel(r: BenchmarkCandidateResult): String {
         else -> "FAIL"
     }
 }
+
+/** Name of an unsaved benchmark, and its first prompt. */
+private const val DEFAULT_BENCHMARK_NAME = "Quick Benchmark"
+private const val DEFAULT_PROMPT = "Explain quantum computing in three clear, simple sentences."
 
 /** Yes/no prompt before deleting results (entry Remove, picker untoggle, saved benchmark Delete). */
 @Composable
