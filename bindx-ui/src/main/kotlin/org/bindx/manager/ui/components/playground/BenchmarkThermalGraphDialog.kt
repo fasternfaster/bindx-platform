@@ -51,8 +51,6 @@ fun BenchmarkThermalGraphDialog(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var showThresholds by remember { mutableStateOf(false) }
-
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -94,6 +92,19 @@ fun BenchmarkThermalGraphDialog(
             }
         }
 
+        BenchmarkThermalGraphPanel(points, startingTemp, Modifier.fillMaxWidth().weight(1f))
+    }
+}
+
+/** Readings, thresholds toggle, graph, legend and events: full screen in the dialog, beside the matrix in landscape. */
+@Composable
+fun BenchmarkThermalGraphPanel(
+    points: List<BenchmarkThermalPoint>,
+    startingTemp: Float,
+    modifier: Modifier = Modifier,
+) {
+    var showThresholds by remember { mutableStateOf(false) }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val minTemp = if (showThresholds) {
             minOf(points.map { minOf(it.tempCelsius, it.batteryTempCelsius) }.minOrNull() ?: startingTemp, startingTemp, 30.0f)
         } else {

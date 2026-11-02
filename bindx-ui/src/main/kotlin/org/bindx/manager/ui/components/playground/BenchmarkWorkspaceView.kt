@@ -32,7 +32,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -722,6 +724,8 @@ fun BenchmarkWorkspaceView(
             onStop = { cancelRequested = true },
             onBackToSetup = { isResultsViewActive = false },
             onOpenThermalGraph = { showThermalDialog = true },
+            thermalPoints = thermalPoints,
+            thermalStartingTemp = suiteStartingTemp,
             onCopyMarkdown = {
                 val md = generateMarkdownSummary(
                     taskResults.values.toList(), turnLabels, benchmarkSettings.enableAutomatedEval && benchmarkTask == BenchmarkTask.TEXT, benchmarkImages.map { it.name },
@@ -1508,6 +1512,8 @@ fun BenchmarkResultsFullScreen(
     onOpenThermalGraph: () -> Unit,
     onCopyMarkdown: () -> Unit,
     modifier: Modifier = Modifier,
+    thermalPoints: List<BenchmarkThermalPoint> = emptyList(),
+    thermalStartingTemp: Float = 0f,
 ) {
     val coroutineScope = rememberCoroutineScope()
     // Total pages = Candidates count + 1 (for Summary Matrix on final page)
@@ -1692,6 +1698,9 @@ fun BenchmarkResultsFullScreen(
                     benchmarkSettings = benchmarkSettings,
                     onCopyMarkdown = onCopyMarkdown,
                     onBack = onBackToSetup,
+                    onOpenThermalGraph = onOpenThermalGraph,
+                    thermalPoints = thermalPoints,
+                    thermalStartingTemp = thermalStartingTemp,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -2873,11 +2882,18 @@ fun BenchmarkSummaryMatrixView(
     benchmarkSettings: BenchmarkSettings? = null,
     onCopyMarkdown: () -> Unit,
     onBack: (() -> Unit)? = null,
+    onOpenThermalGraph: (() -> Unit)? = null,
+    thermalPoints: List<BenchmarkThermalPoint> = emptyList(),
+    thermalStartingTemp: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
     val matrixContext = LocalContext.current
     var hiddenColumns by remember { mutableStateOf(BenchmarkMatrixColumns.loadHidden(matrixContext)) }
     var showColumnsMenu by remember { mutableStateOf(false) }
+    var showOptionsMenu by remember { mutableStateOf(false) }
+    // Portrait: one options button (Columns, Copy MD, Thermal graph). Landscape: separate buttons, graph beside the matrix.
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val thermalBeside = landscape && onOpenThermalGraph != null
     val maxTurnCount = prompts.size.coerceAtLeast(results.maxOfOrNull { it.turns.size } ?: 1)
     val hasAnyEval = showEvalColumn && results.any { r -> r.turns.any { it.evalPassed != null } }
     val hasAnyReasoning = results.any { it.totalThoughtTokens > 0 }
@@ -2886,198 +2902,246 @@ fun BenchmarkSummaryMatrixView(
     }
     val columns = BenchmarkMatrixColumns.visible(allColumns, hiddenColumns)
     val menuColumns = allColumns
-    Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF16161A)),
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier
-                .padding(12.dp)
-                .fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF16161A)),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
+            modifier = Modifier.weight(if (thermalBeside) 1.6f else 1f).fillMaxHeight(),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                modifier = Modifier
+                    .padding(12.dp)
+                    .fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Summary Performance Matrix",
-                        color = Color.White,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (!benchmarkName.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
                         Text(
-                            text = benchmarkName,
-                            color = Color(0xFF00E676),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            text = "Summary Performance Matrix",
+                            color = Color.White,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                }
-                Box {
-                    Button(
-                        onClick = { showColumnsMenu = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF222228)),
-                        border = BorderStroke(1.dp, Color(0xFF333333)),
-                        shape = RoundedCornerShape(6.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
-                        Text("Columns", color = Color.White, fontSize = 11.sp)
-                    }
-                    DropdownMenu(expanded = showColumnsMenu, onDismissRequest = { showColumnsMenu = false }) {
-                        BenchmarkMatrixColumns.groups(menuColumns).forEach { (group, label) ->
-                            DropdownMenuItem(
-                                text = { Text(label, fontSize = 12.sp) },
-                                leadingIcon = { Checkbox(checked = group !in hiddenColumns, onCheckedChange = null) },
-                                onClick = {
-                                    hiddenColumns = BenchmarkMatrixColumns.toggle(hiddenColumns, group)
-                                    BenchmarkMatrixColumns.saveHidden(matrixContext, hiddenColumns)
-                                },
+                        if (!benchmarkName.isNullOrBlank()) {
+                            Text(
+                                text = benchmarkName,
+                                color = Color(0xFF00E676),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
-                }
-                Button(
-                    onClick = onCopyMarkdown,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF222228)),
-                    border = BorderStroke(1.dp, Color(0xFF333333)),
-                    shape = RoundedCornerShape(6.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(13.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Copy MD", color = Color(0xFF00E676), fontSize = 11.sp)
-                }
-                if (onBack != null) {
-                    Button(
-                        onClick = onBack,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF222228)),
-                        border = BorderStroke(1.dp, Color(0xFF333333)),
-                        shape = RoundedCornerShape(6.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Back", color = Color.White, fontSize = 11.sp)
-                    }
-                }
-            }
-
-            // Screenshot-friendly Settings Chip Header
-            if (benchmarkSettings != null) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color(0xFF1C1C22),
-                    border = BorderStroke(1.dp, Color(0xFF2A2A30)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("CTX: ${benchmarkSettings.contextWindow}", color = Color(0xFF81D4FA), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
-                        Text("MAX: ${benchmarkSettings.maxTokens}", color = Color(0xFF80CBC4), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
-                        Text("TEMP: ${benchmarkSettings.temperature}", color = Color(0xFFFFD54F), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
-                        Text("TOP-P: ${benchmarkSettings.topP}", color = Color(0xFFCE93D8), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
-                        Text("TOP-K: ${benchmarkSettings.topK}", color = Color(0xFFFFAB91), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
-                        Text("THOUGHT: ${benchmarkSettings.thoughtTier}", color = Color(0xFFB0BEC5), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
-                    }
-                }
-            }
-
-
-            var sortColumnId by remember { mutableStateOf<String?>(null) }
-            var sortAscending by remember { mutableStateOf(true) }
-            val sortColumn = columns.firstOrNull { it.id == sortColumnId }
-            val rows = if (sortColumn == null) results else sortMatrixRows(results, sortAscending, sortColumn.sortValue)
-
-            val horizontalScrollState = androidx.compose.foundation.rememberScrollState()
-            val verticalScrollState = androidx.compose.foundation.rememberScrollState()
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(verticalScrollState),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Box(modifier = Modifier.fillMaxWidth().horizontalScroll(horizontalScrollState)) {
-                    Column(
-                        modifier = Modifier.width(IntrinsicSize.Max).padding(vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        // Table Header (tap to sort)
-                        Row(
-                            modifier = Modifier
-                                .background(Color(0xFF222226), RoundedCornerShape(4.dp))
-                                .padding(vertical = 6.dp, horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            columns.forEach { col ->
-                                val isSorted = col.id == sortColumnId
-                                val arrow = if (!isSorted) "" else if (sortAscending) " \u25B2" else " \u25BC"
-                                Text(
-                                    text = col.title + arrow,
-                                    color = col.color,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Clip,
-                                    modifier = Modifier
-                                        .width(col.width)
-                                        .clickable {
-                                            if (isSorted) {
-                                                sortAscending = !sortAscending
-                                            } else {
-                                                sortColumnId = col.id
-                                                sortAscending = !col.numeric || col.lowerIsBetter
-                                            }
-                                        },
-                                )
-                            }
-                        }
-
-                        rows.forEach { res ->
-                            Row(
-                                modifier = Modifier.padding(vertical = 6.dp, horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Box {
+                        if (landscape) {
+                            Button(
+                                onClick = { showColumnsMenu = true },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF222228)),
+                                border = BorderStroke(1.dp, Color(0xFF333333)),
+                                shape = RoundedCornerShape(6.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             ) {
-                                columns.forEach { col ->
-                                    Text(
-                                        text = col.text(res),
-                                        color = col.cellColor(res),
-                                        fontSize = if (col.id == "format") 10.sp else 11.sp,
-                                        fontWeight = if (col.bold(res)) FontWeight.Bold else FontWeight.Normal,
-                                        fontFamily = if (col.monospace) FontFamily.Monospace else FontFamily.Default,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.width(col.width),
+                                Text("Columns", color = Color.White, fontSize = 11.sp)
+                            }
+                        } else {
+                            IconButton(onClick = { showOptionsMenu = true }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "Matrix options", tint = Color.White)
+                            }
+                            DropdownMenu(expanded = showOptionsMenu, onDismissRequest = { showOptionsMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Columns", fontSize = 12.sp) },
+                                    leadingIcon = { Icon(Icons.Default.ViewColumn, contentDescription = null) },
+                                    onClick = {
+                                        showOptionsMenu = false
+                                        showColumnsMenu = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Copy MD", fontSize = 12.sp) },
+                                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                                    onClick = {
+                                        showOptionsMenu = false
+                                        onCopyMarkdown()
+                                    },
+                                )
+                                if (onOpenThermalGraph != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Thermal graph", fontSize = 12.sp) },
+                                        leadingIcon = { Icon(Icons.Default.Thermostat, contentDescription = null) },
+                                        onClick = {
+                                            showOptionsMenu = false
+                                            onOpenThermalGraph()
+                                        },
                                     )
                                 }
                             }
                         }
+                        DropdownMenu(expanded = showColumnsMenu, onDismissRequest = { showColumnsMenu = false }) {
+                            BenchmarkMatrixColumns.groups(menuColumns).forEach { (group, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label, fontSize = 12.sp) },
+                                    leadingIcon = { Checkbox(checked = group !in hiddenColumns, onCheckedChange = null) },
+                                    onClick = {
+                                        hiddenColumns = BenchmarkMatrixColumns.toggle(hiddenColumns, group)
+                                        BenchmarkMatrixColumns.saveHidden(matrixContext, hiddenColumns)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    if (landscape) {
+                        Button(
+                            onClick = onCopyMarkdown,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF222228)),
+                            border = BorderStroke(1.dp, Color(0xFF333333)),
+                            shape = RoundedCornerShape(6.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(13.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Copy MD", color = Color(0xFF00E676), fontSize = 11.sp)
+                        }
+                    }
+                    if (onBack != null) {
+                        Button(
+                            onClick = onBack,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF222228)),
+                            border = BorderStroke(1.dp, Color(0xFF333333)),
+                            shape = RoundedCornerShape(6.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Back", color = Color.White, fontSize = 11.sp)
+                        }
                     }
                 }
-                org.bindx.runtime.common.ui.InfoTextLink(
-                    label = "About results",
-                    title = "About results",
-                    infoText = BenchmarkAboutResults.text(columns.map { it.id }.toSet(), results.map { it.task }.toSet()),
-                )
+
+                // Screenshot-friendly Settings Chip Header
+                if (benchmarkSettings != null) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFF1C1C22),
+                        border = BorderStroke(1.dp, Color(0xFF2A2A30)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("CTX: ${benchmarkSettings.contextWindow}", color = Color(0xFF81D4FA), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                            Text("MAX: ${benchmarkSettings.maxTokens}", color = Color(0xFF80CBC4), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                            Text("TEMP: ${benchmarkSettings.temperature}", color = Color(0xFFFFD54F), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                            Text("TOP-P: ${benchmarkSettings.topP}", color = Color(0xFFCE93D8), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                            Text("TOP-K: ${benchmarkSettings.topK}", color = Color(0xFFFFAB91), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                            Text("THOUGHT: ${benchmarkSettings.thoughtTier}", color = Color(0xFFB0BEC5), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                        }
+                    }
+                }
+
+
+                var sortColumnId by remember { mutableStateOf<String?>(null) }
+                var sortAscending by remember { mutableStateOf(true) }
+                val sortColumn = columns.firstOrNull { it.id == sortColumnId }
+                val rows = if (sortColumn == null) results else sortMatrixRows(results, sortAscending, sortColumn.sortValue)
+
+                val horizontalScrollState = androidx.compose.foundation.rememberScrollState()
+                val verticalScrollState = androidx.compose.foundation.rememberScrollState()
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(verticalScrollState),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth().horizontalScroll(horizontalScrollState)) {
+                        Column(
+                            modifier = Modifier.width(IntrinsicSize.Max).padding(vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            // Table Header (tap to sort)
+                            Row(
+                                modifier = Modifier
+                                    .background(Color(0xFF222226), RoundedCornerShape(4.dp))
+                                    .padding(vertical = 6.dp, horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                columns.forEach { col ->
+                                    val isSorted = col.id == sortColumnId
+                                    val arrow = if (!isSorted) "" else if (sortAscending) " \u25B2" else " \u25BC"
+                                    Text(
+                                        text = col.title + arrow,
+                                        color = col.color,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Clip,
+                                        modifier = Modifier
+                                            .width(col.width)
+                                            .clickable {
+                                                if (isSorted) {
+                                                    sortAscending = !sortAscending
+                                                } else {
+                                                    sortColumnId = col.id
+                                                    sortAscending = !col.numeric || col.lowerIsBetter
+                                                }
+                                            },
+                                    )
+                                }
+                            }
+
+                            rows.forEach { res ->
+                                Row(
+                                    modifier = Modifier.padding(vertical = 6.dp, horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    columns.forEach { col ->
+                                        Text(
+                                            text = col.text(res),
+                                            color = col.cellColor(res),
+                                            fontSize = if (col.id == "format") 10.sp else 11.sp,
+                                            fontWeight = if (col.bold(res)) FontWeight.Bold else FontWeight.Normal,
+                                            fontFamily = if (col.monospace) FontFamily.Monospace else FontFamily.Default,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.width(col.width),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    org.bindx.runtime.common.ui.InfoTextLink(
+                        label = "About results",
+                        title = "About results",
+                        infoText = BenchmarkAboutResults.text(columns.map { it.id }.toSet(), results.map { it.task }.toSet()),
+                    )
+                }
+            }
+        }
+        if (thermalBeside) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF141418),
+                border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            ) {
+                BenchmarkThermalGraphPanel(thermalPoints, thermalStartingTemp, Modifier.fillMaxSize().padding(10.dp))
             }
         }
     }
