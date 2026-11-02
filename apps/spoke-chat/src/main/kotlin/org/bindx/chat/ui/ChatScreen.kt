@@ -1,5 +1,6 @@
 package org.bindx.chat.ui
 
+import android.content.res.Configuration
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -15,7 +16,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Warning
-import android.content.res.Configuration
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,12 +36,12 @@ import kotlinx.coroutines.launch
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.ui.components.*
-import org.bindx.chat.ui.selection.ConversationalClipboardManager
 import org.bindx.chat.ui.statuschrome.rememberSpokeParkingSlots
 import org.bindx.chat.viewmodel.ChatViewModel
 import org.bindx.client.BindXClient
 import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.TtsOptionsDialog
+import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

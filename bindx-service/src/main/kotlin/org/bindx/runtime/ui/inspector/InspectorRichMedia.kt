@@ -47,6 +47,7 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import org.bindx.runtime.common.ui.MathSymbolFormatter
 import org.bindx.runtime.common.ui.markdown.CommonMarkdownRenderer
+import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
 
 /** True when the Inspector `Images` filter chip is off: images render as compact thumbnail bars (INSP-01.2.2). */
 val LocalInspectorImagesCollapsed = compositionLocalOf { false }

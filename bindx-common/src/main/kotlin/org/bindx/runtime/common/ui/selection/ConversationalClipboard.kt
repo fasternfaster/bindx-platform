@@ -1,13 +1,13 @@
-package org.bindx.chat.ui.selection
+package org.bindx.runtime.common.ui.selection
 
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 
 /**
- * Custom Compose [ClipboardManager] that intercepts copied selections to provide
- * conversational speaker attribution when text spans across multiple chat bubbles (SPOKE-01.2.1).
+ * Custom Compose [ClipboardManager] for BindX Inspector that provides
+ * conversational speaker attribution when text is copied across turns (SPOKE-01.2.1, INSP-05).
  *
- * - Single-bubble selection: copies raw selected text without prepending speaker labels.
+ * - Single-bubble selection: copies raw text without prepending speaker labels.
  * - Multi-bubble selection: injects "User:\n<text>\n\n<Model Name>:\n<text>" into the clipboard.
  */
 class ConversationalClipboardManager(
@@ -22,28 +22,52 @@ class ConversationalClipboardManager(
         val annotations = annotatedString.getStringAnnotations(TAG_BUBBLE_INFO, 0, annotatedString.length)
             .sortedBy { it.start }
 
-        // Determine how many distinct chat bubbles were included in this selection
         val distinctBubbleIds = annotations.map { it.item.substringBefore("||") }.distinct()
 
-        // If only 1 bubble (or no tags) was selected, copy raw text with NO prepended labels
+        // Single bubble (or untagged text): copy raw text with NO prepended labels
         if (distinctBubbleIds.size <= 1) {
             delegate.setText(annotatedString)
             return
         }
 
-        // Multi-bubble selection: format each bubble chunk with speaker attribution
+        val distinctSessionIds = annotations.mapNotNull {
+            val parts = it.item.split("||")
+            if (parts.size >= 3) parts[2].takeIf { s -> s.isNotBlank() } else null
+        }.distinct()
+
+        val isCrossSession = distinctSessionIds.size > 1
+
+        // Multi-bubble selection: format each bubble chunk with speaker (and optional session) attribution
         val formatted = buildString {
+            var lastSessionId: String? = null
             var lastBubbleId: String? = null
+
             for (range in annotations) {
-                val parts = range.item.split("||", limit = 2)
+                val parts = range.item.split("||")
                 val bubbleId = parts[0]
                 val speakerLabel = parts.getOrNull(1) ?: "Speaker"
-                val chunk = annotatedString.text.substring(range.start, range.end).trim()
+                val sessionId = parts.getOrNull(2)
+                val sessionHeader = parts.getOrNull(3) ?: sessionId
+
+                val start = range.start.coerceIn(0, annotatedString.text.length)
+                val end = range.end.coerceIn(start, annotatedString.text.length)
+                val chunk = annotatedString.text.substring(start, end).trim()
                 if (chunk.isEmpty()) continue
+
+                if (isCrossSession && !sessionId.isNullOrBlank() && sessionId != lastSessionId) {
+                    if (lastSessionId != null) {
+                        append("\n\n")
+                    }
+                    append("$sessionHeader:\n")
+                    lastSessionId = sessionId
+                    lastBubbleId = null
+                }
 
                 if (bubbleId != lastBubbleId) {
                     if (lastBubbleId != null) {
                         append("\n\n")
+                    } else if (isCrossSession && !sessionId.isNullOrBlank()) {
+                        append("\n")
                     }
                     append("$speakerLabel:\n")
                     lastBubbleId = bubbleId
@@ -67,10 +91,17 @@ class ConversationalClipboardManager(
         fun tagBubbleText(
             bubbleId: String,
             speakerLabel: String,
+            sessionId: String? = null,
+            sessionHeader: String? = null,
             text: CharSequence,
         ): AnnotatedString {
             val builder = AnnotatedString.Builder()
-            builder.pushStringAnnotation(tag = TAG_BUBBLE_INFO, annotation = "$bubbleId||$speakerLabel")
+            val tagPayload = if (!sessionId.isNullOrBlank()) {
+                "$bubbleId||$speakerLabel||$sessionId||${sessionHeader ?: sessionId}"
+            } else {
+                "$bubbleId||$speakerLabel"
+            }
+            builder.pushStringAnnotation(tag = TAG_BUBBLE_INFO, annotation = tagPayload)
             if (text is AnnotatedString) {
                 builder.append(text)
             } else {

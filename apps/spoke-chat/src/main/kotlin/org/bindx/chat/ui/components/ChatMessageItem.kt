@@ -36,9 +36,9 @@ import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.data.DisplayMessage
 import org.bindx.chat.data.MessageNode
 import org.bindx.chat.engine.ConversationEngine
-import org.bindx.chat.ui.selection.ConversationalClipboardManager
 import org.bindx.chat.ui.statuschrome.ParkingModality
 import org.bindx.runtime.common.stats.TurnPhases
+import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

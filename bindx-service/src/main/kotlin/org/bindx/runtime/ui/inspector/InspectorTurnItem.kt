@@ -36,6 +36,7 @@ import java.util.Date
 import java.util.Locale
 import org.bindx.runtime.common.ui.MathSymbolFormatter
 import org.bindx.runtime.common.ui.markdown.CommonMarkdownRenderer
+import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
 import org.bindx.runtime.data.db.AppliedImageGenSettings
 import org.bindx.runtime.data.db.InferenceAuditLog
 

@@ -1,7 +1,5 @@
 package org.bindx.chat.ui.components
 
-import org.bindx.runtime.common.ui.syntax.SyntaxHighlighter
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
@@ -39,10 +37,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.bindx.chat.ui.selection.ConversationalClipboardManager
 import org.bindx.runtime.common.ui.MathSymbolFormatter
 import org.bindx.runtime.common.ui.markdown.CommonMarkdownRenderer
 import org.bindx.runtime.common.ui.markdown.MarkdownParser
+import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
+import org.bindx.runtime.common.ui.syntax.SyntaxHighlighter
+import android.content.ClipData
 
 typealias MarkdownBlock = org.bindx.runtime.common.ui.markdown.MarkdownBlock
 
@@ -74,7 +74,7 @@ fun MarkdownText(
         fontStyle = fontStyle,
         tagText = { annotated ->
             if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
-                ConversationalClipboardManager.tagBubbleText(bubbleId, speakerLabel, annotated)
+                ConversationalClipboardManager.tagBubbleText(bubbleId, speakerLabel, text = annotated)
             } else {
                 annotated
             }
@@ -152,7 +152,7 @@ fun CodeBlockCard(
             }
             val finalCode = remember(highlightedCode, bubbleId, speakerLabel) {
                 if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
-                    ConversationalClipboardManager.tagBubbleText(bubbleId, speakerLabel, highlightedCode)
+                    ConversationalClipboardManager.tagBubbleText(bubbleId, speakerLabel, text = highlightedCode)
                 } else {
                     highlightedCode
                 }

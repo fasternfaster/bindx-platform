@@ -2,6 +2,7 @@ package org.bindx.runtime.ui.inspector
 
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
