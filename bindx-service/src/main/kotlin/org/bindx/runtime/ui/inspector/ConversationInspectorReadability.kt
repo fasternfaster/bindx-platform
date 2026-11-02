@@ -65,29 +65,13 @@ internal fun InspectorReadabilityFilters(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        InspectorFilterChip(
-            label = "Think",
-            selected = !hideThinkingTraces,
-            icon = Icons.Default.Psychology,
-            selectedContainer = Color(0xFF1E2830),
-            selectedAccent = Color(0xFFFFD54F),
-            onClick = { onHideThinkingTracesChange(!hideThinkingTraces) },
-        )
-        InspectorFilterChip(
-            label = "System",
-            selected = !hideSystemPrompts,
-            icon = Icons.Default.Settings,
-            selectedContainer = Color(0xFF1C2530),
-            selectedAccent = Color(0xFF80D8FF),
-            onClick = { onHideSystemPromptsChange(!hideSystemPrompts) },
-        )
-        InspectorFilterChip(
-            label = "Voice",
-            selected = !hideVoiceModalities,
-            icon = Icons.Default.RecordVoiceOver,
-            selectedContainer = Color(0xFF152019),
-            selectedAccent = Color(0xFF81C784),
-            onClick = { onHideVoiceModalitiesChange(!hideVoiceModalities) },
+        ReadabilityCoreChips(
+            hideThinkingTraces = hideThinkingTraces,
+            onHideThinkingTracesChange = onHideThinkingTracesChange,
+            hideSystemPrompts = hideSystemPrompts,
+            onHideSystemPromptsChange = onHideSystemPromptsChange,
+            hideVoiceModalities = hideVoiceModalities,
+            onHideVoiceModalitiesChange = onHideVoiceModalitiesChange,
         )
         InspectorFilterChip(
             label = "Silence/test",
@@ -233,29 +217,13 @@ internal fun InspectorFiltersDrawerContent(
             modifier = Modifier.padding(bottom = 2.dp),
         )
         // Prior chip colors restored in the drawer (not plain list rows).
-        InspectorFilterChip(
-            label = "Think",
-            selected = !hideThinkingTraces,
-            icon = Icons.Default.Psychology,
-            selectedContainer = Color(0xFF1E2830),
-            selectedAccent = Color(0xFFFFD54F),
-            onClick = { onHideThinkingTracesChange(!hideThinkingTraces) },
-        )
-        InspectorFilterChip(
-            label = "System",
-            selected = !hideSystemPrompts,
-            icon = Icons.Default.Settings,
-            selectedContainer = Color(0xFF1C2530),
-            selectedAccent = Color(0xFF80D8FF),
-            onClick = { onHideSystemPromptsChange(!hideSystemPrompts) },
-        )
-        InspectorFilterChip(
-            label = "Voice",
-            selected = !hideVoiceModalities,
-            icon = Icons.Default.RecordVoiceOver,
-            selectedContainer = Color(0xFF152019),
-            selectedAccent = Color(0xFF81C784),
-            onClick = { onHideVoiceModalitiesChange(!hideVoiceModalities) },
+        ReadabilityCoreChips(
+            hideThinkingTraces = hideThinkingTraces,
+            onHideThinkingTracesChange = onHideThinkingTracesChange,
+            hideSystemPrompts = hideSystemPrompts,
+            onHideSystemPromptsChange = onHideSystemPromptsChange,
+            hideVoiceModalities = hideVoiceModalities,
+            onHideVoiceModalitiesChange = onHideVoiceModalitiesChange,
         )
         InspectorFilterChip(
             label = "Images",
@@ -315,5 +283,41 @@ private fun InspectorFilterChip(
             selectedLabelColor = selectedAccent,
             selectedLeadingIconColor = selectedAccent,
         ),
+    )
+}
+
+/** The Think, System and Voice chips shared by the filter row and the drawer. */
+@Composable
+private fun ReadabilityCoreChips(
+    hideThinkingTraces: Boolean,
+    onHideThinkingTracesChange: (Boolean) -> Unit,
+    hideSystemPrompts: Boolean,
+    onHideSystemPromptsChange: (Boolean) -> Unit,
+    hideVoiceModalities: Boolean,
+    onHideVoiceModalitiesChange: (Boolean) -> Unit,
+) {
+    InspectorFilterChip(
+        label = "Think",
+        selected = !hideThinkingTraces,
+        icon = Icons.Default.Psychology,
+        selectedContainer = Color(0xFF1E2830),
+        selectedAccent = Color(0xFFFFD54F),
+        onClick = { onHideThinkingTracesChange(!hideThinkingTraces) },
+    )
+    InspectorFilterChip(
+        label = "System",
+        selected = !hideSystemPrompts,
+        icon = Icons.Default.Settings,
+        selectedContainer = Color(0xFF1C2530),
+        selectedAccent = Color(0xFF80D8FF),
+        onClick = { onHideSystemPromptsChange(!hideSystemPrompts) },
+    )
+    InspectorFilterChip(
+        label = "Voice",
+        selected = !hideVoiceModalities,
+        icon = Icons.Default.RecordVoiceOver,
+        selectedContainer = Color(0xFF152019),
+        selectedAccent = Color(0xFF81C784),
+        onClick = { onHideVoiceModalitiesChange(!hideVoiceModalities) },
     )
 }
