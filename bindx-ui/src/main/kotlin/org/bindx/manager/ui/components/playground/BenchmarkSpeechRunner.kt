@@ -141,6 +141,7 @@ internal suspend fun runSttBenchmarkTurn(
     clip: BenchmarkClip,
     onToken: (startMs: Long, firstTokenMs: Long, tokenCount: Int, transcript: String) -> Unit,
 ): TurnResult {
+    BenchmarkSttInputs.unsupportedReason(candidate.model.id)?.let { throw IllegalStateException(it) }
     val wav = readClipWav(clip)
     val start = System.currentTimeMillis()
     var firstToken = 0L
