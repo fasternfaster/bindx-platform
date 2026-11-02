@@ -48,6 +48,7 @@ data class BenchmarkThermalPoint(
 fun BenchmarkThermalGraphDialog(
     points: List<BenchmarkThermalPoint>,
     startingTemp: Float,
+    live: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -92,7 +93,7 @@ fun BenchmarkThermalGraphDialog(
             }
         }
 
-        BenchmarkThermalGraphPanel(points, startingTemp, Modifier.fillMaxWidth().weight(1f))
+        BenchmarkThermalGraphPanel(points, startingTemp, live, Modifier.fillMaxWidth().weight(1f))
     }
 }
 
@@ -101,6 +102,8 @@ fun BenchmarkThermalGraphDialog(
 fun BenchmarkThermalGraphPanel(
     points: List<BenchmarkThermalPoint>,
     startingTemp: Float,
+    /** A run is in progress, so samples may still arrive. */
+    live: Boolean,
     modifier: Modifier = Modifier,
 ) {
     var showThresholds by remember { mutableStateOf(false) }
@@ -203,7 +206,7 @@ fun BenchmarkThermalGraphPanel(
         ) {
             if (points.size < 2) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    Text("Collecting thermal samples...", color = Color.Gray, fontSize = 11.sp)
+                    Text(if (live) "Collecting thermal samples..." else "No thermal samples recorded", color = Color.Gray, fontSize = 11.sp)
                 }
             } else {
                 val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()

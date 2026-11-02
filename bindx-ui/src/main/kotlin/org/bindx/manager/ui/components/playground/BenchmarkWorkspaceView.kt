@@ -584,6 +584,7 @@ fun BenchmarkWorkspaceView(
         BenchmarkThermalGraphDialog(
             points = thermalPoints,
             startingTemp = suiteStartingTemp,
+            live = isBenchmarkRunning,
             onDismiss = { showThermalDialog = false },
             modifier = modifier,
         )
@@ -3116,7 +3117,7 @@ fun BenchmarkSummaryMatrixView(
                 border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             ) {
-                BenchmarkThermalGraphPanel(thermalPoints, thermalStartingTemp, Modifier.fillMaxSize().padding(10.dp))
+                BenchmarkThermalGraphPanel(thermalPoints, thermalStartingTemp, results.any { it.isRunning }, Modifier.fillMaxSize().padding(10.dp))
             }
         }
     }
