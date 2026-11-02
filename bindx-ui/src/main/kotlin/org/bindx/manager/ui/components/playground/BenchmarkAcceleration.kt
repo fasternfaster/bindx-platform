@@ -21,10 +21,10 @@ object BenchmarkAcceleration {
 
     fun label(profile: String?): String = profile ?: UNKNOWN_LABEL
 
-    /** Profile a new [model] entry starts on for [task]: its saved setting when that is selectable, else null. */
+    /** Profile a new [model] entry starts on for [task]: the Hub's concrete backend when selectable, else null (never AUTO). */
     fun defaultFor(model: PlaygroundModel, task: BenchmarkTask): String? =
         model.acceleration.trim().uppercase()
-            .takeIf { task == BenchmarkTask.TEXT && it in Acceleration.ALL && disabledReason(model, task, it) == null }
+            .takeIf { task == BenchmarkTask.TEXT && it != Acceleration.AUTO && it in Acceleration.ALL && disabledReason(model, task, it) == null }
 
     /** New entry for [model] on [task], starting on [defaultFor]. */
     fun newCandidate(model: PlaygroundModel, task: BenchmarkTask, voiceId: String? = null): BenchmarkCandidate =

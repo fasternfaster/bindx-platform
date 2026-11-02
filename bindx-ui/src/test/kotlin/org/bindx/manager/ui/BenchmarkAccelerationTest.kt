@@ -58,7 +58,9 @@ class BenchmarkAccelerationTest {
     @Test
     fun newEntriesStartOnTheSavedSettingAndSpeechHasNoProfile() {
         assertEquals("gemma|accel=GPU", BenchmarkAcceleration.newCandidate(litertGpu, BenchmarkTask.TEXT).uniqueKey)
-        assertEquals("AUTO", BenchmarkAcceleration.defaultFor(litert.copy(acceleration = "auto"), BenchmarkTask.TEXT))
+        // AUTO is never a new entry's default; the Hub reports the concrete backend.
+        assertNull(BenchmarkAcceleration.defaultFor(litert.copy(acceleration = "auto"), BenchmarkTask.TEXT))
+        assertEquals("NPU", BenchmarkAcceleration.defaultFor(litert.copy(acceleration = "npu"), BenchmarkTask.TEXT))
         assertNull(BenchmarkAcceleration.newCandidate(litertGpu, BenchmarkTask.STT).acceleration)
         assertNull(BenchmarkAcceleration.newCandidate(onnx.copy(acceleration = "CPU"), BenchmarkTask.TTS, "B").acceleration)
         // Unknown or unselectable saved setting: no profile, shown as a dash, never "Hub".

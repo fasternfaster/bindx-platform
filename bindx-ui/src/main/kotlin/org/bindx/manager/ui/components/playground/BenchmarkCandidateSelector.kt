@@ -348,7 +348,8 @@ fun BenchmarkCandidateDropdownSelector(
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = cand.displayLabel,
+                                                // Name only: voice and accel have their own controls in row 2.
+                                                text = cand.model.displayName,
                                                 color = Color.White,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.Medium,
