@@ -2968,12 +2968,9 @@ fun BenchmarkSummaryMatrixView(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("CTX: ${benchmarkSettings.contextWindow}", color = Color(0xFF81D4FA), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
-                            Text("MAX: ${benchmarkSettings.maxTokens}", color = Color(0xFF80CBC4), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
-                            Text("TEMP: ${benchmarkSettings.temperature}", color = Color(0xFFFFD54F), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
-                            Text("TOP-P: ${benchmarkSettings.topP}", color = Color(0xFFCE93D8), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
-                            Text("TOP-K: ${benchmarkSettings.topK}", color = Color(0xFFFFAB91), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
-                            Text("THOUGHT: ${benchmarkSettings.thoughtTier}", color = Color(0xFFB0BEC5), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                            BenchmarkSettingsHeader.items(benchmarkSettings, results.firstOrNull()?.task ?: BenchmarkTask.TEXT).forEach { item ->
+                                Text(item.text, color = Color(item.color), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                            }
                         }
                     }
                 }
