@@ -34,14 +34,15 @@ class BenchmarkSttSampleAndControlsTest {
         val perTask = BenchmarkTask.entries.map { task ->
             val ready = BenchmarkRunControls.inputsReady(task, prompts = listOf("Hi"), clipCount = 1)
             assertTrue("$task inputs", ready)
-            BenchmarkRunControls.state(selected, resultKeys = setOf("a"), inputsReady = ready, running = false)
+            BenchmarkRunControls.state(selected, untickedKeys = setOf("b"), resultKeys = setOf("a"), inputsReady = ready, running = false)
         }
         perTask.forEach {
-            assertEquals(listOf("Run", "View Results", "Re-run All", "Re-run Selected"), it.controls)
-            assertTrue(it.runEnabled && it.rerunAllEnabled && it.rerunSelectedEnabled)
-            assertEquals("Run Added Models (1)", it.runLabel)
-            assertEquals(listOf("b"), it.target.map { c -> c.model.id })
-            // Not-installed candidates are skipped (their old data is kept by resultsForRerun).
+            assertEquals(listOf("Run Selected", "View Results", "Re-run All"), it.controls)
+            assertTrue(it.runSelectedEnabled && it.rerunAllEnabled)
+            // Ticked and installed only; "b" is unticked, "gone" is not installed.
+            assertEquals("Run Selected (1)", it.runSelectedLabel)
+            assertEquals(listOf("a"), it.runSelected.map { c -> c.model.id })
+            // Re-run All ignores ticks; not-installed entries are skipped (their old data is kept by resultsForRerun).
             assertEquals(listOf("a", "b"), it.runnable.map { c -> c.model.id })
         }
     }
@@ -50,13 +51,17 @@ class BenchmarkSttSampleAndControlsTest {
     fun sttRunNeedsAClipAndACandidate() {
         assertFalse(BenchmarkRunControls.inputsReady(BenchmarkTask.STT, prompts = emptyList(), clipCount = 0))
         assertTrue(BenchmarkRunControls.inputsReady(BenchmarkTask.STT, prompts = emptyList(), clipCount = 1))
-        val noCand = BenchmarkRunControls.state(emptyList(), emptySet(), inputsReady = true, running = false)
-        assertFalse(noCand.runEnabled)
-        val fresh = BenchmarkRunControls.state(listOf(cand("w")), emptySet(), inputsReady = true, running = false)
-        assertTrue(fresh.runEnabled)
-        assertEquals("Run Benchmark (1 Models)", fresh.runLabel)
-        assertEquals(listOf("Run"), fresh.controls)
-        assertFalse(BenchmarkRunControls.state(listOf(cand("w")), emptySet(), inputsReady = true, running = true).runEnabled)
+        val noCand = BenchmarkRunControls.state(emptyList(), emptySet(), emptySet(), inputsReady = true, running = false)
+        assertFalse(noCand.runSelectedEnabled)
+        val fresh = BenchmarkRunControls.state(listOf(cand("w")), emptySet(), emptySet(), inputsReady = true, running = false)
+        assertTrue(fresh.runSelectedEnabled)
+        assertEquals("Run Selected (1)", fresh.runSelectedLabel)
+        assertEquals(listOf("Run Selected"), fresh.controls)
+        assertFalse(BenchmarkRunControls.state(listOf(cand("w")), emptySet(), emptySet(), inputsReady = true, running = true).runSelectedEnabled)
+        // Nothing ticked: Run Selected (0) is disabled.
+        val none = BenchmarkRunControls.state(listOf(cand("w")), setOf("w"), emptySet(), inputsReady = true, running = false)
+        assertEquals("Run Selected (0)", none.runSelectedLabel)
+        assertFalse(none.runSelectedEnabled)
         assertFalse(BenchmarkRunControls.inputsReady(BenchmarkTask.TTS, prompts = listOf(" "), clipCount = 3))
     }
 }

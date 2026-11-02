@@ -5,27 +5,22 @@ package org.bindx.manager.ui.components.playground
  * Only the turn inputs differ per task (prompts vs. clips); the controls and their rules do not.
  */
 internal data class BenchmarkRunControlsState(
-    /** Installed selected candidates (not-installed ones are skipped and keep their old data). */
+    /** Installed entries (Re-run All); not-installed ones are skipped and keep their old data. */
     val runnable: List<BenchmarkCandidate>,
-    /** Installed selected candidates without a result yet ("Run Added Models"). */
-    val unexecuted: List<BenchmarkCandidate>,
-    /** What the main Run button runs: not-yet-run candidates first, otherwise all runnable. */
-    val target: List<BenchmarkCandidate>,
-    val runEnabled: Boolean,
-    val runLabel: String,
+    /** Ticked, installed entries (Run Selected). */
+    val runSelected: List<BenchmarkCandidate>,
+    val runSelectedEnabled: Boolean,
+    val runSelectedLabel: String,
     val showRerunAll: Boolean,
     val rerunAllEnabled: Boolean,
-    val showRerunSelected: Boolean,
-    val rerunSelectedEnabled: Boolean,
     val showViewResults: Boolean,
 ) {
     /** Control names, for checking that every task exposes the same set. */
     val controls: List<String>
         get() = listOfNotNull(
-            "Run",
+            "Run Selected",
             "View Results".takeIf { showViewResults },
             "Re-run All".takeIf { showRerunAll },
-            "Re-run Selected".takeIf { showRerunSelected },
         )
 }
 
@@ -36,28 +31,21 @@ internal object BenchmarkRunControls {
 
     fun state(
         selected: Collection<BenchmarkCandidate>,
+        untickedKeys: Set<String>,
         resultKeys: Set<String>,
         inputsReady: Boolean,
         running: Boolean,
     ): BenchmarkRunControlsState {
         val runnable = selected.filter { it.isModelAvailable }
-        val unexecuted = runnable.filter { it.uniqueKey !in resultKeys }
+        val ticked = BenchmarkRunSelection.toRun(selected, untickedKeys)
         val hasResults = resultKeys.isNotEmpty()
-        val label = when {
-            hasResults && unexecuted.isNotEmpty() -> "Run Added Models (${unexecuted.size})"
-            runnable.isEmpty() && selected.isNotEmpty() -> "Models Unavailable to Re-run"
-            else -> "Run Benchmark (${runnable.size} Models)"
-        }
         return BenchmarkRunControlsState(
             runnable = runnable,
-            unexecuted = unexecuted,
-            target = unexecuted.ifEmpty { runnable },
-            runEnabled = !running && runnable.isNotEmpty() && inputsReady,
-            runLabel = label,
+            runSelected = ticked,
+            runSelectedEnabled = !running && ticked.isNotEmpty() && inputsReady,
+            runSelectedLabel = "Run Selected (${ticked.size})",
             showRerunAll = hasResults,
             rerunAllEnabled = !running && runnable.isNotEmpty() && inputsReady,
-            showRerunSelected = hasResults,
-            rerunSelectedEnabled = !running && runnable.isNotEmpty() && inputsReady,
             showViewResults = hasResults,
         )
     }

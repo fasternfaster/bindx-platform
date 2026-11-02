@@ -10,7 +10,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Assessment
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
@@ -83,6 +84,9 @@ fun BenchmarkCandidateDropdownSelector(
     completedCandidateKeys: Set<String> = emptySet(),
     onToggleCandidate: (BenchmarkCandidate) -> Unit,
     onRemoveCandidate: (BenchmarkCandidate) -> Unit,
+    /** Run Selected: entries not ticked to run. */
+    untickedKeys: Set<String> = emptySet(),
+    onToggleTick: (BenchmarkCandidate) -> Unit = {},
     onViewCandidateResult: (BenchmarkCandidate) -> Unit = {},
     requirements: List<ModalityRequirement> = emptyList(),
     /** Benchmark modality chips, locked on in the filter bar (no "All"). */
@@ -328,9 +332,19 @@ fun BenchmarkCandidateDropdownSelector(
                                 border = BorderStroke(1.dp, if (hasResults) Color(0xFF00E676).copy(alpha = 0.6f) else Color(0xFF383840)),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Column(modifier = Modifier.padding(start = 10.dp, end = 2.dp)) {
-                                    // Row 1: modality icon, name, Results, Remove.
+                                Column(modifier = Modifier.padding(start = 2.dp, end = 2.dp)) {
+                                    // Row 1: [check] (runs with Run Selected), modality icon, name, Results available, Remove.
                                     Row(verticalAlignment = Alignment.CenterVertically) {
+                                        val ticked = BenchmarkRunSelection.isTicked(cand, untickedKeys)
+                                        BenchmarkActionChip(
+                                            text = "",
+                                            icon = if (ticked && cand.isModelAvailable) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                                            color = if (ticked && cand.isModelAvailable) Color(0xFF00E676) else Color(0xFF9E9E9E),
+                                            enabled = cand.isModelAvailable,
+                                            onClick = { onToggleTick(cand) },
+                                            description = if (ticked) "Untick: skip on Run Selected" else "Tick: run on Run Selected",
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
                                         Icon(
                                             imageVector = getModalityIcon(cand.model.modality),
                                             contentDescription = null,
@@ -350,7 +364,7 @@ fun BenchmarkCandidateDropdownSelector(
                                         )
                                         if (hasResults) {
                                             BenchmarkActionChip(
-                                                text = "Results",
+                                                text = "Results available",
                                                 icon = Icons.Default.Assessment,
                                                 color = Color(0xFF00E676),
                                                 onClick = { onViewCandidateResult(cand) },
@@ -369,7 +383,7 @@ fun BenchmarkCandidateDropdownSelector(
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalArrangement = Arrangement.Center,
-                                        modifier = Modifier.padding(start = 20.dp),
+                                        modifier = Modifier.padding(start = 12.dp),
                                     ) {
                                         Text(
                                             text = cand.model.format,

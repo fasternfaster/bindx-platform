@@ -17,6 +17,8 @@ data class SavedBenchmarkConfig(
     val images: List<BenchmarkImage> = emptyList(),
     val task: String = BenchmarkTask.TEXT.name,
     val clips: List<BenchmarkClip> = emptyList(),
+    /** Entries not ticked to run (Run Selected); everything else, including new entries, is ticked. */
+    val untickedKeys: List<String> = emptyList(),
 ) {
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -50,6 +52,7 @@ data class SavedBenchmarkConfig(
         obj.put("images", BenchmarkVisionInputs.toJson(images))
         obj.put("task", task)
         obj.put("clips", BenchmarkSttInputs.toJson(clips))
+        obj.put("untickedKeys", JSONArray(untickedKeys))
 
         return obj
     }
@@ -117,6 +120,7 @@ data class SavedBenchmarkConfig(
                 images = BenchmarkVisionInputs.fromJson(obj.optJSONArray("images")),
                 task = BenchmarkTask.fromName(obj.optString("task", BenchmarkTask.TEXT.name)).name,
                 clips = BenchmarkSttInputs.fromJson(obj.optJSONArray("clips")),
+                untickedKeys = obj.optJSONArray("untickedKeys")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
             )
         }
     }

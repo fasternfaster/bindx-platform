@@ -4,10 +4,10 @@ Compare several models on the same task. They run one after another with the sam
 
 1. Pick the task: Text, TTS or STT.
 2. Add models and set each one's accelerator or voice.
-3. Tap **Run** and keep BindX open with the screen on until it finishes.
+3. Tick the entries to run, tap **Run Selected** and keep BindX open with the screen on until it finishes.
 4. Compare the results in the summary matrix.
 
-No need to run everything at once: add models to a saved benchmark later, and re-run single models with **Re-run Selected**.
+No need to run everything at once: add models to a saved benchmark later, and run only the ticked ones with **Run Selected**.
 
 ## Before you run
 

@@ -246,6 +246,8 @@ fun BenchmarkWorkspaceView(
             ?: availableModels.take(1).map { BenchmarkAcceleration.newCandidate(it, BenchmarkTask.fromName(initialConfig?.task)) }.toSet()
         mutableStateOf(initial)
     }
+    // Run Selected: entries the user unticked (new entries start ticked). Saved with the benchmark.
+    var untickedKeys by remember { mutableStateOf(initialConfig?.untickedKeys?.toSet() ?: emptySet()) }
 
     var benchmarkSettings by remember {
         mutableStateOf(initialConfig?.settings ?: BenchmarkSettings())
@@ -400,6 +402,7 @@ fun BenchmarkWorkspaceView(
             images = benchmarkImages,
             task = benchmarkTask.name,
             clips = benchmarkClips,
+            untickedKeys = BenchmarkRunSelection.saved(untickedKeys, selectedCandidates),
         )
         BenchmarkStorageManager.saveBenchmark(context, config)
         BenchmarkStorageManager.setLastActiveBenchmarkName(context, currentBenchmarkName)
@@ -451,6 +454,7 @@ fun BenchmarkWorkspaceView(
             )
         }
         if (candidatesList.isNotEmpty()) selectedCandidates = candidatesList.toSet()
+        untickedKeys = config.untickedKeys.toSet()
 
         // Restore previous runs and results matrix from saved config
         val restored = mutableMapOf<String, BenchmarkCandidateResult>()
@@ -481,6 +485,7 @@ fun BenchmarkWorkspaceView(
             }
             benchmarkTask = task
             results = emptyMap()
+            untickedKeys = emptySet()
         }
     }
 
@@ -631,6 +636,7 @@ fun BenchmarkWorkspaceView(
                             images = benchmarkImages,
                             task = benchmarkTask.name,
                             clips = benchmarkClips,
+                            untickedKeys = BenchmarkRunSelection.saved(untickedKeys, selectedCandidates),
                         )
                         BenchmarkStorageManager.saveBenchmark(context, config)
                         val userSaved = BenchmarkStorageManager.loadAllBenchmarks(context)
@@ -941,6 +947,12 @@ fun BenchmarkWorkspaceView(
                 if (entries.isNotEmpty()) requestRemoval(entries) else selectedCandidates = selectedCandidates + cand
             },
             onRemoveCandidate = { cand -> requestRemoval(listOf(cand)) },
+            untickedKeys = untickedKeys,
+            // Untick never confirms: it only skips the entry on the next Run Selected.
+            onToggleTick = { cand ->
+                untickedKeys = BenchmarkRunSelection.toggle(untickedKeys, cand)
+                autoSaveResults(results, evenWithoutResults = true)
+            },
             onViewCandidateResult = { cand ->
                 val candIndex = selectedCandidates.indexOfFirst { it.uniqueKey == cand.uniqueKey }
                 resultsInitialPageIndex = if (candIndex >= 0) candIndex else 0
@@ -1267,14 +1279,11 @@ fun BenchmarkWorkspaceView(
         }
 
         // Run controls: shared by Text, TTS and STT (outside the prompt card, which STT replaces with clips).
-        // Action Controls: Row 1 has View Results, Re-run All, Re-run Selected; Row 2 has full-width Run Benchmark
-        // Same controls for Text, TTS and STT (BenchmarkRunControls); only the turn inputs differ.
-        val runControls = BenchmarkRunControls.state(selectedCandidates, taskResults.keys, turnInputsReady, isBenchmarkRunning)
-        val runnableCandidates = runControls.runnable
-        val targetCandidates = runControls.target
+        // Row 1 (with results): View Results | Re-run All. Row 2: full-width Run Selected (N).
+        val runControls = BenchmarkRunControls.state(selectedCandidates, untickedKeys, taskResults.keys, turnInputsReady, isBenchmarkRunning)
 
-        val startRerun: (List<BenchmarkCandidate>) -> Unit = { runList ->
-            // Keep old data: only candidates that actually run get their entry replaced.
+        val startRun: (List<BenchmarkCandidate>) -> Unit = { runList ->
+            // Keep old data: only entries that actually run get their result replaced.
             results = BenchmarkInstallCheck.resultsForRerun(results, selectedCandidates.map { it.uniqueKey }.toSet())
             cancelRequested = false
             isBenchmarkRunning = true
@@ -1310,7 +1319,7 @@ fun BenchmarkWorkspaceView(
                         thermalPoints = thermalPoints + pt
                     },
                     onStatusChange = { idx, status, chromeStatus, modality ->
-                        currentRunningCandidateIndex = BenchmarkRerunSelection.displayIndex(selectedCandidates.toList(), runList, idx)
+                        currentRunningCandidateIndex = BenchmarkRunSelection.displayIndex(selectedCandidates.toList(), runList, idx)
                         cooldownStatusText = status
                         currentExecutionStatus = chromeStatus
                         currentActiveModality = modality
@@ -1332,26 +1341,12 @@ fun BenchmarkWorkspaceView(
                 autoSaveResults(results)
             }
         }
-        var showRerunSelectedDialog by remember { mutableStateOf(false) }
-        if (showRerunSelectedDialog) {
-            BenchmarkRerunSelectedDialog(
-                candidates = selectedCandidates.toList(),
-                onDismiss = { showRerunSelectedDialog = false },
-                onRun = { chosenKeys ->
-                    showRerunSelectedDialog = false
-                    val runList = BenchmarkRerunSelection.toRun(selectedCandidates.toList(), chosenKeys)
-                    if (runList.isNotEmpty()) startRerun(runList)
-                },
-            )
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // One row: View Results | Re-run All | Re-run Selected (equal widths, single-line labels); Run below.
             if (runControls.showViewResults) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1369,93 +1364,22 @@ fun BenchmarkWorkspaceView(
                         },
                         modifier = Modifier.weight(1f),
                     )
-                    // Re-runs every installed selected model.
+                    // Re-runs every installed entry, ticked or not.
                     BenchmarkRunRowButton(
                         label = "Re-run All",
                         icon = Icons.Default.Refresh,
                         color = Color(0xFFFFA726),
                         enabled = runControls.rerunAllEnabled,
-                        onClick = { startRerun(runnableCandidates) },
+                        onClick = { startRun(runControls.runnable) },
                         modifier = Modifier.weight(1f),
                     )
-                    // Re-runs only the ticked models; the others keep their results (Run cannot do this).
-                    if (runControls.showRerunSelected) {
-                        BenchmarkRunRowButton(
-                            label = "Re-run Selected",
-                            icon = Icons.Default.Refresh,
-                            color = Color(0xFFFFA726),
-                            enabled = runControls.rerunSelectedEnabled,
-                            onClick = { showRerunSelectedDialog = true },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
                 }
             }
 
-            // Row 2: Run Benchmark button on its own line so it has full width and never wraps
+            // Runs exactly the ticked, installed entries; the others keep their results.
             Button(
-                onClick = {
-                    if (runControls.runEnabled) {
-                        cancelRequested = false
-                        isBenchmarkRunning = true
-                        resultsInitialPageIndex = 0
-                        isResultsViewActive = true
-                        val snap = HardwareThermalMonitor.takeSnapshot(context)
-                        suiteStartingTemp = snap.socTempCelsius
-                        if (thermalPoints.isEmpty()) {
-                            thermalPoints = listOf(
-                                BenchmarkThermalPoint(
-                                    timestampMs = System.currentTimeMillis(),
-                                    tempCelsius = snap.socTempCelsius,
-                                    batteryTempCelsius = snap.batteryTempCelsius,
-                                    eventLabel = "Suite Started",
-                                )
-                            )
-                        }
-
-                        coroutineScope.launch {
-                            runSerialBenchmarkSuite(
-                                context = context,
-                                client = bindxClient,
-                                candidates = targetCandidates,
-                                prompts = turnLabels,
-                                expectedAnswers = expectedAnswers,
-                                images = benchmarkImages,
-                                clips = benchmarkClips,
-                                task = benchmarkTask,
-                                settings = benchmarkSettings,
-                                onUpdateResult = { res ->
-                                    results = results + (res.candidate.uniqueKey to res)
-                                },
-                                previousResult = { c -> results[c.uniqueKey] },
-                                onRecordThermalRaw = { pt ->
-                                    thermalPoints = thermalPoints + pt
-                                },
-                                onStatusChange = { idx, status, chromeStatus, modality ->
-                                    currentRunningCandidateIndex = BenchmarkRerunSelection.displayIndex(selectedCandidates.toList(), targetCandidates, idx)
-                                    cooldownStatusText = status
-                                    currentExecutionStatus = chromeStatus
-                                    currentActiveModality = modality
-                                },
-                                isCancelRequested = { cancelRequested },
-                                        isSkipCooldownRequested = { skipCooldownRequested },
-                                        onCooldownActive = { active ->
-                                            skipCooldownRequested = false
-                                            isCoolingDown = active
-                                        },
-                            )
-                            isBenchmarkRunning = false
-                            currentRunningCandidateIndex = -1
-                            cooldownStatusText = null
-                            isCoolingDown = false
-                            currentExecutionStatus = ModelChromeStatus.IDLE
-                            currentActiveModality = null
-                            sendUnloadBroadcast(context)
-                            autoSaveResults(results)
-                        }
-                    }
-                },
-                enabled = runControls.runEnabled,
+                onClick = { if (runControls.runSelectedEnabled) startRun(runControls.runSelected) },
+                enabled = runControls.runSelectedEnabled,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
                 shape = RoundedCornerShape(8.dp),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
@@ -1463,8 +1387,7 @@ fun BenchmarkWorkspaceView(
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                val btnLabel = runControls.runLabel
-                Text(btnLabel, color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(runControls.runSelectedLabel, color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
         }
     }

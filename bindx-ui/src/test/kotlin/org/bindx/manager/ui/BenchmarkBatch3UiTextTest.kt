@@ -44,7 +44,7 @@ class BenchmarkBatch3UiTextTest {
     @Test
     fun guidanceCoversThermalCooldownSetupAndIncrementalRuns() {
         val g = java.io.File("src/main/assets/" + FeatureTutorials.BENCHMARK.asset).readText()
-        listOf("100 \u00B0C", "Throttled", "cooldown", "case", "not charging", "out of the sun", "add models to a saved benchmark", "Re-run Selected", "Close other apps", "screen on", "Battery")
+        listOf("100 \u00B0C", "Throttled", "cooldown", "case", "not charging", "out of the sun", "add models to a saved benchmark", "Run Selected", "Close other apps", "screen on", "Battery")
             .forEach { assertTrue(it, g.contains(it)) }
     }
 
