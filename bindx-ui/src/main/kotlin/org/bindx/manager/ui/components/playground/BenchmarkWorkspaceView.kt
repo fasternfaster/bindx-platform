@@ -747,6 +747,7 @@ fun BenchmarkWorkspaceView(
                 val md = generateMarkdownSummary(
                     taskResults.values.toList(), turnLabels, benchmarkSettings.enableAutomatedEval && benchmarkTask == BenchmarkTask.TEXT, benchmarkImages.map { it.name },
                     hiddenColumns = BenchmarkMatrixColumns.loadHidden(context),
+                    task = benchmarkTask,
                 )
                 clipboardManager.setText(AnnotatedString(md))
             },
@@ -3125,18 +3126,28 @@ fun BenchmarkSummaryMatrixView(
     }
 }
 
+/** A table cell: pipes escaped and line breaks flattened so one row stays one row. */
+private fun markdownCell(text: String): String = text.replace("|", "\\|").replace(Regex("\\s*\\n\\s*"), " ")
+
 internal fun generateMarkdownSummary(
     results: List<BenchmarkCandidateResult>,
     prompts: List<String>,
     showEval: Boolean,
     imageNames: List<String> = emptyList(),
     hiddenColumns: Set<String> = emptySet(),
+    task: BenchmarkTask = BenchmarkTask.TEXT,
 ): String {
     val sb = StringBuilder()
     sb.appendLine("### BindX Serial Multi-Model Benchmark Report")
     if (imageNames.isNotEmpty()) sb.appendLine("**Test Images (every turn):** ${imageNames.joinToString(", ")}")
+    // Turn inputs: prompts (Text), phrases (TTS) or clip labels (STT).
+    val inputKind = when (task) {
+        BenchmarkTask.TEXT -> "Prompt"
+        BenchmarkTask.TTS -> "Text"
+        BenchmarkTask.STT -> "Clip"
+    }
     prompts.forEachIndexed { idx, p ->
-        sb.appendLine("**Turn ${idx + 1} Prompt:** \"$p\"")
+        sb.appendLine("**Turn ${idx + 1} $inputKind:** \"$p\"")
     }
     sb.appendLine()
     val maxTurnCount = prompts.size.coerceAtLeast(results.maxOfOrNull { it.turns.size } ?: 1)
@@ -3147,7 +3158,7 @@ internal fun generateMarkdownSummary(
     sb.appendLine("| " + columns.joinToString(" | ") { it.title } + " |")
     sb.appendLine("| " + columns.joinToString(" | ") { ":---:" } + " |")
     results.forEach { r ->
-        sb.appendLine("| " + columns.joinToString(" | ") { it.text(r) } + " |")
+        sb.appendLine("| " + columns.joinToString(" | ") { markdownCell(it.text(r)) } + " |")
     }
     if (columns.any { it.id == "rtf" }) {
         sb.appendLine()
