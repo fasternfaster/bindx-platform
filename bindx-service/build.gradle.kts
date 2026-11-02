@@ -10,21 +10,26 @@ val bindxBuildSd = (findProperty("bindx.buildSd") as String?)?.toBoolean() ?: fa
 
 // libonnxruntime.so for CMake (bindx_stt links it) and packaging, extracted from the resolved AARs:
 // arm64-v8a from onnxruntime-android-qnn (QNN EP), x86_64 (emulator) from the CPU onnxruntime-android
-// of the same version, which the QNN AAR does not ship.
+// of the same version, which the QNN AAR does not ship. On x86_64 that includes the Java API's JNI bridge
+// (libonnxruntime4j_jni.so): without it every ONNX session (Piper TTS) fails on the emulator with
+// UnsatisfiedLinkError. On arm64 the bridge comes with the QNN AAR itself.
 val ortVersion = libs.versions.onnxruntime.get()
 val ortJniDir = layout.buildDirectory.dir("ort-jni")
 val ortAars = mapOf(
-    "arm64-v8a" to "com.microsoft.onnxruntime:onnxruntime-android-qnn:$ortVersion@aar",
-    "x86_64" to "com.microsoft.onnxruntime:onnxruntime-android:$ortVersion@aar",
+    "arm64-v8a" to ("com.microsoft.onnxruntime:onnxruntime-android-qnn:$ortVersion@aar" to listOf("libonnxruntime.so")),
+    "x86_64" to ("com.microsoft.onnxruntime:onnxruntime-android:$ortVersion@aar" to listOf("libonnxruntime.so", "libonnxruntime4j_jni.so")),
 )
 val extractOnnxRuntime by tasks.registering(Sync::class) {
-    description = "Extracts libonnxruntime.so per ABI from the ONNX Runtime $ortVersion AARs."
-    ortAars.forEach { (abi, coordinates) ->
+    description = "Extracts the ONNX Runtime $ortVersion native libraries per ABI from the AARs."
+    ortAars.forEach { (abi, source) ->
+        val (coordinates, libs) = source
         val aar = configurations.detachedConfiguration(dependencies.create(coordinates)).apply { isTransitive = false }
-        from({ zipTree(aar.singleFile) }) {
-            include("jni/$abi/libonnxruntime.so")
-            eachFile { path = "$abi/libonnxruntime.so" }
-            includeEmptyDirs = false
+        libs.forEach { lib ->
+            from({ zipTree(aar.singleFile) }) {
+                include("jni/$abi/$lib")
+                eachFile { path = "$abi/$lib" }
+                includeEmptyDirs = false
+            }
         }
     }
     into(ortJniDir)
