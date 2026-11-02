@@ -37,7 +37,7 @@ fun MarketplaceSearchSection(
                 OutlinedTextField(
                     value = query,
                     onValueChange = onQueryChange,
-                    placeholder = { Text("Search 3M+ models (e.g. qwen, phi-3, deepseek)...", fontSize = 13.sp) },
+                    placeholder = { Text("Search 3M+ models...", fontSize = 13.sp) },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
                 )

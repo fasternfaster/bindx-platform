@@ -21,6 +21,12 @@ data class BenchmarkClip(
 
 /** STT benchmark inputs (Task 8): clip import, persistence and word error rate. */
 object BenchmarkSttInputs {
+    /** (i) text for the clips card: no model or vendor names (the app ships with no models). */
+    val CLIPS_INFO: String
+        get() = "\u2022 Each clip is one turn, up to ${MAX_CLIP_MS / 1000} s.\n" +
+            "\u2022 Speech-in LLMs take up to ${org.bindx.core.AudioMemoryHelper.MAX_CLIP_SECONDS} s per chunk; longer clips are cut near silence and the transcripts joined.\n" +
+            "\u2022 WER is scored against each clip's expected transcript."
+
     /**
      * Longest clip a benchmark turn takes: one speech-in request's budget ([SpeechInTranscription.MAX_REQUEST_SECONDS],
      * 10 chunks of 30 s for an LLM). A longer file is refused, never cut short.

@@ -1419,7 +1419,7 @@ fun SttPlaygroundHarness(
                                     Icon(Icons.Default.Info, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        "Non-streaming STT (Whisper) is limited to 30s. Use a Streaming STT model for files longer than 30s.",
+                                        "Non-streaming STT takes up to 30 s. Use a streaming STT model for longer files.",
                                         color = Color(0xFFF59E0B),
                                         fontSize = 11.sp,
                                     )

@@ -95,7 +95,7 @@ fun BenchmarkSettingsFullScreen(
         }
 
         Text(
-            text = "These calibration parameters are enforced equally across all selected models during the benchmark run to ensure zero variable drift.",
+            text = "Applied equally to every model.",
             color = Color(0xFFAAAAAA),
             fontSize = 12.sp,
         )

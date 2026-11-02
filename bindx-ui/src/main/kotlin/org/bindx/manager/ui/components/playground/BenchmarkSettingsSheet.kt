@@ -123,7 +123,7 @@ fun BenchmarkSettingsSheet(
             }
 
             Text(
-                text = "These parameters are enforced equally across all selected models during the benchmark run to prevent configuration bias.",
+                text = "Applied equally to every model.",
                 color = Color(0xFFAAAAAA),
                 fontSize = 11.5.sp,
             )
