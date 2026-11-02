@@ -44,6 +44,16 @@ class OnnxEngine(
 
     private val loadNanos = java.util.concurrent.atomic.AtomicLong()
 
+    /** Why the last session load for a model failed (cleared on success), so callers can say what is missing. */
+    private val loadErrors = ConcurrentHashMap<String, String>()
+
+    fun lastLoadError(modelId: String): String? = loadErrors[modelId]
+
+    private fun failed(modelId: String, t: Throwable): OrtSession? {
+        loadErrors[modelId] = "${t.javaClass.simpleName}: ${t.message}"
+        return null
+    }
+
     /**
      * Wall time this engine has spent creating sessions and reading model bytes, in ns. A turn reads it
      * before and after its work: the difference is the load inside that work.
@@ -82,12 +92,13 @@ class OnnxEngine(
         val session = env.createSession(path, options)
         loadNanos.addAndGet(System.nanoTime() - t0)
         activeSessions[modelId] = session
+        loadErrors.remove(modelId)
         Log.i(TAG, "Successfully loaded ONNX session '$modelId' from path: $path")
         session
     } catch (t: Throwable) {
         // UnsatisfiedLinkError is an Error, not Exception — must not kill the runtime process.
         Log.e(TAG, "Failed to load ONNX model from $path: ${t.message}", t)
-        null
+        failed(modelId, t)
     }
 
     /**
@@ -103,11 +114,12 @@ class OnnxEngine(
         val session = env.createSession(bytes, options)
         loadNanos.addAndGet(System.nanoTime() - t0)
         activeSessions[modelId] = session
+        loadErrors.remove(modelId)
         Log.i(TAG, "Successfully loaded ONNX session '$modelId' (${bytes.size} bytes)")
         session
     } catch (t: Throwable) {
         Log.e(TAG, "Failed to load ONNX model bytes for '$modelId': ${t.message}", t)
-        null
+        failed(modelId, t)
     }
 
     /**
@@ -132,11 +144,12 @@ class OnnxEngine(
                 loadSessionFromBytes(modelId, bytes)
             } else {
                 Log.e(TAG, "Could not read input stream from URI: $uri")
+                loadErrors[modelId] = "cannot read $uri"
                 null
             }
         } catch (t: Throwable) {
             Log.e(TAG, "Error loading ONNX session from URI $uri: ${t.message}", t)
-            null
+            failed(modelId, t)
         }
     }
 

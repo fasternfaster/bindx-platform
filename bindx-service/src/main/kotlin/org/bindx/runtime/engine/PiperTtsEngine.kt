@@ -425,10 +425,9 @@ class PiperTtsEngine(
             }
         }
 
-        throw MissingConfigException(
-            "Piper ONNX session not loaded for '$modelId' (uri=$modelUri). " +
-                "Re-register the voice or push onnx+json under app models storage.",
-        )
+        val cause = onnxEngine.lastLoadError(modelId)
+            ?: if (modelUri == null) "no model file registered" else "session was not created"
+        throw MissingConfigException("Piper ONNX session not loaded for '$modelId': $cause (uri=$modelUri).")
     }
 
     /**
