@@ -28,6 +28,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -351,8 +352,9 @@ fun BenchmarkCandidateDropdownSelector(
                                                 color = Color.White,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.Medium,
-                                                maxLines = 1,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
                                             )
                                         }
                                         // Second line: Format, status & availability notice
@@ -367,13 +369,6 @@ fun BenchmarkCandidateDropdownSelector(
                                                 fontSize = 10.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                             )
-                                            if (hasResults) {
-                                                Text(
-                                                    text = "• Results Available",
-                                                    color = Color(0xFF00E676),
-                                                    fontSize = 10.sp,
-                                                )
-                                            }
                                             val voiceOptions = if (cand.isModelAvailable && cand.voiceId != null) voicesFor(cand.model) else emptyList()
                                             if (voiceOptions.isNotEmpty()) {
                                                 val usedVoices = selectedCandidates.filter { it.model.id == cand.model.id }.map { it.voiceId }
@@ -433,15 +428,26 @@ fun BenchmarkCandidateDropdownSelector(
 
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         if (hasResults) {
-                                            IconButton(
-                                                onClick = { onViewCandidateResult(cand) },
-                                                modifier = Modifier.size(26.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Assessment,
-                                                    contentDescription = "View Model Results",
-                                                    tint = Color(0xFF00E676),
-                                                    modifier = Modifier.size(17.dp),
+                                            // "Results available" sits under the green icon so the format/voice line fits on one line.
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                IconButton(
+                                                    onClick = { onViewCandidateResult(cand) },
+                                                    modifier = Modifier.size(26.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Assessment,
+                                                        contentDescription = "View Model Results",
+                                                        tint = Color(0xFF00E676),
+                                                        modifier = Modifier.size(17.dp),
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "Results\navailable",
+                                                    color = Color(0xFF00E676),
+                                                    fontSize = 8.5.sp,
+                                                    lineHeight = 9.sp,
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = 2,
                                                 )
                                             }
                                         }
