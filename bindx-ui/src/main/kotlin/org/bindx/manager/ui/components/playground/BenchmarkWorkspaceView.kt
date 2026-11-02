@@ -236,8 +236,8 @@ fun BenchmarkWorkspaceView(
                         BenchmarkResultCodec.keysOf(cfg),
                     )
                 }
-                .filter { it.isModelAvailable }
-            if (matching.isNotEmpty()) matching.toSet() else null
+            // Same as applyConfig: a saved slot reopens exactly its entries, not-installed ones included; presets keep the default.
+            if (matching.isNotEmpty() || !BenchmarkTaskScope.isPreset(cfg, SAMPLE_BENCHMARKS)) matching.toSet() else null
         }
         val initial = candidatesFromConfig
             ?: if (initialTask == BenchmarkTask.TEXT) {
@@ -246,6 +246,17 @@ fun BenchmarkWorkspaceView(
                 emptySet()
             }
         mutableStateOf(initial)
+    }
+    // Installed models can change (model list still loading, or a file moved): entries follow availability.
+    LaunchedEffect(availableModels) {
+        selectedCandidates = selectedCandidates.map { c ->
+            val m = availableModels.firstOrNull { it.id == c.model.id }
+            when {
+                m != null && !c.isModelAvailable -> c.copy(model = m, isModelAvailable = true)
+                m == null && c.isModelAvailable -> c.copy(isModelAvailable = false)
+                else -> c
+            }
+        }.toSet()
     }
     // Run Selected: entries the user unticked (new entries start ticked). Saved with the benchmark.
     var untickedKeys by remember { mutableStateOf(initialConfig?.untickedKeys?.toSet() ?: emptySet()) }
@@ -1410,13 +1421,13 @@ fun BenchmarkWorkspaceView(
                         },
                         modifier = Modifier.weight(1f),
                     )
-                    // Re-runs every installed entry, ticked or not.
+                    // Re-runs every entry, ticked or not; not-installed ones are marked Skipped and keep their results.
                     BenchmarkRunRowButton(
                         label = "Re-run All",
                         icon = Icons.Default.Refresh,
                         color = Color(0xFFFFA726),
                         enabled = runControls.rerunAllEnabled,
-                        onClick = { startRun(runControls.runnable) },
+                        onClick = { startRun(runControls.rerunAll) },
                         modifier = Modifier.weight(1f),
                     )
                 }

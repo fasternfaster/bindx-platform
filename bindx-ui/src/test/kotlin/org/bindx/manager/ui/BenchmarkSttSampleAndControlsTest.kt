@@ -44,6 +44,8 @@ class BenchmarkSttSampleAndControlsTest {
             assertEquals(listOf("a"), it.runSelected.map { c -> c.model.id })
             // Re-run All ignores ticks; not-installed entries are skipped (their old data is kept by resultsForRerun).
             assertEquals(listOf("a", "b"), it.runnable.map { c -> c.model.id })
+            // Re-run All includes the not-installed entry so the run marks it Skipped.
+            assertEquals(listOf("a", "b", "gone"), it.rerunAll.map { c -> c.model.id })
         }
     }
 

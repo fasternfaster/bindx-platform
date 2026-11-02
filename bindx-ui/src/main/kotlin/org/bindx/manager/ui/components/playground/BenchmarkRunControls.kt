@@ -5,8 +5,10 @@ package org.bindx.manager.ui.components.playground
  * Only the turn inputs differ per task (prompts vs. clips); the controls and their rules do not.
  */
 internal data class BenchmarkRunControlsState(
-    /** Installed entries (Re-run All); not-installed ones are skipped and keep their old data. */
+    /** Installed entries; Re-run All is enabled only when there is at least one. */
     val runnable: List<BenchmarkCandidate>,
+    /** Every entry, ticked or not (Re-run All). Not-installed ones are marked "Skipped: not installed" in the run and keep their old data. */
+    val rerunAll: List<BenchmarkCandidate>,
     /** Ticked, installed entries (Run Selected). */
     val runSelected: List<BenchmarkCandidate>,
     val runSelectedEnabled: Boolean,
@@ -41,6 +43,7 @@ internal object BenchmarkRunControls {
         val hasResults = resultKeys.isNotEmpty()
         return BenchmarkRunControlsState(
             runnable = runnable,
+            rerunAll = selected.toList(),
             runSelected = ticked,
             runSelectedEnabled = !running && ticked.isNotEmpty() && inputsReady,
             runSelectedLabel = "Run Selected (${ticked.size})",

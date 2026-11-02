@@ -396,6 +396,20 @@ fun BenchmarkCandidateDropdownSelector(
                                                 modifier = Modifier.align(Alignment.CenterVertically),
                                             )
                                         }
+                                        // Not installed: voice/accel as plain text so variants of one model stay distinguishable.
+                                        if (!cand.isModelAvailable) {
+                                            listOfNotNull(
+                                                cand.voiceId?.let { "Voice: $it" },
+                                                cand.acceleration?.let { "Accel: ${BenchmarkAcceleration.label(it)}" },
+                                            ).forEach { label ->
+                                                Text(
+                                                    text = label,
+                                                    color = Color(0xFFAAAAAA),
+                                                    fontSize = 10.5.sp,
+                                                    modifier = Modifier.align(Alignment.CenterVertically),
+                                                )
+                                            }
+                                        }
                                         val voiceOptions = if (cand.isModelAvailable && cand.voiceId != null) voicesFor(cand.model) else emptyList()
                                         if (voiceOptions.isNotEmpty()) {
                                             val usedVoices = selectedCandidates.filter { it.model.id == cand.model.id }.map { it.voiceId }
