@@ -665,7 +665,7 @@ fun BenchmarkWorkspaceView(
             currentActiveModality = currentActiveModality,
             currentTempCelsius = HardwareThermalMonitor.getBatteryTemperature(context),
             initialPageIndex = resultsInitialPageIndex,
-            showEvalColumn = benchmarkSettings.enableAutomatedEval,
+            showEvalColumn = benchmarkSettings.enableAutomatedEval && benchmarkTask == BenchmarkTask.TEXT,
             benchmarkName = currentBenchmarkName,
             benchmarkSettings = benchmarkSettings,
             onStop = { cancelRequested = true },
@@ -673,7 +673,7 @@ fun BenchmarkWorkspaceView(
             onOpenThermalGraph = { showThermalDialog = true },
             onCopyMarkdown = {
                 val md = generateMarkdownSummary(
-                    taskResults.values.toList(), turnLabels, benchmarkSettings.enableAutomatedEval, benchmarkImages.map { it.name },
+                    taskResults.values.toList(), turnLabels, benchmarkSettings.enableAutomatedEval && benchmarkTask == BenchmarkTask.TEXT, benchmarkImages.map { it.name },
                     hiddenColumns = BenchmarkMatrixColumns.loadHidden(context),
                 )
                 clipboardManager.setText(AnnotatedString(md))
@@ -1006,7 +1006,7 @@ fun BenchmarkWorkspaceView(
         ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Benchmark Evaluation Prompt(s)",
+                    text = if (benchmarkTask == BenchmarkTask.TTS) "Text to Speak" else "Benchmark Evaluation Prompt(s)",
                     color = Color.White,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
@@ -1026,6 +1026,11 @@ fun BenchmarkWorkspaceView(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (benchmarkTask == BenchmarkTask.TTS && promptText.isNotBlank() && !isBenchmarkRunning) {
+                                    PlaygroundPromptClearButton(onClick = {
+                                        prompts = prompts.mapIndexed { i, txt -> if (i == index) "" else txt }
+                                    })
+                                }
                                 val isExpanded = expandedPromptIndex == index
                                 IconButton(
                                     onClick = { expandedPromptIndex = if (isExpanded) null else index },
@@ -1084,9 +1089,9 @@ fun BenchmarkWorkspaceView(
                             maxLines = if (isCurrentExpanded) 16 else 3,
                         )
 
-                        // Automated Expected Answer input (Optional for TEXT_LLM eval)
+                        // Automated Expected Answer input (Optional for TEXT_LLM eval); meaningless for TTS, so omitted.
                         val curExpected = expectedAnswers.getOrNull(index) ?: ""
-                        Row(
+                        if (benchmarkTask != BenchmarkTask.TTS) Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 2.dp),

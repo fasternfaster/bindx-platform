@@ -484,20 +484,10 @@ fun TtsPlaygroundHarness(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (promptText.isNotBlank()) {
-                        TextButton(
-                            onClick = {
-                                stopAll()
-                                promptText = ""
-                            },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                        ) {
-                            Text(
-                                text = "Clear",
-                                color = Color(0xFF00E676),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
+                        PlaygroundPromptClearButton(onClick = {
+                            stopAll()
+                            promptText = ""
+                        })
                     }
                     Button(
                         onClick = {

@@ -592,18 +592,7 @@ fun ImagePlaygroundHarness(
                         fontWeight = FontWeight.Medium,
                     )
                     if (promptText.isNotBlank() && !isGenerating) {
-                        TextButton(
-                            onClick = { promptText = "" },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                            modifier = Modifier.height(24.dp),
-                        ) {
-                            Text(
-                                text = "Clear",
-                                color = Color(0xFFEC4899),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
+                        PlaygroundPromptClearButton(onClick = { promptText = "" }, color = Color(0xFFEC4899))
                     }
                 }
 
