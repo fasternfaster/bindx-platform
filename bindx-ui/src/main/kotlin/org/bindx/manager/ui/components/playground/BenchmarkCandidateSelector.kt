@@ -1,5 +1,6 @@
 package org.bindx.manager.ui.components.playground
 
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -335,7 +336,7 @@ fun BenchmarkCandidateDropdownSelector(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Column(modifier = Modifier.padding(start = 2.dp, end = 2.dp)) {
-                                    // Row 1: [check] (runs with Run Selected), modality icon, name, Results available, Remove.
+                                    // Row 1: [check] (runs with Run Selected), modality icon, name (2 lines), Remove.
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         val ticked = BenchmarkRunSelection.isTicked(cand, untickedKeys)
                                         BenchmarkActionChip(
@@ -364,15 +365,6 @@ fun BenchmarkCandidateDropdownSelector(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f),
                                         )
-                                        if (hasResults) {
-                                            BenchmarkActionChip(
-                                                text = "Results available",
-                                                icon = Icons.Default.Assessment,
-                                                color = Color(0xFF00E676),
-                                                onClick = { onViewCandidateResult(cand) },
-                                                description = "View Model Results",
-                                            )
-                                        }
                                         BenchmarkActionChip(
                                             text = "",
                                             icon = Icons.Default.Close,
@@ -381,11 +373,12 @@ fun BenchmarkCandidateDropdownSelector(
                                             description = "Remove",
                                         )
                                     }
-                                    // Row 2: format, then voice / accel controls.
+                                    // Row 2: format, then voice / accel controls; the results button on the right.
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalArrangement = Arrangement.Center,
-                                        modifier = Modifier.padding(start = 12.dp),
+                                        modifier = Modifier.padding(start = 12.dp).weight(1f),
                                     ) {
                                         Text(
                                             text = cand.model.format,
@@ -442,6 +435,8 @@ fun BenchmarkCandidateDropdownSelector(
                                             )
                                         }
                                     }
+                                    if (hasResults) BenchmarkResultsButton(onClick = { onViewCandidateResult(cand) })
+                                    }
                                     // Row 3: states only (not installed is one of them).
                                     val states = entryStates(cand)
                                     if (states.isNotEmpty()) {
@@ -472,6 +467,28 @@ fun BenchmarkCandidateDropdownSelector(
                 }
             }
         }
+    }
+}
+
+/** Compact results button: the green results icon with "Results available" beneath it; the whole block is tappable. */
+@Composable
+private fun BenchmarkResultsButton(onClick: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .padding(start = 4.dp, end = 4.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClickLabel = "View Model Results", onClick = onClick)
+            .semantics { contentDescription = "View Model Results" }
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Default.Assessment,
+            contentDescription = null,
+            tint = Color(0xFF00E676),
+            modifier = Modifier.size(18.dp),
+        )
+        Text("Results available", color = Color(0xFF00E676), fontSize = 9.sp, maxLines = 1)
     }
 }
 
