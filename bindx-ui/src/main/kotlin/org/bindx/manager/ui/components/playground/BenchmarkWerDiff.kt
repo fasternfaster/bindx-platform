@@ -26,6 +26,10 @@ import androidx.compose.ui.unit.sp
 
 /** Optional word-level WER diff on STT results: off by default, the choice is remembered. */
 internal object BenchmarkWerDiff {
+    /** Legend for the diff colours/marks, shown in the (i) dialog instead of inline. */
+    const val LEGEND =
+        "\u2022 Struck through = the expected word\n\u2022 \u2192 = heard as a different word\n\u2022 - = missing word\n\u2022 + = extra word"
+
     private const val PREFS_NAME = "bindx_benchmarks_store"
     private const val KEY_SHOW = "show_wer_word_diff"
     private var shown: MutableState<Boolean>? = null
@@ -89,33 +93,39 @@ internal fun BenchmarkWerLine(wer: Double, expected: String, actual: String) {
     val context = LocalContext.current
     val shown = BenchmarkWerDiff.shownState(context)
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = String.format("WER %.1f%% (Expected: \"%s\")", wer * 100, expected),
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (wer == 0.0) Color(0xFF00E676) else Color(0xFFFFD54F),
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = if (shown.value) "Hide word diff" else "Word diff",
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF00B0FF),
-                modifier = Modifier
-                    .clickable { BenchmarkWerDiff.setShown(context, !shown.value) }
-                    .padding(start = 8.dp, top = 2.dp, bottom = 2.dp),
-            )
-        }
+        Text(
+            text = String.format("WER %.1f%% (Expected: \"%s\")", wer * 100, expected),
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (wer == 0.0) Color(0xFF00E676) else Color(0xFFFFD54F),
+            fontFamily = FontFamily.Monospace,
+        )
+        // Own line so it never squeezes the expected transcript.
+        Text(
+            text = if (shown.value) "Hide word diff" else "Word diff",
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF00B0FF),
+            modifier = Modifier
+                .clickable { BenchmarkWerDiff.setShown(context, !shown.value) }
+                .padding(top = 4.dp, bottom = 2.dp, end = 8.dp),
+        )
         if (shown.value) {
             val edits = BenchmarkSttInputs.alignWords(expected, actual)
-            Text(
-                text = BenchmarkWerDiff.summary(edits) + "  (strike = expected, \u2192 wrong, - missing, + extra)",
-                fontSize = 10.sp,
-                color = Color(0xFF78909C),
-                fontFamily = FontFamily.Monospace,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = BenchmarkWerDiff.summary(edits),
+                    fontSize = 10.sp,
+                    color = Color(0xFF78909C),
+                    fontFamily = FontFamily.Monospace,
+                )
+                org.bindx.runtime.common.ui.InfoIconButton(
+                    title = "Word diff",
+                    infoText = BenchmarkWerDiff.LEGEND,
+                    iconSize = 13.dp,
+                    touchTargetSize = 24.dp,
+                )
+            }
             Text(
                 text = BenchmarkWerDiff.annotated(edits),
                 fontSize = 11.sp,
