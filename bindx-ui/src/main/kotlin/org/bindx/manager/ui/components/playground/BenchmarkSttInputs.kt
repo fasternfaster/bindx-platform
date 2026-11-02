@@ -22,7 +22,14 @@ data class BenchmarkClip(
 /** STT benchmark inputs (Task 8): clip import, persistence and word error rate. */
 object BenchmarkSttInputs {
     const val MAX_CLIP_MS = 30_000L
-    private const val SAMPLE_ASSET = "sample_speech.wav"
+    const val SAMPLE_ASSET = "sample_speech.wav"
+
+    /**
+     * What the bundled clip says: a real human recording (LibriSpeech test-clean 1089-134686-0001, 16 kHz mono, 6.6 s).
+     * Verified with Whisper small.en and base.en, which both return exactly these words.
+     */
+    const val SAMPLE_TRANSCRIPT =
+        "After early nightfall the yellow lamps would light up here and there the squalid quarter of the brothels."
 
     /** Decodes a picked audio file (first 30 s) into a stored WAV clip. Throws when it cannot be decoded. */
     fun importClip(context: Context, uri: Uri): BenchmarkClip {
@@ -36,8 +43,11 @@ object BenchmarkSttInputs {
     fun importSample(context: Context): BenchmarkClip {
         val bytes = context.assets.open(SAMPLE_ASSET).use { it.readBytes() }
         val decoded = requireNotNull(AudioDecoder.decodeWav(bytes)) { "Bundled $SAMPLE_ASSET is not a readable WAV" }
-        return BenchmarkClip(SAMPLE_ASSET, store(context, bytes).absolutePath, decoded.durationMs)
+        return sampleClip(store(context, bytes).absolutePath, decoded.durationMs)
     }
+
+    /** The bundled sample always carries its ground-truth transcript, so WER works out of the box. */
+    fun sampleClip(path: String, durationMs: Long) = BenchmarkClip(SAMPLE_ASSET, path, durationMs, expectedTranscript = SAMPLE_TRANSCRIPT)
 
     private fun store(context: Context, wav: ByteArray): File {
         val dir = File(context.filesDir, "benchmark_audio").apply { mkdirs() }

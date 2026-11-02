@@ -289,7 +289,7 @@ fun BenchmarkWorkspaceView(
     }
     // STT turns are clips, not prompts.
     val turnLabels = if (benchmarkTask == BenchmarkTask.STT) benchmarkClips.map { it.label } else prompts
-    val turnInputsReady = if (benchmarkTask == BenchmarkTask.STT) benchmarkClips.isNotEmpty() else prompts.all { it.isNotBlank() }
+    val turnInputsReady = BenchmarkRunControls.inputsReady(benchmarkTask, prompts, benchmarkClips.size)
     val voicesOf = { c: BenchmarkCandidate -> BenchmarkSpeech.voiceOptions(c.model.id, c.model.voices) }
     LaunchedEffect(modalityRequirements) {
         val normalized = BenchmarkAcceleration.normalize(
@@ -928,7 +928,8 @@ fun BenchmarkWorkspaceView(
                                     benchmarkClips = benchmarkClips.mapIndexed { i, c -> if (i == idx) c.copy(expectedTranscript = v) else c }
                                 },
                                 enabled = !isBenchmarkRunning,
-                                placeholder = { Text("Expected transcript (optional, for WER)", fontSize = 11.sp) },
+                                label = { Text("Expected transcript (for WER)", fontSize = 10.sp) },
+                                placeholder = { Text("What the clip says; leave empty to skip WER", fontSize = 11.sp) },
                                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, color = Color.White),
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -1128,240 +1129,235 @@ fun BenchmarkWorkspaceView(
                     }
                 }
 
-                // Action Controls: Row 1 has Add Follow-up, View Results, Re-run All; Row 2 has full-width Run Benchmark
-                val unexecutedCandidates = selectedCandidates.filter { cand ->
-                    cand.isModelAvailable && !results.containsKey(cand.uniqueKey)
-                }
-                val runnableCandidates = selectedCandidates.filter { it.isModelAvailable }.toList()
-                val targetCandidates = if (unexecutedCandidates.isEmpty()) runnableCandidates else unexecutedCandidates
+            }
+        }
 
-                val startRerun: (List<BenchmarkCandidate>) -> Unit = { runList ->
-                    // Keep old data: only candidates that actually run get their entry replaced.
-                    results = BenchmarkInstallCheck.resultsForRerun(results, selectedCandidates.map { it.uniqueKey }.toSet())
-                    cancelRequested = false
-                    isBenchmarkRunning = true
-                    resultsInitialPageIndex = 0
-                    isResultsViewActive = true
-                    val snap = HardwareThermalMonitor.takeSnapshot(context)
-                    suiteStartingTemp = snap.socTempCelsius
-                    thermalPoints = listOf(
-                        BenchmarkThermalPoint(
-                            timestampMs = System.currentTimeMillis(),
-                            tempCelsius = snap.socTempCelsius,
-                            batteryTempCelsius = snap.batteryTempCelsius,
-                            eventLabel = "Suite Restarted",
-                        )
-                    )
+        // Run controls: shared by Text, TTS and STT (outside the prompt card, which STT replaces with clips).
+        // Action Controls: Row 1 has Add Follow-up, View Results, Re-run All; Row 2 has full-width Run Benchmark
+        // Same controls for Text, TTS and STT (BenchmarkRunControls); only the turn inputs differ.
+        val runControls = BenchmarkRunControls.state(selectedCandidates, results.keys, turnInputsReady, isBenchmarkRunning)
+        val runnableCandidates = runControls.runnable
+        val targetCandidates = runControls.target
 
-                    coroutineScope.launch {
-                        runSerialBenchmarkSuite(
-                            context = context,
-                            client = bindxClient,
-                            candidates = runList,
-                            prompts = turnLabels,
-                            expectedAnswers = expectedAnswers,
-                            images = benchmarkImages,
-                            clips = benchmarkClips,
-                            task = benchmarkTask,
-                            settings = benchmarkSettings,
-                            onUpdateResult = { res ->
-                                results = results + (res.candidate.uniqueKey to res)
-                            },
-                            previousResult = { c -> results[c.uniqueKey] },
-                            onRecordThermalRaw = { pt ->
-                                thermalPoints = thermalPoints + pt
-                            },
-                            onStatusChange = { idx, status, chromeStatus, modality ->
-                                currentRunningCandidateIndex = BenchmarkRerunSelection.displayIndex(selectedCandidates.toList(), runList, idx)
-                                cooldownStatusText = status
-                                currentExecutionStatus = chromeStatus
-                                currentActiveModality = modality
-                            },
-                            isCancelRequested = { cancelRequested },
-                            isSkipCooldownRequested = { skipCooldownRequested },
-                            onCooldownActive = { active ->
-                                skipCooldownRequested = false
-                                isCoolingDown = active
-                            },
-                        )
-                        isBenchmarkRunning = false
-                        currentRunningCandidateIndex = -1
-                        cooldownStatusText = null
-                        isCoolingDown = false
-                        currentExecutionStatus = ModelChromeStatus.IDLE
-                        currentActiveModality = null
-                        sendUnloadBroadcast(context)
-                        autoSaveResults(results)
-                    }
-                }
-                var showRerunSelectedDialog by remember { mutableStateOf(false) }
-                if (showRerunSelectedDialog) {
-                    BenchmarkRerunSelectedDialog(
-                        candidates = selectedCandidates.toList(),
-                        onDismiss = { showRerunSelectedDialog = false },
-                        onRun = { chosenKeys ->
-                            showRerunSelectedDialog = false
-                            val runList = BenchmarkRerunSelection.toRun(selectedCandidates.toList(), chosenKeys)
-                            if (runList.isNotEmpty()) startRerun(runList)
-                        },
-                    )
-                }
+        val startRerun: (List<BenchmarkCandidate>) -> Unit = { runList ->
+            // Keep old data: only candidates that actually run get their entry replaced.
+            results = BenchmarkInstallCheck.resultsForRerun(results, selectedCandidates.map { it.uniqueKey }.toSet())
+            cancelRequested = false
+            isBenchmarkRunning = true
+            resultsInitialPageIndex = 0
+            isResultsViewActive = true
+            val snap = HardwareThermalMonitor.takeSnapshot(context)
+            suiteStartingTemp = snap.socTempCelsius
+            thermalPoints = listOf(
+                BenchmarkThermalPoint(
+                    timestampMs = System.currentTimeMillis(),
+                    tempCelsius = snap.socTempCelsius,
+                    batteryTempCelsius = snap.batteryTempCelsius,
+                    eventLabel = "Suite Restarted",
+                )
+            )
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+            coroutineScope.launch {
+                runSerialBenchmarkSuite(
+                    context = context,
+                    client = bindxClient,
+                    candidates = runList,
+                    prompts = turnLabels,
+                    expectedAnswers = expectedAnswers,
+                    images = benchmarkImages,
+                    clips = benchmarkClips,
+                    task = benchmarkTask,
+                    settings = benchmarkSettings,
+                    onUpdateResult = { res ->
+                        results = results + (res.candidate.uniqueKey to res)
+                    },
+                    previousResult = { c -> results[c.uniqueKey] },
+                    onRecordThermalRaw = { pt ->
+                        thermalPoints = thermalPoints + pt
+                    },
+                    onStatusChange = { idx, status, chromeStatus, modality ->
+                        currentRunningCandidateIndex = BenchmarkRerunSelection.displayIndex(selectedCandidates.toList(), runList, idx)
+                        cooldownStatusText = status
+                        currentExecutionStatus = chromeStatus
+                        currentActiveModality = modality
+                    },
+                    isCancelRequested = { cancelRequested },
+                    isSkipCooldownRequested = { skipCooldownRequested },
+                    onCooldownActive = { active ->
+                        skipCooldownRequested = false
+                        isCoolingDown = active
+                    },
+                )
+                isBenchmarkRunning = false
+                currentRunningCandidateIndex = -1
+                cooldownStatusText = null
+                isCoolingDown = false
+                currentExecutionStatus = ModelChromeStatus.IDLE
+                currentActiveModality = null
+                sendUnloadBroadcast(context)
+                autoSaveResults(results)
+            }
+        }
+        var showRerunSelectedDialog by remember { mutableStateOf(false) }
+        if (showRerunSelectedDialog) {
+            BenchmarkRerunSelectedDialog(
+                candidates = selectedCandidates.toList(),
+                onDismiss = { showRerunSelectedDialog = false },
+                onRun = { chosenKeys ->
+                    showRerunSelectedDialog = false
+                    val runList = BenchmarkRerunSelection.toRun(selectedCandidates.toList(), chosenKeys)
+                    if (runList.isNotEmpty()) startRerun(runList)
+                },
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (benchmarkTask == BenchmarkTask.STT) Spacer(Modifier.width(1.dp)) else OutlinedButton(
+                    onClick = {
+                        prompts = prompts + "Now summarize the above in exactly ten words."
+                        expectedAnswers = expectedAnswers + ""
+                    },
+                    border = BorderStroke(1.dp, Color(0xFF00B0FF)),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFF00B0FF), modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("Add Follow-up", color = Color(0xFF00B0FF), fontSize = 11.5.sp, maxLines = 1)
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // "View Results" button takes user to final result matrix
+                    if (runControls.showViewResults) {
                         OutlinedButton(
                             onClick = {
-                                prompts = prompts + "Now summarize the above in exactly ten words."
-                                expectedAnswers = expectedAnswers + ""
+                                resultsInitialPageIndex = selectedCandidates.size
+                                isResultsViewActive = true
                             },
-                            border = BorderStroke(1.dp, Color(0xFF00B0FF)),
+                            border = BorderStroke(1.dp, Color(0xFF00E676)),
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFF00B0FF), modifier = Modifier.size(15.dp))
+                            Icon(Icons.Default.Assessment, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("View Results", color = Color(0xFF00E676), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+
+                        // Re-run All option (only re-runs available models)
+                        OutlinedButton(
+                            onClick = { startRerun(runnableCandidates) },
+                            enabled = runControls.rerunAllEnabled,
+                            border = BorderStroke(1.dp, Color(0xFFFFA726)),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, tint = Color(0xFFFFA726), modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(3.dp))
-                            Text("Add Follow-up", color = Color(0xFF00B0FF), fontSize = 11.5.sp, maxLines = 1)
+                            Text("Re-run All", color = Color(0xFFFFA726), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            // "View Results" button takes user to final result matrix
-                            if (results.isNotEmpty()) {
-                                OutlinedButton(
-                                    onClick = {
-                                        resultsInitialPageIndex = selectedCandidates.size
-                                        isResultsViewActive = true
-                                    },
-                                    border = BorderStroke(1.dp, Color(0xFF00E676)),
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                                ) {
-                                    Icon(Icons.Default.Assessment, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(15.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("View Results", color = Color(0xFF00E676), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                                }
-
-                                // Re-run All option (only re-runs available models)
-                                OutlinedButton(
-                                    onClick = { startRerun(runnableCandidates) },
-                                    enabled = runnableCandidates.isNotEmpty(),
-                                    border = BorderStroke(1.dp, Color(0xFFFFA726)),
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                                ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = null, tint = Color(0xFFFFA726), modifier = Modifier.size(14.dp))
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text("Re-run All", color = Color(0xFFFFA726), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                }
-                            }
-                        }
-                    }
-
-                    if (results.isNotEmpty()) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            OutlinedButton(
-                                onClick = { showRerunSelectedDialog = true },
-                                enabled = runnableCandidates.isNotEmpty() && !isBenchmarkRunning,
-                                border = BorderStroke(1.dp, Color(0xFFFFA726)),
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                            ) {
-                                Icon(Icons.Default.Refresh, contentDescription = null, tint = Color(0xFFFFA726), modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text("Re-run Selected", color = Color(0xFFFFA726), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                            }
-                        }
-                    }
-
-                    // Row 2: Run Benchmark button on its own line so it has full width and never wraps
-                    Button(
-                        onClick = {
-                            if (runnableCandidates.isNotEmpty() && turnInputsReady) {
-                                cancelRequested = false
-                                isBenchmarkRunning = true
-                                resultsInitialPageIndex = 0
-                                isResultsViewActive = true
-                                val snap = HardwareThermalMonitor.takeSnapshot(context)
-                                suiteStartingTemp = snap.socTempCelsius
-                                if (thermalPoints.isEmpty()) {
-                                    thermalPoints = listOf(
-                                        BenchmarkThermalPoint(
-                                            timestampMs = System.currentTimeMillis(),
-                                            tempCelsius = snap.socTempCelsius,
-                                            batteryTempCelsius = snap.batteryTempCelsius,
-                                            eventLabel = "Suite Started",
-                                        )
-                                    )
-                                }
-
-                                coroutineScope.launch {
-                                    runSerialBenchmarkSuite(
-                                        context = context,
-                                        client = bindxClient,
-                                        candidates = targetCandidates,
-                                        prompts = turnLabels,
-                                        expectedAnswers = expectedAnswers,
-                                        images = benchmarkImages,
-                                        clips = benchmarkClips,
-                                        task = benchmarkTask,
-                                        settings = benchmarkSettings,
-                                        onUpdateResult = { res ->
-                                            results = results + (res.candidate.uniqueKey to res)
-                                        },
-                                        previousResult = { c -> results[c.uniqueKey] },
-                                        onRecordThermalRaw = { pt ->
-                                            thermalPoints = thermalPoints + pt
-                                        },
-                                        onStatusChange = { idx, status, chromeStatus, modality ->
-                                            currentRunningCandidateIndex = BenchmarkRerunSelection.displayIndex(selectedCandidates.toList(), targetCandidates, idx)
-                                            cooldownStatusText = status
-                                            currentExecutionStatus = chromeStatus
-                                            currentActiveModality = modality
-                                        },
-                                        isCancelRequested = { cancelRequested },
-                                                isSkipCooldownRequested = { skipCooldownRequested },
-                                                onCooldownActive = { active ->
-                                                    skipCooldownRequested = false
-                                                    isCoolingDown = active
-                                                },
-                                    )
-                                    isBenchmarkRunning = false
-                                    currentRunningCandidateIndex = -1
-                                    cooldownStatusText = null
-                                    isCoolingDown = false
-                                    currentExecutionStatus = ModelChromeStatus.IDLE
-                                    currentActiveModality = null
-                                    sendUnloadBroadcast(context)
-                                    autoSaveResults(results)
-                                }
-                            }
-                        },
-                        enabled = runnableCandidates.isNotEmpty() && turnInputsReady,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        val btnLabel = if (results.isNotEmpty() && unexecutedCandidates.isNotEmpty()) {
-                            "Run Added Models (${unexecutedCandidates.size})"
-                        } else if (runnableCandidates.isEmpty() && selectedCandidates.isNotEmpty()) {
-                            "Models Unavailable to Re-run"
-                        } else {
-                            "Run Benchmark (${runnableCandidates.size} Models)"
-                        }
-                        Text(btnLabel, color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
+            }
+
+            if (runControls.showRerunSelected) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    OutlinedButton(
+                        onClick = { showRerunSelectedDialog = true },
+                        enabled = runControls.rerunSelectedEnabled,
+                        border = BorderStroke(1.dp, Color(0xFFFFA726)),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, tint = Color(0xFFFFA726), modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text("Re-run Selected", color = Color(0xFFFFA726), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            }
+
+            // Row 2: Run Benchmark button on its own line so it has full width and never wraps
+            Button(
+                onClick = {
+                    if (runControls.runEnabled) {
+                        cancelRequested = false
+                        isBenchmarkRunning = true
+                        resultsInitialPageIndex = 0
+                        isResultsViewActive = true
+                        val snap = HardwareThermalMonitor.takeSnapshot(context)
+                        suiteStartingTemp = snap.socTempCelsius
+                        if (thermalPoints.isEmpty()) {
+                            thermalPoints = listOf(
+                                BenchmarkThermalPoint(
+                                    timestampMs = System.currentTimeMillis(),
+                                    tempCelsius = snap.socTempCelsius,
+                                    batteryTempCelsius = snap.batteryTempCelsius,
+                                    eventLabel = "Suite Started",
+                                )
+                            )
+                        }
+
+                        coroutineScope.launch {
+                            runSerialBenchmarkSuite(
+                                context = context,
+                                client = bindxClient,
+                                candidates = targetCandidates,
+                                prompts = turnLabels,
+                                expectedAnswers = expectedAnswers,
+                                images = benchmarkImages,
+                                clips = benchmarkClips,
+                                task = benchmarkTask,
+                                settings = benchmarkSettings,
+                                onUpdateResult = { res ->
+                                    results = results + (res.candidate.uniqueKey to res)
+                                },
+                                previousResult = { c -> results[c.uniqueKey] },
+                                onRecordThermalRaw = { pt ->
+                                    thermalPoints = thermalPoints + pt
+                                },
+                                onStatusChange = { idx, status, chromeStatus, modality ->
+                                    currentRunningCandidateIndex = BenchmarkRerunSelection.displayIndex(selectedCandidates.toList(), targetCandidates, idx)
+                                    cooldownStatusText = status
+                                    currentExecutionStatus = chromeStatus
+                                    currentActiveModality = modality
+                                },
+                                isCancelRequested = { cancelRequested },
+                                        isSkipCooldownRequested = { skipCooldownRequested },
+                                        onCooldownActive = { active ->
+                                            skipCooldownRequested = false
+                                            isCoolingDown = active
+                                        },
+                            )
+                            isBenchmarkRunning = false
+                            currentRunningCandidateIndex = -1
+                            cooldownStatusText = null
+                            isCoolingDown = false
+                            currentExecutionStatus = ModelChromeStatus.IDLE
+                            currentActiveModality = null
+                            sendUnloadBroadcast(context)
+                            autoSaveResults(results)
+                        }
+                    }
+                },
+                enabled = runControls.runEnabled,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                val btnLabel = runControls.runLabel
+                Text(btnLabel, color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
