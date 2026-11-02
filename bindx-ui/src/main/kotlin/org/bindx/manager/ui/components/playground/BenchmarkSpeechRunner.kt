@@ -37,6 +37,7 @@ internal suspend fun runTtsBenchmarkTurn(
     client: BindXClient,
     candidate: BenchmarkCandidate,
     text: String,
+    audioDir: File = File(context.filesDir, "benchmark_audio"),
     onFirstAudio: (startMs: Long, firstAudioMs: Long) -> Unit,
 ): TurnResult {
     val start = System.currentTimeMillis()
@@ -68,7 +69,7 @@ internal suspend fun runTtsBenchmarkTurn(
         ?: throw IllegalStateException("Unreadable WAV returned by ${candidate.displayLabel}")
     val audioMs = decoded.durationMs
     val file = withContext(Dispatchers.IO) {
-        val dir = File(context.filesDir, "benchmark_audio").apply { mkdirs() }
+        val dir = audioDir.apply { mkdirs() }
         File(dir, "tts_${UUID.randomUUID()}.wav").apply { writeBytes(wav) }
     }
     val rtf = BenchmarkSpeech.realTimeFactor(elapsedMs, audioMs)
@@ -93,8 +94,9 @@ internal suspend fun runPlatformTtsBenchmarkTurn(
     tts: android.speech.tts.TextToSpeech,
     candidate: BenchmarkCandidate,
     text: String,
+    audioDir: File = File(context.filesDir, "benchmark_audio"),
 ): TurnResult {
-    val dir = File(context.filesDir, "benchmark_audio").apply { mkdirs() }
+    val dir = audioDir.apply { mkdirs() }
     val s = PlatformTts.synthesize(tts, text, candidate.voiceId, File(dir, "tts_${UUID.randomUUID()}.wav"))
     val rtf = BenchmarkSpeech.realTimeFactor(s.totalMs, s.audioMs)
     return TurnResult(

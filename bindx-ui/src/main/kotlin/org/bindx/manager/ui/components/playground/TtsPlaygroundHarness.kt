@@ -680,6 +680,9 @@ fun TtsPlaygroundHarness(
                 }
             }
         }
+
+        // Voice Sampler: same text, several voices, model kept loaded.
+        TtsVoiceSampler(model = selectedModel, bindxClient = bindxClient, text = textToSend)
     }
 }
 
