@@ -208,7 +208,8 @@ class BindXService : Service() {
                         put("pairedProjectorUriString", m.pairedProjectorUriString.orEmpty())
                         put("pairedDraftModelUriString", m.pairedDraftModelUriString.orEmpty())
                         if (m.modality == Modality.STT) {
-                            put("sttMode", resolveSttMode(m))
+                            // From the model's files (engine BindX runs); omitted when they do not say.
+                            SttEngineResolver.detect(m, app)?.let { put("sttMode", it.sttMode) }
                         }
                         if (m.modality == Modality.TTS || m.modalitiesCsv.split(',', ';', '|').any { it.trim().equals(Modality.TTS, ignoreCase = true) }) {
                             val voices = org.bindx.runtime.storage.ManifestPackGrouper.getOrResolveVoices(m.modelId, m.fileUriString)
@@ -218,26 +219,6 @@ class BindXService : Service() {
                 )
             }
             return array.toString()
-        }
-
-        /** Classify STT catalog rows for Spoke Chat (streaming Sherpa vs batch Whisper). */
-        private fun resolveSttMode(m: org.bindx.runtime.data.db.LocalModelEntity): String {
-            val name = "${m.modelId} ${m.displayName}".lowercase()
-            val uri = m.fileUriString.lowercase()
-            val leaf = uri.substringAfterLast('/').substringAfterLast('%')
-            return when {
-                "sherpa" in name || "zipformer" in name || "nemo-streaming" in name ||
-                    "transducer" in name || "streaming" in name -> "streaming"
-
-                "whisper" in name -> "batch"
-
-                leaf.endsWith(".bin") || leaf.endsWith(".ggml") || leaf.endsWith(".pt") -> "batch"
-
-                // Unified Sherpa packs use a directory / tree URI (AST-01.5).
-                uri.contains("/tree/") || !leaf.contains('.') -> "streaming"
-
-                else -> "batch"
-            }
         }
 
         override fun streamInference(request: InferenceRequest, callback: IInferenceCallback): ParcelFileDescriptor {

@@ -4,9 +4,10 @@ import android.content.Context
 import java.io.File
 import org.bindx.runtime.data.db.LocalModelEntity
 
-internal enum class SttEngineType {
-    WHISPER,
-    SHERPA,
+/** [sttMode] is how BindX runs the engine (same values as HubSttMode.json): Sherpa streams on Lane 4, Whisper is batch. */
+internal enum class SttEngineType(val sttMode: String) {
+    WHISPER("batch"),
+    SHERPA("streaming"),
 }
 
 internal object SttEngineResolver {
@@ -17,7 +18,21 @@ internal object SttEngineResolver {
      */
     fun resolve(model: LocalModelEntity?, context: Context? = null): SttEngineType {
         if (model == null) return SttEngineType.WHISPER
+        detect(model, context)?.let { return it }
 
+        // Legacy routing for packs whose files could not be inspected: explicit engine identifier in the model ID.
+        if (model.modelId.contains("sherpa", ignoreCase = true) || model.modelId.contains("zipformer", ignoreCase = true)) {
+            return SttEngineType.SHERPA
+        }
+
+        return SttEngineType.WHISPER
+    }
+
+    /**
+     * The engine from the model's files only (weight file extension, or a Sherpa pack's tokens.txt), or null when
+     * the files do not say. No model names. Used for the catalog's sttMode, which is omitted when null.
+     */
+    fun detect(model: LocalModelEntity, context: Context? = null): SttEngineType? {
         // 1. File extension check: Whisper models are standalone binary weight files (.bin, .ggml, .pt, .gguf)
         val cleanUri = model.fileUriString.lowercase()
         val leaf = cleanUri.substringAfterLast('/').substringAfterLast('\\')
@@ -76,11 +91,6 @@ internal object SttEngineResolver {
             }
         }
 
-        // 5. Explicit engine identifier in model ID
-        if (model.modelId.contains("sherpa", ignoreCase = true) || model.modelId.contains("zipformer", ignoreCase = true)) {
-            return SttEngineType.SHERPA
-        }
-
-        return SttEngineType.WHISPER
+        return null
     }
 }
