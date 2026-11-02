@@ -1939,6 +1939,9 @@ fun CandidateModelExecutionCard(
     }
 }
 
+/** Suite thermal sample interval. On-die sensors change faster than this; a read of ~45 zones costs ~1.5 ms. */
+internal const val THERMAL_SAMPLE_MS = 250L
+
 /**
  * Execution runner running Thermal gate -> Load -> Turn 1 -> Turn 2 -> Unload serially.
  */
@@ -1983,6 +1986,21 @@ private suspend fun runSerialBenchmarkSuite(
             BenchmarkThrottle.logLine(pt.tempCelsius, pt.batteryTempCelsius, pt.thermalStatus, watcher.headroom(), pt.eventLabel),
         )
         onRecordThermalRaw(pt)
+    }
+    // Real SoC samples every THERMAL_SAMPLE_MS for the whole suite (every task); the read runs on IO, no smoothing.
+    val thermalSampler = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext()).launch {
+        while (true) {
+            val snap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { HardwareThermalMonitor.takeSnapshot(context) }
+            onRecordThermalRaw(
+                BenchmarkThermalPoint(
+                    timestampMs = snap.timestampMs,
+                    tempCelsius = snap.socTempCelsius,
+                    batteryTempCelsius = snap.batteryTempCelsius,
+                    thermalStatus = watcher.status,
+                ),
+            )
+            kotlinx.coroutines.delay(THERMAL_SAMPLE_MS)
+        }
     }
     try {
 
@@ -2223,7 +2241,6 @@ private suspend fun runSerialBenchmarkSuite(
                     var firstTokenTime = 0L
                     var tokenCount = 0
                     val rawAccumulated = StringBuilder()
-                    var lastThermalSampleTime = turnStartTime
                     var promptTokensCount = 0
                     var prefillDurationMs = 0L
                     var prefillTps = 0.0
@@ -2272,20 +2289,6 @@ private suspend fun runSerialBenchmarkSuite(
                                     tokenCount++
                                     tokenTimesNs.add(atNs)
                                     rawAccumulated.append(event.text)
-
-                                    // Periodic fine-grained thermal sampling (every 2.5s)
-                                    if (now - lastThermalSampleTime >= 2500L) {
-                                        lastThermalSampleTime = now
-                                        val sampledSnap = HardwareThermalMonitor.takeSnapshot(context)
-                                        onRecordThermal(
-                                            BenchmarkThermalPoint(
-                                                timestampMs = now,
-                                                tempCelsius = sampledSnap.socTempCelsius,
-                                                batteryTempCelsius = sampledSnap.batteryTempCelsius,
-                                                eventLabel = null,
-                                            )
-                                        )
-                                    }
 
                                     val parsed = parseThoughtTags(rawAccumulated.toString(), isStreaming = true)
                                     result = result.copy(
@@ -2424,6 +2427,7 @@ private suspend fun runSerialBenchmarkSuite(
         }
     } finally {
         watcher.close()
+        thermalSampler.cancel()
         platformTts?.shutdown()
     }
 }
