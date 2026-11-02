@@ -513,7 +513,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun loadSession(sessionId: String) {
         sessionCoordinator.loadSession(sessionId)
         liveContextTokens = 0
-        InferenceCoordinator.syncUserPrefill(sessionCoordinator.conversationTree)
+        InferenceTurnText.syncUserPrefill(sessionCoordinator.conversationTree)
         requestSuffixCount()
     }
     fun renameSession(sessionId: String, newTitle: String) = sessionCoordinator.renameSession(sessionId, newTitle)
@@ -521,7 +521,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun copySessionText(sessionId: String, context: Context) = sessionCoordinator.copySessionText(sessionId)
     fun selectBranch(parentId: String?, branchIndex: Int) {
         sessionCoordinator.selectBranch(parentId, branchIndex)
-        InferenceCoordinator.syncUserPrefill(sessionCoordinator.conversationTree)
+        InferenceTurnText.syncUserPrefill(sessionCoordinator.conversationTree)
         liveContextTokens = 0
         requestSuffixCount()
     }
@@ -558,20 +558,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             TAG,
             "TEST_SPOKE_CTX_GAUGE source=$source tokens=$liveContextTokens " +
                 "max=${selectedTextModel?.contextWindow} model=${selectedTextModel?.name} $detail " +
-                InferenceCoordinator.describeStoredContext(sessionCoordinator.conversationTree),
+                InferenceTurnText.describeStoredContext(sessionCoordinator.conversationTree),
         )
     }
 
     private fun requestSuffixCount() {
         suffixCountJob?.cancel()
         // The engine's own total for the last reply wins. The text count is only the estimate before one exists.
-        val stored = InferenceCoordinator.storedContextTokens(sessionCoordinator.conversationTree)
+        val stored = InferenceTurnText.storedContextTokens(sessionCoordinator.conversationTree)
         if (stored > 0) {
             liveContextTokens = stored
             logGauge("stored", "")
             return
         }
-        val text = InferenceCoordinator.contextSuffixForCount(
+        val text = InferenceTurnText.contextSuffixForCount(
             sessionCoordinator.conversationTree,
             promptCoordinator.effectiveSystemPromptForRequest(),
         )

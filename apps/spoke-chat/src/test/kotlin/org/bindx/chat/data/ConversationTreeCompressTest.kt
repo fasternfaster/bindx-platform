@@ -1,6 +1,6 @@
 package org.bindx.chat.data
 
-import org.bindx.chat.viewmodel.InferenceCoordinator
+import org.bindx.chat.viewmodel.InferenceTurnText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -115,14 +115,14 @@ class ConversationTreeCompressTest {
         val nextUser = tree.appendChild(anchor.id, "USER", "And the river?")
         val reply = tree.appendChild(nextUser.id, "AI", "")
 
-        val prompt = InferenceCoordinator.buildFullContextPrompt(tree, reply.id, "And the river?", "")
+        val prompt = InferenceTurnText.buildFullContextPrompt(tree, reply.id, "And the river?", "")
 
         assertTrue(prompt.contains("Context Memory Anchor"))
         assertTrue(prompt.contains("And the river?"))
         assertFalse(prompt.contains("Paragraph 11"))
         assertFalse(prompt.contains("User: What is the capital of France?"))
 
-        val suffix = InferenceCoordinator.contextSuffixForCount(tree, "")
+        val suffix = InferenceTurnText.contextSuffixForCount(tree, "")
         assertTrue(suffix.contains("Context Memory Anchor"))
         assertTrue(suffix.contains("And the river?"))
         assertFalse(suffix.contains("Paragraph 11"))

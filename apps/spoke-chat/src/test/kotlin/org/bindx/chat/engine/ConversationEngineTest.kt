@@ -3,7 +3,7 @@ package org.bindx.chat.engine
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
 import org.bindx.chat.ui.components.ModelOption
-import org.bindx.chat.viewmodel.InferenceCoordinator
+import org.bindx.chat.viewmodel.InferenceTurnText
 import org.bindx.core.Modality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -117,13 +117,13 @@ class ConversationEngineTest {
     fun openThinkBlockKeepsTheParagraphAfterABlankLine() {
         val thought = "Here's a thinking process to arrive at the answer:\n\n" +
             "The vest is a Girl Scout vest with patches and a troop number."
-        assertEquals(null, InferenceCoordinator.tryEarlySalvageFromThinking(thought))
+        assertEquals(null, InferenceTurnText.tryEarlySalvageFromThinking(thought))
     }
 
     @Test
     fun answerMarkerStillLeavesTheThinkBlockEarly() {
         val thought = "Let me look at the picture carefully before I decide.\nAnswer: a green vest"
-        val early = InferenceCoordinator.tryEarlySalvageFromThinking(thought)
+        val early = InferenceTurnText.tryEarlySalvageFromThinking(thought)
         assertEquals("a green vest", early?.second)
     }
 
@@ -145,7 +145,7 @@ class ConversationEngineTest {
         tree.nodes[next.id] = next
         tree.nodes[reply.id] = reply
 
-        val prompt = InferenceCoordinator.buildFullContextPrompt(tree, reply.id, "what color?", "")
+        val prompt = InferenceTurnText.buildFullContextPrompt(tree, reply.id, "what color?", "")
         assertFalse(prompt.contains("The picture shows a brass lamp."))
         assertFalse(prompt.contains("Assistant thinking:"))
         assertTrue(prompt.contains("Assistant: A lamp."))

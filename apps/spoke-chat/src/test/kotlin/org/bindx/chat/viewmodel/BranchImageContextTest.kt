@@ -23,8 +23,8 @@ class BranchImageContextTest {
         val u2 = tree.appendChild(a1.id, "USER", "What colour was the car?")
         val a2 = tree.appendChild(u2.id, "AI", "")
 
-        assertEquals(emptyList<String>(), InferenceCoordinator.thisTurnImageUris(tree, a2.id))
-        assertEquals(listOf("a", "b", "c"), InferenceCoordinator.branchImageUris(tree, a2.id))
+        assertEquals(emptyList<String>(), InferenceTurnText.thisTurnImageUris(tree, a2.id))
+        assertEquals(listOf("a", "b", "c"), InferenceTurnText.branchImageUris(tree, a2.id))
     }
 
     @Test
@@ -35,8 +35,8 @@ class BranchImageContextTest {
         val u2 = tree.appendChild(a1.id, "USER", "Two", attachments = listOf(photo("c")))
         val a2 = tree.appendChild(u2.id, "AI", "")
 
-        assertEquals(listOf("a", "b", "c"), InferenceCoordinator.branchImageUris(tree, a2.id))
-        assertEquals(listOf("c"), InferenceCoordinator.thisTurnImageUris(tree, a2.id))
+        assertEquals(listOf("a", "b", "c"), InferenceTurnText.branchImageUris(tree, a2.id))
+        assertEquals(listOf("c"), InferenceTurnText.thisTurnImageUris(tree, a2.id))
     }
 
     @Test
@@ -51,7 +51,7 @@ class BranchImageContextTest {
         // Regenerate turn 2: a sibling reply to the same message.
         val a2b = tree.appendChild(u2.id, "AI", "")
 
-        assertEquals(listOf("a", "b"), InferenceCoordinator.branchImageUris(tree, a2b.id))
+        assertEquals(listOf("a", "b"), InferenceTurnText.branchImageUris(tree, a2b.id))
     }
 
     @Test
@@ -65,8 +65,8 @@ class BranchImageContextTest {
         val newU2 = tree.appendChild(a1.id, "USER", "New question", attachments = listOf(photo("new")))
         val newA2 = tree.appendChild(newU2.id, "AI", "")
 
-        assertEquals(listOf("a", "new"), InferenceCoordinator.branchImageUris(tree, newA2.id))
-        assertEquals(listOf("a", "old"), InferenceCoordinator.branchImageUris(tree, oldA2.id))
+        assertEquals(listOf("a", "new"), InferenceTurnText.branchImageUris(tree, newA2.id))
+        assertEquals(listOf("a", "old"), InferenceTurnText.branchImageUris(tree, oldA2.id))
     }
 
     @Test
@@ -78,7 +78,7 @@ class BranchImageContextTest {
         val u2 = tree.appendChild(anchor.id, "USER", "Two", attachments = listOf(photo("d")))
         val a2 = tree.appendChild(u2.id, "AI", "")
 
-        assertEquals(listOf("d"), InferenceCoordinator.branchImageUris(tree, a2.id))
+        assertEquals(listOf("d"), InferenceTurnText.branchImageUris(tree, a2.id))
     }
 
     @Test
@@ -88,13 +88,13 @@ class BranchImageContextTest {
         val u1 = tree.addRootMessage("USER", "One", attachments = listOf(doc))
         val a1 = tree.appendChild(u1.id, "AI", "")
 
-        assertEquals(emptyList<String>(), InferenceCoordinator.branchImageUris(tree, a1.id))
+        assertEquals(emptyList<String>(), InferenceTurnText.branchImageUris(tree, a1.id))
     }
 
     @Test
     fun `more photos than the model takes at once is an explicit error`() {
-        assertNull(InferenceCoordinator.branchPictureLimitProblem(10))
-        val problem = InferenceCoordinator.branchPictureLimitProblem(11)
+        assertNull(InferenceTurnText.branchPictureLimitProblem(10))
+        val problem = InferenceTurnText.branchPictureLimitProblem(11)
         assertNotNull(problem)
         assertTrue(problem!!, problem.contains("11 pictures"))
     }
@@ -103,9 +103,9 @@ class BranchImageContextTest {
     fun `a missing stored photo names which one`() {
         assertEquals(
             "Could not read picture 2 of 3 in this conversation. The file may have been deleted or moved.",
-            InferenceCoordinator.unreadablePictureMessage(1, 3),
+            InferenceTurnText.unreadablePictureMessage(1, 3),
         )
-        assertEquals("Could not read the attached image.", InferenceCoordinator.unreadablePictureMessage(0, 1))
+        assertEquals("Could not read the attached image.", InferenceTurnText.unreadablePictureMessage(0, 1))
     }
 
     @Test
@@ -124,9 +124,9 @@ class BranchImageContextTest {
         a2b.isGenerating = true
         a3.isGenerating = true
 
-        assertEquals(700, InferenceCoordinator.contextBeforeTurn(tree, a2b.id))
-        assertEquals(1949, InferenceCoordinator.contextBeforeTurn(tree, a3.id))
-        assertEquals(0, InferenceCoordinator.contextBeforeTurn(tree, a1.id))
+        assertEquals(700, InferenceTurnText.contextBeforeTurn(tree, a2b.id))
+        assertEquals(1949, InferenceTurnText.contextBeforeTurn(tree, a3.id))
+        assertEquals(0, InferenceTurnText.contextBeforeTurn(tree, a1.id))
     }
 
     @Test
@@ -139,12 +139,12 @@ class BranchImageContextTest {
         val u2 = tree.appendChild(anchor.id, "USER", "Two")
         val a2 = tree.appendChild(u2.id, "AI", "")
 
-        assertEquals(0, InferenceCoordinator.contextBeforeTurn(tree, a2.id))
+        assertEquals(0, InferenceTurnText.contextBeforeTurn(tree, a2.id))
     }
 
     @Test
     fun `the context line carries the live value and the finish reason`() {
-        val line = InferenceCoordinator.spokeContextTurnLine(
+        val line = InferenceTurnText.spokeContextTurnLine(
             nodeId = "n2",
             parentId = "n1",
             modality = "VISION",

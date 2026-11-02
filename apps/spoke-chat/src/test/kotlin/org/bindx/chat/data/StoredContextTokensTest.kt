@@ -1,6 +1,6 @@
 package org.bindx.chat.data
 
-import org.bindx.chat.viewmodel.InferenceCoordinator
+import org.bindx.chat.viewmodel.InferenceTurnText
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -13,7 +13,7 @@ class StoredContextTokensTest {
         val ai = tree.appendChild(user.id, "AI", "Three photos.")
         tree.nodes[ai.id]!!.contextTokens = 1520
 
-        assertEquals(1520, InferenceCoordinator.storedContextTokens(tree))
+        assertEquals(1520, InferenceTurnText.storedContextTokens(tree))
     }
 
     @Test
@@ -26,9 +26,9 @@ class StoredContextTokensTest {
         tree.nodes[second.id]!!.contextTokens = 1700
 
         tree.nodes[user.id]!!.activeChildIndex = 0
-        assertEquals(900, InferenceCoordinator.storedContextTokens(tree))
+        assertEquals(900, InferenceTurnText.storedContextTokens(tree))
         tree.nodes[user.id]!!.activeChildIndex = 1
-        assertEquals(1700, InferenceCoordinator.storedContextTokens(tree))
+        assertEquals(1700, InferenceTurnText.storedContextTokens(tree))
     }
 
     @Test
@@ -37,7 +37,7 @@ class StoredContextTokensTest {
         val user = tree.addRootMessage("USER", "Hi")
         tree.appendChild(user.id, "AI", "Hello.")
 
-        assertEquals(0, InferenceCoordinator.storedContextTokens(tree))
+        assertEquals(0, InferenceTurnText.storedContextTokens(tree))
     }
 
     @Test
@@ -49,7 +49,7 @@ class StoredContextTokensTest {
 
         tree.compressContext()
 
-        assertEquals(0, InferenceCoordinator.storedContextTokens(tree))
+        assertEquals(0, InferenceTurnText.storedContextTokens(tree))
     }
 
     @Test

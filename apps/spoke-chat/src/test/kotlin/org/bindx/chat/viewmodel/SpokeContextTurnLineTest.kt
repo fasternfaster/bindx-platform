@@ -8,7 +8,7 @@ class SpokeContextTurnLineTest {
         statsContext: Int,
         lastBeat: Int,
         published: Boolean,
-    ) = InferenceCoordinator.spokeContextTurnLine(
+    ) = InferenceTurnText.spokeContextTurnLine(
         nodeId = "n2",
         parentId = "n1",
         modality = "VISION",

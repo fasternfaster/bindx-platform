@@ -1,6 +1,6 @@
 package org.bindx.chat.data
 
-import org.bindx.chat.viewmodel.InferenceCoordinator
+import org.bindx.chat.viewmodel.InferenceTurnText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -29,7 +29,7 @@ class ContextImageSanitizationTest {
         val dummyBase64 = "AAAA".repeat(1000)
         val rawAssistantTurn = "Here is your render:\n\n![$prompt](data:image/png;base64,$dummyBase64)\n\nHope you like it!"
 
-        val sanitized = InferenceCoordinator.sanitizeContextText(rawAssistantTurn)
+        val sanitized = InferenceTurnText.sanitizeContextText(rawAssistantTurn)
         assertFalse("Sanitized text should not contain data:image/", sanitized.contains("data:image/"))
         assertTrue(
             "Sanitized text should contain generated image descriptor",
@@ -41,8 +41,8 @@ class ContextImageSanitizationTest {
 
     @Test
     fun `strips leading slash from historical user image turns`() {
-        assertEquals("a cat", InferenceCoordinator.sanitizeContextText("/image a cat"))
-        assertEquals("a tree", InferenceCoordinator.sanitizeContextText("/draw a tree"))
-        assertEquals("what color is the cat?", InferenceCoordinator.sanitizeContextText("what color is the cat?"))
+        assertEquals("a cat", InferenceTurnText.sanitizeContextText("/image a cat"))
+        assertEquals("a tree", InferenceTurnText.sanitizeContextText("/draw a tree"))
+        assertEquals("what color is the cat?", InferenceTurnText.sanitizeContextText("what color is the cat?"))
     }
 }
