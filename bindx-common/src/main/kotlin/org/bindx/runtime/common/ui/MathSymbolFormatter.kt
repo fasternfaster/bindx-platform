@@ -2,6 +2,10 @@ package org.bindx.runtime.common.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -542,7 +546,7 @@ object MathSymbolFormatter {
     }
 
     /**
-     * Parses inline markdown and math delimiters ($...$, $$...$$, \(...\), \[...\], **bold**, *italic*, `code`, <sup>...</sup>, <sub>...</sub>)
+     * Parses inline markdown and math delimiters ($...$, $$...$$, \(...\), \[...\], **bold**, *italic*, `code`, <sup>...</sup>, <sub>...</sub>, [text](https://url))
      * into an [AnnotatedString] styled for dark UI.
      */
     fun parseInlineMarkdownWithMath(text: String, defaultColor: Color): AnnotatedString = buildAnnotatedString {
@@ -559,7 +563,7 @@ object MathSymbolFormatter {
         // 9. <sub>subscript</sub>
         // 10. Lone symbol macros
         val regex = Regex(
-            """(\$\$([\s\S]+?)\$\$)|(\\\[([\s\S]+?)\\\])|(\\\(([\s\S]+?)\\\))|(\$(?!\s)([^\$\n]+?)(?<!\s)\$)|(\*\*([^*]+)\*\*)|(\*([^*]+)\*)|(`([^`]+)`)|(<sup>([^<]+)</sup>)|(<sub>([^<]+)</sub>)|(\\times(?![a-zA-Z])|\\approx(?![a-zA-Z])|\\cdot(?![a-zA-Z])|\\neq(?![a-zA-Z])|\\leq(?![a-zA-Z])|\\geq(?![a-zA-Z])|\\pm(?![a-zA-Z])|\\mp(?![a-zA-Z])|\\sqrt(?![a-zA-Z])|\\frac(?![a-zA-Z])|\\sum(?![a-zA-Z])|\\int(?![a-zA-Z])|\\alpha(?![a-zA-Z])|\\beta(?![a-zA-Z])|\\gamma(?![a-zA-Z])|\\pi(?![a-zA-Z])|\\degree(?![a-zA-Z]))""",
+            """(\$\$([\s\S]+?)\$\$)|(\\\[([\s\S]+?)\\\])|(\\\(([\s\S]+?)\\\))|(\$(?!\s)([^\$\n]+?)(?<!\s)\$)|(\*\*([^*]+)\*\*)|(\*([^*]+)\*)|(`([^`]+)`)|(<sup>([^<]+)</sup>)|(<sub>([^<]+)</sub>)|(\\times(?![a-zA-Z])|\\approx(?![a-zA-Z])|\\cdot(?![a-zA-Z])|\\neq(?![a-zA-Z])|\\leq(?![a-zA-Z])|\\geq(?![a-zA-Z])|\\pm(?![a-zA-Z])|\\mp(?![a-zA-Z])|\\sqrt(?![a-zA-Z])|\\frac(?![a-zA-Z])|\\sum(?![a-zA-Z])|\\int(?![a-zA-Z])|\\alpha(?![a-zA-Z])|\\beta(?![a-zA-Z])|\\gamma(?![a-zA-Z])|\\pi(?![a-zA-Z])|\\degree(?![a-zA-Z]))|(\[([^\]\n]+)\]\((https?://[^)\s]+)\))""",
         )
         val matches = regex.findAll(text)
 
@@ -681,6 +685,13 @@ object MathSymbolFormatter {
                     pushStyle(SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.75.em))
                     append(formatSymbols(inner, math = true))
                     pop()
+                }
+
+                // [text](https://url): tappable link (opens via the platform URI handler)
+                match.groups[20] != null -> {
+                    val inner = parseInlineMarkdownWithMath(match.groupValues[21], defaultColor)
+                    val style = TextLinkStyles(SpanStyle(color = Color(0xFF80D8FF), textDecoration = TextDecoration.Underline))
+                    withLink(LinkAnnotation.Url(match.groupValues[22], style)) { append(inner) }
                 }
 
                 // Lone symbol macro matched
