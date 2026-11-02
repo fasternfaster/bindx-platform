@@ -13,6 +13,8 @@ object BenchmarkSpeech {
 
     /** Same voice list the TTS Playground offers for a model. */
     fun voiceOptions(modelId: String, declaredVoices: List<String>): List<String> {
+        // The OS engine is not a runtime voice; its own voices are listed live by the Voice Sampler.
+        if (PlatformTts.isPlatform(modelId)) return listOf(PlatformTts.DEFAULT_VOICE)
         // Sprint 23: LFM3-Audio / LFM3-Omni speak with two voices; the Hub takes "female" / "male".
         if (modelId.contains("lfm3", ignoreCase = true)) {
             return LFM3_LOCALES.flatMap { listOf("Female ($it)", "Male ($it)") }

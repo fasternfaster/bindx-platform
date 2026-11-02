@@ -86,6 +86,7 @@ object BenchmarkAcceleration {
     fun tierOf(backend: String): String {
         val b = backend.uppercase()
         return when {
+            b == PlatformTts.BACKEND.uppercase() -> PlatformTts.BACKEND
             b.contains("NPU") -> Acceleration.NPU
             b.contains("GPU") -> Acceleration.GPU
             b.startsWith("CPU") -> Acceleration.CPU
@@ -123,6 +124,7 @@ object BenchmarkAcceleration {
 
     fun cellColor(r: BenchmarkCandidateResult): Color = when {
         isMismatch(r) -> MISMATCH_COLOR
+        actualTier(r) == PlatformTts.BACKEND -> CPU_COLOR
         actualTier(r) == Acceleration.NPU -> NPU_COLOR
         actualTier(r) == Acceleration.CPU -> CPU_COLOR
         else -> GPU_COLOR

@@ -1967,6 +1967,7 @@ private suspend fun runSerialBenchmarkSuite(
 
     // Thermal status is device-wide, so the Manager watches it for the whole suite; every sample carries it and is logged.
     lateinit var onRecordThermal: (BenchmarkThermalPoint) -> Unit
+    var platformTts: android.speech.tts.TextToSpeech? = null
     val watcher = BenchmarkThermalWatcher(context) { status ->
         val snap = HardwareThermalMonitor.takeSnapshot(context)
         onRecordThermal(
@@ -2101,7 +2102,9 @@ private suspend fun runSerialBenchmarkSuite(
                 // Warm Priming if enabled
                 if (settings.runMode == BenchmarkRunMode.WARM_PRIMED) {
                     onStatusChange(index, "Priming ${candidate.model.displayName}...", ModelChromeStatus.WARMING_UP, candidateModality)
-                    val primeReq = if (task == BenchmarkTask.TTS) {
+                    val primeReq = if (task == BenchmarkTask.TTS && PlatformTts.isPlatform(candidate.model.id)) {
+                        null
+                    } else if (task == BenchmarkTask.TTS) {
                         ttsBenchmarkRequest(candidate, "Hi.")
                     } else if (task == BenchmarkTask.STT) {
                         sttBenchmarkRequest(candidate, readClipWav(clips.first()))
@@ -2116,7 +2119,7 @@ private suspend fun runSerialBenchmarkSuite(
                             acceleration = candidate.acceleration,
                         )
                     }
-                    try {
+                    if (primeReq != null) try {
                         client.streamEvents(primeReq).collect {}
                     } catch (_: Throwable) {}
                     delay(150)
@@ -2148,7 +2151,11 @@ private suspend fun runSerialBenchmarkSuite(
                         result = result.copy(activeTurnStartTime = System.currentTimeMillis(), activeTurnFirstTokenTime = 0L)
                         onUpdateResult(result)
                         val speechThermal = watcher.beginTurn()
-                        val turn = try { if (task == BenchmarkTask.TTS) {
+                        val turn = try { if (task == BenchmarkTask.TTS && PlatformTts.isPlatform(candidate.model.id)) {
+                            // OS engine, run here in the Manager; opened once per suite, fails clearly if init fails.
+                            val engine = platformTts ?: PlatformTts.open(context).also { platformTts = it }
+                            runPlatformTtsBenchmarkTurn(context, engine, candidate, promptText)
+                        } else if (task == BenchmarkTask.TTS) {
                             runTtsBenchmarkTurn(context, client, candidate, promptText) { startMs, firstMs ->
                                 result = result.copy(activeTurnStartTime = startMs, activeTurnFirstTokenTime = firstMs)
                                 onUpdateResult(result)
@@ -2420,6 +2427,7 @@ private suspend fun runSerialBenchmarkSuite(
         }
     } finally {
         watcher.close()
+        platformTts?.shutdown()
     }
 }
 

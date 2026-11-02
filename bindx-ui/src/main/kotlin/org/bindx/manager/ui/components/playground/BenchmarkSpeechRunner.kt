@@ -84,6 +84,31 @@ internal suspend fun runTtsBenchmarkTurn(
     )
 }
 
+/**
+ * TTS benchmark turn for "Android Platform TextToSpeech": runs the OS engine in the Manager (not the runtime).
+ * Peak RAM is not measured (shows "---"); Accel shows "Platform".
+ */
+internal suspend fun runPlatformTtsBenchmarkTurn(
+    context: Context,
+    tts: android.speech.tts.TextToSpeech,
+    candidate: BenchmarkCandidate,
+    text: String,
+): TurnResult {
+    val dir = File(context.filesDir, "benchmark_audio").apply { mkdirs() }
+    val s = PlatformTts.synthesize(tts, text, candidate.voiceId, File(dir, "tts_${UUID.randomUUID()}.wav"))
+    val rtf = BenchmarkSpeech.realTimeFactor(s.totalMs, s.audioMs)
+    return TurnResult(
+        prompt = text,
+        response = PlatformTts.describe(s),
+        ttftMs = s.firstAudioMs,
+        durationMs = s.totalMs,
+        audioDurationMs = s.audioMs,
+        realTimeFactor = rtf,
+        audioPath = s.file.absolutePath,
+        backend = PlatformTts.BACKEND,
+    )
+}
+
 /** STT request exactly as the STT Playground sends it (large clips go over a pipe). */
 internal fun sttBenchmarkRequest(candidate: BenchmarkCandidate, wav: ByteArray): InferenceRequest {
     val dataUri = AudioDecoder.encodeWavToDataUri(wav)
