@@ -1,6 +1,6 @@
 package org.bindx.manager.ui.components.playground
 
-import org.bindx.manager.ui.components.ModelChromeStatus
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 
 /**
  * States an entry card's third row can show: live run updates and alerts only (Task 12 inventory C1..C15, B6).

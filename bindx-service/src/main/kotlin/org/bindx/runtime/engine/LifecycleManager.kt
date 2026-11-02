@@ -18,7 +18,7 @@ import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.service.BindXService
 import org.bindx.runtime.telemetry.BatteryLifecycleTelemetryLogger
 import org.bindx.runtime.ui.statuschrome.HubModelChromeBus
-import org.bindx.runtime.ui.statuschrome.ModelChromeStatus
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 import org.bindx.runtime.ui.statuschrome.ParkingModality
 
 /**

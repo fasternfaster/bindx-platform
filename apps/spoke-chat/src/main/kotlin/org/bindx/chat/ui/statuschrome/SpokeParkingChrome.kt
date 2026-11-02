@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import org.bindx.core.InferenceStatus
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 
 /**
  * Spoke parking strip (SPOKE-07.1, SPRINT_22). One icon per modality with an engine loaded in a

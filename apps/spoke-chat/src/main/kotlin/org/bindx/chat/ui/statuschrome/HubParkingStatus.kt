@@ -2,6 +2,7 @@ package org.bindx.chat.ui.statuschrome
 
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 
 /**
  * In-flight Hub phase for the Spoke parking strip (IPC-01.2).

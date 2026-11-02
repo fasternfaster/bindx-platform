@@ -2,20 +2,7 @@ package org.bindx.runtime.ui.statuschrome
 
 import androidx.compose.ui.graphics.Color
 import org.bindx.runtime.R
-
-/**
- * Lifecycle states for model-status chrome (IPC-01.2 / IPC-01.9 preview codes).
- * Used by HubModelChromeBus; Spoke product chrome lives in apps/spoke-chat.
- */
-enum class ModelChromeStatus(val displayName: String) {
-    IDLE("IDLE"),
-    LOADING_WEIGHTS("LOADING_WEIGHTS"),
-    COMPILING_SHADERS("COMPILING_SHADERS"),
-    WARMING_UP("WARMING_UP"),
-    GENERATING("GENERATING"),
-    UNLOADING("UNLOADING"),
-    SWAPPING("SWAPPING"),
-}
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 
 /**
  * Up to five resident modalities tracked for status chrome / future AIDL.

@@ -1,7 +1,7 @@
 package org.bindx.manager.ui.components.playground
 
 import org.bindx.core.Modality
-import org.bindx.manager.ui.components.ModelChromeStatus
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 import org.bindx.manager.ui.model.PlaygroundModel
 import org.junit.Assert.assertEquals
 import org.junit.Test

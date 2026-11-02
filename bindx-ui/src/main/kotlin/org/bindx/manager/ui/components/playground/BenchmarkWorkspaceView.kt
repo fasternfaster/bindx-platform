@@ -56,7 +56,7 @@ import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
-import org.bindx.manager.ui.components.ModelChromeStatus
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 import org.bindx.manager.ui.components.ModelStatusParkingStrip
 import org.bindx.manager.ui.components.ParkingModality
 import org.bindx.manager.ui.components.PlaygroundTestBadge

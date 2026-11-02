@@ -1,6 +1,7 @@
 package org.bindx.runtime.ui.statuschrome
 
 import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 
 /**
  * Best-effort snapshot of currently resident modalities for the parking strip.

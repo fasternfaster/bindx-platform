@@ -3,6 +3,7 @@ package org.bindx.chat.ui.statuschrome
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame

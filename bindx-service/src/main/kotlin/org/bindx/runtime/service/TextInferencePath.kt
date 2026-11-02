@@ -30,7 +30,7 @@ import org.bindx.runtime.storage.LiteRtModelCache
 import org.bindx.runtime.storage.LiteRtPeakCache
 import org.bindx.runtime.ui.models.ModelTuningPrefs
 import org.bindx.runtime.ui.statuschrome.HubModelChromeBus
-import org.bindx.runtime.ui.statuschrome.ModelChromeStatus
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 import org.bindx.runtime.ui.statuschrome.ParkingModality
 import org.json.JSONObject
 

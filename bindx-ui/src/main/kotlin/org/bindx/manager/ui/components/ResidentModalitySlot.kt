@@ -2,20 +2,7 @@ package org.bindx.manager.ui.components
 
 import androidx.compose.ui.graphics.Color
 import org.bindx.manager.R
-
-/**
- * Lifecycle states for Hub model-status chrome (IPC-01.2 / IPC-01.9 preview codes).
- * Shared by the Tune lab and [ModelStatusParkingStrip].
- */
-enum class ModelChromeStatus(val displayName: String) {
-    IDLE("IDLE"),
-    LOADING_WEIGHTS("LOADING_WEIGHTS"),
-    COMPILING_SHADERS("COMPILING_SHADERS"),
-    WARMING_UP("WARMING_UP"),
-    GENERATING("GENERATING"),
-    UNLOADING("UNLOADING"),
-    SWAPPING("SWAPPING"),
-}
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 
 /**
  * Up to five resident modalities shown in the Hub parking strip.

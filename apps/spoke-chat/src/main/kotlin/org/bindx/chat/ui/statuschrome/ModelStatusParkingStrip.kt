@@ -37,6 +37,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import kotlin.random.Random
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
+import org.bindx.runtime.common.ui.statuschrome.SwapLayout
+import org.bindx.runtime.common.ui.statuschrome.VoxelMorphKnobs
+import org.bindx.runtime.common.ui.statuschrome.buildParticleSystem
+import org.bindx.runtime.common.ui.statuschrome.drawParkingGeneratingRing
+import org.bindx.runtime.common.ui.statuschrome.drawVoxelMorphStage
+import org.bindx.runtime.common.ui.statuschrome.rasterizeDrawable
 
 /** Match [ContextSpeedometerGauge] Canvas (30.dp). */
 private val SlotOuterSize = 30.dp

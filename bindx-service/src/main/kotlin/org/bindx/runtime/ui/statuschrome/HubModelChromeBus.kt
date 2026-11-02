@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 
 /**
  * Best-effort Hub-side status chrome bus (SPOKE-07.1 / IPC-01.2 preview).
