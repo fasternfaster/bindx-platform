@@ -860,6 +860,7 @@ fun BenchmarkWorkspaceView(
                 isResultsViewActive = true
             },
             requirements = modalityRequirements,
+            requiredFilters = BenchmarkModalityGate.requiredFilters(benchmarkTask, benchmarkImages.size),
             voicesFor = { m -> if (benchmarkTask == BenchmarkTask.TTS) BenchmarkSpeech.voiceOptions(m.id, m.voices) else emptyList() },
             onChangeVoice = { cand, voice ->
                 selectedCandidates = selectedCandidates.map { if (it.uniqueKey == cand.uniqueKey) it.copy(voiceId = voice) else it }.toSet()

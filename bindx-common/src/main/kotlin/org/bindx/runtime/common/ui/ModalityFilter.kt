@@ -106,6 +106,12 @@ fun <T> filterAndSortModels(items: List<T>, filter: ModalityFilter, sort: ModelS
     return sorted.map { it.first }
 }
 
+/** Models that match every filter in [filters] (AND), then sorted as above. An empty set keeps every model. */
+fun <T> filterAndSortModels(items: List<T>, filters: Set<ModalityFilter>, sort: ModelSort, keys: (T) -> ModelListKeys): List<T> {
+    val matching = items.filter { item -> keys(item).tags.let { tags -> filters.all { it.matches(tags) } } }
+    return filterAndSortModels(matching, ModalityFilter.ALL, sort, keys)
+}
+
 /** "1.2 GB" / "500 MB" / "60MB" -> bytes, for catalogs that only carry display text. Unparseable -> 0. */
 fun sizeTextToBytes(text: String): Long {
     val m = Regex("([0-9]+(?:\\.[0-9]+)?)\\s*([KMGT]?)B", RegexOption.IGNORE_CASE).find(text) ?: return 0L
@@ -119,20 +125,46 @@ fun availableModalityFilters(tags: List<List<String>>): List<ModalityFilter> =
     ModalityFilter.entries.filter { f -> f == ModalityFilter.ALL || tags.any { f.matches(it) } }
 
 /** Hoisted filter + sort selection, saved across configuration changes. */
-class ModalityListState(filter: ModalityFilter, sort: ModelSort) {
+class ModalityListState(filter: ModalityFilter, sort: ModelSort, extra: Set<ModalityFilter> = emptySet()) {
     var filter by mutableStateOf(filter)
     var sort by mutableStateOf(sort)
+
+    /** Chips the user added on top of locked ([ModalityFilterBar] `required`) chips; AND-ed together. */
+    var extra by mutableStateOf(extra)
 
     /** The selected filter, or ALL when the list no longer has a model for it. */
     fun filterIn(available: List<ModalityFilter>): ModalityFilter = if (filter in available) filter else ModalityFilter.ALL
 
+    /** Added chips still offered by [available] (never ALL, never a locked chip). */
+    fun extraIn(available: List<ModalityFilter>, required: Set<ModalityFilter>): Set<ModalityFilter> =
+        extra.filter { it != ModalityFilter.ALL && it in available && it !in required }.toSet()
+
+    /** Locked chips cannot be toggled; others are added to / removed from [extra]. */
+    fun toggleExtra(f: ModalityFilter, required: Set<ModalityFilter>) {
+        if (f == ModalityFilter.ALL || f in required) return
+        extra = if (f in extra) extra - f else extra + f
+    }
+
     companion object {
         val Saver = listSaver<ModalityListState, String>(
-            save = { listOf(it.filter.name, it.sort.name) },
-            restore = { ModalityListState(ModalityFilter.valueOf(it[0]), ModelSort.valueOf(it[1])) },
+            save = { listOf(it.filter.name, it.sort.name, it.extra.joinToString(",") { f -> f.name }) },
+            restore = {
+                ModalityListState(
+                    ModalityFilter.valueOf(it[0]),
+                    ModelSort.valueOf(it[1]),
+                    it.getOrNull(2).orEmpty().split(',').filter { n -> n.isNotBlank() }.map { n -> ModalityFilter.valueOf(n) }.toSet(),
+                )
+            },
         )
     }
 }
+
+/**
+ * Chips the bar shows when some are [required]: no ALL (it would include incapable models), the locked chips
+ * (even if no model has them), then every other available chip, in enum order.
+ */
+fun lockedBarChips(available: List<ModalityFilter>, required: Set<ModalityFilter>): List<ModalityFilter> =
+    ModalityFilter.entries.filter { it != ModalityFilter.ALL && (it in required || it in available) }
 
 @Composable
 fun rememberModalityListState(): ModalityListState =
@@ -151,9 +183,16 @@ fun ModalityFilterBar(
     minModels: Int = 4,
     /** Put the sort chip first (narrow hosts such as a dropdown menu, where the row end is off screen). */
     sortFirst: Boolean = false,
+    /**
+     * Locked chips: always on, cannot be deselected, and no ALL chip. Other chips then toggle on/off
+     * ([ModalityListState.extra]) and are AND-ed with the locked ones. Empty = classic single-select bar.
+     */
+    required: Set<ModalityFilter> = emptySet(),
 ) {
     if (modelCount < minModels) return
     val current = state.filterIn(available)
+    val chips = if (required.isEmpty()) available else lockedBarChips(available, required)
+    val extras = state.extraIn(available, required)
     Row(
         modifier = modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -169,13 +208,14 @@ fun ModalityFilterBar(
             )
         }
         if (sortFirst) sortPill()
-        available.forEach { f ->
+        chips.forEach { f ->
+            val locked = f in required
             FilterPill(
-                label = f.label,
+                label = if (locked) "\uD83D\uDD12 ${f.label}" else f.label,
                 color = f.color,
-                selected = current == f,
-                description = "Filter ${f.label}",
-                onClick = { state.filter = f },
+                selected = if (required.isEmpty()) current == f else locked || f in extras,
+                description = if (locked) "Filter ${f.label} (required)" else "Filter ${f.label}",
+                onClick = { if (required.isEmpty()) state.filter = f else state.toggleExtra(f, required) },
             )
         }
         if (!sortFirst) sortPill()

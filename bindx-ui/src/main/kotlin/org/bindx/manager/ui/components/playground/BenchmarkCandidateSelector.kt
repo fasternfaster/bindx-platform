@@ -83,6 +83,8 @@ fun BenchmarkCandidateDropdownSelector(
     onRemoveCandidate: (BenchmarkCandidate) -> Unit,
     onViewCandidateResult: (BenchmarkCandidate) -> Unit = {},
     requirements: List<ModalityRequirement> = emptyList(),
+    /** Benchmark modality chips, locked on in the filter bar (no "All"). */
+    requiredFilters: Set<ModalityFilter> = emptySet(),
     /** TTS task: voices a model can speak with; empty = candidates carry no voice. */
     voicesFor: (PlaygroundModel) -> List<String> = { emptyList() },
     onChangeVoice: (BenchmarkCandidate, String) -> Unit = { _, _ -> },
@@ -97,10 +99,9 @@ fun BenchmarkCandidateDropdownSelector(
     var isSelectionCollapsed by remember { mutableStateOf(false) }
     val pgFilterState = rememberModalityListState()
 
-    // Every model is listed; ones missing a required modality are disabled with a reason (Task 8 gating).
-    val eligibleModels = models
-    val disabledReasons = remember(models, requirements) {
-        models.associate { m -> m.id to BenchmarkModalityGate.disabledReason(ModalityTags.of(m.modality, m.modalitiesCsv), requirements) }
+    // Only models with the benchmark's modality are listed (incapable ones are hidden, not greyed out).
+    val eligibleModels = remember(models, requirements) {
+        BenchmarkModalityGate.capable(models, { m -> ModalityTags.of(m.modality, m.modalitiesCsv) }, requirements)
     }
 
     Card(
@@ -246,15 +247,21 @@ fun BenchmarkCandidateDropdownSelector(
                                 available = pgFilters,
                                 modelCount = eligibleModels.size,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                minModels = if (requiredFilters.isEmpty()) 4 else 1,
+                                required = requiredFilters,
                             )
 
-                            filterAndSortModels(eligibleModels, pgFilterState.filterIn(pgFilters), pgFilterState.sort, pgKeys)
-                                .sortedBy { disabledReasons[it.id] != null }
+                            val listFilters = if (requiredFilters.isEmpty()) {
+                                setOf(pgFilterState.filterIn(pgFilters))
+                            } else {
+                                // Locked chips are already applied by the capability gate (e.g. Text also covers vision-only models).
+                                pgFilterState.extraIn(pgFilters, requiredFilters)
+                            }
+                            filterAndSortModels(eligibleModels, listFilters, pgFilterState.sort, pgKeys)
                                 .forEach { model ->
                                 // Tapping toggles the model (all its voices); a new TTS pick starts on the first voice.
                                 val isSelected = selectedCandidates.any { it.model.id == model.id }
                                 val candidate = BenchmarkAcceleration.newCandidate(model, accelerationTask, if (isSelected) null else voicesFor(model).firstOrNull())
-                                val disabledReason = disabledReasons[model.id]
 
                                 BindXModelCard(
                                     name = model.displayName,
@@ -263,17 +270,14 @@ fun BenchmarkCandidateDropdownSelector(
                                     formatIcon = null,
                                     outlineColor = modalityOutlineColor(model.modality, model.modalitiesCsv),
                                     onClick = {
-                                        if (disabledReason == null) onToggleCandidate(candidate)
+                                        onToggleCandidate(candidate)
                                     },
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     selected = isSelected,
-                                    nameColor = if (disabledReason == null) Color.White else Color.Gray,
-                                    detailColor = if (disabledReason == null) Color(0xFFAAAAAA) else Color(0xFF666666),
+                                    nameColor = Color.White,
+                                    detailColor = Color(0xFFAAAAAA),
                                     tier = model.tier,
                                     modality = { PlaygroundListBadge(model) },
-                                    line2Note = disabledReason?.let { reason ->
-                                        { Text(text = reason, color = Color(0xFFFFA726), fontSize = 10.sp, maxLines = 1) }
-                                    },
                                 )
                             }
                         }

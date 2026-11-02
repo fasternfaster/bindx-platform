@@ -1,5 +1,7 @@
 package org.bindx.manager.ui.components.playground
 
+import org.bindx.runtime.common.ui.ModalityFilter
+
 /** What a benchmark run asks of every candidate model. */
 enum class BenchmarkTask(val label: String) {
     TEXT("Text"),
@@ -30,6 +32,17 @@ object BenchmarkModalityGate {
         BenchmarkTask.TTS -> listOf(SPEECH_OUTPUT)
         BenchmarkTask.STT -> listOf(SPEECH_INPUT)
     }
+
+    /** Filter chips locked on in the candidate picker for [task] (Text adds Vision when test images are set). */
+    fun requiredFilters(task: BenchmarkTask, imageCount: Int): Set<ModalityFilter> = when (task) {
+        BenchmarkTask.TEXT -> if (imageCount > 0) setOf(ModalityFilter.TEXT, ModalityFilter.VISION) else setOf(ModalityFilter.TEXT)
+        BenchmarkTask.TTS -> setOf(ModalityFilter.TTS)
+        BenchmarkTask.STT -> setOf(ModalityFilter.STT)
+    }
+
+    /** Models that meet every requirement; the picker lists only these. */
+    fun <T> capable(models: List<T>, tagsOf: (T) -> List<String>, required: List<ModalityRequirement>): List<T> =
+        models.filter { missing(tagsOf(it), required).isEmpty() }
 
     fun missing(tags: List<String>, required: List<ModalityRequirement>): List<ModalityRequirement> =
         required.filter { req -> tags.none { it in req.anyOf } }
