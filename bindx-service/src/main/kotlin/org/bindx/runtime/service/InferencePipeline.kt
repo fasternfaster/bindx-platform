@@ -284,6 +284,22 @@ class InferencePipeline(
                     return@launch
                 }
 
+                if (request.modality == Modality.STT && speechSelection?.llmAsr == true && selectedModel != null) {
+                    // A text model that hears: STT runs as the shared speech-in transcription on that model.
+                    val asr = try {
+                        LlmAsrRoute.request(request, selectedModel.modelId)
+                    } catch (e: IllegalArgumentException) {
+                        android.util.Log.e(TAG, "TEST_LLM_ASR_REFUSED requestId=${request.requestId} model=${selectedModel.modelId} ${e.message}")
+                        piped.onError(BindXError.ERROR_BAD_REQUEST, e.message ?: "Speech-in audio could not be read.")
+                        completedNormally = true
+                        return@launch
+                    }
+                    android.util.Log.i(TAG, "TEST_LLM_ASR_ROUTE requestId=${request.requestId} model=${selectedModel.modelId} clips=${asr.audioMemories.size}")
+                    textPath.execute(asr, selectedModel, appInfo, piped, startTime, tokenPipe)
+                    completedNormally = true
+                    return@launch
+                }
+
                 if (request.modality == Modality.STT) {
                     sttPath.execute(request, selectedModel, appInfo, piped, startTime, tokenPipe)
                     completedNormally = true

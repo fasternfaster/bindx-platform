@@ -3,6 +3,8 @@ package org.bindx.runtime.service
 import org.bindx.core.Modality
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -44,6 +46,18 @@ class SpeechModelSelectionTest {
         val r = SpeechModelSelection.stt(stt, "gemma", whisper)
         assertNull(r.model)
         assertEquals("'gemma' is not a speech-in (STT) model.", r.error)
+    }
+
+    @Test
+    fun sttTextModelThatHearsIsLlmAsrAndNeverWhisper() {
+        val gemmaAudio = model("gemma-4-e2b", Modality.TEXT_LLM).copy(modalitiesCsv = "TEXT_LLM,VISION,STT")
+        val r = SpeechModelSelection.stt(stt + gemmaAudio, "gemma-4-e2b", whisper)
+        assertEquals("gemma-4-e2b", r.model?.modelId)
+        assertNull(r.error)
+        assertTrue(r.llmAsr)
+        assertFalse(SpeechModelSelection.stt(stt, "whisper-base", whisper).llmAsr)
+        // No ID never picks a text model, even one that hears.
+        assertEquals("whisper-base", SpeechModelSelection.stt(listOf(gemmaAudio) + stt, null, whisper).model?.modelId)
     }
 
     @Test
