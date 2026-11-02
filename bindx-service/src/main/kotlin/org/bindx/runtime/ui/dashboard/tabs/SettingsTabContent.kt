@@ -230,18 +230,8 @@ fun SettingsTabContent(
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                 },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Color(0xFF1B3828),
-                                    selectedLabelColor = Color(0xFF00E676),
-                                    containerColor = Color(0xFF24303F),
-                                    labelColor = Color(0xFFB0BEC5),
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = selected,
-                                    borderColor = Color(0xFF37474F),
-                                    selectedBorderColor = Color(0xFF00E676),
-                                ),
+                                colors = settingsChipColors(),
+                                border = settingsChipBorder(selected),
                             )
                         }
                     }
@@ -299,18 +289,8 @@ fun SettingsTabContent(
                                     label = {
                                         Text(option.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = Color(0xFF1B3828),
-                                        selectedLabelColor = Color(0xFF00E676),
-                                        containerColor = Color(0xFF24303F),
-                                        labelColor = Color(0xFFB0BEC5),
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = selected,
-                                        borderColor = Color(0xFF37474F),
-                                        selectedBorderColor = Color(0xFF00E676),
-                                    ),
+                                    colors = settingsChipColors(),
+                                    border = settingsChipBorder(selected),
                                 )
                             }
                         }
@@ -368,18 +348,8 @@ fun SettingsTabContent(
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                 },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Color(0xFF1B3828),
-                                    selectedLabelColor = Color(0xFF00E676),
-                                    containerColor = Color(0xFF24303F),
-                                    labelColor = Color(0xFFB0BEC5),
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = selected,
-                                    borderColor = Color(0xFF37474F),
-                                    selectedBorderColor = Color(0xFF00E676),
-                                ),
+                                colors = settingsChipColors(),
+                                border = settingsChipBorder(selected),
                             )
                         }
                     }
@@ -465,3 +435,20 @@ private fun DiagnosticRow(label: String, value: String) {
         Text(text = value, fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Medium)
     }
 }
+
+/** Colours of the settings option chips (consent duration, keep warm, GPU margin). */
+@Composable
+private fun settingsChipColors() = FilterChipDefaults.filterChipColors(
+    selectedContainerColor = Color(0xFF1B3828),
+    selectedLabelColor = Color(0xFF00E676),
+    containerColor = Color(0xFF24303F),
+    labelColor = Color(0xFFB0BEC5),
+)
+
+@Composable
+private fun settingsChipBorder(selected: Boolean) = FilterChipDefaults.filterChipBorder(
+    enabled = true,
+    selected = selected,
+    borderColor = Color(0xFF37474F),
+    selectedBorderColor = Color(0xFF00E676),
+)
