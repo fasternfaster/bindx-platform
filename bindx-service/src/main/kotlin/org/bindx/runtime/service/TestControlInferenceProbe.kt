@@ -133,8 +133,13 @@ internal object TestControlInferenceProbe {
                 val attachFrame = intent.getBooleanExtra("frame", false)
                 // `--ei frames N` sends N distinct 8x8 images in one request (multi-image vision).
                 val frameCount = intent.getIntExtra("frames", if (attachFrame) 1 else 0)
+                // `--es modality STT --es audio_file <wav>` sends the WAV as an STT data URI (piped when large),
+                // the same request the Manager Playground / Benchmark sends.
+                val audioFile = intent.getStringExtra("audio_file")
                 val requestPrompt = if (readerMode == "stall" || readerMode == "close") {
                     "\u0000BINDX_LANE2_FILL"
+                } else if (modality == Modality.STT && audioFile != null) {
+                    "data:audio/wav;base64," + java.util.Base64.getEncoder().encodeToString(java.io.File(audioFile).readBytes())
                 } else {
                     prompt
                 }
@@ -152,6 +157,10 @@ internal object TestControlInferenceProbe {
                     ),
                     imageParams = imageParamsExtra,
                 )
+                if (modality == Modality.STT && audioFile != null) {
+                    if (requestPrompt.length > 64 * 1024) request = org.bindx.core.TextPipeHelper.createPipedRequest(request)
+                    Log.i(TAG, "TEST_STT_PROBE_AUDIO file=$audioFile chars=${requestPrompt.length} piped=${request.promptPipe != null}")
+                }
                 mappedFrames = null
                 if (frameCount > 0 && modality == Modality.TEXT_LLM) {
                     val inputs = List(frameCount) { FrameMemoryHelper.FrameInput(TestControlIpcHarness.rgba(8, 8), 8, 8) }
@@ -194,7 +203,7 @@ internal object TestControlInferenceProbe {
                         Log.i(TAG, "TEST_INFERENCE_ROUTING: route='$route'")
                     }
                     override fun onComplete(stats: org.bindx.core.InferenceStats?) {
-                        Log.i(TAG, "TEST_INFERENCE_COMPLETE: reason='${stats?.finishReason}' promptTokens=${stats?.promptTokens} completionTokens=${stats?.completionTokens} contextTokens=${stats?.contextTokens}")
+                        Log.i(TAG, "TEST_INFERENCE_COMPLETE: reason='${stats?.finishReason}' promptTokens=${stats?.promptTokens} completionTokens=${stats?.completionTokens} contextTokens=${stats?.contextTokens} audioCount=${stats?.audioCount} audioMs=${stats?.audioMs} audioEncodeMs=${stats?.audioEncodeMs} generationMs=${stats?.generationMs} durationMs=${stats?.durationMs} ttftMs=${stats?.ttftMs}")
                         logReaderOutcome(readerMode, 0, context)
                         readerDone.countDown()
                     }
