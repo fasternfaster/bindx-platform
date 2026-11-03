@@ -3,6 +3,7 @@ package org.bindx.chat.viewmodel.coordinators
 import android.app.Application
 import android.content.ServiceConnection
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -156,12 +157,12 @@ class HubConnectionCoordinator(
                 availableModels.clear()
                 for (m in all) {
                     val resolvedStt = if (m.modality == Modality.STT) {
-                        val explicit = m.sttMode.trim()
-                        when {
-                            explicit.equals(HubSttMode.STREAMING.json, ignoreCase = true) -> HubSttMode.STREAMING
-                            explicit.equals(HubSttMode.BATCH.json, ignoreCase = true) -> HubSttMode.BATCH
-                            else -> SpeechInCatalog.inferSttMode(m.id, m.displayName, m.format)
+                        val mode = SpeechInCatalog.catalogMode(m.sttMode)
+                        if (mode == null) {
+                            Log.e("HubConnectionCoordinator", "STT model ${m.id} has no catalog sttMode; omitting it.")
+                            continue
                         }
+                        mode
                     } else {
                         HubSttMode.NONE
                     }

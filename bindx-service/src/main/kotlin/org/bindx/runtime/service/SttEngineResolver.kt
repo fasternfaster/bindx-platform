@@ -12,20 +12,16 @@ internal enum class SttEngineType(val sttMode: String) {
 
 internal object SttEngineResolver {
 
+    /** Shown when a selected model's files do not publish streaming or batch. */
+    fun unclassifiedMessage(modelId: String): String = "STT model $modelId files do not say streaming or batch."
+
     /**
-     * Deterministically resolves whether an STT catalog model uses Sherpa-ONNX
-     * (transducer directory pack with tokens.txt + ONNX graphs) or Whisper (whisper.cpp GGML/GGUF binary).
+     * Engine from the files. A null model is the whisper route used before "No STT model is installed".
+     * A model whose files do not say throws.
      */
     fun resolve(model: LocalModelEntity?, context: Context? = null): SttEngineType {
         if (model == null) return SttEngineType.WHISPER
-        detect(model, context)?.let { return it }
-
-        // Legacy routing for packs whose files could not be inspected: explicit engine identifier in the model ID.
-        if (model.modelId.contains("sherpa", ignoreCase = true) || model.modelId.contains("zipformer", ignoreCase = true)) {
-            return SttEngineType.SHERPA
-        }
-
-        return SttEngineType.WHISPER
+        return detect(model, context) ?: throw IllegalStateException(unclassifiedMessage(model.modelId))
     }
 
     /**

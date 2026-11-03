@@ -46,7 +46,16 @@ internal class SttInferencePath(
         tokenWriteEnd: ParcelFileDescriptor?,
     ) {
         val modelName = selectedModel?.displayName ?: "Whisper Tiny"
-        val engineType = SttEngineResolver.resolve(selectedModel, context)
+        val engineType = try {
+            SttEngineResolver.resolve(selectedModel, context)
+        } catch (e: IllegalStateException) {
+            closeQuietly(tokenWriteEnd)
+            callback.onError(
+                BindXError.ERROR_INTERNAL,
+                e.message ?: SttEngineResolver.unclassifiedMessage(selectedModel?.modelId.orEmpty()),
+            )
+            return
+        }
         val isSherpa = engineType == SttEngineType.SHERPA
         val route = if (isSherpa) "$modelName (Sherpa-ONNX)" else "$modelName (whisper.cpp)"
         callback.onRoutingDecided(route)

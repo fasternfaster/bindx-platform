@@ -5,6 +5,8 @@ import org.bindx.client.HubSttMode
 import org.bindx.core.Modality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -47,8 +49,26 @@ class SpeechInCatalogTest {
     }
 
     @Test
-    fun infersModeFromNameWhenUnset() {
-        assertEquals(HubSttMode.STREAMING, SpeechInCatalog.inferSttMode("pack", "Sherpa ONNX Zipformer"))
-        assertEquals(HubSttMode.BATCH, SpeechInCatalog.inferSttMode("w", "Whisper Tiny EN"))
+    fun missingCatalogModeFails() {
+        val models = listOf(
+            stt("pack", "Sherpa ONNX Zipformer"),
+            stt("w", "Whisper Tiny EN"),
+            stt("m", "Model", "gguf"),
+        )
+        for (model in models) {
+            val error = assertThrows(IllegalArgumentException::class.java) {
+                SpeechInCatalog.resolveSttMode(model)
+            }
+            assertTrue(error.message!!.contains(model.id))
+            assertTrue(error.message!!.contains("no catalog sttMode"))
+            val selection = assertThrows(IllegalArgumentException::class.java) {
+                SpeechInCatalog.hubModeForSelection(model)
+            }
+            assertTrue(selection.message!!.contains("no catalog sttMode"))
+        }
+        assertEquals(HubSttMode.STREAMING, SpeechInCatalog.catalogMode("streaming"))
+        assertEquals(HubSttMode.BATCH, SpeechInCatalog.catalogMode("BATCH"))
+        assertNull(SpeechInCatalog.catalogMode(""))
+        assertNull(SpeechInCatalog.catalogMode("sherpa"))
     }
 }

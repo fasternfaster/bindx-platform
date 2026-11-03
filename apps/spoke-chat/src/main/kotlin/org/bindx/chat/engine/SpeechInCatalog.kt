@@ -56,28 +56,22 @@ object SpeechInCatalog {
 
     fun isPlatformRow(model: ModelOption): Boolean = model.id == PLATFORM_STT_ID || model.id == PLATFORM_TTS_ID
 
-    /** Normalize catalog / inferred mode for a BindX STT row. Gemma is never an STT row. */
+    /** Catalog `sttMode` when the service published streaming or batch. */
+    fun catalogMode(sttMode: String): HubSttMode? {
+        val explicit = sttMode.trim()
+        return when {
+            explicit.equals(HubSttMode.STREAMING.json, ignoreCase = true) -> HubSttMode.STREAMING
+            explicit.equals(HubSttMode.BATCH.json, ignoreCase = true) -> HubSttMode.BATCH
+            else -> null
+        }
+    }
+
+    /** Catalog mode for a BindX STT row. Gemma and the platform row are not Hub STT. */
     fun resolveSttMode(model: ModelOption): HubSttMode {
         if (model.id == PLATFORM_STT_ID) return HubSttMode.NONE
         if (model.modality != Modality.STT) return HubSttMode.NONE
-        val explicit = model.sttMode.trim().lowercase()
-        when (explicit) {
-            HubSttMode.STREAMING.json -> return HubSttMode.STREAMING
-            HubSttMode.BATCH.json -> return HubSttMode.BATCH
-        }
-        return inferSttMode(model.id, model.name, model.format)
-    }
-
-    fun inferSttMode(id: String, name: String, format: String = ""): HubSttMode {
-        val key = "$id $name $format".lowercase()
-        return when {
-            "sherpa" in key || "zipformer" in key || "nemo-streaming" in key ||
-                "transducer" in key || "streaming" in key -> HubSttMode.STREAMING
-
-            "whisper" in key || "ggml" in key || "gguf" in key -> HubSttMode.BATCH
-
-            else -> HubSttMode.BATCH
-        }
+        return catalogMode(model.sttMode)
+            ?: throw IllegalArgumentException("STT model ${model.id} has no catalog sttMode.")
     }
 
     fun noteForMode(mode: HubSttMode): String = when (mode) {
