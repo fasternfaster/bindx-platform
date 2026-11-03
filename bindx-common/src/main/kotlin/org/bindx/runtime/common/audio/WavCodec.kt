@@ -67,11 +67,10 @@ object WavCodec {
     }
 
     /** Unsigned little-endian 32-bit value at [at]. */
-    fun readLeU32(bytes: ByteArray, at: Int): Long =
-        (bytes[at].toLong() and 0xff) or
-            ((bytes[at + 1].toLong() and 0xff) shl 8) or
-            ((bytes[at + 2].toLong() and 0xff) shl 16) or
-            ((bytes[at + 3].toLong() and 0xff) shl 24)
+    fun readLeU32(bytes: ByteArray, at: Int): Long = (bytes[at].toLong() and 0xff) or
+        ((bytes[at + 1].toLong() and 0xff) shl 8) or
+        ((bytes[at + 2].toLong() and 0xff) shl 16) or
+        ((bytes[at + 3].toLong() and 0xff) shl 24)
 
     private fun writeLe32(out: ByteArray, at: Int, value: Int) {
         out[at] = (value and 0xFF).toByte()
@@ -131,5 +130,30 @@ object WavCodec {
             out[i] = ((high shl 8) or low).toShort()
         }
         return out
+    }
+}
+
+/**
+ * Holds a trailing odd PCM byte so every chunk written to an AudioTrack is a whole 16-bit sample.
+ * [finish] pads a leftover byte with 0.
+ */
+class Pcm16OddTail {
+    private var odd = ByteArray(0)
+
+    /** Even PCM to write, or null when this chunk added no complete sample. */
+    fun push(pcm: ByteArray): ByteArray? {
+        if (pcm.isEmpty() && odd.isEmpty()) return null
+        val merged = if (odd.isEmpty()) pcm else odd + pcm
+        val even = merged.size - merged.size % 2
+        odd = if (even == merged.size) ByteArray(0) else byteArrayOf(merged[merged.size - 1])
+        return if (even > 0) merged.copyOfRange(0, even) else null
+    }
+
+    /** One zero-padded sample when a byte was left over, otherwise null. */
+    fun finish(): ByteArray? {
+        if (odd.size != 1) return null
+        val pad = byteArrayOf(odd[0], 0)
+        odd = ByteArray(0)
+        return pad
     }
 }

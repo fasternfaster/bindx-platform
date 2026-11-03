@@ -38,6 +38,24 @@ class WavCodecTest {
     }
 
     @Test
+    fun oddPcmByteIsHeldUntilTheNextChunkAndPaddedAtTheEnd() {
+        val tail = Pcm16OddTail()
+        assertEquals(null, tail.push(ByteArray(0)))
+        assertEquals(null, tail.push(byteArrayOf(1)))
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4), tail.push(byteArrayOf(2, 3, 4)))
+        assertArrayEquals(byteArrayOf(5, 6), tail.push(byteArrayOf(5, 6)))
+        assertEquals(null, tail.finish())
+        val mid = Pcm16OddTail()
+        assertArrayEquals(byteArrayOf(1, 2), mid.push(byteArrayOf(1, 2, 3)))
+        assertArrayEquals(byteArrayOf(3, 4), mid.push(byteArrayOf(4)))
+        assertEquals(null, mid.finish())
+        val end = Pcm16OddTail()
+        end.push(byteArrayOf(7))
+        assertArrayEquals(byteArrayOf(7, 0), end.finish())
+        assertEquals(null, end.finish())
+    }
+
+    @Test
     fun pcmConversionsRoundTrip() {
         val s = shortArrayOf(0, 1, -1, 32767, -32768, 1234)
         assertArrayEquals(s, WavCodec.leBytesToShorts(WavCodec.shortsToLeBytes(s)))

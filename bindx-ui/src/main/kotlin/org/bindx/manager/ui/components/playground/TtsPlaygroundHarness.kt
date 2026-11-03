@@ -51,6 +51,7 @@ import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
 import org.bindx.manager.ui.components.PlaygroundTelemetry
 import org.bindx.manager.ui.model.PlaygroundModel
+import org.bindx.runtime.common.audio.Pcm16OddTail
 import org.bindx.runtime.common.audio.SpeechTextSanitizer
 import org.bindx.runtime.common.audio.SpeechWords
 import org.bindx.runtime.common.ui.TtsOptionsContent
@@ -687,7 +688,7 @@ private class StreamingWavPlayer {
     private val header = java.io.ByteArrayOutputStream()
     private var track: AudioTrack? = null
     private var writer: Job? = null
-    private var odd: ByteArray = ByteArray(0)
+    private val oddTail = Pcm16OddTail()
     var started: Boolean = false
         private set
 
@@ -725,10 +726,7 @@ private class StreamingWavPlayer {
     }
 
     fun endOfStream() {
-        if (odd.size == 1) {
-            incoming.trySend(byteArrayOf(odd[0], 0))
-            odd = ByteArray(0)
-        }
+        oddTail.finish()?.let { incoming.trySend(it) }
         incoming.close()
     }
 
@@ -747,11 +745,7 @@ private class StreamingWavPlayer {
     }
 
     private fun enqueue(pcm: ByteArray) {
-        if (pcm.isEmpty() && odd.isEmpty()) return
-        val merged = if (odd.isEmpty()) pcm else odd + pcm
-        val even = merged.size - merged.size % 2
-        if (even > 0) incoming.trySend(merged.copyOfRange(0, even))
-        odd = if (even == merged.size) ByteArray(0) else byteArrayOf(merged[merged.size - 1])
+        oddTail.push(pcm)?.let { incoming.trySend(it) }
     }
 
     private fun openTrack(rate: Int): AudioTrack? {

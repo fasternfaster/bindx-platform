@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.bindx.runtime.common.audio.Pcm16OddTail
 
 /**
  * Plays PCM16 mono as it arrives. The caller strips the WAV header.
@@ -29,7 +30,7 @@ internal class StreamingWavPlayer(
     private val incoming = Channel<ByteArray>(Channel.UNLIMITED)
     private var track: AudioTrack? = null
     private var writer: Job? = null
-    private var odd: ByteArray = ByteArray(0)
+    private val oddTail = Pcm16OddTail()
     private var sampleRate: Int = 0
     private var bufferBytes: Int = 0
     private val framesWritten = AtomicInteger(0)
@@ -153,20 +154,13 @@ internal class StreamingWavPlayer(
 
     private fun endOfStream() {
         if (released) return
-        if (odd.size == 1) {
-            incoming.trySend(byteArrayOf(odd[0], 0))
-            odd = ByteArray(0)
-        }
+        oddTail.finish()?.let { incoming.trySend(it) }
         incoming.close()
     }
 
     private fun enqueue(pcm: ByteArray) {
         if (released) return
-        if (pcm.isEmpty() && odd.isEmpty()) return
-        val merged = if (odd.isEmpty()) pcm else odd + pcm
-        val even = merged.size - merged.size % 2
-        if (even > 0) incoming.trySend(merged.copyOfRange(0, even))
-        odd = if (even == merged.size) ByteArray(0) else byteArrayOf(merged[merged.size - 1])
+        oddTail.push(pcm)?.let { incoming.trySend(it) }
     }
 
     private fun openTrack(rate: Int): AudioTrack? {
