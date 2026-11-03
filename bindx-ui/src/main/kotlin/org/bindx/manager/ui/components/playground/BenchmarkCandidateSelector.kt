@@ -1,6 +1,5 @@
 package org.bindx.manager.ui.components.playground
 
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +20,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -32,20 +32,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import org.bindx.core.Modality
 import org.bindx.manager.R
 import org.bindx.manager.ui.components.PlaygroundListBadge
+import org.bindx.manager.ui.components.centeredBelowAnchorPopup
 import org.bindx.manager.ui.components.getModalityColor
 import org.bindx.manager.ui.components.getModalityIcon
 import org.bindx.manager.ui.components.playgroundDetail
@@ -182,8 +178,11 @@ fun BenchmarkCandidateDropdownSelector(
                                 Spacer(modifier = Modifier.width(8.dp))
                             }
                             Text(
-                                text = if (selectedCandidates.isEmpty()) "Tap to select candidate models..."
-                                else "Add / Manage Models (${selectedCandidates.size} chosen)",
+                                text = if (selectedCandidates.isEmpty()) {
+                                    "Tap to select candidate models..."
+                                } else {
+                                    "Add / Manage Models (${selectedCandidates.size} chosen)"
+                                },
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (selectedCandidates.isEmpty()) Color.Gray else Color.White,
@@ -203,19 +202,7 @@ fun BenchmarkCandidateDropdownSelector(
                 // Popup Dropdown Menu matching single playground
                 if (expandedDropdown && anchorBottomPx > 0 && menuHeight > 0.dp) {
                     Popup(
-                        popupPositionProvider = remember {
-                            object : PopupPositionProvider {
-                                override fun calculatePosition(
-                                    anchorBounds: IntRect,
-                                    windowSize: IntSize,
-                                    layoutDirection: LayoutDirection,
-                                    popupContentSize: IntSize,
-                                ): IntOffset {
-                                    val x = ((windowSize.width - popupContentSize.width) / 2).coerceAtLeast(0)
-                                    return IntOffset(x, anchorBounds.bottom)
-                                }
-                            }
-                        },
+                        popupPositionProvider = remember { centeredBelowAnchorPopup() },
                         onDismissRequest = { expandedDropdown = false },
                         properties = PopupProperties(focusable = true),
                     ) {
@@ -268,30 +255,30 @@ fun BenchmarkCandidateDropdownSelector(
                             }
                             filterAndSortModels(eligibleModels, listFilters, pgFilterState.sort, pgKeys)
                                 .forEach { model ->
-                                // Tapping toggles the model (all its voices); a new TTS pick starts on the first voice.
-                                val isSelected = selectedCandidates.any { it.model.id == model.id }
-                                val candidate = BenchmarkAcceleration.newCandidate(model, accelerationTask, if (isSelected) null else voicesFor(model).firstOrNull())
+                                    // Tapping toggles the model (all its voices); a new TTS pick starts on the first voice.
+                                    val isSelected = selectedCandidates.any { it.model.id == model.id }
+                                    val candidate = BenchmarkAcceleration.newCandidate(model, accelerationTask, if (isSelected) null else voicesFor(model).firstOrNull())
 
-                                BindXModelCard(
-                                    name = model.displayName,
-                                    detail = playgroundDetail(model),
-                                    formatLabel = model.format,
-                                    formatIcon = null,
-                                    outlineColor = modalityOutlineColor(model.modality, model.modalitiesCsv),
-                                    onClick = {
-                                        onToggleCandidate(candidate)
-                                    },
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    selected = isSelected,
-                                    // In the benchmark: thick green border (no checkbox).
-                                    strokeColor = if (isSelected) Color(0xFF00E676) else null,
-                                    strokeWidth = if (isSelected) 2.dp else 1.dp,
-                                    nameColor = Color.White,
-                                    detailColor = Color(0xFFAAAAAA),
-                                    tier = model.tier,
-                                    modality = { PlaygroundListBadge(model) },
-                                )
-                            }
+                                    BindXModelCard(
+                                        name = model.displayName,
+                                        detail = playgroundDetail(model),
+                                        formatLabel = model.format,
+                                        formatIcon = null,
+                                        outlineColor = modalityOutlineColor(model.modality, model.modalitiesCsv),
+                                        onClick = {
+                                            onToggleCandidate(candidate)
+                                        },
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        selected = isSelected,
+                                        // In the benchmark: thick green border (no checkbox).
+                                        strokeColor = if (isSelected) Color(0xFF00E676) else null,
+                                        strokeWidth = if (isSelected) 2.dp else 1.dp,
+                                        nameColor = Color.White,
+                                        detailColor = Color(0xFFAAAAAA),
+                                        tier = model.tier,
+                                        modality = { PlaygroundListBadge(model) },
+                                    )
+                                }
                         }
                     }
                 }
@@ -375,81 +362,81 @@ fun BenchmarkCandidateDropdownSelector(
                                     }
                                     // Row 2: format, then voice / accel controls; the results button on the right.
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.Center,
-                                        modifier = Modifier.padding(start = 12.dp).weight(1f),
-                                    ) {
-                                        Text(
-                                            text = cand.model.format,
-                                            color = Color(0xFF90CAF9),
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.align(Alignment.CenterVertically),
-                                        )
-                                        // STT: streaming or batch, display only.
-                                        if (accelerationTask == BenchmarkTask.STT && cand.model.sttMode.isNotBlank()) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.Center,
+                                            modifier = Modifier.padding(start = 12.dp).weight(1f),
+                                        ) {
                                             Text(
-                                                text = cand.model.sttMode,
-                                                color = Color(0xFFAAAAAA),
+                                                text = cand.model.format,
+                                                color = Color(0xFF90CAF9),
                                                 fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier.align(Alignment.CenterVertically),
                                             )
-                                        }
-                                        // Not installed: voice/accel as plain text so variants of one model stay distinguishable.
-                                        if (!cand.isModelAvailable) {
-                                            listOfNotNull(
-                                                cand.voiceId?.let { "Voice: $it" },
-                                                cand.acceleration?.let { "Accel: ${BenchmarkAcceleration.label(it)}" },
-                                            ).forEach { label ->
+                                            // STT: streaming or batch, display only.
+                                            if (accelerationTask == BenchmarkTask.STT && cand.model.sttMode.isNotBlank()) {
                                                 Text(
-                                                    text = label,
+                                                    text = cand.model.sttMode,
                                                     color = Color(0xFFAAAAAA),
                                                     fontSize = 10.5.sp,
                                                     modifier = Modifier.align(Alignment.CenterVertically),
                                                 )
                                             }
-                                        }
-                                        val voiceOptions = if (cand.isModelAvailable && cand.voiceId != null) voicesFor(cand.model) else emptyList()
-                                        if (voiceOptions.isNotEmpty()) {
-                                            val usedVoices = selectedCandidates.filter { it.model.id == cand.model.id }.map { it.voiceId }
-                                            var voiceMenuOpen by remember { mutableStateOf(false) }
-                                            Box {
-                                                BenchmarkActionChip(
-                                                    text = "Voice: ${cand.voiceId}",
-                                                    color = Color(0xFFCE93D8),
-                                                    dropdown = true,
-                                                    onClick = { voiceMenuOpen = true },
-                                                )
-                                                DropdownMenu(expanded = voiceMenuOpen, onDismissRequest = { voiceMenuOpen = false }) {
-                                                    voiceOptions.filter { it == cand.voiceId || it !in usedVoices }.forEach { v ->
-                                                        DropdownMenuItem(
-                                                            text = { Text(v, fontSize = 12.sp) },
-                                                            onClick = {
-                                                                voiceMenuOpen = false
-                                                                if (v != cand.voiceId) onChangeVoice(cand, v)
-                                                            },
-                                                        )
-                                                    }
+                                            // Not installed: voice/accel as plain text so variants of one model stay distinguishable.
+                                            if (!cand.isModelAvailable) {
+                                                listOfNotNull(
+                                                    cand.voiceId?.let { "Voice: $it" },
+                                                    cand.acceleration?.let { "Accel: ${BenchmarkAcceleration.label(it)}" },
+                                                ).forEach { label ->
+                                                    Text(
+                                                        text = label,
+                                                        color = Color(0xFFAAAAAA),
+                                                        fontSize = 10.5.sp,
+                                                        modifier = Modifier.align(Alignment.CenterVertically),
+                                                    )
                                                 }
                                             }
-                                            if (BenchmarkSpeech.nextUnusedVoice(voiceOptions, usedVoices) != null) {
-                                                BenchmarkActionChip(text = "+ Voice", color = Color(0xFF00B0FF), onClick = { onAddVoice(cand) })
+                                            val voiceOptions = if (cand.isModelAvailable && cand.voiceId != null) voicesFor(cand.model) else emptyList()
+                                            if (voiceOptions.isNotEmpty()) {
+                                                val usedVoices = selectedCandidates.filter { it.model.id == cand.model.id }.map { it.voiceId }
+                                                var voiceMenuOpen by remember { mutableStateOf(false) }
+                                                Box {
+                                                    BenchmarkActionChip(
+                                                        text = "Voice: ${cand.voiceId}",
+                                                        color = Color(0xFFCE93D8),
+                                                        dropdown = true,
+                                                        onClick = { voiceMenuOpen = true },
+                                                    )
+                                                    DropdownMenu(expanded = voiceMenuOpen, onDismissRequest = { voiceMenuOpen = false }) {
+                                                        voiceOptions.filter { it == cand.voiceId || it !in usedVoices }.forEach { v ->
+                                                            DropdownMenuItem(
+                                                                text = { Text(v, fontSize = 12.sp) },
+                                                                onClick = {
+                                                                    voiceMenuOpen = false
+                                                                    if (v != cand.voiceId) onChangeVoice(cand, v)
+                                                                },
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                if (BenchmarkSpeech.nextUnusedVoice(voiceOptions, usedVoices) != null) {
+                                                    BenchmarkActionChip(text = "+ Voice", color = Color(0xFF00B0FF), onClick = { onAddVoice(cand) })
+                                                }
+                                            }
+                                            if (cand.isModelAvailable && BenchmarkAcceleration.hasProfiles(cand.model, accelerationTask)) {
+                                                BenchmarkAccelerationControls(
+                                                    cand = cand,
+                                                    task = accelerationTask,
+                                                    used = selectedCandidates
+                                                        .filter { it.model.id == cand.model.id && it.voiceId == cand.voiceId }
+                                                        .map { it.acceleration },
+                                                    onChange = onChangeAcceleration,
+                                                    onAdd = onAddAcceleration,
+                                                )
                                             }
                                         }
-                                        if (cand.isModelAvailable && BenchmarkAcceleration.hasProfiles(cand.model, accelerationTask)) {
-                                            BenchmarkAccelerationControls(
-                                                cand = cand,
-                                                task = accelerationTask,
-                                                used = selectedCandidates
-                                                    .filter { it.model.id == cand.model.id && it.voiceId == cand.voiceId }
-                                                    .map { it.acceleration },
-                                                onChange = onChangeAcceleration,
-                                                onAdd = onAddAcceleration,
-                                            )
-                                        }
-                                    }
-                                    if (hasResults) BenchmarkResultsButton(onClick = { onViewCandidateResult(cand) })
+                                        if (hasResults) BenchmarkResultsButton(onClick = { onViewCandidateResult(cand) })
                                     }
                                     // Row 3: states only (not installed is one of them).
                                     val states = entryStates(cand)

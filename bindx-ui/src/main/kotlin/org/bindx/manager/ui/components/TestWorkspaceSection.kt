@@ -8,12 +8,12 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
@@ -35,34 +35,29 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import org.bindx.core.Modality
 import org.bindx.manager.R
+import org.bindx.manager.ui.components.playground.PlaygroundMetricsPanel
+import org.bindx.manager.ui.components.playground.SpeechRtf
 import org.bindx.manager.ui.model.PlaygroundModel
 import org.bindx.manager.ui.model.playgroundSurface
-import org.bindx.manager.ui.components.playground.PlaygroundMetricsPanel
 import org.bindx.runtime.common.stats.TurnMetrics
-import org.bindx.manager.ui.components.playground.SpeechRtf
 import org.bindx.runtime.common.stats.TurnPhase
-import org.bindx.runtime.common.ui.chat.ContextSpeedometerGauge
 import org.bindx.runtime.common.ui.BindXModelCard
 import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.ModelListKeys
 import org.bindx.runtime.common.ui.MultimodalWhite
-import org.bindx.runtime.common.ui.modalityOutlineColor
 import org.bindx.runtime.common.ui.availableModalityFilters
+import org.bindx.runtime.common.ui.chat.ContextSpeedometerGauge
 import org.bindx.runtime.common.ui.filterAndSortModels
+import org.bindx.runtime.common.ui.modalityOutlineColor
 import org.bindx.runtime.common.ui.rememberModalityListState
 
 data class PlaygroundTelemetry(
@@ -181,108 +176,96 @@ fun TestWorkspaceSection(
                 val menuWidth = with(density) { (windowWidthPx - 16.dp.roundToPx()).coerceAtLeast(0).toDp() }
                 // Model dropdown with the tutorial (i) right after it.
                 Row(modifier = Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .onGloballyPositioned { anchorBottomPx = it.boundsInWindow().bottom.toInt() },
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFF212121),
-                        border = BorderStroke(1.dp, Color(0xFF333333)),
+                    Box(
                         modifier = Modifier
-                            .widthIn(max = 225.dp)
-                            .clickable { expandedDropdown = true },
+                            .weight(1f, fill = false)
+                            .onGloballyPositioned { anchorBottomPx = it.boundsInWindow().bottom.toInt() },
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color(0xFF212121),
+                            border = BorderStroke(1.dp, Color(0xFF333333)),
+                            modifier = Modifier
+                                .widthIn(max = 225.dp)
+                                .clickable { expandedDropdown = true },
                         ) {
-                            if (!multimodal) {
-                                Icon(
-                                    imageVector = getModalityIcon(selectedModel?.modality),
-                                    contentDescription = null,
-                                    tint = getModalityColor(selectedModel?.modality),
-                                    modifier = Modifier.size(15.dp),
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (!multimodal) {
+                                    Icon(
+                                        imageVector = getModalityIcon(selectedModel?.modality),
+                                        contentDescription = null,
+                                        tint = getModalityColor(selectedModel?.modality),
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                }
+                                Text(
+                                    text = selectedModel?.displayName ?: "Select Model",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.Default.ArrowDropDown,
+                                    contentDescription = null,
+                                    tint = Color.Gray,
+                                    modifier = Modifier.size(16.dp),
+                                )
                             }
-                            Text(
-                                text = selectedModel?.displayName ?: "Select Model",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = null,
-                                tint = Color.Gray,
-                                modifier = Modifier.size(16.dp),
-                            )
                         }
-                    }
 
-                    if (expandedDropdown && anchorBottomPx > 0 && menuHeight > 0.dp) {
-                        Popup(
-                            popupPositionProvider = remember {
-                                object : PopupPositionProvider {
-                                    override fun calculatePosition(
-                                        anchorBounds: IntRect,
-                                        windowSize: IntSize,
-                                        layoutDirection: LayoutDirection,
-                                        popupContentSize: IntSize,
-                                    ): IntOffset {
-                                        val x = ((windowSize.width - popupContentSize.width) / 2).coerceAtLeast(0)
-                                        return IntOffset(x, anchorBounds.bottom)
+                        if (expandedDropdown && anchorBottomPx > 0 && menuHeight > 0.dp) {
+                            Popup(
+                                popupPositionProvider = remember { centeredBelowAnchorPopup() },
+                                onDismissRequest = { expandedDropdown = false },
+                                properties = PopupProperties(focusable = true),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .width(menuWidth)
+                                        .height(menuHeight)
+                                        .background(Color(0xFF141414), RoundedCornerShape(12.dp))
+                                        .verticalScroll(rememberScrollState()),
+                                ) {
+                                    val pgKeys = { m: PlaygroundModel -> ModelListKeys(ModalityTags.of(m.modality, m.modalitiesCsv), m.displayName, m.sizeBytes) }
+                                    val pgFilters = availableModalityFilters(models.map { pgKeys(it).tags })
+                                    ModalityFilterBar(
+                                        sortFirst = true,
+                                        state = pgFilterState,
+                                        available = pgFilters,
+                                        modelCount = models.size,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    )
+                                    filterAndSortModels(models, pgFilterState.filterIn(pgFilters), pgFilterState.sort, pgKeys).forEach { model ->
+                                        BindXModelCard(
+                                            name = model.displayName,
+                                            detail = playgroundDetail(model),
+                                            formatLabel = model.format,
+                                            formatIcon = null,
+                                            outlineColor = modalityOutlineColor(model.modality, model.modalitiesCsv),
+                                            onClick = {
+                                                onSelectModel(model)
+                                                chooserOpen = model.testModalities().size > 1
+                                                expandedDropdown = false
+                                            },
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            selected = model.id == selectedModel?.id,
+                                            tier = model.tier,
+                                            modality = { PlaygroundListBadge(model) },
+                                        )
                                     }
                                 }
-                            },
-                            onDismissRequest = { expandedDropdown = false },
-                            properties = PopupProperties(focusable = true),
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .width(menuWidth)
-                                    .height(menuHeight)
-                                    .background(Color(0xFF141414), RoundedCornerShape(12.dp))
-                                    .verticalScroll(rememberScrollState()),
-                            ) {
-                                val pgKeys = { m: PlaygroundModel -> ModelListKeys(ModalityTags.of(m.modality, m.modalitiesCsv), m.displayName, m.sizeBytes) }
-                                val pgFilters = availableModalityFilters(models.map { pgKeys(it).tags })
-                                ModalityFilterBar(
-                                    sortFirst = true,
-                                    state = pgFilterState,
-                                    available = pgFilters,
-                                    modelCount = models.size,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                )
-                                filterAndSortModels(models, pgFilterState.filterIn(pgFilters), pgFilterState.sort, pgKeys).forEach { model ->
-                                    BindXModelCard(
-                                        name = model.displayName,
-                                        detail = playgroundDetail(model),
-                                        formatLabel = model.format,
-                                        formatIcon = null,
-                                        outlineColor = modalityOutlineColor(model.modality, model.modalitiesCsv),
-                                        onClick = {
-                                            onSelectModel(model)
-                                            chooserOpen = model.testModalities().size > 1
-                                            expandedDropdown = false
-                                        },
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        selected = model.id == selectedModel?.id,
-                                        tier = model.tier,
-                                        modality = { PlaygroundListBadge(model) },
-                                    )
-                                }
                             }
                         }
                     }
-                }
-                TutorialInfoButton(tutorial)
+                    TutorialInfoButton(tutorial)
                 }
 
                 Row(
@@ -321,40 +304,40 @@ fun TestWorkspaceSection(
                         )
                     }
 
-                // Right-aligned Collapsible Performance Metrics Drawer Button
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (isTelemetryExpanded) Color(0xFF1B3828) else Color(0xFF212121),
-                    border = BorderStroke(1.dp, if (isTelemetryExpanded) Color(0xFF00E676) else Color(0xFF333333)),
-                    modifier = Modifier.clickable { isTelemetryExpanded = !isTelemetryExpanded },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    // Right-aligned Collapsible Performance Metrics Drawer Button
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isTelemetryExpanded) Color(0xFF1B3828) else Color(0xFF212121),
+                        border = BorderStroke(1.dp, if (isTelemetryExpanded) Color(0xFF00E676) else Color(0xFF333333)),
+                        modifier = Modifier.clickable { isTelemetryExpanded = !isTelemetryExpanded },
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Speed,
-                            contentDescription = "Telemetry",
-                            tint = if (telemetry.isRunning) Color(0xFF00E676) else Color(0xFF888888),
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = "Metrics",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (telemetry.isRunning) Color(0xFF00E676) else Color(0xFFCCCCCC),
-                        )
-                        Icon(
-                            imageVector = if (isTelemetryExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = null,
-                            tint = Color(0xFF888888),
-                            modifier = Modifier.size(14.dp),
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Speed,
+                                contentDescription = "Telemetry",
+                                tint = if (telemetry.isRunning) Color(0xFF00E676) else Color(0xFF888888),
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = "Metrics",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (telemetry.isRunning) Color(0xFF00E676) else Color(0xFFCCCCCC),
+                            )
+                            Icon(
+                                imageVector = if (isTelemetryExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = Color(0xFF888888),
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
                     }
                 }
             }
-        }
 
             AnimatedVisibility(
                 visible = multimodal && chooserOpen && selectedModel != null,
@@ -398,72 +381,76 @@ fun TestWorkspaceSection(
                 val speech = telemetry.speech
                 if (showContext) {
                     PlaygroundMetricsPanel(telemetry = telemetry)
-                } else if (speech != null) Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceAround,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TelemetryMetricItem(
-                        label = "TTFT",
-                        value = if (telemetry.ttftMs > 0) String.format(java.util.Locale.US, "%.2fs", telemetry.ttftMs / 1000.0) else "---",
-                        highlightColor = Color(0xFF00B0FF),
-                    )
-                    TelemetryMetricItem(
-                        label = speech.label,
-                        value = speech.rtfText,
-                        highlightColor = Color(0xFF00E676),
-                    )
-                    if (!speech.wallClock) {
+                } else if (speech != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         TelemetryMetricItem(
-                            label = "Gen",
-                            value = if (speech.generationMs > 0) String.format(java.util.Locale.US, "%.2fs", speech.generationMs / 1000.0) else "n/a",
-                            highlightColor = Color(0xFFF59E0B),
+                            label = "TTFT",
+                            value = if (telemetry.ttftMs > 0) String.format(java.util.Locale.US, "%.2fs", telemetry.ttftMs / 1000.0) else "---",
+                            highlightColor = Color(0xFF00B0FF),
+                        )
+                        TelemetryMetricItem(
+                            label = speech.label,
+                            value = speech.rtfText,
+                            highlightColor = Color(0xFF00E676),
+                        )
+                        if (!speech.wallClock) {
+                            TelemetryMetricItem(
+                                label = "Gen",
+                                value = if (speech.generationMs > 0) String.format(java.util.Locale.US, "%.2fs", speech.generationMs / 1000.0) else "n/a",
+                                highlightColor = Color(0xFFF59E0B),
+                            )
+                        }
+                        TelemetryMetricItem(
+                            label = "Total",
+                            value = if (speech.totalMs > 0) String.format(java.util.Locale.US, "%.2fs", speech.totalMs / 1000.0) else "---",
+                            highlightColor = Color(0xFFEC4899),
+                        )
+                        TelemetryMetricItem(
+                            label = "Peak RSS",
+                            value = if (telemetry.peakRssMb > 0) "${telemetry.peakRssMb} MB" else "---",
+                            highlightColor = Color(0xFF8B5CF6),
                         )
                     }
-                    TelemetryMetricItem(
-                        label = "Total",
-                        value = if (speech.totalMs > 0) String.format(java.util.Locale.US, "%.2fs", speech.totalMs / 1000.0) else "---",
-                        highlightColor = Color(0xFFEC4899),
-                    )
-                    TelemetryMetricItem(
-                        label = "Peak RSS",
-                        value = if (telemetry.peakRssMb > 0) "${telemetry.peakRssMb} MB" else "---",
-                        highlightColor = Color(0xFF8B5CF6),
-                    )
-                } else Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceAround,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TelemetryMetricItem(
-                        label = "TTFT",
-                        value = if (telemetry.ttftMs > 0) String.format(java.util.Locale.US, "%.2fs", telemetry.ttftMs / 1000.0) else "---",
-                        highlightColor = Color(0xFF00B0FF),
-                    )
-                    TelemetryMetricItem(
-                        label = "Throughput",
-                        value = if (telemetry.tokPerSec > 0.0) String.format(java.util.Locale.US, "%.1f t/s", telemetry.tokPerSec) else "---",
-                        highlightColor = Color(0xFF00E676),
-                    )
-                    TelemetryMetricItem(
-                        label = "Tokens",
-                        value = if (telemetry.totalTokens > 0) "${telemetry.totalTokens}" else "---",
-                        highlightColor = Color(0xFFF59E0B),
-                    )
-                    TelemetryMetricItem(
-                        label = "Duration",
-                        value = if (telemetry.durationMs > 0) String.format(java.util.Locale.US, "%.2fs", telemetry.durationMs / 1000.0) else "---",
-                        highlightColor = Color(0xFFEC4899),
-                    )
-                    TelemetryMetricItem(
-                        label = "Peak RSS",
-                        value = if (telemetry.peakRssMb > 0) "${telemetry.peakRssMb} MB" else "---",
-                        highlightColor = Color(0xFF8B5CF6),
-                    )
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TelemetryMetricItem(
+                            label = "TTFT",
+                            value = if (telemetry.ttftMs > 0) String.format(java.util.Locale.US, "%.2fs", telemetry.ttftMs / 1000.0) else "---",
+                            highlightColor = Color(0xFF00B0FF),
+                        )
+                        TelemetryMetricItem(
+                            label = "Throughput",
+                            value = if (telemetry.tokPerSec > 0.0) String.format(java.util.Locale.US, "%.1f t/s", telemetry.tokPerSec) else "---",
+                            highlightColor = Color(0xFF00E676),
+                        )
+                        TelemetryMetricItem(
+                            label = "Tokens",
+                            value = if (telemetry.totalTokens > 0) "${telemetry.totalTokens}" else "---",
+                            highlightColor = Color(0xFFF59E0B),
+                        )
+                        TelemetryMetricItem(
+                            label = "Duration",
+                            value = if (telemetry.durationMs > 0) String.format(java.util.Locale.US, "%.2fs", telemetry.durationMs / 1000.0) else "---",
+                            highlightColor = Color(0xFFEC4899),
+                        )
+                        TelemetryMetricItem(
+                            label = "Peak RSS",
+                            value = if (telemetry.peakRssMb > 0) "${telemetry.peakRssMb} MB" else "---",
+                            highlightColor = Color(0xFF8B5CF6),
+                        )
+                    }
                 }
             }
         }
