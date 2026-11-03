@@ -8,6 +8,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import org.bindx.runtime.common.audio.WavCodec
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -157,51 +158,5 @@ object VoiceCapture {
         val lane4: ByteArrayOutputStream = ByteArrayOutputStream(),
     )
 
-    private fun wrapWav(
-        pcm: ByteArray,
-        sampleRate: Int,
-    ): ByteArray {
-        val dataSize = pcm.size
-        val out = ByteArray(44 + dataSize)
-
-        fun putStr(
-            o: Int,
-            s: String,
-        ) {
-            for (i in s.indices) out[o + i] = s[i].code.toByte()
-        }
-
-        fun putInt(
-            o: Int,
-            v: Int,
-        ) {
-            out[o] = (v and 0xff).toByte()
-            out[o + 1] = ((v shr 8) and 0xff).toByte()
-            out[o + 2] = ((v shr 16) and 0xff).toByte()
-            out[o + 3] = ((v shr 24) and 0xff).toByte()
-        }
-
-        fun putShort(
-            o: Int,
-            v: Int,
-        ) {
-            out[o] = (v and 0xff).toByte()
-            out[o + 1] = ((v shr 8) and 0xff).toByte()
-        }
-        putStr(0, "RIFF")
-        putInt(4, 36 + dataSize)
-        putStr(8, "WAVE")
-        putStr(12, "fmt ")
-        putInt(16, 16)
-        putShort(20, 1)
-        putShort(22, 1)
-        putInt(24, sampleRate)
-        putInt(28, sampleRate * 2)
-        putShort(32, 2)
-        putShort(34, 16)
-        putStr(36, "data")
-        putInt(40, dataSize)
-        System.arraycopy(pcm, 0, out, 44, dataSize)
-        return out
-    }
+    private fun wrapWav(pcm: ByteArray, sampleRate: Int): ByteArray = WavCodec.createWavHeader(pcm.size, sampleRate, 1, 16) + pcm
 }
