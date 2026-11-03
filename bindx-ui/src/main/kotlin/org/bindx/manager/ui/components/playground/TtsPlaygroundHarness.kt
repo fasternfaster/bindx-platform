@@ -3,6 +3,7 @@ package org.bindx.manager.ui.components.playground
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.widget.Toast
@@ -40,7 +41,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.bindx.client.BindXClient
 import org.bindx.client.InferenceEvent
@@ -91,20 +95,7 @@ fun TtsPlaygroundHarness(
         mutableStateOf(loaded.copy(voicePrompt = validVoice))
     }
 
-    val hasActiveRules = remember(ttsOptions) {
-        ttsOptions.preset != "None" && (
-            ttsOptions.codeBlocks ||
-                ttsOptions.acronyms ||
-                ttsOptions.mathSymbols ||
-                ttsOptions.currencies ||
-                ttsOptions.units ||
-                ttsOptions.numbersDates ||
-                ttsOptions.emojiVerbalization ||
-                ttsOptions.urlsPaths ||
-                ttsOptions.homographs ||
-                ttsOptions.leetspeak
-            )
-    }
+    val hasActiveRules = remember(ttsOptions) { ttsOptions.hasActiveRules() }
 
     val textToSend = remember(promptText, ttsOptions, hasActiveRules) {
         val raw = promptText.trim()
@@ -149,11 +140,17 @@ fun TtsPlaygroundHarness(
         }
     }
 
+    /** Stops the live AudioTrack only. The saved clip stays so Listen can play it afterwards. */
+    fun stopLive() {
+        val player = liveWav
+        liveWav = null
+        player?.release()
+    }
+
     fun stopAll() {
         activeJob?.cancel()
         activeJob = null
-        liveWav?.release()
-        liveWav = null
+        stopLive()
         try {
             platformTts?.stop()
         } catch (_: Exception) {}
@@ -330,6 +327,14 @@ fun TtsPlaygroundHarness(
                                     player.push(tail, coroutineScope)
                                 }
                                 player.endOfStream()
+                                val finished = player
+                                coroutineScope.launch {
+                                    finished.awaitDrained()
+                                    if (liveWav === finished) {
+                                        finished.release()
+                                        liveWav = null
+                                    }
+                                }
                                 val elapsedMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
                                 val ttft = when {
                                     firstAudioAt > 0L -> firstAudioAt - startTime
@@ -489,13 +494,14 @@ fun TtsPlaygroundHarness(
                             promptText = ""
                         })
                     }
+                    val playbackActive = isSynthesizing || liveWav != null
                     Button(
                         onClick = {
-                            if (isSynthesizing) stopAll() else synthesizeAndPlay()
+                            if (playbackActive) stopAll() else synthesizeAndPlay()
                         },
-                        enabled = isSynthesizing || promptText.isNotBlank(),
+                        enabled = playbackActive || promptText.isNotBlank(),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isSynthesizing) Color(0xFFEF4444) else Color(0xFF10B981),
+                            containerColor = if (playbackActive) Color(0xFFEF4444) else Color(0xFF10B981),
                             contentColor = Color.Black,
                             disabledContainerColor = Color(0xFF2A2A2A),
                             disabledContentColor = Color(0xFF555555),
@@ -503,11 +509,11 @@ fun TtsPlaygroundHarness(
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                     ) {
-                        if (isSynthesizing) {
-                            CircularProgressIndicator(
-                                color = Color.Black,
-                                modifier = Modifier.size(12.dp),
-                                strokeWidth = 2.dp,
+                        if (playbackActive) {
+                            Icon(
+                                imageVector = Icons.Default.Stop,
+                                contentDescription = "Stop",
+                                modifier = Modifier.size(15.dp),
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(text = "Stop", fontWeight = FontWeight.Bold, fontSize = 11.sp)
@@ -617,7 +623,7 @@ fun TtsPlaygroundHarness(
                 }
             }
 
-            if (isSynthesizing) {
+            if (isSynthesizing || liveWav != null) {
                 OutlinedButton(
                     onClick = { stopAll() },
                     colors = ButtonDefaults.outlinedButtonColors(
@@ -626,9 +632,9 @@ fun TtsPlaygroundHarness(
                     border = BorderStroke(1.dp, Color(0xFFEF4444)),
                     shape = RoundedCornerShape(8.dp),
                 ) {
-                    Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Stop, contentDescription = "Stop", modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Cancel", fontSize = 12.sp)
+                    Text("Stop", fontSize = 12.sp)
                 }
             }
         }
@@ -639,7 +645,9 @@ fun TtsPlaygroundHarness(
                 PlaygroundAudioPlayerCard(
                     audioFile = audioFile,
                     decodedWav = decodedWav,
-                    autoPlay = replayAutomatically,
+                    autoPlay = replayAutomatically && liveWav == null,
+                    livePlaying = liveWav != null,
+                    onStopLive = { stopLive() },
                 )
             }
         }
@@ -663,6 +671,10 @@ private class StreamingWavPlayer {
     private var track: AudioTrack? = null
     private var writer: Job? = null
     private val oddTail = Pcm16OddTail()
+    private var sampleRate: Int = 0
+    private var bufferBytes: Int = 0
+    private val framesWritten = java.util.concurrent.atomic.AtomicInteger(0)
+    private var released = false
     var started: Boolean = false
         private set
 
@@ -704,7 +716,42 @@ private class StreamingWavPlayer {
         incoming.close()
     }
 
+    /**
+     * Waits until the track has played the frames already written, then a little longer for the speaker.
+     * Returns immediately when [release] already stopped the track.
+     */
+    suspend fun awaitDrained() {
+        if (released || !started) return
+        try {
+            writer?.join()
+        } catch (_: Exception) {
+        }
+        if (released) return
+        val opened = track ?: return
+        val rate = sampleRate
+        val need = framesWritten.get()
+        if (rate <= 0 || need <= 0) return
+        val bufferMs = bufferBytes.coerceAtLeast(1) * 1000L / (rate * 2)
+        val speakerMs = 400L
+        val deadline = SystemClock.elapsedRealtime() + bufferMs + speakerMs
+        while (currentCoroutineContext().isActive && !released) {
+            val head = try {
+                opened.playbackHeadPosition.toLong() and 0xffffffffL
+            } catch (_: Exception) {
+                return
+            }
+            if (head >= need) {
+                delay(speakerMs)
+                return
+            }
+            if (SystemClock.elapsedRealtime() >= deadline) return
+            delay(20)
+        }
+    }
+
     fun release() {
+        if (released) return
+        released = true
         writer?.cancel()
         incoming.close()
         val current = track
@@ -729,6 +776,9 @@ private class StreamingWavPlayer {
             AudioFormat.ENCODING_PCM_16BIT,
         )
         if (min <= 0) return null
+        val size = max(min, rate * 2)
+        sampleRate = rate
+        bufferBytes = size
         return try {
             AudioTrack.Builder()
                 .setAudioAttributes(
@@ -744,7 +794,7 @@ private class StreamingWavPlayer {
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                         .build(),
                 )
-                .setBufferSizeInBytes(max(min, rate * 2))
+                .setBufferSizeInBytes(size)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
         } catch (_: Exception) {
@@ -757,6 +807,7 @@ private class StreamingWavPlayer {
         while (off < pcm.size) {
             val wrote = opened.write(pcm, off, pcm.size - off, AudioTrack.WRITE_BLOCKING)
             if (wrote <= 0) return
+            framesWritten.addAndGet(wrote / 2)
             off += wrote
         }
     }

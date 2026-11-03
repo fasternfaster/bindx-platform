@@ -32,8 +32,10 @@ data class TurnResult(
     val error: String? = null,
     /** Max Android thermal status (PowerManager.THERMAL_STATUS_*) from turn start to stream end; null = not recorded (older saves, API < 29). */
     val maxThermalStatus: Int? = null,
-    /** Min PowerManager.getThermalHeadroom(0) sampled in the turn (1.0 = throttling point); null = not available. */
+    /** Coolest PowerManager.getThermalHeadroom(0) in the turn. Kept so older saves still load. The line shows [maxThermalHeadroom]. */
     val minThermalHeadroom: Float? = null,
+    /** Hottest getThermalHeadroom(0) in the turn. 0 is no pressure, 1.0 is the severe-throttling line. Null when not sampled. */
+    val maxThermalHeadroom: Float? = null,
     /** Decode tok/s of the last 16-token slice / the first; null = too few tokens or not text. Below 0.75 = "TPS drop". */
     val tpsDropRatio: Double? = null,
     /** Fastest 16-token decode slice (tok/s); null = fewer than 17 tokens or not text. */
@@ -72,6 +74,7 @@ data class TurnResult(
         error?.let { o.put("error", it) }
         maxThermalStatus?.let { o.put("maxThermalStatus", it) }
         minThermalHeadroom?.takeIf { it.isFinite() }?.let { o.put("minThermalHeadroom", it.toDouble()) }
+        maxThermalHeadroom?.takeIf { it.isFinite() }?.let { o.put("maxThermalHeadroom", it.toDouble()) }
         tpsDropRatio?.takeIf { it.isFinite() }?.let { o.put("tpsDropRatio", it) }
         peakTokPerSec?.takeIf { it.isFinite() }?.let { o.put("peakTokPerSec", it) }
         if (generationMs > 0L) o.put("generationMs", generationMs)
@@ -103,6 +106,7 @@ data class TurnResult(
             // Absent in older saves: unknown, not "not throttled".
             maxThermalStatus = if (o.has("maxThermalStatus")) o.getInt("maxThermalStatus") else null,
             minThermalHeadroom = if (o.has("minThermalHeadroom")) o.getDouble("minThermalHeadroom").toFloat() else null,
+            maxThermalHeadroom = if (o.has("maxThermalHeadroom")) o.getDouble("maxThermalHeadroom").toFloat() else null,
             tpsDropRatio = if (o.has("tpsDropRatio")) o.getDouble("tpsDropRatio") else null,
             peakTokPerSec = if (o.has("peakTokPerSec")) o.getDouble("peakTokPerSec") else null,
             generationMs = o.optLong("generationMs", 0L),
@@ -130,6 +134,8 @@ data class BenchmarkCandidateResult(
     val errorMessage: String? = null,
     /** Set when the run skipped this candidate (e.g. model not installed); turns are the previous run's, untouched. */
     val skippedReason: String? = null,
+    /** This model's thermal samples, from its start marker through its end marker. Cooldown is not included. */
+    val thermalPoints: List<BenchmarkThermalPoint> = emptyList(),
 ) {
     val tempDeltaCelsius: Float get() = (endTempCelsius - startTempCelsius).coerceAtLeast(0.0f)
     val overallTokPerSec: Double

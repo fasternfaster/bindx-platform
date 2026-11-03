@@ -78,6 +78,7 @@ object BenchmarkResultCodec {
         isFinished = r?.isFinished ?: false,
         errorMessage = r?.errorMessage,
         skippedReason = r?.skippedReason,
+        thermalPoints = r?.thermalPoints ?: emptyList(),
     )
 
     fun toResult(candidate: BenchmarkCandidate, s: SavedCandidateResultData) = BenchmarkCandidateResult(
@@ -92,5 +93,6 @@ object BenchmarkResultCodec {
         isFinished = s.isFinished,
         errorMessage = s.errorMessage,
         skippedReason = s.skippedReason,
+        thermalPoints = s.thermalPoints,
     )
 }

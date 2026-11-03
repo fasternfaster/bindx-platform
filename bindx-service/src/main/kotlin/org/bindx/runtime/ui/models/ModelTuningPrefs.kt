@@ -355,26 +355,38 @@ object ModelTuningPrefs {
         return ThinkingBudget.contextReserve(choice.tier, contextTokens, choice.customTokens)
     }
 
-    /** [modelDefault] is the model's own recommendation (GGUF `general.sampling.top_k`); a hub setting wins. */
+    /**
+     * [modelDefault] is the model's own recommendation (GGUF `general.sampling.top_k`); a hub setting wins over it.
+     * [requestTopK] is the app ask. Null or <= 0 means unset. Important still wins over the ask.
+     */
     fun resolveTopK(
         prefs: SharedPreferences,
         modelId: String?,
         modelDefault: Int? = null,
+        requestTopK: Int? = null,
     ): Int {
-        if (modelId != null && prefs.contains(topKKey(modelId))) {
-            return prefs.getInt(topKKey(modelId), DEFAULT_TOP_K).coerceIn(TOP_K_MIN, TOP_K_MAX)
+        val hub = if (modelId != null && prefs.contains(topKKey(modelId))) {
+            prefs.getInt(topKKey(modelId), DEFAULT_TOP_K).coerceIn(TOP_K_MIN, TOP_K_MAX)
+        } else {
+            modelDefault?.coerceIn(TOP_K_MIN, TOP_K_MAX) ?: DEFAULT_TOP_K
         }
-        return modelDefault?.coerceIn(TOP_K_MIN, TOP_K_MAX) ?: DEFAULT_TOP_K
+        val important = modelId != null && prefs.getBoolean(topKImportantKey(modelId), false)
+        return resolveIntDial(hub, requestTopK?.takeIf { it > 0 }, important, TOP_K_MIN, TOP_K_MAX).value
     }
 
+    /** [requestTopP] null means unset. 0 is a real ask. Important still wins over the ask. */
     fun resolveTopP(
         prefs: SharedPreferences,
         modelId: String?,
+        requestTopP: Float? = null,
     ): Float {
-        if (modelId != null && prefs.contains(topPKey(modelId))) {
-            return prefs.getFloat(topPKey(modelId), DEFAULT_TOP_P).coerceIn(0f, 1f)
+        val hub = if (modelId != null && prefs.contains(topPKey(modelId))) {
+            prefs.getFloat(topPKey(modelId), DEFAULT_TOP_P).coerceIn(0f, 1f)
+        } else {
+            DEFAULT_TOP_P
         }
-        return DEFAULT_TOP_P
+        val important = modelId != null && prefs.getBoolean(topPImportantKey(modelId), false)
+        return resolveFloatDial(hub, requestTopP, important, 0f, 1f).value
     }
 
     fun resolveNCtx(

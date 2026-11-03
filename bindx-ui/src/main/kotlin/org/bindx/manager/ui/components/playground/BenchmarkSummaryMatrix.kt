@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.map
+import org.bindx.runtime.common.ui.InfoIconButton
 
 /** Matrix layout for a mix of text / TTS / STT results. */
 internal fun matrixColumnsFor(
@@ -166,7 +167,7 @@ internal fun buildSummaryMatrixColumns(
         )
         cols += SummaryMatrixColumn(
             id = "ttfa", title = firstOutTitle, width = 70.dp, color = Color(0xFF00B0FF),
-            text = { r -> r.turns.firstOrNull()?.takeIf { r.isSpeech && it.ttftMs > 0 }?.let { "${it.ttftMs}ms" } ?: "---" },
+            text = { r -> r.turns.firstOrNull()?.takeIf { r.isSpeech && it.ttftMs > 0 }?.let { formatBenchmarkTtft(it.ttftMs) } ?: "---" },
             sortValue = { r -> r.turns.firstOrNull()?.takeIf { r.isSpeech && it.ttftMs > 0 }?.ttftMs?.toDouble() },
         )
         cols += SummaryMatrixColumn(
@@ -204,11 +205,13 @@ internal fun buildSummaryMatrixColumns(
 /** Max Android thermal status over the run's turns: red "Throttled (X)" at MODERATE+, amber LIGHT, green NONE, "---" unknown. */
 private fun thermalMatrixColumn(): SummaryMatrixColumn =
     SummaryMatrixColumn(
-        id = "thermal", title = "Thermal", width = 132.dp, color = Color(0xFFB0BEC5),
-        text = { r -> BenchmarkThrottle.statusText(BenchmarkThrottle.maxStatus(r)) },
+        id = "thermal", title = "Thermal", width = 148.dp, color = Color(0xFFB0BEC5),
+        text = { r -> BenchmarkThrottle.thermalCell(r) },
         sortValue = { r -> BenchmarkThrottle.maxStatus(r)?.toDouble() },
         cellColor = { r -> BenchmarkThrottle.statusColor(BenchmarkThrottle.maxStatus(r)) },
         bold = { r -> BenchmarkThrottle.isThrottled(BenchmarkThrottle.maxStatus(r)) },
+        monospace = false,
+        wrap = true,
     )
 
 private fun textMatrixColumns(maxTurnCount: Int, hasAnyReasoning: Boolean): List<SummaryMatrixColumn> {
@@ -216,6 +219,13 @@ private fun textMatrixColumns(maxTurnCount: Int, hasAnyReasoning: Boolean): List
     val turnIndices = if (maxTurnCount > 1) (0 until maxTurnCount).toList() else listOf(0)
     for (i in turnIndices) {
         val prefix = if (maxTurnCount > 1) "P${i + 1} " else ""
+        cols += SummaryMatrixColumn(
+            id = "ttft$i", title = if (maxTurnCount > 1) "${prefix}TTFT" else "TTFT",
+            width = 62.dp, color = Color(0xFF00B0FF),
+            text = { r -> r.turns.getOrNull(i)?.ttftMs?.takeIf { it > 0L }?.let { formatBenchmarkTtft(it) } ?: "---" },
+            sortValue = { r -> r.turns.getOrNull(i)?.ttftMs?.takeIf { it > 0L }?.toDouble() },
+            lowerIsBetter = true,
+        )
         cols += SummaryMatrixColumn(
             id = "prefill$i", title = if (maxTurnCount > 1) "${prefix}Prefill" else "Prefill t/s",
             width = 80.dp, color = Color(0xFF81D4FA),
@@ -323,17 +333,14 @@ fun BenchmarkSummaryMatrixView(
     onCopyMarkdown: () -> Unit,
     onBack: (() -> Unit)? = null,
     onOpenThermalGraph: (() -> Unit)? = null,
-    thermalPoints: List<BenchmarkThermalPoint> = emptyList(),
-    thermalStartingTemp: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
     val matrixContext = LocalContext.current
     var hiddenColumns by remember { mutableStateOf(BenchmarkMatrixColumns.loadHidden(matrixContext)) }
     var showColumnsMenu by remember { mutableStateOf(false) }
     var showOptionsMenu by remember { mutableStateOf(false) }
-    // Portrait: one options button (Columns, Copy MD, Thermal graph). Landscape: separate buttons, graph beside the matrix.
+    // Portrait: one options button (Columns, Copy MD, Thermal graph). Landscape: those buttons, plus the SoC/Bat chip.
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val thermalBeside = landscape && onOpenThermalGraph != null
     val maxTurnCount = prompts.size.coerceAtLeast(results.maxOfOrNull { it.turns.size } ?: 1)
     val hasAnyEval = showEvalColumn && results.any { r -> r.turns.any { it.evalPassed != null } }
     val hasAnyReasoning = results.any { it.totalThoughtTokens > 0 }
@@ -347,7 +354,7 @@ fun BenchmarkSummaryMatrixView(
             colors = CardDefaults.cardColors(containerColor = Color(0xFF16161A)),
             shape = RoundedCornerShape(12.dp),
             border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
-            modifier = Modifier.weight(if (thermalBeside) 1.6f else 1f).fillMaxHeight(),
+            modifier = Modifier.weight(1f).fillMaxHeight(),
         ) {
             Column(
                 modifier = Modifier
@@ -361,14 +368,22 @@ fun BenchmarkSummaryMatrixView(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Summary Performance Matrix",
-                            color = Color.White,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Performance Summary",
+                                color = Color.White,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            InfoIconButton(
+                                title = "Performance Summary",
+                                infoText = BenchmarkAboutResults.text(columns.map { it.id }.toSet(), results.map { it.task }.toSet()),
+                                iconSize = 15.dp,
+                                touchTargetSize = 28.dp,
+                            )
+                        }
                         if (!benchmarkName.isNullOrBlank()) {
                             Text(
                                 text = benchmarkName,
@@ -448,6 +463,35 @@ fun BenchmarkSummaryMatrixView(
                             Icon(Icons.Default.ContentCopy, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(13.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Copy MD", color = Color(0xFF00E676), fontSize = 11.sp)
+                        }
+                        if (onOpenThermalGraph != null) {
+                            val snapshot = rememberLiveThermalSnapshot()
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFF1E1E22),
+                                border = BorderStroke(1.dp, Color(0xFF333333)),
+                                modifier = Modifier.clickable(onClick = onOpenThermalGraph),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Thermostat,
+                                        contentDescription = "Thermal graph",
+                                        tint = if (snapshot.peakTempCelsius >= 45f) Color(0xFFFF5252) else Color(0xFF00E676),
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(
+                                        text = formatThermalChip(snapshot),
+                                        color = Color.LightGray,
+                                        fontSize = 10.sp,
+                                        lineHeight = 11.sp,
+                                        maxLines = 2,
+                                    )
+                                }
+                            }
                         }
                     }
                     if (onBack != null) {
@@ -563,22 +607,7 @@ fun BenchmarkSummaryMatrixView(
                             }
                         }
                     }
-                    org.bindx.runtime.common.ui.InfoTextLink(
-                        label = "About results",
-                        title = "About results",
-                        infoText = BenchmarkAboutResults.text(columns.map { it.id }.toSet(), results.map { it.task }.toSet()),
-                    )
                 }
-            }
-        }
-        if (thermalBeside) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = Color(0xFF141418),
-                border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-            ) {
-                BenchmarkThermalGraphPanel(thermalPoints, thermalStartingTemp, results.any { it.isRunning }, Modifier.fillMaxSize().padding(10.dp))
             }
         }
     }

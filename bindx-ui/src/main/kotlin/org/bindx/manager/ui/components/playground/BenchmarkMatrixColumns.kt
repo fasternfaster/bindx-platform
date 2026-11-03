@@ -3,7 +3,7 @@ package org.bindx.manager.ui.components.playground
 import android.content.Context
 
 /**
- * Column visibility for the Summary Performance Matrix. Per-turn columns (prefill0, prefill1, ...) toggle as one group.
+ * Column visibility for the Performance Summary. Per-turn columns (prefill0, prefill1, ...) toggle as one group.
  * Model is always shown. The choice is saved; Copy MD exports the visible columns only, matching the screen.
  */
 internal object BenchmarkMatrixColumns {
@@ -27,6 +27,7 @@ internal object BenchmarkMatrixColumns {
     private fun label(c: SummaryMatrixColumn): String = when (groupOf(c.id)) {
         "prefill" -> "Prefill t/s"
         "gen" -> "Gen t/s"
+        "ttft" -> "TTFT"
         else -> c.title
     }
 

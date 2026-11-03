@@ -11,7 +11,7 @@ class ModelDeclaredSamplingTest {
     private fun prefs(set: Map<String, Any> = emptyMap()): SharedPreferences =
         mockk(relaxed = true) {
             every { contains(any()) } answers { firstArg<String>() in set }
-            every { getBoolean(any(), any()) } answers { secondArg() }
+            every { getBoolean(any(), any()) } answers { (set[firstArg<String>()] as? Boolean) ?: secondArg() }
             every { getFloat(any(), any()) } answers { (set[firstArg<String>()] as? Float) ?: secondArg() }
             every { getInt(any(), any()) } answers { (set[firstArg<String>()] as? Int) ?: secondArg() }
         }
@@ -38,5 +38,20 @@ class ModelDeclaredSamplingTest {
     fun hubSettingWinsOverModelDefault() {
         val p = prefs(mapOf(ModelTuningPrefs.topKKey("vl") to 20))
         assertEquals(20, ModelTuningPrefs.resolveTopK(p, "vl", 50))
+    }
+
+    @Test
+    fun appAskWinsOverModelDefaultUnlessImportant() {
+        assertEquals(40, ModelTuningPrefs.resolveTopK(prefs(), "omni", 1, 40))
+        assertEquals(0.95f, ModelTuningPrefs.resolveTopP(prefs(), "omni", 0.95f), 0.001f)
+        val locked = prefs(
+            mapOf(
+                ModelTuningPrefs.topKKey("omni") to 1,
+                ModelTuningPrefs.topKImportantKey("omni") to true,
+                ModelTuningPrefs.topPImportantKey("omni") to true,
+            ),
+        )
+        assertEquals(1, ModelTuningPrefs.resolveTopK(locked, "omni", 8, 40))
+        assertEquals(0.95f, ModelTuningPrefs.resolveTopP(locked, "omni", 0.5f), 0.001f)
     }
 }

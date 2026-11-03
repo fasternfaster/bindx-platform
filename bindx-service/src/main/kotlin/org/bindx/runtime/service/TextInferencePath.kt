@@ -232,8 +232,8 @@ internal class TextInferencePath(
         val maxTokens = resolvedMax.value
         val temperature = resolvedTemp.value
         val applyChatTemplate = askedText?.applyChatTemplate ?: true
-        val topK = ModelTuningPrefs.resolveTopK(prefs, modelId, selectedModel.defaultTopK)
-        val topP = ModelTuningPrefs.resolveTopP(prefs, modelId)
+        val topK = ModelTuningPrefs.resolveTopK(prefs, modelId, selectedModel.defaultTopK, askedText?.topK)
+        val topP = ModelTuningPrefs.resolveTopP(prefs, modelId, askedText?.topP)
         val askedThought = request.maxThoughtTokens ?: askedText?.maxThoughtTokens
         val modelDefaultNCtx = ModelTuningPrefs.modelDefaultNCtx(selectedModel.contextWindow, selectedModel.hasSidecar)
         val askedNCtx = ModelTuningPrefs.resolveNCtx(prefs, modelId, modelDefaultNCtx)
@@ -333,6 +333,8 @@ internal class TextInferencePath(
                 maxTokens = maxTokens,
                 applyChatTemplate = applyChatTemplate,
                 maxThoughtTokens = maxThoughtTokens,
+                topK = topK,
+                topP = topP,
             ),
             providedImage = null,
             context = contextResolution,

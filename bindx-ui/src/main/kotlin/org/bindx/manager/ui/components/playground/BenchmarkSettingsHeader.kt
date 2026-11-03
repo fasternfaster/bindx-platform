@@ -15,9 +15,23 @@ object BenchmarkSettingsHeader {
                 Item("MAX: ${s.maxTokens}", 0xFF80CBC4),
                 Item("TEMP: ${s.temperature}", 0xFFFFD54F),
                 Item("THOUGHT: ${s.thoughtTier}", 0xFFCE93D8),
+                Item("TOPK: ${s.topK}", 0xFFFFCC80),
+                Item("TOPP: ${s.topP}", 0xFFA5D6A7),
             )
-            // Speech runs take no generation settings.
-            BenchmarkTask.TTS, BenchmarkTask.STT -> common
+            BenchmarkTask.TTS -> common + listOf(
+                Item("NORM: ${normLabel(s.ttsNorm)}", 0xFF80CBC4),
+                Item("MAX: ${s.ttsMaxTokens}", 0xFF80CBC4),
+            )
+            // Speech-in transcribes with thinking off. The request sends the longest answer, top-k, and top-p.
+            BenchmarkTask.STT -> common + listOf(
+                Item("MAX: ${s.sttMaxTokens}", 0xFF80CBC4),
+                Item("THOUGHT: ${s.sttThoughtTier}", 0xFFCE93D8),
+                Item("TOPK: ${s.topK}", 0xFFFFCC80),
+                Item("TOPP: ${s.topP}", 0xFFA5D6A7),
+            )
         }
     }
+
+    private fun normLabel(norm: BenchmarkTtsNorm): String =
+        if (norm.mode == BenchmarkTtsNorm.AUTO) "AUTO" else norm.mode.uppercase()
 }

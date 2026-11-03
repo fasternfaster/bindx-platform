@@ -62,6 +62,14 @@ class BenchmarkRunSelectionTest {
     }
 
     @Test
+    fun aFinishedRunUnticksThatModel() {
+        val after = BenchmarkRunSelection.untickFinished(emptySet(), gemma.uniqueKey)
+        assertEquals(setOf("gemma"), after)
+        assertFalse(BenchmarkRunSelection.isTicked(gemma, after))
+        assertEquals(setOf("gemma"), BenchmarkRunSelection.untickFinished(after, gemma.uniqueKey))
+    }
+
+    @Test
     fun runIndexMapsToResultsPageIndex() {
         val runList = listOf(gemma)
         assertEquals(1, BenchmarkRunSelection.displayIndex(all, runList, 0))

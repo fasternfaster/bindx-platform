@@ -5,9 +5,12 @@ import android.content.SharedPreferences
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -43,21 +46,38 @@ object FeatureTutorials {
     val ALL = listOf(CATALOG, PLAYGROUND, BENCHMARK)
 }
 
-/** Loads a tutorial's Markdown. A missing, unreadable or empty file is an error naming the asset (no fallback text). */
+/** Loads Markdown from assets. A missing, unreadable or empty file is an error naming the asset (no fallback text). */
 object TutorialMarkdown {
-    fun load(context: Context, tutorial: FeatureTutorial): String {
+    fun load(context: Context, tutorial: FeatureTutorial): String = loadAsset(context, tutorial.asset)
+
+    fun loadAsset(context: Context, asset: String): String {
         val text = try {
-            context.assets.open(tutorial.asset).bufferedReader().use { it.readText() }
+            context.assets.open(asset).bufferedReader().use { it.readText() }
         } catch (e: Exception) {
-            throw IllegalStateException("Tutorial file ${tutorial.asset} is missing or unreadable: ${e.message}", e)
+            throw IllegalStateException("Tutorial file $asset is missing or unreadable: ${e.message}", e)
         }
-        return check(tutorial, text)
+        check(text.isNotBlank()) { "Tutorial file $asset is empty" }
+        return text
     }
 
     fun check(tutorial: FeatureTutorial, text: String): String {
         check(text.isNotBlank()) { "Tutorial file ${tutorial.asset} is empty" }
         return text
     }
+}
+
+/** Benchmark (i) pages. The words live in these files. */
+object BenchmarkAboutAssets {
+    const val CALIBRATION = "about/benchmark-calibration.md"
+    const val PROFILE = "about/benchmark-profile.md"
+    const val SAMPLING = "about/benchmark-sampling.md"
+    const val THINKING = "about/benchmark-thinking.md"
+    const val STT = "about/benchmark-stt.md"
+    const val TTS = "about/benchmark-tts.md"
+    const val COOLDOWN = "about/benchmark-cooldown.md"
+    const val EVAL = "about/benchmark-eval.md"
+    const val THERMAL = "about/benchmark-thermal.md"
+    val ALL = listOf(CALIBRATION, PROFILE, SAMPLING, THINKING, STT, TTS, COOLDOWN, EVAL, THERMAL)
 }
 
 /** "Don't show again" persistence. The checkbox shows the stored value; unchecking it re-enables auto-show. */
@@ -171,4 +191,64 @@ fun FeatureTutorialCard(state: TutorialState, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/** (i) after a heading. The explanation is Markdown in [asset], drawn with the tutorial renderer. */
+@Composable
+fun MarkdownInfoButton(title: String, asset: String, modifier: Modifier = Modifier) {
+    var show by remember { mutableStateOf(false) }
+    org.bindx.runtime.common.ui.InfoIconButton(
+        contentDescription = "$title info",
+        onClick = { show = true },
+        modifier = modifier,
+    )
+    if (show) MarkdownInfoDialog(title = title, asset = asset, onDismiss = { show = false })
+}
+
+/** "(i) label" that opens the same Markdown dialog. */
+@Composable
+fun MarkdownInfoLink(
+    label: String,
+    title: String,
+    asset: String,
+    modifier: Modifier = Modifier,
+    color: Color = Color(0xFF94A3B8),
+) {
+    var show by remember { mutableStateOf(false) }
+    Row(
+        modifier = modifier.clickable { show = true }.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(Icons.Default.Info, contentDescription = null, tint = color, modifier = Modifier.size(13.dp))
+        Text(text = label, color = color, fontSize = 11.sp, maxLines = 1)
+    }
+    if (show) MarkdownInfoDialog(title = title, asset = asset, onDismiss = { show = false })
+}
+
+@Composable
+private fun MarkdownInfoDialog(title: String, asset: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val markdown = remember(asset) { runCatching { TutorialMarkdown.loadAsset(context, asset) } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(Icons.Default.Info, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(26.dp))
+        },
+        title = {
+            Text(text = title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                markdown.fold(
+                    onSuccess = { CommonMarkdownRenderer(markdown = it, baseTextColor = Color(0xFFCBD5E1), fontSize = 13.sp) },
+                    onFailure = { Text(it.message ?: "Tutorial file $asset could not be read", color = Color(0xFFFF5252), fontSize = 13.sp) },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Got it", color = Color.White) }
+        },
+        containerColor = Color(0xFF1E293B),
+    )
 }

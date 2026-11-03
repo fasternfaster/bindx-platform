@@ -26,8 +26,12 @@ import org.bindx.core.Modality
 import org.bindx.manager.ui.components.ModelStatusParkingStrip
 import org.bindx.manager.ui.components.ParkingModality
 import org.bindx.manager.ui.components.ResidentModalitySlot
+import org.bindx.runtime.common.attachment.ImageAttachmentHelper
+import org.bindx.runtime.common.attachment.ImageAttachmentMeta
 import org.bindx.runtime.common.hardware.HardwareThermalMonitor
 import org.bindx.runtime.common.ui.ModalityTags
+import org.bindx.runtime.common.ui.chat.DraftImageAttachmentStrip
+import org.bindx.runtime.common.ui.chat.VideoAttachmentCard
 import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 
 // Benchmark setup column (split from BenchmarkWorkspaceView.kt, Sprint 26).
@@ -146,7 +150,7 @@ internal fun BenchmarkWorkspaceState.BenchmarkWorkspaceSections(
                             },
                             onClick = {
                                 showBenchmarkListMenu = false
-                                applyConfig(config)
+                                requestOpen(config)
                             },
                         )
                     }
@@ -291,7 +295,11 @@ internal fun BenchmarkWorkspaceState.BenchmarkWorkspaceSections(
                 isResultsViewActive = true
             },
             requirements = modalityRequirements,
-            requiredFilters = BenchmarkModalityGate.requiredFilters(benchmarkTask, benchmarkImages.size),
+            requiredFilters = BenchmarkModalityGate.requiredFilters(
+                benchmarkTask,
+                benchmarkImages.count { it.isImage },
+                benchmarkImages.any { it.isVideo },
+            ),
             voicesFor = { m -> if (benchmarkTask == BenchmarkTask.TTS) BenchmarkSpeech.voiceOptions(m.id, m.voices) else emptyList() },
             // With results the old entry keeps them and the new combo gets its own entry; else edit in place.
             onChangeVoice = { cand, voice ->
@@ -563,58 +571,7 @@ internal fun BenchmarkWorkspaceState.BenchmarkWorkspaceSections(
                         }
                     }
 
-                    // Vision test images (Task 8): adding one unselects models without vision input.
-                    if (benchmarkTask == BenchmarkTask.TEXT) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Test Images (every turn): ${benchmarkImages.size}",
-                                    color = Color(0xFFC4B5FD),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                TextButton(
-                                    onClick = { pickBenchmarkImage() },
-                                    enabled = !isBenchmarkRunning,
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                    modifier = Modifier.height(26.dp),
-                                ) {
-                                    Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, tint = Color(0xFFC4B5FD), modifier = Modifier.size(15.dp))
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text("Add Image", color = Color(0xFFC4B5FD), fontSize = 11.sp)
-                                }
-                            }
-                            benchmarkImages.forEachIndexed { imgIdx, img ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(Icons.Default.Image, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(14.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = img.name,
-                                        color = Color.White,
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    TextButton(
-                                        onClick = { guardedEdit { benchmarkImages = benchmarkImages.filterIndexed { i, _ -> i != imgIdx } } },
-                                        enabled = !isBenchmarkRunning,
-                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                                        modifier = Modifier.height(24.dp),
-                                    ) {
-                                        Text("Remove", color = Color(0xFFFF5252), fontSize = 11.sp)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    if (benchmarkTask == BenchmarkTask.TEXT) BenchmarkAttachments()
                 }
             }
         }
@@ -626,6 +583,8 @@ internal fun BenchmarkWorkspaceState.BenchmarkWorkspaceSections(
         val startRun: (List<BenchmarkCandidate>) -> Unit = { runList ->
             // Keep old data: only entries that actually run get their result replaced.
             results = BenchmarkInstallCheck.resultsForRerun(results, selectedCandidates.map { it.uniqueKey }.toSet())
+            runEpoch++
+            val epoch = runEpoch
             cancelRequested = false
             isBenchmarkRunning = true
             runQueueKeys = runList.map { it.uniqueKey }
@@ -655,25 +614,40 @@ internal fun BenchmarkWorkspaceState.BenchmarkWorkspaceSections(
                     task = benchmarkTask,
                     settings = benchmarkSettings,
                     onUpdateResult = { res ->
-                        results = results + (res.candidate.uniqueKey to res)
+                        if (epoch == runEpoch) results = results + (res.candidate.uniqueKey to res)
                     },
                     previousResult = { c -> results[c.uniqueKey] },
                     onRecordThermalRaw = { pt ->
-                        thermalPoints = thermalPoints + pt
+                        if (epoch == runEpoch) thermalPoints = thermalPoints + pt
+                    },
+                    onCommitModelThermal = { key ->
+                        if (epoch == runEpoch) {
+                            untickedKeys = BenchmarkRunSelection.untickFinished(untickedKeys, key)
+                            val slice = BenchmarkThermalSeries.forModel(thermalPoints, key)
+                            val current = results[key]
+                            if (slice.isNotEmpty() && current != null) {
+                                results = results + (key to current.copy(thermalPoints = slice))
+                            }
+                        }
                     },
                     onStatusChange = { idx, status, chromeStatus, modality ->
-                        currentRunningCandidateIndex = BenchmarkRunSelection.displayIndex(selectedCandidates.toList(), runList, idx)
-                        cooldownStatusText = status
-                        currentExecutionStatus = chromeStatus
-                        currentActiveModality = modality
+                        if (epoch == runEpoch) {
+                            currentRunningCandidateIndex = BenchmarkRunSelection.displayIndex(selectedCandidates.toList(), runList, idx)
+                            cooldownStatusText = status
+                            currentExecutionStatus = chromeStatus
+                            currentActiveModality = modality
+                        }
                     },
                     isCancelRequested = { cancelRequested },
                     isSkipCooldownRequested = { skipCooldownRequested },
                     onCooldownActive = { active ->
-                        skipCooldownRequested = false
-                        isCoolingDown = active
+                        if (epoch == runEpoch) {
+                            skipCooldownRequested = false
+                            isCoolingDown = active
+                        }
                     },
                 )
+                if (epoch != runEpoch) return@launch
                 isBenchmarkRunning = false
                 runQueueKeys = emptyList()
                 currentRunningCandidateIndex = -1
@@ -732,6 +706,128 @@ internal fun BenchmarkWorkspaceState.BenchmarkWorkspaceSections(
                 Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(runControls.runSelectedLabel, color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BenchmarkWorkspaceState.BenchmarkAttachments() {
+    var menuOpen by remember { mutableStateOf(false) }
+    val images = benchmarkImages.filter { it.isImage }
+    val video = benchmarkImages.firstOrNull { it.isVideo }
+    val documents = benchmarkImages.filter { it.isDocument }
+    val offer = BenchmarkVisionInputs.mediaOffer(
+        selectedCandidates.map { ModalityTags.of(it.model.modality, it.model.modalitiesCsv) },
+        images.size,
+        if (video != null) 1 else 0,
+    )
+    val canAdd = !isBenchmarkRunning && ImageAttachmentHelper.canAddAttachment(benchmarkImages.size)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Attachments (every turn): ${benchmarkImages.size}",
+                color = Color(0xFFC4B5FD),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Box {
+                TextButton(
+                    onClick = { menuOpen = true },
+                    enabled = canAdd,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier.height(26.dp),
+                ) {
+                    Icon(Icons.Default.AttachFile, contentDescription = null, tint = Color(0xFFC4B5FD), modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("Add Attachment", color = Color(0xFFC4B5FD), fontSize = 11.sp)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Document") },
+                        onClick = {
+                            menuOpen = false
+                            pickBenchmarkDocument()
+                        },
+                        leadingIcon = { Icon(Icons.Default.Description, contentDescription = null, tint = Color(0xFFC4B5FD)) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Image") },
+                        onClick = {
+                            menuOpen = false
+                            pickBenchmarkImage()
+                        },
+                        enabled = offer.images,
+                        leadingIcon = { Icon(Icons.Default.Image, contentDescription = null, tint = Color(0xFFC4B5FD)) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Video") },
+                        onClick = {
+                            menuOpen = false
+                            pickBenchmarkVideo()
+                        },
+                        enabled = offer.video,
+                        leadingIcon = { Icon(Icons.Default.Movie, contentDescription = null, tint = Color(0xFFC4B5FD)) },
+                    )
+                }
+            }
+        }
+        offer.note?.let { note ->
+            Text(text = note, color = Color(0xFF9E9E9E), fontSize = 10.5.sp)
+        }
+        if (images.isNotEmpty()) {
+            DraftImageAttachmentStrip(
+                attachments = images.map { img ->
+                    ImageAttachmentMeta(id = img.uri, name = img.name, mimeType = "image/jpeg", uriString = img.uri)
+                },
+                onRemoveAttachment = { id ->
+                    if (!isBenchmarkRunning) {
+                        guardedEdit { benchmarkImages = benchmarkImages.filterNot { it.isImage && it.uri == id } }
+                    }
+                },
+                onPreviewAttachment = { bmp, title, specs ->
+                    previewBitmap = bmp
+                    previewTitle = title
+                    previewSpecs = specs
+                },
+            )
+        }
+        video?.let { clip ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                VideoAttachmentCard(uriString = clip.uri, name = clip.name)
+                TextButton(
+                    onClick = { guardedEdit { benchmarkImages = benchmarkImages.filterNot { it === clip } } },
+                    enabled = !isBenchmarkRunning,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                ) {
+                    Text("Remove", color = Color(0xFFFF5252), fontSize = 11.sp)
+                }
+            }
+        }
+        documents.forEach { doc ->
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Description, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(14.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = doc.name,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { guardedEdit { benchmarkImages = benchmarkImages.filterNot { it === doc } } },
+                    enabled = !isBenchmarkRunning,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    modifier = Modifier.height(24.dp),
+                ) {
+                    Text("Remove", color = Color(0xFFFF5252), fontSize = 11.sp)
+                }
             }
         }
     }

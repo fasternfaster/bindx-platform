@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -37,6 +38,8 @@ data class BenchmarkThermalPoint(
     val isCooldown: Boolean = false,
     /** Android thermal status at this sample (PowerManager.THERMAL_STATUS_*); null = not known. Changes get graph markers. */
     val thermalStatus: Int? = null,
+    /** Model this sample belongs to. Null during cooldown and the gap between runs, so a model graph can drop those. */
+    val modelKey: String? = null,
 )
 
 /**
@@ -51,6 +54,7 @@ fun BenchmarkThermalGraphDialog(
     live: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    title: String = "Thermal Progression Over Time",
 ) {
     Column(
         modifier = modifier
@@ -85,10 +89,12 @@ fun BenchmarkThermalGraphDialog(
                     modifier = Modifier.size(22.dp),
                 )
                 Text(
-                    text = "Thermal Progression Over Time",
+                    text = title,
                     color = Color.White,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -97,7 +103,7 @@ fun BenchmarkThermalGraphDialog(
     }
 }
 
-/** Readings, thresholds toggle, graph, legend and events: full screen in the dialog, beside the matrix in landscape. */
+/** Readings, thresholds toggle, graph, legend and events. Shown full screen when the thermal button is opened. */
 @Composable
 fun BenchmarkThermalGraphPanel(
     points: List<BenchmarkThermalPoint>,

@@ -24,12 +24,16 @@ object BenchmarkAboutResults {
             lines += "${B}${names.joinToString(" / ")} = time to the first output."
         }
         if ("wer" in columnIds) lines += "${B}WER = word errors \u00F7 words in the expected transcript. Lower is better."
+        if (columnIds.any { it.startsWith("ttft") }) lines += "${B}TTFT = time until the first token. Lower is better."
         if (columnIds.any { it.startsWith("prefill") || it.startsWith("gen") }) lines += "${B}Prefill / Gen t/s = prompt read and generation speed in tokens per second."
         if ("tpsdrop" in columnIds) lines += "${B}TPS drop = last \u00F7 first token-speed slice of a turn. Below 0.75\u00D7 is flagged."
         if ("accel" in columnIds) lines += "${B}Accel = the hardware the model actually ran on."
         if ("peakram" in columnIds) lines += "${B}Peak RAM = highest memory use of the runtime during the run."
         if ("dtemp" in columnIds) lines += "${B}\u0394Temp = SoC temperature rise during the run."
-        if ("thermal" in columnIds) lines += "${B}Thermal = worst thermal status. Throttled = the phone slowed itself to cool down, so speeds are lower."
+        if ("thermal" in columnIds) {
+            lines += "${B}Thermal = hottest Android thermal status in the run. Throttled means the phone slowed itself, so speeds are lower. " +
+                "A second line, when present, is the hottest thermal headroom: 0 is cool, 1.0 is severe throttling."
+        }
         if ("eval" in columnIds) lines += "${B}Eval = PASS when the final answer matches the expected answer."
         return lines.joinToString("\n")
     }

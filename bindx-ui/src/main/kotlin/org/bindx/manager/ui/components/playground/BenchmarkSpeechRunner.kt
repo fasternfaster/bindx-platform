@@ -16,9 +16,35 @@ import org.bindx.core.TextGenerationParams
 import org.bindx.core.TextPipeHelper
 import org.bindx.runtime.common.audio.AudioDecoder
 import org.bindx.runtime.common.audio.PlatformFileSpeechRecognizer
+import org.bindx.runtime.common.audio.SpeechTextSanitizer
+import org.bindx.runtime.common.audio.SpeechWords
+import org.bindx.runtime.common.ui.TtsOptionsPrefs
+import org.bindx.runtime.common.ui.TtsRuleOptions
+
+/**
+ * Text a TTS benchmark turn speaks. Auto loads that model's saved rules (and manifest preferences).
+ * A shared preset or custom rules replace them for every model.
+ */
+internal fun ttsTextForBenchmark(
+    context: Context,
+    candidate: BenchmarkCandidate,
+    raw: String,
+    norm: BenchmarkTtsNorm,
+): String {
+    val perModel = TtsOptionsPrefs.load(
+        context,
+        candidate.model.id,
+        TtsRuleOptions.preferredRules(candidate.model.ttsRules),
+    )
+    val options = norm.resolve(perModel)
+    if (options.acronyms) SpeechWords.ensure(context)
+    val text = raw.trim()
+    if (!options.hasActiveRules()) return text
+    return SpeechTextSanitizer.sanitizeForSpeech(text, options)
+}
 
 /** TTS request exactly as the TTS Playground sends it (voice rides in systemPrompt). */
-internal fun ttsBenchmarkRequest(candidate: BenchmarkCandidate, text: String) = InferenceRequest(
+internal fun ttsBenchmarkRequest(candidate: BenchmarkCandidate, text: String, maxTokens: Int = 2048) = InferenceRequest(
     requestId = UUID.randomUUID().toString(),
     prompt = text,
     systemPrompt = candidate.voiceId?.takeIf { it.isNotBlank() },
@@ -26,7 +52,7 @@ internal fun ttsBenchmarkRequest(candidate: BenchmarkCandidate, text: String) = 
     preferredModelId = candidate.model.id,
     executionMode = ExecutionMode.INTERACTIVE,
     allowCloudFallback = false,
-    textParams = TextGenerationParams(maxTokens = 2048),
+    textParams = TextGenerationParams(maxTokens = maxTokens),
 )
 
 /**
@@ -39,6 +65,7 @@ internal suspend fun runTtsBenchmarkTurn(
     candidate: BenchmarkCandidate,
     text: String,
     audioDir: File = File(context.filesDir, "benchmark_audio"),
+    maxTokens: Int = BenchmarkSettings().ttsMaxTokens,
     onFirstAudio: (startMs: Long, firstAudioMs: Long) -> Unit,
 ): TurnResult {
     val start = System.currentTimeMillis()
@@ -47,7 +74,7 @@ internal suspend fun runTtsBenchmarkTurn(
     var streamError: String? = null
     var peakRssKb = 0L
     var generationMs = 0L
-    client.streamEvents(ttsBenchmarkRequest(candidate, text))
+    client.streamEvents(ttsBenchmarkRequest(candidate, text, maxTokens))
         .catch { e -> streamError = e.message ?: "Stream error" }
         .collect { event ->
             when (event) {
@@ -120,8 +147,18 @@ internal suspend fun runPlatformTtsBenchmarkTurn(
     )
 }
 
-/** STT request exactly as the STT Playground sends it (large clips go over a pipe). */
-internal fun sttBenchmarkRequest(candidate: BenchmarkCandidate, wav: ByteArray): InferenceRequest {
+/**
+ * STT request. Thinking is off: a speech-in transcript rejects a thinking block, and the daemon
+ * forces that even if a hub tier is on. [maxTokens] is the longest transcript. [topK] and [topP]
+ * are sent for speech-in. Large clips go over a pipe.
+ */
+internal fun sttBenchmarkRequest(
+    candidate: BenchmarkCandidate,
+    wav: ByteArray,
+    maxTokens: Int = 512,
+    topK: Int = BenchmarkSampling.TOP_K,
+    topP: Float = BenchmarkSampling.TOP_P,
+): InferenceRequest {
     val dataUri = AudioDecoder.encodeWavToDataUri(wav)
     val request = InferenceRequest(
         requestId = UUID.randomUUID().toString(),
@@ -129,7 +166,14 @@ internal fun sttBenchmarkRequest(candidate: BenchmarkCandidate, wav: ByteArray):
         modality = Modality.STT,
         preferredModelId = candidate.model.id,
         executionMode = ExecutionMode.INTERACTIVE,
-        textParams = TextGenerationParams(maxTokens = 1024),
+        textParams = TextGenerationParams(
+            maxTokens = maxTokens,
+            thoughtTier = BenchmarkThought.wire("NONE"),
+            maxThoughtTokens = 0,
+            topK = topK,
+            topP = topP,
+        ),
+        maxThoughtTokens = 0,
     )
     return if (dataUri.length > 64 * 1024) TextPipeHelper.createPipedRequest(request) else request
 }
@@ -177,6 +221,9 @@ internal suspend fun runSttBenchmarkTurn(
     client: BindXClient,
     candidate: BenchmarkCandidate,
     clip: BenchmarkClip,
+    maxTokens: Int = BenchmarkSettings().sttMaxTokens,
+    topK: Int = BenchmarkSampling.TOP_K,
+    topP: Float = BenchmarkSampling.TOP_P,
     onToken: (startMs: Long, firstTokenMs: Long, tokenCount: Int, transcript: String) -> Unit,
 ): TurnResult {
     val wav = readClipWav(clip)
@@ -187,7 +234,7 @@ internal suspend fun runSttBenchmarkTurn(
     var streamError: String? = null
     var peakRssKb = 0L
     var generationMs = 0L
-    client.streamEvents(sttBenchmarkRequest(candidate, wav))
+    client.streamEvents(sttBenchmarkRequest(candidate, wav, maxTokens, topK, topP))
         .catch { e -> streamError = e.message ?: "Stream error" }
         .collect { event ->
             when (event) {

@@ -19,6 +19,10 @@ data class SavedBenchmarkConfig(
     val clips: List<BenchmarkClip> = emptyList(),
     /** Entries not ticked to run (Run Selected); everything else, including new entries, is ticked. */
     val untickedKeys: List<String> = emptyList(),
+    /** Latest suite, including cooldown between models. Empty for a save from before thermal graphs were stored. */
+    val recentThermal: List<BenchmarkThermalPoint> = emptyList(),
+    /** SoC at the start of [recentThermal]. 0 when that run was not stored. */
+    val recentThermalBaseline: Float = 0f,
 ) {
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -26,10 +30,16 @@ data class SavedBenchmarkConfig(
         obj.put("maxTokens", settings.maxTokens)
         obj.put("temperature", settings.temperature.toDouble())
         obj.put("thoughtTier", settings.thoughtTier)
+        obj.put("topK", settings.topK)
+        obj.put("topP", settings.topP.toDouble())
+        obj.put("sttMaxTokens", settings.sttMaxTokens)
+        obj.put("sttThoughtTier", settings.sttThoughtTier)
+        obj.put("ttsMaxTokens", settings.ttsMaxTokens)
         obj.put("runMode", settings.runMode.name)
         obj.put("enableThermalCooldown", settings.enableThermalCooldown)
         obj.put("cooldownTargetCelsius", settings.cooldownTargetCelsius.toDouble())
         obj.put("enableAutomatedEval", settings.enableAutomatedEval)
+        obj.put("ttsNorm", settings.ttsNorm.toJson())
 
         val promptsArr = JSONArray()
         prompts.forEach { promptsArr.put(it) }
@@ -50,6 +60,10 @@ data class SavedBenchmarkConfig(
         obj.put("task", task)
         obj.put("clips", BenchmarkSttInputs.toJson(clips))
         obj.put("untickedKeys", JSONArray(untickedKeys))
+        if (recentThermal.isNotEmpty()) {
+            obj.put("recentThermal", BenchmarkThermalSeries.toJsonArray(recentThermal))
+            obj.put("recentThermalBaseline", recentThermalBaseline.toDouble())
+        }
 
         return obj
     }
@@ -61,6 +75,11 @@ data class SavedBenchmarkConfig(
                 maxTokens = obj.optInt("maxTokens", 2048),
                 temperature = obj.optDouble("temperature", 0.0).toFloat(),
                 thoughtTier = obj.optString("thoughtTier", "MEDIUM"),
+                topK = obj.optInt("topK", BenchmarkSampling.TOP_K).coerceIn(BenchmarkSampling.TOP_K_MIN, BenchmarkSampling.TOP_K_MAX),
+                topP = obj.optDouble("topP", BenchmarkSampling.TOP_P.toDouble()).toFloat().coerceIn(0f, 1f),
+                sttMaxTokens = obj.optInt("sttMaxTokens", 512),
+                sttThoughtTier = "NONE",
+                ttsMaxTokens = obj.optInt("ttsMaxTokens", 2048),
                 runMode = obj.optString("runMode", BenchmarkRunMode.COLD_LOAD.name).let { mode ->
                     BenchmarkRunMode.entries.firstOrNull { it.name == mode }
                         ?: throw IllegalArgumentException("'$name': unknown run mode '$mode'")
@@ -68,6 +87,7 @@ data class SavedBenchmarkConfig(
                 enableThermalCooldown = obj.optBoolean("enableThermalCooldown", true),
                 cooldownTargetCelsius = obj.optDouble("cooldownTargetCelsius", 36.0).toFloat(),
                 enableAutomatedEval = obj.optBoolean("enableAutomatedEval", true),
+                ttsNorm = BenchmarkTtsNorm.fromJson(obj.optJSONObject("ttsNorm")),
             )
 
             val prompts = mutableListOf<String>()
@@ -114,6 +134,8 @@ data class SavedBenchmarkConfig(
                 task = BenchmarkTask.fromName(obj.optString("task", BenchmarkTask.TEXT.name)).name,
                 clips = BenchmarkSttInputs.fromJson(obj.optJSONArray("clips")),
                 untickedKeys = obj.optJSONArray("untickedKeys")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
+                recentThermal = BenchmarkThermalSeries.fromJsonArray(obj.optJSONArray("recentThermal")),
+                recentThermalBaseline = obj.optDouble("recentThermalBaseline", 0.0).toFloat(),
             )
         }
     }
@@ -135,6 +157,8 @@ data class SavedCandidateResultData(
     val errorMessage: String? = null,
     /** Why the last run skipped this entry (e.g. not installed); null when it ran. */
     val skippedReason: String? = null,
+    /** This model's run only. Cooldown between models is on the benchmark's recent thermal series. */
+    val thermalPoints: List<BenchmarkThermalPoint> = emptyList(),
 ) {
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -153,6 +177,7 @@ data class SavedCandidateResultData(
         o.put("isFinished", isFinished)
         errorMessage?.let { o.put("errorMessage", it) }
         skippedReason?.let { o.put("skippedReason", it) }
+        if (thermalPoints.isNotEmpty()) o.put("thermal", BenchmarkThermalSeries.toJsonArray(thermalPoints))
         return o
     }
 
@@ -180,6 +205,7 @@ data class SavedCandidateResultData(
                 isFinished = o.optBoolean("isFinished", true),
                 errorMessage = if (o.has("errorMessage")) o.optString("errorMessage") else null,
                 skippedReason = if (o.has("skippedReason")) o.optString("skippedReason") else null,
+                thermalPoints = BenchmarkThermalSeries.fromJsonArray(o.optJSONArray("thermal")),
             )
         }
     }

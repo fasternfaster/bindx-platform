@@ -31,12 +31,28 @@ internal object LlmAsrRoute {
         return AudioDecoder.leBytesToShorts(mono16k.pcmData)
     }
 
-    /** The speech-in transcription request (with its clips attached) for STT [request] on [modelId]. */
+    /**
+     * The speech-in transcription request (with its clips attached) for STT [request] on [modelId].
+     * Thinking stays off: a speech-in transcript rejects a thinking block, so thought fields are not copied.
+     * A positive max-tokens replaces the 512-token default. A positive top-k and a set top-p are copied.
+     */
     fun request(request: InferenceRequest, modelId: String): InferenceRequest {
         val clips = SpeechInTranscription.clipsNearSilence(pcm16kMono(request.prompt))
-        return AudioMemoryHelper.attachAudio(
-            SpeechInTranscription.request(request.requestId, modelId).copy(executionMode = request.executionMode),
-            clips,
-        )
+        val base = SpeechInTranscription.request(request.requestId, modelId).copy(executionMode = request.executionMode)
+        val incoming = request.textParams
+        val baseParams = base.textParams
+        val tuned = if (incoming == null || baseParams == null) {
+            base
+        } else {
+            val maxTokens = incoming.maxTokens?.takeIf { it > 0 } ?: baseParams.maxTokens
+            val topK = incoming.topK?.takeIf { it > 0 } ?: baseParams.topK
+            val topP = incoming.topP ?: baseParams.topP
+            if (maxTokens == baseParams.maxTokens && topK == baseParams.topK && topP == baseParams.topP) {
+                base
+            } else {
+                base.copy(textParams = baseParams.copy(maxTokens = maxTokens, topK = topK, topP = topP))
+            }
+        }
+        return AudioMemoryHelper.attachAudio(tuned, clips)
     }
 }

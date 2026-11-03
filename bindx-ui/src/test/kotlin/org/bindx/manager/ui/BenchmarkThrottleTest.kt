@@ -5,6 +5,7 @@ import org.bindx.manager.ui.components.playground.BenchmarkCandidate
 import org.bindx.manager.ui.components.playground.BenchmarkCandidateResult
 import org.bindx.manager.ui.components.playground.BenchmarkResultCodec
 import org.bindx.manager.ui.components.playground.BenchmarkThermalPoint
+import org.bindx.manager.ui.components.BenchmarkAboutAssets
 import org.bindx.manager.ui.components.playground.BenchmarkThrottle
 import org.bindx.manager.ui.components.playground.TurnResult
 import org.bindx.manager.ui.components.playground.TurnThermalTracker
@@ -25,7 +26,21 @@ class BenchmarkThrottleTest {
         isFinished = true,
     )
 
-    private fun turn(status: Int?, ratio: Double? = null, peak: Double? = null, headroom: Float? = null) = TurnResult(prompt = "p", response = "r", maxThermalStatus = status, tpsDropRatio = ratio, peakTokPerSec = peak, minThermalHeadroom = headroom)
+    private fun turn(
+        status: Int?,
+        ratio: Double? = null,
+        peak: Double? = null,
+        headroom: Float? = null,
+        lowestOnly: Boolean = false,
+    ) = TurnResult(
+        prompt = "p",
+        response = "r",
+        maxThermalStatus = status,
+        tpsDropRatio = ratio,
+        peakTokPerSec = peak,
+        minThermalHeadroom = headroom,
+        maxThermalHeadroom = if (lowestOnly) null else headroom,
+    )
 
     /** n token arrival times, [msPerToken] apart for the first [split] tokens and [slowMs] after. */
     private fun times(n: Int, msPerToken: Long, split: Int = n, slowMs: Long = msPerToken): List<Long> {
@@ -61,6 +76,7 @@ class BenchmarkThrottleTest {
         t.onHeadroom(1.05f)
         t.onHeadroom(null)
         assertEquals(0.9f, t.minHeadroom!!, 0f)
+        assertEquals(1.05f, t.maxHeadroom!!, 0f)
         assertNull(TurnThermalTracker(startStatus = null).maxStatus)
     }
 
@@ -99,6 +115,10 @@ class BenchmarkThrottleTest {
     @Test
     fun resultsPageLinesLabelThermalAndDecodeSeparately() {
         assertEquals("Thermal: Throttled (max MODERATE) \u00B7 headroom 0.97", BenchmarkThrottle.turnThermalLine(turn(2, headroom = 0.97f)))
+        assertEquals(
+            "Thermal: Throttled (max MODERATE) \u00B7 headroom 0.97 (lowest)",
+            BenchmarkThrottle.turnThermalLine(turn(2, headroom = 0.97f, lowestOnly = true)),
+        )
         assertEquals("Thermal: max LIGHT", BenchmarkThrottle.turnThermalLine(turn(1)))
         assertEquals("Thermal: unknown (not recorded)", BenchmarkThrottle.turnThermalLine(turn(null)))
         assertEquals("Decode: peak 41.2 t/s \u00B7 last/first TPS drop 0.62\u00D7", BenchmarkThrottle.turnDecodeLine(turn(0, ratio = 0.62, peak = 41.2)))
@@ -113,13 +133,24 @@ class BenchmarkThrottleTest {
         assertEquals(0.7, back.tpsDropRatio!!, 1e-9)
         assertEquals(33.3, back.peakTokPerSec!!, 1e-9)
         assertEquals(0.8f, back.minThermalHeadroom!!, 1e-6f)
+        assertEquals(0.8f, back.maxThermalHeadroom!!, 1e-6f)
         val legacy = TurnResult.fromJson(JSONObject("""{"prompt":"p","response":"r","tokens":5}"""))
         assertNull(legacy.maxThermalStatus)
         assertNull(legacy.tpsDropRatio)
         assertNull(legacy.peakTokPerSec)
         assertNull(legacy.minThermalHeadroom)
-        // NaN headroom is never written.
-        assertFalse(BenchmarkResultCodec.toSaved(turn(0, headroom = Float.NaN)).toJson().has("minThermalHeadroom"))
+        assertNull(legacy.maxThermalHeadroom)
+        // NaN headroom is never written. A save that only has the coolest sample omits the hottest.
+        val nan = BenchmarkResultCodec.toSaved(turn(0, headroom = Float.NaN)).toJson()
+        assertFalse(nan.has("minThermalHeadroom"))
+        assertFalse(nan.has("maxThermalHeadroom"))
+        val coolest = BenchmarkResultCodec.toSaved(turn(2, headroom = 0.4f, lowestOnly = true)).toJson()
+        assertFalse(coolest.has("maxThermalHeadroom"))
+        val about = java.io.File("src/main/assets/" + BenchmarkAboutAssets.THERMAL).readText()
+        assertTrue(about.contains("hottest"))
+        assertTrue(about.contains("not a temperature"))
+        assertTrue(about.contains("(lowest)"))
+        assertTrue(about.contains("close other apps"))
     }
 
     @Test

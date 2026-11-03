@@ -14,6 +14,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -44,6 +45,9 @@ fun PlaygroundAudioPlayerCard(
     modifier: Modifier = Modifier,
     caption: String? = null,
     pauseWhen: Boolean = false,
+    /** Live synthesis is still playing. The control stops that track and does not start the file. */
+    livePlaying: Boolean = false,
+    onStopLive: () -> Unit = {},
 ) {
     var isPlaying by remember { mutableStateOf(false) }
     var currentPositionMs by remember { mutableIntStateOf(0) }
@@ -74,7 +78,7 @@ fun PlaygroundAudioPlayerCard(
                     }
                 }
                 mediaPlayer = mp
-                if (autoPlay) {
+                if (autoPlay && !livePlaying) {
                     mp.start()
                     isPlaying = true
                 }
@@ -134,29 +138,35 @@ fun PlaygroundAudioPlayerCard(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (isPlaying) Color(0xFF1B3828) else Color(0xFF1F352B))
-                        .clickable(enabled = audioFile != null && audioFile.exists() && !pauseWhen) {
-                            val mp = mediaPlayer
-                            if (mp != null) {
-                                if (isPlaying) {
-                                    mp.pause()
-                                    isPlaying = false
-                                } else {
-                                    mp.start()
-                                    isPlaying = true
+                        .clickable(enabled = (audioFile != null && audioFile.exists() && !pauseWhen) || livePlaying) {
+                            if (livePlaying) {
+                                onStopLive()
+                            } else {
+                                val mp = mediaPlayer
+                                if (mp != null) {
+                                    if (isPlaying) {
+                                        mp.pause()
+                                        isPlaying = false
+                                    } else {
+                                        mp.start()
+                                        isPlaying = true
+                                    }
                                 }
                             }
                         }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Icon(
-                        if (isPlaying) Icons.Default.Pause else Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = if (isPlaying) "Pause" else "Listen",
-                        tint = if (audioFile != null) Color(0xFF00E676) else Color.Gray,
+                        if (livePlaying) Icons.Default.Stop else if (isPlaying) Icons.Default.Pause else Icons.AutoMirrored.Filled.VolumeUp,
+                        contentDescription = if (livePlaying) "Stop" else if (isPlaying) "Pause" else "Listen",
+                        tint = if (audioFile != null || livePlaying) Color(0xFF00E676) else Color.Gray,
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isPlaying) {
+                        text = if (livePlaying) {
+                            "Stop"
+                        } else if (isPlaying) {
                             "Playing (${curSec}s)"
                         } else if (durationSeconds > 0) {
                             "Listen (${durationSeconds}s)"

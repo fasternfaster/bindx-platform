@@ -52,9 +52,10 @@ class BenchmarkMatrixColumnsTest {
         val cols = matrixColumnsFor(listOf(run("a", 1.0)), 1, false, false)
         val visible = BenchmarkMatrixColumns.visible(cols, BenchmarkMatrixColumns.DEFAULT_HIDDEN)
         val ids = visible.map { it.id }
-        assertTrue(ids.containsAll(listOf("model", "avg", "peaktps", "thermal", "total")))
+        assertTrue(ids.containsAll(listOf("model", "avg", "peaktps", "thermal", "total", "ttft0")))
+        assertEquals("TTFT", BenchmarkMatrixColumns.groups(cols).first { it.first == "ttft" }.second)
         val widthDp = visible.sumOf { it.width.value.toDouble() }
-        assertTrue("default width $widthDp dp", widthDp <= 760.0)
+        assertTrue("default width $widthDp dp", widthDp <= 820.0)
     }
 
     @Test

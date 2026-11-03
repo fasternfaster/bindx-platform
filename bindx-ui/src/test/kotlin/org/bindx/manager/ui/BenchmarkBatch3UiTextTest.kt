@@ -2,6 +2,7 @@ package org.bindx.manager.ui
 
 import org.bindx.manager.ui.components.fitFontSizeSp
 import org.bindx.manager.ui.components.playground.BenchmarkAboutResults
+import org.bindx.manager.ui.components.BenchmarkAboutAssets
 import org.bindx.manager.ui.components.FeatureTutorials
 import org.bindx.manager.ui.components.playground.BenchmarkSttInputs
 import org.bindx.manager.ui.components.playground.BenchmarkTask
@@ -35,9 +36,9 @@ class BenchmarkBatch3UiTextTest {
     @Test
     fun explanationTextNamesNoModelOrVendor() {
         val all = listOf(
-            BenchmarkAboutResults.text(setOf("rtf", "ttfa", "wer", "gen0", "tpsdrop", "accel", "peakram", "dtemp", "thermal", "eval"), BenchmarkTask.values().toSet()),
+            BenchmarkAboutResults.text(setOf("rtf", "ttfa", "wer", "gen0", "ttft0", "tpsdrop", "accel", "peakram", "dtemp", "thermal", "eval"), BenchmarkTask.values().toSet()),
             BenchmarkSttInputs.CLIPS_INFO,
-        ) + FeatureTutorials.ALL.map { java.io.File("src/main/assets/" + it.asset).readText() }
+        ) + (FeatureTutorials.ALL.map { it.asset } + BenchmarkAboutAssets.ALL).map { java.io.File("src/main/assets/$it").readText() }
         all.forEach { assertFalse(it, modelNames.containsMatchIn(it)) }
     }
 

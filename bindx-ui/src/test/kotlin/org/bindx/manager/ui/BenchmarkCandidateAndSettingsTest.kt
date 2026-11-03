@@ -3,6 +3,7 @@ package org.bindx.manager.ui
 import org.bindx.core.Modality
 import org.bindx.manager.ui.components.playground.BenchmarkCandidate
 import org.bindx.manager.ui.components.playground.BenchmarkRunMode
+import org.bindx.manager.ui.components.playground.BenchmarkSampling
 import org.bindx.manager.ui.components.playground.BenchmarkSettings
 import org.bindx.manager.ui.components.playground.SavedBenchmarkConfig
 import org.bindx.manager.ui.model.PlaygroundModel
@@ -39,6 +40,11 @@ class BenchmarkCandidateAndSettingsTest {
         assertEquals(2048, settings.maxTokens)
         assertEquals(0.0f, settings.temperature, 0.001f)
         assertEquals("MEDIUM", settings.thoughtTier)
+        assertEquals(BenchmarkSampling.TOP_K, settings.topK)
+        assertEquals(BenchmarkSampling.TOP_P, settings.topP, 0.001f)
+        assertEquals(512, settings.sttMaxTokens)
+        assertEquals("NONE", settings.sttThoughtTier)
+        assertEquals(2048, settings.ttsMaxTokens)
         assertEquals(BenchmarkRunMode.COLD_LOAD, settings.runMode)
         assertTrue(settings.enableThermalCooldown)
         assertEquals(36.0f, settings.cooldownTargetCelsius, 0.001f)
@@ -79,6 +85,15 @@ class BenchmarkCandidateAndSettingsTest {
         val json = original.toJson()
         assertNotNull(json)
         assertEquals("Test Reasoning Suite", json.getString("name"))
+
+        val legacy = org.json.JSONObject(json.toString())
+        legacy.remove("topK")
+        legacy.remove("topP")
+        legacy.put("applyChatTemplate", false)
+        val fromLegacy = SavedBenchmarkConfig.fromJson(legacy)
+        assertEquals(BenchmarkSampling.TOP_K, fromLegacy.settings.topK)
+        assertEquals(BenchmarkSampling.TOP_P, fromLegacy.settings.topP, 0.001f)
+        assertFalse(json.has("applyChatTemplate"))
 
         val restored = SavedBenchmarkConfig.fromJson(json)
         assertEquals(original.name, restored.name)

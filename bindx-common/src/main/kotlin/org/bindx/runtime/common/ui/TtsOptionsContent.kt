@@ -70,6 +70,13 @@ data class TtsRuleOptions(
     val homographs: Boolean = true,
     val leetspeak: Boolean = false,
 ) {
+    /** A preset other than None with at least one rule class turned on. */
+    fun hasActiveRules(): Boolean =
+        preset != "None" && (
+            codeBlocks || acronyms || mathSymbols || currencies || units || numbersDates ||
+                emojiVerbalization || urlsPaths || homographs || leetspeak
+            )
+
     companion object {
         fun fromPreset(preset: String, voicePrompt: String = "Default (US)"): TtsRuleOptions = when (preset) {
             "None" -> TtsRuleOptions(
@@ -281,6 +288,8 @@ fun TtsOptionsContent(
     onOptionsChanged: (TtsRuleOptions) -> Unit,
     availableVoicePrompts: List<String> = emptyList(),
     isPhononModel: Boolean = true,
+    /** Benchmark settings apply rules only; the voice stays on each candidate. */
+    showVoice: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     var voiceMenuExpanded by remember { mutableStateOf(false) }
@@ -295,7 +304,7 @@ fun TtsOptionsContent(
 
     Column(modifier = modifier.fillMaxWidth()) {
         // Voice Prompt Dropdown (Phonon models only)
-        if (isPhononModel) {
+        if (showVoice && isPhononModel) {
             Text(
                 text = "Voice",
                 fontSize = 11.sp,

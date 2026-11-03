@@ -2,7 +2,10 @@ package org.bindx.manager.ui.components.playground
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.widget.Toast
+import java.io.File
+import java.util.UUID
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,7 +22,6 @@ import org.bindx.manager.ui.components.ParkingModality
 import org.bindx.manager.ui.model.PlaygroundModel
 import org.bindx.runtime.common.attachment.ImageAttachmentHelper
 import org.bindx.runtime.common.attachment.ImageAttachmentPicker
-import org.bindx.runtime.common.hardware.HardwareThermalMonitor
 import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 
@@ -36,7 +38,12 @@ internal class BenchmarkWorkspaceState(
     internal var bindxClient: BindXClient? = null
     internal var onNavigateBack: () -> Unit = {}
     internal var pickBenchmarkImage: () -> Unit = {}
+    internal var pickBenchmarkDocument: () -> Unit = {}
+    internal var pickBenchmarkVideo: () -> Unit = {}
     internal var pickAudioClip: () -> Unit = {}
+    internal var previewBitmap by mutableStateOf<android.graphics.Bitmap?>(null)
+    internal var previewTitle by mutableStateOf("")
+    internal var previewSpecs by mutableStateOf("")
 
     private val initialSavedBenchmarks = BenchmarkStorageManager.loadAllMergedBenchmarks(context)
     internal var savedBenchmarks by mutableStateOf(initialSavedBenchmarks)
@@ -82,6 +89,8 @@ internal class BenchmarkWorkspaceState(
     internal var benchmarkSettings by mutableStateOf(initialConfig?.settings ?: BenchmarkSettings())
     internal var isSettingsFullScreen by mutableStateOf(false)
     internal var showThermalDialog by mutableStateOf(false)
+    /** Null opens the recent suite (every model and the cooldown). A candidate key opens that model's run only. */
+    internal var thermalGraphModelKey by mutableStateOf<String?>(null)
 
     internal var prompts by mutableStateOf(
         initialConfig?.prompts?.takeIf { it.isNotEmpty() } ?: BenchmarkTaskScope.freshPrompts(initialTask),
@@ -129,25 +138,151 @@ internal class BenchmarkWorkspaceState(
     internal var isCoolingDown by mutableStateOf(false)
     internal var skipCooldownRequested by mutableStateOf(false)
     internal var cancelRequested by mutableStateOf(false)
-    internal var thermalPoints by mutableStateOf(listOf<BenchmarkThermalPoint>())
-    internal var suiteStartingTemp by mutableFloatStateOf(HardwareThermalMonitor.getBatteryTemperature(context))
+    internal var thermalPoints by mutableStateOf(initialConfig?.recentThermal ?: emptyList())
+    internal var suiteStartingTemp by mutableFloatStateOf(
+        initialConfig?.recentThermalBaseline?.takeIf { it > 0f }
+            ?: initialConfig?.recentThermal?.firstOrNull()?.tempCelsius
+            ?: 0f,
+    )
     internal var pendingRemoval by mutableStateOf<BenchmarkEntries.Removal?>(null)
     internal var pendingDeleteConfig by mutableStateOf<SavedBenchmarkConfig?>(null)
+    /** Another benchmark the user picked while this one still has unsaved results or a running suite. */
+    internal var pendingOpen by mutableStateOf<SavedBenchmarkConfig?>(null)
+    /** Bumped when a suite is abandoned so its late updates cannot land on the benchmark opened next. */
+    internal var runEpoch by mutableIntStateOf(0)
+}
+
+internal fun BenchmarkWorkspaceState.currentConfig(
+    currentResults: Map<String, BenchmarkCandidateResult>,
+): SavedBenchmarkConfig {
+    val resultsList = selectedCandidates.map { candidate ->
+        BenchmarkResultCodec.toSaved(candidate, currentResults[candidate.uniqueKey], benchmarkTask)
+    }
+    return SavedBenchmarkConfig(
+        name = currentBenchmarkName,
+        settings = benchmarkSettings,
+        prompts = prompts,
+        expectedAnswers = expectedAnswers,
+        candidateKeys = selectedCandidates.map { it.uniqueKey },
+        savedResults = resultsList,
+        images = benchmarkImages,
+        task = benchmarkTask.name,
+        clips = benchmarkClips,
+        untickedKeys = BenchmarkRunSelection.saved(untickedKeys, selectedCandidates),
+        recentThermal = thermalPoints,
+        recentThermalBaseline = suiteStartingTemp,
+    )
+}
+
+internal fun BenchmarkWorkspaceState.clearSuiteThermal() {
+    thermalPoints = emptyList()
+    suiteStartingTemp = 0f
+}
+
+internal fun BenchmarkWorkspaceState.restoreSuiteThermal(config: SavedBenchmarkConfig) {
+    thermalPoints = config.recentThermal
+    suiteStartingTemp = config.recentThermalBaseline.takeIf { it > 0f }
+        ?: config.recentThermal.firstOrNull()?.tempCelsius
+        ?: 0f
 }
 
 internal fun BenchmarkWorkspaceState.onImagesPicked(uris: List<Uri>) {
     if (uris.isEmpty()) return
+    if (benchmarkImages.any { it.isVideo }) {
+        Toast.makeText(context, "Remove the video before adding images.", Toast.LENGTH_LONG).show()
+        return
+    }
     val plan = ImageAttachmentPicker.plan(uris, benchmarkImages.size)
     coroutineScope.launch {
         val staged = withContext(Dispatchers.IO) {
             plan.accepted.map { uri ->
                 val meta = ImageAttachmentHelper.stagePickedImage(context, context.filesDir, uri)
-                BenchmarkImage(meta.name, meta.uriString)
+                BenchmarkImage(meta.name, meta.uriString, BenchmarkImage.KIND_IMAGE)
             }
         }
         guardedEdit { benchmarkImages = benchmarkImages + staged }
         plan.message?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
     }
+}
+
+internal fun BenchmarkWorkspaceState.onDocumentPicked(uri: Uri) {
+    if (!ImageAttachmentHelper.canAddAttachment(benchmarkImages.size)) {
+        Toast.makeText(context, ImageAttachmentPicker.limitMessage(), Toast.LENGTH_LONG).show()
+        return
+    }
+    coroutineScope.launch {
+        try {
+            val doc = withContext(Dispatchers.IO) { readDocument(uri) }
+            guardedEdit { benchmarkImages = benchmarkImages + doc }
+        } catch (e: Exception) {
+            Toast.makeText(context, e.message ?: "Could not read file", Toast.LENGTH_LONG).show()
+        }
+    }
+}
+
+internal fun BenchmarkWorkspaceState.onVideoPicked(uri: Uri) {
+    when {
+        benchmarkImages.any { it.isImage } -> {
+            Toast.makeText(context, "Remove the images before adding a video.", Toast.LENGTH_LONG).show()
+            return
+        }
+        benchmarkImages.any { it.isVideo } -> {
+            Toast.makeText(context, "A benchmark carries one video.", Toast.LENGTH_LONG).show()
+            return
+        }
+        !ImageAttachmentHelper.canAddAttachment(benchmarkImages.size) -> {
+            Toast.makeText(context, ImageAttachmentPicker.limitMessage(), Toast.LENGTH_LONG).show()
+            return
+        }
+    }
+    coroutineScope.launch {
+        try {
+            val staged = withContext(Dispatchers.IO) {
+                val probed = PlaygroundVideo.probe(context, uri)
+                val copied = copyIntoAttachments(context, uri, probed.name, "mp4")
+                BenchmarkImage(probed.name, copied, BenchmarkImage.KIND_VIDEO)
+            }
+            guardedEdit { benchmarkImages = benchmarkImages + staged }
+        } catch (e: Exception) {
+            Toast.makeText(context, e.message ?: "Could not read the video.", Toast.LENGTH_LONG).show()
+        }
+    }
+}
+
+private fun BenchmarkWorkspaceState.readDocument(uri: Uri): BenchmarkImage {
+    var fileName = "document.txt"
+    context.contentResolver?.query(uri, null, null, null, null)?.use { cursor ->
+        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (cursor.moveToFirst() && nameIdx >= 0) fileName = cursor.getString(nameIdx) ?: fileName
+    }
+    val head = context.contentResolver?.openInputStream(uri)?.use { stream ->
+        val buffer = ByteArray(BenchmarkVisionInputs.MAX_DOCUMENT_BYTES)
+        var filled = 0
+        while (filled < buffer.size) {
+            val n = stream.read(buffer, filled, buffer.size - filled)
+            if (n < 0) break
+            filled += n
+        }
+        buffer.copyOf(filled)
+    } ?: ByteArray(0)
+    return BenchmarkVisionInputs.documentFromBytes(fileName, head)
+}
+
+/** Copies a picked file into app storage. Skips the image EXIF rewrite, which would damage a video. */
+internal fun copyIntoAttachments(context: Context, uri: Uri, name: String, fallbackExt: String): String {
+    val dir = File(context.filesDir, "attachments").apply { mkdirs() }
+    val rawExt = name.substringAfterLast('.', "")
+    val ext = rawExt.takeIf { it.isNotBlank() && it.length <= 5 && '/' !in it && ' ' !in it } ?: fallbackExt
+    val dest = File(dir, "att_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.$ext")
+    val copied = context.contentResolver?.openInputStream(uri)?.use { input ->
+        dest.outputStream().use { input.copyTo(it) }
+        dest.length()
+    } ?: 0L
+    if (copied <= 0L) {
+        dest.delete()
+        error("Could not copy $name")
+    }
+    return "file://${dest.absolutePath}"
 }
 
 internal fun BenchmarkWorkspaceState.guardedEdit(apply: () -> Unit) {
@@ -167,21 +302,7 @@ internal fun BenchmarkWorkspaceState.addClip(load: () -> BenchmarkClip) {
 
 internal fun BenchmarkWorkspaceState.autoSaveResults(currentResults: Map<String, BenchmarkCandidateResult>, evenWithoutResults: Boolean = false) {
     if (currentResults.isEmpty() && !evenWithoutResults) return
-    val resultsList = selectedCandidates.map { candidate ->
-        BenchmarkResultCodec.toSaved(candidate, currentResults[candidate.uniqueKey], benchmarkTask)
-    }
-    val config = SavedBenchmarkConfig(
-        name = currentBenchmarkName,
-        settings = benchmarkSettings,
-        prompts = prompts,
-        expectedAnswers = expectedAnswers,
-        candidateKeys = selectedCandidates.map { it.uniqueKey },
-        savedResults = resultsList,
-        images = benchmarkImages,
-        task = benchmarkTask.name,
-        clips = benchmarkClips,
-        untickedKeys = BenchmarkRunSelection.saved(untickedKeys, selectedCandidates),
-    )
+    val config = currentConfig(currentResults)
     BenchmarkStorageManager.saveBenchmark(context, config)
     BenchmarkStorageManager.setLastActive(context, currentBenchmarkName, benchmarkTask)
     savedBenchmarks = BenchmarkStorageManager.loadAllMergedBenchmarks(context)
@@ -201,6 +322,43 @@ internal fun BenchmarkWorkspaceState.removeEntries(entries: List<BenchmarkCandid
 internal fun BenchmarkWorkspaceState.requestRemoval(entries: List<BenchmarkCandidate>) {
     val removal = BenchmarkEntries.removal(entries, BenchmarkEntries.resultKeys(results))
     if (removal.needsConfirm) pendingRemoval = removal else removeEntries(entries)
+}
+
+/** Stops a suite so its callbacks cannot write into the benchmark opened next. */
+internal fun BenchmarkWorkspaceState.leaveRunningSuite() {
+    if (!isBenchmarkRunning) return
+    runEpoch++
+    cancelRequested = true
+    isBenchmarkRunning = false
+    runQueueKeys = emptyList()
+    currentRunningCandidateIndex = -1
+    cooldownStatusText = null
+    isCoolingDown = false
+    currentExecutionStatus = ModelChromeStatus.IDLE
+    currentActiveModality = null
+}
+
+/**
+ * Opens [config] immediately when this benchmark's results are already stored.
+ * Otherwise asks to save or discard them first.
+ */
+internal fun BenchmarkWorkspaceState.requestOpen(config: SavedBenchmarkConfig) {
+    if (BenchmarkTaskScope.isSlot(config, currentBenchmarkName, benchmarkTask)) return
+    val stored = BenchmarkTaskScope.find(savedBenchmarks, currentBenchmarkName, benchmarkTask)
+        ?.takeUnless { BenchmarkTaskScope.isPreset(it, SAMPLE_BENCHMARKS) }
+    if (BenchmarkSwitch.needsOffer(isBenchmarkRunning, currentConfig(results), stored)) {
+        pendingOpen = config
+    } else {
+        applyConfig(config)
+    }
+}
+
+internal fun BenchmarkWorkspaceState.confirmOpen(save: Boolean) {
+    val target = pendingOpen ?: return
+    pendingOpen = null
+    leaveRunningSuite()
+    if (save) autoSaveResults(results, evenWithoutResults = true)
+    applyConfig(target)
 }
 
 /** Opens one saved (name, task) slot: its inputs, candidates and only its own results. */
@@ -241,6 +399,7 @@ internal fun BenchmarkWorkspaceState.applyConfig(config: SavedBenchmarkConfig) {
         restored[cand.uniqueKey] = BenchmarkResultCodec.toResult(cand, s)
     }
     results = BenchmarkTaskScope.resultsFor(restored, benchmarkTask)
+    restoreSuiteThermal(config)
 }
 
 internal fun BenchmarkWorkspaceState.deleteSaved(config: SavedBenchmarkConfig) {
@@ -254,6 +413,7 @@ internal fun BenchmarkWorkspaceState.deleteSaved(config: SavedBenchmarkConfig) {
         } else {
             currentBenchmarkName = DEFAULT_BENCHMARK_NAME
             results = emptyMap()
+            clearSuiteThermal()
         }
     }
 }
@@ -281,6 +441,7 @@ internal fun BenchmarkWorkspaceState.switchTask(task: BenchmarkTask) {
         benchmarkTask = task
         results = emptyMap()
         untickedKeys = emptySet()
+        clearSuiteThermal()
         BenchmarkStorageManager.setLastActive(context, name, task)
     }
 }

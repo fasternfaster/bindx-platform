@@ -19,7 +19,7 @@ internal fun generateMarkdownSummary(
 ): String {
     val sb = StringBuilder()
     sb.appendLine("### BindX Serial Multi-Model Benchmark Report")
-    if (imageNames.isNotEmpty()) sb.appendLine("**Test Images (every turn):** ${imageNames.joinToString(", ")}")
+    if (imageNames.isNotEmpty()) sb.appendLine("**Attachments (every turn):** ${imageNames.joinToString(", ")}")
     // Turn inputs: prompts (Text), phrases (TTS) or clip labels (STT).
     val inputKind = when (task) {
         BenchmarkTask.TEXT -> "Prompt"

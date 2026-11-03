@@ -119,20 +119,6 @@ fun BenchmarkCandidateDropdownSelector(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Header Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Select Models to Compare (${selectedCandidates.size} selected)",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-
             // Dropdown Anchor Button (identical styled pill to TestWorkspaceSection)
             val density = LocalDensity.current
             val view = LocalView.current
@@ -298,7 +284,7 @@ fun BenchmarkCandidateDropdownSelector(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "${selectedCandidates.size} ${if (selectedCandidates.size == 1) "Model" else "Models"} Chosen${if (isSelectionCollapsed) " (Tap to expand)" else ""}",
+                            text = "${selectedCandidates.size} ${if (selectedCandidates.size == 1) "Model" else "Models"} in Benchmark${if (isSelectionCollapsed) " (Tap to expand)" else ""}",
                             color = Color(0xFF00E676),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,

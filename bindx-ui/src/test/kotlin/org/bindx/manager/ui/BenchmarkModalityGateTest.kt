@@ -2,6 +2,7 @@ package org.bindx.manager.ui
 
 import org.bindx.manager.ui.components.playground.BenchmarkModalityGate
 import org.bindx.manager.ui.components.playground.BenchmarkTask
+import org.bindx.runtime.common.ui.ModalityFilter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -49,6 +50,18 @@ class BenchmarkModalityGateTest {
             "Unselected 1 model(s) without vision input: qwen",
             BenchmarkModalityGate.pruneNotice(removed.map { it.first }, listOf("vision input")),
         )
+    }
+
+    @Test
+    fun videoRequiresVideoAndDocumentsDoNot() {
+        val videoReq = BenchmarkModalityGate.requirements(BenchmarkTask.TEXT, imageCount = 0, hasVideo = true)
+        assertEquals("No video input", BenchmarkModalityGate.disabledReason(textOnly, videoReq))
+        assertNull(BenchmarkModalityGate.disabledReason(listOf("TEXT_LLM", "VIDEO"), videoReq))
+        assertEquals(
+            setOf(ModalityFilter.TEXT, ModalityFilter.VIDEO),
+            BenchmarkModalityGate.requiredFilters(BenchmarkTask.TEXT, imageCount = 0, hasVideo = true),
+        )
+        assertNull(BenchmarkModalityGate.disabledReason(textOnly, BenchmarkModalityGate.requirements(BenchmarkTask.TEXT, 0)))
     }
 
     @Test

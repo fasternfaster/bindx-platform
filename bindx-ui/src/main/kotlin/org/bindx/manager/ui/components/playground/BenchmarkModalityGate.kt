@@ -24,18 +24,27 @@ data class ModalityRequirement(val label: String, val anyOf: Set<String>)
 object BenchmarkModalityGate {
     val TEXT_GENERATION = ModalityRequirement("text generation", setOf("TEXT_LLM", "VISION", "VIDEO"))
     val VISION_INPUT = ModalityRequirement("vision input", setOf("VISION"))
+    val VIDEO_INPUT = ModalityRequirement("video input", setOf("VIDEO"))
     val SPEECH_OUTPUT = ModalityRequirement("speech output (TTS)", setOf("TTS"))
     val SPEECH_INPUT = ModalityRequirement("speech input (STT)", setOf("STT"))
 
-    fun requirements(task: BenchmarkTask, imageCount: Int): List<ModalityRequirement> = when (task) {
-        BenchmarkTask.TEXT -> if (imageCount > 0) listOf(TEXT_GENERATION, VISION_INPUT) else listOf(TEXT_GENERATION)
+    fun requirements(task: BenchmarkTask, imageCount: Int, hasVideo: Boolean = false): List<ModalityRequirement> = when (task) {
+        BenchmarkTask.TEXT -> buildList {
+            add(TEXT_GENERATION)
+            if (imageCount > 0) add(VISION_INPUT)
+            if (hasVideo) add(VIDEO_INPUT)
+        }
         BenchmarkTask.TTS -> listOf(SPEECH_OUTPUT)
         BenchmarkTask.STT -> listOf(SPEECH_INPUT)
     }
 
-    /** Filter chips locked on in the candidate picker for [task] (Text adds Vision when test images are set). */
-    fun requiredFilters(task: BenchmarkTask, imageCount: Int): Set<ModalityFilter> = when (task) {
-        BenchmarkTask.TEXT -> if (imageCount > 0) setOf(ModalityFilter.TEXT, ModalityFilter.VISION) else setOf(ModalityFilter.TEXT)
+    /** Filter chips locked on in the candidate picker for [task]. Text adds Vision or Video when that input is set. */
+    fun requiredFilters(task: BenchmarkTask, imageCount: Int, hasVideo: Boolean = false): Set<ModalityFilter> = when (task) {
+        BenchmarkTask.TEXT -> buildSet {
+            add(ModalityFilter.TEXT)
+            if (imageCount > 0) add(ModalityFilter.VISION)
+            if (hasVideo) add(ModalityFilter.VIDEO)
+        }
         BenchmarkTask.TTS -> setOf(ModalityFilter.TTS)
         BenchmarkTask.STT -> setOf(ModalityFilter.STT)
     }

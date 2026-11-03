@@ -60,6 +60,16 @@ object BenchmarkThrottle {
 
     fun minHeadroom(r: BenchmarkCandidateResult): Float? = r.turns.mapNotNull { it.minThermalHeadroom }.minOrNull()
 
+    /** Hottest headroom across the run's turns (closest the phone came to throttling). */
+    fun maxHeadroom(r: BenchmarkCandidateResult): Float? = r.turns.mapNotNull { it.maxThermalHeadroom }.maxOrNull()
+
+    /** Matrix cell: status, then the hottest headroom on the next line when a turn recorded one. */
+    fun thermalCell(r: BenchmarkCandidateResult): String {
+        val status = statusText(maxStatus(r))
+        val hot = maxHeadroom(r) ?: return status
+        return "$status\n${headroomText(hot)}"
+    }
+
     fun minTpsRatio(r: BenchmarkCandidateResult): Double? = r.turns.mapNotNull { it.tpsDropRatio }.minOrNull()
 
     /** Matrix / results text: "Throttled (SEVERE)", "LIGHT", "NONE", or "---" when unknown. */
@@ -80,7 +90,13 @@ object BenchmarkThrottle {
     fun turnThermalLine(t: TurnResult): String {
         if (t.maxThermalStatus == null) return "Thermal: unknown (not recorded)"
         val head = if (isThrottled(t.maxThermalStatus)) "Throttled (max ${statusName(t.maxThermalStatus)})" else "max ${statusName(t.maxThermalStatus)}"
-        return listOf("Thermal: $head", headroomText(t.minThermalHeadroom)).filter { it.isNotEmpty() }.joinToString(" \u00B7 ")
+        // Hottest reading is the one that matters. A save from before that field shows the coolest sample, labelled.
+        val headroomPart = when {
+            t.maxThermalHeadroom != null -> headroomText(t.maxThermalHeadroom)
+            t.minThermalHeadroom != null -> headroomText(t.minThermalHeadroom) + " (lowest)"
+            else -> ""
+        }
+        return listOf("Thermal: $head", headroomPart).filter { it.isNotEmpty() }.joinToString(" \u00B7 ")
     }
 
     /** Results page, per text turn: "Decode: peak 41.2 t/s · last/first 0.62× TPS drop"; null when not measured. */
@@ -126,11 +142,17 @@ object BenchmarkThrottle {
             (label?.let { " event=\"$it\"" } ?: "")
 }
 
-/** Collects the thermal signals of one turn: max status (fed by the listener and the start status) and min headroom. */
+/**
+ * Collects one turn's thermal signals.
+ * Status keeps the hottest Android status. Headroom keeps both ends: [maxHeadroom] is the hottest
+ * (closest to throttling, the number the result shows) and [minHeadroom] is the coolest.
+ */
 class TurnThermalTracker(startStatus: Int?) {
     @Volatile var maxStatus: Int? = startStatus
         private set
     @Volatile var minHeadroom: Float? = null
+        private set
+    @Volatile var maxHeadroom: Float? = null
         private set
 
     @Synchronized fun onStatus(status: Int) {
@@ -138,10 +160,12 @@ class TurnThermalTracker(startStatus: Int?) {
         if (m == null || status > m) maxStatus = status
     }
 
-    /** NaN (no data or called too often) is ignored. */
+    /** NaN (no data or called too often) is ignored. Higher headroom is hotter. */
     @Synchronized fun onHeadroom(h: Float?) {
         if (h == null || !h.isFinite()) return
-        val m = minHeadroom
-        if (m == null || h < m) minHeadroom = h
+        val lo = minHeadroom
+        if (lo == null || h < lo) minHeadroom = h
+        val hi = maxHeadroom
+        if (hi == null || h > hi) maxHeadroom = h
     }
 }

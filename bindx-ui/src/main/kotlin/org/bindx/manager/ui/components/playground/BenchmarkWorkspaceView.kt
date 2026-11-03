@@ -36,6 +36,8 @@ import org.bindx.client.BindXClient
 import org.bindx.manager.ui.model.PlaygroundModel
 import org.bindx.runtime.common.attachment.ImageAttachmentPicker
 import org.bindx.runtime.common.hardware.HardwareThermalMonitor
+import org.bindx.runtime.common.ui.BitmapGalleryActions
+import org.bindx.runtime.common.ui.FullscreenImageViewer
 
 /** Tasks offered in the Benchmark chooser. */
 internal val BENCHMARK_TASKS_OFFERED = listOf(BenchmarkTask.TEXT, BenchmarkTask.TTS, BenchmarkTask.STT)
@@ -78,6 +80,14 @@ fun BenchmarkWorkspaceView(
         state.onImagesPicked(uris)
     }
     state.pickBenchmarkImage = { benchmarkImagePicker.launch(ImageAttachmentPicker.MIME) }
+    val benchmarkDocumentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) state.onDocumentPicked(uri)
+    }
+    state.pickBenchmarkDocument = { benchmarkDocumentPicker.launch(arrayOf("*/*")) }
+    val benchmarkVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) state.onVideoPicked(uri)
+    }
+    state.pickBenchmarkVideo = { benchmarkVideoPicker.launch(PlaygroundVideo.MIME) }
     val benchmarkClipPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) state.addClip { BenchmarkSttInputs.importClip(context, uri) }
     }
@@ -86,17 +96,21 @@ fun BenchmarkWorkspaceView(
     val tutorial = org.bindx.manager.ui.components.rememberTutorialState(
         org.bindx.manager.ui.components.FeatureTutorials.BENCHMARK,
     )
-    val modalityRequirements = remember(state.benchmarkTask, state.benchmarkImages.isNotEmpty()) {
-        BenchmarkModalityGate.requirements(state.benchmarkTask, state.benchmarkImages.size)
+    val imageCount = state.benchmarkImages.count { it.isImage }
+    val hasVideo = state.benchmarkImages.any { it.isVideo }
+    val modalityRequirements = remember(state.benchmarkTask, imageCount, hasVideo) {
+        BenchmarkModalityGate.requirements(state.benchmarkTask, imageCount, hasVideo)
     }
     state.attachBenchmarkEffects(modalityRequirements)
 
     BackHandler(enabled = true) {
         when {
+            state.previewBitmap != null -> state.previewBitmap = null
             state.expandedPromptIndex != null -> state.expandedPromptIndex = null
             state.showThermalDialog -> state.showThermalDialog = false
             state.showExpectedAnswerInfoDialog -> state.showExpectedAnswerInfoDialog = false
             state.pendingChange != null -> state.pendingChange = null
+            state.pendingOpen != null -> state.pendingOpen = null
             state.showSaveDialog -> state.showSaveDialog = false
             state.isSettingsFullScreen -> state.isSettingsFullScreen = false
             state.isResultsViewActive -> state.isResultsViewActive = false
@@ -106,6 +120,18 @@ fun BenchmarkWorkspaceView(
 
     if (state.BenchmarkWorkspaceChrome(modifier, clipboardManager)) return
     state.BenchmarkWorkspaceSections(modifier, tutorial, modalityRequirements)
+    val preview = state.previewBitmap
+    if (preview != null) {
+        FullscreenImageViewer(
+            bitmap = preview,
+            alt = state.previewTitle,
+            specs = state.previewSpecs,
+            onDismiss = { state.previewBitmap = null },
+            onSave = { BitmapGalleryActions.saveToGallery(context, preview, "bindx_benchmark") },
+            onCopy = { BitmapGalleryActions.copyToClipboard(context, preview, "BindX Benchmark Image") },
+            titleFallback = "Benchmark Image",
+        )
+    }
 }
 
 @Composable
@@ -145,6 +171,7 @@ internal fun BenchmarkWorkspaceState.BenchmarkWorkspaceChrome(
                             pendingChange = null
                             apply()
                             results = emptyMap()
+                            clearSuiteThermal()
                             newBenchmarkNameInput = "$currentBenchmarkName (Modified)"
                             isSettingsFullScreen = false
                             showSaveDialog = true
@@ -157,6 +184,7 @@ internal fun BenchmarkWorkspaceState.BenchmarkWorkspaceChrome(
                             pendingChange = null
                             apply()
                             results = emptyMap()
+                            clearSuiteThermal()
                             autoSaveResults(emptyMap(), evenWithoutResults = true)
                         },
                     ) {
@@ -187,12 +215,25 @@ internal fun BenchmarkWorkspaceState.BenchmarkWorkspaceChrome(
 
     // Thermal Graph Dialog (Full-screen view)
     if (showThermalDialog) {
+        val focusKey = thermalGraphModelKey
+        val focusResult = focusKey?.let { results[it] }
+        val graphPoints = if (focusKey == null) {
+            thermalPoints
+        } else {
+            BenchmarkThermalSeries.modelGraph(focusKey, thermalPoints, focusResult?.thermalPoints.orEmpty(), focusResult?.isRunning == true)
+        }
+        val graphBaseline = if (focusKey == null) {
+            suiteStartingTemp
+        } else {
+            focusResult?.startTempCelsius?.takeIf { it > 0f } ?: graphPoints.firstOrNull()?.tempCelsius ?: suiteStartingTemp
+        }
         BenchmarkThermalGraphDialog(
-            points = thermalPoints,
-            startingTemp = suiteStartingTemp,
-            live = isBenchmarkRunning,
+            points = graphPoints,
+            startingTemp = graphBaseline,
+            live = if (focusKey == null) isBenchmarkRunning else focusResult?.isRunning == true,
             onDismiss = { showThermalDialog = false },
             modifier = modifier,
+            title = if (focusKey == null) "Recent run" else focusResult?.candidate?.displayLabel ?: "Model run",
         )
         return true
     }
@@ -260,22 +301,7 @@ internal fun BenchmarkWorkspaceState.BenchmarkWorkspaceChrome(
                 TextButton(
                     onClick = {
                         val name = newBenchmarkNameInput.trim().ifBlank { "Benchmark ${savedBenchmarks.size + 1}" }
-                        val resultsList = selectedCandidates.map { candidate ->
-                            BenchmarkResultCodec.toSaved(candidate, results[candidate.uniqueKey], benchmarkTask)
-                        }
-
-                        val config = SavedBenchmarkConfig(
-                            name = name,
-                            settings = benchmarkSettings,
-                            prompts = prompts,
-                            expectedAnswers = expectedAnswers,
-                            candidateKeys = selectedCandidates.map { it.uniqueKey },
-                            savedResults = resultsList,
-                            images = benchmarkImages,
-                            task = benchmarkTask.name,
-                            clips = benchmarkClips,
-                            untickedKeys = BenchmarkRunSelection.saved(untickedKeys, selectedCandidates),
-                        )
+                        val config = currentConfig(results).copy(name = name)
                         BenchmarkStorageManager.saveBenchmark(context, config)
                         val userSaved = BenchmarkStorageManager.loadAllBenchmarks(context)
                         // Same merge as everywhere else: a preset is hidden only by a save of its own (name, task) slot.
@@ -290,6 +316,52 @@ internal fun BenchmarkWorkspaceState.BenchmarkWorkspaceChrome(
             dismissButton = {
                 TextButton(onClick = { showSaveDialog = false }) {
                     Text("Cancel", color = Color.Gray)
+                }
+            },
+            containerColor = Color(0xFF1E1E24),
+        )
+    }
+
+    pendingOpen?.let { target ->
+        val unsaved = BenchmarkEntries.savedResultCount(currentConfig(results)) > 0
+        AlertDialog(
+            onDismissRequest = { pendingOpen = null },
+            title = {
+                Text(
+                    if (unsaved) "Save benchmark results?" else "Benchmark is running",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    if (unsaved) {
+                        "Results for '$currentBenchmarkName' are not saved. Opening '${target.name}' discards them."
+                    } else {
+                        "'$currentBenchmarkName' is still running. Opening '${target.name}' stops it."
+                    },
+                    color = Color(0xFFDDDDDD),
+                    fontSize = 12.5.sp,
+                )
+            },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    if (unsaved) {
+                        TextButton(onClick = { confirmOpen(save = true) }) {
+                            Text("Save", color = Color(0xFF00E676), fontWeight = FontWeight.Bold)
+                        }
+                        TextButton(onClick = { confirmOpen(save = false) }) {
+                            Text("Discard", color = Color(0xFFFF5252), fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        TextButton(onClick = { confirmOpen(save = false) }) {
+                            Text("Stop and switch", color = Color(0xFFFF5252), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    TextButton(onClick = { pendingOpen = null }) {
+                        Text("Cancel", color = Color.Gray)
+                    }
                 }
             },
             containerColor = Color(0xFF1E1E24),
@@ -346,15 +418,26 @@ internal fun BenchmarkWorkspaceState.BenchmarkWorkspaceChrome(
             benchmarkSettings = benchmarkSettings,
             onStop = { cancelRequested = true },
             onBackToSetup = { isResultsViewActive = false },
-            onOpenThermalGraph = { showThermalDialog = true },
-            thermalPoints = thermalPoints,
-            thermalStartingTemp = suiteStartingTemp,
+            onOpenThermalGraph = {
+                thermalGraphModelKey = null
+                showThermalDialog = true
+            },
+            onOpenModelThermal = { key ->
+                thermalGraphModelKey = key
+                showThermalDialog = true
+            },
             onCopyMarkdown = {
                 val md = generateMarkdownSummary(
                     taskResults.values.toList(),
                     turnLabels,
                     benchmarkSettings.enableAutomatedEval && benchmarkTask == BenchmarkTask.TEXT,
-                    benchmarkImages.map { it.name },
+                    benchmarkImages.map { img ->
+                        when {
+                            img.isDocument -> "${img.name} (document)"
+                            img.isVideo -> "${img.name} (video)"
+                            else -> img.name
+                        }
+                    },
                     hiddenColumns = BenchmarkMatrixColumns.loadHidden(context),
                     task = benchmarkTask,
                 )

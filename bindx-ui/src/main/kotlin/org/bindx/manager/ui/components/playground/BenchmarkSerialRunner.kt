@@ -47,6 +47,8 @@ internal suspend fun runSerialBenchmarkSuite(
     settings: BenchmarkSettings,
     onUpdateResult: (BenchmarkCandidateResult) -> Unit,
     onRecordThermalRaw: (BenchmarkThermalPoint) -> Unit,
+    /** Called when this attempt's result is kept, so its thermal slice (no cooldown) can be stored on that result. */
+    onCommitModelThermal: (String) -> Unit = {},
     onStatusChange: (Int, String?, ModelChromeStatus, ParkingModality) -> Unit,
     isCancelRequested: () -> Boolean,
     isSkipCooldownRequested: () -> Boolean = { false },
@@ -56,7 +58,9 @@ internal suspend fun runSerialBenchmarkSuite(
     if (client == null) return
 
     // Thermal status is device-wide, so the Manager watches it for the whole suite; every sample carries it and is logged.
+    // activeModelKey is set from a model's Start marker through its End marker. Cooldown samples stay untagged.
     lateinit var onRecordThermal: (BenchmarkThermalPoint) -> Unit
+    val activeModelKey = java.util.concurrent.atomic.AtomicReference<String?>(null)
     var platformTts: android.speech.tts.TextToSpeech? = null
     val watcher = BenchmarkThermalWatcher(context) { status ->
         val snap = HardwareThermalMonitor.takeSnapshot(context)
@@ -69,8 +73,13 @@ internal suspend fun runSerialBenchmarkSuite(
             ),
         )
     }
+    fun tagRun(p: BenchmarkThermalPoint): BenchmarkThermalPoint {
+        val status = p.thermalStatus ?: watcher.status
+        val key = p.modelKey ?: activeModelKey.get()
+        return if (status == p.thermalStatus && key == p.modelKey) p else p.copy(thermalStatus = status, modelKey = key)
+    }
     onRecordThermal = { p ->
-        val pt = if (p.thermalStatus == null) p.copy(thermalStatus = watcher.status) else p
+        val pt = tagRun(p)
         android.util.Log.i(
             "BenchmarkWorkspace",
             BenchmarkThrottle.logLine(pt.tempCelsius, pt.batteryTempCelsius, pt.thermalStatus, watcher.headroom(), pt.eventLabel),
@@ -82,11 +91,13 @@ internal suspend fun runSerialBenchmarkSuite(
         while (true) {
             val snap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { HardwareThermalMonitor.takeSnapshot(context) }
             onRecordThermalRaw(
-                BenchmarkThermalPoint(
-                    timestampMs = snap.timestampMs,
-                    tempCelsius = snap.socTempCelsius,
-                    batteryTempCelsius = snap.batteryTempCelsius,
-                    thermalStatus = watcher.status,
+                tagRun(
+                    BenchmarkThermalPoint(
+                        timestampMs = snap.timestampMs,
+                        tempCelsius = snap.socTempCelsius,
+                        batteryTempCelsius = snap.batteryTempCelsius,
+                        thermalStatus = watcher.status,
+                    ),
                 ),
             )
             kotlinx.coroutines.delay(THERMAL_SAMPLE_MS)
@@ -95,6 +106,7 @@ internal suspend fun runSerialBenchmarkSuite(
     try {
 
         for ((index, candidate) in candidates.withIndex()) {
+            activeModelKey.set(null)
             if (isCancelRequested()) break
 
             val candidateModality = ParkingModality.fromHubCode(candidate.model.modality) ?: ParkingModality.TEXT
@@ -177,6 +189,7 @@ internal suspend fun runSerialBenchmarkSuite(
 
             val startSnap = HardwareThermalMonitor.takeSnapshot(context)
             val startTemp = startSnap.socTempCelsius
+            activeModelKey.set(candidate.uniqueKey)
             onRecordThermal(
                 BenchmarkThermalPoint(
                     timestampMs = System.currentTimeMillis(),
@@ -214,9 +227,9 @@ internal suspend fun runSerialBenchmarkSuite(
                     } else if (task == BenchmarkTask.STT && candidate.model.id == BenchmarkSttInputs.PLATFORM_STT_ID) {
                         null
                     } else if (task == BenchmarkTask.TTS) {
-                        ttsBenchmarkRequest(candidate, "Hi.")
+                        ttsBenchmarkRequest(candidate, "Hi.", settings.ttsMaxTokens)
                     } else if (task == BenchmarkTask.STT) {
-                        sttBenchmarkRequest(candidate, readClipWav(clips.first()))
+                        sttBenchmarkRequest(candidate, readClipWav(clips.first()), settings.sttMaxTokens, settings.topK, settings.topP)
                     } else {
                         InferenceRequest(
                             requestId = UUID.randomUUID().toString(),
@@ -234,13 +247,18 @@ internal suspend fun runSerialBenchmarkSuite(
                     delay(150)
                 }
 
-                // Decode shared test images once per candidate at this model's max edge.
-                val frames = if (images.isEmpty() || task != BenchmarkTask.TEXT) {
+                // Decode shared images, or the one video, once per candidate at this model's max edge.
+                val pictures = images.filter { it.isImage }
+                val videoItem = images.firstOrNull { it.isVideo }
+                if (pictures.isNotEmpty() && videoItem != null) {
+                    throw IllegalStateException("A turn carries a video clip or images, not both.")
+                }
+                val maxEdge = candidate.model.maxImageEdge.takeIf { it > 0 } ?: ImageFrameLoader.MAX_PATCH_EDGE
+                val frames = if (pictures.isEmpty() || task != BenchmarkTask.TEXT) {
                     emptyList()
                 } else {
-                    val maxEdge = candidate.model.maxImageEdge.takeIf { it > 0 } ?: ImageFrameLoader.MAX_PATCH_EDGE
                     withContext(Dispatchers.IO) {
-                        images.map { img ->
+                        pictures.map { img ->
                             try {
                                 ImageFrameLoader.load(context, Uri.parse(img.uri), maxEdge)
                             } catch (e: IllegalArgumentException) {
@@ -249,9 +267,22 @@ internal suspend fun runSerialBenchmarkSuite(
                         }
                     }
                 }
+                val videoFrames = if (videoItem == null || task != BenchmarkTask.TEXT) {
+                    emptyList()
+                } else {
+                    withContext(Dispatchers.IO) {
+                        val staged = PlaygroundVideo.probe(context, Uri.parse(videoItem.uri))
+                        PlaygroundVideo.decodeFrames(context, staged, maxEdge)
+                    }
+                }
 
                 // Execute each prompt in queue
-                for ((turnIdx, promptText) in prompts.withIndex()) {
+                for ((turnIdx, rawPrompt) in prompts.withIndex()) {
+                    val promptText = when (task) {
+                        BenchmarkTask.TTS -> ttsTextForBenchmark(context, candidate, rawPrompt, settings.ttsNorm)
+                        BenchmarkTask.TEXT -> BenchmarkVisionInputs.withDocuments(rawPrompt, images)
+                        else -> rawPrompt
+                    }
                     if (isCancelRequested()) break
                     val turnExpected = expectedAnswers.getOrNull(turnIdx) ?: ""
                     onStatusChange(index, "Generating Turn ${turnIdx + 1} with ${candidate.model.displayName}...", ModelChromeStatus.GENERATING, candidateModality)
@@ -265,7 +296,7 @@ internal suspend fun runSerialBenchmarkSuite(
                             val engine = platformTts ?: PlatformTts.open(context).also { platformTts = it }
                             runPlatformTtsBenchmarkTurn(context, engine, candidate, promptText)
                         } else if (task == BenchmarkTask.TTS) {
-                            runTtsBenchmarkTurn(context, client, candidate, promptText) { startMs, firstMs ->
+                            runTtsBenchmarkTurn(context, client, candidate, promptText, maxTokens = settings.ttsMaxTokens) { startMs, firstMs ->
                                 result = result.copy(activeTurnStartTime = startMs, activeTurnFirstTokenTime = firstMs)
                                 onUpdateResult(result)
                             }
@@ -273,7 +304,7 @@ internal suspend fun runSerialBenchmarkSuite(
                             // OS recognizer, run here in the Manager on the clip's PCM (API 33 audio-source pipe, no mic).
                             runPlatformSttBenchmarkTurn(context, clips[turnIdx])
                         } else {
-                            runSttBenchmarkTurn(client, candidate, clips[turnIdx]) { startMs, firstMs, count, text ->
+                            runSttBenchmarkTurn(client, candidate, clips[turnIdx], maxTokens = settings.sttMaxTokens, topK = settings.topK, topP = settings.topP) { startMs, firstMs, count, text ->
                                 result = result.copy(
                                     activeTurnStartTime = startMs,
                                     activeTurnFirstTokenTime = firstMs,
@@ -291,7 +322,7 @@ internal suspend fun runSerialBenchmarkSuite(
                             completedTurns.add(
                                 TurnResult(
                                     prompt = promptText, expectedAnswer = turnExpected, response = "", error = msg,
-                                    maxThermalStatus = speechThermal.maxStatus, minThermalHeadroom = speechThermal.minHeadroom,
+                                    maxThermalStatus = speechThermal.maxStatus, minThermalHeadroom = speechThermal.minHeadroom, maxThermalHeadroom = speechThermal.maxHeadroom,
                                 ),
                             )
                             result = result.copy(
@@ -306,7 +337,7 @@ internal suspend fun runSerialBenchmarkSuite(
                             break
                         }
                         watcher.endTurn(speechThermal)
-                        completedTurns.add(turn.copy(maxThermalStatus = speechThermal.maxStatus, minThermalHeadroom = speechThermal.minHeadroom))
+                        completedTurns.add(turn.copy(maxThermalStatus = speechThermal.maxStatus, minThermalHeadroom = speechThermal.minHeadroom, maxThermalHeadroom = speechThermal.maxHeadroom))
                         totalDuration += turn.durationMs
                         val snap = HardwareThermalMonitor.takeSnapshot(context)
                         onRecordThermal(
@@ -347,19 +378,24 @@ internal suspend fun runSerialBenchmarkSuite(
                     val baseReq = InferenceRequest(
                         requestId = UUID.randomUUID().toString(),
                         prompt = promptText,
-                        modality = BenchmarkVisionInputs.requestModality(candidate.model.modality, frames.isNotEmpty()),
+                        modality = BenchmarkVisionInputs.requestModality(candidate.model.modality, frames.isNotEmpty() || videoFrames.isNotEmpty()),
                         preferredModelId = candidate.model.id,
                         executionMode = ExecutionMode.INTERACTIVE,
                         textParams = TextGenerationParams(
                             temperature = settings.temperature,
                             maxTokens = settings.maxTokens,
-                            applyChatTemplate = true,
                             thoughtTier = BenchmarkThought.wire(settings.thoughtTier),
+                            topK = settings.topK,
+                            topP = settings.topP,
                         ),
                         acceleration = candidate.acceleration,
                     )
                     // Client closes these shared-memory regions after the send.
-                    val req = if (frames.isEmpty()) baseReq else FrameMemoryHelper.attachFrames(baseReq, frames.map { it.toFrameInput() })
+                    val req = when {
+                        videoFrames.isNotEmpty() -> FrameMemoryHelper.attachVideoFrames(baseReq, videoFrames)
+                        frames.isNotEmpty() -> FrameMemoryHelper.attachFrames(baseReq, frames.map { it.toFrameInput() })
+                        else -> baseReq
+                    }
 
                     var turnError: String? = null
                     var turnComplete = false
@@ -477,6 +513,7 @@ internal suspend fun runSerialBenchmarkSuite(
                             error = turnError,
                             maxThermalStatus = turnThermal.maxStatus,
                             minThermalHeadroom = turnThermal.minHeadroom,
+                            maxThermalHeadroom = turnThermal.maxHeadroom,
                             tpsDropRatio = BenchmarkThrottle.tpsDropRatio(tokenTimesNs),
                             peakTokPerSec = BenchmarkThrottle.peakSliceTps(tokenTimesNs),
                         )
@@ -513,6 +550,7 @@ internal suspend fun runSerialBenchmarkSuite(
                         eventLabel = "$candidateNumber End: ${candidate.model.displayName}",
                     )
                 )
+                activeModelKey.set(null)
 
                 // Stopped before every turn ran: Partial (not finished). Nothing ran: the earlier data stays.
                 val stopped = isCancelRequested() && result.errorMessage == null && completedTurns.size < prompts.size
@@ -527,7 +565,10 @@ internal suspend fun runSerialBenchmarkSuite(
                     activeTurnFirstTokenTime = 0L,
                     activeTurnTokenCount = 0,
                 )
-                onUpdateResult(if (stopped && completedTurns.isEmpty() && prior != null) prior else result)
+                val committed = if (stopped && completedTurns.isEmpty() && prior != null) prior else result
+                onUpdateResult(committed)
+                // A cancelled attempt that kept the previous result also keeps that result's thermal graph.
+                if (committed !== prior) onCommitModelThermal(candidate.uniqueKey)
 
                 onStatusChange(index, "Unloading model...", ModelChromeStatus.UNLOADING, candidateModality)
                 sendUnloadBroadcast(context)

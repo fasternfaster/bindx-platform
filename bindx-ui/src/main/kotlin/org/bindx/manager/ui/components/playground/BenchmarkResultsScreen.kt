@@ -37,6 +37,8 @@ import org.bindx.manager.ui.components.ModelStatusParkingStrip
 import org.bindx.manager.ui.components.ParkingModality
 import org.bindx.manager.ui.components.PlaygroundTestBadge
 import org.bindx.manager.ui.components.ResidentModalitySlot
+import org.bindx.manager.ui.components.BenchmarkAboutAssets
+import org.bindx.manager.ui.components.MarkdownInfoLink
 import org.bindx.runtime.common.ui.chat.AssistantMessageBubble
 import org.bindx.runtime.common.ui.chat.UserMessageBubble
 
@@ -65,10 +67,9 @@ fun BenchmarkResultsFullScreen(
     onStop: () -> Unit,
     onBackToSetup: () -> Unit,
     onOpenThermalGraph: () -> Unit,
+    onOpenModelThermal: (String) -> Unit = {},
     onCopyMarkdown: () -> Unit,
     modifier: Modifier = Modifier,
-    thermalPoints: List<BenchmarkThermalPoint> = emptyList(),
-    thermalStartingTemp: Float = 0f,
 ) {
     val coroutineScope = rememberCoroutineScope()
     // Total pages = Candidates count + 1 (for Summary Matrix on final page)
@@ -247,6 +248,7 @@ fun BenchmarkResultsFullScreen(
                     candidate = candidate,
                     result = result,
                     prompts = prompts,
+                    onOpenThermal = { onOpenModelThermal(candidate.uniqueKey) },
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
@@ -259,8 +261,6 @@ fun BenchmarkResultsFullScreen(
                     onCopyMarkdown = onCopyMarkdown,
                     onBack = onBackToSetup,
                     onOpenThermalGraph = onOpenThermalGraph,
-                    thermalPoints = thermalPoints,
-                    thermalStartingTemp = thermalStartingTemp,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -276,6 +276,7 @@ fun CandidateModelExecutionCard(
     candidate: BenchmarkCandidate,
     result: BenchmarkCandidateResult?,
     prompts: List<String>,
+    onOpenThermal: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Card(
@@ -417,16 +418,16 @@ fun CandidateModelExecutionCard(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (result.isSpeech) {
-                                MetricPill(label = if (result.task == BenchmarkTask.STT) "1st Token" else "1st Audio", value = if (displayTtft > 0) "${displayTtft}ms" else "---", color = Color(0xFF00B0FF))
+                                MetricPill(label = if (result.task == BenchmarkTask.STT) "1st Token" else "1st Audio", value = formatBenchmarkTtft(displayTtft), color = Color(0xFF00B0FF))
                                 MetricPill(label = BenchmarkSpeech.RTF_LABEL, value = BenchmarkSpeech.rtfText(result.overallRealTimeFactor), color = BenchmarkSpeech.rtfColor(result.overallRealTimeFactor))
                                 MetricPill(label = "Audio", value = String.format("%.1fs", result.totalAudioMs / 1000.0), color = Color(0xFFCE93D8))
                             } else {
-                                MetricPill(label = "TTFT", value = if (displayTtft > 0) "${displayTtft}ms" else "---", color = Color(0xFF00B0FF))
+                                MetricPill(label = "TTFT", value = formatBenchmarkTtft(displayTtft), color = Color(0xFF00B0FF))
                                 MetricPill(label = "Throughput", value = if (displayTps > 0) String.format("%.1f t/s", displayTps) else "---", color = Color(0xFF00E676))
                                 MetricPill(label = "Tokens", value = "$currentTotalTokens", color = Color(0xFFF59E0B))
                             }
                             MetricPill(label = "Total Duration", value = String.format("%.2fs", currentTotalDurationMs / 1000.0), color = Color(0xFFEC4899))
-                            MetricPill(label = "ΔTemp", value = "+${String.format("%.1f", result.tempDeltaCelsius)}°C", color = Color(0xFFFF5252))
+                            MetricPill(label = "ΔTemp", value = "+${String.format("%.1f", result.tempDeltaCelsius)}°C", color = Color(0xFFFF5252), onClick = onOpenThermal)
                         }
                     }
                 }
@@ -541,13 +542,26 @@ fun CandidateModelExecutionCard(
                             )
                         }
                         // Throttle signals: thermal status (primary) and decode slices (secondary), labelled separately.
-                        Text(
-                            text = BenchmarkThrottle.turnThermalLine(turn),
-                            fontSize = 10.5.sp,
-                            fontWeight = if (BenchmarkThrottle.isThrottled(turn.maxThermalStatus)) FontWeight.Bold else FontWeight.Normal,
-                            color = BenchmarkThrottle.statusColor(turn.maxThermalStatus),
-                            fontFamily = FontFamily.Monospace,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = BenchmarkThrottle.turnThermalLine(turn),
+                                fontSize = 10.5.sp,
+                                fontWeight = if (BenchmarkThrottle.isThrottled(turn.maxThermalStatus)) FontWeight.Bold else FontWeight.Normal,
+                                color = BenchmarkThrottle.statusColor(turn.maxThermalStatus),
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (turnIdx == 0) {
+                                MarkdownInfoLink(
+                                    label = "About",
+                                    title = "Thermal and headroom",
+                                    asset = BenchmarkAboutAssets.THERMAL,
+                                )
+                            }
+                        }
                         BenchmarkThrottle.turnDecodeLine(turn)?.let { line ->
                             Text(
                                 text = line,
@@ -637,8 +651,11 @@ fun CandidateModelExecutionCard(
 }
 
 @Composable
-private fun MetricPill(label: String, value: String, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun MetricPill(label: String, value: String, color: Color, onClick: (() -> Unit)? = null) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+    ) {
         Text(text = label, color = Color.Gray, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
         Text(text = value, color = color, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
     }

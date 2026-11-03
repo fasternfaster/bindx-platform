@@ -18,6 +18,9 @@ object BenchmarkRunSelection {
     fun saved(untickedKeys: Set<String>, candidates: Collection<BenchmarkCandidate>): List<String> =
         candidates.map { it.uniqueKey }.filter { it in untickedKeys }
 
+    /** A finished attempt leaves that model unticked, so the next Run Selected skips it until the user ticks it. */
+    fun untickFinished(untickedKeys: Set<String>, key: String): Set<String> = untickedKeys + key
+
     /** Maps a runner index (into [runList]) to the index in the full candidate list shown on the results page. */
     fun displayIndex(all: List<BenchmarkCandidate>, runList: List<BenchmarkCandidate>, runIndex: Int): Int {
         val key = runList.getOrNull(runIndex)?.uniqueKey ?: return -1
