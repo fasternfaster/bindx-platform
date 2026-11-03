@@ -47,6 +47,7 @@ fun ModelItemRow(
     model: LocalModelEntity,
     onClick: (LocalModelEntity) -> Unit,
     modifier: Modifier = Modifier,
+    cacheRevision: Int = 0,
 ) {
     val context = LocalContext.current
     val unclassified = !Modality.isUsable(model.modality)
@@ -95,7 +96,8 @@ fun ModelItemRow(
         detectModelFormat(model.fileUriString, model.modality)
     }
 
-    val cacheBytes = remember(model.fileUriString, model.modelId) {
+    // AST-05.4.1: the file URI and model id stay put when litert_cache is purged.
+    val cacheBytes = remember(model.fileUriString, model.modelId, cacheRevision) {
         SafModelLoader.getModelCacheSizeBytes(context, model)
     }
 

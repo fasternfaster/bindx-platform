@@ -9,7 +9,7 @@ data class ModelOption(
     val sizeText: String,
     val isCurrent: Boolean = false,
     val isCloud: Boolean = false,
-    val note: String = "100% On-Device • Private & Offline",
+    val note: String = "100% On-Device - Private & Offline",
     val sizeBytes: Long = 0L,
     val contextWindow: Int = 0,
     val format: String = "",

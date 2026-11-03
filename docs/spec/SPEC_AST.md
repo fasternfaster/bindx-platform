@@ -55,6 +55,14 @@ flowchart LR
 *   **Concurrent Multi-Tier Scanning ([`AST-01.2`](#req-ast-01-2)):** The catalog scanner traverses internal and external directories concurrently, aggregating disk metrics (e.g., `"1 active • 3 models (705 MB)"`) and surfacing 1-tap **Add Model Folder** and **Rescan** actions.
 *   **Symmetric Deletion Management ([`AST-01.3`](#req-ast-01-3)):** Users can view disk footprints and delete model assets with confirmation modals in both `bindx-service` (Runtime Settings) and `bindx-ui` (Manager).
 
+#### AST-01.3.1 Whole Model Folder Removal
+###### req-ast-01-3-1
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-01-3-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Confirmed delete removes the model's own folder. A shared scan root that still holds other models is not deleted.
+**Summary:** Delete the model folder, not only the weight file
+*   **Whole Model Folder Removal ([`AST-01.3.1`](#req-ast-01-3-1)):** A confirmed delete in the Hub (`bindx-service`) and in the Manager (`bindx-ui`) removes that model's own directory from the SAF tree or the `file://` tree, then drops the catalog row. The directory includes the weight, shards, manifest, sidecars, and companion files. The Hub today calls `DocumentsContract.deleteDocument` on the weight URI only, and for `file://` also deletes the sibling stem `.json`. The Manager deletes the sibling stem `.json` and then `documentFile.delete()`. Delete the directory only when it is that model's folder and it does not contain another catalog model. When the weight sits loose in a scanned root beside other models, delete that weight and its same-stem companions. Do not delete the scanned root or a sibling model directory.
+
 ### AST-01.4 Acceleration Cache Lifecycle Governance
 ###### req-ast-01-4
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-01-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
@@ -78,6 +86,14 @@ flowchart TD
 *   **Accumulated Cache Footprint:** Aggregated caches (`SafModelLoader.getModelCacheSizeBytes`) can exceed 1.5 GB when a model has executed on both CPU (XNNPACK `.xnnpack_cache`) and GPU (MLDrift/OpenCL `_mldrift_*.bin`).
 *   **Automated Eviction:** Prune dormant backend caches automatically when switching acceleration modes or under OS storage pressure (`ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW`).
 *   **Granular UI Controls:** The Model Tuning sheet surfaces discrete per-backend cache breakdowns (e.g., `GPU Cache: 776 MB`, `CPU Cache: 788 MB`) with individual manual purge buttons and warnings prior to mode switching alerting the user that a new large cache artifact will be generated while leaving the previous artifact on disk.
+
+#### AST-01.4.1 Unused Acceleration Cache Clear
+###### req-ast-01-4-1
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-01-4-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Collapsible section under the Hardware Acceleration picker. Clears only caches the current profile is not using. Does not wipe the app cache. Automated eviction stays on [`AST-01.4`](#req-ast-01-4).
+**Summary:** Clear dormant acceleration caches from the tuning sheet
+*   **Unused Acceleration Cache Clear ([`AST-01.4.1`](#req-ast-01-4-1)):** Under the Hardware Acceleration picker in the model tuning sheet (`ModelAccelerationCards` in `ModelTuningSheet`), a collapsible section lists this model's acceleration caches and clears only the artifacts the current acceleration profile is not using. The active profile's cache stays. The control does not wipe the BindX app cache. The only clear available today is that app-wide wipe. Automated eviction on a mode switch or `TRIM_MEMORY_RUNNING_LOW` stays on [`AST-01.4`](#req-ast-01-4).
 
 ### AST-01.5 Sherpa-ONNX STT Multi-File Bundle Indexing
 ###### req-ast-01-5
@@ -519,7 +535,7 @@ Users can toggle loaded models globally or per calling application. Disabled mod
 
 #### AST-05.4.1 Reactive Model Card Cache Invalidation
 ###### req-ast-05-4-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-4-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-05-4-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** [Task 3.10](../ROADMAP.md#phase-3-declarative-recipe-flow-dynamic-dispatcher--storage-ast-01ast-05): Refreshes displayed cache sizes on ON_RESUME or directory modifications (fixes stale Compose cacheBytes).
 *   **Reactive Model Card Cache Invalidation ([`AST-05.4.1`](#req-ast-05-4-1)):** Refresh model card cache sizes on `Lifecycle.Event.ON_RESUME` or directory modification observation so displayed shader/cache sizes update immediately following internal or external cache purges (resolving stale `cacheBytes` in Compose `remember`).

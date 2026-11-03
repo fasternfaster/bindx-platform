@@ -30,6 +30,7 @@ import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.storage.SafModelLoader
 import org.bindx.runtime.ui.dashboard.ModelStorageCard
 import org.bindx.runtime.ui.models.ModelItemRow
+import org.bindx.runtime.ui.models.rememberModelCacheRevision
 
 @Composable
 fun ModelsTabContent(
@@ -55,6 +56,7 @@ fun ModelsTabContent(
     val modelKeys = { m: LocalModelEntity -> ModelListKeys(ModalityTags.of(m.modality, m.modalitiesCsv), m.displayName, m.sizeBytes) }
     val availableFilters = availableModalityFilters(models.map { modelKeys(it).tags })
     val shownModels = filterAndSortModels(models, filterState.filterIn(availableFilters), filterState.sort, modelKeys)
+    val cacheRevision = rememberModelCacheRevision()
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -240,6 +242,7 @@ fun ModelsTabContent(
                 ModelItemRow(
                     model = model,
                     onClick = { onTuneModel(it) },
+                    cacheRevision = cacheRevision,
                 )
             }
         }
