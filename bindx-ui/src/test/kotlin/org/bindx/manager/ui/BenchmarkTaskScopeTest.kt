@@ -8,7 +8,6 @@ import org.bindx.manager.ui.components.playground.BenchmarkTask
 import org.bindx.manager.ui.components.playground.BenchmarkTaskScope
 import org.bindx.manager.ui.components.playground.SavedBenchmarkConfig
 import org.bindx.manager.ui.components.playground.SavedCandidateResultData
-import org.bindx.manager.ui.components.playground.SavedTurnResultData
 import org.bindx.manager.ui.components.playground.TurnResult
 import org.bindx.manager.ui.components.playground.generateMarkdownSummary
 import org.bindx.manager.ui.model.PlaygroundModel
@@ -24,7 +23,7 @@ class BenchmarkTaskScopeTest {
         candidateKey = key,
         displayLabel = key,
         task = task.name,
-        turns = if (ran) listOf(SavedTurnResultData(prompt = "p", response = "r", audioDurationMs = 1000)) else emptyList(),
+        turns = if (ran) listOf(TurnResult(prompt = "p", response = "r", audioDurationMs = 1000)) else emptyList(),
         isFinished = ran,
     )
 

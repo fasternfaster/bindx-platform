@@ -119,97 +119,6 @@ data class SavedBenchmarkConfig(
     }
 }
 
-/** Lightweight serializable turn result. */
-data class SavedTurnResultData(
-    val prompt: String,
-    val expectedAnswer: String = "",
-    val response: String,
-    val thinkingText: String? = null,
-    val ttftMs: Long = 0L,
-    val tokPerSec: Double = 0.0,
-    val promptTokens: Int = 0,
-    val prefillMs: Long = 0L,
-    val prefillTokPerSec: Double = 0.0,
-    val tokens: Int = 0,
-    val thoughtTokens: Int = 0,
-    val durationMs: Long = 0L,
-    val evalPassed: Boolean? = null,
-    val audioDurationMs: Long = 0L,
-    val realTimeFactor: Double = 0.0,
-    val audioPath: String? = null,
-    val wordErrorRate: Double? = null,
-    val peakRssKb: Long = 0L,
-    val backend: String = "",
-    val error: String? = null,
-    val maxThermalStatus: Int? = null,
-    val minThermalHeadroom: Float? = null,
-    val tpsDropRatio: Double? = null,
-    val peakTokPerSec: Double? = null,
-    /** Absent in saves from before generation-only RTF: those turns show RTF n/a. */
-    val generationMs: Long = 0L,
-) {
-    fun toJson(): JSONObject {
-        val o = JSONObject()
-        o.put("prompt", prompt)
-        o.put("expectedAnswer", expectedAnswer)
-        o.put("response", response)
-        thinkingText?.let { o.put("thinkingText", it) }
-        o.put("ttftMs", ttftMs)
-        o.put("tokPerSec", tokPerSec)
-        o.put("promptTokens", promptTokens)
-        o.put("prefillMs", prefillMs)
-        o.put("prefillTokPerSec", prefillTokPerSec)
-        o.put("tokens", tokens)
-        o.put("thoughtTokens", thoughtTokens)
-        o.put("durationMs", durationMs)
-        evalPassed?.let { o.put("evalPassed", it) }
-        if (audioDurationMs > 0L) o.put("audioDurationMs", audioDurationMs)
-        if (realTimeFactor > 0.0) o.put("realTimeFactor", realTimeFactor)
-        audioPath?.let { o.put("audioPath", it) }
-        wordErrorRate?.let { o.put("wordErrorRate", it) }
-        if (peakRssKb > 0L) o.put("peakRssKb", peakRssKb)
-        if (backend.isNotEmpty()) o.put("backend", backend)
-        error?.let { o.put("error", it) }
-        maxThermalStatus?.let { o.put("maxThermalStatus", it) }
-        minThermalHeadroom?.takeIf { it.isFinite() }?.let { o.put("minThermalHeadroom", it.toDouble()) }
-        tpsDropRatio?.takeIf { it.isFinite() }?.let { o.put("tpsDropRatio", it) }
-        peakTokPerSec?.takeIf { it.isFinite() }?.let { o.put("peakTokPerSec", it) }
-        if (generationMs > 0L) o.put("generationMs", generationMs)
-        return o
-    }
-
-    companion object {
-        fun fromJson(o: JSONObject): SavedTurnResultData = SavedTurnResultData(
-            prompt = o.optString("prompt", ""),
-            expectedAnswer = o.optString("expectedAnswer", ""),
-            response = o.optString("response", ""),
-            thinkingText = if (o.has("thinkingText")) o.optString("thinkingText") else null,
-            ttftMs = o.optLong("ttftMs", 0L),
-            tokPerSec = o.optDouble("tokPerSec", 0.0),
-            promptTokens = o.optInt("promptTokens", 0),
-            prefillMs = o.optLong("prefillMs", 0L),
-            prefillTokPerSec = o.optDouble("prefillTokPerSec", 0.0),
-            tokens = o.optInt("tokens", 0),
-            thoughtTokens = o.optInt("thoughtTokens", 0),
-            durationMs = o.optLong("durationMs", 0L),
-            evalPassed = if (o.has("evalPassed")) o.optBoolean("evalPassed") else null,
-            audioDurationMs = o.optLong("audioDurationMs", 0L),
-            realTimeFactor = o.optDouble("realTimeFactor", 0.0),
-            audioPath = if (o.has("audioPath")) o.optString("audioPath") else null,
-            wordErrorRate = if (o.has("wordErrorRate")) o.optDouble("wordErrorRate") else null,
-            peakRssKb = o.optLong("peakRssKb", 0L),
-            backend = o.optString("backend", ""),
-            error = if (o.has("error")) o.optString("error") else null,
-            // Absent in older saves: unknown, not "not throttled".
-            maxThermalStatus = if (o.has("maxThermalStatus")) o.getInt("maxThermalStatus") else null,
-            minThermalHeadroom = if (o.has("minThermalHeadroom")) o.getDouble("minThermalHeadroom").toFloat() else null,
-            tpsDropRatio = if (o.has("tpsDropRatio")) o.getDouble("tpsDropRatio") else null,
-            peakTokPerSec = if (o.has("peakTokPerSec")) o.getDouble("peakTokPerSec") else null,
-            generationMs = o.optLong("generationMs", 0L),
-        )
-    }
-}
-
 /** Lightweight serializable candidate result. */
 data class SavedCandidateResultData(
     val candidateKey: String,
@@ -217,7 +126,7 @@ data class SavedCandidateResultData(
     val modelFormat: String = "",
     val modality: String = "",
     val task: String = BenchmarkTask.TEXT.name,
-    val turns: List<SavedTurnResultData> = emptyList(),
+    val turns: List<TurnResult> = emptyList(),
     val totalTokens: Int = 0,
     val totalDurationMs: Long = 0L,
     val startTempCelsius: Float = 0.0f,
@@ -249,12 +158,12 @@ data class SavedCandidateResultData(
 
     companion object {
         fun fromJson(o: JSONObject): SavedCandidateResultData {
-            val turns = mutableListOf<SavedTurnResultData>()
+            val turns = mutableListOf<TurnResult>()
             val tArr = o.optJSONArray("turns")
             if (tArr != null) {
                 for (i in 0 until tArr.length()) {
                     val tObj = tArr.optJSONObject(i) ?: continue
-                    turns.add(SavedTurnResultData.fromJson(tObj))
+                    turns.add(TurnResult.fromJson(tObj))
                 }
             }
             return SavedCandidateResultData(
@@ -289,7 +198,7 @@ val SAMPLE_BENCHMARKS = listOf(
                 "At 1:00 PM, they bake 20 fresh croissants. \n" +
                 "At 2:00 PM, a customer buys half of the remaining croissants and 4 muffins. \n" +
                 "How many total baked goods (croissants + muffins) remain?\n" +
-                "Show your step-by-step arithmetic, then write 'Final Answer: [number]'."
+                "Show your step-by-step arithmetic, then write 'Final Answer: [number]'.",
         ),
         expectedAnswers = listOf("26"),
         candidateKeys = emptyList(),
@@ -303,7 +212,7 @@ val SAMPLE_BENCHMARKS = listOf(
                 "2. Trout are a type of fish.\n" +
                 "3. Anything that can fly can write computer software.\n\n" +
                 "Question: Can trout write computer software?\n" +
-                "Answer strictly with 'Yes' or 'No', followed by a one-sentence justification based solely on the provided premises."
+                "Answer strictly with 'Yes' or 'No', followed by a one-sentence justification based solely on the provided premises.",
         ),
         expectedAnswers = listOf("Yes"),
         candidateKeys = emptyList(),

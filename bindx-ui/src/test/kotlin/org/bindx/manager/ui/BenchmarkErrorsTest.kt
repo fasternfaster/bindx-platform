@@ -6,7 +6,6 @@ import org.bindx.manager.ui.components.playground.BenchmarkCandidateResult
 import org.bindx.manager.ui.components.playground.BenchmarkErrors
 import org.bindx.manager.ui.components.playground.BenchmarkResultCodec
 import org.bindx.manager.ui.components.playground.BenchmarkTask
-import org.bindx.manager.ui.components.playground.SavedTurnResultData
 import org.bindx.manager.ui.components.playground.TurnResult
 import org.bindx.manager.ui.components.playground.matrixColumnsFor
 import org.bindx.manager.ui.components.playground.sortMatrixRows
@@ -18,8 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BenchmarkErrorsTest {
-    private fun cand(id: String, modality: String = Modality.TEXT_LLM) =
-        BenchmarkCandidate(PlaygroundModel(id = id, displayName = id, modality = modality, format = "GGUF"))
+    private fun cand(id: String, modality: String = Modality.TEXT_LLM) = BenchmarkCandidate(PlaygroundModel(id = id, displayName = id, modality = modality, format = "GGUF"))
 
     private val ok = BenchmarkCandidateResult(cand("ok"), turns = listOf(TurnResult(prompt = "p", response = "r")), isFinished = true)
     private val turnFailed = BenchmarkCandidateResult(
@@ -28,8 +26,10 @@ class BenchmarkErrorsTest {
         isFinished = true,
     )
     private val runFailed = BenchmarkCandidateResult(
-        cand("voice", Modality.TTS), task = BenchmarkTask.TTS,
-        errorMessage = "Voice 'piper-lessac' is not installed.", isFinished = true,
+        cand("voice", Modality.TTS),
+        task = BenchmarkTask.TTS,
+        errorMessage = "Voice 'piper-lessac' is not installed.",
+        isFinished = true,
     )
 
     @Test
@@ -64,8 +64,8 @@ class BenchmarkErrorsTest {
     @Test
     fun turnErrorSurvivesSaveAndLoad() {
         val saved = BenchmarkResultCodec.toSaved(turnFailed.turns.first())
-        val back = BenchmarkResultCodec.toTurn(SavedTurnResultData.fromJson(saved.toJson()))
+        val back = BenchmarkResultCodec.toTurn(TurnResult.fromJson(saved.toJson()))
         assertEquals("NPU is not available for this model.", back.error)
-        assertNull(BenchmarkResultCodec.toTurn(SavedTurnResultData.fromJson(BenchmarkResultCodec.toSaved(ok.turns.first()).toJson())).error)
+        assertNull(BenchmarkResultCodec.toTurn(TurnResult.fromJson(BenchmarkResultCodec.toSaved(ok.turns.first()).toJson())).error)
     }
 }

@@ -52,62 +52,17 @@ object BenchmarkResultCodec {
         )
     }
 
-    fun toSaved(t: TurnResult) = SavedTurnResultData(
-        prompt = t.prompt,
-        expectedAnswer = t.expectedAnswer,
-        response = t.response,
-        thinkingText = t.thinkingText,
-        ttftMs = t.ttftMs,
-        tokPerSec = t.tokPerSec,
-        promptTokens = t.promptTokens,
-        prefillMs = t.prefillMs,
-        prefillTokPerSec = t.prefillTokPerSec,
-        tokens = t.tokens,
-        thoughtTokens = t.thoughtTokens,
-        durationMs = t.durationMs,
-        evalPassed = t.evalPassed,
-        audioDurationMs = t.audioDurationMs,
-        realTimeFactor = t.realTimeFactor,
-        audioPath = t.audioPath,
-        wordErrorRate = t.wordErrorRate,
-        peakRssKb = t.peakRssKb,
-        backend = t.backend,
-        error = t.error,
-        maxThermalStatus = t.maxThermalStatus,
-        minThermalHeadroom = t.minThermalHeadroom,
-        tpsDropRatio = t.tpsDropRatio,
-        peakTokPerSec = t.peakTokPerSec,
-        generationMs = t.generationMs,
-    )
+    /** The live turn is the saved turn. Saving does not drop a reported RTF. */
+    fun toSaved(t: TurnResult): TurnResult = t
 
-    fun toTurn(t: SavedTurnResultData) = TurnResult(
-        prompt = t.prompt,
-        expectedAnswer = t.expectedAnswer,
-        response = t.response,
-        thinkingText = t.thinkingText,
-        ttftMs = t.ttftMs,
-        tokPerSec = t.tokPerSec,
-        promptTokens = t.promptTokens,
-        prefillMs = t.prefillMs,
-        prefillTokPerSec = t.prefillTokPerSec,
-        tokens = t.tokens,
-        thoughtTokens = t.thoughtTokens,
-        durationMs = t.durationMs,
-        evalPassed = t.evalPassed,
-        audioDurationMs = t.audioDurationMs,
-        // Saves from before generation-only RTF hold an end-to-end value; without generationMs it is not reused.
-        realTimeFactor = if (t.generationMs > 0L) t.realTimeFactor else 0.0,
-        audioPath = t.audioPath,
-        wordErrorRate = t.wordErrorRate,
-        peakRssKb = t.peakRssKb,
-        backend = t.backend,
-        error = t.error,
-        maxThermalStatus = t.maxThermalStatus,
-        minThermalHeadroom = t.minThermalHeadroom,
-        tpsDropRatio = t.tpsDropRatio,
-        peakTokPerSec = t.peakTokPerSec,
-        generationMs = t.generationMs,
-    )
+    /**
+     * Live view of a saved turn. Saves from before generation-only RTF hold an end-to-end value;
+     * without generationMs it is not reused. The saved object keeps that value so a rewrite of the file still has it.
+     */
+    fun toTurn(t: TurnResult): TurnResult {
+        val rtf = if (t.generationMs > 0L) t.realTimeFactor else 0.0
+        return if (rtf == t.realTimeFactor) t else t.copy(realTimeFactor = rtf)
+    }
 
     fun toSaved(candidate: BenchmarkCandidate, r: BenchmarkCandidateResult?, task: BenchmarkTask = r?.task ?: BenchmarkTask.TEXT) = SavedCandidateResultData(
         candidateKey = candidate.uniqueKey,
@@ -115,7 +70,7 @@ object BenchmarkResultCodec {
         modelFormat = candidate.model.format,
         modality = candidate.model.modality,
         task = (r?.task ?: task).name,
-        turns = r?.turns?.map(::toSaved) ?: emptyList(),
+        turns = r?.turns?.toList() ?: emptyList(),
         totalTokens = r?.totalTokens ?: 0,
         totalDurationMs = r?.totalDurationMs ?: 0L,
         startTempCelsius = r?.startTempCelsius ?: 0.0f,

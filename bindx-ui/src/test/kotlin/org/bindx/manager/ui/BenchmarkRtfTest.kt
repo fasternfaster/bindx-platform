@@ -7,7 +7,6 @@ import org.bindx.manager.ui.components.playground.BenchmarkMatrixColumns
 import org.bindx.manager.ui.components.playground.BenchmarkResultCodec
 import org.bindx.manager.ui.components.playground.BenchmarkSpeech
 import org.bindx.manager.ui.components.playground.BenchmarkTask
-import org.bindx.manager.ui.components.playground.SavedTurnResultData
 import org.bindx.manager.ui.components.playground.TtsSamplePhrases
 import org.bindx.manager.ui.components.playground.TurnResult
 import org.bindx.manager.ui.components.playground.generateMarkdownSummary
@@ -26,8 +25,12 @@ class BenchmarkRtfTest {
         task = task,
         turns = listOf(
             TurnResult(
-                prompt = "p", response = "r", durationMs = procMs * 3, audioDurationMs = audioMs,
-                realTimeFactor = BenchmarkSpeech.realTimeFactor(procMs, audioMs), generationMs = procMs,
+                prompt = "p",
+                response = "r",
+                durationMs = procMs * 3,
+                audioDurationMs = audioMs,
+                realTimeFactor = BenchmarkSpeech.realTimeFactor(procMs, audioMs),
+                generationMs = procMs,
             ),
         ),
         totalDurationMs = procMs,
@@ -65,10 +68,13 @@ class BenchmarkRtfTest {
     @Test
     fun oldSavesWithoutGenerationTimeShowNa() {
         val cand = BenchmarkCandidate(PlaygroundModel(id = "old", displayName = "old", modality = Modality.TTS))
-        val old = SavedTurnResultData(prompt = "p", response = "r", durationMs = 500, audioDurationMs = 2000, realTimeFactor = 0.25)
+        val old = TurnResult(prompt = "p", response = "r", durationMs = 500, audioDurationMs = 2000, realTimeFactor = 0.25)
         val json = old.toJson()
         assertFalse(json.has("generationMs"))
-        val turn = BenchmarkResultCodec.toTurn(SavedTurnResultData.fromJson(json))
+        assertTrue(json.has("realTimeFactor"))
+        val loaded = TurnResult.fromJson(json)
+        assertEquals(0.25, loaded.realTimeFactor, 0.0)
+        val turn = BenchmarkResultCodec.toTurn(loaded)
         assertEquals(0L, turn.generationMs)
         assertEquals(0.0, turn.realTimeFactor, 0.0)
         val r = BenchmarkCandidateResult(cand, task = BenchmarkTask.TTS, turns = listOf(turn), isFinished = true)

@@ -6,7 +6,6 @@ import org.bindx.manager.ui.components.playground.BenchmarkCandidateResult
 import org.bindx.manager.ui.components.playground.BenchmarkResultCodec
 import org.bindx.manager.ui.components.playground.BenchmarkThermalPoint
 import org.bindx.manager.ui.components.playground.BenchmarkThrottle
-import org.bindx.manager.ui.components.playground.SavedTurnResultData
 import org.bindx.manager.ui.components.playground.TurnResult
 import org.bindx.manager.ui.components.playground.TurnThermalTracker
 import org.bindx.manager.ui.components.playground.matrixColumnsFor
@@ -26,8 +25,7 @@ class BenchmarkThrottleTest {
         isFinished = true,
     )
 
-    private fun turn(status: Int?, ratio: Double? = null, peak: Double? = null, headroom: Float? = null) =
-        TurnResult(prompt = "p", response = "r", maxThermalStatus = status, tpsDropRatio = ratio, peakTokPerSec = peak, minThermalHeadroom = headroom)
+    private fun turn(status: Int?, ratio: Double? = null, peak: Double? = null, headroom: Float? = null) = TurnResult(prompt = "p", response = "r", maxThermalStatus = status, tpsDropRatio = ratio, peakTokPerSec = peak, minThermalHeadroom = headroom)
 
     /** n token arrival times, [msPerToken] apart for the first [split] tokens and [slowMs] after. */
     private fun times(n: Int, msPerToken: Long, split: Int = n, slowMs: Long = msPerToken): List<Long> {
@@ -110,12 +108,12 @@ class BenchmarkThrottleTest {
     @Test
     fun savedTurnsRoundTripAndOlderSavesLoadUnknown() {
         val t = turn(2, ratio = 0.7, peak = 33.3, headroom = 0.8f)
-        val back = BenchmarkResultCodec.toTurn(SavedTurnResultData.fromJson(BenchmarkResultCodec.toSaved(t).toJson()))
+        val back = BenchmarkResultCodec.toTurn(TurnResult.fromJson(BenchmarkResultCodec.toSaved(t).toJson()))
         assertEquals(2, back.maxThermalStatus)
         assertEquals(0.7, back.tpsDropRatio!!, 1e-9)
         assertEquals(33.3, back.peakTokPerSec!!, 1e-9)
         assertEquals(0.8f, back.minThermalHeadroom!!, 1e-6f)
-        val legacy = SavedTurnResultData.fromJson(JSONObject("""{"prompt":"p","response":"r","tokens":5}"""))
+        val legacy = TurnResult.fromJson(JSONObject("""{"prompt":"p","response":"r","tokens":5}"""))
         assertNull(legacy.maxThermalStatus)
         assertNull(legacy.tpsDropRatio)
         assertNull(legacy.peakTokPerSec)

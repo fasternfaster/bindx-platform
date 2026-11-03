@@ -1,10 +1,6 @@
 package org.bindx.manager.ui.components.playground
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.draw.clip
+import org.json.JSONObject
 
 data class TurnResult(
     val prompt: String,
@@ -51,6 +47,67 @@ data class TurnResult(
 
     /** Generation-only RTF; 0 (n/a) when the generation time was not reported. Never uses [durationMs]. */
     val generationRtf: Double get() = BenchmarkSpeech.realTimeFactor(generationMs, audioDurationMs)
+
+    fun toJson(): JSONObject {
+        val o = JSONObject()
+        o.put("prompt", prompt)
+        o.put("expectedAnswer", expectedAnswer)
+        o.put("response", response)
+        thinkingText?.let { o.put("thinkingText", it) }
+        o.put("ttftMs", ttftMs)
+        o.put("tokPerSec", tokPerSec)
+        o.put("promptTokens", promptTokens)
+        o.put("prefillMs", prefillMs)
+        o.put("prefillTokPerSec", prefillTokPerSec)
+        o.put("tokens", tokens)
+        o.put("thoughtTokens", thoughtTokens)
+        o.put("durationMs", durationMs)
+        evalPassed?.let { o.put("evalPassed", it) }
+        if (audioDurationMs > 0L) o.put("audioDurationMs", audioDurationMs)
+        if (realTimeFactor > 0.0) o.put("realTimeFactor", realTimeFactor)
+        audioPath?.let { o.put("audioPath", it) }
+        wordErrorRate?.let { o.put("wordErrorRate", it) }
+        if (peakRssKb > 0L) o.put("peakRssKb", peakRssKb)
+        if (backend.isNotEmpty()) o.put("backend", backend)
+        error?.let { o.put("error", it) }
+        maxThermalStatus?.let { o.put("maxThermalStatus", it) }
+        minThermalHeadroom?.takeIf { it.isFinite() }?.let { o.put("minThermalHeadroom", it.toDouble()) }
+        tpsDropRatio?.takeIf { it.isFinite() }?.let { o.put("tpsDropRatio", it) }
+        peakTokPerSec?.takeIf { it.isFinite() }?.let { o.put("peakTokPerSec", it) }
+        if (generationMs > 0L) o.put("generationMs", generationMs)
+        return o
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): TurnResult = TurnResult(
+            prompt = o.optString("prompt", ""),
+            expectedAnswer = o.optString("expectedAnswer", ""),
+            response = o.optString("response", ""),
+            thinkingText = if (o.has("thinkingText")) o.optString("thinkingText") else null,
+            ttftMs = o.optLong("ttftMs", 0L),
+            tokPerSec = o.optDouble("tokPerSec", 0.0),
+            promptTokens = o.optInt("promptTokens", 0),
+            prefillMs = o.optLong("prefillMs", 0L),
+            prefillTokPerSec = o.optDouble("prefillTokPerSec", 0.0),
+            tokens = o.optInt("tokens", 0),
+            thoughtTokens = o.optInt("thoughtTokens", 0),
+            durationMs = o.optLong("durationMs", 0L),
+            evalPassed = if (o.has("evalPassed")) o.optBoolean("evalPassed") else null,
+            audioDurationMs = o.optLong("audioDurationMs", 0L),
+            realTimeFactor = o.optDouble("realTimeFactor", 0.0),
+            audioPath = if (o.has("audioPath")) o.optString("audioPath") else null,
+            wordErrorRate = if (o.has("wordErrorRate")) o.optDouble("wordErrorRate") else null,
+            peakRssKb = o.optLong("peakRssKb", 0L),
+            backend = o.optString("backend", ""),
+            error = if (o.has("error")) o.optString("error") else null,
+            // Absent in older saves: unknown, not "not throttled".
+            maxThermalStatus = if (o.has("maxThermalStatus")) o.getInt("maxThermalStatus") else null,
+            minThermalHeadroom = if (o.has("minThermalHeadroom")) o.getDouble("minThermalHeadroom").toFloat() else null,
+            tpsDropRatio = if (o.has("tpsDropRatio")) o.getDouble("tpsDropRatio") else null,
+            peakTokPerSec = if (o.has("peakTokPerSec")) o.getDouble("peakTokPerSec") else null,
+            generationMs = o.optLong("generationMs", 0L),
+        )
+    }
 }
 
 data class BenchmarkCandidateResult(
@@ -78,6 +135,7 @@ data class BenchmarkCandidateResult(
     val overallTokPerSec: Double
         get() = if (totalDurationMs > 0 && totalTokens > 0) (totalTokens * 1000.0) / totalDurationMs else 0.0
     val totalAudioMs: Long get() = turns.sumOf { it.audioDurationMs }
+
     /** Sum of generation time / sum of audio; 0 (n/a) when any audio turn did not report generation time. */
     val overallRealTimeFactor: Double
         get() {
@@ -88,6 +146,7 @@ data class BenchmarkCandidateResult(
     val isSpeech: Boolean get() = task != BenchmarkTask.TEXT
     val meanWordErrorRate: Double?
         get() = turns.mapNotNull { it.wordErrorRate }.takeIf { it.isNotEmpty() }?.average()
+
     /** Highest per-turn worker peak RSS, or null when no turn was measured. */
     val peakRssKb: Long?
         get() = turns.maxOfOrNull { it.peakRssKb }?.takeIf { it > 0L }

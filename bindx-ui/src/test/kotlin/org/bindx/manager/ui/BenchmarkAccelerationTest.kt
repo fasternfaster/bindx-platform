@@ -7,7 +7,6 @@ import org.bindx.manager.ui.components.playground.BenchmarkCandidateResult
 import org.bindx.manager.ui.components.playground.BenchmarkResultCodec
 import org.bindx.manager.ui.components.playground.BenchmarkTask
 import org.bindx.manager.ui.components.playground.SavedCandidateResultData
-import org.bindx.manager.ui.components.playground.SavedTurnResultData
 import org.bindx.manager.ui.components.playground.TurnResult
 import org.bindx.manager.ui.components.playground.buildSummaryMatrixColumns
 import org.bindx.manager.ui.model.PlaygroundModel
@@ -79,8 +78,10 @@ class BenchmarkAccelerationTest {
     @Test
     fun savedHubEntriesMigrateToTheBackendTheyRanOn() {
         val ran = SavedCandidateResultData(
-            candidateKey = "gemma", displayLabel = "Gemma", modality = Modality.TEXT_LLM,
-            turns = listOf(SavedTurnResultData(prompt = "a", response = "x", backend = "Qualcomm Adreno GPU (OpenCL)")),
+            candidateKey = "gemma",
+            displayLabel = "Gemma",
+            modality = Modality.TEXT_LLM,
+            turns = listOf(TurnResult(prompt = "a", response = "x", backend = "Qualcomm Adreno GPU (OpenCL)")),
         )
         assertEquals("gemma|accel=GPU", BenchmarkResultCodec.resolveCandidate("gemma", listOf(litert), ran).uniqueKey)
         // Never ran: the model's saved setting.
