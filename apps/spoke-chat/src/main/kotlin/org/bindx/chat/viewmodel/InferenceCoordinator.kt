@@ -67,7 +67,7 @@ import org.bindx.core.TextGenerationParams
 import org.bindx.runtime.common.attachment.VideoClipFrames
 import org.bindx.runtime.common.stats.TurnPhases
 
-class InferenceCoordinator(private val context: Context) {
+open class InferenceCoordinator(private val context: Context) {
 
     var activeJob: Job? = null
         private set
@@ -76,6 +76,9 @@ class InferenceCoordinator(private val context: Context) {
         activeJob?.cancel()
         activeJob = null
     }
+
+    /** Open so a unit test can script the stream. Production calls [BindXClient.streamEvents]. */
+    internal open fun openStream(client: BindXClient, request: InferenceRequest): Flow<InferenceEvent> = client.streamEvents(request)
 
     fun streamInference(
         scope: CoroutineScope,
@@ -277,8 +280,12 @@ class InferenceCoordinator(private val context: Context) {
             }
             // Video: this turn's clip is sampled into JPEG frames off the main thread and rides as one video clip.
             // A clip cannot share a turn with pictures, so earlier branch pictures are not sent on a video turn.
-            val videoAttachment = if (isImageGen) null else thisTurnAttachments(conversationTree, aiNodeId)
-                .firstOrNull { it.mimeType.startsWith("video/") && !it.uriString.isNullOrBlank() }
+            val videoAttachment = if (isImageGen) {
+                null
+            } else {
+                thisTurnAttachments(conversationTree, aiNodeId)
+                    .firstOrNull { it.mimeType.startsWith("video/") && !it.uriString.isNullOrBlank() }
+            }
             val videoFrames: List<FrameMemoryHelper.FrameInput>? = if (videoAttachment != null) {
                 val parentUserNode = aiNode.parentId?.let { conversationTree.nodes[it] }
                 try {
@@ -294,7 +301,9 @@ class InferenceCoordinator(private val context: Context) {
                                 fps = videoAttachment.videoSamplingFps,
                                 maxFrames = chosenTextModel?.contextWindow?.let { org.bindx.runtime.common.attachment.VideoSamplingConfig.maxFramesForContext(it) } ?: FrameMemoryHelper.PROTOCOL_MAX_VIDEO_FRAMES,
                             )
-                        } else null
+                        } else {
+                            null
+                        }
                         VideoClipFrames.decode(context, uri, clip, maxEdge, config) { extracted, total ->
                             parentUserNode?.videoProgress = extracted to total
                             onDisplayRefresh()
@@ -533,7 +542,7 @@ class InferenceCoordinator(private val context: Context) {
                     // tokens, thinking, or diffusion steps outrun them (SPOKE-01.8).
                     val idleTimeoutMs = SpokeTurnWatch.idleTimeoutMs(effectiveModality)
                     try {
-                        client.streamEvents(request).timeoutAfterIdle(idleTimeoutMs).collect { event ->
+                        openStream(client, request).timeoutAfterIdle(idleTimeoutMs).collect { event ->
                             when (event) {
                                 is InferenceEvent.Routing -> {
                                     // The runtime has answered: from here Load or Read may show, not before.
@@ -1091,7 +1100,7 @@ class InferenceCoordinator(private val context: Context) {
         var completionTokens = 0
         // VIS-03.1 / SPOKE-01.8: 35s silence window. The 120s ceiling is not an abort while the worker is alive.
         val idleTimeoutMs = SpokeTurnWatch.describeIdleTimeoutMs()
-        client.streamEvents(request).timeoutAfterIdle(idleTimeoutMs).collect { event ->
+        openStream(client, request).timeoutAfterIdle(idleTimeoutMs).collect { event ->
             when (event) {
                 is InferenceEvent.Token -> {
                     text.append(event.text)

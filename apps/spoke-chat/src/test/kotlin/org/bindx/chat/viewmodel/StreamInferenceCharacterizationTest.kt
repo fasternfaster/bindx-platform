@@ -1,0 +1,503 @@
+package org.bindx.chat.viewmodel
+
+import android.content.Context
+import android.content.SharedPreferences
+import java.io.File
+import java.util.ArrayDeque
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.bindx.chat.data.AttachmentItem
+import org.bindx.chat.data.ConversationTree
+import org.bindx.chat.data.MessageNode
+import org.bindx.chat.ui.components.ModelOption
+import org.bindx.client.BindXClient
+import org.bindx.client.BindXException
+import org.bindx.client.InferenceEvent
+import org.bindx.core.BindXError
+import org.bindx.core.IBindXService
+import org.bindx.core.InferenceAck
+import org.bindx.core.InferenceRequest
+import org.bindx.core.Modality
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/**
+ * Locks the outcomes of [InferenceCoordinator.streamInference] before the file split.
+ * The stream itself is scripted. Routing, retry, cancel, timeout, and the final bubble text are not.
+ */
+class StreamInferenceCharacterizationTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private lateinit var context: Context
+    private lateinit var client: BindXClient
+
+    @Before
+    fun setUp() {
+        context = SpokeStreamContext(tempFolder.newFolder("spoke-cache"))
+        val service = java.lang.reflect.Proxy.newProxyInstance(
+            IBindXService::class.java.classLoader,
+            arrayOf(IBindXService::class.java),
+        ) { _, method, _ ->
+            when (method.returnType) {
+                java.lang.Boolean.TYPE -> false
+                java.lang.Integer.TYPE -> 0
+                java.lang.Long.TYPE -> 0L
+                java.lang.Float.TYPE -> 0f
+                java.lang.Double.TYPE -> 0.0
+                else -> null
+            }
+        } as IBindXService
+        client = BindXClient(context, service)
+    }
+
+    @Test
+    fun aTextReplyKeepsTheTokensAndCompletes() {
+        val harness = harness(
+            script(
+                InferenceEvent.Routing("Qwen route"),
+                InferenceEvent.Token("Hello"),
+                complete(),
+            ),
+        )
+        val node = harness.run(prompt = "hello", system = "Be brief")
+
+        assertEquals("Hello", node.text)
+        assertEquals("Qwen route", node.route)
+        assertFalse(node.isError)
+        assertFalse(node.isGenerating)
+        assertEquals(1, node.completionTokens)
+        assertEquals(listOf("Hello"), harness.completed)
+        assertTrue(harness.failed.isEmpty())
+        assertEquals(listOf(true, false), harness.generations)
+        assertEquals(listOf(Modality.TEXT_LLM, null), harness.modalities)
+        val request = harness.requests.single()
+        assertEquals(Modality.TEXT_LLM, request.modality)
+        assertEquals("qwen", request.preferredModelId)
+        assertEquals("Be brief", request.systemPrompt)
+        assertEquals("System: Be brief\n\nhello", request.prompt)
+        assertTrue(request.historyInPrompt)
+        assertFalse(request.allowCloudFallback)
+        assertNull(request.textParams?.maxTokens)
+        assertNull(request.textParams?.thoughtTier)
+    }
+
+    @Test
+    fun aThinkBlockSplitsFromTheAnswer() {
+        val harness = harness(script(InferenceEvent.Token("<think>secret</think>Hi"), complete()))
+        val node = harness.run(prompt = "hello")
+
+        assertEquals("secret", node.thinkingText)
+        assertEquals("Hi", node.text)
+        assertEquals(listOf(true, false), harness.thinking)
+        assertEquals(listOf("Hi"), harness.deltas)
+        assertEquals(listOf("Hi"), harness.completed)
+    }
+
+    @Test
+    fun aCancelledErrorKeepsThePartialAndReportsTheCode() {
+        val harness = harness(
+            script(
+                InferenceEvent.Token("Partial"),
+                InferenceEvent.Error(BindXError.ERROR_CANCELLED, "stopped"),
+            ),
+        )
+        val node = harness.run(prompt = "hello")
+
+        assertEquals("Partial\n\n$GENERATION_STOPPED_MARK", node.text)
+        assertFalse(node.isError)
+        assertFalse(node.isGenerating)
+        assertEquals(listOf(BindXError.ERROR_CANCELLED to "stopped"), harness.failed)
+        assertTrue(harness.completed.isEmpty())
+        assertEquals(listOf(true, false, false), harness.generations)
+    }
+
+    @Test
+    fun aCancellationKeepsThePartialAndDoesNotReportFailure() {
+        val harness = harness(
+            script(InferenceEvent.Token("Half"), end = CancellationException("stop")),
+        )
+        val node = harness.run(prompt = "hello")
+
+        assertEquals("Half\n\n$GENERATION_STOPPED_MARK", node.text)
+        assertFalse(node.isError)
+        assertTrue(harness.failed.isEmpty())
+        assertTrue(harness.completed.isEmpty())
+        assertEquals(listOf(true, false, false), harness.generations)
+    }
+
+    @Test
+    fun silenceBecomesA408() {
+        val idleSeconds = SpokeTurnWatch.idleTimeoutMs(Modality.TEXT_LLM) / 1000
+        val harness = harness(
+            flow {
+                withTimeout(1) { delay(5_000) }
+            },
+        )
+        val node = harness.run(prompt = "hello")
+
+        assertTrue(node.isError)
+        assertEquals(
+            "Inference Error (408): Inference timed out after ${idleSeconds}s with no worker heartbeat, token, or diffusion step",
+            node.text,
+        )
+        assertEquals(
+            listOf(408 to "Inference timed out after ${idleSeconds}s with no worker heartbeat, token, or diffusion step"),
+            harness.failed,
+        )
+        assertEquals(listOf(true, false, false), harness.generations)
+    }
+
+    @Test
+    fun aBindXExceptionKeepsItsCode() {
+        val harness = harness(script(end = BindXException(404, "missing")))
+        val node = harness.run(prompt = "hello")
+
+        assertTrue(node.isError)
+        assertEquals("Inference Error (404): BindX error [404]: missing", node.text)
+        assertEquals(listOf(404 to "BindX error [404]: missing"), harness.failed)
+    }
+
+    @Test
+    fun aWrappedBindXExceptionKeepsItsCode() {
+        val harness = harness(script(end = IllegalStateException(BindXException(403, "denied"))))
+        val node = harness.run(prompt = "hello")
+
+        assertEquals("Inference Error (403): BindX error [403]: denied", node.text)
+        assertEquals(listOf(403 to "BindX error [403]: denied"), harness.failed)
+    }
+
+    @Test
+    fun anUnexpectedExceptionIs500() {
+        val harness = harness(script(end = IllegalStateException("boom")))
+        val node = harness.run(prompt = "hello")
+
+        assertEquals("Inference Error (500): boom", node.text)
+        assertEquals(listOf(500 to "boom"), harness.failed)
+    }
+
+    @Test
+    fun aTruncatedPipeRetriesThenSucceeds() {
+        val harness = harness(
+            script(InferenceEvent.Error(BindXError.ERROR_PIPE_TRUNCATED, "pipe")),
+            script(InferenceEvent.Token("ok"), complete()),
+        )
+        val node = harness.run(prompt = "hello")
+
+        assertEquals("ok", node.text)
+        assertFalse(node.isError)
+        assertEquals(2, harness.requests.size)
+        assertEquals(listOf("Retrying 1/${LlmRetryPolicy.MAX_RETRIES}..."), harness.retries)
+        assertEquals(listOf(1 to LlmRetryPolicy.MAX_RETRIES), harness.retryIndexes)
+        assertEquals(listOf("ok"), harness.completed)
+        assertTrue(harness.failed.isEmpty())
+        assertEquals(listOf(true, true, false), harness.generations)
+        assertEquals(harness.requests[0].modality, harness.requests[1].modality)
+        assertTrue(harness.requests[0].requestId != harness.requests[1].requestId)
+    }
+
+    @Test
+    fun anImageTurnDoesNotRetryATruncatedPipe() {
+        val harness = harness(script(InferenceEvent.Error(BindXError.ERROR_PIPE_TRUNCATED, "pipe")))
+        val node = harness.run(
+            prompt = "a cat",
+            requestedModality = Modality.TEXT_TO_IMAGE,
+            models = listOf(textModel(), imageModel()),
+        )
+
+        assertEquals("Inference Error (508): pipe", node.text)
+        assertTrue(node.isError)
+        assertEquals(1, harness.requests.size)
+        assertEquals(Modality.TEXT_TO_IMAGE, harness.requests.single().modality)
+        assertEquals("img", harness.requests.single().preferredModelId)
+        assertNull(harness.requests.single().systemPrompt)
+        assertTrue(harness.retries.isEmpty())
+        assertEquals(listOf(508 to "pipe"), harness.failed)
+    }
+
+    @Test
+    fun anImageFinishWithoutAFileIs500() {
+        val harness = harness(script(complete()))
+        val node = harness.run(
+            prompt = "a cat",
+            requestedModality = Modality.TEXT_TO_IMAGE,
+            models = listOf(textModel(), imageModel()),
+        )
+
+        assertTrue(node.isError)
+        assertEquals("Inference Error (500): Image finished but the generated file could not be read", node.text)
+        assertNull(node.generatedImageUri)
+        assertEquals(listOf(500 to "Image finished but the generated file could not be read"), harness.failed)
+        assertTrue(harness.completed.isEmpty())
+        assertEquals(1, harness.requests.size)
+    }
+
+    @Test
+    fun aStoppedImageTurnWithNoFileIsOnlyTheMark() {
+        val harness = harness(script(InferenceEvent.Error(BindXError.ERROR_CANCELLED, "stopped")))
+        val node = harness.run(
+            prompt = "a cat",
+            requestedModality = Modality.TEXT_TO_IMAGE,
+            models = listOf(textModel(), imageModel()),
+        )
+
+        assertEquals(GENERATION_STOPPED_MARK, node.text)
+        assertFalse(node.isError)
+        assertNull(node.generatedImageUri)
+        assertEquals(listOf(BindXError.ERROR_CANCELLED to "stopped"), harness.failed)
+    }
+
+    @Test
+    fun aMissingImageModelIs404AndDoesNotOpenAStream() {
+        val harness = harness()
+        val node = harness.run(prompt = "/image a cat", models = listOf(textModel()))
+
+        assertTrue(node.isError)
+        assertEquals(
+            "No text-to-image model is installed to generate images. Please install a Text-to-Image model in BindX.",
+            node.text,
+        )
+        assertEquals(listOf(404 to node.text), harness.failed)
+        assertTrue(harness.requests.isEmpty())
+        assertEquals(listOf(true, false), harness.generations)
+        assertEquals(listOf(null), harness.modalities)
+    }
+
+    @Test
+    fun aMissingVisionModelIs404AndDoesNotOpenAStream() {
+        val harness = harness()
+        val node = harness.run(
+            prompt = "what is this",
+            requestedModality = Modality.TEXT_LLM,
+            attachment = AttachmentItem(name = "pic.jpg", mimeType = "image/jpeg", uriString = "content://pic"),
+        )
+
+        assertTrue(node.isError)
+        assertEquals("No vision model is installed to describe pictures.", node.text)
+        assertEquals(listOf(404 to node.text), harness.failed)
+        assertTrue(harness.requests.isEmpty())
+    }
+
+    @Test
+    fun aSlashImagePromptIsStripped() {
+        val harness = harness(script(InferenceEvent.Error(500, "later")))
+        harness.run(
+            prompt = "/image a cat",
+            models = listOf(textModel(), imageModel()),
+        )
+
+        val request = harness.requests.single()
+        assertEquals("a cat", request.prompt)
+        assertEquals(Modality.TEXT_TO_IMAGE, request.modality)
+        assertNull(request.systemPrompt)
+    }
+
+    @Test
+    fun aRequestedTextTurnKeepsASlashPrompt() {
+        val harness = harness(script(InferenceEvent.Token("no"), complete()))
+        harness.run(prompt = "/image a cat", requestedModality = Modality.TEXT_LLM)
+
+        val request = harness.requests.single()
+        assertEquals(Modality.TEXT_LLM, request.modality)
+        assertEquals("/image a cat", request.prompt)
+        assertEquals("qwen", request.preferredModelId)
+    }
+
+    @Test
+    fun aMissingNodeLeavesGenerationOn() {
+        val harness = harness()
+        runBlocking {
+            harness.coordinator.streamInference(
+                scope = this,
+                client = client,
+                conversationTree = ConversationTree(),
+                aiNodeId = "missing",
+                prompt = "hello",
+                currentModelName = "Qwen",
+                availableModels = listOf(textModel()),
+                customSystemPrompt = "",
+                onDisplayRefresh = {},
+                onVoiceTranscriptUpdated = {},
+                onInferenceCompleted = { _, _ -> },
+                onGenerationStateChanged = { harness.generations += it },
+            )
+        }
+
+        assertEquals(listOf(true), harness.generations)
+        assertTrue(harness.requests.isEmpty())
+    }
+
+    @Test
+    fun aParamsNoteIsAddedWhileTheAnswerIsBlank() {
+        val harness = harness(
+            script(
+                InferenceEvent.ParamsAcknowledged(
+                    InferenceAck(requestId = "r", reasons = "CLAMPED", message = "clamped steps"),
+                ),
+                InferenceEvent.Token("Hi"),
+                complete(),
+            ),
+        )
+        val node = harness.run(prompt = "hello")
+
+        assertEquals("Qwen | Hub adjusted: clamped steps", node.route)
+        assertEquals("Hi", node.text)
+    }
+
+    @Test
+    fun imageLane2BytesAreIgnored() {
+        val harness = harness(
+            script(
+                InferenceEvent.Token("nope"),
+                InferenceEvent.Error(500, "fail"),
+            ),
+        )
+        val node = harness.run(
+            prompt = "a cat",
+            requestedModality = Modality.TEXT_TO_IMAGE,
+            models = listOf(textModel(), imageModel()),
+        )
+
+        assertFalse(node.text.contains("nope"))
+        assertEquals("Inference Error (500): fail", node.text)
+    }
+
+    private fun complete() = InferenceEvent.Complete(
+        finishReason = "STOP",
+        promptTokens = 1,
+        completionTokens = 1,
+        durationMs = 20L,
+    )
+
+    private fun script(vararg events: InferenceEvent, end: Throwable? = null): Flow<InferenceEvent> = flow {
+        events.forEach { emit(it) }
+        if (end != null) throw end
+    }
+
+    private fun harness(vararg scripts: Flow<InferenceEvent>): Harness = Harness(context, client, ArrayDeque(scripts.toList()))
+
+    private fun textModel() = ModelOption(
+        id = "qwen",
+        name = "Qwen",
+        modality = Modality.TEXT_LLM,
+        tier = "NANO",
+        sizeText = "0",
+        note = "",
+    )
+
+    private fun imageModel() = ModelOption(
+        id = "img",
+        name = "Image",
+        modality = Modality.TEXT_TO_IMAGE,
+        tier = "NANO",
+        sizeText = "0",
+        note = "",
+    )
+
+    private inner class Harness(
+        private val context: Context,
+        private val client: BindXClient,
+        scripts: ArrayDeque<Flow<InferenceEvent>>,
+    ) {
+        val requests = mutableListOf<InferenceRequest>()
+        val generations = mutableListOf<Boolean>()
+        val modalities = mutableListOf<String?>()
+        val failed = mutableListOf<Pair<Int, String>>()
+        val completed = mutableListOf<String>()
+        val retries = mutableListOf<String>()
+        val retryIndexes = mutableListOf<Pair<Int, Int>>()
+        val thinking = mutableListOf<Boolean>()
+        val deltas = mutableListOf<String>()
+        val coordinator = object : InferenceCoordinator(context) {
+            override fun openStream(client: BindXClient, request: InferenceRequest): Flow<InferenceEvent> {
+                requests += request
+                return scripts.removeFirst()
+            }
+        }
+
+        fun run(
+            prompt: String,
+            system: String = "",
+            requestedModality: String? = null,
+            models: List<ModelOption> = listOf(textModel()),
+            attachment: AttachmentItem? = null,
+        ): MessageNode {
+            val tree = ConversationTree()
+            val user = tree.addRootMessage(
+                sender = "USER",
+                text = prompt,
+                attachments = listOfNotNull(attachment),
+            )
+            val ai = tree.appendChild(user.id, "AI", "")
+            runBlocking {
+                coordinator.streamInference(
+                    scope = this,
+                    client = client,
+                    conversationTree = tree,
+                    aiNodeId = ai.id,
+                    prompt = prompt,
+                    currentModelName = "Qwen",
+                    availableModels = models,
+                    customSystemPrompt = system,
+                    onDisplayRefresh = {},
+                    onVoiceTranscriptUpdated = {},
+                    onVisibleTextDelta = { delta, _ -> deltas += delta },
+                    onThinkingActiveChanged = { thinking += it },
+                    onInferenceCompleted = { _, fullText -> completed += fullText },
+                    onInferenceFailed = { code, message -> failed += code to message },
+                    onInferenceRetrying = { index, max, message ->
+                        retryIndexes += index to max
+                        retries += message
+                    },
+                    onGenerationStateChanged = { generations += it },
+                    requestedModality = requestedModality,
+                    onActiveInferenceModality = { modalities += it },
+                )
+            }
+            return ai
+        }
+    }
+}
+
+private class SpokeStreamContext(private val dir: File) : android.app.Activity() {
+    override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = EmptySpokePrefs
+
+    override fun getCacheDir(): File = dir
+
+    override fun getFilesDir(): File = dir
+}
+
+private object EmptySpokePrefs : SharedPreferences {
+    override fun getAll(): MutableMap<String, *> = mutableMapOf<String, Any>()
+
+    override fun getString(key: String?, defValue: String?): String? = defValue
+
+    override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? = defValues
+
+    override fun getInt(key: String?, defValue: Int): Int = defValue
+
+    override fun getLong(key: String?, defValue: Long): Long = defValue
+
+    override fun getFloat(key: String?, defValue: Float): Float = defValue
+
+    override fun getBoolean(key: String?, defValue: Boolean): Boolean = defValue
+
+    override fun contains(key: String?): Boolean = false
+
+    override fun edit(): SharedPreferences.Editor = throw UnsupportedOperationException()
+
+    override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+
+    override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+}
