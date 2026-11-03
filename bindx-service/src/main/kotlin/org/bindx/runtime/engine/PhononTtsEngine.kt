@@ -305,6 +305,14 @@ class PhononTtsEngine(
         }
     }
 
+    /** Empty latent, zero noise, one speaker, and a zero duration delta. Step 4 builds its own latent and noise. */
+    private fun flowPromptScalars(env: ai.onnxruntime.OrtEnvironment): Map<String, OnnxTensor> = mapOf(
+        "latent" to OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, 0, 32)),
+        "noise" to OnnxTensor.createTensor(env, FloatBuffer.wrap(FloatArray(32)), longArrayOf(1, 32)),
+        "num_speakers" to OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(1L)), longArrayOf(1)),
+        "duration_delta" to OnnxTensor.createTensor(env, FloatBuffer.wrap(floatArrayOf(0.0f)), longArrayOf(1)),
+    )
+
     /**
      * Executes the exact ONNX streaming flow loop over flow_lm.onnx and mimi_decoder.onnx (TTS-06.1).
      */
@@ -338,11 +346,6 @@ class PhononTtsEngine(
                 FloatBuffer.wrap(actualVoicePrompt),
                 longArrayOf(1, voiceDim.toLong(), voiceFrames.toLong()),
             )
-            val emptyLatent = OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, 0, 32))
-            val zeroNoise = OnnxTensor.createTensor(env, FloatBuffer.wrap(FloatArray(32)), longArrayOf(1, 32))
-            val numSpeakers = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(1L)), longArrayOf(1))
-            val durationDelta = OnnxTensor.createTensor(env, FloatBuffer.wrap(floatArrayOf(0.0f)), longArrayOf(1))
-
             val kvTensors = (0 until 6).flatMap { i ->
                 listOf(
                     "past_key_values.$i.key" to OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, 8, 0, 64)),
@@ -353,11 +356,8 @@ class PhononTtsEngine(
             val voiceInputs = mutableMapOf<String, OnnxTensor>(
                 "text_ids" to emptyText,
                 "voice_latents" to voiceLatents,
-                "latent" to emptyLatent,
-                "noise" to zeroNoise,
-                "num_speakers" to numSpeakers,
-                "duration_delta" to durationDelta,
             )
+            voiceInputs.putAll(flowPromptScalars(env))
             voiceInputs.putAll(kvTensors)
 
             val extracted = try {
@@ -375,10 +375,6 @@ class PhononTtsEngine(
         // Step 2: Conditioning text tokens
         val textIdsTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(tokenIds), longArrayOf(1, tokenIds.size.toLong()))
         val emptyVoice = OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, voiceDim.toLong(), 0))
-        val emptyLatent = OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, 0, 32))
-        val zeroNoise = OnnxTensor.createTensor(env, FloatBuffer.wrap(FloatArray(32)), longArrayOf(1, 32))
-        val numSpeakers = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(1L)), longArrayOf(1))
-        val durationDelta = OnnxTensor.createTensor(env, FloatBuffer.wrap(floatArrayOf(0.0f)), longArrayOf(1))
 
         val textCacheTensors = voiceState.mapValues { (_, v) ->
             OnnxTensor.createTensor(env, FloatBuffer.wrap(v.data), v.shape)
@@ -387,11 +383,8 @@ class PhononTtsEngine(
         val textInputs = mutableMapOf<String, OnnxTensor>(
             "text_ids" to textIdsTensor,
             "voice_latents" to emptyVoice,
-            "latent" to emptyLatent,
-            "noise" to zeroNoise,
-            "num_speakers" to numSpeakers,
-            "duration_delta" to durationDelta,
         )
+        textInputs.putAll(flowPromptScalars(env))
         textInputs.putAll(textCacheTensors)
 
         var genFlowState = try {
