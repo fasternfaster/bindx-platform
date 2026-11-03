@@ -1,0 +1,259 @@
+// Part of llama_engine.cpp generateTokens. #included there so the engine stays one
+// translation unit and its file-static state stays private. Not compiled on its own.
+
+    g_text_wants.store(true, std::memory_order_release);
+    std::unique_lock<std::mutex> lock(g_active_mutex);
+    struct TextWantsOff {
+        ~TextWantsOff() {
+            g_text_wants.store(false, std::memory_order_release);
+            g_turn_cv.notify_all();
+        }
+    } text_wants_off;
+
+    if (!g_active.model || !g_active.ctx || !g_active.vocab) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "Cannot generate: no active model resident.");
+        return JNI_FALSE;
+    }
+
+    jclass listenerClass = env->GetObjectClass(jlistener);
+    jmethodID onTokenMethod = env->GetMethodID(listenerClass, "onToken", "(Ljava/lang/String;)Z");
+    if (!onTokenMethod) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "Could not find onToken method on listener.");
+        return JNI_FALSE;
+    }
+    jclass engineClass = env->GetObjectClass(thiz);
+    jmethodID beatMethod = turn_method(env, engineClass, "nativeTurnBeat", "(I)V");
+    jmethodID prefillMethod = turn_method(env, engineClass, "nativeTurnPrefill", "(IJ)V");
+    jmethodID countsMethod = turn_method(env, engineClass, "nativeTurnCounts", "(IIIJIIIJJIJ)V");
+    env->DeleteLocalRef(engineClass);
+
+    const char* prompt_cstr = env->GetStringUTFChars(jprompt, nullptr);
+    std::string prompt = prompt_cstr ? prompt_cstr : "";
+    if (prompt_cstr) env->ReleaseStringUTFChars(jprompt, prompt_cstr);
+
+    std::string source = prompt;
+    // Images first, then speech-in clips, in one bitmap list: libmtmd pairs the n-th marker with the n-th
+    // bitmap and reads each as an image or audio by its own type.
+    std::unique_ptr<VideoFeed> video_feed;  // declared first: outlives the lazy bitmap that points at it
+    std::vector<mtmd::bitmap_ptr> frame_bitmaps;
+    const bool has_images = jframes != nullptr && env->GetArrayLength(jframes) > 0;
+    const bool is_video = has_images && jframes_are_video == JNI_TRUE;
+    const bool has_audio = jaudio_clips != nullptr && env->GetArrayLength(jaudio_clips) > 0;
+    if (has_images || has_audio) {
+        if (!ensure_media_locked(has_audio)) return JNI_FALSE;
+        if (has_images && !bitmaps_from_frames(env, jframes, jframe_widths, jframe_heights, &frame_bitmaps)) return JNI_FALSE;
+        if (is_video && !wrap_video_frames(&frame_bitmaps, &video_feed)) return JNI_FALSE;
+        const size_t image_count = frame_bitmaps.size();
+        if (has_audio && !bitmaps_from_audio(env, jaudio_clips, jaudio_counts, &frame_bitmaps)) return JNI_FALSE;
+        const size_t audio_count = frame_bitmaps.size() - image_count;
+        const char* marker = mtmd_get_marker(g_active.mtmd);
+        if (marker == nullptr || marker[0] == '\0') {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL empty media marker");
+            return JNI_FALSE;
+        }
+        // A caller that placed its own markers must place exactly one per image and clip. Otherwise every
+        // image, then every clip, goes in front of the text, in the order the user attached them.
+        if (count_marker(source, marker) == 0) {
+            const bool label = frame_bitmaps.size() > 1;
+            std::string lead;
+            for (size_t i = 0; i < image_count; ++i) {
+                if (label) lead += is_video ? std::string("Video: ") : "Image " + std::to_string(i + 1) + ": ";
+                lead += marker;
+                if (label) lead += "\n";
+            }
+            for (size_t i = 0; i < audio_count; ++i) {
+                if (label) lead += "Audio " + std::to_string(i + 1) + ": ";
+                lead += marker;
+                if (label) lead += "\n";
+            }
+            // A leading "System: ...\n\n" block (EnginePrompt.join) must stay first, or fill_chat_messages
+            // no longer sees it and the system prompt is read as user text after the media.
+            size_t insert_at = 0;
+            if (source.rfind("System: ", 0) == 0) {
+                const size_t sep = source.find("\n\n");
+                if (sep != std::string::npos) insert_at = sep + 2;
+            }
+            source.insert(insert_at, lead);
+        }
+        if (has_audio) {
+            __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_GEMMA_SPEECH_IN_LLAMA clips=%zu images=%zu",
+                                audio_count, image_count);
+        }
+    }
+
+    if (source.empty()) return JNI_TRUE;
+
+    const bool warm = jwarm_suffix == JNI_TRUE && frame_bitmaps.empty();
+    const bool incoming_known = g_thought_span_known;
+    const llama_pos incoming_lo = g_thought_lo;
+    const llama_pos incoming_hi = g_thought_hi;
+    g_thought_span_known = false;
+    g_thought_lo = -1;
+    g_thought_hi = -1;
+
+    // Apply chat template if client requested it. A warm suffix skips the prompt
+    // render: the template already ran on the first turn, and turn N+1 is not a token prefix.
+    // The session still parses generated tokens into the one <think> stream.
+    std::string formatted_prompt;
+    std::unique_ptr<common_chat_session> thought_session;
+    bool template_closed_thinking = false;
+    bool should_apply = !warm && (japply_chat_template == JNI_TRUE);
+    if (warm) {
+        if (!incoming_known) {
+            __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_MISS thought span unknown");
+            return JNI_FALSE;
+        }
+        // Frame before the KV is touched, so a template that cannot frame leaves the context as it was.
+        std::string framed;
+        if (!build_warm_turn(source, max_thought_tokens, framed)) return JNI_FALSE;
+        llama_memory_t mem = llama_get_memory(g_active.ctx);
+        if (incoming_lo >= 0 && incoming_hi > incoming_lo && mem) {
+            if (!llama_memory_seq_rm(mem, 0, incoming_lo, incoming_hi)) {
+                __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_RT_04_6_MISS seq_rm failed");
+                return JNI_FALSE;
+            }
+            llama_pos span = incoming_hi - incoming_lo;
+            if (!llama_memory_can_shift(mem)) {
+                __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_RT_04_6_MISS cannot shift");
+                return JNI_FALSE;
+            }
+            llama_memory_seq_add(mem, 0, incoming_hi, -1, -span);
+        }
+        formatted_prompt = std::move(framed);
+        __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_WARM chars=%zu", formatted_prompt.size());
+    }
+    if (should_apply) {
+        FormattedPrompt formatted = format_with_template(source, max_thought_tokens);
+        if (formatted.text.empty()) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "Chat template failed");
+            return JNI_FALSE;
+        }
+        formatted_prompt = std::move(formatted.text);
+        thought_session = std::move(formatted.session);
+        template_closed_thinking = formatted.template_closed_thinking;
+        std::string suffix = formatted_prompt.size() > 160
+            ? formatted_prompt.substr(formatted_prompt.size() - 160)
+            : formatted_prompt;
+        for (char& c : suffix) {
+            if (c == '\n' || c == '\r') c = ' ';
+        }
+        __android_log_print(ANDROID_LOG_INFO, TAG, "Chat template suffix: '%s'", suffix.c_str());
+    } else if (!warm) {
+        __android_log_print(ANDROID_LOG_INFO, TAG, "Client requested applyChatTemplate=false; using raw prompt");
+        formatted_prompt = source;
+    }
+    if (warm && !thought_session && g_active.templates) {
+        FormattedPrompt parsed = format_with_template(source, max_thought_tokens);
+        thought_session = std::move(parsed.session);
+    }
+
+    // Templates that ignore enable_thinking still need the spec skip, in the template's own markers.
+    // A template that already wrote its own end tag gets nothing.
+    if (!warm && max_thought_tokens == 0 && !template_closed_thinking) {
+        const std::string skip = thought_skip_suffix(thought_session.get(), formatted_prompt);
+        formatted_prompt.append(skip);
+        std::string shown = skip;
+        for (char& c : shown) {
+            if (c == '\n' || c == '\r') c = ' ';
+        }
+        __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_THOUGHT_SKIP max_thought_tokens == 0: prefilled '%s' (template markers)", shown.c_str());
+    } else if (!warm && max_thought_tokens == 0 && template_closed_thinking) {
+        __android_log_print(ANDROID_LOG_INFO, TAG, "max_thought_tokens == 0: template already closed thinking");
+    }
+
+    int n_tokens = 0;
+    int context_base = 0;
+    double prefill_ms = 0.0;
+    MediaEvalStats media_stats;
+    if (!frame_bitmaps.empty()) {
+        const char* marker = mtmd_get_marker(g_active.mtmd);
+        if (marker != nullptr) {
+            const std::string marker_str(marker);
+            if (formatted_prompt.size() >= marker_str.size() &&
+                formatted_prompt.compare(formatted_prompt.size() - marker_str.size(), marker_str.size(), marker_str) == 0) {
+                formatted_prompt.push_back('\n');
+            }
+        }
+        auto t_media_start = std::chrono::steady_clock::now();
+        if (!eval_media_prompt(formatted_prompt, frame_bitmaps, &n_tokens, &media_stats,
+                               [&](int read) { call_turn_beat(env, thiz, beatMethod, read); })) {
+            return JNI_FALSE;
+        }
+        prefill_ms = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - t_media_start).count();
+        frame_bitmaps.clear();
+    } else {
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Tokenizing prompt (length: %zu)", formatted_prompt.length());
+
+    std::vector<llama_token> prompt_tokens(formatted_prompt.length() + 64);
+    const bool add_special = !warm && !starts_with_bos_piece(formatted_prompt);
+    n_tokens = llama_tokenize(
+        g_active.vocab,
+        formatted_prompt.c_str(),
+        formatted_prompt.length(),
+        prompt_tokens.data(),
+        prompt_tokens.size(),
+        add_special,
+        true
+    );
+
+    if (n_tokens < 0) {
+        prompt_tokens.resize(-n_tokens);
+        n_tokens = llama_tokenize(
+            g_active.vocab,
+            formatted_prompt.c_str(),
+            formatted_prompt.length(),
+            prompt_tokens.data(),
+            prompt_tokens.size(),
+            add_special,
+            true
+        );
+    }
+    prompt_tokens.resize(n_tokens);
+
+    std::string token_ids_str;
+    for (int i = 0; i < std::min(n_tokens, 10); ++i) {
+        if (!token_ids_str.empty()) token_ids_str += ", ";
+        token_ids_str += std::to_string(prompt_tokens[i]);
+    }
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Prompt tokenized into %d tokens. First tokens: [%s]", n_tokens, token_ids_str.c_str());
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Formatted prompt prefix (first 120 chars): '%s'", formatted_prompt.substr(0, 120).c_str());
+
+    // Clear KV memory before evaluating a new prompt. A warm suffix keeps the cache.
+    if (!warm) {
+        llama_memory_t mem = llama_get_memory(g_active.ctx);
+        if (mem) {
+            llama_memory_clear(mem, true);
+        }
+        __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_PREFILL");
+    } else {
+        llama_memory_t mem = llama_get_memory(g_active.ctx);
+        if (mem) {
+            llama_pos pos = llama_memory_seq_pos_max(mem, 0);
+            if (pos >= 0) context_base = static_cast<int>(pos) + 1;
+        }
+    }
+
+    // Process prompt in batches
+    auto t_prefill_start = std::chrono::steady_clock::now();
+    int n_batch = 512;
+    for (int i = 0; i < n_tokens; i += n_batch) {
+        int chunk_size = std::min(n_batch, n_tokens - i);
+        llama_batch batch = llama_batch_get_one(prompt_tokens.data() + i, chunk_size);
+        if (llama_decode(g_active.ctx, batch) != 0) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_decode failed on prompt chunk");
+            return JNI_FALSE;
+        }
+        call_turn_beat(env, thiz, beatMethod, context_base + i + chunk_size);
+    }
+    auto t_prefill_end = std::chrono::steady_clock::now();
+    prefill_ms = std::chrono::duration<double, std::milli>(t_prefill_end - t_prefill_start).count();
+    double prefill_tps = prefill_ms > 0 ? (n_tokens / (prefill_ms / 1000.0)) : 0.0;
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Prompt prefill: %d tokens evaluated in %.1f ms (%.1f tok/s)",
+                        n_tokens, prefill_ms, prefill_tps);
+    }
+
+    const jlong published_prefill_ms = static_cast<jlong>(std::llround(prefill_ms));
+    if (n_tokens > 0 || published_prefill_ms > 0) {
+        call_turn_prefill(env, thiz, prefillMethod, n_tokens, published_prefill_ms);
+    }
