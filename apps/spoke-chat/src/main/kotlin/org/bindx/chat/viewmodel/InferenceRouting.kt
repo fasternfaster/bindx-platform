@@ -1,0 +1,474 @@
+package org.bindx.chat.viewmodel
+
+import android.net.Uri
+import android.util.Log
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.bindx.chat.audio.SpeechInClips
+import org.bindx.chat.data.AttachmentItem
+import org.bindx.chat.data.ConversationTree
+import org.bindx.chat.data.MessageNode
+import org.bindx.chat.engine.ConversationEngine
+import org.bindx.chat.frame.ImageFrameLoader
+import org.bindx.chat.frame.RgbaFrame
+import org.bindx.chat.frame.RgbaImage
+import org.bindx.chat.routing.ImageGenTurn
+import org.bindx.chat.routing.ModalityIntentRouter
+import org.bindx.chat.ui.components.ModelOption
+import org.bindx.chat.ui.statuschrome.HubParkingStatus
+import org.bindx.chat.ui.statuschrome.reduceHubParkingStatus
+import org.bindx.chat.viewmodel.InferenceTurnText.branchImageUris
+import org.bindx.chat.viewmodel.InferenceTurnText.branchPictureLimitProblem
+import org.bindx.chat.viewmodel.InferenceTurnText.thisTurnAttachments
+import org.bindx.chat.viewmodel.InferenceTurnText.thisTurnImageUris
+import org.bindx.chat.viewmodel.InferenceTurnText.unreadablePictureMessage
+import org.bindx.client.BindXClient
+import org.bindx.client.InferenceEvent
+import org.bindx.core.AudioMemoryHelper
+import org.bindx.core.BindXError
+import org.bindx.core.FrameMemoryHelper
+import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceStatus
+import org.bindx.core.InferenceStatusDetail
+import org.bindx.core.Modality
+import org.bindx.core.TextGenerationParams
+import org.bindx.runtime.common.attachment.VideoClipFrames
+
+internal class RoutedTurn(
+    val aiNode: MessageNode,
+    val chosenTextModel: ModelOption?,
+    val chosenModel: ModelOption?,
+    val isImageGen: Boolean,
+    val descriptions: String?,
+    val describePromptTokens: Int,
+    val describeCompletionTokens: Int,
+    val nativeFrames: List<RgbaImage>,
+    val videoFrames: List<FrameMemoryHelper.FrameInput>?,
+    val requestAudio: List<AudioMemoryHelper.AudioInput>,
+    val speechInHeading: String?,
+    val stampVisionHeading: Boolean,
+    val visionHeadingName: String?,
+    val effectiveModality: String,
+    val cleanedPrompt: String,
+    val turnSystemPrompt: String,
+)
+
+internal suspend fun InferenceCoordinator.routeInferenceTurn(
+    aiNode: MessageNode,
+    conversationTree: ConversationTree,
+    aiNodeId: String,
+    client: BindXClient,
+    prompt: String,
+    effectivePrompt: String,
+    currentModelName: String,
+    availableModels: List<ModelOption>,
+    customSystemPrompt: String,
+    selectedImageGenModelId: String?,
+    visionLinked: Boolean,
+    selectedVisionModelId: String?,
+    requestedModality: String?,
+    onDisplayRefresh: () -> Unit,
+    onInferenceFailed: ((Int, String) -> Unit)?,
+    onActiveInferenceModality: ((String?) -> Unit)?,
+    onHubParkingStatus: ((HubParkingStatus?) -> Unit)?,
+    setGenerating: (Boolean) -> Unit,
+): RoutedTurn? {
+    val chosenTextModel = availableModels.find { it.name == currentModelName || it.id == currentModelName }
+    val engineSeesImages = chosenTextModel?.let { ConversationEngine.seesImages(it) } == true
+    val chosenImageGenModel = availableModels.find { it.id == selectedImageGenModelId }
+        ?: availableModels.find {
+            it.modality == Modality.TEXT_TO_IMAGE ||
+                it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_TO_IMAGE)
+        }
+
+    // Only THIS composer turn. Prefer Spoke router / requestedModality; fall back
+    // to slash + NL intent. Do not stick in image mode from a prior turn.
+    val isImageSlash = ImageGenTurn.isSlashCommand(prompt)
+    val isImageGen = when (requestedModality) {
+        Modality.TEXT_TO_IMAGE -> true
+        Modality.TEXT_LLM, Modality.VISION -> false
+        else -> isImageSlash || ModalityIntentRouter.isImageGenIntent(prompt)
+    }
+
+    val turnImageUris = if (isImageGen) emptyList() else thisTurnImageUris(conversationTree, aiNodeId)
+    // Every picture on the active branch since the last anchor, this turn's last. A native model gets all of
+    // them on every turn, so a follow-up about earlier photos still sees them after a cold reload.
+    val branchImageUris = if (isImageGen) emptyList() else branchImageUris(conversationTree, aiNodeId)
+    val photoPath = ConversationEngine.photoPath(turnImageUris.size, branchImageUris.size, visionLinked, engineSeesImages)
+    val visionModel = availableModels.find { it.id == selectedVisionModelId && ConversationEngine.isVisionCapable(it) }
+        ?: availableModels.find { ConversationEngine.isVisionCapable(it) }
+    // Only a separate vision model describes. NATIVE sends every picture to the chat model itself.
+    val describer = if (photoPath == ConversationEngine.PhotoPath.DESCRIBE_THEN_ANSWER) visionModel else null
+    if (photoPath == ConversationEngine.PhotoPath.DESCRIBE_THEN_ANSWER && describer == null) {
+        aiNode.isError = true
+        aiNode.isGenerating = false
+        aiNode.text = "No vision model is installed to describe pictures."
+        onDisplayRefresh()
+        onInferenceFailed?.invoke(404, aiNode.text)
+        setGenerating(false)
+        return null
+    }
+
+    // Each describe pass is its own request; the answer turn adds their counts to its own.
+    var describePromptTokens = 0
+    var describeCompletionTokens = 0
+    val descriptions = if (describer != null) {
+        val lines = mutableListOf<String>()
+        for ((index, uri) in turnImageUris.withIndex()) {
+            val frame = try {
+                loadFrame(uri, describer.maxImageEdge)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("SpokeChat", "TEST_SPOKE_07_FRAME_FAIL ${e.message}")
+                aiNode.isError = true
+                aiNode.isGenerating = false
+                aiNode.text = "Could not read the attached image."
+                onDisplayRefresh()
+                onInferenceFailed?.invoke(500, aiNode.text)
+                setGenerating(false)
+                return null
+            }
+            Log.i("SpokeChat", "TEST_SPOKE_07_FRAME ${frame.width}x${frame.height}")
+            aiNode.text = "Describing picture ${index + 1} of ${turnImageUris.size}…"
+            aiNode.isGenerating = true
+            onDisplayRefresh()
+            val described = try {
+                runDescribe(
+                    client = client,
+                    model = describer,
+                    rgba = frame,
+                    sessionId = conversationTree.auditSessionId,
+                    parentSessionId = conversationTree.parentSessionId,
+                    branchId = conversationTree.branchId,
+                    onActiveInferenceModality = onActiveInferenceModality,
+                    onHubParkingStatus = onHubParkingStatus,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("SpokeChat", "TEST_SPOKE_07_DESCRIBE_FAIL ${e.message}")
+                aiNode.isError = true
+                aiNode.isGenerating = false
+                aiNode.text = "Could not describe the attached image."
+                onDisplayRefresh()
+                onInferenceFailed?.invoke(500, aiNode.text)
+                setGenerating(false)
+                return null
+            }
+            describePromptTokens += described.promptTokens
+            describeCompletionTokens += described.completionTokens
+            lines += "Picture ${index + 1}: ${described.text}"
+        }
+        lines.joinToString("\n")
+    } else {
+        null
+    }
+
+    // NATIVE: load every picture now, so a bad file or a blown budget fails before any request.
+    val nativeFrames: List<RgbaImage> = if (photoPath == ConversationEngine.PhotoPath.NATIVE) {
+        val maxEdge = chosenTextModel?.maxImageEdge?.takeIf { it > 0 } ?: RgbaFrame.MAX_PATCH_EDGE
+        val loaded = mutableListOf<RgbaImage>()
+        val tooMany = branchPictureLimitProblem(branchImageUris.size)
+        if (tooMany != null) {
+            Log.w("SpokeChat", "TEST_SPOKE_07_BRANCH_LIMIT $tooMany")
+            aiNode.isError = true
+            aiNode.isGenerating = false
+            aiNode.text = tooMany
+            onDisplayRefresh()
+            onInferenceFailed?.invoke(BindXError.ERROR_BAD_REQUEST, aiNode.text)
+            setGenerating(false)
+            return null
+        }
+        for ((index, uri) in branchImageUris.withIndex()) {
+            try {
+                loaded += loadFrame(uri, maxEdge)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("SpokeChat", "TEST_SPOKE_07_FRAME_FAIL #$index ${e.message}")
+                aiNode.isError = true
+                aiNode.isGenerating = false
+                aiNode.text = unreadablePictureMessage(index, branchImageUris.size)
+                onDisplayRefresh()
+                onInferenceFailed?.invoke(500, aiNode.text)
+                setGenerating(false)
+                return null
+            }
+        }
+        val budgetProblem = try {
+            FrameMemoryHelper.requireInputsWithinBudget(loaded.map { it.toFrameInput() })
+            null
+        } catch (e: IllegalArgumentException) {
+            e.message ?: "The attached images are too large."
+        }
+        if (budgetProblem != null) {
+            Log.w("SpokeChat", "TEST_SPOKE_07_BUDGET_FAIL $budgetProblem")
+            aiNode.isError = true
+            aiNode.isGenerating = false
+            aiNode.text = "These pictures are too large to send together ($budgetProblem). " +
+                "Remove some or use smaller ones."
+            onDisplayRefresh()
+            onInferenceFailed?.invoke(BindXError.ERROR_BAD_REQUEST, aiNode.text)
+            setGenerating(false)
+            return null
+        }
+        loaded.forEachIndexed { index, frame ->
+            Log.i("SpokeChat", "TEST_SPOKE_07_FRAME #$index ${frame.width}x${frame.height}")
+        }
+        loaded
+    } else {
+        emptyList()
+    }
+    // Video: this turn's clip is sampled into JPEG frames off the main thread and rides as one video clip.
+    // A clip cannot share a turn with pictures, so earlier branch pictures are not sent on a video turn.
+    val videoAttachment = if (isImageGen) {
+        null
+    } else {
+        thisTurnAttachments(conversationTree, aiNodeId)
+            .firstOrNull { it.mimeType.startsWith("video/") && !it.uriString.isNullOrBlank() }
+    }
+    val videoFrames: List<FrameMemoryHelper.FrameInput>? = if (videoAttachment != null) {
+        val parentUserNode = aiNode.parentId?.let { conversationTree.nodes[it] }
+        try {
+            if (turnImageUris.isNotEmpty()) throw IllegalArgumentException("A video cannot be sent together with pictures.")
+            withContext(Dispatchers.IO) {
+                val uri = Uri.parse(videoAttachment.uriString)
+                val clip = VideoClipFrames.probe(context, uri)
+                val maxEdge = chosenTextModel?.maxImageEdge?.takeIf { it > 0 } ?: VideoClipFrames.MAX_FRAME_EDGE
+                val config = if (videoAttachment.videoSamplingFps != null) {
+                    org.bindx.runtime.common.attachment.VideoSamplingConfig(
+                        startMs = videoAttachment.videoSamplingStartMs ?: 0L,
+                        endMs = videoAttachment.videoSamplingEndMs,
+                        fps = videoAttachment.videoSamplingFps,
+                        maxFrames = chosenTextModel?.contextWindow?.let { org.bindx.runtime.common.attachment.VideoSamplingConfig.maxFramesForContext(it) } ?: FrameMemoryHelper.PROTOCOL_MAX_VIDEO_FRAMES,
+                    )
+                } else {
+                    null
+                }
+                VideoClipFrames.decode(context, uri, clip, maxEdge, config) { extracted, total ->
+                    parentUserNode?.videoProgress = extracted to total
+                    onDisplayRefresh()
+                }
+            }.also {
+                parentUserNode?.videoProgress = null
+                onDisplayRefresh()
+                val maxFramesAllowed = chosenTextModel?.contextWindow?.let { org.bindx.runtime.common.attachment.VideoSamplingConfig.maxFramesForContext(it) } ?: FrameMemoryHelper.PROTOCOL_MAX_VIDEO_FRAMES
+                FrameMemoryHelper.requireInputsWithinBudget(it, video = true, maxVideoFrames = maxFramesAllowed)
+            }
+        } catch (e: CancellationException) {
+            parentUserNode?.videoProgress = null
+            onDisplayRefresh()
+            throw e
+        } catch (e: Exception) {
+            parentUserNode?.videoProgress = null
+            Log.w("SpokeChat", "TEST_SPOKE_VIDEO_FAIL ${e.message}")
+            aiNode.isError = true
+            aiNode.isGenerating = false
+            aiNode.text = e.message ?: "Could not read the attached video."
+            onDisplayRefresh()
+            onInferenceFailed?.invoke(BindXError.ERROR_BAD_REQUEST, aiNode.text)
+            setGenerating(false)
+            return null
+        }
+    } else {
+        null
+    }
+    // Speech-in (Task 15): this turn's dictation recordings ride on the request as clips, in the order
+    // they were attached, and only when the chat model hears. A recording that cannot be read or is
+    // over the budget fails the turn here, before any request.
+    val speechInModel = chosenTextModel?.takeIf { !isImageGen && ConversationEngine.canLinkSpeechIn(it) }
+    val speechInClips: List<AudioMemoryHelper.AudioInput> = if (speechInModel != null) {
+        try {
+            withContext(Dispatchers.IO) {
+                SpeechInClips.clipsFor(thisTurnAttachments(conversationTree, aiNodeId)) { readAttachment(it) }
+            }.also { if (it.isNotEmpty()) AudioMemoryHelper.requireInputsWithinBudget(it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("SpokeChat", "TEST_GEMMA_SPEECH_IN_FAIL ${e.message}")
+            aiNode.isError = true
+            aiNode.isGenerating = false
+            aiNode.text = "Could not send the recording to ${speechInModel.name}: ${e.message}"
+            onDisplayRefresh()
+            onInferenceFailed?.invoke(BindXError.ERROR_BAD_REQUEST, aiNode.text)
+            setGenerating(false)
+            return null
+        }
+    } else {
+        emptyList()
+    }
+    // A clip's soundtrack rides beside its frames, only when the chat model hears (Omni, not VL). A clip
+    // with no audio track, or one that cannot be decoded, still goes out as silent video.
+    val videoAudio: AudioMemoryHelper.AudioInput? = if (videoAttachment != null && speechInModel != null) {
+        try {
+            withContext(Dispatchers.IO) { VideoClipFrames.decodeAudio(context, Uri.parse(videoAttachment.uriString)) }
+                ?.let { AudioMemoryHelper.AudioInput(it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("SpokeChat", "TEST_SPOKE_VIDEO_AUDIO_FAIL ${e.message}")
+            null
+        }
+    } else {
+        null
+    }
+    val requestAudio = speechInClips + listOfNotNull(videoAudio)
+    if (speechInModel != null && speechInClips.isEmpty()) {
+        Log.i("SpokeChat", "TEST_GEMMA_SPEECH_IN_NONE model=${speechInModel.name} (no recording attached to this turn; a dictated transcript is text)")
+    }
+    // The bubble says Speech-in only when clips are on the request.
+    val speechInHeading = speechInModel?.takeIf { speechInClips.isNotEmpty() }
+        ?.let { ConversationEngine.speechInHeading(it.name, speechInClips.size) }
+    if (speechInHeading != null) {
+        aiNode.route = speechInHeading
+        Log.i(
+            "SpokeChat",
+            "TEST_GEMMA_SPEECH_IN: model=${speechInModel?.id} clips=${speechInClips.size} " +
+                "ms=${speechInClips.joinToString(",") { (it.samples.size * 1000L / AudioMemoryHelper.SAMPLE_RATE).toString() }}",
+        )
+    }
+    val stampVisionHeading = photoPath == ConversationEngine.PhotoPath.NATIVE
+    val visionHeadingName = chosenTextModel?.name
+    if (descriptions != null) {
+        aiNode.thinkingText = descriptions
+        aiNode.text = ""
+        onDisplayRefresh()
+    }
+
+    // Graceful degradation when no image generation model is installed
+    if (isImageGen && chosenImageGenModel == null) {
+        aiNode.isError = true
+        aiNode.isGenerating = false
+        aiNode.text = "No text-to-image model is installed to generate images. Please install a Text-to-Image model in BindX."
+        onDisplayRefresh()
+        onInferenceFailed?.invoke(404, aiNode.text)
+        setGenerating(false)
+        return null
+    }
+
+    val effectiveModality = when {
+        nativeFrames.isNotEmpty() -> Modality.VISION
+        isImageGen -> Modality.TEXT_TO_IMAGE
+        else -> Modality.TEXT_LLM
+    }
+    onActiveInferenceModality?.invoke(effectiveModality)
+
+    val chosenModel = when (effectiveModality) {
+        Modality.TEXT_TO_IMAGE -> chosenImageGenModel
+        else -> chosenTextModel
+    }
+    if (chosenModel != null && aiNode.route.isNullOrBlank()) {
+        aiNode.route = chosenModel.name
+    }
+    val describeImage = nativeFrames.isNotEmpty() && thisTurnAttachedPhoto(conversationTree, aiNodeId)
+    val turnSystemPrompt = ConversationEngine.systemText(
+        customSystemPrompt,
+        describeImage,
+        imageCount = turnImageUris.size,
+        earlierImages = (nativeFrames.size - turnImageUris.size).coerceAtLeast(0),
+    )
+
+    val cleanedPrompt = if (isImageGen) {
+        if (isImageSlash) ImageGenTurn.stripSlashPrefix(prompt) else prompt
+    } else if (descriptions != null) {
+        ConversationEngine.withPictureDescriptions(effectivePrompt, descriptions)
+    } else {
+        effectivePrompt
+    }
+    return RoutedTurn(
+        aiNode = aiNode,
+        chosenTextModel = chosenTextModel,
+        chosenModel = chosenModel,
+        isImageGen = isImageGen,
+        descriptions = descriptions,
+        describePromptTokens = describePromptTokens,
+        describeCompletionTokens = describeCompletionTokens,
+        nativeFrames = nativeFrames,
+        videoFrames = videoFrames,
+        requestAudio = requestAudio,
+        speechInHeading = speechInHeading,
+        stampVisionHeading = stampVisionHeading,
+        visionHeadingName = visionHeadingName,
+        effectiveModality = effectiveModality,
+        cleanedPrompt = cleanedPrompt,
+        turnSystemPrompt = turnSystemPrompt,
+    )
+}
+
+private fun thisTurnAttachedPhoto(tree: ConversationTree, aiNodeId: String): Boolean = thisTurnImageUris(tree, aiNodeId).isNotEmpty()
+
+/** The bytes of one attachment's file. Throws when it cannot be opened. */
+private fun InferenceCoordinator.readAttachment(att: AttachmentItem): ByteArray {
+    val uri = att.uriString?.takeIf { it.isNotBlank() }
+        ?: throw IllegalArgumentException("${att.name} has no file")
+    return context.contentResolver.openInputStream(Uri.parse(uri))?.use { it.readBytes() }
+        ?: throw IllegalArgumentException("${att.name} could not be opened")
+}
+
+private suspend fun InferenceCoordinator.loadFrame(uri: String, maxEdge: Int = RgbaFrame.MAX_PATCH_EDGE): RgbaImage = withContext(Dispatchers.IO) {
+    ImageFrameLoader.load(context, Uri.parse(uri), maxEdge)
+}
+
+private suspend fun InferenceCoordinator.runDescribe(
+    client: BindXClient,
+    model: ModelOption,
+    rgba: RgbaImage,
+    sessionId: String,
+    parentSessionId: String?,
+    branchId: String?,
+    onActiveInferenceModality: ((String?) -> Unit)?,
+    onHubParkingStatus: ((HubParkingStatus?) -> Unit)?,
+): Described {
+    onActiveInferenceModality?.invoke(Modality.VISION)
+    var request = InferenceRequest(
+        requestId = UUID.randomUUID().toString(),
+        sessionId = sessionId,
+        parentSessionId = parentSessionId,
+        branchId = branchId,
+        prompt = "Describe this picture.",
+        systemPrompt = ConversationEngine.DESCRIBE_ONE_PICTURE,
+        modality = Modality.VISION,
+        preferredModelId = model.id,
+        allowCloudFallback = false,
+        textParams = TextGenerationParams(maxTokens = 512),
+    )
+    request = FrameMemoryHelper.attachFrames(request, listOf(rgba.toFrameInput()))
+    val text = StringBuilder()
+    var failed: String? = null
+    var promptTokens = 0
+    var completionTokens = 0
+    // VIS-03.1 / SPOKE-01.8: 35s silence window. The 120s ceiling is not an abort while the worker is alive.
+    val idleTimeoutMs = SpokeTurnWatch.describeIdleTimeoutMs()
+    openStream(client, request).timeoutAfterIdle(idleTimeoutMs).collect { event ->
+        when (event) {
+            is InferenceEvent.Token -> {
+                text.append(event.text)
+            }
+
+            is InferenceEvent.StatusUpdate -> {
+                if (event.statusCode != InferenceStatus.WORKER_ALIVE) {
+                    val detail = InferenceStatusDetail.decode(event.detailMessage)
+                    onHubParkingStatus?.invoke(reduceHubParkingStatus(null, event.statusCode, detail))
+                }
+            }
+
+            is InferenceEvent.Complete -> {
+                val stats = event.stats
+                promptTokens = stats?.promptTokens ?: event.promptTokens
+                completionTokens = stats?.completionTokens ?: event.completionTokens
+            }
+
+            is InferenceEvent.Error -> failed = event.message
+
+            else -> Unit
+        }
+    }
+    if (failed != null) error(failed)
+    return Described(ConversationEngine.plainDescription(text.toString()), promptTokens, completionTokens)
+}
+
+/** One describe pass: the plain description and that request's own token counts. */
+internal class Described(val text: String, val promptTokens: Int, val completionTokens: Int)

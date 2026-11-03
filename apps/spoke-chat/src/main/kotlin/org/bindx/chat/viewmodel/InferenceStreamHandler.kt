@@ -1,0 +1,614 @@
+package org.bindx.chat.viewmodel
+
+import android.content.Context
+import android.util.Log
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.bindx.chat.data.ConversationTree
+import org.bindx.chat.data.LiveContextGauge
+import org.bindx.chat.data.MessageNode
+import org.bindx.chat.data.VocabCounts
+import org.bindx.chat.engine.ConversationEngine
+import org.bindx.chat.ui.components.ImagePanelDetails
+import org.bindx.chat.ui.components.applyRuntimeClock
+import org.bindx.chat.ui.components.bubbleTimerMarks
+import org.bindx.chat.ui.components.freezeBubbleClock
+import org.bindx.chat.ui.components.shiftBubbleTimer
+import org.bindx.chat.ui.statuschrome.HubParkingStatus
+import org.bindx.chat.ui.statuschrome.reduceHubParkingOnToken
+import org.bindx.chat.ui.statuschrome.reduceHubParkingStatus
+import org.bindx.chat.viewmodel.InferenceTurnText.contextBeforeTurn
+import org.bindx.chat.viewmodel.InferenceTurnText.indexOfThinkClose
+import org.bindx.chat.viewmodel.InferenceTurnText.indexOfThinkOpen
+import org.bindx.chat.viewmodel.InferenceTurnText.salvageAnswerFromBuffers
+import org.bindx.chat.viewmodel.InferenceTurnText.spokeContextTurnLine
+import org.bindx.chat.viewmodel.InferenceTurnText.thinkCloseLen
+import org.bindx.chat.viewmodel.InferenceTurnText.thinkOpenLen
+import org.bindx.chat.viewmodel.InferenceTurnText.tryEarlySalvageFromThinking
+import org.bindx.client.InferenceEvent
+import org.bindx.core.AudioMemoryHelper
+import org.bindx.core.BindXError
+import org.bindx.core.FrameMemoryHelper
+import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceStatusDetail
+import org.bindx.core.Modality
+import org.bindx.core.TextGenerationParams
+import org.bindx.runtime.common.stats.TurnPhases
+
+internal class InferenceStream(
+    turn: RoutedTurn,
+    val conversationTree: ConversationTree,
+    val prompt: String,
+    val startTime: Long,
+    val context: Context,
+    val setGenerating: (Boolean) -> Unit,
+    val onDisplayRefresh: () -> Unit,
+    val onVoiceTranscriptUpdated: (String) -> Unit,
+    val onVisibleTextDelta: ((String, String) -> Unit)?,
+    val onThinkingActiveChanged: ((Boolean) -> Unit)?,
+    val onInferenceCompleted: (MessageNode, String) -> Unit,
+    val onInferenceFailed: ((Int, String) -> Unit)?,
+    val onHubParkingStatus: ((HubParkingStatus?) -> Unit)?,
+    val onContextTokens: ((Int) -> Unit)?,
+) {
+    val aiNode = turn.aiNode
+    val chosenTextModel = turn.chosenTextModel
+    val chosenModel = turn.chosenModel
+    val isImageGen = turn.isImageGen
+    val descriptions = turn.descriptions
+    val describePromptTokens = turn.describePromptTokens
+    val describeCompletionTokens = turn.describeCompletionTokens
+    val nativeFrames = turn.nativeFrames
+    val videoFrames = turn.videoFrames
+    val requestAudio = turn.requestAudio
+    val speechInHeading = turn.speechInHeading
+    val stampVisionHeading = turn.stampVisionHeading
+    val visionHeadingName = turn.visionHeadingName
+    val effectiveModality = turn.effectiveModality
+    val cleanedPrompt = turn.cleanedPrompt
+    val turnSystemPrompt = turn.turnSystemPrompt
+
+    var lastErrorCode = 500
+    var lastErrorMessage = ""
+    var succeeded = false
+
+    /** Request id of the latest attempt; scopes diffusion preview cache files. */
+    var imageTurnRequestId: String? = null
+
+    var inThinking = false
+    val thinkingBuffer = StringBuilder()
+    val textBuffer = StringBuilder()
+    var pieces = 0
+    var tokenCount = 0
+    var contextGenerated = 0
+    var sawContext = false
+    lateinit var gauge: LiveContextGauge
+    var finishReason: String? = null
+    var lastHubRoute: String? = null
+    var thinkingNotified = false
+    var gotComplete = false
+    var gotError = false
+    var imageGenProgressLabel: String? = null
+    var lastImagePreviewMarkdown: String? = null
+    var hubParking: HubParkingStatus? = null
+    lateinit var request: InferenceRequest
+
+    fun prepareAttempt(tree: ConversationTree, aiNodeId: String) {
+        inThinking = false
+        thinkingBuffer.clear()
+        textBuffer.clear()
+        pieces = 0
+        tokenCount = 0
+        contextGenerated = 0
+        sawContext = false
+        // The gauge holds the size the branch already had until the reply starts, then draws the engine's count.
+        gauge = LiveContextGauge(contextBeforeTurn(tree, aiNodeId))
+        finishReason = null
+        lastHubRoute = null
+        thinkingNotified = false
+        gotComplete = false
+        gotError = false
+        // IMG-01.2.1 progressive image state (TEXT_TO_IMAGE only),
+        // driven by typed Lane 1 events (DiffusionStep / PreviewFrame / ImageReady);
+        // Lane 2 is empty for image turns, so there is no stream parsing or Base64 here.
+        imageGenProgressLabel = null
+        lastImagePreviewMarkdown = null
+        hubParking = null
+        if (effectiveModality == Modality.TEXT_TO_IMAGE) {
+            aiNode.generatedImageUri = null
+            aiNode.imageSettingsJson = null
+        }
+    }
+
+    fun prepareRequest() {
+        val spokeChatPrefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
+        val modelThoughtTier = chosenModel?.id?.let { id ->
+            spokeChatPrefs.getString("thought_tier_$id", null)
+        }
+
+        var request = InferenceRequest(
+            requestId = UUID.randomUUID().toString().also { imageTurnRequestId = it },
+            sessionId = conversationTree.auditSessionId,
+            parentSessionId = conversationTree.parentSessionId,
+            branchId = conversationTree.branchId,
+            prompt = cleanedPrompt,
+            systemPrompt = if (isImageGen) null else turnSystemPrompt.takeIf { it.isNotBlank() },
+            modality = effectiveModality,
+            preferredModelId = chosenModel?.id,
+            allowCloudFallback = false,
+            textParams = TextGenerationParams(
+                maxTokens = if (nativeFrames.isNotEmpty()) ConversationEngine.PICTURE_TURN_MAX_TOKENS else null,
+                thoughtTier = modelThoughtTier,
+            ),
+            // The prompt above already carries every earlier turn of this branch, so the runtime must
+            // not add the session's stored rows, which also hold discarded and regenerated turns.
+            historyInPrompt = true,
+        )
+        if (videoFrames != null) {
+            request = FrameMemoryHelper.attachVideoFrames(request, videoFrames)
+        } else if (nativeFrames.isNotEmpty()) {
+            // One request carries every picture, in order. streamEvents closes the regions when
+            // the call returns, so each attempt attaches again.
+            request = FrameMemoryHelper.attachFrames(request, nativeFrames.map { it.toFrameInput() })
+        }
+        if (requestAudio.isNotEmpty()) {
+            // Beside the prompt and any pictures; replaces neither. Closed with the frames.
+            request = AudioMemoryHelper.attachAudio(request, requestAudio)
+        }
+        this.request = request
+    }
+
+    suspend fun handle(event: InferenceEvent): Boolean {
+        fun markHubGenerating() {
+            // Lane 2 token/partial can race ahead of Lane 1 status code 4 — deduce GENERATING from Hub stream.
+            val generated = reduceHubParkingOnToken(hubParking)
+            if (generated != hubParking) {
+                hubParking = generated
+                onHubParkingStatus?.invoke(generated)
+            }
+        }
+
+        fun renderImageProgress() {
+            // Progress stays in the chat bubble only — do not bloat model/route title
+            textBuffer.clear()
+            imageGenProgressLabel?.let { textBuffer.append('*').append(it).append("*\n\n") }
+            lastImagePreviewMarkdown?.let { textBuffer.append(it).append('\n') }
+            aiNode.text = textBuffer.toString()
+            onDisplayRefresh()
+        }
+        when (event) {
+            is InferenceEvent.Routing -> {
+                // The runtime has answered: from here Load or Read may show, not before.
+                val routed = TurnPhases.onRouted(aiNode.bubbleTimerMarks(), System.currentTimeMillis())
+                aiNode.shiftBubbleTimer(routed)
+                lastHubRoute = event.route
+                aiNode.route = speechInHeading ?: if (stampVisionHeading && visionHeadingName != null) {
+                    ConversationEngine.visionBubbleHeading(visionHeadingName)
+                } else {
+                    event.route
+                }
+                onDisplayRefresh()
+            }
+
+            is InferenceEvent.ParamsAcknowledged -> {
+                // IMG-01.2.3: Hub told us asked≠provided — log for now; UI toast is follow-up
+                android.util.Log.i(
+                    "InferenceCoordinator",
+                    "PARAMS_ACK reasons=${event.ack.reasons} msg=${event.ack.message} model=${event.ack.providedModelId}",
+                )
+                val note = event.ack.message.takeIf { it.isNotBlank() }
+                if (note != null && aiNode.text.isBlank()) {
+                    // Soft status line until tokens arrive; does not replace the answer.
+                    aiNode.route = (aiNode.route?.let { "$it | " } ?: "") + "Hub adjusted: $note"
+                    onDisplayRefresh()
+                }
+            }
+
+            is InferenceEvent.StatusUpdate -> {
+                val detail = InferenceStatusDetail.decode(event.detailMessage)
+                val next = reduceHubParkingStatus(hubParking, event.statusCode, detail)
+                if (next != hubParking) {
+                    hubParking = next
+                    onHubParkingStatus?.invoke(next)
+                }
+                val marks = TurnPhases.onStatus(
+                    aiNode.bubbleTimerMarks(),
+                    event.statusCode,
+                    System.currentTimeMillis(),
+                )
+                if (aiNode.shiftBubbleTimer(marks)) onDisplayRefresh()
+            }
+
+            is InferenceEvent.DiffusionStep -> {
+                // IMG-01.2.1: typed step progress replaces the label in place.
+                markHubGenerating()
+                if (effectiveModality == Modality.TEXT_TO_IMAGE) {
+                    imageGenProgressLabel = GeneratedImageFiles.progressLabel(event.progress)
+                    renderImageProgress()
+                }
+            }
+
+            is InferenceEvent.PreviewFrame -> {
+                // IMG-01.2.1: raw JPEG bytes -> per-step cache file -> file:// markdown.
+                markHubGenerating()
+                if (effectiveModality == Modality.TEXT_TO_IMAGE) {
+                    val turnId = request.requestId
+                    val file = withContext(Dispatchers.IO) {
+                        GeneratedImageFiles.writePreview(context.cacheDir, turnId, event.preview)
+                    }
+                    if (file != null) {
+                        lastImagePreviewMarkdown = "![preview](${GeneratedImageFiles.fileUri(file)})"
+                        renderImageProgress()
+                    }
+                }
+            }
+
+            is InferenceEvent.ImageReady -> {
+                // IMG-01.2: final image file (copied from the Hub fd) replaces progress/preview.
+                val image = event.image
+                val turnId = request.requestId
+                val saved = withContext(Dispatchers.IO) {
+                    val copied = GeneratedImageFiles.importFinal(context.filesDir, image)
+                    GeneratedImageFiles.deletePreviews(context.cacheDir, turnId)
+                    copied
+                }
+                imageGenProgressLabel = null
+                lastImagePreviewMarkdown = null
+                textBuffer.clear()
+                if (saved != null) {
+                    aiNode.generatedImageUri = GeneratedImageFiles.fileUri(saved)
+                    aiNode.imageSettingsJson = image.appliedParams?.let { applied ->
+                        ImagePanelDetails.settingsJson(
+                            steps = applied.steps,
+                            cfgScale = applied.cfgScale,
+                            seed = applied.seed,
+                            negativePrompt = applied.negativePrompt,
+                            inspectAllSteps = applied.inspectAllSteps,
+                            width = image.width,
+                            height = image.height,
+                            seedRandom = applied.seedRandom,
+                        )
+                    }
+                    textBuffer.append(GeneratedImageFiles.imageMarkdown(cleanedPrompt, saved)).append("\n\n")
+                    // Stamp wall-clock now so ImagePreviewCard can show seconds
+                    // even if Complete races the turn timeout.
+                    if (aiNode.latencyMs <= 0L) {
+                        aiNode.latencyMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
+                    }
+                } else {
+                    Log.w("SpokeChat", "TEST_SPOKE_IMAGE_IMPORT_FAIL path=${image.filePath} fd=${image.imageFd != null}")
+                }
+                aiNode.text = textBuffer.toString()
+                onVoiceTranscriptUpdated(aiNode.text)
+                onDisplayRefresh()
+            }
+
+            is InferenceEvent.ContextTokens -> {
+                if (effectiveModality != Modality.TEXT_TO_IMAGE) {
+                    sawContext = true
+                    // The reply's token count grows from the first beat after its first token.
+                    // Earlier beats are prefill, which moves the gauge but not the rate.
+                    val drawn = gauge.onBeat(event.contextTokens, generating = pieces > 0)
+                    contextGenerated = gauge.generatedSince(event.contextTokens)
+                    tokenCount = VocabCounts.liveRateTokens(pieces, contextGenerated)
+                    aiNode.bubbleTokensSent = tokenCount
+                    if (drawn > 0) aiNode.contextTokens = drawn
+                    onContextTokens?.invoke(drawn)
+                    onDisplayRefresh()
+                }
+            }
+
+            is InferenceEvent.Prefill -> {
+                if (effectiveModality != Modality.TEXT_TO_IMAGE &&
+                    (event.promptTokens > 0 || event.prefillMs > 0L)
+                ) {
+                    // The engine's tokens, but the time is the Read the clock showed up to now.
+                    val stopped = TurnPhases.onPrefill(aiNode.bubbleTimerMarks(), System.currentTimeMillis())
+                    aiNode.shiftBubbleTimer(stopped)
+                    aiNode.promptTokens = event.promptTokens
+                    aiNode.prefillMs = TurnPhases.measuredReadMs(stopped)
+                    onDisplayRefresh()
+                }
+            }
+
+            is InferenceEvent.Token -> {
+                val token = event.text
+                markHubGenerating()
+                val marks = TurnPhases.onFirstToken(
+                    aiNode.bubbleTimerMarks(),
+                    System.currentTimeMillis(),
+                )
+                if (aiNode.shiftBubbleTimer(marks)) onDisplayRefresh()
+                pieces++
+                tokenCount = VocabCounts.liveRateTokens(pieces, contextGenerated)
+                aiNode.bubbleTokensSent = tokenCount
+                if (effectiveModality == Modality.TEXT_TO_IMAGE) {
+                    // Image turns leave Lane 2 empty; ignore stray bytes.
+                    Log.w("SpokeChat", "Unexpected Lane 2 bytes on TEXT_TO_IMAGE turn (${token.length} chars)")
+                } else {
+                    val openIdx = indexOfThinkOpen(token)
+                    val closeIdx = indexOfThinkClose(token)
+                    var answerDelta: String? = null
+                    when {
+                        openIdx >= 0 && (closeIdx < 0 || openIdx < closeIdx) -> {
+                            if (!inThinking && openIdx > 0) {
+                                val pre = token.substring(0, openIdx)
+                                textBuffer.append(pre)
+                                answerDelta = pre
+                            }
+                            inThinking = true
+                            if (!thinkingNotified) {
+                                thinkingNotified = true
+                                onThinkingActiveChanged?.invoke(true)
+                            }
+                            val afterOpen = token.substring(openIdx + thinkOpenLen(token, openIdx))
+                            val closeInRest = indexOfThinkClose(afterOpen)
+                            if (closeInRest >= 0) {
+                                thinkingBuffer.append(afterOpen.substring(0, closeInRest))
+                                inThinking = false
+                                if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
+                                val after = afterOpen.substring(closeInRest + thinkCloseLen(afterOpen, closeInRest))
+                                if (after.isNotBlank()) {
+                                    textBuffer.append(after)
+                                    answerDelta = (answerDelta ?: "") + after
+                                }
+                            } else if (afterOpen.isNotBlank()) {
+                                thinkingBuffer.append(afterOpen)
+                            }
+                        }
+
+                        closeIdx >= 0 -> {
+                            if (inThinking && closeIdx > 0) {
+                                thinkingBuffer.append(token.substring(0, closeIdx))
+                            }
+                            inThinking = false
+                            if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
+                            val after = token.substring(closeIdx + thinkCloseLen(token, closeIdx))
+                            if (after.isNotBlank()) {
+                                textBuffer.append(after)
+                                answerDelta = after
+                            }
+                        }
+
+                        inThinking -> {
+                            thinkingBuffer.append(token)
+                            val early = tryEarlySalvageFromThinking(thinkingBuffer.toString())
+                            if (early != null) {
+                                thinkingBuffer.clear()
+                                thinkingBuffer.append(early.first)
+                                textBuffer.append(early.second)
+                                inThinking = false
+                                if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
+                                answerDelta = early.second
+                            }
+                        }
+
+                        else -> {
+                            textBuffer.append(token)
+                            answerDelta = token
+                        }
+                    }
+
+                    aiNode.thinkingText = thinkingBuffer.toString().ifBlank { null }
+                    val visible = textBuffer.toString()
+                    aiNode.text = visible
+                    onVoiceTranscriptUpdated(visible)
+                    if (!answerDelta.isNullOrEmpty()) {
+                        onVisibleTextDelta?.invoke(answerDelta, visible)
+                    }
+                    onDisplayRefresh()
+                } // end non-image Token path
+            }
+
+            is InferenceEvent.Complete -> {
+                if (effectiveModality == Modality.TEXT_TO_IMAGE && aiNode.generatedImageUri == null) {
+                    // Hub finished but no readable ImageReady arrived: surface as a failure.
+                    gotError = true
+                    lastErrorCode = 500
+                    lastErrorMessage = "Image finished but the generated file could not be read"
+                    aiNode.isError = true
+                    aiNode.text = "Inference Error ($lastErrorCode): $lastErrorMessage"
+                    onDisplayRefresh()
+                    return true
+                }
+                if (inThinking || textBuffer.isBlank()) {
+                    val salvaged = salvageAnswerFromBuffers(thinkingBuffer.toString(), textBuffer.toString())
+                    thinkingBuffer.clear()
+                    thinkingBuffer.append(salvaged.first)
+                    textBuffer.clear()
+                    textBuffer.append(salvaged.second)
+                    inThinking = false
+                    aiNode.thinkingText = thinkingBuffer.toString().ifBlank { null }
+                    aiNode.text = textBuffer.toString()
+                    onVoiceTranscriptUpdated(aiNode.text)
+                }
+                val nowMs = System.currentTimeMillis()
+                val wallMs = (nowMs - startTime).coerceAtLeast(1)
+                val stats = event.stats
+                val liveShownBeforeFinal = gauge.value
+                finishReason = stats?.finishReason
+                if (effectiveModality != Modality.TEXT_TO_IMAGE) aiNode.finishReason = finishReason
+                val enginePublished = effectiveModality != Modality.TEXT_TO_IMAGE &&
+                    VocabCounts.enginePublished(
+                        sawContext,
+                        stats?.contextTokens ?: 0,
+                        stats?.prefillMs ?: 0L,
+                    )
+                if (enginePublished) {
+                    tokenCount = VocabCounts.completionTokens(
+                        enginePublished = true,
+                        vocabulary = stats?.completionTokens ?: event.completionTokens,
+                        pieces = pieces,
+                    )
+                    aiNode.bubbleTokensSent = tokenCount
+                }
+                aiNode.completionTokens = if (enginePublished) {
+                    tokenCount
+                } else if (pieces > 0) {
+                    pieces
+                } else {
+                    stats?.completionTokens ?: event.completionTokens
+                }
+                // The running line stays Spoke's estimate. On complete, a text
+                // turn copies the runtime Load, Gen, and tok/s. Image turns
+                // keep the worker clocks; their card is one duration, not Load/Gen.
+                val finalMarks = aiNode.bubbleTimerMarks()
+                val appliedRuntimeClock = effectiveModality != Modality.TEXT_TO_IMAGE &&
+                    stats != null &&
+                    aiNode.applyRuntimeClock(
+                        // The Load the clock showed, so the pill matches what was on screen.
+                        if (finalMarks.hadLoad) TurnPhases.measuredLoadMs(finalMarks) else stats.loadMs,
+                        stats.durationMs,
+                        stats.ttftMs,
+                        aiNode.completionTokens,
+                    )
+                val frozeLiveClock = !appliedRuntimeClock &&
+                    effectiveModality != Modality.TEXT_TO_IMAGE &&
+                    aiNode.freezeBubbleClock(nowMs, tokenCount)
+                var fallbackGenMs = 0L
+                if (!appliedRuntimeClock && !frozeLiveClock) {
+                    // Prefer Hub generation-only duration (excludes load). Fall back to event.durationMs or wall - load.
+                    fallbackGenMs = when {
+                        stats != null && stats.durationMs > 0L -> stats.durationMs
+                        event.durationMs > 0L -> event.durationMs
+                        stats != null && stats.loadMs > 0L && wallMs > stats.loadMs -> wallMs - stats.loadMs
+                        else -> wallMs
+                    }.coerceAtLeast(1L)
+                    val loadMs = (stats?.loadMs ?: 0L).coerceAtLeast(0L)
+                    aiNode.loadDurationMs = loadMs
+                    // Total latency shown to user includes load when present.
+                    aiNode.latencyMs = if (loadMs > 0L) (loadMs + fallbackGenMs) else wallMs
+                }
+                aiNode.promptTokens = if (enginePublished) {
+                    VocabCounts.promptTokens(
+                        enginePublished = true,
+                        vocabulary = stats?.promptTokens ?: event.promptTokens,
+                        textLength = prompt.length,
+                    )
+                } else if (effectiveModality == Modality.TEXT_TO_IMAGE) {
+                    0
+                } else {
+                    (stats?.promptTokens ?: event.promptTokens).takeIf { it > 0 }
+                        ?: VocabCounts.promptTokens(false, 0, prompt.length)
+                }
+                aiNode.prefillMs = when {
+                    !enginePublished -> 0L
+                    TurnPhases.readStopped(finalMarks) -> TurnPhases.measuredReadMs(finalMarks)
+                    else -> stats?.prefillMs ?: 0L
+                }
+                if (enginePublished) {
+                    val parent = aiNode.parentId?.let { conversationTree.nodes[it] }
+                    if (parent != null && parent.sender == "USER") {
+                        parent.promptTokens = aiNode.promptTokens
+                        parent.prefillMs = aiNode.prefillMs
+                    }
+                    val finalContext = stats?.contextTokens ?: 0
+                    if (finalContext > 0) {
+                        aiNode.contextTokens = gauge.onFinal(finalContext)
+                        onContextTokens?.invoke(aiNode.contextTokens)
+                    }
+                } else if (effectiveModality == Modality.TEXT_TO_IMAGE) {
+                    val parent = aiNode.parentId?.let { conversationTree.nodes[it] }
+                    if (parent != null && parent.sender == "USER") {
+                        parent.promptTokens = 0
+                        parent.prefillMs = 0L
+                    }
+                }
+                Log.i(
+                    "SpokeChat",
+                    spokeContextTurnLine(
+                        nodeId = aiNode.id,
+                        parentId = aiNode.parentId,
+                        modality = effectiveModality.toString(),
+                        statsPresent = stats != null,
+                        statsContextTokens = stats?.contextTokens ?: 0,
+                        sawBeat = sawContext,
+                        lastBeat = gauge.lastBeat,
+                        liveShown = liveShownBeforeFinal,
+                        finishReason = finishReason,
+                        enginePublished = enginePublished,
+                        nodeContextTokens = aiNode.contextTokens,
+                        contextWindow = chosenTextModel?.contextWindow ?: 0,
+                        model = chosenTextModel?.name,
+                        route = aiNode.route,
+                        hubRoute = lastHubRoute,
+                    ),
+                )
+                if (!appliedRuntimeClock && !frozeLiveClock && aiNode.completionTokens > 0 && fallbackGenMs > 0L) {
+                    aiNode.tokensPerSec = (aiNode.completionTokens * 1000f) / fallbackGenMs
+                }
+                if (describePromptTokens > 0 || describeCompletionTokens > 0) {
+                    // The describe passes ran before this request; the turn's totals include them.
+                    // The rate above stays the answer pass alone.
+                    aiNode.promptTokens += describePromptTokens
+                    aiNode.completionTokens += describeCompletionTokens
+                    val parent = aiNode.parentId?.let { conversationTree.nodes[it] }
+                    if (parent != null && parent.sender == "USER") {
+                        parent.promptTokens = aiNode.promptTokens
+                    }
+                }
+                aiNode.route = speechInHeading ?: if (stampVisionHeading && visionHeadingName != null) {
+                    ConversationEngine.visionBubbleHeading(visionHeadingName)
+                } else {
+                    aiNode.route?.trim()?.ifBlank { null }
+                }
+                if (descriptions != null) {
+                    val modelThinking = aiNode.thinkingText?.trim().orEmpty()
+                    aiNode.thinkingText = if (modelThinking.isEmpty() || modelThinking == descriptions) {
+                        descriptions
+                    } else {
+                        "$descriptions\n\n$modelThinking"
+                    }
+                }
+
+                aiNode.isGenerating = false
+                aiNode.isError = false
+                setGenerating(false)
+                onDisplayRefresh()
+                onInferenceCompleted(aiNode, textBuffer.toString())
+                gotComplete = true
+            }
+
+            is InferenceEvent.Error -> {
+                gotError = true
+                lastErrorCode = event.code
+                lastErrorMessage = event.message
+                if (event.code == BindXError.ERROR_CANCELLED) {
+                    // User stop. Keep the partial answer and the thinking text.
+                    aiNode.isError = false
+                    aiNode.text = stoppedAnswer(effectiveModality, aiNode, textBuffer.toString())
+                } else {
+                    aiNode.isError = true
+                    aiNode.text = "Inference Error (${event.code}): ${event.message}"
+                }
+                onDisplayRefresh()
+            }
+
+            is InferenceEvent.ConsentRequired -> {}
+        }
+        return false
+    }
+}
+
+internal fun <T> Flow<T>.timeoutAfterIdle(idleTimeoutMs: Long): Flow<T> = flow {
+    coroutineScope {
+        val channel = produceIn(this)
+        while (true) {
+            val result = withTimeout(idleTimeoutMs) {
+                channel.receiveCatching()
+            }
+            if (result.isClosed) {
+                val cause = result.exceptionOrNull()
+                if (cause != null) throw cause
+                break
+            }
+            emit(result.getOrThrow())
+        }
+    }
+}
