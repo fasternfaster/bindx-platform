@@ -28,7 +28,7 @@ Codebase Hygiene & Canonical Identifier Standardization (all legacy `ai_hub` ide
 ###### req-infra-03
 [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-infra-03) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-INF-003`](../TESTING.md#7-infrastructure--hygiene-test-cases-inf)
-**Notes:** Splits in progress; inventory remainder still open
+**Notes:** Sprint 26 closed the approved over-2000 splits. ChatViewModel remains 1051 lines. LiteRtLlmEngine is 1026 and was left off that split list. AudioAssistant stays paused. Manager stays parked.
 Large Source File Audit & Focused Split Refactor (inventory Kotlin/Java/C++ by line count; prioritize oversized modules for decomposition into smaller single-responsibility files).
 
 ### INFRA-03.1 Repo Line-Count Inventory
@@ -42,7 +42,7 @@ Repo Line-Count Inventory (Kotlin/Java/C++/Gradle).
 ###### req-infra-03-2
 [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-infra-03-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-INF-003`](../TESTING.md#7-infrastructure--hygiene-test-cases-inf)
-**Notes:** SafModelLoader + ModelTuningSheet splits landed; AudioAssistant paused after VoiceTestHarness; manager parked; ChatViewModel paused outside the sprint queue
+**Notes:** SafModelLoader + ModelTuningSheet splits landed. AudioAssistant paused after VoiceTestHarness. Manager parked. Sprint 26 extracted ChatViewModel's shared reply and residency read; the file remains 1051 lines.
 Refactor Priority Queue for Oversized Modules.
 
 ---
@@ -117,5 +117,5 @@ Start tracking code coverage (JaCoCo / AGP).
 ###### req-infra-11
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-11) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** `./gradlew cpdCheck`
-**Notes:** Wired `de.aaschmid.cpd` 3.5 at platform root (also `cpdJavaCheck`); Spotless-aligned excludes. **Loose ends:** baseline `ignoreFailures=true`; first baseline **28** Kotlin duplications (`build/reports/cpd/cpdCheck.text`) — top: WAV header `PiperTtsEngine`↔`AuditRetention` (~614 tok), image fullscreen `ImageActionHelper`↔`InspectorRichMediaFullscreen` (~401), apps list `ManageConnectedAppsScreen`↔`AppsTabContent` (~358). Burn-down + flip `ignoreFailures` tracked in TODO. Sonar duplication = separate SonarScanner/quality-profile concern.
+**Notes:** Wired `de.aaschmid.cpd` 3.5 at platform root (also `cpdJavaCheck`); Spotless-aligned excludes. **Loose ends:** baseline `ignoreFailures=true`; first baseline **28** Kotlin duplications (`build/reports/cpd/cpdCheck.text`) — top: WAV header `PiperTtsEngine`↔`AuditRetention` (~614 tok), image fullscreen `ImageActionHelper`↔`InspectorRichMediaFullscreen` (~401), apps list `ManageConnectedAppsScreen`↔`AppsTabContent` (~358). Sprint 26 re-run left `ignoreFailures=true`: platform 35 clusters / 782 lines; with bindx-open, 38 clusters / 848 lines. Burn-down + flip `ignoreFailures` stays open. Sonar duplication = separate SonarScanner/quality-profile concern.
 PMD CPD (Copy-Paste Detector).
