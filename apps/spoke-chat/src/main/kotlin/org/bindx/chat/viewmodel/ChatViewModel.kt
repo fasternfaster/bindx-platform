@@ -31,8 +31,6 @@ import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.ui.statuschrome.ParkingModality
-import org.bindx.chat.ui.statuschrome.parkingCoupled
-import org.bindx.chat.ui.statuschrome.parkingResidents
 import org.bindx.chat.ui.statuschrome.reduceHubParkingStatus
 import org.bindx.chat.ui.statuschrome.residencyRefreshDue
 import org.bindx.chat.viewmodel.coordinators.*
@@ -188,6 +186,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.VISION) ||
                 it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
         }
+
     /** True when the chat model reads video (LFM3-VL, LFM3-Omni): its catalog row carries the VIDEO tag. */
     val hasVideoModel: Boolean
         get() = selectedTextModel?.modalitiesCsv.orEmpty().split(',', ';', '|').any { it.trim().equals("VIDEO", ignoreCase = true) }
@@ -271,21 +270,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * residency is never drawn as loaded.
      */
     suspend fun refreshResidentModalities() {
-        val client = hubCoordinator.hubClient
-        if (client == null) {
-            residentModalities = emptySet()
-            rawCoupledModalities = emptySet()
-            return
-        }
-        try {
-            val codes = withContext(Dispatchers.IO) { client.getResidentModalities() }
-            residentModalities = parkingResidents(codes)
-            rawCoupledModalities = parkingCoupled(codes)
-        } catch (e: Exception) {
-            Log.e("SpokeChat", "TEST_SPOKE_RESIDENCY_FAILED ${e.javaClass.simpleName}: ${e.message}")
-            residentModalities = emptySet()
-            rawCoupledModalities = emptySet()
-        }
+        val read = readResidentModalities(hubCoordinator.hubClient)
+        residentModalities = read.residents
+        rawCoupledModalities = read.coupled
     }
 
     // Settings - explicit types
@@ -855,8 +842,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun isGeneratingReply(nodeId: String): Boolean =
-        sessionCoordinator.conversationTree.nodes[nodeId]?.isGenerating == true
+    private fun isGeneratingReply(nodeId: String): Boolean = sessionCoordinator.conversationTree.nodes[nodeId]?.isGenerating == true
 
     /** Button text, plus any answer tokens that landed after that text was composed. */
     private fun liveReplySeed(nodeId: String, buttonText: String): String {
