@@ -92,9 +92,9 @@ These rules protect basic linguistic integrity and prevent catastrophic misinter
 
 ### TTS-01.2 Unit & Metric Preemption
 ###### req-tts-01-2
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-tts-01-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-01-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Glued or spaced number+unit with correct pluralization; disambiguate from alphanumeric coincidences (`TTS-01.4`). Lev TTS humanization 2026-10-06.
+**Notes:** Glued or spaced number+unit with correct pluralization; disambiguate from alphanumeric coincidences (`TTS-01.4`). Lev TTS humanization 2026-10-06. Lev verified 2026-11-03.
 *   **Unit & Metric Preemption ([`TTS-01.2`](#req-tts-01-2)):** When a number is followed by a standardized scientific, SI, or computing unit suffix, with or without intervening whitespace (`50mg`, `50 mg`, `10km`, `10 km`), the tokenizer binds quantity + unit and expands to spoken form with correct singular/plural (`1 mg` $\to$ *"one milligram"*, `50mg` $\to$ *"fifty milligrams"*). Known unit suffixes include at least: `mm`, `cm`, `m`, `km`, `mg`, `g`, `kg`, `oz`, `lb`, `mph`, `kmh`, `ms`, `s`, `min`, `h`, `hz`, `khz`, `mhz`, `ghz`, `b`, `kb`, `mb`, `gb`, `tb`, `v`, `w`, `a`. Unit suffixes must never undergo leetspeak letter substitution. Disambiguate true quantities from alphanumeric coincidences (e.g. short mixed tokens like `3D` / `B2B` remain under [`TTS-01.4`](#req-tts-01-4) immunity rather than unit expansion). Prefer structured unit lexicons and regex binding over broad heuristics.
 
 ### TTS-01.3 Repetitive Elongation Compression
@@ -135,9 +135,9 @@ These rules protect basic linguistic integrity and prevent catastrophic misinter
 
 ### TTS-01.8 Currency Symbol Expansion vs Math Delimiters
 ###### req-tts-01-8
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-tts-01-8) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-01-8) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** `$5` -> "five dollars"; matched `$...$` / `$$...$$` ignored; same pattern for `€`/`£`/`¥`. Lev 2026-10-06.
+**Notes:** `$5` -> "five dollars"; matched `$...$` / `$$...$$` ignored; same pattern for `€`/`£`/`¥`. Lev 2026-10-06. Lev verified 2026-11-03.
 *   **Currency Symbol Expansion vs Math Delimiters ([`TTS-01.8`](#req-tts-01-8)):** Currency prefixes before a numeric amount expand to spoken money (e.g. `$5` $\to$ *"five dollars"*, `$5.50` $\to$ *"five dollars and fifty cents"* as applicable). Because `$` is also a common LaTeX delimiter, the preprocessor must first identify matched math spans (`$...$`, `$$...$$`, and peer delimiters already covered by Spoke math parsing) and exclude those `$` characters from currency expansion. An unmatched `$` that is followed by a number is treated as currency. Apply the same matched-span-vs-amount pattern to other common money symbols (at least `€`, `£`, `¥`) where they likewise collide with notation or need amount expansion. Prefer deterministic regex / span matching over heuristics.
 
 ---
@@ -154,9 +154,9 @@ Different listening contexts require different handling. These rules are exposed
 
 ### TTS-02.1 Leetspeak Decoding Mode
 ###### req-tts-02-1
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-tts-02-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-02-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** `leetspeak_decoding_mode`: `smart_verify` (default), `aggressive`, `verbatim_spell`.
+**Notes:** `leetspeak_decoding_mode`: `smart_verify` (default), `aggressive`, `verbatim_spell`. Lev verified 2026-11-03.
 **Summary:** Leetspeak Decoding Mode Settings Flag
 Controls how the engine interprets alphanumeric substitutions within words (e.g. `n00b`, `1337`, `h4ck3r`):
 *   **`"smart_verify"` (Recommended Default):** Substitutes numbers for letters (`0` $\to$ `o`, `3` $\to$ `e`, `7` $\to$ `t`), but *only* pronounces as a word if the resulting string matches a validated dictionary word. Otherwise, falls back to spelling.
