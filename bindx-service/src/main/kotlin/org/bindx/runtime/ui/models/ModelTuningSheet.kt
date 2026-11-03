@@ -273,7 +273,15 @@ fun ModelTuningSheet(
     var selectedTts by remember(model.modelId) {
         mutableStateOf(savedTts ?: ttsDefault ?: Lfm3DepthManifest.NPU)
     }
-    var advancedExpanded by remember { mutableStateOf(false) }
+    var coreExpanded by remember {
+        mutableStateOf(tuningSectionExpandedByDefault(TuningSheetSection.CORE))
+    }
+    var samplingExpanded by remember {
+        mutableStateOf(tuningSectionExpandedByDefault(TuningSheetSection.SAMPLING))
+    }
+    var hardwareExpanded by remember {
+        mutableStateOf(tuningSectionExpandedByDefault(TuningSheetSection.HARDWARE))
+    }
 
     val tuningBudget = remember { readTuningMemoryBudget(app) }
     val accelerator = contextLoadAccelerator(model.fileUriString, selectedAccel)
@@ -328,6 +336,7 @@ fun ModelTuningSheet(
     var maxTokensHighlight by remember { mutableStateOf(maxTokensFocused) }
     androidx.compose.runtime.LaunchedEffect(maxTokensFocused) {
         if (maxTokensFocused) {
+            coreExpanded = true
             kotlinx.coroutines.delay(400)
             maxTokensBring.bringIntoView()
             kotlinx.coroutines.delay(3000)
@@ -438,224 +447,253 @@ fun ModelTuningSheet(
                             sidecarNames = sidecarNames,
                             contextWindow = model.contextWindow,
                         )
-                        if (!isTextToImage && !isTts) {
-                            val weightHeader = remember(model.fileUriString) {
-                                ModelWeightHeader.read(model.fileUriString)
+                        val sections = tuningSheetSections(
+                            textLikeSampling = isTextLikeSampling,
+                            textToImage = isTextToImage,
+                            tts = isTts,
+                        )
+                        if (TuningSheetSection.CORE in sections) {
+                            TuningSection(
+                                title = tuningSectionTitle(TuningSheetSection.CORE),
+                                expanded = coreExpanded,
+                                onExpandedChange = { coreExpanded = it },
+                            ) {
+                                if (isTextLikeSampling) {
+                                    ModelCoreGenerationKnobs(
+                                        maxTokens = maxTokens,
+                                        onMaxTokensChange = { maxTokens = it },
+                                        maxTokensModifier = Modifier
+                                            .then(
+                                                if (maxTokensHighlight) {
+                                                    Modifier
+                                                        .border(1.5.dp, Color(0xFFFFB74D), RoundedCornerShape(10.dp))
+                                                        .padding(6.dp)
+                                                } else {
+                                                    Modifier
+                                                },
+                                            )
+                                            .bringIntoViewRequester(maxTokensBring),
+                                        maxTokensImportant = maxTokensImportant,
+                                        onMaxTokensImportantChange = { maxTokensImportant = it },
+                                        thinkingTier = thinkingTier,
+                                        onThinkingTierChange = {
+                                            thinkingTier = it
+                                            val b = ThinkingBudget.effective(it, contextSize, 0, thinkingCustom)
+                                            if (b > 0 && maxTokens < b) maxTokens = b.toFloat()
+                                        },
+                                        thinkingCustom = thinkingCustom,
+                                        onThinkingCustomChange = {
+                                            thinkingCustom = it
+                                            val b = ThinkingBudget.effective(thinkingTier, contextSize, 0, it)
+                                            if (b > 0 && maxTokens < b) maxTokens = b.toFloat()
+                                        },
+                                        contextTokens = contextSize,
+                                        thinkingImportant = maxThoughtTokensImportant,
+                                        onThinkingImportantChange = { maxThoughtTokensImportant = it },
+                                    )
+                                }
+                                if (isTextToImage) {
+                                    ModelDiffusionKnobs(
+                                        steps = diffusionSteps,
+                                        onStepsChange = { diffusionSteps = it },
+                                        stepsImportant = stepsImportant,
+                                        onStepsImportantChange = { stepsImportant = it },
+                                        cfgScale = diffusionCfg,
+                                        onCfgScaleChange = { diffusionCfg = it },
+                                        cfgImportant = cfgImportant,
+                                        onCfgImportantChange = { cfgImportant = it },
+                                        seed = diffusionSeed,
+                                        onSeedChange = { diffusionSeed = it },
+                                        seedImportant = seedImportant,
+                                        onSeedImportantChange = { seedImportant = it },
+                                        negativePrompt = negativePrompt,
+                                        onNegativePromptChange = { negativePrompt = it },
+                                        negativeImportant = negativeImportant,
+                                        onNegativeImportantChange = { negativeImportant = it },
+                                        inspectAllSteps = inspectAllSteps,
+                                        onInspectAllStepsChange = { inspectAllSteps = it },
+                                        defaultSteps = defaultSteps,
+                                        defaultCfg = defaultCfg,
+                                    )
+                                }
+                                if (isTts) {
+                                    val availableVoices = remember(model.modelId) {
+                                        val discovered = org.bindx.runtime.storage.ManifestPackGrouper.getOrResolveVoices(model.modelId, model.fileUriString)
+                                        org.bindx.runtime.common.ui.VoiceNames.normalizeAndGroup(discovered)
+                                    }
+                                    TtsOptionsContent(
+                                        options = ttsOptions,
+                                        onOptionsChanged = { ttsOptions = it },
+                                        availableVoicePrompts = availableVoices,
+                                        isPhononModel = model.modelId.contains("phonon", ignoreCase = true),
+                                    )
+                                }
                             }
-                            val contextSliderMax = if (linearContext) {
-                                val weights = weightHeader.weightBytes.takeIf { it > 0L } ?: model.sizeBytes
-                                val declared = maxOf(model.contextWindow, weightHeader.declaredContext)
-                                maxContextSliderTokens(weights, tuningBudget.totalMemBytes, weightHeader.layout, declared)
-                            } else {
-                                TEXT_CONTEXT_SLIDER_MAX
-                            }
-                            ModelContextKnob(
-                                contextSize = contextSize,
-                                onContextSizeChange = { contextSize = it },
-                                contextSteps = contextSteps,
-                                linear = linearContext,
-                                recommendedContext = recommendedContext,
-                                recommendedSource = ModelTuningPrefs.contextSourceLabel(model.contextWindow, model.hasSidecar),
-                                budgetWarning = contextBudget?.warning,
-                                lmkdNote = lmkdNote,
-                                sliderMax = contextSliderMax,
-                            )
-                            ModelThreadKnob(
-                                threadCount = threadCount,
-                                onThreadCountChange = { threadCount = it },
-                                maxThreads = maxThreads,
-                                deviceDefaultThreads = deviceDefaultThreads,
-                            )
-                            ModelAccelerationCards(
-                                selected = selectedAccel,
-                                onSelected = { selectedAccel = it },
-                                modelFormat = modelFormat,
-                                ggufGpuAvailable = ggufGpuAvailable,
-                            )
-                            if (ttsDefault != null) {
-                                ModelTtsBackendRow(
-                                    selected = selectedTts,
-                                    onSelected = { selectedTts = it },
+                        }
+                        if (TuningSheetSection.SAMPLING in sections) {
+                            TuningSection(
+                                title = tuningSectionTitle(TuningSheetSection.SAMPLING),
+                                expanded = samplingExpanded,
+                                onExpandedChange = { samplingExpanded = it },
+                            ) {
+                                ModelSamplingParameterKnobs(
+                                    temperature = temperature,
+                                    onTemperatureChange = { temperature = it },
+                                    temperatureImportant = temperatureImportant,
+                                    onTemperatureImportantChange = { temperatureImportant = it },
+                                    topK = topK,
+                                    onTopKChange = { topK = it },
+                                    defaultTemperature = defaultTemperature,
+                                    defaultTopK = defaultTopK,
+                                    defaultsFromModel = model.defaultTemperature != null || model.defaultTopK != null,
+                                    topP = topP,
+                                    onTopPChange = { topP = it },
                                 )
                             }
-                        } else if (isTextToImage) {
-                            // Dedicated NPU Card (IMG-01.2.2)
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFF14241B)),
-                                border = BorderStroke(1.dp, Color(0xFF00E676).copy(alpha = 0.5f)),
+                        }
+                        if (TuningSheetSection.HARDWARE in sections) {
+                            TuningSection(
+                                title = tuningSectionTitle(TuningSheetSection.HARDWARE),
+                                expanded = hardwareExpanded,
+                                onExpandedChange = { hardwareExpanded = it },
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Bolt,
-                                        contentDescription = "Dedicated Qualcomm NPU",
-                                        tint = Color(0xFF00E676),
-                                        modifier = Modifier.size(24.dp),
+                                if (!isTextToImage && !isTts) {
+                                    val weightHeader = remember(model.fileUriString) {
+                                        ModelWeightHeader.read(model.fileUriString)
+                                    }
+                                    val contextSliderMax = if (linearContext) {
+                                        val weights = weightHeader.weightBytes.takeIf { it > 0L } ?: model.sizeBytes
+                                        val declared = maxOf(model.contextWindow, weightHeader.declaredContext)
+                                        maxContextSliderTokens(weights, tuningBudget.totalMemBytes, weightHeader.layout, declared)
+                                    } else {
+                                        TEXT_CONTEXT_SLIDER_MAX
+                                    }
+                                    ModelContextKnob(
+                                        contextSize = contextSize,
+                                        onContextSizeChange = { contextSize = it },
+                                        contextSteps = contextSteps,
+                                        linear = linearContext,
+                                        recommendedContext = recommendedContext,
+                                        recommendedSource = ModelTuningPrefs.contextSourceLabel(model.contextWindow, model.hasSidecar),
+                                        budgetWarning = contextBudget?.warning,
+                                        lmkdNote = lmkdNote,
+                                        sliderMax = contextSliderMax,
                                     )
-                                    Column {
-                                        Text(
-                                            "Hardware: Qualcomm Hexagon NPU",
-                                            color = Color(0xFF00E676),
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                        Text(
-                                            "Diffusion model graphs execute natively on the Qualcomm Hexagon NPU via QNN FastRPC. General CPU and GPU acceleration modes are not applicable.",
-                                            color = Color.LightGray,
-                                            fontSize = 11.sp,
+                                    ModelThreadKnob(
+                                        threadCount = threadCount,
+                                        onThreadCountChange = { threadCount = it },
+                                        maxThreads = maxThreads,
+                                        deviceDefaultThreads = deviceDefaultThreads,
+                                    )
+                                    ModelAccelerationCards(
+                                        selected = selectedAccel,
+                                        onSelected = { selectedAccel = it },
+                                        modelFormat = modelFormat,
+                                        ggufGpuAvailable = ggufGpuAvailable,
+                                    )
+                                    if (ttsDefault != null) {
+                                        ModelTtsBackendRow(
+                                            selected = selectedTts,
+                                            onSelected = { selectedTts = it },
                                         )
                                     }
-                                }
-                            }
-
-                            ModelDiffusionKnobs(
-                                steps = diffusionSteps,
-                                onStepsChange = { diffusionSteps = it },
-                                stepsImportant = stepsImportant,
-                                onStepsImportantChange = { stepsImportant = it },
-                                cfgScale = diffusionCfg,
-                                onCfgScaleChange = { diffusionCfg = it },
-                                cfgImportant = cfgImportant,
-                                onCfgImportantChange = { cfgImportant = it },
-                                seed = diffusionSeed,
-                                onSeedChange = { diffusionSeed = it },
-                                seedImportant = seedImportant,
-                                onSeedImportantChange = { seedImportant = it },
-                                negativePrompt = negativePrompt,
-                                onNegativePromptChange = { negativePrompt = it },
-                                negativeImportant = negativeImportant,
-                                onNegativeImportantChange = { negativeImportant = it },
-                                inspectAllSteps = inspectAllSteps,
-                                onInspectAllStepsChange = { inspectAllSteps = it },
-                                defaultSteps = defaultSteps,
-                                defaultCfg = defaultCfg,
-                            )
-                        }
-                        if (isTextLikeSampling) {
-                            ModelSamplingKnobs(
-                                maxTokens = maxTokens,
-                                onMaxTokensChange = { maxTokens = it },
-                                maxTokensModifier = Modifier
-                                    .then(
-                                        if (maxTokensHighlight) {
-                                            Modifier
-                                                .border(1.5.dp, Color(0xFFFFB74D), RoundedCornerShape(10.dp))
-                                                .padding(6.dp)
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
-                                    .bringIntoViewRequester(maxTokensBring),
-                                maxTokensImportant = maxTokensImportant,
-                                onMaxTokensImportantChange = { maxTokensImportant = it },
-                                thinkingTier = thinkingTier,
-                                onThinkingTierChange = {
-                                    thinkingTier = it
-                                    val b = ThinkingBudget.effective(it, contextSize, 0, thinkingCustom)
-                                    if (b > 0 && maxTokens < b) maxTokens = b.toFloat()
-                                },
-                                thinkingCustom = thinkingCustom,
-                                onThinkingCustomChange = {
-                                    thinkingCustom = it
-                                    val b = ThinkingBudget.effective(thinkingTier, contextSize, 0, it)
-                                    if (b > 0 && maxTokens < b) maxTokens = b.toFloat()
-                                },
-                                contextTokens = contextSize,
-                                thinkingImportant = maxThoughtTokensImportant,
-                                onThinkingImportantChange = { maxThoughtTokensImportant = it },
-                                temperature = temperature,
-                                onTemperatureChange = { temperature = it },
-                                temperatureImportant = temperatureImportant,
-                                onTemperatureImportantChange = { temperatureImportant = it },
-                                topK = topK,
-                                onTopKChange = { topK = it },
-                                defaultTemperature = defaultTemperature,
-                                defaultTopK = defaultTopK,
-                                defaultsFromModel = model.defaultTemperature != null || model.defaultTopK != null,
-                                topP = topP,
-                                onTopPChange = { topP = it },
-                                advancedExpanded = advancedExpanded,
-                                onAdvancedExpandedChange = { advancedExpanded = it },
-                            )
-                        }
-                        if (isVision) {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E2836)),
-                                border = BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.3f)),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Row(
+                                } else if (isTextToImage) {
+                                    Card(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = CardDefaults.cardColors(containerColor = Color(0xFF14241B)),
+                                        border = BorderStroke(1.dp, Color(0xFF00E676).copy(alpha = 0.5f)),
                                     ) {
-                                        Column {
-                                            Text(
-                                                "Vision Resolution Ceiling",
-                                                color = Color(0xFF80D8FF),
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold,
+                                        Row(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Bolt,
+                                                contentDescription = "Dedicated Qualcomm NPU",
+                                                tint = Color(0xFF00E676),
+                                                modifier = Modifier.size(24.dp),
                                             )
-                                            Text(
-                                                "Max long edge: ${visionMaxEdge}px",
-                                                color = Color.LightGray,
-                                                fontSize = 11.sp,
-                                            )
-                                        }
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Checkbox(
-                                                checked = visionMaxEdgeImportant,
-                                                onCheckedChange = { visionMaxEdgeImportant = it },
-                                                colors = CheckboxDefaults.colors(
-                                                    checkedColor = Color(0xFF00E676),
-                                                    checkmarkColor = Color.Black,
-                                                ),
-                                            )
-                                            Text("Important!", fontSize = 11.sp, color = Color.White)
-                                        }
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        ModelTuningPrefs.VISION_EDGE_PRESETS.forEach { preset ->
-                                            FilterChip(
-                                                selected = visionMaxEdge == preset,
-                                                onClick = { visionMaxEdge = preset },
-                                                label = { Text("${preset}px", fontSize = 11.sp) },
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = Color(0xFF80D8FF),
-                                                    selectedLabelColor = Color.Black,
-                                                ),
-                                            )
+                                            Column {
+                                                Text(
+                                                    "Hardware: Qualcomm Hexagon NPU",
+                                                    color = Color(0xFF00E676),
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                                Text(
+                                                    "Diffusion model graphs execute natively on the Qualcomm Hexagon NPU via QNN FastRPC. General CPU and GPU acceleration modes are not applicable.",
+                                                    color = Color.LightGray,
+                                                    fontSize = 11.sp,
+                                                )
+                                            }
                                         }
                                     }
                                 }
+                                if (isVision) {
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E2836)),
+                                        border = BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.3f)),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column {
+                                                    Text(
+                                                        "Vision Resolution Ceiling",
+                                                        color = Color(0xFF80D8FF),
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                    )
+                                                    Text(
+                                                        "Max long edge: ${visionMaxEdge}px",
+                                                        color = Color.LightGray,
+                                                        fontSize = 11.sp,
+                                                    )
+                                                }
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Checkbox(
+                                                        checked = visionMaxEdgeImportant,
+                                                        onCheckedChange = { visionMaxEdgeImportant = it },
+                                                        colors = CheckboxDefaults.colors(
+                                                            checkedColor = Color(0xFF00E676),
+                                                            checkmarkColor = Color.Black,
+                                                        ),
+                                                    )
+                                                    Text("Important!", fontSize = 11.sp, color = Color.White)
+                                                }
+                                            }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                ModelTuningPrefs.VISION_EDGE_PRESETS.forEach { preset ->
+                                                    FilterChip(
+                                                        selected = visionMaxEdge == preset,
+                                                        onClick = { visionMaxEdge = preset },
+                                                        label = { Text("${preset}px", fontSize = 11.sp) },
+                                                        colors = FilterChipDefaults.filterChipColors(
+                                                            selectedContainerColor = Color(0xFF80D8FF),
+                                                            selectedLabelColor = Color.Black,
+                                                        ),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                ModelRamFootprintCard(ram)
                             }
                         }
-                        if (isTts) {
-                            val availableVoices = remember(model.modelId) {
-                                val discovered = org.bindx.runtime.storage.ManifestPackGrouper.getOrResolveVoices(model.modelId, model.fileUriString)
-                                org.bindx.runtime.common.ui.VoiceNames.normalizeAndGroup(discovered)
-                            }
-                            TtsOptionsContent(
-                                options = ttsOptions,
-                                onOptionsChanged = { ttsOptions = it },
-                                availableVoicePrompts = availableVoices,
-                                isPhononModel = model.modelId.contains("phonon", ignoreCase = true),
-                            )
-                        }
-                        ModelRamFootprintCard(ram)
                         ModelTuningPrivacyNote()
                     }
 

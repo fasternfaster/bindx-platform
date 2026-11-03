@@ -1,19 +1,13 @@
 package org.bindx.runtime.ui.models
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -30,14 +24,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
-/** Reply-length slider, thinking tier, plus the advanced temperature / top-k / top-p group. */
+/** Reply-length slider and thinking tier. Sampling knobs live in [ModelSamplingParameterKnobs]. */
 @Composable
-internal fun ModelSamplingKnobs(
+internal fun ModelCoreGenerationKnobs(
     maxTokens: Float,
     onMaxTokensChange: (Float) -> Unit,
     maxTokensImportant: Boolean,
@@ -49,28 +42,10 @@ internal fun ModelSamplingKnobs(
     contextTokens: Int,
     thinkingImportant: Boolean,
     onThinkingImportantChange: (Boolean) -> Unit,
-    temperature: Float,
-    onTemperatureChange: (Float) -> Unit,
-    temperatureImportant: Boolean,
-    onTemperatureImportantChange: (Boolean) -> Unit,
-    topK: Float,
-    onTopKChange: (Float) -> Unit,
-    topP: Float,
-    onTopPChange: (Float) -> Unit,
-    advancedExpanded: Boolean,
-    onAdvancedExpandedChange: (Boolean) -> Unit,
-    defaultTemperature: Float = ModelTuningPrefs.DEFAULT_TEMPERATURE,
-    defaultTopK: Int = ModelTuningPrefs.DEFAULT_TOP_K,
-    /** True when the defaults come from the model file (GGUF general.sampling.*), not the hub. */
-    defaultsFromModel: Boolean = false,
     /** Applied to the max-tokens control, so a deep link can scroll to it and highlight it. */
     maxTokensModifier: Modifier = Modifier,
 ) {
-    val defaultSuffix = if (defaultsFromModel) " (from model)" else ""
     val maxEntry = rememberExactEntry()
-    val temperatureEntry = rememberExactEntry()
-    val topKEntry = rememberExactEntry()
-    val topPEntry = rememberExactEntry()
     val rawThoughtBudget = ThinkingBudget.effective(thinkingTier, contextTokens, 0, thinkingCustom)
     val thoughtBudget = if (rawThoughtBudget > 0) rawThoughtBudget else 0
     val minMaxTokens = maxOf(ModelTuningPrefs.MAX_TOKENS_MIN, thoughtBudget)
@@ -154,35 +129,29 @@ internal fun ModelSamplingKnobs(
         important = thinkingImportant,
         onImportantChange = onThinkingImportantChange,
     )
+}
 
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onAdvancedExpandedChange(!advancedExpanded) }
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                "Advanced (optional)",
-                color = Color(0xFF80D8FF),
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-            )
-            Icon(
-                if (advancedExpanded) {
-                    Icons.Default.KeyboardArrowUp
-                } else {
-                    Icons.Default.KeyboardArrowDown
-                },
-                contentDescription = if (advancedExpanded) "Collapse advanced" else "Expand advanced",
-                tint = Color(0xFF80D8FF),
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        AnimatedVisibility(visible = advancedExpanded) {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+/** Creativity, top-k, and top-p. The sheet section supplies the collapse. */
+@Composable
+internal fun ModelSamplingParameterKnobs(
+    temperature: Float,
+    onTemperatureChange: (Float) -> Unit,
+    temperatureImportant: Boolean,
+    onTemperatureImportantChange: (Boolean) -> Unit,
+    topK: Float,
+    onTopKChange: (Float) -> Unit,
+    topP: Float,
+    onTopPChange: (Float) -> Unit,
+    defaultTemperature: Float = ModelTuningPrefs.DEFAULT_TEMPERATURE,
+    defaultTopK: Int = ModelTuningPrefs.DEFAULT_TOP_K,
+    /** True when the defaults come from the model file (GGUF general.sampling.*), not the hub. */
+    defaultsFromModel: Boolean = false,
+) {
+    val defaultSuffix = if (defaultsFromModel) " (from model)" else ""
+    val temperatureEntry = rememberExactEntry()
+    val topKEntry = rememberExactEntry()
+    val topPEntry = rememberExactEntry()
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column {
                     TuningKnobLabel(
                         title = "Creativity",
@@ -370,8 +339,6 @@ internal fun ModelSamplingKnobs(
                     }
                     Text("Default: ${ModelTuningPrefs.DEFAULT_TOP_P}", fontSize = 11.sp, color = Color.Gray)
                 }
-            }
-        }
     }
 }
 

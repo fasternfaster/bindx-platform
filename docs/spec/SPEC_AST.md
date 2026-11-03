@@ -535,9 +535,9 @@ Users can toggle loaded models globally or per calling application. Disabled mod
 
 #### AST-05.4.1 Reactive Model Card Cache Invalidation
 ###### req-ast-05-4-1
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-05-4-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-4-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** [Task 3.10](../ROADMAP.md#phase-3-declarative-recipe-flow-dynamic-dispatcher--storage-ast-01ast-05): Refreshes displayed cache sizes on ON_RESUME or directory modifications (fixes stale Compose cacheBytes).
+**Notes:** Shipped 2026-11-03. `ModelCacheRefreshTest` passed 5/0 on `b38a4bb4`. The card recomputes cache size on resume and when `litert_cache` or a file in the cache/files root changes. The Models screen was not opened.
 *   **Reactive Model Card Cache Invalidation ([`AST-05.4.1`](#req-ast-05-4-1)):** Refresh model card cache sizes on `Lifecycle.Event.ON_RESUME` or directory modification observation so displayed shader/cache sizes update immediately following internal or external cache purges (resolving stale `cacheBytes` in Compose `remember`).
 
 #### AST-05.4.2 Model Card Accelerator Chip Immediate Refresh

@@ -423,18 +423,18 @@ Vector embeddings runtime (`all-MiniLM-L6-v2`, `bge-micro`) for local semantic s
 
 ### ENG-16.3 Model Tuning & Sampling Controls
 ###### req-eng-16-3
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-16-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-16-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Modernized tuning sheet controls
+**Notes:** Collapsible sections are in progress under ENG-16.3.1. Sampling steps, numeric entry, and the context-budget warning are shipped.
 **Summary:** Model Tuning & Sampling Controls UI Redesign
 
 #### ENG-16.3.1 UI Hierarchy & Progressive Disclosure
 ###### req-eng-16-3-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-16-3-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-16-3-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Categorized parameter layout
-**Summary:** Progressive Disclosure Tabs (Core, Sampling, Hardware)
-*   **UI Hierarchy & Progressive Disclosure ([`ENG-16.3.1`](#req-eng-16-3-1)):** Replace flat slider lists with structured collapsible categories or tabs (*Core Generation*, *Sampling Parameters*, *Hardware & Memory*) to maintain clean readability while supporting granular parameter control.
+**Notes:** In progress. Three collapsible sections. Core Generation and Hardware & Memory start open. Sampling Parameters starts closed.
+**Summary:** Collapsible sections (Core Generation, Sampling Parameters, Hardware & Memory)
+*   **UI Hierarchy & Progressive Disclosure ([`ENG-16.3.1`](#req-eng-16-3-1)):** The tuning sheet groups its controls into collapsible sections named Core Generation, Sampling Parameters, and Hardware & Memory. Core Generation and Hardware & Memory start open. Sampling Parameters starts closed. The context slider, its numeric entry, and the context-budget warning stay as they are inside Hardware & Memory.
 *   **Modality-Aware Context Window:** Text and vision `n_ctx` is a linear slider from 512 with step 512 (recommended 4096 or the sidecar value). The top step is the largest multiple of 512, at most the model's own context length and at most 262144, where weights + KV cache + scratch leave 2 GB of the phone's RAM free. A model that declares nothing above 32768 keeps that top. KV geometry is read from the GGUF header (`attention.head_count_kv`, `attention.key_length`, `attention.sliding_window_pattern`, `shortconv.l_cache`) or from `llm` in `manifest.json`. A layer with no KV heads keeps a fixed conv state. A sliding-window layer caches only its window. The other layers grow with context at FP16. When neither file has those keys, the dense per-token estimate is used. The model name is not used. Unread RAM keeps the top at 32768. The slider does not snap to powers of two. TTS/STT stay on 512 to 2048 (recommended 512). A precise value uses [`ENG-16.3.3`](#req-eng-16-3-3).
 *   **CPU Threads:** Default is calculated as `cores / 2` clamped to `[2, 8]`, labeled `Default: N (device)`.
 
