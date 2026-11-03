@@ -34,34 +34,13 @@ internal class HubBatchStt(
     private val hubClientProvider: (() -> BindXClient?)?,
     private val host: Host,
 ) {
-    interface Host {
-        val auditSessionId: String?
-        var hubRecording: Boolean
-        var hubDiscarded: Boolean
-        var speechStartTime: Long
-        var bargePreroll: ShortArray?
+    interface Host : HubSttHostShared {
         fun bargeRingSnapshot(): ShortArray
-        fun clearBargeRing()
         fun releaseBargeRecord()
-        fun onError(message: String)
-        fun onSpeechPartial(text: String)
-        fun onSpeechResult(text: String)
         fun onTranscribing()
-        fun onRms(level: Float)
         fun postToMain(block: () -> Unit)
-        fun discardHubSttRecord()
-        fun stopListeningInternal()
-        fun beginSttCapture()
-        fun appendSttPcm(bytes: ByteArray)
-        fun finalizeSttCaptureWav(): ByteArray?
         fun captureHasPcm(): Boolean
         fun preferredSttModelId(): String? = null
-
-        /** When false, keep recording until user stop or max duration (dictation). */
-        fun autoEndpointOnSilence(): Boolean = true
-
-        /** IPC-01.2 Hub InferenceStatus for parking chrome (LOADING/WARMING/GENERATING/IDLE). */
-        fun onHubStatusUpdate(statusCode: Int, detailMessage: String?) {}
     }
 
     private val TAG = "SpokeAudioAssistant"
@@ -467,7 +446,9 @@ internal class HubBatchStt(
                     }
 
                     is InferenceEvent.Token -> buf.append(event.text)
+
                     is InferenceEvent.Error -> failed = event.message
+
                     else -> Unit
                 }
             }
@@ -483,14 +464,18 @@ internal class HubBatchStt(
         }
         withContext(Dispatchers.Main) { host.onHubStatusUpdate(0, null) }
         val ms = System.currentTimeMillis() - t0
-        val transcript = if (failed != null) null else try {
-            SpeechInTranscription.transcript(buf.toString())
-        } catch (e: IllegalArgumentException) {
-            failed = e.message
+        val transcript = if (failed != null) {
             null
-        } catch (e: IllegalStateException) {
-            failed = e.message
-            null
+        } else {
+            try {
+                SpeechInTranscription.transcript(buf.toString())
+            } catch (e: IllegalArgumentException) {
+                failed = e.message
+                null
+            } catch (e: IllegalStateException) {
+                failed = e.message
+                null
+            }
         }
         if (transcript == null) {
             val msg = failed ?: "Speech-in transcription failed."

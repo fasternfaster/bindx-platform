@@ -44,6 +44,31 @@ enum class TtsPlaybackState {
     PAUSED,
 }
 
+/** Fields and callbacks that streaming and batch Hub STT both write on [AudioAssistant]. */
+internal interface HubSttHostShared {
+    val auditSessionId: String?
+    var hubRecording: Boolean
+    var hubDiscarded: Boolean
+    var speechStartTime: Long
+    var bargePreroll: ShortArray?
+    fun clearBargeRing()
+    fun onError(message: String)
+    fun onSpeechPartial(text: String)
+    fun onSpeechResult(text: String)
+
+    /** Forward Hub IPC-01.2 InferenceStatus into parking. Never invent a status from Ready, Final, or the mic. A first Partial may deduce GENERATING ahead of code 4. */
+    fun onHubStatusUpdate(statusCode: Int, detailMessage: String?)
+    fun discardHubSttRecord()
+    fun stopListeningInternal()
+    fun beginSttCapture()
+    fun appendSttPcm(bytes: ByteArray)
+
+    /** When false, dictation keeps the mic open until the user stops it. */
+    fun autoEndpointOnSilence(): Boolean
+    fun onRms(level: Float)
+    fun finalizeSttCaptureWav(): ByteArray?
+}
+
 class AudioAssistant(
     private val context: Context,
     private val hubClientProvider: (() -> BindXClient?)? = null,
@@ -243,7 +268,7 @@ class AudioAssistant(
     val isHubSttRecording: Boolean get() = hubSttRecording
     val isHubSttBusy: Boolean get() =
         hubSttRecording || hubBatch.transcribeJob?.isActive == true || stream.streamJob?.isActive == true
-    private val streamHost: HubStreamingStt.Host = object : HubStreamingStt.Host {
+    private inner class HubSttHostSharedImpl : HubSttHostShared {
         override val auditSessionId: String? get() = this@AudioAssistant.auditSessionId
         override var hubRecording: Boolean
             get() = hubSttRecording
@@ -265,28 +290,17 @@ class AudioAssistant(
             set(value) {
                 barge.lastBargeInPreroll = value
             }
-        override var bargeConfirmText: String?
-            get() = barge.lastBargeConfirmText
-            set(value) {
-                barge.lastBargeConfirmText = value
-            }
         override fun clearBargeRing() {
             barge.bargeInRing.clear()
         }
         override fun onError(message: String) {
-            onError?.invoke(message)
+            this@AudioAssistant.onError?.invoke(message)
         }
         override fun onSpeechPartial(text: String) {
             this@AudioAssistant.onSpeechPartial?.invoke(text)
         }
         override fun onSpeechResult(text: String) {
             this@AudioAssistant.onSpeechResult(text)
-        }
-        override fun onSttGettingReady() {
-            this@AudioAssistant.onSttGettingReady?.invoke()
-        }
-        override fun onSttReady() {
-            this@AudioAssistant.onSttReady?.invoke()
         }
         override fun onHubStatusUpdate(statusCode: Int, detailMessage: String?) {
             this@AudioAssistant.onHubStatusUpdate?.invoke(statusCode, detailMessage)
@@ -296,18 +310,6 @@ class AudioAssistant(
         }
         override fun stopListeningInternal() {
             this@AudioAssistant.stopListeningInternal()
-        }
-        override fun destroyWarmedSpeechRecognizer() {
-            platform.destroyWarmed()
-        }
-        override fun ensureVoipSession(): VoipSessionManager? = this@AudioAssistant.ensureVoipSession()
-        override fun voipSession(): VoipSessionManager? = voip.current
-        override fun hubSttAvailable(): Boolean = this@AudioAssistant.hubSttAvailable()
-        override fun startBatchListening() {
-            this@AudioAssistant.hubBatch.start()
-        }
-        override fun startPlatformListening() {
-            this@AudioAssistant.platform.start()
         }
         override fun beginSttCapture() {
             this@AudioAssistant.beginSttCapture()
@@ -321,6 +323,33 @@ class AudioAssistant(
         }
         override fun finalizeSttCaptureWav(): ByteArray? = this@AudioAssistant.finalizeSttCaptureWav()
     }
+
+    private val hubSttShared = HubSttHostSharedImpl()
+    private val streamHost: HubStreamingStt.Host = object : HubStreamingStt.Host, HubSttHostShared by hubSttShared {
+        override var bargeConfirmText: String?
+            get() = barge.lastBargeConfirmText
+            set(value) {
+                barge.lastBargeConfirmText = value
+            }
+        override fun onSttGettingReady() {
+            this@AudioAssistant.onSttGettingReady?.invoke()
+        }
+        override fun onSttReady() {
+            this@AudioAssistant.onSttReady?.invoke()
+        }
+        override fun destroyWarmedSpeechRecognizer() {
+            platform.destroyWarmed()
+        }
+        override fun ensureVoipSession(): VoipSessionManager? = this@AudioAssistant.ensureVoipSession()
+        override fun voipSession(): VoipSessionManager? = voip.current
+        override fun hubSttAvailable(): Boolean = this@AudioAssistant.hubSttAvailable()
+        override fun startBatchListening() {
+            this@AudioAssistant.hubBatch.start()
+        }
+        override fun startPlatformListening() {
+            this@AudioAssistant.platform.start()
+        }
+    }
     private val stream: HubStreamingStt = HubStreamingStt(
         context = context,
         scope = scope,
@@ -328,72 +357,19 @@ class AudioAssistant(
         host = streamHost,
     )
 
-    private val batchHost: HubBatchStt.Host = object : HubBatchStt.Host {
-        override val auditSessionId: String? get() = this@AudioAssistant.auditSessionId
-        override var hubRecording: Boolean
-            get() = hubSttRecording
-            set(value) {
-                hubSttRecording = value
-            }
-        override var hubDiscarded: Boolean
-            get() = hubSttDiscarded
-            set(value) {
-                hubSttDiscarded = value
-            }
-        override var speechStartTime: Long
-            get() = this@AudioAssistant.speechStartTime
-            set(value) {
-                this@AudioAssistant.speechStartTime = value
-            }
-        override var bargePreroll: ShortArray?
-            get() = barge.lastBargeInPreroll
-            set(value) {
-                barge.lastBargeInPreroll = value
-            }
+    private val batchHost: HubBatchStt.Host = object : HubBatchStt.Host, HubSttHostShared by hubSttShared {
         override fun bargeRingSnapshot(): ShortArray = barge.bargeInRing.snapshot()
-        override fun clearBargeRing() {
-            barge.bargeInRing.clear()
-        }
         override fun releaseBargeRecord() {
             barge.releaseBargeInRecord()
-        }
-        override fun onError(message: String) {
-            onError?.invoke(message)
-        }
-        override fun onSpeechPartial(text: String) {
-            this@AudioAssistant.onSpeechPartial?.invoke(text)
-        }
-        override fun onSpeechResult(text: String) {
-            this@AudioAssistant.onSpeechResult(text)
         }
         override fun onTranscribing() {
             this@AudioAssistant.onTranscribing?.invoke()
         }
-        override fun onRms(level: Float) {
-            this@AudioAssistant.onRmsChanged?.invoke(level)
-        }
         override fun postToMain(block: () -> Unit) {
             mainHandler.post(block)
         }
-        override fun discardHubSttRecord() {
-            this@AudioAssistant.discardHubSttRecord()
-        }
-        override fun stopListeningInternal() {
-            this@AudioAssistant.stopListeningInternal()
-        }
-        override fun beginSttCapture() {
-            this@AudioAssistant.beginSttCapture()
-        }
-        override fun appendSttPcm(bytes: ByteArray) {
-            this@AudioAssistant.appendSttPcm(bytes)
-        }
-        override fun finalizeSttCaptureWav(): ByteArray? = this@AudioAssistant.finalizeSttCaptureWav()
         override fun captureHasPcm(): Boolean = sttCapture.hasPcm()
         override fun preferredSttModelId(): String? = this@AudioAssistant.preferredSttModelId()
-        override fun autoEndpointOnSilence(): Boolean = this@AudioAssistant.autoEndpointOnSilence()
-        override fun onHubStatusUpdate(statusCode: Int, detailMessage: String?) {
-            this@AudioAssistant.onHubStatusUpdate?.invoke(statusCode, detailMessage)
-        }
     }
     private val hubBatch: HubBatchStt = HubBatchStt(
         scope = scope,
@@ -817,8 +793,7 @@ class AudioAssistant(
     fun injectStreamingSpeechFixture(wavPath: String? = null) = voiceTests.injectStreamingSpeechFixture(wavPath)
 
     /** Send the 16 kHz mono PCM16 WAV at [wavPath] through integrated speech-in (linked model or [modelId]). */
-    fun injectSpeechInFixture(wavPath: String, modelId: String?) =
-        hubBatch.transcribeLinkedFixture(java.io.File(wavPath).readBytes(), modelId)
+    fun injectSpeechInFixture(wavPath: String, modelId: String?) = hubBatch.transcribeLinkedFixture(java.io.File(wavPath).readBytes(), modelId)
 
     /** Deliver [text] as a finished device-recognizer turn. Does not open the microphone. */
     fun simulateVoiceTurn(text: String) = voiceTests.simulateVoiceTurn(text)

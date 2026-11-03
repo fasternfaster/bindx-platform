@@ -36,41 +36,20 @@ internal class HubStreamingStt(
     private val hubClientProvider: (() -> BindXClient?)?,
     private val host: Host,
 ) {
-    interface Host {
-        val auditSessionId: String?
-        var hubRecording: Boolean
-        var hubDiscarded: Boolean
-        var speechStartTime: Long
-        var bargePreroll: ShortArray?
+    interface Host : HubSttHostShared {
         var bargeConfirmText: String?
-        fun clearBargeRing()
-        fun onError(message: String)
-        fun onSpeechPartial(text: String)
-        fun onSpeechResult(text: String)
 
         /** STT worker/model loading — UI should show Getting ready... (no mic yet). */
         fun onSttGettingReady()
 
         /** STT ready — open mic / accept speech. */
         fun onSttReady()
-
-        /** Forward Hub IPC-01.2 InferenceStatus into parking — never invent from Ready/Final/mic; first Partial may deduce GENERATING ahead of code 4. */
-        fun onHubStatusUpdate(statusCode: Int, detailMessage: String?) {}
-        fun discardHubSttRecord()
-        fun stopListeningInternal()
         fun destroyWarmedSpeechRecognizer()
         fun ensureVoipSession(): VoipSessionManager?
         fun voipSession(): VoipSessionManager?
         fun hubSttAvailable(): Boolean
         fun startBatchListening()
         fun startPlatformListening()
-        fun beginSttCapture()
-        fun appendSttPcm(bytes: ByteArray)
-
-        /** Hold-for-review dictation: VAD gates chunk send only; never auto-closes the mic. */
-        fun autoEndpointOnSilence(): Boolean = true
-        fun onRms(level: Float) {}
-        fun finalizeSttCaptureWav(): ByteArray? = null
     }
 
     private val TAG = "SpokeAudioAssistant"
