@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -23,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -48,8 +46,8 @@ import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.ui.components.PlaygroundTelemetry
 import org.bindx.manager.ui.model.PlaygroundModel
 import org.bindx.runtime.common.attachment.ImageAttachmentHelper
-import org.bindx.runtime.common.attachment.ImageAttachmentPicker
 import org.bindx.runtime.common.attachment.ImageAttachmentMeta
+import org.bindx.runtime.common.attachment.ImageAttachmentPicker
 import org.bindx.runtime.common.frame.ImageFrameLoader
 import org.bindx.runtime.common.frame.RgbaFrame
 import org.bindx.runtime.common.frame.RgbaImage
@@ -57,12 +55,10 @@ import org.bindx.runtime.common.stats.TokenCounts
 import org.bindx.runtime.common.stats.TurnPhase
 import org.bindx.runtime.common.ui.BitmapGalleryActions
 import org.bindx.runtime.common.ui.FullscreenImageViewer
-import org.bindx.runtime.common.ui.chat.AssistantMessageBubble
 import org.bindx.runtime.common.ui.chat.ChatComposer
 import org.bindx.runtime.common.ui.chat.ComposerState
 import org.bindx.runtime.common.ui.chat.DraftImageAttachmentStrip
 import org.bindx.runtime.common.ui.chat.UserMessageBubble
-import org.bindx.runtime.common.ui.chat.pinFollowGrowth
 import org.bindx.runtime.common.ui.chat.rememberFollowStreamConnection
 
 object VisionPlaygroundDefaults {
@@ -738,51 +734,31 @@ fun VisionPlaygroundHarness(
                         }
                     }
                 } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .nestedScroll(streamFollow)
-                            .pinFollowGrowth(scrollState, followingBottom, followMaxPx)
-                            .verticalScroll(scrollState),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        for ((index, msg) in messages.withIndex()) {
-                            key(msg.id) {
-                                if (msg.role == ChatRole.USER) {
-                                    val reply = messages.getOrNull(index + 1)?.takeIf { it.role == ChatRole.ASSISTANT }
-                                    UserMessageBubble(
-                                        text = PlaygroundVideo.bubbleText(
-                                            PlaygroundAudio.bubbleText(msg.text, msg.audioClips, msg.audioMs),
-                                            if (msg.video != null) null else msg.videoLabel,
-                                        ),
-                                        video = msg.video,
-                                        videoProgress = msg.videoProgress,
-                                        attachments = msg.attachments,
-                                        captionSlot = { PlaygroundReadCaption(reply) },
-                                        onImageClick = { bmp, title, specs ->
-                                            fullscreenBitmap = bmp
-                                            fullscreenTitle = title
-                                            fullscreenSpecs = specs
-                                        },
-                                    )
-                                } else {
-                                    AssistantMessageBubble(
-                                        text = msg.text,
-                                        modelName = "${selectedModel.displayName} • Vision",
-                                        thinkingText = msg.thinkingText,
-                                        isGenerating = msg.isStreaming,
-                                        isStillThinking = msg.isStillThinking,
-                                        ttftMs = msg.telemetry?.ttftMs?.takeIf { msg.showsBubbleFooter() } ?: 0L,
-                                        tokensPerSec = msg.telemetry?.tokPerSec?.takeIf { msg.showsBubbleFooter() } ?: 0.0,
-                                        totalTokens = msg.telemetry?.totalTokens?.takeIf { msg.showsBubbleFooter() } ?: 0,
-                                        durationMs = msg.telemetry?.durationMs?.takeIf { msg.showsBubbleFooter() } ?: 0L,
-                                        modalityIcon = Icons.Default.Visibility,
-                                        modalityTint = Color(0xFF8B5CF6),
-                                        captionSlot = { PlaygroundTurnCaption(msg) },
-                                    )
-                                }
-                            }
-                        }
+                    PlaygroundTranscriptColumn(
+                        messages = messages,
+                        scrollState = scrollState,
+                        streamFollow = streamFollow,
+                        followingBottom = followingBottom,
+                        followMaxPx = followMaxPx,
+                        assistantModelName = "${selectedModel.displayName} • Vision",
+                        modalityIcon = Icons.Default.Visibility,
+                        modalityTint = Color(0xFF8B5CF6),
+                    ) { msg, reply ->
+                        UserMessageBubble(
+                            text = PlaygroundVideo.bubbleText(
+                                PlaygroundAudio.bubbleText(msg.text, msg.audioClips, msg.audioMs),
+                                if (msg.video != null) null else msg.videoLabel,
+                            ),
+                            video = msg.video,
+                            videoProgress = msg.videoProgress,
+                            attachments = msg.attachments,
+                            captionSlot = { PlaygroundReadCaption(reply) },
+                            onImageClick = { bmp, title, specs ->
+                                fullscreenBitmap = bmp
+                                fullscreenTitle = title
+                                fullscreenSpecs = specs
+                            },
+                        )
                     }
                 }
             }

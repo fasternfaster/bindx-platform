@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -21,7 +20,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -44,11 +42,9 @@ import org.bindx.manager.ui.model.PlaygroundModel
 import org.bindx.runtime.common.stats.TurnMetrics
 import org.bindx.runtime.common.stats.TurnPhase
 import org.bindx.runtime.common.stats.TurnPhaseMarks
-import org.bindx.runtime.common.ui.chat.AssistantMessageBubble
 import org.bindx.runtime.common.ui.chat.ChatComposer
 import org.bindx.runtime.common.ui.chat.ComposerState
 import org.bindx.runtime.common.ui.chat.UserMessageBubble
-import org.bindx.runtime.common.ui.chat.pinFollowGrowth
 import org.bindx.runtime.common.ui.chat.rememberFollowStreamConnection
 
 @Composable
@@ -375,38 +371,18 @@ fun TextPlaygroundHarness(
                     )
                 }
             } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .nestedScroll(streamFollow)
-                        .pinFollowGrowth(scrollState, followingBottom, followMaxPx)
-                        .verticalScroll(scrollState),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    for ((index, msg) in messages.withIndex()) {
-                        key(msg.id) {
-                            if (msg.role == ChatRole.USER) {
-                                val reply = messages.getOrNull(index + 1)?.takeIf { it.role == ChatRole.ASSISTANT }
-                                UserMessageBubble(
-                                    text = PlaygroundAudio.bubbleText(msg.text, msg.audioClips, msg.audioMs),
-                                    captionSlot = { PlaygroundReadCaption(reply) },
-                                )
-                            } else {
-                                AssistantMessageBubble(
-                                    text = msg.text,
-                                    modelName = selectedModel.displayName,
-                                    thinkingText = msg.thinkingText,
-                                    isGenerating = msg.isStreaming,
-                                    isStillThinking = msg.isStillThinking,
-                                    ttftMs = msg.telemetry?.ttftMs?.takeIf { msg.showsBubbleFooter() } ?: 0L,
-                                    tokensPerSec = msg.telemetry?.tokPerSec?.takeIf { msg.showsBubbleFooter() } ?: 0.0,
-                                    totalTokens = msg.telemetry?.totalTokens?.takeIf { msg.showsBubbleFooter() } ?: 0,
-                                    durationMs = msg.telemetry?.durationMs?.takeIf { msg.showsBubbleFooter() } ?: 0L,
-                                    captionSlot = { PlaygroundTurnCaption(msg) },
-                                )
-                            }
-                        }
-                    }
+                PlaygroundTranscriptColumn(
+                    messages = messages,
+                    scrollState = scrollState,
+                    streamFollow = streamFollow,
+                    followingBottom = followingBottom,
+                    followMaxPx = followMaxPx,
+                    assistantModelName = selectedModel.displayName,
+                ) { msg, reply ->
+                    UserMessageBubble(
+                        text = PlaygroundAudio.bubbleText(msg.text, msg.audioClips, msg.audioMs),
+                        captionSlot = { PlaygroundReadCaption(reply) },
+                    )
                 }
             }
         }
@@ -818,9 +794,9 @@ fun getProcessRssMb(context: Context): Long {
 }
 
 /** Puts every finished turn's metrics on the clipboard as a JSON array, oldest first. */
+
 /** The metrics of every finished reply, oldest first: what the panel averages and the copy button exports. */
-fun finishedTurnMetrics(messages: List<PlaygroundChatMessage>): List<TurnMetrics> =
-    messages.filter { it.role == ChatRole.ASSISTANT && !it.isStreaming }.mapNotNull { it.metrics }
+fun finishedTurnMetrics(messages: List<PlaygroundChatMessage>): List<TurnMetrics> = messages.filter { it.role == ChatRole.ASSISTANT && !it.isStreaming }.mapNotNull { it.metrics }
 
 fun copyPlaygroundMetrics(context: Context, messages: List<PlaygroundChatMessage>) {
     val turns = finishedTurnMetrics(messages)
