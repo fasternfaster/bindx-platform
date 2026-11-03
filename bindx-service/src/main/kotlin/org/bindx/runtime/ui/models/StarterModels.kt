@@ -1,7 +1,7 @@
 package org.bindx.runtime.ui.models
 
 import android.content.Context
-import org.json.JSONException
+import org.bindx.runtime.common.catalog.catalogModelsRoot
 import org.json.JSONObject
 
 /** One starter download. [matchKey] marks it installed when a local model's id or name contains it. */
@@ -17,19 +17,11 @@ object StarterModels {
     const val ASSET = "catalog/starter_models.json"
     const val SCHEMA_VERSION = 1
 
-    fun load(context: Context): StarterPack =
-        parse(context.assets.open(ASSET).bufferedReader().use { it.readText() })
+    fun load(context: Context): StarterPack = parse(context.assets.open(ASSET).bufferedReader().use { it.readText() })
 
     fun parse(json: String): StarterPack {
-        val root = try {
-            JSONObject(json)
-        } catch (e: JSONException) {
-            throw IllegalStateException("$ASSET is not valid JSON: ${e.message}", e)
-        }
-        val version = root.optInt("schema_version", -1)
-        check(version == SCHEMA_VERSION) { "$ASSET: schema_version must be $SCHEMA_VERSION (found $version)" }
-        val arr = root.optJSONArray("models") ?: fail("missing \"models\" array")
-        check(arr.length() > 0) { "$ASSET: \"models\" is empty" }
+        val root = catalogModelsRoot(json, ASSET, SCHEMA_VERSION)
+        val arr = root.getJSONArray("models")
         val models = List(arr.length()) { i ->
             val o = arr.optJSONObject(i) ?: fail("models[$i] must be an object")
             val url = o.str("download_url", "models[$i]")
@@ -41,8 +33,7 @@ object StarterModels {
     }
 
     /** Installed when a local model id or display name contains the entry's match key. */
-    fun isInstalled(entry: StarterModel, localIdsAndNames: List<Pair<String, String>>): Boolean =
-        localIdsAndNames.any { (id, name) -> id.contains(entry.matchKey, ignoreCase = true) || name.contains(entry.matchKey, ignoreCase = true) }
+    fun isInstalled(entry: StarterModel, localIdsAndNames: List<Pair<String, String>>): Boolean = localIdsAndNames.any { (id, name) -> id.contains(entry.matchKey, ignoreCase = true) || name.contains(entry.matchKey, ignoreCase = true) }
 
     private fun JSONObject.str(key: String, at: String): String {
         val v = opt(key)

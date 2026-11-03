@@ -3,8 +3,8 @@ package org.bindx.manager.ui.data
 import android.content.Context
 import androidx.compose.ui.graphics.Color
 import org.bindx.manager.ui.model.CatalogModel
+import org.bindx.runtime.common.catalog.catalogModelsRoot
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 
 /** The "Get Started" quick starter: one catalog model plus short highlight bullets. */
@@ -31,19 +31,11 @@ object ModelCatalog {
     const val SCHEMA_VERSION = 1
     private val TIERS = setOf("NANO", "SMALL", "MEDIUM", "LARGE")
 
-    fun load(context: Context): CatalogConfig =
-        parse(context.assets.open(ASSET).bufferedReader().use { it.readText() })
+    fun load(context: Context): CatalogConfig = parse(context.assets.open(ASSET).bufferedReader().use { it.readText() })
 
     fun parse(json: String): CatalogConfig {
-        val root = try {
-            JSONObject(json)
-        } catch (e: JSONException) {
-            throw IllegalStateException("$ASSET is not valid JSON: ${e.message}", e)
-        }
-        val version = root.optInt("schema_version", -1)
-        check(version == SCHEMA_VERSION) { "$ASSET: schema_version must be $SCHEMA_VERSION (found $version)" }
-        val arr = root.optJSONArray("models") ?: fail("missing \"models\" array")
-        check(arr.length() > 0) { "$ASSET: \"models\" is empty" }
+        val root = catalogModelsRoot(json, ASSET, SCHEMA_VERSION)
+        val arr = root.getJSONArray("models")
         val models = List(arr.length()) { i -> model(arr.optJSONObject(i) ?: fail("models[$i] must be an object"), "models[$i]") }
         models.groupBy { it.id }.filterValues { it.size > 1 }.keys.firstOrNull()?.let { fail("duplicate model id '$it'") }
         val byId = models.associateBy { it.id }
