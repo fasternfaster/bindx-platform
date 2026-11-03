@@ -276,7 +276,7 @@ class InferenceWorkerService : Service() {
             val job = scope.launch {
                 try {
                     when {
-                        modality.equals(Modality.TEXT_TO_IMAGE, ignoreCase = true) -> {
+                        Modality.isImageRequest(modality) -> {
                             peak.begin()
                             image().run(request, outboundTokenPipe, spec, events)
                         }

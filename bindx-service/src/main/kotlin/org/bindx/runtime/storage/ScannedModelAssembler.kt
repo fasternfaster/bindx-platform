@@ -455,14 +455,22 @@ internal object ScannedModelAssembler {
                 LocalModelEntity(
                     modelId = sidecar?.id?.takeIf { it.isNotBlank() } ?: folder.folderName,
                     displayName = if (folder.complete) baseDisplay else "$baseDisplay (missing ${folder.missing.joinToString(", ")})",
-                    modality = if (folder.complete) Modality.TEXT_TO_IMAGE else Modality.UNCLASSIFIED,
+                    modality = when {
+                        !folder.complete -> Modality.UNCLASSIFIED
+                        folder.kind == EpContextFolderGrouper.KIND_INPAINT -> Modality.IMAGE_EDIT
+                        else -> Modality.TEXT_TO_IMAGE
+                    },
                     tier = sidecar?.tier?.takeIf { it.isNotBlank() } ?: ModelTier.MEDIUM,
                     contextWindow = 0,
                     fileUriString = folder.directoryUri,
                     sizeBytes = folder.totalSize,
                     isAvailable = folder.complete,
                     hasSidecar = sidecar != null,
-                    modalitiesCsv = if (folder.complete) Modality.TEXT_TO_IMAGE else "",
+                    modalitiesCsv = if (folder.complete) {
+                        if (folder.kind == EpContextFolderGrouper.KIND_INPAINT) Modality.IMAGE_EDIT else Modality.TEXT_TO_IMAGE
+                    } else {
+                        ""
+                    },
                 )
             models.add(entity)
             android.util.Log.i(

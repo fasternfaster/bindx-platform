@@ -74,8 +74,11 @@ internal object BenchmarkTaskScope {
     const val TEXT_DEFAULT_PROMPT = "Explain quantum computing in three clear, simple sentences."
 
     /** Inputs of a [task] slot that was never saved. */
-    fun freshPrompts(task: BenchmarkTask): List<String> =
-        if (task == BenchmarkTask.TEXT) listOf(TEXT_DEFAULT_PROMPT) else listOf("")
+    fun freshPrompts(task: BenchmarkTask): List<String> = when (task) {
+        BenchmarkTask.TEXT -> listOf(TEXT_DEFAULT_PROMPT)
+        BenchmarkTask.IMAGE -> listOf(BenchmarkImageRun.DEFAULT_PROMPT)
+        BenchmarkTask.TTS, BenchmarkTask.STT -> listOf("")
+    }
 
     /**
      * Slot opened on app start: the last-used (name, task); if that slot is gone, [lastTask]'s slot with results,

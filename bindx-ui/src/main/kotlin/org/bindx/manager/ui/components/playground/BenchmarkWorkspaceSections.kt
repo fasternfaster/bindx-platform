@@ -420,7 +420,11 @@ internal fun BenchmarkWorkspaceState.BenchmarkWorkspaceSections(
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = if (benchmarkTask == BenchmarkTask.TTS) "Text to Speak" else "Benchmark Evaluation Prompt(s)",
+                        text = when (benchmarkTask) {
+                            BenchmarkTask.TTS -> "Text to Speak"
+                            BenchmarkTask.IMAGE -> "Image Prompt(s)"
+                            else -> "Benchmark Evaluation Prompt(s)"
+                        },
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
@@ -506,9 +510,9 @@ internal fun BenchmarkWorkspaceState.BenchmarkWorkspaceSections(
                                 maxLines = if (isCurrentExpanded) 16 else 3,
                             )
 
-                            // Automated Expected Answer input (Optional for TEXT_LLM eval); meaningless for TTS, so omitted.
+                            // Expected answer is text eval only. TTS has no text answer. Image generation has no eval.
                             val curExpected = expectedAnswers.getOrNull(index) ?: ""
-                            if (benchmarkTask != BenchmarkTask.TTS) {
+                            if (benchmarkTask != BenchmarkTask.TTS && benchmarkTask != BenchmarkTask.IMAGE) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()

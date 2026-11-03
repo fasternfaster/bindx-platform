@@ -55,6 +55,7 @@ fun modalityOutlineColor(primary: String, modalitiesCsv: String = ""): Color {
         "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> Color(0xFF64B5F6)
         "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO" -> Color(0xFF4DD0A7)
         "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE" -> Color(0xFFF06292)
+        "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" -> Color(0xFFFF8A65)
         else -> Color(0xFF333333)
     }
 }

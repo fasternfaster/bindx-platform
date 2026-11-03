@@ -172,6 +172,7 @@ internal object ModelModalityClassifier {
             "TEXT_TO_SPEECH", "TEXT_TO_AUDIO", "SPEECH_SYNTHESIS" -> Modality.TTS
             "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> Modality.STT
             "IMAGE_GENERATION", "IMAGE_DIFFUSION", "TEXT_TO_IMAGE" -> Modality.TEXT_TO_IMAGE
+            "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" -> Modality.IMAGE_EDIT
             "IMAGE_TEXT_TO_TEXT", "VISUAL_QUESTION_ANSWERING", "IMAGE_TO_TEXT" -> Modality.VISION
             else -> null
         }

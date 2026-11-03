@@ -22,6 +22,8 @@ data class TurnResult(
     val realTimeFactor: Double = 0.0,
     /** TTS: saved WAV for playback. */
     val audioPath: String? = null,
+    /** Image generation: saved PNG for the result card. */
+    val imagePath: String? = null,
     /** STT: word error rate vs. expected transcript (0.0 = exact). */
     val wordErrorRate: Double? = null,
     /** Worker peak RSS for this turn (InferenceStats.peakRssKb, VmHWM reset at turn start); 0 = not measured. */
@@ -68,6 +70,7 @@ data class TurnResult(
         if (audioDurationMs > 0L) o.put("audioDurationMs", audioDurationMs)
         if (realTimeFactor > 0.0) o.put("realTimeFactor", realTimeFactor)
         audioPath?.let { o.put("audioPath", it) }
+        imagePath?.let { o.put("imagePath", it) }
         wordErrorRate?.let { o.put("wordErrorRate", it) }
         if (peakRssKb > 0L) o.put("peakRssKb", peakRssKb)
         if (backend.isNotEmpty()) o.put("backend", backend)
@@ -99,6 +102,7 @@ data class TurnResult(
             audioDurationMs = o.optLong("audioDurationMs", 0L),
             realTimeFactor = o.optDouble("realTimeFactor", 0.0),
             audioPath = if (o.has("audioPath")) o.optString("audioPath") else null,
+            imagePath = if (o.has("imagePath")) o.optString("imagePath") else null,
             wordErrorRate = if (o.has("wordErrorRate")) o.optDouble("wordErrorRate") else null,
             peakRssKb = o.optLong("peakRssKb", 0L),
             backend = o.optString("backend", ""),
@@ -136,6 +140,8 @@ data class BenchmarkCandidateResult(
     val skippedReason: String? = null,
     /** This model's thermal samples, from its start marker through its end marker. Cooldown is not included. */
     val thermalPoints: List<BenchmarkThermalPoint> = emptyList(),
+    /** Denoising preview while this turn is running. Not saved. Cleared when the turn finishes. */
+    val livePreviewPath: String? = null,
 ) {
     val tempDeltaCelsius: Float get() = (endTempCelsius - startTempCelsius).coerceAtLeast(0.0f)
     val overallTokPerSec: Double
@@ -149,7 +155,8 @@ data class BenchmarkCandidateResult(
             if (audioTurns.isEmpty() || audioTurns.any { it.generationMs <= 0L }) return 0.0
             return BenchmarkSpeech.realTimeFactor(audioTurns.sumOf { it.generationMs }, audioTurns.sumOf { it.audioDurationMs })
         }
-    val isSpeech: Boolean get() = task != BenchmarkTask.TEXT
+    val isSpeech: Boolean get() = task == BenchmarkTask.TTS || task == BenchmarkTask.STT
+    val isImage: Boolean get() = task == BenchmarkTask.IMAGE
     val meanWordErrorRate: Double?
         get() = turns.mapNotNull { it.wordErrorRate }.takeIf { it.isNotEmpty() }?.average()
 

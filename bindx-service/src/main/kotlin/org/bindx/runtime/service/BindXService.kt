@@ -437,7 +437,7 @@ class BindXService : Service() {
         val workerMapsFrame = effectiveRequest.modality == Modality.TEXT_LLM ||
             effectiveRequest.modality.equals("TEXT", ignoreCase = true) ||
             effectiveRequest.modality == Modality.VISION ||
-            effectiveRequest.modality == Modality.TEXT_TO_IMAGE
+            Modality.isImageRequest(effectiveRequest.modality)
         val frames = if (frameMemories.isNotEmpty() && !workerMapsFrame) {
             try {
                 val mapped = withContext(Dispatchers.IO) {

@@ -204,13 +204,22 @@ class InferencePipeline(
                 val request = effectiveRequest
                 app.lifecycleManager.onInferenceStarted()
 
-                val textSelection = if (request.modality != Modality.TEXT_TO_IMAGE && request.modality != Modality.TTS && request.modality != Modality.STT) {
+                val imageRequest = Modality.isImageRequest(request.modality)
+                val textSelection = if (!imageRequest && request.modality != Modality.TTS && request.modality != Modality.STT) {
                     TextModelSelection.select(availableModels, request.preferredModelId)
                 } else {
                     null
                 }
-                val imageSelection = if (request.modality == Modality.TEXT_TO_IMAGE) {
-                    ImageModelSelection.select(availableModels, request.preferredModelId)
+                val imageSelection = if (imageRequest) {
+                    val namedEdit = request.preferredModelId?.takeIf { it.isNotBlank() }?.let { id ->
+                        allIndexed.find { it.modelId == id && it.modality == Modality.IMAGE_EDIT }
+                    }
+                    val pool = if (namedEdit != null && availableModels.none { it.modelId == namedEdit.modelId }) {
+                        availableModels + namedEdit
+                    } else {
+                        availableModels
+                    }
+                    ImageModelSelection.select(pool, request.preferredModelId)
                 } else {
                     null
                 }
@@ -243,7 +252,7 @@ class InferencePipeline(
                 }
 
                 // Acceleration profiles apply to text models only (LFM3 speech-out included): refuse, never ignore.
-                if (request.modality == Modality.TEXT_TO_IMAGE || request.modality == Modality.TTS || request.modality == Modality.STT) {
+                if (imageRequest || request.modality == Modality.TTS || request.modality == Modality.STT) {
                     val accelProblem = org.bindx.runtime.engine.AccelerationProfile.nonTextProblem(request.acceleration, request.modality)
                     if (accelProblem != null) {
                         android.util.Log.e(TAG, "ACCEL_PROFILE_REJECT requestId=${request.requestId} $accelProblem")
@@ -255,7 +264,7 @@ class InferencePipeline(
                     }
                 }
 
-                if (request.modality == Modality.TEXT_TO_IMAGE) {
+                if (imageRequest) {
                     imagePath.execute(request, selectedModel, appInfo, piped, startTime, tokenPipe, imageSelection?.error)
                     completedNormally = true
                     return@launch

@@ -151,6 +151,7 @@ class ImagePlaygroundTest {
     fun testImageTelemetryAndModalityClassification() {
         assertEquals(Modality.TEXT_TO_IMAGE, ModalityClassifier.detectModality("bk-sdm-tiny-lcm"))
         assertEquals(Modality.TEXT_TO_IMAGE, ModalityClassifier.detectModality("stable-diffusion-v1-5"))
+        assertEquals(Modality.IMAGE_EDIT, ModalityClassifier.detectModality("realvis51-inpaint"))
 
         val totalSteps = 15
         val durationMs = 3000L // 3.0 seconds for 15 steps = 5.0 steps/sec

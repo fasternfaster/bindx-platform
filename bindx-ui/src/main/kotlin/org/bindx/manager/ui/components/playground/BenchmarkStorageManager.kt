@@ -40,6 +40,11 @@ data class SavedBenchmarkConfig(
         obj.put("cooldownTargetCelsius", settings.cooldownTargetCelsius.toDouble())
         obj.put("enableAutomatedEval", settings.enableAutomatedEval)
         obj.put("ttsNorm", settings.ttsNorm.toJson())
+        obj.put("imageStepsAuto", settings.imageStepsAuto)
+        obj.put("imageSteps", settings.imageSteps)
+        obj.put("imageCfg", settings.imageCfg.toDouble())
+        obj.put("imageSeed", settings.imageSeed)
+        obj.put("imageNegative", settings.imageNegative)
 
         val promptsArr = JSONArray()
         prompts.forEach { promptsArr.put(it) }
@@ -88,6 +93,11 @@ data class SavedBenchmarkConfig(
                 cooldownTargetCelsius = obj.optDouble("cooldownTargetCelsius", 36.0).toFloat(),
                 enableAutomatedEval = obj.optBoolean("enableAutomatedEval", true),
                 ttsNorm = BenchmarkTtsNorm.fromJson(obj.optJSONObject("ttsNorm")),
+                imageStepsAuto = obj.optBoolean("imageStepsAuto", true),
+                imageSteps = ImagePlaygroundDefaults.coerceSteps(obj.optInt("imageSteps", BenchmarkImageRun.DEFAULT_STEPS)),
+                imageCfg = ImagePlaygroundDefaults.coerceCfg(obj.optDouble("imageCfg", BenchmarkImageRun.DEFAULT_CFG.toDouble()).toFloat()),
+                imageSeed = obj.optLong("imageSeed", BenchmarkImageRun.DEFAULT_SEED),
+                imageNegative = obj.optString("imageNegative", ""),
             )
 
             val prompts = mutableListOf<String>()

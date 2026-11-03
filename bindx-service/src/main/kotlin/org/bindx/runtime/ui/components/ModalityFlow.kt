@@ -25,6 +25,7 @@ object ModalityFlows {
         "STT", "AUTOMATIC_SPEECH_RECOGNITION" -> SPEECH_IN to TEXT
         "TTS", "TEXT_TO_SPEECH" -> TEXT to SPEECH_OUT
         "TEXT_TO_IMAGE" -> TEXT to IMAGE
+        "IMAGE_EDIT", "INPAINT" -> IMAGE to IMAGE
         "EMBEDDINGS", "FEATURE_EXTRACTION" -> TEXT to VECTORS
         else -> null
     }

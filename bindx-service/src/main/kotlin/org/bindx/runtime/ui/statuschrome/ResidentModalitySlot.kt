@@ -29,7 +29,7 @@ enum class ParkingModality(
             val key = code.trim().uppercase().replace('-', '_').replace(' ', '_')
             return when (key) {
                 "TEXT_LLM", "TEXT", "TEXT_GENERATION", "LLM" -> TEXT
-                "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE" -> IMAGE
+                "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE", "IMAGE_EDIT", "INPAINT" -> IMAGE
                 "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> STT
                 "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO" -> TTS
                 "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT" -> VISION

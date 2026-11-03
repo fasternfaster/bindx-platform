@@ -14,6 +14,7 @@ class ImageModelSelectionTest {
         model("stable_diffusion_v1_5", uri = "file:///m/sd15-qnn/unet.bin"),
         model("sdxs_512_dreamshaper"),
         model("dreamshaper8_lcm"),
+        model("realvis51-inpaint", modality = Modality.IMAGE_EDIT),
         model("gemma", modality = Modality.TEXT_LLM),
     )
 
@@ -40,6 +41,13 @@ class ImageModelSelectionTest {
     @Test
     fun noIdPrefersQnnModel() {
         assertEquals("stable_diffusion_v1_5", ImageModelSelection.select(models, null).model?.modelId)
+    }
+
+    @Test
+    fun namedInpaintIsSelectedAndIsNotTheDefault() {
+        assertEquals("realvis51-inpaint", ImageModelSelection.select(models, "realvis51-inpaint").model?.modelId)
+        val onlyEdit = listOf(model("realvis51-inpaint", modality = Modality.IMAGE_EDIT))
+        assertNull(ImageModelSelection.select(onlyEdit, null).model)
     }
 
     @Test

@@ -67,6 +67,7 @@ class BenchmarkModalityGateTest {
     @Test
     fun taskNameRoundTripsAndDefaultsToText() {
         assertEquals(BenchmarkTask.STT, BenchmarkTask.fromName("STT"))
+        assertEquals(BenchmarkTask.IMAGE, BenchmarkTask.fromName("IMAGE"))
         assertEquals(BenchmarkTask.TEXT, BenchmarkTask.fromName(null))
         assertEquals(BenchmarkTask.TEXT, BenchmarkTask.fromName("bogus"))
     }

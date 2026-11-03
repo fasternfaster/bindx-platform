@@ -81,7 +81,7 @@ class LifecycleManager(
     fun checkModalityAllowed(modality: String): Boolean = when (modality) {
         Modality.TEXT_LLM -> isTextEnabled
         Modality.STT, Modality.TTS -> isAudioEnabled
-        Modality.VISION, Modality.TEXT_TO_IMAGE -> isVisionEnabled
+        Modality.VISION, Modality.TEXT_TO_IMAGE, Modality.IMAGE_EDIT -> isVisionEnabled
         else -> true
     }
 

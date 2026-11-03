@@ -56,6 +56,9 @@ fun mapToHuggingFaceTask(modality: String, compact: Boolean = false): Pair<Strin
         "TEXT_TO_IMAGE", "IMAGE_GENERATION" ->
             (if (compact) "Img Gen" else "Text-to-Image") to Color(0xFFEC4899)
 
+        "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" ->
+            (if (compact) "Img Edit" else "Image Edit") to Color(0xFFFF8A65)
+
         "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" ->
             // Compact Models-tab rows: short "STT"; default chip: "Speech Recognition"
             // (not the wide HF "Automatic Speech Recognition").
@@ -133,7 +136,7 @@ fun resolveDisplayModalities(
 }
 
 /** Badge order: text, then what the model sees, hears and says. */
-val MODALITY_ORDER = listOf("TEXT_LLM", "VISION", "VIDEO", "STT", "TTS", "TEXT_TO_IMAGE", "EMBEDDINGS")
+val MODALITY_ORDER = listOf("TEXT_LLM", "VISION", "VIDEO", "STT", "TTS", "TEXT_TO_IMAGE", "IMAGE_EDIT", "EMBEDDINGS")
 
 /** One model with more than one modality shows a single multimodal badge (white) holding one icon per modality. */
 fun isMultimodal(tags: List<String>): Boolean = tags.size > 1
@@ -150,6 +153,7 @@ private fun normalizeModalityTag(raw: String): String? {
         "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO", "SPEECH_SYNTHESIS" -> "TTS"
         "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" -> "VISION"
         "TEXT_TO_IMAGE", "IMAGE_GENERATION" -> "TEXT_TO_IMAGE"
+        "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" -> "IMAGE_EDIT"
         "ANY_TO_ANY", "ANY2ANY", "OMNI", "MULTIMODAL_OMNI", "ANY_ANY" -> MODALITY_ANY_TO_ANY
         "EMBEDDINGS", "FEATURE_EXTRACTION" -> "EMBEDDINGS"
         else -> raw.trim().takeIf { it.isNotBlank() }
@@ -161,7 +165,7 @@ fun mapToModalityIcon(modality: String): Int {
     return when (key) {
         "MULTIMODAL", "VISION", "VIDEO", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" -> R.drawable.ic_task_vision
         "TEXT_LLM", "TEXT", "TEXT_GENERATION", "TEXTGENERATION", "LLM" -> R.drawable.ic_task_text
-        "TEXT_TO_IMAGE", "IMAGE_GENERATION" -> R.drawable.ic_task_image
+        "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" -> R.drawable.ic_task_image
         "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> R.drawable.ic_task_stt
         "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO", "SPEECH_SYNTHESIS" -> R.drawable.ic_task_tts
         "ANY_TO_ANY", "ANY2ANY", "OMNI", "MULTIMODAL_OMNI", "ANY_ANY" -> R.drawable.ic_task_omni

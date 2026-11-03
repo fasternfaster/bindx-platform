@@ -57,6 +57,9 @@ internal suspend fun runSerialBenchmarkSuite(
 ) {
     if (client == null) return
 
+    // One seed for every image model in this suite. A positive setting is used as entered.
+    val imageSeed = BenchmarkImageRun.suiteSeed(settings.imageSeed)
+
     // Thermal status is device-wide, so the Manager watches it for the whole suite; every sample carries it and is logged.
     // activeModelKey is set from a model's Start marker through its End marker. Cooldown samples stay untagged.
     lateinit var onRecordThermal: (BenchmarkThermalPoint) -> Unit
@@ -228,6 +231,8 @@ internal suspend fun runSerialBenchmarkSuite(
                         null
                     } else if (task == BenchmarkTask.TTS) {
                         ttsBenchmarkRequest(candidate, "Hi.", settings.ttsMaxTokens)
+                    } else if (task == BenchmarkTask.IMAGE) {
+                        imageBenchmarkRequest(candidate, "Hi", settings, imageSeed)
                     } else if (task == BenchmarkTask.STT) {
                         sttBenchmarkRequest(candidate, readClipWav(clips.first()), settings.sttMaxTokens, settings.topK, settings.topP)
                     } else {
@@ -281,7 +286,8 @@ internal suspend fun runSerialBenchmarkSuite(
                     val promptText = when (task) {
                         BenchmarkTask.TTS -> ttsTextForBenchmark(context, candidate, rawPrompt, settings.ttsNorm)
                         BenchmarkTask.TEXT -> BenchmarkVisionInputs.withDocuments(rawPrompt, images)
-                        else -> rawPrompt
+                        BenchmarkTask.IMAGE -> rawPrompt.trim()
+                        BenchmarkTask.STT -> rawPrompt
                     }
                     if (isCancelRequested()) break
                     val turnExpected = expectedAnswers.getOrNull(turnIdx) ?: ""
@@ -291,7 +297,24 @@ internal suspend fun runSerialBenchmarkSuite(
                         result = result.copy(activeTurnStartTime = System.currentTimeMillis(), activeTurnFirstTokenTime = 0L)
                         onUpdateResult(result)
                         val speechThermal = watcher.beginTurn()
-                        val turn = try { if (task == BenchmarkTask.TTS && PlatformTts.isPlatform(candidate.model.id)) {
+                        val turn = try { if (task == BenchmarkTask.IMAGE) {
+                            val imageTurn = runImageBenchmarkTurn(
+                                context, client, candidate, promptText, settings, imageSeed, isCancelRequested,
+                            ) { startMs, firstMs, status, previewPath ->
+                                result = result.copy(
+                                    activeTurnStartTime = startMs,
+                                    activeTurnFirstTokenTime = firstMs,
+                                    currentStreamingResponse = status,
+                                    livePreviewPath = previewPath ?: result.livePreviewPath,
+                                )
+                                onUpdateResult(result)
+                            }
+                            if (imageTurn == null) {
+                                watcher.endTurn(speechThermal)
+                                break
+                            }
+                            imageTurn
+                        } else if (task == BenchmarkTask.TTS && PlatformTts.isPlatform(candidate.model.id)) {
                             // OS engine, run here in the Manager; opened once per suite, fails clearly if init fails.
                             val engine = platformTts ?: PlatformTts.open(context).also { platformTts = it }
                             runPlatformTtsBenchmarkTurn(context, engine, candidate, promptText)
@@ -331,6 +354,7 @@ internal suspend fun runSerialBenchmarkSuite(
                                 activeTurnStartTime = 0L,
                                 activeTurnFirstTokenTime = 0L,
                                 activeTurnTokenCount = 0,
+                                livePreviewPath = null,
                                 errorMessage = result.errorMessage ?: msg,
                             )
                             onUpdateResult(result)
@@ -355,6 +379,7 @@ internal suspend fun runSerialBenchmarkSuite(
                             activeTurnStartTime = 0L,
                             activeTurnFirstTokenTime = 0L,
                             activeTurnTokenCount = 0,
+                            livePreviewPath = null,
                             totalTokens = suiteTokens,
                             totalDurationMs = totalDuration,
                         )
@@ -564,6 +589,7 @@ internal suspend fun runSerialBenchmarkSuite(
                     activeTurnStartTime = 0L,
                     activeTurnFirstTokenTime = 0L,
                     activeTurnTokenCount = 0,
+                    livePreviewPath = null,
                 )
                 val committed = if (stopped && completedTurns.isEmpty() && prior != null) prior else result
                 onUpdateResult(committed)

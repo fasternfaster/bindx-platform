@@ -29,6 +29,14 @@ object BenchmarkSettingsHeader {
                 Item("TOPK: ${s.topK}", 0xFFFFCC80),
                 Item("TOPP: ${s.topP}", 0xFFA5D6A7),
             )
+            BenchmarkTask.IMAGE -> common + listOf(
+                Item(if (s.imageStepsAuto) "STEPS: AUTO" else "STEPS: ${s.imageSteps}", 0xFFF06292),
+                Item(
+                    if (s.imageStepsAuto) "CFG: AUTO" else String.format(java.util.Locale.US, "CFG: %.1f", s.imageCfg),
+                    0xFFF48FB1,
+                ),
+                Item("SEED: " + if (s.imageSeed > 0L) s.imageSeed.toString() else "RANDOM", 0xFFFFD54F),
+            )
         }
     }
 

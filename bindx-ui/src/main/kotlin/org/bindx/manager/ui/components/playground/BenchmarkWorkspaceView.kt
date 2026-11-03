@@ -40,7 +40,7 @@ import org.bindx.runtime.common.ui.BitmapGalleryActions
 import org.bindx.runtime.common.ui.FullscreenImageViewer
 
 /** Tasks offered in the Benchmark chooser. */
-internal val BENCHMARK_TASKS_OFFERED = listOf(BenchmarkTask.TEXT, BenchmarkTask.TTS, BenchmarkTask.STT)
+internal val BENCHMARK_TASKS_OFFERED = listOf(BenchmarkTask.TEXT, BenchmarkTask.TTS, BenchmarkTask.STT, BenchmarkTask.IMAGE)
 
 /**
  * Top-Level Benchmark Workspace Tab View.

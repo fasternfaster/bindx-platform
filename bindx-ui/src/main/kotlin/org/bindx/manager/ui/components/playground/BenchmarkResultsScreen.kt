@@ -1,6 +1,7 @@
 package org.bindx.manager.ui.components.playground
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -25,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -417,7 +420,11 @@ fun CandidateModelExecutionCard(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (result.isSpeech) {
+                            if (result.isImage) {
+                                val stepsPerSec = result.turns.firstOrNull()?.tokPerSec ?: 0.0
+                                MetricPill(label = "1st Step", value = formatBenchmarkTtft(displayTtft), color = Color(0xFFF06292))
+                                MetricPill(label = "Steps/s", value = if (stepsPerSec > 0.0) String.format("%.1f", stepsPerSec) else "---", color = Color(0xFFF48FB1))
+                            } else if (result.isSpeech) {
                                 MetricPill(label = if (result.task == BenchmarkTask.STT) "1st Token" else "1st Audio", value = formatBenchmarkTtft(displayTtft), color = Color(0xFF00B0FF))
                                 MetricPill(label = BenchmarkSpeech.RTF_LABEL, value = BenchmarkSpeech.rtfText(result.overallRealTimeFactor), color = BenchmarkSpeech.rtfColor(result.overallRealTimeFactor))
                                 MetricPill(label = "Audio", value = String.format("%.1fs", result.totalAudioMs / 1000.0), color = Color(0xFFCE93D8))
@@ -515,9 +522,9 @@ fun CandidateModelExecutionCard(
                             isGenerating = false,
                             isStillThinking = false,
                             modelName = candidate.model.displayName,
-                            ttftMs = turn.ttftMs,
-                            tokensPerSec = turn.tokPerSec,
-                            totalTokens = turn.tokens,
+                            ttftMs = if (result.isImage) 0L else turn.ttftMs,
+                            tokensPerSec = if (result.isImage) 0.0 else turn.tokPerSec,
+                            totalTokens = if (result.isImage) 0 else turn.tokens,
                             durationMs = if (isMultiTurn) turn.durationMs else 0L,
                             captionSlot = if (turn.evalPassed != null) {
                                 {
@@ -582,6 +589,7 @@ fun CandidateModelExecutionCard(
                         turn.wordErrorRate?.let { wer ->
                             BenchmarkWerLine(wer, turn.expectedAnswer, turn.response)
                         }
+                        turn.imagePath?.let { path -> BenchmarkImageResult(path) }
                         turn.audioPath?.let { path ->
                             val wavFile = remember(path) { java.io.File(path) }
                             if (wavFile.exists()) {
@@ -630,9 +638,11 @@ fun CandidateModelExecutionCard(
                             captionSlot = {
                                 Text(
                                     text = buildString {
-                                        if (liveTtftMs > 0L) append(String.format(java.util.Locale.US, "%.2fs TTFT • ", liveTtftMs / 1000.0))
-                                        if (liveTps > 0.0) append(String.format(java.util.Locale.US, "%.1f t/s • ", liveTps))
-                                        if (result.activeTurnTokenCount > 0) append("${result.activeTurnTokenCount} tok • ")
+                                        if (result.isImage) {
+                                            if (liveTtftMs > 0L) append(String.format(java.util.Locale.US, "%.2fs 1st step • ", liveTtftMs / 1000.0))
+                                        } else if (liveTtftMs > 0L) append(String.format(java.util.Locale.US, "%.2fs TTFT • ", liveTtftMs / 1000.0))
+                                        if (!result.isImage && liveTps > 0.0) append(String.format(java.util.Locale.US, "%.1f t/s • ", liveTps))
+                                        if (!result.isImage && result.activeTurnTokenCount > 0) append("${result.activeTurnTokenCount} tok • ")
                                         if (isMultiTurn) {
                                             append(String.format(java.util.Locale.US, "%.1fs", liveElapsedMs / 1000.0))
                                         }
@@ -643,11 +653,28 @@ fun CandidateModelExecutionCard(
                                 )
                             },
                         )
+                        if (result.isImage) {
+                            result.livePreviewPath?.let { BenchmarkImageResult(it) }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun BenchmarkImageResult(path: String) {
+    val bmp = remember(path) { android.graphics.BitmapFactory.decodeFile(path) } ?: return
+    Image(
+        bitmap = bmp.asImageBitmap(),
+        contentDescription = "Generated image",
+        contentScale = ContentScale.Fit,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 360.dp)
+            .clip(RoundedCornerShape(8.dp)),
+    )
 }
 
 @Composable

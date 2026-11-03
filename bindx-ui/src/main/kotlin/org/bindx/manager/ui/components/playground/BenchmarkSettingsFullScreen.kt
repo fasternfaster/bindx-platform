@@ -48,6 +48,11 @@ fun BenchmarkSettingsFullScreen(
     var enableThermalCooldown by remember(settings) { mutableStateOf(settings.enableThermalCooldown) }
     var enableAutomatedEval by remember(settings) { mutableStateOf(settings.enableAutomatedEval) }
     var ttsNorm by remember(settings) { mutableStateOf(settings.ttsNorm) }
+    var imageStepsAuto by remember(settings) { mutableStateOf(settings.imageStepsAuto) }
+    var imageSteps by remember(settings) { mutableIntStateOf(ImagePlaygroundDefaults.coerceSteps(settings.imageSteps)) }
+    var imageCfg by remember(settings) { mutableFloatStateOf(ImagePlaygroundDefaults.coerceCfg(settings.imageCfg)) }
+    var imageSeedText by remember(settings) { mutableStateOf(settings.imageSeed.toString()) }
+    var imageNegative by remember(settings) { mutableStateOf(settings.imageNegative) }
 
     Column(
         modifier = modifier
@@ -96,6 +101,11 @@ fun BenchmarkSettingsFullScreen(
                     enableThermalCooldown = defaultSettings.enableThermalCooldown
                     enableAutomatedEval = defaultSettings.enableAutomatedEval
                     ttsNorm = defaultSettings.ttsNorm
+                    imageStepsAuto = defaultSettings.imageStepsAuto
+                    imageSteps = defaultSettings.imageSteps
+                    imageCfg = defaultSettings.imageCfg
+                    imageSeedText = defaultSettings.imageSeed.toString()
+                    imageNegative = defaultSettings.imageNegative
                 },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             ) {
@@ -288,6 +298,73 @@ fun BenchmarkSettingsFullScreen(
                 }
             }
 
+            if (task == BenchmarkTask.IMAGE) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeading("Image", BenchmarkAboutAssets.CALIBRATION)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(true to "Auto per model", false to "Shared steps").forEach { (isAuto, label) ->
+                            val selected = imageStepsAuto == isAuto
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (selected) Color(0xFF1E3A2B) else Color(0xFF202024),
+                                border = BorderStroke(1.dp, if (selected) Color(0xFF00E676) else Color(0xFF333333)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { imageStepsAuto = isAuto },
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (selected) Color(0xFF00E676) else Color.LightGray,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (!imageStepsAuto) {
+                        SettingSliderRow(
+                            label = "Steps",
+                            valueText = "$imageSteps",
+                            value = imageSteps.toFloat(),
+                            valueRange = ImagePlaygroundDefaults.STEPS_MIN.toFloat()..ImagePlaygroundDefaults.STEPS_MAX.toFloat(),
+                            step = 1,
+                            onValueChange = { imageSteps = ImagePlaygroundDefaults.coerceSteps(it.roundToInt()) },
+                        )
+                        SettingSliderRow(
+                            label = "CFG scale",
+                            valueText = String.format("%.1f", imageCfg),
+                            value = imageCfg,
+                            valueRange = ImagePlaygroundDefaults.CFG_MIN..ImagePlaygroundDefaults.CFG_MAX,
+                            step = 0,
+                            onValueChange = { imageCfg = ImagePlaygroundDefaults.coerceCfg(it) },
+                        )
+                    }
+                    OutlinedTextField(
+                        value = imageSeedText,
+                        onValueChange = { imageSeedText = it.filter { ch -> ch == '-' || ch.isDigit() }.take(18) },
+                        label = { Text("Seed") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = imageNegative,
+                        onValueChange = { imageNegative = it },
+                        label = { Text("Negative prompt") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
             // Thermal Protection Checkbox
             Row(
                 modifier = Modifier
@@ -346,6 +423,11 @@ fun BenchmarkSettingsFullScreen(
                         enableThermalCooldown = enableThermalCooldown,
                         enableAutomatedEval = enableAutomatedEval,
                         ttsNorm = ttsNorm,
+                        imageStepsAuto = imageStepsAuto,
+                        imageSteps = imageSteps,
+                        imageCfg = imageCfg,
+                        imageSeed = imageSeedText.trim().toLongOrNull() ?: 0L,
+                        imageNegative = imageNegative.trim(),
                     ),
                 )
                 onBack()

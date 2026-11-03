@@ -37,8 +37,9 @@ internal fun matrixColumnsFor(
     val speechTasks = results.filter { it.isSpeech }.map { it.task }.toSet()
     return buildSummaryMatrixColumns(
         maxTurnCount, hasAnyReasoning, hasAnyEval,
-        hasText = results.isEmpty() || results.any { !it.isSpeech },
+        hasText = results.isEmpty() || results.any { it.task == BenchmarkTask.TEXT },
         hasSpeech = speechTasks.isNotEmpty(),
+        hasImage = results.any { it.isImage },
         hasWer = results.any { r -> r.turns.any { it.wordErrorRate != null } },
         hasIssues = BenchmarkErrors.anyIssue(results),
         firstOutTitle = when (speechTasks) {
@@ -125,6 +126,7 @@ internal fun buildSummaryMatrixColumns(
     hasWer: Boolean = false,
     firstOutTitle: String = "1st Audio",
     hasIssues: Boolean = false,
+    hasImage: Boolean = false,
 ): List<SummaryMatrixColumn> {
     val cols = mutableListOf<SummaryMatrixColumn>()
     cols += SummaryMatrixColumn(
@@ -186,6 +188,7 @@ internal fun buildSummaryMatrixColumns(
         )
     }
     if (hasText) cols += textMatrixColumns(maxTurnCount, hasAnyReasoning)
+    if (hasImage) cols += imageMatrixColumns()
     cols += peakRamMatrixColumn()
     cols += SummaryMatrixColumn(
         id = "total", title = "Total Time", width = 74.dp, color = Color(0xFFEC4899),
@@ -213,6 +216,35 @@ private fun thermalMatrixColumn(): SummaryMatrixColumn =
         monospace = false,
         wrap = true,
     )
+
+private fun imageMatrixColumns(): List<SummaryMatrixColumn> = listOf(
+    SummaryMatrixColumn(
+        id = "steps", title = "Steps", width = 64.dp, color = Color(0xFFFFCC80),
+        text = { r -> stepsTakenText(r) },
+        sortValue = { r -> r.turns.map { it.tokens }.filter { it > 0 }.takeIf { it.isNotEmpty() }?.average() },
+        bold = { true },
+    ),
+    SummaryMatrixColumn(
+        id = "step1", title = "1st Step", width = 70.dp, color = Color(0xFFF06292),
+        text = { r -> r.turns.firstOrNull()?.ttftMs?.takeIf { it > 0L }?.let { formatBenchmarkTtft(it) } ?: "---" },
+        sortValue = { r -> r.turns.firstOrNull()?.ttftMs?.takeIf { it > 0L }?.toDouble() },
+        lowerIsBetter = true,
+    ),
+    SummaryMatrixColumn(
+        id = "stepss", title = "Steps/s", width = 68.dp, color = Color(0xFFF48FB1),
+        text = { r -> r.turns.map { it.tokPerSec }.filter { it > 0.0 }.takeIf { it.isNotEmpty() }?.average()?.let { fmt1(it) } ?: "---" },
+        sortValue = { r -> r.turns.map { it.tokPerSec }.filter { it > 0.0 }.takeIf { it.isNotEmpty() }?.average() },
+        bold = { true },
+    ),
+)
+
+/** Steps the model actually ran. One number when every turn used the same count. */
+private fun stepsTakenText(r: BenchmarkCandidateResult): String {
+    val counts = r.turns.map { it.tokens }.filter { it > 0 }
+    if (counts.isEmpty()) return "---"
+    val distinct = counts.distinct()
+    return if (distinct.size == 1) distinct.first().toString() else counts.joinToString("/")
+}
 
 private fun textMatrixColumns(maxTurnCount: Int, hasAnyReasoning: Boolean): List<SummaryMatrixColumn> {
     val cols = mutableListOf<SummaryMatrixColumn>()

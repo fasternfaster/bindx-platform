@@ -24,6 +24,9 @@ object BenchmarkAboutResults {
             lines += "${B}${names.joinToString(" / ")} = time to the first output."
         }
         if ("wer" in columnIds) lines += "${B}WER = word errors \u00F7 words in the expected transcript. Lower is better."
+        if ("steps" in columnIds) lines += "${B}Steps = denoising steps the model ran. Each model can use a different count."
+        if ("step1" in columnIds) lines += "${B}1st Step = time until the first denoising step. Lower is better."
+        if ("stepss" in columnIds) lines += "${B}Steps/s = denoising steps per second of generation time. Model load is in Total Time."
         if (columnIds.any { it.startsWith("ttft") }) lines += "${B}TTFT = time until the first token. Lower is better."
         if (columnIds.any { it.startsWith("prefill") || it.startsWith("gen") }) lines += "${B}Prefill / Gen t/s = prompt read and generation speed in tokens per second."
         if ("tpsdrop" in columnIds) lines += "${B}TPS drop = last \u00F7 first token-speed slice of a turn. Below 0.75\u00D7 is flagged."

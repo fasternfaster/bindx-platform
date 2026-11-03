@@ -28,7 +28,7 @@ class EpContextFolderCatalogTest {
         assertEquals(1, models.size)
         val m = models.single()
         assertEquals("realvis51-inpaint-npu-8elite", m.modelId)
-        assertEquals(Modality.TEXT_TO_IMAGE, m.modality)
+        assertEquals(Modality.IMAGE_EDIT, m.modality)
         assertTrue(m.isAvailable)
         assertEquals("file://$root", m.fileUriString)
         assertEquals(8L + 100 + 4 * 101_000 + 50, m.sizeBytes)

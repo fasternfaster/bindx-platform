@@ -515,6 +515,15 @@ fun TestWorkspaceSection(
                         }
                     }
 
+                    "image-edit" -> {
+                        DefaultModalityPlaceholder(
+                            title = "Image Edit",
+                            description = "This model edits a source image. It is not part of the text-to-image playground or the image benchmark.",
+                            icon = Icons.Default.Image,
+                            tint = Color(0xFFFF8A65),
+                        )
+                    }
+
                     "vision" -> {
                         if (visionPlaygroundContent != null) {
                             visionPlaygroundContent()
@@ -653,6 +662,7 @@ internal fun modalityFace(tag: String?): ModalityFace = when (tag?.trim()?.upper
     "STT" -> ModalityFace("STT", Color(0xFF3B82F6), R.drawable.ic_task_stt)
     "TTS" -> ModalityFace("TTS", Color(0xFF10B981), R.drawable.ic_task_tts)
     "TEXT_TO_IMAGE", "IMAGE_GENERATION" -> ModalityFace("Img Gen", Color(0xFFEC4899), R.drawable.ic_task_image)
+    "IMAGE_EDIT", "INPAINT" -> ModalityFace("Img Edit", Color(0xFFFF8A65), R.drawable.ic_task_image)
     else -> ModalityFace("Model", Color(0xFF00E676), R.drawable.ic_task_text)
 }
 

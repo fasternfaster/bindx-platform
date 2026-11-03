@@ -330,7 +330,7 @@ Diffusion models exceed 1 GB and are excluded from the curated starter suite ([`
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-01-7-9) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-005`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** `realvis51-inpaint-npu-8elite`: 9-channel inpaint UNet, VAE encoder/decoder and NPU text encoder on Hexagon v79 via ORT-QNN EPContext. Sprint 13, 2026-10-12.
-*   **RealVis 5.1 Inpaint on Hexagon ([`IMG-01.7.9`](#req-img-01-7-9)):** Inpaint UNet with a mask input (`realvis51-inpaint-npu-8elite`), Sprint 13.
+*   **RealVis 5.1 Inpaint on Hexagon ([`IMG-01.7.9`](#req-img-01-7-9)):** Inpaint UNet with a mask input (`realvis51-inpaint-npu-8elite`), Sprint 13. The catalog modality is image edit (Img Edit), not text-to-image, so a text-to-image compare does not offer it. A request that names this model still runs the inpaint pipeline.
 
 ---
 

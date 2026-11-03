@@ -30,7 +30,7 @@ val MultimodalWhite = Color(0xFFF5F5F5)
 
 /** Canonical modality tags shared by Hub, Manager and Spoke lists (EPIC_MULTIMODAL_UX). */
 object ModalityTags {
-    val ORDER = listOf("TEXT_LLM", "VISION", "VIDEO", "STT", "TTS", "TEXT_TO_IMAGE", "EMBEDDINGS")
+    val ORDER = listOf("TEXT_LLM", "VISION", "VIDEO", "STT", "TTS", "TEXT_TO_IMAGE", "IMAGE_EDIT", "EMBEDDINGS")
 
     fun canonical(raw: String): String? = when (raw.trim().uppercase().replace('-', '_').replace(' ', '_')) {
         "TEXT_LLM", "TEXT", "LLM", "TEXT_GENERATION" -> "TEXT_LLM"
@@ -39,6 +39,7 @@ object ModalityTags {
         "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> "STT"
         "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO" -> "TTS"
         "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE" -> "TEXT_TO_IMAGE"
+        "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" -> "IMAGE_EDIT"
         "EMBEDDINGS", "FEATURE_EXTRACTION" -> "EMBEDDINGS"
         else -> null
     }
@@ -64,6 +65,7 @@ enum class ModalityFilter(val label: String, val tag: String?, val color: Color)
     STT("STT", "STT", Color(0xFF64B5F6)),
     TTS("TTS", "TTS", Color(0xFF4DD0A7)),
     IMAGE_GEN("Image Gen", "TEXT_TO_IMAGE", Color(0xFFF06292)),
+    IMAGE_EDIT("Img Edit", "IMAGE_EDIT", Color(0xFFFF8A65)),
     EMBEDDINGS("Embed", "EMBEDDINGS", Color(0xFF06B6D4)),
     ;
 

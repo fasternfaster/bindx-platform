@@ -47,6 +47,7 @@ fun playgroundSurface(modality: String?): String = when (modality?.trim()?.upper
     Modality.TTS -> "tts"
     Modality.STT -> "stt"
     Modality.TEXT_TO_IMAGE -> "image"
+    Modality.IMAGE_EDIT -> "image-edit"
     Modality.VISION, "VIDEO" -> "vision"
     else -> "other"
 }
@@ -129,6 +130,7 @@ object ModalityClassifier {
         return when {
             lower.contains("whisper") || lower.contains("stt") || lower.contains("zipformer") || lower.contains("ggml-") -> Modality.STT
             lower.contains("piper") || lower.contains("phonon") || lower.contains("tts") || lower.contains("vits") -> Modality.TTS
+            lower.contains("inpaint") -> Modality.IMAGE_EDIT
             lower.contains("bk-sdm") || lower.contains("stable-diffusion") || lower.contains("diffusion") || lower.contains("sd-") || lower.contains("flux") -> Modality.TEXT_TO_IMAGE
             lower.contains("vision") || lower.contains("minicpm") || lower.contains("llava") || lower.contains("vl-") || lower.contains("mmproj") -> Modality.VISION
             else -> Modality.TEXT_LLM

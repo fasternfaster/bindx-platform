@@ -26,6 +26,16 @@ data class BenchmarkSettings(
     val enableAutomatedEval: Boolean = true,
     /** TTS only. Auto per model, or one shared preset / custom rules for every model. */
     val ttsNorm: BenchmarkTtsNorm = BenchmarkTtsNorm(),
+    /**
+     * Image generation. True: each model uses its own steps and CFG.
+     * False: [imageSteps] and [imageCfg] apply to every model. The seed is always shared.
+     */
+    val imageStepsAuto: Boolean = true,
+    val imageSteps: Int = BenchmarkImageRun.DEFAULT_STEPS,
+    val imageCfg: Float = BenchmarkImageRun.DEFAULT_CFG,
+    /** 0 or less: one random seed is drawn for the whole suite. A positive seed is shared as entered. */
+    val imageSeed: Long = BenchmarkImageRun.DEFAULT_SEED,
+    val imageNegative: String = "",
 )
 
 enum class BenchmarkRunMode(val label: String) {

@@ -63,7 +63,7 @@ internal object TestControlInferenceProbe {
         val strengthExtra = intent.getStringExtra("strength")?.toFloatOrNull() ?: 0f
         // IMG-01.2.3: put extras on ImageGenerationParams (do not mutate Hub prefs from test harness)
         val imageParamsExtra = if (
-            modality == Modality.TEXT_TO_IMAGE &&
+            Modality.isImageRequest(modality) &&
             (stepsExtra > 0 || cfgExtra > 0f || hasSeed || hasNegPrompt || seedExtra == -1L || strengthExtra > 0f)
         ) {
             ImageGenerationParams(
@@ -183,7 +183,7 @@ internal object TestControlInferenceProbe {
                     request = FrameMemoryHelper.attachVideoFrames(request, files.map { fileFrame(it) })
                     Log.i(TAG, "TEST_LFM3_PROBE_VIDEO dir=$videoDir frames=${files.size}")
                 }
-                if (modality == Modality.TEXT_TO_IMAGE && imagePathExtra != null) {
+                if (Modality.isImageRequest(modality) && imagePathExtra != null) {
                     val png = java.io.File(imagePathExtra).readBytes()
                     val size = 512
                     request = FrameMemoryHelper.attachFrames(

@@ -17,7 +17,9 @@ class BenchmarkCandidateFilterTest {
     private val platformTts = PlaygroundModel(id = PlatformTts.MODEL_ID, displayName = "Android TTS", modality = Modality.TTS, format = "PLATFORM")
     private val whisper = PlaygroundModel(id = "whisper", displayName = "Whisper", modality = Modality.STT)
     private val omni = PlaygroundModel(id = "lfm3-omni", displayName = "LFM3 Omni", modality = Modality.TEXT_LLM, modalitiesCsv = "TEXT_LLM,VISION,VIDEO,STT,TTS")
-    private val all = listOf(qwen, gemmaVision, piper, platformTts, whisper, omni)
+    private val sd = PlaygroundModel(id = "dreamshaper8-lcm", displayName = "DreamShaper", modality = Modality.TEXT_TO_IMAGE)
+    private val inpaint = PlaygroundModel(id = "realvis51-inpaint", displayName = "RealVis Inpaint", modality = Modality.IMAGE_EDIT)
+    private val all = listOf(qwen, gemmaVision, piper, platformTts, whisper, omni, sd, inpaint)
     private val tags = { m: PlaygroundModel -> ModalityTags.of(m.modality, m.modalitiesCsv) }
 
     private fun capable(task: BenchmarkTask, images: Int = 0) =
@@ -29,6 +31,7 @@ class BenchmarkCandidateFilterTest {
         assertEquals(listOf("gemma", "lfm3-omni"), capable(BenchmarkTask.TEXT, images = 1))
         assertEquals(listOf("piper", PlatformTts.MODEL_ID, "lfm3-omni"), capable(BenchmarkTask.TTS))
         assertEquals(listOf("whisper", "lfm3-omni"), capable(BenchmarkTask.STT))
+        assertEquals(listOf("dreamshaper8-lcm"), capable(BenchmarkTask.IMAGE))
     }
 
     @Test
@@ -37,5 +40,6 @@ class BenchmarkCandidateFilterTest {
         assertEquals(setOf(ModalityFilter.TEXT, ModalityFilter.VISION), BenchmarkModalityGate.requiredFilters(BenchmarkTask.TEXT, 2))
         assertEquals(setOf(ModalityFilter.TTS), BenchmarkModalityGate.requiredFilters(BenchmarkTask.TTS, 0))
         assertEquals(setOf(ModalityFilter.STT), BenchmarkModalityGate.requiredFilters(BenchmarkTask.STT, 0))
+        assertEquals(setOf(ModalityFilter.IMAGE_GEN), BenchmarkModalityGate.requiredFilters(BenchmarkTask.IMAGE, 0))
     }
 }

@@ -27,7 +27,7 @@ object HardwareAssetMatrix {
     private val SNAPDRAGON_FLAGSHIP_REGEX = Regex(".*(SM8550|SM8650|SM8750).*", RegexOption.IGNORE_CASE)
 
     /** Image modalities whose graphs run dedicated on the Hexagon NPU (no CPU/GPU path). */
-    private val NPU_DEDICATED_IMAGE_MODALITIES = listOf("TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE_DIFFUSION")
+    private val NPU_DEDICATED_IMAGE_MODALITIES = listOf("TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE_DIFFUSION", "IMAGE_EDIT")
 
     const val NPU_ONLY_IMAGE_BADGE = "🟢 NPU-only (HTP)"
     const val NPU_ONLY_IMAGE_MESSAGE =

@@ -7,6 +7,7 @@ enum class BenchmarkTask(val label: String) {
     TEXT("Text"),
     TTS("TTS"),
     STT("STT"),
+    IMAGE("Image"),
     ;
 
     companion object {
@@ -27,6 +28,7 @@ object BenchmarkModalityGate {
     val VIDEO_INPUT = ModalityRequirement("video input", setOf("VIDEO"))
     val SPEECH_OUTPUT = ModalityRequirement("speech output (TTS)", setOf("TTS"))
     val SPEECH_INPUT = ModalityRequirement("speech input (STT)", setOf("STT"))
+    val IMAGE_OUTPUT = ModalityRequirement("image generation", setOf("TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE"))
 
     fun requirements(task: BenchmarkTask, imageCount: Int, hasVideo: Boolean = false): List<ModalityRequirement> = when (task) {
         BenchmarkTask.TEXT -> buildList {
@@ -36,6 +38,7 @@ object BenchmarkModalityGate {
         }
         BenchmarkTask.TTS -> listOf(SPEECH_OUTPUT)
         BenchmarkTask.STT -> listOf(SPEECH_INPUT)
+        BenchmarkTask.IMAGE -> listOf(IMAGE_OUTPUT)
     }
 
     /** Filter chips locked on in the candidate picker for [task]. Text adds Vision or Video when that input is set. */
@@ -47,6 +50,7 @@ object BenchmarkModalityGate {
         }
         BenchmarkTask.TTS -> setOf(ModalityFilter.TTS)
         BenchmarkTask.STT -> setOf(ModalityFilter.STT)
+        BenchmarkTask.IMAGE -> setOf(ModalityFilter.IMAGE_GEN)
     }
 
     /** Models that meet every requirement; the picker lists only these. */

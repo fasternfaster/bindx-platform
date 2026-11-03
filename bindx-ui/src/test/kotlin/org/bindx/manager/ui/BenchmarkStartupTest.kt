@@ -43,5 +43,6 @@ class BenchmarkStartupTest {
         assertEquals(listOf(BenchmarkTaskScope.TEXT_DEFAULT_PROMPT), BenchmarkTaskScope.freshPrompts(BenchmarkTask.TEXT))
         assertEquals(listOf(""), BenchmarkTaskScope.freshPrompts(BenchmarkTask.TTS))
         assertEquals(listOf(""), BenchmarkTaskScope.freshPrompts(BenchmarkTask.STT))
+        assertEquals(listOf(BenchmarkImageRun.DEFAULT_PROMPT), BenchmarkTaskScope.freshPrompts(BenchmarkTask.IMAGE))
     }
 }

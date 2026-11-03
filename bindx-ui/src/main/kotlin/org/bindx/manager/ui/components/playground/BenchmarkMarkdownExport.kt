@@ -25,6 +25,7 @@ internal fun generateMarkdownSummary(
         BenchmarkTask.TEXT -> "Prompt"
         BenchmarkTask.TTS -> "Text"
         BenchmarkTask.STT -> "Clip"
+        BenchmarkTask.IMAGE -> "Prompt"
     }
     prompts.forEachIndexed { idx, p ->
         sb.appendLine("**Turn ${idx + 1} $inputKind:** \"$p\"")
