@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
@@ -645,33 +644,8 @@ fun TtsPlaygroundHarness(
             }
         }
 
-        // Error Banner
         if (errorMessage != null) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(8.dp),
-                color = Color(0xFFEF4444).copy(alpha = 0.15f),
-                border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f)),
-            ) {
-                Row(
-                    modifier = Modifier.padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ErrorOutline,
-                        contentDescription = null,
-                        tint = Color(0xFFEF4444),
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = errorMessage ?: "",
-                        color = Color(0xFFFCA5A5),
-                        fontSize = 12.sp,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
+            ImageTtsErrorBanner(errorMessage ?: "")
         }
 
         // Voice Sampler: same text, several voices, model kept loaded.

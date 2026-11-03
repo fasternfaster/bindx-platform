@@ -625,33 +625,8 @@ internal fun ImagePlaygroundState.ImagePlaygroundSections(modifier: Modifier = M
                 }
             }
 
-            // Error Banner
             if (errorMessage != null) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = Color(0xFFEF4444).copy(alpha = 0.15f),
-                    border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ErrorOutline,
-                            contentDescription = null,
-                            tint = Color(0xFFEF4444),
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = errorMessage ?: "",
-                            color = Color(0xFFFCA5A5),
-                            fontSize = 12.sp,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
+                ImageTtsErrorBanner(errorMessage ?: "")
             }
 
             // High-Resolution Image Preview Card (IMG-02.7 / ENG-13.2)
