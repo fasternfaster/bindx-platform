@@ -24,10 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -35,6 +31,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -118,7 +118,9 @@ fun PipelinePanel(
                     onClick = { onPick(PipelineSlot.STT) },
                     concurrencyBadge = if (sttConcurrency.mode == org.bindx.chat.audio.PipelineExecutionMode.SERIAL) {
                         { PipelineExecutionBadge(decision = sttConcurrency) }
-                    } else null,
+                    } else {
+                        null
+                    },
                 )
                 Spacer(Modifier.height(12.dp))
             }
@@ -137,7 +139,9 @@ fun PipelinePanel(
                     onClick = { onPick(PipelineSlot.VISION) },
                     concurrencyBadge = if (visionConcurrency.mode == org.bindx.chat.audio.PipelineExecutionMode.SERIAL) {
                         { PipelineExecutionBadge(decision = visionConcurrency) }
-                    } else null,
+                    } else {
+                        null
+                    },
                 )
                 Spacer(Modifier.height(12.dp))
             }
@@ -159,33 +163,7 @@ fun PipelinePanel(
             onClick = { onPick(PipelineSlot.TEXT) },
             line2Extra = if (textModel != null && onTextOptions != null) {
                 {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFF263238),
-                        border = BorderStroke(1.dp, ParkingModality.TEXT.tint),
-                        modifier = Modifier
-                            .height(30.dp)
-                            .clickable { onTextOptions(textModel) },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                Icons.Default.Tune,
-                                contentDescription = "Options",
-                                tint = ParkingModality.TEXT.tint,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "Options",
-                                color = ParkingModality.TEXT.tint,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
+                    PipelineOptionsChip(ParkingModality.TEXT.tint) { onTextOptions(textModel) }
                 }
             } else {
                 null
@@ -286,51 +264,27 @@ fun PipelinePanel(
                     lowMemory = mi.lowMemory,
                 )
             }
-        SlotCard(
-            modality = ParkingModality.TTS,
-            model = ttsModel,
-            emptyLabel = "No speech-out model",
-            linkHint = centerSpeaks && ttsModel != null,
-            onClick = { onPick(PipelineSlot.TTS) },
-            concurrencyBadge = if (ttsConcurrency.mode == org.bindx.chat.audio.PipelineExecutionMode.SERIAL || ttsConcurrency.mode == org.bindx.chat.audio.PipelineExecutionMode.PARALLEL) {
-                {
-                    PipelineExecutionBadge(decision = ttsConcurrency)
-                }
-            } else null,
-            line2Extra = if (ttsModel != null && !SpeechInCatalog.isPlatformRow(ttsModel) && onTtsOptions != null) {
-                {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFF263238),
-                        border = BorderStroke(1.dp, Color(0xFF4DD0A7)),
-                        modifier = Modifier
-                            .height(30.dp)
-                            .clickable { onTtsOptions(ttsModel) },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                Icons.Default.Tune,
-                                contentDescription = "Options",
-                                tint = Color(0xFF4DD0A7),
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "Options",
-                                color = Color(0xFF4DD0A7),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
+            SlotCard(
+                modality = ParkingModality.TTS,
+                model = ttsModel,
+                emptyLabel = "No speech-out model",
+                linkHint = centerSpeaks && ttsModel != null,
+                onClick = { onPick(PipelineSlot.TTS) },
+                concurrencyBadge = if (ttsConcurrency.mode == org.bindx.chat.audio.PipelineExecutionMode.SERIAL || ttsConcurrency.mode == org.bindx.chat.audio.PipelineExecutionMode.PARALLEL) {
+                    {
+                        PipelineExecutionBadge(decision = ttsConcurrency)
                     }
-                }
-            } else {
-                null
-            },
-        )
+                } else {
+                    null
+                },
+                line2Extra = if (ttsModel != null && !SpeechInCatalog.isPlatformRow(ttsModel) && onTtsOptions != null) {
+                    {
+                        PipelineOptionsChip(Color(0xFF4DD0A7)) { onTtsOptions(ttsModel) }
+                    }
+                } else {
+                    null
+                },
+            )
         }
         Spacer(Modifier.height(12.dp))
         SlotCard(
@@ -446,12 +400,14 @@ private fun SlotCard(
                 below()
             }
         }
+
         hint != null -> {
             {
                 Spacer(Modifier.height(4.dp))
                 hint()
             }
         }
+
         else -> below
     }
     if (model == null) {
@@ -482,6 +438,37 @@ private fun SlotCard(
 }
 
 @Composable
+private fun PipelineOptionsChip(tint: Color, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = Color(0xFF263238),
+        border = BorderStroke(1.dp, tint),
+        modifier = Modifier
+            .height(30.dp)
+            .clickable { onClick() },
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Default.Tune,
+                contentDescription = "Options",
+                tint = tint,
+                modifier = Modifier.size(13.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = "Options",
+                color = tint,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+@Composable
 private fun IntegratedRow(
     modality: ParkingModality,
     label: String,
@@ -501,33 +488,7 @@ private fun IntegratedRow(
         Spacer(Modifier.width(8.dp))
         Text(text = label, color = Color(0xFFCBD5E1), fontSize = 12.sp, modifier = Modifier.weight(1f))
         if (onOptions != null) {
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = Color(0xFF263238),
-                border = BorderStroke(1.dp, Color(0xFF4DD0A7)),
-                modifier = Modifier
-                    .height(30.dp)
-                    .clickable { onOptions() },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Default.Tune,
-                        contentDescription = "Options",
-                        tint = Color(0xFF4DD0A7),
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "Options",
-                        color = Color(0xFF4DD0A7),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
+            PipelineOptionsChip(Color(0xFF4DD0A7), onOptions)
             Spacer(Modifier.width(8.dp))
         }
         Surface(
@@ -599,7 +560,9 @@ fun PipelinePickList(
             val mi = android.app.ActivityManager.MemoryInfo()
             am.getMemoryInfo(mi)
             mi
-        } else null
+        } else {
+            null
+        }
         val availableFilters = when {
             isSttPicker -> available.filter { it == org.bindx.runtime.common.ui.ModalityFilter.ALL || it == org.bindx.runtime.common.ui.ModalityFilter.MULTIMODAL || it == org.bindx.runtime.common.ui.ModalityFilter.STT }
             isTtsPicker -> available.filter { it == org.bindx.runtime.common.ui.ModalityFilter.ALL || it == org.bindx.runtime.common.ui.ModalityFilter.MULTIMODAL || it == org.bindx.runtime.common.ui.ModalityFilter.TTS }
@@ -623,6 +586,7 @@ fun PipelinePickList(
                     val wouldCoupleVision = canSee && (visionLinked || (selectedVisionModelId != null && (selectedVisionModelId.equals(model.id, ignoreCase = true) || selectedVisionModelId.equals(model.name, ignoreCase = true))))
                     if (wouldCoupleVision) add(ParkingModality.VISION)
                 }
+
                 isCurrentTextModel -> buildSet {
                     add(ParkingModality.TEXT)
                     if (isSttPicker || (sttLinked && ConversationEngine.canLinkSpeechIn(referenceTextModel))) {
@@ -635,6 +599,7 @@ fun PipelinePickList(
                         add(ParkingModality.VISION)
                     }
                 }
+
                 else -> null
             }
             val ttsConcurrency = if (isTtsPicker && referenceTextModel != null && pickListMemInfo != null) {
@@ -645,31 +610,40 @@ fun PipelinePickList(
                     totalMemBytes = pickListMemInfo.totalMem,
                     lowMemory = pickListMemInfo.lowMemory,
                 )
-            } else null
+            } else {
+                null
+            }
             val sttConcurrency = if (isSttPicker && referenceTextModel != null) {
                 org.bindx.chat.audio.PipelineConcurrencyGovernor.evaluateStt(
                     textModel = referenceTextModel,
                     sttModel = model,
                 )
-            } else null
+            } else {
+                null
+            }
             val visionConcurrency = if (isVisionPicker && referenceTextModel != null) {
                 org.bindx.chat.audio.PipelineConcurrencyGovernor.evaluateVision(
                     textModel = referenceTextModel,
                     visionModel = model,
                 )
-            } else null
+            } else {
+                null
+            }
             val selected = model.id == selectedId || model.name == selectedId
             val included = includedModelId != null && model.id == includedModelId
             val concurrencyBadge: (@Composable () -> Unit)? = when {
                 ttsConcurrency?.mode == org.bindx.chat.audio.PipelineExecutionMode.SERIAL || ttsConcurrency?.mode == org.bindx.chat.audio.PipelineExecutionMode.PARALLEL -> {
                     { PipelineExecutionBadge(ttsConcurrency) }
                 }
+
                 sttConcurrency?.mode == org.bindx.chat.audio.PipelineExecutionMode.SERIAL -> {
                     { PipelineExecutionBadge(sttConcurrency) }
                 }
+
                 visionConcurrency?.mode == org.bindx.chat.audio.PipelineExecutionMode.SERIAL -> {
                     { PipelineExecutionBadge(visionConcurrency) }
                 }
+
                 else -> null
             }
             SpokeModelCard(
