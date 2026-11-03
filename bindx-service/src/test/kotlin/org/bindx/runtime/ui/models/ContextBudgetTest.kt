@@ -6,6 +6,7 @@ import org.bindx.runtime.engine.MemoryBudget
 import org.bindx.runtime.engine.PeakResourceInput
 import org.bindx.runtime.engine.PeakResourcePredictor
 import org.bindx.runtime.storage.AttentionLayout
+import org.bindx.runtime.storage.hybridLayerKinds
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -143,15 +144,7 @@ class ContextBudgetTest {
     }
 
     private fun hybridLayout(declaredContext: Int): AttentionLayout {
-        val kinds = listOf(
-            "c", "c",
-            "f", "c", "s", "c",
-            "f", "c", "s", "c",
-            "f", "c", "s", "c",
-            "f", "c", "s", "c",
-            "f", "c", "s", "c",
-            "f", "c",
-        )
+        val kinds = hybridLayerKinds
         return AttentionLayout(
             kvHeadsPerLayer = kinds.map { if (it == "c") 0 else 4 },
             slidingWindowPerLayer = kinds.map { it == "s" },

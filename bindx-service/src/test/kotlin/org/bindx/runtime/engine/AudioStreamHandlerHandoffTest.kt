@@ -57,21 +57,7 @@ class AudioStreamHandlerHandoffTest {
         every { client.onPartialToken(any()) } answers { partials += invocation.args[0] as String }
         every { client.onFinalTranscript(any()) } answers { finalText = invocation.args[0] as String }
         val audits = mutableListOf<InferenceAuditLog>()
-        val appInfo = AuthorizedApp(
-            packageName = "org.bindx.chat",
-            certHash = "cert",
-            appName = "Spoke",
-            allowedModalities = Modality.STT,
-        )
-        val auth = mockk<AppAuthenticator>()
-        coEvery { auth.authenticateCaller(any(), any()) } returns AppAuthenticator.AuthResult.Approved(appInfo)
-        val lifecycle = mockk<org.bindx.runtime.engine.LifecycleManager>(relaxed = true)
-        every { lifecycle.checkModalityAllowed(any()) } returns true
-        val app = mockk<BindXApplication>(relaxed = true)
-        every { app.appAuthenticator } returns auth
-        every { app.lifecycleManager } returns lifecycle
-        val context = mockk<Context>(relaxed = true)
-        every { context.applicationContext } returns app
+        val context = spokeStreamContext()
         val handler = AudioStreamHandler(
             context = context,
             consentManager = mockk<ConsentNotificationManager>(relaxed = true),
@@ -126,21 +112,7 @@ class AudioStreamHandlerHandoffTest {
             )
         }
         val audits = mutableListOf<InferenceAuditLog>()
-        val appInfo = AuthorizedApp(
-            packageName = "org.bindx.chat",
-            certHash = "cert",
-            appName = "Spoke",
-            allowedModalities = Modality.STT,
-        )
-        val auth = mockk<AppAuthenticator>()
-        coEvery { auth.authenticateCaller(any(), any()) } returns AppAuthenticator.AuthResult.Approved(appInfo)
-        val lifecycle = mockk<org.bindx.runtime.engine.LifecycleManager>(relaxed = true)
-        every { lifecycle.checkModalityAllowed(any()) } returns true
-        val app = mockk<BindXApplication>(relaxed = true)
-        every { app.appAuthenticator } returns auth
-        every { app.lifecycleManager } returns lifecycle
-        val context = mockk<Context>(relaxed = true)
-        every { context.applicationContext } returns app
+        val context = spokeStreamContext()
         val filesDir = java.nio.file.Files.createTempDirectory("bindx-stream-audit").toFile()
         every { context.filesDir } returns filesDir
         val handler = AudioStreamHandler(
@@ -205,5 +177,24 @@ class AudioStreamHandlerHandoffTest {
         handler.handleEndAudioStream("bad-branch")
         advanceUntilIdle()
         assertEquals(0, audits.size)
+    }
+
+    private fun spokeStreamContext(): Context {
+        val appInfo = AuthorizedApp(
+            packageName = "org.bindx.chat",
+            certHash = "cert",
+            appName = "Spoke",
+            allowedModalities = Modality.STT,
+        )
+        val auth = mockk<AppAuthenticator>()
+        coEvery { auth.authenticateCaller(any(), any()) } returns AppAuthenticator.AuthResult.Approved(appInfo)
+        val lifecycle = mockk<org.bindx.runtime.engine.LifecycleManager>(relaxed = true)
+        every { lifecycle.checkModalityAllowed(any()) } returns true
+        val app = mockk<BindXApplication>(relaxed = true)
+        every { app.appAuthenticator } returns auth
+        every { app.lifecycleManager } returns lifecycle
+        val context = mockk<Context>(relaxed = true)
+        every { context.applicationContext } returns app
+        return context
     }
 }

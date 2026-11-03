@@ -152,19 +152,9 @@ class AttentionLayoutTest {
         }
     }
 
-    private fun layerHeads(): List<Int> = layerKinds().map { if (it == "c") 0 else 4 }
+    private fun layerHeads(): List<Int> = hybridLayerKinds.map { if (it == "c") 0 else 4 }
 
-    private fun layerSwa(): List<Boolean> = layerKinds().map { it == "s" }
-
-    private fun layerKinds(): List<String> = listOf(
-        "c", "c",
-        "f", "c", "s", "c",
-        "f", "c", "s", "c",
-        "f", "c", "s", "c",
-        "f", "c", "s", "c",
-        "f", "c", "s", "c",
-        "f", "c",
-    )
+    private fun layerSwa(): List<Boolean> = hybridLayerKinds.map { it == "s" }
 
     private fun gguf(fill: GgufWriter.() -> Unit): ByteArray {
         val writer = GgufWriter()

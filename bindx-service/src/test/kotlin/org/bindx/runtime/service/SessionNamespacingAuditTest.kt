@@ -100,25 +100,8 @@ class SessionNamespacingAuditTest {
     @Test
     fun `two distinct apps submitting identical clientSessionId remain strictly partitioned in audit and inspector`() = runBlocking {
         val audits = mutableListOf<InferenceAuditLog>()
-        val worker = mockk<IInferenceWorker>(relaxed = true)
-        every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
-            val cb = invocation.args[3] as IInferenceWorkerCallback
-            cb.onExecutionFinished(1, 5, 20L, """{"responseText":"ok","completionTokens":1}""")
-        }
-        val path = createTextPath(audits, worker)
-
-        val appChat = AuthorizedApp(
-            packageName = "org.bindx.chat",
-            certHash = "cert1",
-            appName = "Spoke Chat",
-            allowedModalities = "TEXT_LLM",
-        )
-        val appNotes = AuthorizedApp(
-            packageName = "org.bindx.notes",
-            certHash = "cert2",
-            appName = "Smart Notes",
-            allowedModalities = "TEXT_LLM",
-        )
+        val path = createTextPath(audits, workerThatFinishesOk())
+        val (appChat, appNotes) = chatAndNotesApps()
 
         // Both apps pass the exact same clientSessionId "project_plan"
         path.execute(
@@ -159,24 +142,8 @@ class SessionNamespacingAuditTest {
     @Test
     fun `text path stores an already canonical parent and branch and a trunk stores neither`() = runBlocking {
         val audits = mutableListOf<InferenceAuditLog>()
-        val worker = mockk<IInferenceWorker>(relaxed = true)
-        every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
-            val cb = invocation.args[3] as IInferenceWorkerCallback
-            cb.onExecutionFinished(1, 5, 20L, """{"responseText":"ok","completionTokens":1}""")
-        }
-        val path = createTextPath(audits, worker)
-        val appChat = AuthorizedApp(
-            packageName = "org.bindx.chat",
-            certHash = "cert1",
-            appName = "Spoke Chat",
-            allowedModalities = "TEXT_LLM",
-        )
-        val appNotes = AuthorizedApp(
-            packageName = "org.bindx.notes",
-            certHash = "cert2",
-            appName = "Smart Notes",
-            allowedModalities = "TEXT_LLM",
-        )
+        val path = createTextPath(audits, workerThatFinishesOk())
+        val (appChat, appNotes) = chatAndNotesApps()
         path.execute(
             request = InferenceRequest(requestId = "trunk", prompt = "hello", modality = "TEXT_LLM", sessionId = "chat-file"),
             selectedModel = dummyModel(),
@@ -382,4 +349,30 @@ class SessionNamespacingAuditTest {
             PipedCallback(client, null),
         )
         io.mockk.verify { client.onComplete(match { it.finishReason == "STOP" }) }
-    }}
+    }
+
+    private fun workerThatFinishesOk(): IInferenceWorker {
+        val worker = mockk<IInferenceWorker>(relaxed = true)
+        every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+            val cb = invocation.args[3] as IInferenceWorkerCallback
+            cb.onExecutionFinished(1, 5, 20L, """{"responseText":"ok","completionTokens":1}""")
+        }
+        return worker
+    }
+
+    private fun chatAndNotesApps(): Pair<AuthorizedApp, AuthorizedApp> {
+        val chat = AuthorizedApp(
+            packageName = "org.bindx.chat",
+            certHash = "cert1",
+            appName = "Spoke Chat",
+            allowedModalities = "TEXT_LLM",
+        )
+        val notes = AuthorizedApp(
+            packageName = "org.bindx.notes",
+            certHash = "cert2",
+            appName = "Smart Notes",
+            allowedModalities = "TEXT_LLM",
+        )
+        return chat to notes
+    }
+}
