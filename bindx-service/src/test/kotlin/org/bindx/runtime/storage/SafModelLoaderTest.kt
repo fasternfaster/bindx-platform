@@ -861,4 +861,22 @@ class SafModelLoaderTest {
             rootDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `arbitrary or invalid json beside litertlm bundle does not crash or emit model classification error`() {
+        val rootDir = createTempDirectory("bindx-litertlm-sidecar-test").toFile()
+        try {
+            val bundle = File(rootDir, "gemma-4-E2B-it.litertlm").apply { writeBytes(ByteArray(64)) }
+            val badJson = File(rootDir, "gemma-4-E2B-it.json").apply { writeText("{ this is not valid json : ") }
+            val otherJson = File(rootDir, "arbitrary_descriptor.json").apply { writeText("not a json") }
+
+            val models = SafModelLoader(mockk<Context>(relaxed = true)).scanDirectory(rootDir)
+
+            assertEquals(1, models.size)
+            assertEquals(null, models[0].classificationError)
+            assertTrue(models[0].fileUriString.endsWith("gemma-4-E2B-it.litertlm"))
+        } finally {
+            rootDir.deleteRecursively()
+        }
+    }
 }

@@ -268,7 +268,7 @@ A QAIRT conversion is chipset-specific. The speech-out graph for a SoC is named 
 
 #### AST-02.2.4 LiteRT False Warning Suppression
 ###### req-ast-02-2-4
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-02-2-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-AST-002`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Suppresses spurious JSON parse warnings for LiteRT bundles.
 **Summary:** Suppress False Sidecar JSON Warning on `.litertlm`

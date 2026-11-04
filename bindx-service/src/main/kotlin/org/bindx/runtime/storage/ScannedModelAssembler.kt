@@ -37,7 +37,15 @@ internal object ScannedModelAssembler {
                     }
                 }
             } catch (e: Exception) {
-                android.util.Log.w("SafModelLoader", "Error reading json ${file.name}: ${e.message}")
+                // AST-02.2.4: Downgrade or skip warning when arbitrary non-BindX JSON sits beside a .litertlm bundle
+                val hasLiteRtBundle = scannedFiles.any { f ->
+                    f.dirKey == file.dirKey && (f.name.endsWith(".litertlm", ignoreCase = true) || f.name.endsWith(".tflite", ignoreCase = true))
+                }
+                if (hasLiteRtBundle) {
+                    android.util.Log.d("SafModelLoader", "Skipped optional JSON sidecar ${file.name}: ${e.message}")
+                } else {
+                    android.util.Log.w("SafModelLoader", "Error reading json ${file.name}: ${e.message}")
+                }
             }
         }
 

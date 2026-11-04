@@ -423,14 +423,14 @@ Vector embeddings runtime (`all-MiniLM-L6-v2`, `bge-micro`) for local semantic s
 
 ### ENG-16.3 Model Tuning & Sampling Controls
 ###### req-eng-16-3
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-16-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-16-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Collapsible sections are in progress under ENG-16.3.1. Sampling steps, numeric entry, and the context-budget warning are shipped.
 **Summary:** Model Tuning & Sampling Controls UI Redesign
 
 #### ENG-16.3.1 UI Hierarchy & Progressive Disclosure
 ###### req-eng-16-3-1
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-16-3-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-16-3-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** In progress. Three collapsible sections. Core Generation and Hardware & Memory start open. Sampling Parameters starts closed.
 **Summary:** Collapsible sections (Core Generation, Sampling Parameters, Hardware & Memory)

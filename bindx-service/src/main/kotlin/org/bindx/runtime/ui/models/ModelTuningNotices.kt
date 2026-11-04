@@ -78,10 +78,13 @@ internal fun missingRequiredMetadata(
     fileUriString: String,
 ): List<String> {
     if (hasSidecar) return emptyList()
+    val cleanUri = fileUriString.lowercase().trimEnd('/')
+    val isLiteRt = cleanUri.endsWith(".litertlm") || cleanUri.endsWith(".tflite")
+    if (isLiteRt) return emptyList()
     val tags = org.bindx.runtime.common.ui.ModalityTags.of(modality, modalitiesCsv)
     val missing = mutableListOf<String>()
     if (("TEXT_LLM" in tags || "VISION" in tags) && contextWindow <= 0) missing += "context window"
-    if ("TTS" in tags && fileUriString.lowercase().trimEnd('/').endsWith(".onnx")) missing += "voice config (.onnx.json)"
+    if ("TTS" in tags && cleanUri.endsWith(".onnx")) missing += "voice config (.onnx.json)"
     return missing
 }
 

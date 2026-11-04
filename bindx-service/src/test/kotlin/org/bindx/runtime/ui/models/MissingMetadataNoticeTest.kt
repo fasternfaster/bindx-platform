@@ -28,4 +28,10 @@ class MissingMetadataNoticeTest {
     fun sttPackWithoutSidecarIsFine() {
         assertEquals(emptyList<String>(), missingRequiredMetadata(false, "STT", "STT", 0, "x/sherpa-pack"))
     }
+
+    @Test
+    fun litertModelWithoutSidecarOrContextNeverWarnsMissingContext() {
+        assertEquals(emptyList<String>(), missingRequiredMetadata(false, "TEXT_LLM", "TEXT_LLM", 0, "file:///models/gemma-4-E2B-it.litertlm"))
+        assertEquals(emptyList<String>(), missingRequiredMetadata(false, "TEXT_LLM", "TEXT_LLM", 0, "file:///models/mobilenet.tflite"))
+    }
 }
