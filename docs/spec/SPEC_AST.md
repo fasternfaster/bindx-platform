@@ -143,9 +143,9 @@ Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles)
 
 ### AST-01.6 Storage Access Framework (SAF) Direct Memory Mapping Pre-Flight Probing
 ###### req-ast-01-6
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-01-6) ![](https://img.shields.io/badge/-Unverified-cf222e)
-**Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Pre-flight mmap probe on 4KB header; catches ENODEV/EACCES on cloud/FUSE storage with user diagnostic warning.
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-6) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+**Tests:** [TC-AST-001](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Shipped 2026-11-03. Pre-flight mmap probe on 4KB header during initial scan; catches ENODEV/EACCES/EINVAL on cloud/FUSE storage with user diagnostic warning. SafModelLoaderTest passed.
 **Summary:** SAF Memory Mapping Pre-Flight Probing & Diagnostic Fallback
 Native inference engines map `.gguf` model files into process virtual memory using POSIX `mmap(MAP_PRIVATE)` directly on detached file descriptors ([`ENG-01.1`](SPEC_ENG.md#req-eng-01-1)). To protect `:inference_worker` from native fatal crashes when users mount non-seekable or cloud-backed storage providers:
 *   **4 KB Header Pre-Flight Probe:** Before registering a model file or initiating native runtime loading, `SafModelLoader` executes a non-destructive pre-flight probe testing `mmap` on the first 4 KB header page of the detached descriptor (`pfd.detachFd()`).

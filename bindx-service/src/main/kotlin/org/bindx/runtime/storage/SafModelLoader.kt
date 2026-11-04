@@ -112,7 +112,100 @@ class SafModelLoader(
         return processScannedFiles(scannedFiles)
     }
 
-    fun processScannedFiles(scannedFiles: List<ScannedFile>): List<LocalModelEntity> = ScannedModelAssembler.assemble(scannedFiles)
+    fun processScannedFiles(scannedFiles: List<ScannedFile>): List<LocalModelEntity> {
+        val models = ScannedModelAssembler.assemble(scannedFiles)
+        return models.map { model ->
+            if (model.classificationError != null || !model.isAvailable) {
+                model
+            } else if (model.fileUriString.endsWith(".gguf", ignoreCase = true)) {
+                val probeErr = probeMmap(model.fileUriString)
+                if (probeErr != null) {
+                    model.copy(isAvailable = false, classificationError = probeErr)
+                } else {
+                    model
+                }
+            } else {
+                model
+            }
+        }
+    }
+
+    /**
+     * Pre-flight probe testing mmap on the first 4 KB header page of a file descriptor (AST-01.6).
+     * Returns error diagnostic message if mmap fails with ENODEV, EACCES, or EINVAL, or null if OK.
+     */
+     fun probeMmap(uriString: String): String? {
+        var toClose: java.io.Closeable? = null
+        val fd = try {
+            if (uriString.startsWith("file:") || !uriString.contains("://")) {
+                val raw = java.net.URI.create(uriString).path ?: uriString.removePrefix("file://").removePrefix("file:")
+                var cleanPath = decodeUri(raw)
+                if (cleanPath.startsWith("/") && cleanPath.length > 2 && cleanPath[2] == ':') {
+                    cleanPath = cleanPath.substring(1)
+                }
+                val file = java.io.File(cleanPath)
+                if (!file.exists() || !file.isFile) return null
+                val pfd = try {
+                    android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+                } catch (_: Throwable) {
+                    null
+                }
+                if (pfd != null) {
+                    toClose = pfd
+                    pfd.fileDescriptor
+                } else {
+                    val fis = java.io.FileInputStream(file)
+                    toClose = fis
+                    fis.fd
+                }
+            } else {
+                val parsed = try { Uri.parse(uriString) } catch (_: Throwable) { null } ?: return null
+                val pfd = context.contentResolver.openFileDescriptor(parsed, "r") ?: return null
+                toClose = pfd
+                pfd.fileDescriptor
+            }
+        } catch (_: Exception) {
+            return null
+        } ?: return null
+
+        return try {
+            mmapProbeOp(fd)
+        } finally {
+            try {
+                toClose?.close()
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun probeMmap(uri: Uri): String? = probeMmap(uri.toString())
+
+    internal var mmapProbeOp: (java.io.FileDescriptor) -> String? = { fd ->
+        try {
+            val addr = android.system.Os.mmap(
+                0L,
+                4096L,
+                android.system.OsConstants.PROT_READ,
+                android.system.OsConstants.MAP_PRIVATE,
+                fd,
+                0L,
+            )
+            try {
+                android.system.Os.munmap(addr, 4096L)
+            } catch (_: Exception) {}
+            null
+        } catch (e: android.system.ErrnoException) {
+            if (e.errno == android.system.OsConstants.ENODEV ||
+                e.errno == android.system.OsConstants.EACCES ||
+                e.errno == android.system.OsConstants.EINVAL
+            ) {
+                MMAP_UNSUPPORTED_ERROR
+            } else {
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
 
     fun applyUserOverrides(models: List<LocalModelEntity>): List<LocalModelEntity> {
         val namePrefs = context.getSharedPreferences("bindx_model_display_names", Context.MODE_PRIVATE)
@@ -226,6 +319,9 @@ class SafModelLoader(
     private fun fileToUriString(file: java.io.File): String = Uri.fromFile(file)?.toString() ?: file.toURI().toString()
 
     companion object {
+        const val MMAP_UNSUPPORTED_ERROR =
+            "Storage location does not support direct memory mapping; please move model file to internal device storage."
+
         const val PREFS_MODEL_CLASSIFICATIONS = "bindx_model_classifications"
         const val PREFS_DISABLED_MODELS = "bindx_disabled_models"
 

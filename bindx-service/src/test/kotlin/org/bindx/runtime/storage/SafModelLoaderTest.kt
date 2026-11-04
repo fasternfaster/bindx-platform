@@ -879,4 +879,23 @@ class SafModelLoaderTest {
             rootDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `scanDirectory marks model unavailable when mmap probe fails with unsupported error`() {
+        val dir = createTempDirectory("bindx-mmap-probe").toFile()
+        try {
+            val file = File(dir, "unsupported-storage.gguf")
+            writeMinimalGguf(file, "llama")
+            val loader = SafModelLoader(mockk<Context>(relaxed = true))
+            loader.mmapProbeOp = { _ -> SafModelLoader.MMAP_UNSUPPORTED_ERROR }
+
+            val models = loader.scanDirectory(dir)
+            assertEquals(1, models.size)
+            assertFalse(models[0].isAvailable)
+            assertEquals(SafModelLoader.MMAP_UNSUPPORTED_ERROR, models[0].classificationError)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
 }
