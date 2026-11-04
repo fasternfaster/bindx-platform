@@ -57,9 +57,9 @@ flowchart LR
 
 #### AST-01.3.1 Whole Model Folder Removal
 ###### req-ast-01-3-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-01-3-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-3-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Confirmed delete removes the model's own folder. A shared scan root that still holds other models is not deleted.
+**Notes:** Shipped 2026-11-03. Confirmed delete removes the model's dedicated folder (weights, shards, manifest, sidecars, companions) and drops the catalog row; loose files in scanned roots delete only the weight and same-stem companions while preserving scan roots and sibling models. ModelStorageDeleterTest and ManagerInstalledModelDeletionTest passed.
 **Summary:** Delete the model folder, not only the weight file
 *   **Whole Model Folder Removal ([`AST-01.3.1`](#req-ast-01-3-1)):** A confirmed delete in the Hub (`bindx-service`) and in the Manager (`bindx-ui`) removes that model's own directory from the SAF tree or the `file://` tree, then drops the catalog row. The directory includes the weight, shards, manifest, sidecars, and companion files. The Hub today calls `DocumentsContract.deleteDocument` on the weight URI only, and for `file://` also deletes the sibling stem `.json`. The Manager deletes the sibling stem `.json` and then `documentFile.delete()`. Delete the directory only when it is that model's folder and it does not contain another catalog model. When the weight sits loose in a scanned root beside other models, delete that weight and its same-stem companions. Do not delete the scanned root or a sibling model directory.
 
@@ -89,9 +89,9 @@ flowchart TD
 
 #### AST-01.4.1 Unused Acceleration Cache Clear
 ###### req-ast-01-4-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-01-4-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-4-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Collapsible section under the Hardware Acceleration picker. Clears only caches the current profile is not using. Does not wipe the app cache. Automated eviction stays on [`AST-01.4`](#req-ast-01-4).
+**Notes:** Shipped 2026-11-03. Collapsible section under the Hardware Acceleration picker clears only caches the current profile is not using and leaves the active profile's cache and BindX app cache intact. UnusedAccelerationCacheClearTest passed.
 **Summary:** Clear dormant acceleration caches from the tuning sheet
 *   **Unused Acceleration Cache Clear ([`AST-01.4.1`](#req-ast-01-4-1)):** Under the Hardware Acceleration picker in the model tuning sheet (`ModelAccelerationCards` in `ModelTuningSheet`), a collapsible section lists this model's acceleration caches and clears only the artifacts the current acceleration profile is not using. The active profile's cache stays. The control does not wipe the BindX app cache. The only clear available today is that app-wide wipe. Automated eviction on a mode switch or `TRIM_MEMORY_RUNNING_LOW` stays on [`AST-01.4`](#req-ast-01-4).
 

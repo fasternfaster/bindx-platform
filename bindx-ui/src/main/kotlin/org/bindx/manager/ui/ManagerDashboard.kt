@@ -151,13 +151,26 @@ fun ManagerDashboard(
         coroutineScope.launch(Dispatchers.IO) {
             try {
                 val dir = DocumentFile.fromTreeUri(context, uri)
-                val files = dir?.listFiles()?.filter {
-                    it.name?.endsWith(".gguf", ignoreCase = true) == true ||
-                        it.name?.endsWith(".bin", ignoreCase = true) == true ||
-                        it.name?.endsWith(".onnx", ignoreCase = true) == true
-                }?.map {
-                    InstalledFileInfo(it.name ?: "model.gguf", it.length(), it)
-                } ?: emptyList()
+                val files = mutableListOf<InstalledFileInfo>()
+                dir?.listFiles()?.forEach { file ->
+                    if (file.isDirectory) {
+                        val modelChild = file.listFiles().firstOrNull { child ->
+                            val n = child.name?.lowercase() ?: ""
+                            n.endsWith(".gguf") || n.endsWith(".bin") || n.endsWith(".onnx") ||
+                                n.endsWith(".litertlm") || n.endsWith(".tflite") || n == "manifest.json"
+                        }
+                        if (modelChild != null) {
+                            files.add(InstalledFileInfo(modelChild.name ?: file.name ?: "model", modelChild.length(), modelChild))
+                        }
+                    } else {
+                        val n = file.name?.lowercase() ?: ""
+                        if (n.endsWith(".gguf") || n.endsWith(".bin") || n.endsWith(".onnx") ||
+                            n.endsWith(".litertlm") || n.endsWith(".tflite")
+                        ) {
+                            files.add(InstalledFileInfo(file.name ?: "model.gguf", file.length(), file))
+                        }
+                    }
+                }
                 installedFiles = files
             } catch (_: Exception) {
                 installedFiles = emptyList()
@@ -252,12 +265,11 @@ fun ManagerDashboard(
             onConfirmDelete = { toDelete ->
                 fileToDelete = null
                 coroutineScope.launch(Dispatchers.IO) {
-                    try {
-                        val baseName = toDelete.name.substringBeforeLast(".")
-                        val parent = toDelete.documentFile.parentFile
-                        parent?.findFile("$baseName.json")?.delete()
-                    } catch (_: Exception) {}
-                    toDelete.documentFile.delete()
+                    ManagerModelDeleter.deleteInstalledModel(
+                        toDelete = toDelete,
+                        selectedTreeUri = selectedTreeUri,
+                        installedFiles = installedFiles,
+                    )
                     refreshInstalledFiles(selectedTreeUri)
                 }
             },
@@ -504,6 +516,100 @@ fun ManagerDashboard(
                     }
                 }
             }
+        }
+    }
+}
+
+object ManagerModelDeleter {
+    data class ShardInfo(
+        val isShard: Boolean,
+        val groupKey: String,
+    )
+
+    fun extractShardInfo(fileName: String): ShardInfo {
+        val partOfRegex = Regex("""^(.*?)(?:^|[-._])part0*(\d+)[-._]of[-._]0*(\d+)\.(bin|gguf)$""", RegexOption.IGNORE_CASE)
+        val ggufShardRegex = Regex("""^(.*?)-0*(\d{1,5})-of-0*(\d{1,5})\.(gguf|bin)$""", RegexOption.IGNORE_CASE)
+        val partNumRegex = Regex("""^(.*?)[-._]part[-._]?0*(\d+)\.(bin|gguf)$""", RegexOption.IGNORE_CASE)
+
+        partOfRegex.matchEntire(fileName)?.let {
+            val prefix = it.groupValues[1].trimEnd('-', '.', '_')
+            return ShardInfo(true, prefix.ifBlank { "part" })
+        }
+        ggufShardRegex.matchEntire(fileName)?.let {
+            val prefix = it.groupValues[1].trimEnd('-', '.', '_')
+            return ShardInfo(true, prefix)
+        }
+        partNumRegex.matchEntire(fileName)?.let {
+            val prefix = it.groupValues[1].trimEnd('-', '.', '_')
+            return ShardInfo(true, prefix)
+        }
+        return ShardInfo(false, fileName.substringBeforeLast('.'))
+    }
+
+    /**
+     * Safely deletes an installed model from SAF storage.
+     * - If model has its own dedicated directory (documentFile.isDirectory or parent is dedicated folder):
+     *   deletes the directory, ensuring parent is not selectedTreeUri.
+     * - If model is a loose file in selectedTreeUri or a shared folder:
+     *   deletes weight file and same-stem companions ($stem.*, $stem.json, shards).
+     *   Strictly preserves selectedTreeUri and other installed models.
+     */
+    fun deleteInstalledModel(
+        toDelete: InstalledFileInfo,
+        selectedTreeUri: Uri?,
+        installedFiles: List<InstalledFileInfo> = emptyList(),
+    ): Boolean {
+        try {
+            val doc = toDelete.documentFile
+            if (doc.isDirectory) {
+                // If the selected item itself is a directory (e.g. dedicated directory pack)
+                if (selectedTreeUri != null && doc.uri == selectedTreeUri) {
+                    // NEVER delete selected tree root!
+                    return false
+                }
+                return doc.delete()
+            }
+
+            val parent = doc.parentFile ?: return doc.delete()
+
+            val isParentTreeRoot = selectedTreeUri != null && parent.uri == selectedTreeUri
+            val otherInstalledModelsInParent = installedFiles
+                .filter { it.documentFile.uri != doc.uri }
+                .any { other ->
+                    other.documentFile.parentFile?.uri == parent.uri ||
+                        other.documentFile.uri == parent.uri
+                }
+
+            if (!isParentTreeRoot && !otherInstalledModelsInParent) {
+                // Dedicated directory: parent contains no other installed models and is not the tree root
+                return parent.delete()
+            } else {
+                // Loose file in selectedTreeUri or shared directory containing other models
+                val targetDeleted = doc.delete()
+                val baseName = toDelete.name.substringBeforeLast(".")
+                val shardInfo = extractShardInfo(toDelete.name)
+                val groupKey = if (shardInfo.isShard) shardInfo.groupKey else baseName
+
+                // Delete same-stem companions and companion shards in parent
+                val siblings = runCatching { parent.listFiles() }.getOrDefault(emptyArray())
+                for (sibling in siblings) {
+                    if (!sibling.isDirectory && sibling.uri != doc.uri) {
+                        val sName = sibling.name ?: ""
+                        val isSameStem = sName.startsWith("$baseName.", ignoreCase = true) ||
+                            (baseName.isNotBlank() && sName.equals("$baseName.json", ignoreCase = true)) ||
+                            (shardInfo.isShard && (sName.startsWith("$groupKey.", ignoreCase = true) || sName.equals("$groupKey.json", ignoreCase = true)))
+                        val isCompanionShard = shardInfo.isShard && extractShardInfo(sName).let {
+                            it.isShard && it.groupKey.equals(shardInfo.groupKey, ignoreCase = true)
+                        }
+                        if (isSameStem || isCompanionShard) {
+                            runCatching { sibling.delete() }
+                        }
+                    }
+                }
+                return targetDeleted
+            }
+        } catch (_: Exception) {
+            return false
         }
     }
 }

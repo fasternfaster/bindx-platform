@@ -30,6 +30,7 @@ import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.LiteRtAccelAffordance
 import org.bindx.runtime.privacy.AuditRetention
 import org.bindx.runtime.privacy.ConsentPrefs
+import org.bindx.runtime.storage.ModelStorageDeleter
 import org.bindx.runtime.storage.SafModelLoader
 import org.bindx.runtime.ui.apps.AppPermissionsDialog
 import org.bindx.runtime.ui.dashboard.tabs.AppsTabContent
@@ -224,17 +225,11 @@ fun HubDashboard(
                         val toRemove = target
                         modelToDelete = null
                         coroutineScope.launch(Dispatchers.IO) {
-                            try {
-                                val uri = Uri.parse(toRemove.fileUriString)
-                                if (uri.scheme == "file") {
-                                    File(uri.path ?: "").delete()
-                                    val jsonPath = uri.path?.substringBeforeLast(".") + ".json"
-                                    File(jsonPath).delete()
-                                } else {
-                                    DocumentsContract.deleteDocument(app.contentResolver, uri)
-                                }
-                            } catch (_: Exception) {}
-                            app.database.localModelDao().deleteModel(toRemove.modelId)
+                            ModelStorageDeleter.deleteModel(
+                                context = app,
+                                model = toRemove,
+                                localModelDao = app.database.localModelDao(),
+                            )
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252)),

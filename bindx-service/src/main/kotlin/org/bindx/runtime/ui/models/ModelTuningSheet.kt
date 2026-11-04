@@ -2,8 +2,10 @@ package org.bindx.runtime.ui.models
 
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -285,7 +288,9 @@ fun ModelTuningSheet(
 
     val tuningBudget = remember { readTuningMemoryBudget(app) }
     val accelerator = contextLoadAccelerator(model.fileUriString, selectedAccel)
-    val cachedBinaryBytes = remember(model.modelId, model.fileUriString, accelerator) {
+    val cacheRevision = rememberModelCacheRevision()
+    var localCacheOpRevision by remember { mutableIntStateOf(0) }
+    val cachedBinaryBytes = remember(model.modelId, model.fileUriString, accelerator, cacheRevision, localCacheOpRevision) {
         val uri = model.fileUriString.lowercase()
         if (!uri.endsWith(".litertlm") && !uri.endsWith(".tflite")) {
             0L
@@ -297,6 +302,11 @@ fun ModelTuningSheet(
             }
             runCatching { LiteRtModelCache.sizeBytes(app, model, cache) }.getOrDefault(0L)
         }
+    }
+    val unusedCacheBytes = remember(model.modelId, model.fileUriString, accelerator, cacheRevision, localCacheOpRevision) {
+        runCatching {
+            LiteRtModelCache.unusedCacheSizeBytes(app, model, accelerator)
+        }.getOrDefault(0L)
     }
     val contextBudget = if (linearContext) {
         ContextBudget.assess(
@@ -590,6 +600,27 @@ fun ModelTuningSheet(
                                         onSelected = { selectedAccel = it },
                                         modelFormat = modelFormat,
                                         ggufGpuAvailable = ggufGpuAvailable,
+                                    )
+                                    ModelUnusedAccelerationCacheSection(
+                                        unusedBytes = unusedCacheBytes,
+                                        activeAccelerator = accelerator,
+                                        onClear = {
+                                            scope.launch(Dispatchers.IO) {
+                                                val freed = LiteRtModelCache.clearUnusedCaches(app, model, accelerator)
+                                                localCacheOpRevision++
+                                                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                                                    Toast.makeText(
+                                                        app,
+                                                        if (freed > 0L) {
+                                                            "Cleared ${formatCacheBytes(freed)} of unused acceleration caches"
+                                                        } else {
+                                                            "No unused acceleration caches cleared"
+                                                        },
+                                                        Toast.LENGTH_SHORT,
+                                                    ).show()
+                                                }
+                                            }
+                                        },
                                     )
                                     if (ttsDefault != null) {
                                         ModelTtsBackendRow(
@@ -891,6 +922,114 @@ fun ModelTuningSheet(
                             color = Color.Black,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun formatCacheBytes(bytes: Long): String {
+    val safe = bytes.coerceAtLeast(0L)
+    return when {
+        safe >= 1024L * 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f GB", safe / (1024.0 * 1024.0 * 1024.0))
+        safe >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", safe / (1024.0 * 1024.0))
+        safe >= 1024L -> String.format(java.util.Locale.US, "%.1f KB", safe / 1024.0)
+        safe > 0L -> "$safe B"
+        else -> "0 B"
+    }
+}
+
+@Composable
+internal fun ModelUnusedAccelerationCacheSection(
+    unusedBytes: Long,
+    activeAccelerator: LoadAccelerator,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E2836)),
+        border = BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.3f)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Unused Acceleration Caches",
+                        color = Color(0xFF80D8FF),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        if (unusedBytes > 0L) {
+                            "${formatCacheBytes(unusedBytes)} from inactive profiles"
+                        } else {
+                            "0 B (no dormant caches)"
+                        },
+                        color = Color.LightGray,
+                        fontSize = 11.sp,
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (expanded) "Collapse unused acceleration caches" else "Expand unused acceleration caches",
+                    tint = Color(0xFF80D8FF),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        "Active profile: ${activeAccelerator.name}. Dormant acceleration profiles accumulate runtime binary caches (XNNPACK CPU, MLDrift OpenCL GPU, or QNN NPU). Clearing unused caches removes only artifacts from inactive profiles. Active caches and BindX application cache are preserved.",
+                        color = Color(0xFFB0BEC5),
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                    )
+
+                    OutlinedButton(
+                        onClick = onClear,
+                        enabled = unusedBytes > 0L,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = Color(0xFFFF8A80),
+                            disabledContentColor = Color.Gray,
+                        ),
+                        border = BorderStroke(
+                            1.dp,
+                            if (unusedBytes > 0L) Color(0xFFFF5252).copy(alpha = 0.6f) else Color.DarkGray,
+                        ),
+                    ) {
+                        Text(
+                            if (unusedBytes > 0L) {
+                                "Clear Unused Caches (${formatCacheBytes(unusedBytes)})"
+                            } else {
+                                "No Unused Caches to Clear"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
                 }

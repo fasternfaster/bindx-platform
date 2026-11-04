@@ -1,12 +1,36 @@
 package org.bindx.runtime.storage
 
 import android.content.Context
+import java.io.File
 import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.engine.AccelerationPreference
+import org.bindx.runtime.engine.LoadAccelerator
 
 /** Which on-disk LiteRT caches count toward a load's RAM peak. [ALL] is the storage total. */
 enum class LiteRtPeakCache { ALL, CPU, GPU, NPU }
 
 internal object LiteRtModelCache {
+    fun toPeakCache(accelerator: LoadAccelerator): LiteRtPeakCache = when (accelerator) {
+        LoadAccelerator.CPU -> LiteRtPeakCache.CPU
+        LoadAccelerator.NPU -> LiteRtPeakCache.NPU
+        LoadAccelerator.GPU -> LiteRtPeakCache.GPU
+    }
+
+    fun toPeakCache(preference: AccelerationPreference): LiteRtPeakCache = when (preference) {
+        AccelerationPreference.CPU_ONLY -> LiteRtPeakCache.CPU
+        AccelerationPreference.PREFER_NPU -> LiteRtPeakCache.NPU
+        AccelerationPreference.PREFER_GPU -> LiteRtPeakCache.GPU
+        AccelerationPreference.AUTO -> LiteRtPeakCache.GPU
+    }
+
+    internal fun getCacheDirectories(context: Context): List<File> =
+        listOfNotNull(
+            context.cacheDir?.let { File(it, "litert_cache") }?.takeIf { it.exists() && it.isDirectory },
+            context.cacheDir?.takeIf { it.exists() && it.isDirectory },
+            context.filesDir?.let { File(it, "litert_cache") }?.takeIf { it.exists() && it.isDirectory },
+            context.filesDir?.takeIf { it.exists() && it.isDirectory },
+        ).distinct()
+
     fun sizeBytes(
         context: Context,
         model: LocalModelEntity,
@@ -16,14 +40,7 @@ internal object LiteRtModelCache {
         val isLiteRt = clean.endsWith(".litertlm") || clean.endsWith(".tflite")
         if (!isLiteRt) return 0L
 
-        val dirsToCheck =
-            listOfNotNull(
-                context.cacheDir?.let { java.io.File(it, "litert_cache") }?.takeIf { it.exists() && it.isDirectory },
-                context.cacheDir?.takeIf { it.exists() && it.isDirectory },
-                context.filesDir?.let { java.io.File(it, "litert_cache") }?.takeIf { it.exists() && it.isDirectory },
-                context.filesDir?.takeIf { it.exists() && it.isDirectory },
-            ).distinct()
-
+        val dirsToCheck = getCacheDirectories(context)
         val searchTokens = modelSearchTokens(model)
 
         var totalBytes = 0L
@@ -44,6 +61,111 @@ internal object LiteRtModelCache {
         }
         return totalBytes
     }
+
+    fun sizeBytes(
+        context: Context,
+        model: LocalModelEntity,
+        accelerator: LoadAccelerator,
+    ): Long = sizeBytes(context, model, toPeakCache(accelerator))
+
+    /**
+     * Finds cache files for this model that belong to dormant/inactive acceleration profiles.
+     * Active profile cache files, unmarked files, other models' cache files, and non-LiteRT models
+     * are never included.
+     */
+    internal fun unusedCacheFilesInDirs(
+        dirs: List<File>,
+        model: LocalModelEntity,
+        activeCache: LiteRtPeakCache,
+    ): List<File> {
+        val clean = model.fileUriString.lowercase()
+        val isLiteRt = clean.endsWith(".litertlm") || clean.endsWith(".tflite")
+        if (!isLiteRt) return emptyList()
+        if (activeCache == LiteRtPeakCache.ALL) return emptyList()
+
+        val searchTokens = modelSearchTokens(model)
+        val unusedFiles = mutableListOf<File>()
+        val seenPaths = mutableSetOf<String>()
+
+        for (dir in dirs) {
+            val files = dir.listFiles() ?: continue
+            for (file in files) {
+                if (file.isDirectory) continue
+                val fname = file.name.lowercase()
+                if (fname.endsWith(".litertlm") || fname.endsWith(".tflite")) continue
+                if (searchTokens.any { fname.contains(it) } && !countsTowardPeak(file.name, activeCache)) {
+                    if (seenPaths.add(file.absolutePath)) {
+                        unusedFiles.add(file)
+                    }
+                }
+            }
+        }
+        return unusedFiles
+    }
+
+    fun unusedCacheFiles(
+        context: Context,
+        model: LocalModelEntity,
+        activeCache: LiteRtPeakCache,
+    ): List<File> = unusedCacheFilesInDirs(getCacheDirectories(context), model, activeCache)
+
+    fun unusedCacheFiles(
+        context: Context,
+        model: LocalModelEntity,
+        activeAccelerator: LoadAccelerator,
+    ): List<File> = unusedCacheFiles(context, model, toPeakCache(activeAccelerator))
+
+    fun unusedCacheSizeBytes(
+        context: Context,
+        model: LocalModelEntity,
+        activeCache: LiteRtPeakCache,
+    ): Long = unusedCacheFiles(context, model, activeCache).sumOf { it.length() }
+
+    fun unusedCacheSizeBytes(
+        context: Context,
+        model: LocalModelEntity,
+        activeAccelerator: LoadAccelerator,
+    ): Long = unusedCacheSizeBytes(context, model, toPeakCache(activeAccelerator))
+
+    fun unusedCacheSizeBytes(
+        context: Context,
+        model: LocalModelEntity,
+        activePreference: AccelerationPreference,
+    ): Long = unusedCacheSizeBytes(context, model, toPeakCache(activePreference))
+
+    internal fun clearUnusedCachesInDirs(
+        dirs: List<File>,
+        model: LocalModelEntity,
+        activeCache: LiteRtPeakCache,
+    ): Long {
+        val files = unusedCacheFilesInDirs(dirs, model, activeCache)
+        var freedBytes = 0L
+        for (file in files) {
+            val len = file.length()
+            if (runCatching { file.delete() }.getOrDefault(false)) {
+                freedBytes += len
+            }
+        }
+        return freedBytes
+    }
+
+    fun clearUnusedCaches(
+        context: Context,
+        model: LocalModelEntity,
+        activeCache: LiteRtPeakCache,
+    ): Long = clearUnusedCachesInDirs(getCacheDirectories(context), model, activeCache)
+
+    fun clearUnusedCaches(
+        context: Context,
+        model: LocalModelEntity,
+        activeAccelerator: LoadAccelerator,
+    ): Long = clearUnusedCaches(context, model, toPeakCache(activeAccelerator))
+
+    fun clearUnusedCaches(
+        context: Context,
+        model: LocalModelEntity,
+        activePreference: AccelerationPreference,
+    ): Long = clearUnusedCaches(context, model, toPeakCache(activePreference))
 
     /**
      * True only when this model's GPU program cache is on disk (`*mldrift_program_cache*`),
@@ -95,7 +217,7 @@ internal object LiteRtModelCache {
         return gpuSiblings.any { sibling -> tokens.any { sibling.contains(it) } }
     }
 
-    private fun modelSearchTokens(model: LocalModelEntity): List<String> {
+    internal fun modelSearchTokens(model: LocalModelEntity): List<String> {
         val rawFileName = ModelFolderUris.decodeUri(model.fileUriString).substringAfterLast('/')
         val baseName = rawFileName.substringBeforeLast('.')
         return listOf(
