@@ -518,6 +518,39 @@ internal object ScannedModelAssembler {
         return models
     }
 
+    /**
+     * Cumulative byte footprint of all discovered model weights, component shards, companions
+     * (mmproj, MTP draft), manifests, and JSON sidecars in [scannedFiles] (AST-01.7).
+     */
+    fun totalDiscoveredFootprintBytes(scannedFiles: List<ScannedFile>): Long {
+        if (scannedFiles.isEmpty()) return 0L
+        val sherpaPacksByDir = SherpaPackGrouper.group(scannedFiles)
+        val sherpaComponentUris = sherpaPacksByDir.values.flatMap { it.componentUris }.toSet()
+        val epContextFolders = EpContextFolderGrouper.group(scannedFiles)
+        val epContextComponentUris = epContextFolders.values.flatMap { it.componentUris }.toSet()
+        val manifestPacksByDir = ManifestPackGrouper.group(scannedFiles)
+        val manifestComponentUris = manifestPacksByDir.values.flatMap { it.componentUris }.toSet()
+
+        return scannedFiles
+            .distinctBy { it.uriString }
+            .filter { file ->
+                val name = file.name
+                file.uriString in sherpaComponentUris ||
+                    file.uriString in epContextComponentUris ||
+                    file.uriString in manifestComponentUris ||
+                    manifestPackFor(file, manifestPacksByDir) != null ||
+                    name.endsWith(".json", ignoreCase = true) ||
+                    name.contains("mmproj", ignoreCase = true) ||
+                    name.endsWith(".gguf", ignoreCase = true) ||
+                    name.endsWith(".bin", ignoreCase = true) ||
+                    name.endsWith(".task", ignoreCase = true) ||
+                    name.endsWith(".onnx", ignoreCase = true) ||
+                    name.endsWith(".tflite", ignoreCase = true) ||
+                    name.endsWith(".litertlm", ignoreCase = true) ||
+                    name.endsWith(".safetensors", ignoreCase = true)
+            }.sumOf { it.length }
+    }
+
     /** Manifest pack whose folder contains [file], including a companion in a subfolder. */
     private fun manifestPackFor(file: ScannedFile, packs: Map<String, ManifestPackInfo>): ManifestPackInfo? {
         val dir = file.dirKey.replace('\\', '/').trimEnd('/')
@@ -528,8 +561,7 @@ internal object ScannedModelAssembler {
     }
 
     /** A llama manifest pack whose weights GGUF stays the catalog row, including files in a subfolder. */
-    private fun llamaPackFor(file: ScannedFile, packs: Map<String, ManifestPackInfo>): ManifestPackInfo? =
-        manifestPackFor(file, packs)?.takeIf { it.keepsWeightRow }
+    private fun llamaPackFor(file: ScannedFile, packs: Map<String, ManifestPackInfo>): ManifestPackInfo? = manifestPackFor(file, packs)?.takeIf { it.keepsWeightRow }
 
     /** The companions of a base GGUF (mmproj, MTP draft), or the reason its folder cannot be used. */
     internal data class FolderPairing(val projector: ScannedFile?, val draft: ScannedFile?, val problem: String?)
@@ -554,10 +586,13 @@ internal object ScannedModelAssembler {
         fun list(names: List<String>) = names.sorted().joinToString()
         return when {
             mmprojNames.size > 1 -> "Folder '$folder' holds ${mmprojNames.size} mmproj files (${list(mmprojNames)}). $FOLDER_RULE"
+
             mtpNames.size > 1 -> "Folder '$folder' holds ${mtpNames.size} MTP draft files (${list(mtpNames)}). $FOLDER_RULE"
+
             (mmprojNames.isNotEmpty() || mtpNames.isNotEmpty()) && modelGgufNames.size > 1 ->
                 "Folder '$folder' holds ${modelGgufNames.size} model GGUFs (${list(modelGgufNames)}) next to " +
                     "${list(mmprojNames + mtpNames)}. $FOLDER_RULE"
+
             else -> null
         }
     }

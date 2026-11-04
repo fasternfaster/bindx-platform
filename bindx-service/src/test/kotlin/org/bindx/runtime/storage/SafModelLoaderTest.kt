@@ -898,4 +898,64 @@ class SafModelLoaderTest {
         }
     }
 
+    @Test
+    fun `scanDirectory records cumulative footprint of weights shards manifests companions and sidecars`() {
+        val rootDir = createTempDirectory("bindx-total-footprint").toFile()
+        try {
+            // 1. Standalone GGUF + JSON sidecar + mmproj companion
+            val ggufDir = File(rootDir, "vlm").apply { mkdirs() }
+            val ggufWeight = File(ggufDir, "gemma-vlm.gguf").apply { writeBytes(ByteArray(1_000)) }
+            val ggufProj = File(ggufDir, "mmproj-gemma-vlm.gguf").apply { writeBytes(ByteArray(300)) }
+            val ggufSidecar = File(ggufDir, "gemma-vlm.json").apply {
+                writeText("""{"id":"gemma-vlm","display_name":"Gemma VLM","modality":"VISION"}""")
+            }
+
+            // 2. Multi-part GGUF shards
+            val shardsDir = File(rootDir, "sharded").apply { mkdirs() }
+            val shard1 = File(shardsDir, "llama-00001-of-00002.gguf").apply { writeBytes(ByteArray(2_000)) }
+            val shard2 = File(shardsDir, "llama-00002-of-00002.gguf").apply { writeBytes(ByteArray(1_500)) }
+
+            // 3. Manifest pack (manifest.json + ONNX subgraphs + voice safetensors)
+            val packDir = File(rootDir, "phonon-pack").apply { mkdirs() }
+            val manifestFile = File(packDir, "manifest.json").apply {
+                writeText(
+                    """
+                    {
+                      "manifest_version": 1,
+                      "id": "phonon-pack",
+                      "display_name": "Phonon Pack",
+                      "modality": "TEXT_TO_SPEECH",
+                      "engine": "PHONON_ONNX",
+                      "entry_points": {
+                        "flow_lm": "flow_lm.onnx",
+                        "mimi_decoder": "mimi_decoder.onnx"
+                      }
+                    }
+                    """.trimIndent(),
+                )
+            }
+            val flowOnnx = File(packDir, "flow_lm.onnx").apply { writeBytes(ByteArray(400)) }
+            val mimiOnnx = File(packDir, "mimi_decoder.onnx").apply { writeBytes(ByteArray(250)) }
+
+            // Ignored temp file must not be counted
+            File(rootDir, "partial.tmp").writeBytes(ByteArray(9_999))
+
+            val loader = SafModelLoader(mockk<Context>(relaxed = true))
+            val models = loader.scanDirectory(rootDir)
+
+            assertEquals(3, models.size)
+            val expectedTotal =
+                ggufWeight.length() +
+                    ggufProj.length() +
+                    ggufSidecar.length() +
+                    shard1.length() +
+                    shard2.length() +
+                    manifestFile.length() +
+                    flowOnnx.length() +
+                    mimiOnnx.length()
+            assertEquals(expectedTotal, loader.lastScannedTotalBytes)
+        } finally {
+            rootDir.deleteRecursively()
+        }
+    }
 }

@@ -232,7 +232,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 
 | Test ID | Function / Area | Verification Objective | Method / Assertions |
 | :--- | :--- | :--- | :--- |
-| **`TC-AST-001`** | SAF Rescan | Multi-directory dynamic discovery. | Add external folder via SAF `ACTION_OPEN_DOCUMENT_TREE`; tap Rescan; assert newly placed GGUFs appear in catalog. |
+| **`TC-AST-001`** | SAF Rescan | Multi-directory dynamic discovery. | Add external folder via SAF `ACTION_OPEN_DOCUMENT_TREE`; tap Rescan; assert newly placed GGUFs appear in catalog. Pre-flight mmap probe on 4 KB header marks non-mappable descriptors unavailable (`AST-01.6`). Scanned folder total footprint sums weights, shards, manifests, companions, and sidecars and surfaces in the Models tab header and Model Storage section (`AST-01.7`). JVM: `SafModelLoaderTest`, `ModelStorageSummaryTest`. |
 | **`TC-AST-002`** | Sidecar Parser | JSON metadata deserialization into SQLite. | Place `.json` next to `.gguf`; assert `LocalModelEntity` parses tier, context window, engine, and modality chips. A whisper.cpp GGML `.bin` with no sidecar is available STT (batch, GGML, tier from `n_audio_layer`); non-Whisper GGML and QNN `.bin` are not STT (`AST-02.2.5`). JVM: `WeightFileInspectorWhisperTest`, `SafModelLoaderTest`, `ModelItemFormatTest`. |
 | **`TC-AST-003`** | ADB Ingestion | Automated starter suite acquisition. | Execute `install-and-run.bat [15]`; verify verified models and sidecars deployed to `/sdcard/Android/data/...`. |
 | **`TC-AST-004`** | Recipe Onboarding | SDK declarative `AiRecipe` fulfillment. | Call `HubClient.ensureReady(recipe)` when model missing; verify `FULFILL_RECIPE` sheet opens and returns `RESULT_OK`. |

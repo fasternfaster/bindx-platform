@@ -155,9 +155,9 @@ Native inference engines map `.gguf` model files into process virtual memory usi
 
 ### AST-01.7 Scanned Storage Directory Total Footprint Reporting
 ###### req-ast-01-7
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-01-7) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-7) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Calculates and surfaces total aggregate disk footprint of all indexed models, shards, and companion files in the scanned SAF folder tree.
+**Notes:** Shipped 2026-11-03. Calculates and surfaces total aggregate disk footprint of discovered weights, shards, manifests, companions, and sidecars in the Models tab header and Model Storage section. SafModelLoaderTest and ModelStorageSummaryTest passed.
 **Summary:** Scanned Storage Directory Total Footprint Reporting
 *   **Total Scanned Folder Footprint ([`AST-01.7`](#req-ast-01-7)):** The SAF directory scanner traverses all registered tree URIs and internal model directories to calculate the cumulative storage footprint of all discovered weight files, component shards (STT/TTS ONNX models), manifests, and JSON sidecars. The total combined disk consumption (e.g., *"Total Model Storage: 4.8 GB across 5 models"*) is reported in the Models tab header and Model Storage section, giving users immediate visibility into total disk space allocated to local AI models.
 

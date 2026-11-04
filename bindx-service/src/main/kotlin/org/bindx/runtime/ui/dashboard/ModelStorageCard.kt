@@ -24,8 +24,56 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.storage.SafModelLoader
+
+internal const val BYTES_PER_GB = 1_000_000_000L
+internal const val BYTES_PER_MB = 1024L * 1024L
+internal const val BYTES_PER_KB = 1024L
+
+internal fun formatModelStorageBytes(bytes: Long): String {
+    val safe = bytes.coerceAtLeast(0L)
+    return when {
+        safe >= BYTES_PER_GB -> String.format(Locale.US, "%.1f GB", safe / 1_000_000_000.0)
+        safe >= BYTES_PER_MB -> "${safe / BYTES_PER_MB} MB"
+        safe >= BYTES_PER_KB -> "${safe / BYTES_PER_KB} KB"
+        safe > 0L -> "$safe B"
+        else -> "0 MB"
+    }
+}
+
+internal fun resolveTotalModelStorageBytes(
+    models: List<LocalModelEntity>,
+    scannedTotalBytes: Long = 0L,
+): Long {
+    val modelsSum = models.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+    return if (models.isEmpty()) scannedTotalBytes.coerceAtLeast(0L) else maxOf(scannedTotalBytes, modelsSum)
+}
+
+internal fun formatTotalModelStorageSummary(
+    totalBytes: Long,
+    modelCount: Int,
+): String {
+    val count = modelCount.coerceAtLeast(0)
+    val unit = if (count == 1) "model" else "models"
+    return "Total Model Storage: ${formatModelStorageBytes(totalBytes)} across $count $unit"
+}
+
+internal fun formatFolderModelSummary(
+    models: List<LocalModelEntity>,
+    folderUri: String,
+): String {
+    val inFolder = models.filter { SafModelLoader.isModelInFolder(it.fileUriString, folderUri) }
+    val count = inFolder.size
+    val unit = if (count == 1) "model" else "models"
+    val folderBytes = inFolder.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+    return if (count > 0 && folderBytes > 0L) {
+        "$count $unit found (${formatModelStorageBytes(folderBytes)}) • Tap to browse"
+    } else {
+        "$count $unit found • Tap to browse"
+    }
+}
 
 @Composable
 fun ModelStorageCard(
@@ -35,6 +83,7 @@ fun ModelStorageCard(
     onRescan: () -> Unit,
     onRemoveFolder: (String) -> Unit,
     onOpenStarterSuite: () -> Unit,
+    totalStorageBytes: Long? = null,
 ) {
     val context = LocalContext.current
     // Collapse display-label twins even if prefs still temporarily hold aliases.
@@ -42,6 +91,15 @@ fun ModelStorageCard(
         SafModelLoader.dedupeByDisplayLabel(configuredFolderUris)
     }
     val totalActiveFolders = foldersToShow.size
+    val effectiveTotalBytes = remember(models, configuredFolderUris, totalStorageBytes) {
+        totalStorageBytes ?: resolveTotalModelStorageBytes(
+            models = models,
+            scannedTotalBytes = SafModelLoader.getScannedFolderTotalBytes(context),
+        )
+    }
+    val totalSummaryText = remember(effectiveTotalBytes, models.size) {
+        formatTotalModelStorageSummary(effectiveTotalBytes, models.size)
+    }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
@@ -66,6 +124,13 @@ fun ModelStorageCard(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = totalSummaryText,
+                fontSize = 12.sp,
+                color = Color(0xFFB0BEC5),
+                fontWeight = FontWeight.Medium,
+            )
 
             Spacer(modifier = Modifier.height(10.dp))
             HorizontalDivider(color = Color(0xFF333333))
@@ -108,6 +173,7 @@ fun ModelStorageCard(
                 foldersToShow.forEach { uriStr ->
                     val folderDisplay = SafModelLoader.formatDisplayPath(uriStr)
                     val count = models.count { SafModelLoader.isModelInFolder(it.fileUriString, uriStr) }
+                    val folderSummary = formatFolderModelSummary(models, uriStr)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -121,7 +187,7 @@ fun ModelStorageCard(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(folderDisplay, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                             Text(
-                                if (count == 1) "1 model found • Tap to browse" else "$count models found • Tap to browse",
+                                folderSummary,
                                 fontSize = 11.sp,
                                 color = if (count > 0) Color(0xFF00E676) else Color(0xFF888888),
                             )

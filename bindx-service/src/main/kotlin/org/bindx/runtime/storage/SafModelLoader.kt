@@ -15,6 +15,10 @@ import org.bindx.runtime.data.db.LocalModelEntity
 class SafModelLoader(
     private val context: Context,
 ) {
+    /** Total discovered byte footprint of the most recent scan (weights, shards, manifests, sidecars). */
+    var lastScannedTotalBytes: Long = 0L
+        private set
+
     fun persistUriPermission(treeUri: Uri) {
         try {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -113,6 +117,7 @@ class SafModelLoader(
     }
 
     fun processScannedFiles(scannedFiles: List<ScannedFile>): List<LocalModelEntity> {
+        lastScannedTotalBytes = ScannedModelAssembler.totalDiscoveredFootprintBytes(scannedFiles)
         val models = ScannedModelAssembler.assemble(scannedFiles)
         return models.map { model ->
             if (model.classificationError != null || !model.isAvailable) {
@@ -134,7 +139,7 @@ class SafModelLoader(
      * Pre-flight probe testing mmap on the first 4 KB header page of a file descriptor (AST-01.6).
      * Returns error diagnostic message if mmap fails with ENODEV, EACCES, or EINVAL, or null if OK.
      */
-     fun probeMmap(uriString: String): String? {
+    fun probeMmap(uriString: String): String? {
         var toClose: java.io.Closeable? = null
         val fd = try {
             if (uriString.startsWith("file:") || !uriString.contains("://")) {
@@ -159,7 +164,11 @@ class SafModelLoader(
                     fis.fd
                 }
             } else {
-                val parsed = try { Uri.parse(uriString) } catch (_: Throwable) { null } ?: return null
+                val parsed = try {
+                    Uri.parse(uriString)
+                } catch (_: Throwable) {
+                    null
+                } ?: return null
                 val pfd = context.contentResolver.openFileDescriptor(parsed, "r") ?: return null
                 toClose = pfd
                 pfd.fileDescriptor
@@ -283,15 +292,27 @@ class SafModelLoader(
      */
     fun scanAllAvailableModels(treeUris: Collection<Uri> = emptyList()): List<LocalModelEntity> {
         val urisToScan = if (treeUris.isNotEmpty()) treeUris else getConfiguredFolderUris().map { Uri.parse(it) }
-        return urisToScan
-            .flatMap { uri ->
-                try {
-                    scanFolder(uri)
-                } catch (e: Exception) {
-                    android.util.Log.w("SafModelLoader", "Failed scanning folder $uri: ${e.message}")
-                    emptyList()
-                }
-            }.distinctBy { it.modelId }
+        var totalFootprint = 0L
+        val results =
+            urisToScan
+                .flatMap { uri ->
+                    try {
+                        val scanned = scanFolder(uri)
+                        totalFootprint += lastScannedTotalBytes
+                        scanned
+                    } catch (e: Exception) {
+                        android.util.Log.w("SafModelLoader", "Failed scanning folder $uri: ${e.message}")
+                        emptyList()
+                    }
+                }.distinctBy { it.modelId }
+        lastScannedTotalBytes = totalFootprint
+        runCatching {
+            context.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
+                ?.edit()
+                ?.putLong(PREF_SCANNED_FOLDER_TOTAL_BYTES, totalFootprint)
+                ?.apply()
+        }
+        return results
     }
 
     fun scanAllAvailableModels(treeUri: Uri?): List<LocalModelEntity> = scanAllAvailableModels(if (treeUri != null) listOf(treeUri) else emptyList())
@@ -324,6 +345,12 @@ class SafModelLoader(
 
         const val PREFS_MODEL_CLASSIFICATIONS = "bindx_model_classifications"
         const val PREFS_DISABLED_MODELS = "bindx_disabled_models"
+        const val PREF_SCANNED_FOLDER_TOTAL_BYTES = "scanned_folder_total_bytes"
+
+        fun getScannedFolderTotalBytes(context: Context): Long = runCatching {
+            context.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
+                .getLong(PREF_SCANNED_FOLDER_TOTAL_BYTES, 0L)
+        }.getOrDefault(0L)
 
         fun getModelCacheSizeBytes(
             context: Context,

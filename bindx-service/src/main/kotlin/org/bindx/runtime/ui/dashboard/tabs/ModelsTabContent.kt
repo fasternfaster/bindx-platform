@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -29,6 +30,8 @@ import org.bindx.runtime.common.ui.rememberModalityListState
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.storage.SafModelLoader
 import org.bindx.runtime.ui.dashboard.ModelStorageCard
+import org.bindx.runtime.ui.dashboard.formatTotalModelStorageSummary
+import org.bindx.runtime.ui.dashboard.resolveTotalModelStorageBytes
 import org.bindx.runtime.ui.models.ModelItemRow
 import org.bindx.runtime.ui.models.rememberModelCacheRevision
 
@@ -48,9 +51,20 @@ fun ModelsTabContent(
     onRescan: () -> Unit,
     onRemoveFolder: (String) -> Unit,
     modifier: Modifier = Modifier,
+    totalStorageBytes: Long? = null,
 ) {
+    val context = LocalContext.current
     val foldersToShow = remember(configuredFolderUris) {
         SafModelLoader.dedupeByDisplayLabel(configuredFolderUris).toSet()
+    }
+    val effectiveTotalBytes = remember(models, configuredFolderUris, totalStorageBytes) {
+        totalStorageBytes ?: resolveTotalModelStorageBytes(
+            models = models,
+            scannedTotalBytes = SafModelLoader.getScannedFolderTotalBytes(context),
+        )
+    }
+    val totalSummaryText = remember(effectiveTotalBytes, models.size) {
+        formatTotalModelStorageSummary(effectiveTotalBytes, models.size)
     }
     val filterState = rememberModalityListState()
     val modelKeys = { m: LocalModelEntity -> ModelListKeys(ModalityTags.of(m.modality, m.modalitiesCsv), m.displayName, m.sizeBytes) }
@@ -156,6 +170,12 @@ fun ModelsTabContent(
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = totalSummaryText,
+                    fontSize = 12.sp,
+                    color = Color(0xFFB0BEC5),
+                )
                 if (models.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
@@ -256,6 +276,7 @@ fun ModelsTabContent(
                 onRescan = onRescan,
                 onRemoveFolder = onRemoveFolder,
                 onOpenStarterSuite = onOpenStarterGuide,
+                totalStorageBytes = effectiveTotalBytes,
             )
         }
     }
