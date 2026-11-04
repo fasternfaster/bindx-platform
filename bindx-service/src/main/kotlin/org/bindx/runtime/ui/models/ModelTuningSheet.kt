@@ -608,6 +608,7 @@ fun ModelTuningSheet(
                                             scope.launch(Dispatchers.IO) {
                                                 val freed = LiteRtModelCache.clearUnusedCaches(app, model, accelerator)
                                                 localCacheOpRevision++
+                                                notifyModelCacheChanged()
                                                 kotlinx.coroutines.withContext(Dispatchers.Main) {
                                                     Toast.makeText(
                                                         app,

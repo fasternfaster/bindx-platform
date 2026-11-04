@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -14,6 +15,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 internal const val LITERT_CACHE_DIR = "litert_cache"
 
@@ -171,12 +175,22 @@ internal class ModelCacheDirectoryWatch(
     }
 }
 
-/** Bumps when the activity resumes or a watched cache directory changes. */
+private val inAppCacheMutationVersion = MutableStateFlow(0)
+
+/** Notifies all active [rememberModelCacheRevision] observers immediately after an in-app cache clear. */
+internal fun notifyModelCacheChanged() {
+    inAppCacheMutationVersion.update { it + 1 }
+}
+
+internal fun currentInAppCacheMutationVersion(): Int = inAppCacheMutationVersion.value
+
+/** Bumps when the activity resumes, a watched cache directory changes, or an in-app cache operation runs. */
 @Composable
 fun rememberModelCacheRevision(): Int {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var revision by remember { mutableStateOf(0) }
+    val inAppVersion by inAppCacheMutationVersion.asStateFlow().collectAsState()
     DisposableEffect(lifecycleOwner, context) {
         val watch = ModelCacheDirectoryWatch(context.cacheDir, context.filesDir) { revision += 1 }
         watch.start()
@@ -189,5 +203,5 @@ fun rememberModelCacheRevision(): Int {
             watch.stop()
         }
     }
-    return revision
+    return revision + inAppVersion
 }

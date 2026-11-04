@@ -281,35 +281,86 @@ fun ModelStorageCard(
     }
 }
 
-private fun openSystemFileBrowser(context: android.content.Context, folderUriStr: String) {
-    try {
-        val uri = Uri.parse(folderUriStr)
-        val targetDocUri = if (uri.scheme == "content") {
-            try {
-                val docId = android.provider.DocumentsContract.getTreeDocumentId(uri)
-                android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, docId)
-            } catch (_: Exception) {
-                uri
-            }
-        } else {
-            val path = uri.path ?: folderUriStr.removePrefix("file://")
-            val relPath = path.removePrefix("/storage/emulated/0/").removePrefix("/sdcard/").trimStart('/')
-            android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$relPath")
+internal fun resolveFileBrowserDocumentId(folderUriStr: String): String? {
+    val trimmed = folderUriStr.trim()
+    if (trimmed.startsWith("content://", ignoreCase = true)) {
+        val treePart = trimmed.substringAfter("/tree/", "")
+            .substringBefore("/")
+            .substringBefore("?")
+        if (treePart.isNotBlank()) {
+            return SafModelLoader.decodeUri(treePart)
         }
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(targetDocUri, "vnd.android.document/directory")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-    } catch (_: Exception) {
+        return null
+    }
+    val rawPath = SafModelLoader.decodeUri(trimmed.removePrefix("file://"))
+    val relPath = rawPath
+        .removePrefix("/storage/emulated/0/")
+        .removePrefix("/sdcard/")
+        .trimStart('/')
+    return "primary:$relPath"
+}
+
+internal fun buildFileBrowserCandidateIntents(folderUriStr: String): List<Intent> {
+    val uri = Uri.parse(folderUriStr)
+    val docId = resolveFileBrowserDocumentId(folderUriStr)
+    val targetDocUri = if (uri?.scheme == "content") {
         try {
-            val fallbackIntent = Intent(Intent.ACTION_VIEW).apply {
-                data = Uri.parse(folderUriStr)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(fallbackIntent)
+            val treeDocId = docId ?: android.provider.DocumentsContract.getTreeDocumentId(uri)
+            android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, treeDocId)
+                ?: Uri.parse("$folderUriStr/document/${Uri.encode(treeDocId)}")
+                ?: uri
         } catch (_: Exception) {
-            android.widget.Toast.makeText(context, "Cannot open file browser for this directory", android.widget.Toast.LENGTH_SHORT).show()
+            uri
+        }
+    } else {
+        val effectiveDocId = docId ?: "primary:"
+        try {
+            android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", effectiveDocId)
+                ?: Uri.parse("content://com.android.externalstorage.documents/document/${Uri.encode(effectiveDocId)}")
+        } catch (_: Exception) {
+            Uri.parse("content://com.android.externalstorage.documents/document/${Uri.encode(effectiveDocId)}")
         }
     }
+    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK
+    val docMime = "vnd.android.document/directory"
+    return listOf(
+        Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(targetDocUri, docMime)
+            putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, targetDocUri)
+            addFlags(flags)
+        },
+        Intent("android.provider.action.BROWSE").apply {
+            setDataAndType(targetDocUri, docMime)
+            putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, targetDocUri)
+            addFlags(flags)
+        },
+        Intent("android.intent.action.OPEN_DOCUMENT_TREE").apply {
+            putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, targetDocUri)
+            addFlags(flags)
+        },
+        Intent(Intent.ACTION_VIEW).apply {
+            data = targetDocUri
+            putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, targetDocUri)
+            addFlags(flags)
+        },
+        Intent(Intent.ACTION_VIEW).apply {
+            data = uri
+            addFlags(flags)
+        },
+    )
+}
+
+private fun openSystemFileBrowser(context: android.content.Context, folderUriStr: String) {
+    for (intent in buildFileBrowserCandidateIntents(folderUriStr)) {
+        val launched = runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+        if (launched) return
+    }
+    android.widget.Toast.makeText(
+        context,
+        "Cannot open file browser for this directory",
+        android.widget.Toast.LENGTH_SHORT,
+    ).show()
 }

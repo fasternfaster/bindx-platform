@@ -146,6 +146,9 @@ internal object LiteRtModelCache {
                 freedBytes += len
             }
         }
+        if (freedBytes > 0L) {
+            org.bindx.runtime.ui.models.notifyModelCacheChanged()
+        }
         return freedBytes
     }
 

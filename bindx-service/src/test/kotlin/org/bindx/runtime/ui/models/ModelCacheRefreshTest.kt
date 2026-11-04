@@ -100,4 +100,11 @@ class ModelCacheRefreshTest {
         assertTrue(revision.onDirectoryEvent(set.cacheDirs, set.parentDirs, CACHE_EVENT_CREATE))
         assertEquals(1, revision.value)
     }
+
+    @Test
+    fun `in-app cache clear increments shared mutation version for all active observers`() {
+        val before = currentInAppCacheMutationVersion()
+        notifyModelCacheChanged()
+        assertEquals(before + 1, currentInAppCacheMutationVersion())
+    }
 }

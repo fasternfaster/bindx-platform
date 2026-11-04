@@ -70,4 +70,20 @@ class ModelStorageSummaryTest {
         val summary = formatFolderModelSummary(models, folderUri)
         assertEquals("2 models found (705 MB) • Tap to browse", summary)
     }
+
+    @Test
+    fun `resolveFileBrowserDocumentId decodes SAF tree and file URIs with spaces`() {
+        assertEquals(
+            "primary:Documents/LLM Models",
+            resolveFileBrowserDocumentId("content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FLLM%20Models"),
+        )
+        assertEquals(
+            "primary:Documents/LLM Models",
+            resolveFileBrowserDocumentId("file:///storage/emulated/0/Documents/LLM%20Models"),
+        )
+        assertEquals(
+            "primary:Documents/LLM Models",
+            resolveFileBrowserDocumentId("file:///sdcard/Documents/LLM Models"),
+        )
+    }
 }
