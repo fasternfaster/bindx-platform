@@ -954,6 +954,38 @@ class SafModelLoaderTest {
                     flowOnnx.length() +
                     mimiOnnx.length()
             assertEquals(expectedTotal, loader.lastScannedTotalBytes)
+            val vlmModel = models.first { it.modelId == "gemma-vlm" }
+            assertEquals(ggufWeight.length() + ggufProj.length(), vlmModel.sizeBytes)
+        } finally {
+            rootDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `scanDirectory detects duplicate modelId groups across folders`() {
+        val rootDir = createTempDirectory("bindx-dup-scan").toFile()
+        try {
+            val dirA = File(rootDir, "sd21-context-bin").apply { mkdirs() }
+            File(dirA, "metadata.json").writeText(
+                """{"model_id":"stable_diffusion_v2_1","model_name":"Stable-Diffusion-v2.1","runtime":"qnn_context_binary","use_case":"Image Generation","model_files":{"text_encoder.bin":{},"unet.bin":{}}}""",
+            )
+            File(dirA, "text_encoder.bin").writeBytes(ByteArray(100))
+            File(dirA, "unet.bin").writeBytes(ByteArray(300))
+
+            val dirB = File(rootDir, "sd21-onnx").apply { mkdirs() }
+            File(dirB, "metadata.json").writeText(
+                """{"model_id":"stable_diffusion_v2_1","model_name":"Stable-Diffusion-v2.1","runtime":"precompiled_qnn_onnx","use_case":"Image Generation","model_files":{"text_encoder.bin":{}}}""",
+            )
+            File(dirB, "text_encoder.bin").writeBytes(ByteArray(150))
+
+            val loader = SafModelLoader(mockk<Context>(relaxed = true))
+            loader.scanDirectory(rootDir)
+
+            assertEquals(1, loader.lastDetectedDuplicates.size)
+            val dup = loader.lastDetectedDuplicates.single()
+            assertEquals("stable_diffusion_v2_1", dup.modelId)
+            assertEquals(2, dup.copies.size)
+            assertEquals(setOf(400L, 150L), dup.copies.map { it.sizeBytes }.toSet())
         } finally {
             rootDir.deleteRecursively()
         }

@@ -184,11 +184,20 @@ internal object ScannedModelAssembler {
             }
 
             val baseName = file.name.substringBeforeLast(".")
-            val extraSize =
-                secondaryShardLengths["${file.dirKey}:${shardInfo.groupKey}"]
+            var extraSize = 0L
+            if (shardInfo.isShard) {
+                extraSize =
+                    secondaryShardLengths["${file.dirKey}:${shardInfo.groupKey}"]
+                        ?: file.parentDirName?.let { secondaryShardLengths["$it:${shardInfo.groupKey}"] }
+                        ?: (if (file.dirKey.isBlank()) secondaryShardLengths[shardInfo.groupKey] else null)
+                        ?: 0L
+            } else {
+
+                0L
                     ?: file.parentDirName?.let { secondaryShardLengths["$it:${shardInfo.groupKey}"] }
                     ?: secondaryShardLengths[shardInfo.groupKey]
                     ?: 0L
+            }
             val llamaWeights = llamaPackFor(file, manifestPacksByDir)
                 ?.takeIf { file.name.equals(it.weightFileName, ignoreCase = true) }
             val aggregatedLength = llamaWeights?.totalSize ?: (file.length + extraSize)
@@ -251,6 +260,13 @@ internal object ScannedModelAssembler {
                 android.util.Log.e("SafModelLoader", "MODEL_CLASSIFICATION_ERROR ${file.name}: $classificationError")
             }
             val matchingDraftModel: ScannedFile? = pairing.draft
+            val companionLength =
+                if (llamaWeights == null) {
+                    (matchingProjector?.length ?: 0L) + (matchingDraftModel?.length ?: 0L)
+                } else {
+                    0L
+                }
+            val modelTotalBytes = aggregatedLength + companionLength
 
             val isGenieOrQnn =
                 dirBins.isNotEmpty() ||
@@ -321,7 +337,7 @@ internal object ScannedModelAssembler {
                             ?: baseInfo?.contextLength?.takeIf { it > 0 }
                             ?: 0,
                     fileUriString = file.uriString,
-                    sizeBytes = aggregatedLength,
+                    sizeBytes = modelTotalBytes,
                     isAvailable = Modality.isUsable(modality) && classificationError == null,
                     pairedProjectorUriString = matchingProjector?.uriString,
                     pairedDraftModelUriString = matchingDraftModel?.uriString,

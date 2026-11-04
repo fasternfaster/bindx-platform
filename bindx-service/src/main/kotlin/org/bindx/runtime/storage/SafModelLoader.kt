@@ -6,6 +6,14 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import org.bindx.core.Modality
 import org.bindx.runtime.data.db.LocalModelEntity
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class DuplicateModelGroup(
+    val modelId: String,
+    val displayName: String,
+    val copies: List<LocalModelEntity>,
+)
 
 /**
  * SAF and filesystem model discovery. Shard grouping, sidecars, Sherpa packs,
@@ -17,6 +25,10 @@ class SafModelLoader(
 ) {
     /** Total discovered byte footprint of the most recent scan (weights, shards, manifests, sidecars). */
     var lastScannedTotalBytes: Long = 0L
+        private set
+
+    /** Models sharing the same [LocalModelEntity.modelId] across distinct paths in the most recent scan. */
+    var lastDetectedDuplicates: List<DuplicateModelGroup> = emptyList()
         private set
 
     fun persistUriPermission(treeUri: Uri) {
@@ -119,6 +131,7 @@ class SafModelLoader(
     fun processScannedFiles(scannedFiles: List<ScannedFile>): List<LocalModelEntity> {
         lastScannedTotalBytes = ScannedModelAssembler.totalDiscoveredFootprintBytes(scannedFiles)
         val models = ScannedModelAssembler.assemble(scannedFiles)
+        lastDetectedDuplicates = findDuplicateModelGroups(models)
         return models.map { model ->
             if (model.classificationError != null || !model.isAvailable) {
                 model
@@ -304,12 +317,15 @@ class SafModelLoader(
                         android.util.Log.w("SafModelLoader", "Failed scanning folder $uri: ${e.message}")
                         emptyList()
                     }
+                }.also { allDiscovered ->
+                    lastDetectedDuplicates = findDuplicateModelGroups(allDiscovered)
                 }.distinctBy { it.modelId }
         lastScannedTotalBytes = totalFootprint
         runCatching {
             context.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
                 ?.edit()
                 ?.putLong(PREF_SCANNED_FOLDER_TOTAL_BYTES, totalFootprint)
+                ?.putString(PREF_DETECTED_DUPLICATES_JSON, encodeDuplicateGroups(lastDetectedDuplicates))
                 ?.apply()
         }
         return results
@@ -346,6 +362,97 @@ class SafModelLoader(
         const val PREFS_MODEL_CLASSIFICATIONS = "bindx_model_classifications"
         const val PREFS_DISABLED_MODELS = "bindx_disabled_models"
         const val PREF_SCANNED_FOLDER_TOTAL_BYTES = "scanned_folder_total_bytes"
+        const val PREF_DETECTED_DUPLICATES_JSON = "detected_duplicate_models_json"
+
+        fun findDuplicateModelGroups(discovered: List<LocalModelEntity>): List<DuplicateModelGroup> =
+            discovered
+                .distinctBy { it.fileUriString }
+                .groupBy { it.modelId }
+                .filter { (_, list) -> list.size > 1 }
+                .map { (modelId, list) ->
+                    DuplicateModelGroup(
+                        modelId = modelId,
+                        displayName = list.first().displayName,
+                        copies = list,
+                    )
+                }
+
+        fun getDetectedDuplicates(context: Context): List<DuplicateModelGroup> = runCatching {
+            val raw = context.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
+                .getString(PREF_DETECTED_DUPLICATES_JSON, null)
+            decodeDuplicateGroups(raw)
+        }.getOrDefault(emptyList())
+
+        internal fun encodeDuplicateGroups(groups: List<DuplicateModelGroup>): String {
+            val arr = JSONArray()
+            for (g in groups) {
+                val copiesArr = JSONArray()
+                for (c in g.copies) {
+                    copiesArr.put(
+                        JSONObject().apply {
+                            put("modelId", c.modelId)
+                            put("displayName", c.displayName)
+                            put("modality", c.modality)
+                            put("tier", c.tier)
+                            put("contextWindow", c.contextWindow)
+                            put("fileUriString", c.fileUriString)
+                            put("sizeBytes", c.sizeBytes)
+                            put("isAvailable", c.isAvailable)
+                            put("pairedProjectorUriString", c.pairedProjectorUriString ?: "")
+                            put("pairedDraftModelUriString", c.pairedDraftModelUriString ?: "")
+                            put("hasSidecar", c.hasSidecar)
+                            put("modalitiesCsv", c.modalitiesCsv)
+                            put("classificationError", c.classificationError ?: "")
+                        },
+                    )
+                }
+                arr.put(
+                    JSONObject().apply {
+                        put("modelId", g.modelId)
+                        put("displayName", g.displayName)
+                        put("copies", copiesArr)
+                    },
+                )
+            }
+            return arr.toString()
+        }
+
+        internal fun decodeDuplicateGroups(json: String?): List<DuplicateModelGroup> {
+            if (json.isNullOrBlank()) return emptyList()
+            val arr = JSONArray(json)
+            val out = mutableListOf<DuplicateModelGroup>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val modelId = obj.optString("modelId")
+                val displayName = obj.optString("displayName", modelId)
+                val copiesArr = obj.optJSONArray("copies") ?: continue
+                val copies = mutableListOf<LocalModelEntity>()
+                for (j in 0 until copiesArr.length()) {
+                    val c = copiesArr.optJSONObject(j) ?: continue
+                    copies.add(
+                        LocalModelEntity(
+                            modelId = c.optString("modelId", modelId),
+                            displayName = c.optString("displayName", displayName),
+                            modality = c.optString("modality"),
+                            tier = c.optString("tier"),
+                            contextWindow = c.optInt("contextWindow", 0),
+                            fileUriString = c.optString("fileUriString"),
+                            sizeBytes = c.optLong("sizeBytes", 0L),
+                            isAvailable = c.optBoolean("isAvailable", false),
+                            pairedProjectorUriString = c.optString("pairedProjectorUriString").takeIf { it.isNotBlank() },
+                            pairedDraftModelUriString = c.optString("pairedDraftModelUriString").takeIf { it.isNotBlank() },
+                            hasSidecar = c.optBoolean("hasSidecar", false),
+                            modalitiesCsv = c.optString("modalitiesCsv"),
+                            classificationError = c.optString("classificationError").takeIf { it.isNotBlank() },
+                        ),
+                    )
+                }
+                if (copies.size > 1) {
+                    out.add(DuplicateModelGroup(modelId = modelId, displayName = displayName, copies = copies))
+                }
+            }
+            return out
+        }
 
         fun getScannedFolderTotalBytes(context: Context): Long = runCatching {
             context.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)

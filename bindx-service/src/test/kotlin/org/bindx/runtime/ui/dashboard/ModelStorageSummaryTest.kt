@@ -2,6 +2,7 @@ package org.bindx.runtime.ui.dashboard
 
 import org.bindx.core.Modality
 import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.storage.DuplicateModelGroup
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -84,6 +85,46 @@ class ModelStorageSummaryTest {
         assertEquals(
             "primary:Documents/LLM Models",
             resolveFileBrowserDocumentId("file:///sdcard/Documents/LLM Models"),
+        )
+    }
+
+    @Test
+    fun `formatFolderModelSummary includes unindexed duplicate copy bytes inside folder`() {
+        val folderUri = "file:///sdcard/Documents/LLM Models"
+        val copyA = model("stable_diffusion_v2_1", 1_380_000_000L, "$folderUri/sd21-context-bin/text_encoder.bin")
+        val copyB = model("stable_diffusion_v2_1", 420_000_000L, "$folderUri/sd21-onnx/text_encoder.bin")
+        val dupGroup = DuplicateModelGroup(
+            modelId = "stable_diffusion_v2_1",
+            displayName = "Stable-Diffusion-v2.1",
+            copies = listOf(copyA, copyB),
+        )
+        val summary = formatFolderModelSummary(listOf(copyA), folderUri, listOf(dupGroup))
+        assertEquals("1 model found (1.8 GB) • Tap to browse", summary)
+    }
+
+    @Test
+    fun `resolveDuplicatesToDelete returns unselected copies only after user chooses copy to keep`() {
+        val copyA = model("stable_diffusion_v2_1", 1_380_000_000L, "file:///sdcard/Documents/LLM Models/sd21-a/text_encoder.bin")
+        val copyB = model("stable_diffusion_v2_1", 420_000_000L, "file:///sdcard/Documents/LLM Models/sd21-b/text_encoder.bin")
+        val group = DuplicateModelGroup(
+            modelId = "stable_diffusion_v2_1",
+            displayName = "Stable-Diffusion-v2.1",
+            copies = listOf(copyA, copyB),
+        )
+
+        // Neither copy chosen yet -> nothing deleted
+        assertEquals(emptyList<LocalModelEntity>(), resolveDuplicatesToDelete(listOf(group), emptyMap()))
+
+        // User chooses copyA to keep -> copyB is returned for deletion
+        assertEquals(
+            listOf(copyB),
+            resolveDuplicatesToDelete(listOf(group), mapOf("stable_diffusion_v2_1" to copyA.fileUriString)),
+        )
+
+        // User chooses copyB to keep -> copyA is returned for deletion
+        assertEquals(
+            listOf(copyA),
+            resolveDuplicatesToDelete(listOf(group), mapOf("stable_diffusion_v2_1" to copyB.fileUriString)),
         )
     }
 }

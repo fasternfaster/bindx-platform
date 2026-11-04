@@ -52,9 +52,23 @@ object ModelStorageDeleter {
             deleteFileModel(context, model, effectiveCatalog, effectiveRoots)
         }
 
-        // Drop catalog row from Room database
+        // Drop catalog row from Room database if it points to the deleted artifact
         runCatching {
-            localModelDao?.deleteModel(model.modelId)
+            val existingWithSameId = effectiveCatalog.firstOrNull { it.modelId == model.modelId }
+            if (existingWithSameId == null || existingWithSameId.fileUriString == model.fileUriString) {
+                localModelDao?.deleteModel(model.modelId)
+            }
+        }
+
+        if (result.success) {
+            runCatching {
+                val prefs = context.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
+                val currentTotal = prefs?.getLong(SafModelLoader.PREF_SCANNED_FOLDER_TOTAL_BYTES, 0L) ?: 0L
+                if (currentTotal > 0L) {
+                    val updatedTotal = (currentTotal - model.sizeBytes.coerceAtLeast(0L)).coerceAtLeast(0L)
+                    prefs?.edit()?.putLong(SafModelLoader.PREF_SCANNED_FOLDER_TOTAL_BYTES, updatedTotal)?.apply()
+                }
+            }
         }
 
         return result

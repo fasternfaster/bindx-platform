@@ -31,6 +31,7 @@ import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.storage.SafModelLoader
 import org.bindx.runtime.ui.dashboard.ModelStorageCard
 import org.bindx.runtime.ui.dashboard.formatTotalModelStorageSummary
+import org.bindx.runtime.ui.dashboard.rememberScannedFolderTotalBytes
 import org.bindx.runtime.ui.dashboard.resolveTotalModelStorageBytes
 import org.bindx.runtime.ui.models.ModelItemRow
 import org.bindx.runtime.ui.models.rememberModelCacheRevision
@@ -57,10 +58,11 @@ fun ModelsTabContent(
     val foldersToShow = remember(configuredFolderUris) {
         SafModelLoader.dedupeByDisplayLabel(configuredFolderUris).toSet()
     }
-    val effectiveTotalBytes = remember(models, configuredFolderUris, totalStorageBytes) {
+    val scannedTotalBytes = rememberScannedFolderTotalBytes(context)
+    val effectiveTotalBytes = remember(models, configuredFolderUris, totalStorageBytes, scannedTotalBytes) {
         totalStorageBytes ?: resolveTotalModelStorageBytes(
             models = models,
-            scannedTotalBytes = SafModelLoader.getScannedFolderTotalBytes(context),
+            scannedTotalBytes = scannedTotalBytes,
         )
     }
     val totalSummaryText = remember(effectiveTotalBytes, models.size) {
