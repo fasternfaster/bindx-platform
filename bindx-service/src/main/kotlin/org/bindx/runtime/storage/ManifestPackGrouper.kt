@@ -5,7 +5,7 @@ import org.bindx.core.ModelTier
 import org.json.JSONObject
 
 /**
- * Self-describing directory model packs with canonical manifest.json (GAP-AST-02 / AST-01.5).
+ * Self-describing directory model packs with canonical bindx.json (GAP-AST-02 / AST-01.5).
  * One catalog model per folder. Subgraphs declared in entry_points or located inside the pack
  * directory are suppressed as orphan models.
  *
@@ -35,7 +35,7 @@ internal data class ManifestPackInfo(
 )
 
 internal object ManifestPackGrouper {
-    const val MANIFEST_FILE = "manifest.json"
+    const val MANIFEST_FILE = "bindx.json"
 
     val discoveredVoicesByModelId = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
 

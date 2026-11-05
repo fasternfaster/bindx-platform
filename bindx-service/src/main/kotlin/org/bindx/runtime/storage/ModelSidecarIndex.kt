@@ -107,7 +107,8 @@ internal class ModelSidecarIndex {
             )
         ModelModalityClassifier.sidecarLookupKeys(id, fileName).forEach { key ->
             val isGeneric =
-                key.equals("manifest", ignoreCase = true) ||
+                key.equals("bindx", ignoreCase = true) ||
+                    key.equals("manifest", ignoreCase = true) ||
                     key.equals("metadata", ignoreCase = true) ||
                     key.equals("config", ignoreCase = true) ||
                     key.equals("genie_config", ignoreCase = true) ||

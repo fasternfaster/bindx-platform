@@ -5,7 +5,7 @@ import java.net.URLDecoder
 import org.json.JSONObject
 
 /**
- * KV geometry taken from a GGUF header or from `llm` in manifest.json.
+ * KV geometry taken from a GGUF header or from `llm` in bindx.json.
  * The model name is not consulted.
  *
  * A layer with zero KV heads is a conv / recurrent layer: its state does not grow with context.

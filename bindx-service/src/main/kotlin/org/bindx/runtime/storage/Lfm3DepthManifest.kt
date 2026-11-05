@@ -7,7 +7,7 @@ import org.json.JSONObject
 /**
  * LFM3 speech-out graph declared beside the weights GGUF.
  *
- * A QAIRT conversion is chipset-specific. The folder's `manifest.json` names the graph for TTS
+ * A QAIRT conversion is chipset-specific. The folder's `bindx.json` names the graph for TTS
  * and that chipset: `tts_sm8750` is `tts-sm8750.onnx`, and `tts_sm8750_context` is `tts-sm8750.bin`.
  * [BACKEND_KEY] is `npu` (that graph) or `gguf` (the speech graph inside the mmproj, on llama.cpp).
  * When the entry for this device exists and the key is absent, `npu` is the default. A stored `htp`

@@ -17,7 +17,7 @@ internal object ScannedModelAssembler {
         val index = ModelSidecarIndex()
         val genieBundleDirs = mutableMapOf<String, ScannedFile>()
 
-        // Pass 1: Parse JSON sidecar metadata. manifest.json is the directory envelope
+        // Pass 1: Parse JSON sidecar metadata. bindx.json is the directory envelope
         // (ManifestPackGrouper), not a stem sidecar: ingesting it would replace the GGUF's own modality.
         scannedFiles.filter { it.name.endsWith(".json", ignoreCase = true) }.forEach { file ->
             if (file.name.equals(ManifestPackGrouper.MANIFEST_FILE, ignoreCase = true)) return@forEach

@@ -706,7 +706,7 @@ class SafModelLoaderTest {
             val packDir = File(rootDir, "phonon-31m-en").apply { mkdirs() }
             val voicesDir = File(packDir, "voices").apply { mkdirs() }
 
-            File(packDir, "manifest.json").writeText(
+            File(packDir, "bindx.json").writeText(
                 """
                 {
                   "manifest_version": 1,
@@ -766,7 +766,7 @@ class SafModelLoaderTest {
         val rootDir = createTempDirectory("bindx-manifest-incomplete-scan").toFile()
         try {
             val packDir = File(rootDir, "phonon-40m").apply { mkdirs() }
-            File(packDir, "manifest.json").writeText(
+            File(packDir, "bindx.json").writeText(
                 """
                 {
                   "manifest_version": 1,
@@ -805,7 +805,7 @@ class SafModelLoaderTest {
         val rootDir = createTempDirectory("bindx-llama-manifest").toFile()
         try {
             val packDir = File(rootDir, "LFM3-Audio-2B-GGUF").apply { mkdirs() }
-            File(packDir, "manifest.json").writeText(
+            File(packDir, "bindx.json").writeText(
                 """
                 {
                   "manifest_version": 1,
@@ -829,7 +829,7 @@ class SafModelLoaderTest {
             assertEquals("LFM3-Audio-2B-Q4_K_M", model.modelId)
             assertTrue(model.fileUriString.endsWith("LFM3-Audio-2B-Q4_K_M.gguf"))
             assertTrue(model.pairedProjectorUriString?.endsWith("mmproj-LFM3-Audio-2B-F16.gguf") == true)
-            assertEquals(10L + 4L + 3L + 5L + File(packDir, "manifest.json").length(), model.sizeBytes)
+            assertEquals(10L + 4L + 3L + 5L + File(packDir, "bindx.json").length(), model.sizeBytes)
             assertNull(models.firstOrNull { it.fileUriString.endsWith(".onnx") || it.fileUriString.endsWith(".bin") })
         } finally {
             rootDir.deleteRecursively()
@@ -841,7 +841,7 @@ class SafModelLoaderTest {
         val rootDir = createTempDirectory("bindx-llama-manifest-typo").toFile()
         try {
             val packDir = File(rootDir, "LFM3-Audio-2B-GGUF").apply { mkdirs() }
-            File(packDir, "manifest.json").writeText(
+            File(packDir, "bindx.json").writeText(
                 """
                 {
                   "manifest_version": 1,
@@ -915,9 +915,9 @@ class SafModelLoaderTest {
             val shard1 = File(shardsDir, "llama-00001-of-00002.gguf").apply { writeBytes(ByteArray(2_000)) }
             val shard2 = File(shardsDir, "llama-00002-of-00002.gguf").apply { writeBytes(ByteArray(1_500)) }
 
-            // 3. Manifest pack (manifest.json + ONNX subgraphs + voice safetensors)
+            // 3. Manifest pack (bindx.json + ONNX subgraphs + voice safetensors)
             val packDir = File(rootDir, "phonon-pack").apply { mkdirs() }
-            val manifestFile = File(packDir, "manifest.json").apply {
+            val manifestFile = File(packDir, "bindx.json").apply {
                 writeText(
                     """
                     {
@@ -956,6 +956,40 @@ class SafModelLoaderTest {
             assertEquals(expectedTotal, loader.lastScannedTotalBytes)
             val vlmModel = models.first { it.modelId == "gemma-vlm" }
             assertEquals(ggufWeight.length() + ggufProj.length(), vlmModel.sizeBytes)
+        } finally {
+            rootDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `scanDirectory with legacy manifest_json only is NOT recognized as manifest pack (no legacy fallback)`() {
+        val rootDir = createTempDirectory("bindx-legacy-manifest-scan").toFile()
+        try {
+            val packDir = File(rootDir, "phonon-legacy").apply { mkdirs() }
+            File(packDir, "manifest.json").writeText(
+                """
+                {
+                  "manifest_version": 1,
+                  "id": "phonon-legacy",
+                  "display_name": "Phonon Legacy",
+                  "modality": "TEXT_TO_SPEECH",
+                  "tier": "NANO",
+                  "engine": "PHONON_ONNX",
+                  "entry_points": {
+                    "flow_lm": "flow_lm.onnx",
+                    "mimi_decoder": "mimi_decoder.onnx"
+                  }
+                }
+                """.trimIndent(),
+            )
+            File(packDir, "flow_lm.onnx").writeBytes(ByteArray(100) { 1 })
+            File(packDir, "mimi_decoder.onnx").writeBytes(ByteArray(50) { 2 })
+
+            val loader = SafModelLoader(mockk<Context>(relaxed = true))
+            val models = loader.scanDirectory(rootDir)
+
+            // Strictly no legacy fallback: phonon-legacy is NOT recognized as a directory model pack
+            assertNull(models.firstOrNull { it.modelId == "phonon-legacy" })
         } finally {
             rootDir.deleteRecursively()
         }

@@ -177,14 +177,14 @@ Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles)
 
 ```
 models/sherpa-zipformer-en-2023-06-26/
-├── manifest.json                  (Canonical self-describing directory manifest)
+├── bindx.json                     (Canonical self-describing directory manifest)
 ├── encoder.onnx                   (Explicit relative entry point)
 ├── decoder.onnx                   (Explicit relative entry point)
 ├── joiner.onnx                    (Explicit relative entry point)
 └── tokens.txt                     (Vocabulary tokens)
 ```
 
-#### Canonical Manifest Envelope Schema (`manifest.json`)
+#### Canonical Manifest Envelope Schema (`bindx.json`)
 
 Placed at the root of the STT bundle directory to declare self-describing identity and relative entry points:
 ```json
@@ -209,14 +209,14 @@ Placed at the root of the STT bundle directory to declare self-describing identi
 
 #### Catalog Ingestion & Usability Contracts
 
-*   **Self-Describing Directory Manifest Envelope ([`AST-01.5.1`](SPEC_AST.md#req-ast-01-5-1)):** The catalog scanner checks for a canonical `manifest.json` at the root of the directory. When present, the runtime directly loads all explicit relative paths mapped in `entry_points`, eliminating heuristic regex and filename stem-matching entirely.
+*   **Self-Describing Directory Manifest Envelope ([`AST-01.5.1`](SPEC_AST.md#req-ast-01-5-1)):** The catalog scanner checks for a canonical `bindx.json` at the root of the directory. When present, the runtime directly loads all explicit relative paths mapped in `entry_points`, eliminating heuristic regex and filename stem-matching entirely.
 *   **Component Row Suppression & Atomic Ingestion ([`AST-01.5.2`](SPEC_AST.md#req-ast-01-5-2)):** The directory envelope represents a single atomic `LocalModelEntity` catalog row. Component shards declared in `entry_points` (`encoder`, `decoder`, `joiner`, `tokens`) are never emitted as individual catalog rows. Total disk size represents the aggregate byte sum of all declared entry points and envelope assets.
 *   **Ready vs. Needs Setup Contract ([`AST-01.5.3`](SPEC_AST.md#req-ast-01-5-3)):**
     *   **Ready (`Modality.isUsable = true`):** All relative paths specified in `entry_points` exist and resolve for `SherpaSttEngine.loadExplicit`.
     *   **Needs Setup:** Incomplete packs render a single disabled **Needs Setup** STT row enumerating missing components, preventing catalog clutter from broken shards.
 *   **Dual Manifest Provisioning (Model Manager & Manual Slotting):**
-    *   **Model Manager Auto-Generation:** The download and acquisition pipeline generates and writes `manifest.json` automatically upon downloading or extracting packs.
-    *   **Standalone Manual Slotting:** For headless or bare runtime deployments (`bindx-service` without Model Manager), users manually place a `manifest.json` directly into the bundle folder, or execute the ADB slotting helper (`install-and-run.bat [16]`) to generate the manifest without needing the manager UI.
+    *   **Model Manager Auto-Generation:** The download and acquisition pipeline generates and writes `bindx.json` automatically upon downloading or extracting packs.
+    *   **Standalone Manual Slotting:** For headless or bare runtime deployments (`bindx-service` without Model Manager), users manually place a `bindx.json` directly into the bundle folder, or execute the ADB slotting helper (`install-and-run.bat [16]`) to generate the manifest without needing the manager UI.
 *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-02) Active implementation divergence (legacy regex & stem-matching sweeps vs. canonical directory manifest envelope) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ast-02).
 
 ### Audio Retention & Privacy Audit ([`INSP-02.2`](SPEC_INSPECTOR.md#req-insp-02-2))

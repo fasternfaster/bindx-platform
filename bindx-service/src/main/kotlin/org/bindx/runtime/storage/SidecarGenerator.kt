@@ -21,7 +21,7 @@ object SidecarGenerator {
 
     /**
      * Builds and writes a sidecar JSON for the given model file.
-     * When [fileName] is null, defaults to `${modelStem}.json` (or `manifest.json` if in a dedicated directory).
+     * When [fileName] is null, defaults to `${modelStem}.json` (or `bindx.json` if in a dedicated directory).
      */
     fun generateSidecar(
         context: Context,

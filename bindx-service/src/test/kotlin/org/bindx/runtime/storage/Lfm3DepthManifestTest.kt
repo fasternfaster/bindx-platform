@@ -15,11 +15,11 @@ class Lfm3DepthManifestTest {
         val dir = createTempDirectory("lfm3-tts-rules").toFile()
         try {
             val weights = File(dir, "model.gguf").apply { writeBytes(byteArrayOf(1)) }
-            File(dir, "manifest.json").writeText(
+            File(dir, "bindx.json").writeText(
                 """{"manifest_version":1,"tts_rules":["numbers","acronyms"],"entry_points":{"weights":"model.gguf"}}""",
             )
             assertEquals("numbers", Lfm3DepthManifest.ttsRules(weights.toURI().toString()))
-            File(dir, "manifest.json").writeText(
+            File(dir, "bindx.json").writeText(
                 """{"manifest_version":1,"entry_points":{"weights":"model.gguf"}}""",
             )
             assertEquals("", Lfm3DepthManifest.ttsRules(weights.toURI().toString()))
@@ -92,7 +92,7 @@ class Lfm3DepthManifestTest {
         try {
             File(dir, "model.gguf").writeBytes(byteArrayOf(1))
             File(dir, "tts-sm8750.onnx").writeBytes("tts-sm8750.bin".toByteArray())
-            File(dir, "manifest.json").writeText(
+            File(dir, "bindx.json").writeText(
                 """
                 {"manifest_version":1,"tts_backend":"npu","entry_points":{"tts_sm8750":"tts-sm8750.onnx"}}
                 """.trimIndent(),
@@ -132,7 +132,7 @@ class Lfm3DepthManifestTest {
             File(dir, "model.gguf").writeBytes(byteArrayOf(1))
             File(dir, "tts-sm8750.onnx").writeBytes("./model.bin".toByteArray())
             File(dir, "tts-sm8750.bin").writeBytes(byteArrayOf(3))
-            File(dir, "manifest.json").writeText(
+            File(dir, "bindx.json").writeText(
                 """
                 {
                   "manifest_version": 1,
@@ -158,7 +158,7 @@ class Lfm3DepthManifestTest {
         File(dir, "tts-$token.onnx").writeBytes("./tts-$token.bin".toByteArray())
         File(dir, "tts-$token.bin").writeBytes(byteArrayOf(3))
         val backendLine = if (backend == null) "" else "\"tts_backend\": \"$backend\","
-        File(dir, "manifest.json").writeText(
+        File(dir, "bindx.json").writeText(
             """
             {
               "manifest_version": 1,

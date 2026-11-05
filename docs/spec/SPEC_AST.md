@@ -97,7 +97,7 @@ flowchart TD
 
 ### AST-01.5 Sherpa-ONNX STT Multi-File Bundle Indexing
 ###### req-ast-01-5
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-02) [`GAP-AST-02`](SPEC_GAP.md#gap-ast-02) \|One folder = one STT catalog row; hides internal ONNX/tokens shards.
 **Summary:** Sherpa Multi-File STT Bundle Indexing
@@ -105,7 +105,7 @@ Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles)
 
 > **[Canonical Bundle Directory Layout Callout]**  
 > `models/sherpa-zipformer-en-2023-06-26/`  
-> `├── manifest.json                  (Canonical self-describing directory manifest)`  
+> `├── bindx.json                     (Canonical self-describing directory manifest)`  
 > `├── encoder.onnx                   (Explicit relative entry point)`  
 > `├── decoder.onnx                   (Explicit relative entry point)`  
 > `├── joiner.onnx                    (Explicit relative entry point)`  
@@ -113,15 +113,15 @@ Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles)
 
 #### AST-01.5.1 Self-Describing Directory Manifest Envelope
 ###### req-ast-01-5-1
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-5-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Structural co-presence detection gating STT classification.
 **Summary:** Structural Pack Detection (encoder+decoder+joiner+tokens)
-*   **Self-Describing Directory Manifest Envelope ([`AST-01.5.1`](#req-ast-01-5-1)):** The catalog scanner checks for a canonical `manifest.json` at the root of the directory. When present, the runtime directly loads all explicit relative paths mapped in `entry_points`, eliminating heuristic regex and filename stem-matching entirely. If absent, the scanner treats the folder as a raw directory containing standalone `.gguf` weights. A manifest whose `engine` is `LLAMA_CPP` does not replace the weights file with a directory row: `entry_points.weights` stays the catalog model, and the other entry points are companions in that same folder.
+*   **Self-Describing Directory Manifest Envelope ([`AST-01.5.1`](#req-ast-01-5-1)):** The catalog scanner checks for a canonical `bindx.json` at the root of the directory. When present, the runtime directly loads all explicit relative paths mapped in `entry_points`, eliminating heuristic regex and filename stem-matching entirely. If absent, the scanner treats the folder as a raw directory containing standalone `.gguf` weights. A manifest whose `engine` is `LLAMA_CPP` does not replace the weights file with a directory row: `entry_points.weights` stays the catalog model, and the other entry points are companions in that same folder.
 
 #### AST-01.5.2 Component Row Suppression & Atomic Ingestion
 ###### req-ast-01-5-2
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-5-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Suppresses clutter of component shards; sums pack size.
 **Summary:** Hide Component ONNX/Tokens Catalog Rows
@@ -129,7 +129,7 @@ Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles)
 
 #### AST-01.5.3 Ready vs. Needs Setup Contract
 ###### req-ast-01-5-3
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-5-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Single STT row; lists missing parts when pack is incomplete.
 **Summary:** Ready vs Needs Setup by Component Completeness
@@ -137,8 +137,8 @@ Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles)
     *   **Ready (`Modality.isUsable = true`):** All relative paths specified in `entry_points` exist and resolve for `SherpaSttEngine.loadExplicit`.
     *   **Needs Setup:** Incomplete packs render a single disabled **Needs Setup** STT row enumerating missing components, preventing clutter from broken shards.
 *   **Dual Manifest Provisioning (Model Manager & Manual Slotting):**
-    *   **Model Manager Auto-Generation:** In environments with BindX Manager (`bindx-ui`), the download and acquisition pipeline ([`AST-03.3`](#req-ast-03-3), [`AST-03.4`](#req-ast-03-4)) generates and writes `manifest.json` automatically upon downloading or extracting packs.
-    *   **Standalone Manual Slotting:** For headless or bare runtime deployments (`bindx-service` without Model Manager), users manually place or slot a `manifest.json` directly into the bundle folder, or use an ADB slotting command (`install-and-run.bat [16]`) to generate/update the manifest without needing the manager UI.
+    *   **Model Manager Auto-Generation:** In environments with BindX Manager (`bindx-ui`), the download and acquisition pipeline ([`AST-03.3`](#req-ast-03-3), [`AST-03.4`](#req-ast-03-4)) generates and writes `bindx.json` automatically upon downloading or extracting packs.
+    *   **Standalone Manual Slotting:** For headless or bare runtime deployments (`bindx-service` without Model Manager), users manually place or slot a `bindx.json` directly into the bundle folder, or use an ADB slotting command (`install-and-run.bat [16]`) to generate/update the manifest without needing the manager UI.
 *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-02) Active implementation divergence (legacy regex & stem-matching sweeps vs. canonical directory manifest envelope) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ast-02).
 
 ### AST-01.6 Storage Access Framework (SAF) Direct Memory Mapping Pre-Flight Probing
@@ -195,7 +195,7 @@ Matching the model file stem for standalone GGUF or LiteRT models:
 }
 ```
 
-2. **Canonical Directory Manifest Envelope (`manifest.json`):**
+2. **Canonical Directory Manifest Envelope (`bindx.json`):**
 Placed at the root of multi-file bundle directories (e.g. Sherpa STT, multimodal companion bundles) to declare self-describing identity and relative entry points:
 ```json
 {
@@ -212,7 +212,7 @@ Placed at the root of multi-file bundle directories (e.g. Sherpa STT, multimodal
 }
 ```
 
-A llama.cpp folder uses this envelope only for fields BindX reads. `entry_points.weights` is the GGUF that stays the catalog row, so the runtime can mmap it. A `.gguf` weights entry is enough for the scanner to treat the pack as `LLAMA_CPP`; `engine` is omitted. The mmproj is not named here. BindX pairs the single file in that folder whose name contains `mmproj` and passes that path to llama.cpp. The weights GGUF does not point at it. The scanner does not ingest `manifest.json` as a sidecar, so `id`, `display_name`, `modality`, `modalities`, and `tier` are not applied to this row. STT is set when the mmproj header has `clip.has_audio_encoder`. TTS is set when it has `clip.has_gen_audio_encoder`. Vision is set when it has `clip.has_vision_encoder`. TEXT_LLM leads.
+A llama.cpp folder uses this envelope only for fields BindX reads. `entry_points.weights` is the GGUF that stays the catalog row, so the runtime can mmap it. A `.gguf` weights entry is enough for the scanner to treat the pack as `LLAMA_CPP`; `engine` is omitted. The mmproj is not named here. BindX pairs the single file in that folder whose name contains `mmproj` and passes that path to llama.cpp. The weights GGUF does not point at it. The scanner does not ingest `bindx.json` as a sidecar, so `id`, `display_name`, `modality`, `modalities`, and `tier` are not applied to this row. STT is set when the mmproj header has `clip.has_audio_encoder`. TTS is set when it has `clip.has_gen_audio_encoder`. Vision is set when it has `clip.has_vision_encoder`. TEXT_LLM leads.
 
 A QAIRT conversion is chipset-specific. The speech-out graph for a SoC is named for TTS and that chipset: `tts_sm8750` is the EPContext wrapper `tts-sm8750.onnx`, and `tts_sm8750_context` is `tts-sm8750.bin` beside it. The wrapper's `ep_cache_context` names that same binary. Speech-out opens the entry for this device's SoC and does not open another chipset's graph. When that entry exists and `tts_backend` is absent, the graph is the default. `tts_backend: gguf` selects the speech graph inside the mmproj instead, and then the ONNX files are not required. Model Tuning "TTS Model" overrides that choice per model: NPU (preferred) or GGUF (CPU/GPU). When NPU is selected, speech-out does not allocate the mmproj tensors that graph replaces. The codec and the feedback embedding still load from the mmproj. The check against the mmproj speech graph runs only for GGUF, because those weights are not resident on the NPU path. Speech-out speaks the prompt one sentence at a time and joins the audio, because the model ends a turn at the end-of-audio frame. Speech-out reads the manifest next to the loaded GGUF. It does not look in a fixed directory. LFM3-Omni uses the same TTS entry names in its own folder. Its vision tag still comes from the mmproj. The same manifest may list `tts_rules`. `numbers` turns Numbers & raw digits on for that model when no speech preset is saved. Other speech-rule defaults stay as they are.
 
@@ -241,7 +241,7 @@ A QAIRT conversion is chipset-specific. The speech-out graph for a SoC is named 
 | **Piper TTS (`.onnx`)** (`AST-02.2.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-1)) | **Mandatory** (`.onnx.json`) | Engine reads `phoneme_id_map` and sample rate directly from JSON. | Deserialization failure results in invalid phonemes and empty audio. |
 | **GGUF Models (`.gguf`)** (`AST-02.2.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-2)) | **Optional** (`.json`) | Internal GGUF key-value metadata is read automatically by `llama.cpp`. | Optional overrides for display alias or context bounds. |
 | **LiteRT (`.litertlm`)** (`AST-02.2.2`) | **Optional** (`.json`) | Model subgraphs and metadata are read from package boundaries. | Suppress false parse warnings on non-BindX JSON (`AST-02.2.4`). |
-| **Sherpa STT Bundles** ([`AST-02.2.3`](#req-ast-02-2-3) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-02-2-3)) | **Canonical Manifest (`manifest.json`)** | Scanner resolves explicit relative `entry_points` map (`encoder`, `decoder`, `joiner`, `tokens`). | Completeness gate (`AST-01.5.3`) on declared entry points. |
+| **Sherpa STT Bundles** ([`AST-02.2.3`](#req-ast-02-2-3) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-3)) | **Canonical Manifest (`bindx.json`)** | Scanner resolves explicit relative `entry_points` map (`encoder`, `decoder`, `joiner`, `tokens`). | Completeness gate (`AST-01.5.3`) on declared entry points. |
 | **Whisper GGML (`.bin`)** (`AST-02.2.5` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-5)) | **None** | Magic `0x67676d6c` plus Whisper hparams (`n_mels` 80 or 128, vocab, layers, known ftype). The filename is not a signal. | Ready as batch STT (`WHISPER_CPP`, format `GGML`). Tier follows `n_audio_layer` (tiny/base NANO, small SMALL, medium MEDIUM, large LARGE). Non-Whisper GGML and QNN/Genie `.bin` are not STT. |
 
 #### AST-02.2.1 Sidecar Deserialization Requirement
@@ -260,11 +260,11 @@ A QAIRT conversion is chipset-specific. The speech-out graph for a SoC is named 
 
 #### AST-02.2.3 Sherpa STT Bundle Manifest
 ###### req-ast-02-2-3
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-02-2-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-AST-002`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** No mandatory phoneme config; completeness dictates usability.
 **Summary:** Sherpa STT Packs Optional Sidecar; Completeness Gate
-*   **Sherpa STT Bundle Manifest ([`AST-02.2.3`](#req-ast-02-2-3)):** Sherpa STT bundles are indexed through a canonical `manifest.json` whose relative `entry_points` name the encoder, decoder, joiner and tokens files. The directory layout and manifest schema are specified in [`SPEC_STT.md`](SPEC_STT.md#req-stt-03) §3.
+*   **Sherpa STT Bundle Manifest ([`AST-02.2.3`](#req-ast-02-2-3)):** Sherpa STT bundles are indexed through a canonical `bindx.json` whose relative `entry_points` name the encoder, decoder, joiner and tokens files. The directory layout and manifest schema are specified in [`SPEC_STT.md`](SPEC_STT.md#req-stt-03) §3.
 
 #### AST-02.2.4 LiteRT False Warning Suppression
 ###### req-ast-02-2-4

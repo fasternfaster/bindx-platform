@@ -160,7 +160,7 @@ fun ManagerDashboard(
                         val modelChild = file.listFiles().firstOrNull { child ->
                             val n = child.name?.lowercase() ?: ""
                             n.endsWith(".gguf") || n.endsWith(".bin") || n.endsWith(".onnx") ||
-                                n.endsWith(".litertlm") || n.endsWith(".tflite") || n == "manifest.json"
+                                n.endsWith(".litertlm") || n.endsWith(".tflite") || n == "bindx.json"
                         }
                         if (modelChild != null) {
                             files.add(InstalledFileInfo(modelChild.name ?: file.name ?: "model", modelChild.length(), modelChild))

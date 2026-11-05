@@ -429,7 +429,7 @@ A flow-matching / autoregressive-predictor engine (Phonon, Pocket-TTS class) run
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Graph split follows the sherpa-style layout: `text_conditioner`, `lm_main`, `lm_flow`, `encoder`, `decoder`.
 **Summary:** Multi-Graph Model Pack & Export Contract
-*   **Multi-Graph Model Pack (`TTS-06.1`):** The model pack is described by the canonical `manifest.json` + `entry_points` contract ([`AST-01.5.1`](SPEC_AST.md#req-ast-01-5-1) through [`AST-01.5.3`](SPEC_AST.md#req-ast-01-5-3)) with one entry point per graph, plus the `vocab.json` and `token_scores.json` sidecars. The sampler loop runs in Kotlin over the single shared `libonnxruntime`, on the existing `OnnxEngine` path, so the engine stays headless in `:inference_worker` ([`RT-04.7`](SPEC_RUNTIME.md#req-rt-04-7)).
+*   **Multi-Graph Model Pack (`TTS-06.1`):** The model pack is described by the canonical `bindx.json` + `entry_points` contract ([`AST-01.5.1`](SPEC_AST.md#req-ast-01-5-1) through [`AST-01.5.3`](SPEC_AST.md#req-ast-01-5-3)) with one entry point per graph, plus the `vocab.json` and `token_scores.json` sidecars. The sampler loop runs in Kotlin over the single shared `libonnxruntime`, on the existing `OnnxEngine` path, so the engine stays headless in `:inference_worker` ([`RT-04.7`](SPEC_RUNTIME.md#req-rt-04-7)).
 
 ### TTS-06.2 State Residency Across Sentence Chunks
 ###### req-tts-06-2

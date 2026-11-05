@@ -14,6 +14,7 @@ import java.nio.FloatBuffer
 import java.nio.LongBuffer
 import java.util.concurrent.ConcurrentHashMap
 import org.bindx.runtime.audio.WavPcm
+import org.bindx.runtime.storage.ManifestPackGrouper
 import org.json.JSONObject
 
 /**
@@ -41,7 +42,7 @@ class PhononTtsEngine(
             if (modelId.contains("phonon", ignoreCase = true)) return true
             val dir = resolveModelDirectory(modelUri) ?: return false
             if (dir.isDirectory) {
-                val manifest = File(dir, "manifest.json")
+                val manifest = File(dir, ManifestPackGrouper.MANIFEST_FILE)
                 if (manifest.exists()) {
                     try {
                         val json = JSONObject(manifest.readText())
@@ -122,14 +123,14 @@ class PhononTtsEngine(
 
         val dir = resolveDirectory(modelDirUri)
             ?: throw IllegalStateException("Phonon model directory cannot be resolved from URI: $modelDirUri")
-        val manifestFile = File(dir, "manifest.json")
+        val manifestFile = File(dir, ManifestPackGrouper.MANIFEST_FILE)
         if (!manifestFile.exists()) {
-            throw IllegalStateException("Phonon manifest.json not found in directory: ${dir.absolutePath}")
+            throw IllegalStateException("Phonon ${ManifestPackGrouper.MANIFEST_FILE} not found in directory: ${dir.absolutePath}")
         }
 
         val json = JSONObject(manifestFile.readText())
         val entryPoints = json.optJSONObject("entry_points")
-            ?: throw IllegalStateException("Phonon manifest.json missing entry_points")
+            ?: throw IllegalStateException("Phonon ${ManifestPackGrouper.MANIFEST_FILE} missing entry_points")
 
         val flowLmPath = entryPoints.optString("flow_lm", "flow_lm.onnx")
         val mimiPath = entryPoints.optString("mimi_decoder", "mimi_decoder.onnx")

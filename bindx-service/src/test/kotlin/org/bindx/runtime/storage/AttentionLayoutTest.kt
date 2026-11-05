@@ -105,7 +105,7 @@ class AttentionLayoutTest {
         assertEquals(6, full)
         val dir = createTempDirectory("attn-manifest").toFile()
         try {
-            File(dir, "manifest.json").writeText(json.toString())
+            File(dir, "bindx.json").writeText(json.toString())
             File(dir, "weights.gguf").writeBytes(ByteArray(32))
             val marker = File(dir, "not-a-model.bin").apply { writeBytes(byteArrayOf(0)) }
             val header = ModelWeightHeader.read(marker.absolutePath)
