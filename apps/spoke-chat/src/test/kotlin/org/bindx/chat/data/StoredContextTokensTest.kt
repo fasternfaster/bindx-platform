@@ -74,4 +74,5 @@ class StoredContextTokensTest {
         val older = MessageNode(sender = "AI", text = "ok").toJson().apply { remove("finishReason") }
         assertEquals(null, MessageNode.fromJson(older).finishReason)
         assertEquals(null, MessageNode.fromJson(MessageNode(sender = "AI", text = "ok").toJson()).finishReason)
-    }}
+    }
+}

@@ -3,6 +3,7 @@ package org.bindx.manager.ui
 import android.app.Activity
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -22,7 +23,6 @@ import org.bindx.manager.downloader.ModelDownloadWorker
 import org.bindx.manager.ui.data.ModelCatalog
 import org.bindx.manager.ui.model.CatalogModel
 import org.json.JSONObject
-import android.util.Log
 
 class MainActivity : ComponentActivity() {
 

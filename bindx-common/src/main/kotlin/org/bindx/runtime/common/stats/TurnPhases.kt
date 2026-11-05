@@ -90,16 +90,18 @@ object TurnPhases {
         return when (statusCode) {
             InferenceStatus.LOADING_WEIGHTS, InferenceStatus.COMPILING_SHADERS ->
                 if (started || waiting.readStartedAtMs > 0L) waiting else waiting.copy(hadLoad = true)
+
             InferenceStatus.WARMING_UP ->
                 if (started || !waiting.hadLoad || waiting.readStartedAtMs > 0L) waiting else waiting.copy(readStartedAtMs = nowMs)
+
             InferenceStatus.GENERATING -> startGenerating(waiting, nowMs)
+
             else -> waiting
         }
     }
 
     /** Lane 2 can beat status code 4. The first token ends the read and starts the gen clock. */
-    fun onFirstToken(marks: TurnPhaseMarks, nowMs: Long): TurnPhaseMarks =
-        startGenerating(marks.ensureWaiting(nowMs).copy(answered = true), nowMs)
+    fun onFirstToken(marks: TurnPhaseMarks, nowMs: Long): TurnPhaseMarks = startGenerating(marks.ensureWaiting(nowMs).copy(answered = true), nowMs)
 
     fun phase(marks: TurnPhaseMarks): TurnPhase = when {
         marks.generateStartedAtMs > 0L -> TurnPhase.GENERATE
@@ -124,8 +126,7 @@ object TurnPhases {
     }
 
     /** True once the live read clock has run and stopped, so [measuredReadMs] is the figure that was on screen. */
-    fun readStopped(marks: TurnPhaseMarks): Boolean =
-        readStartMs(marks) > 0L && (marks.readEndedAtMs > 0L || marks.generateStartedAtMs > 0L)
+    fun readStopped(marks: TurnPhaseMarks): Boolean = readStartMs(marks) > 0L && (marks.readEndedAtMs > 0L || marks.generateStartedAtMs > 0L)
 
     /** The read as the live clock showed it, once it has stopped. 0 while it runs or never ran. */
     fun measuredReadMs(marks: TurnPhaseMarks): Long {

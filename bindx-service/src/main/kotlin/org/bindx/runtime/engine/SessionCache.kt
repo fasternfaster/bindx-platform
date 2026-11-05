@@ -75,8 +75,7 @@ object SessionCache {
         return turns
     }
 
-    private fun mediaTurns(mediaKey: String): List<SessionTurn> =
-        if (mediaKey.isEmpty()) emptyList() else listOf(SessionTurn(SessionRole.MEDIA, mediaKey))
+    private fun mediaTurns(mediaKey: String): List<SessionTurn> = if (mediaKey.isEmpty()) emptyList() else listOf(SessionTurn(SessionRole.MEDIA, mediaKey))
 
     /**
      * Digest the images of a turn into a [mediaKey]. Empty when there are no images.
@@ -106,8 +105,7 @@ object SessionCache {
         return SlotDecision.WarmSuffix(added.text)
     }
 
-    fun committedTurns(prompt: String, assistantRaw: String, mediaKey: String = ""): List<SessionTurn> =
-        mediaTurns(mediaKey) + parseSpokePrompt(prompt) + SessionTurn(SessionRole.ASSISTANT, assistantText(assistantRaw))
+    fun committedTurns(prompt: String, assistantRaw: String, mediaKey: String = ""): List<SessionTurn> = mediaTurns(mediaKey) + parseSpokePrompt(prompt) + SessionTurn(SessionRole.ASSISTANT, assistantText(assistantRaw))
 
     /**
      * Prompt the worker should prefill.

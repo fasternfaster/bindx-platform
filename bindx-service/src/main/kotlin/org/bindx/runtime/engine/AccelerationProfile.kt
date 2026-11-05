@@ -51,6 +51,7 @@ internal object AccelerationProfile {
         Acceleration.NPU,
         Acceleration.CPU,
         -> profile
+
         else -> ""
     }
 

@@ -21,8 +21,10 @@ enum class KeepWarm(val prefValue: String, val label: String, val holdMs: Long?)
     val description: String
         get() = when (this) {
             OFF -> "Unload the model as soon as the last request ends. Every new chat pays the load time."
+
             UNTIL_MEMORY_NEEDED ->
                 "Keep the model loaded until Android needs the memory. The next reply starts at once."
+
             else -> "Keep the model loaded for $label after the last request, unless Android needs the memory first."
         }
 
@@ -38,8 +40,7 @@ enum class KeepWarm(val prefValue: String, val label: String, val holdMs: Long?)
                 ?: throw IllegalArgumentException("Unknown $PREF value '$value'")
         }
 
-        fun read(context: Context): KeepWarm =
-            fromPref(context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE).getString(PREF, null))
+        fun read(context: Context): KeepWarm = fromPref(context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE).getString(PREF, null))
 
         fun write(context: Context, value: KeepWarm) {
             context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE).edit()
@@ -86,8 +87,7 @@ object MemoryPressure {
     const val CHECK_INTERVAL_MS = 15_000L
 
     /** Release when Android says memory is low, or free RAM is under 1.5x its low-memory threshold. */
-    fun releases(lowMemory: Boolean, availBytes: Long, thresholdBytes: Long): Boolean =
-        lowMemory || availBytes < thresholdBytes + thresholdBytes / 2
+    fun releases(lowMemory: Boolean, availBytes: Long, thresholdBytes: Long): Boolean = lowMemory || availBytes < thresholdBytes + thresholdBytes / 2
 
     /**
      * BACKGROUND and above: this process is cached and is a reclaim candidate. RUNNING_LOW and
@@ -95,7 +95,6 @@ object MemoryPressure {
      * BindX screen closed, which says nothing about memory.
      */
     @Suppress("DEPRECATION")
-    fun releasesOnTrim(level: Int): Boolean =
-        level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
-            (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+    fun releasesOnTrim(level: Int): Boolean = level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+        (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
 }

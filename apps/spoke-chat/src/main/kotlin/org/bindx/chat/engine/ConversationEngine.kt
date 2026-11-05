@@ -62,12 +62,10 @@ object ConversationEngine {
     fun canLinkSpeechIn(model: ModelOption): Boolean = hasText(model) && tags(model).contains(Modality.STT)
 
     /** A dedicated speech-in model, or a text model whose catalog row carries STT. */
-    fun canHear(model: ModelOption): Boolean =
-        model.modality == Modality.STT || tags(model).contains(Modality.STT)
+    fun canHear(model: ModelOption): Boolean = model.modality == Modality.STT || tags(model).contains(Modality.STT)
 
     /** A dedicated voice, or a text model whose catalog row carries TTS (LFM3-Audio / LFM3-Omni). */
-    fun canSpeak(model: ModelOption): Boolean =
-        model.modality == Modality.TTS || tags(model).contains(Modality.TTS)
+    fun canSpeak(model: ModelOption): Boolean = model.modality == Modality.TTS || tags(model).contains(Modality.TTS)
 
     /**
      * Speech-out can link when the chat model itself speaks. Picking that row uses the loaded weights.

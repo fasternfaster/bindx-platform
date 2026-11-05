@@ -4,8 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import org.bindx.core.FrameMemoryHelper
-import org.bindx.runtime.common.attachment.VideoClipFrames
 import org.bindx.manager.ui.model.PlaygroundModel
+import org.bindx.runtime.common.attachment.VideoClipFrames
 
 /**
  * Video clips in the Vision Playground (Sprint 23, LFM3-VL / LFM3-Omni). A clip is sampled at
@@ -32,8 +32,7 @@ object PlaygroundVideo {
         val frameCount: Int get() = VideoClipFrames.sampleTimesUs(durationMs).size
     }
 
-    fun seesVideo(model: PlaygroundModel): Boolean =
-        model.modalitiesCsv.split(',').any { it.trim().equals("VIDEO", ignoreCase = true) }
+    fun seesVideo(model: PlaygroundModel): Boolean = model.modalitiesCsv.split(',').any { it.trim().equals("VIDEO", ignoreCase = true) }
 
     fun summary(video: StagedVideo): String = summary(video.name, video.durationMs)
 
@@ -63,15 +62,14 @@ object PlaygroundVideo {
         maxEdge: Int,
         config: org.bindx.runtime.common.attachment.VideoSamplingConfig? = null,
         onProgress: ((extractedCount: Int, totalFrames: Int) -> Unit)? = null,
-    ): List<FrameMemoryHelper.FrameInput> =
-        VideoClipFrames.decode(
-            context,
-            video.uri,
-            VideoClipFrames.Clip(video.durationMs, video.width, video.height),
-            maxEdge,
-            config,
-            onProgress,
-        )
+    ): List<FrameMemoryHelper.FrameInput> = VideoClipFrames.decode(
+        context,
+        video.uri,
+        VideoClipFrames.Clip(video.durationMs, video.width, video.height),
+        maxEdge,
+        config,
+        onProgress,
+    )
     private fun displayName(context: Context, uri: Uri): String = try {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null

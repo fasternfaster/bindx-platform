@@ -14,11 +14,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.bindx.core.Modality
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.service.BindXService
 import org.bindx.runtime.telemetry.BatteryLifecycleTelemetryLogger
 import org.bindx.runtime.ui.statuschrome.HubModelChromeBus
-import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 import org.bindx.runtime.ui.statuschrome.ParkingModality
 
 /**
@@ -86,8 +86,7 @@ class LifecycleManager(
     }
 
     /** Every resident kind, text included. */
-    fun residentKinds(): Set<String> =
-        if (isModelLoaded.get()) workerKinds() + ResidencyEviction.TEXT else workerKinds()
+    fun residentKinds(): Set<String> = if (isModelLoaded.get()) workerKinds() + ResidencyEviction.TEXT else workerKinds()
 
     fun anyResident(): Boolean = residentKinds().isNotEmpty()
 
@@ -273,8 +272,7 @@ class LifecycleManager(
         }
     }
 
-    private fun numbers(m: MemorySample): String =
-        "avail=${m.availBytes shr 20} MB threshold=${m.thresholdBytes shr 20} MB low=${m.lowMemory}"
+    private fun numbers(m: MemorySample): String = "avail=${m.availBytes shr 20} MB threshold=${m.thresholdBytes shr 20} MB low=${m.lowMemory}"
 
     private fun cancelKeepWarm() {
         holdJob?.cancel()
@@ -447,7 +445,6 @@ class LifecycleManager(
         }
         HubModelChromeBus.setPrimaryModelName(modelId)
     }
-
 
     fun onScreenOff() {
         isScreenInteractive.set(false)

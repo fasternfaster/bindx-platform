@@ -8,13 +8,12 @@ import org.junit.Test
 
 /** Sprint 23: a model's own sampling (GGUF general.sampling.*) replaces the hub default, never a hub setting or the app's ask. */
 class ModelDeclaredSamplingTest {
-    private fun prefs(set: Map<String, Any> = emptyMap()): SharedPreferences =
-        mockk(relaxed = true) {
-            every { contains(any()) } answers { firstArg<String>() in set }
-            every { getBoolean(any(), any()) } answers { (set[firstArg<String>()] as? Boolean) ?: secondArg() }
-            every { getFloat(any(), any()) } answers { (set[firstArg<String>()] as? Float) ?: secondArg() }
-            every { getInt(any(), any()) } answers { (set[firstArg<String>()] as? Int) ?: secondArg() }
-        }
+    private fun prefs(set: Map<String, Any> = emptyMap()): SharedPreferences = mockk(relaxed = true) {
+        every { contains(any()) } answers { firstArg<String>() in set }
+        every { getBoolean(any(), any()) } answers { (set[firstArg<String>()] as? Boolean) ?: secondArg() }
+        every { getFloat(any(), any()) } answers { (set[firstArg<String>()] as? Float) ?: secondArg() }
+        every { getInt(any(), any()) } answers { (set[firstArg<String>()] as? Int) ?: secondArg() }
+    }
 
     @Test
     fun modelDefaultReplacesHubDefault() {

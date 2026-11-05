@@ -34,11 +34,14 @@ class WorkerResidencyMirror {
     fun clearKind(kind: String) {
         when (kind.uppercase()) {
             ResidencyEviction.STT -> stt.set(false)
+
             ResidencyEviction.TTS -> tts.set(false)
+
             ResidencyEviction.IMAGE -> {
                 image.set(false)
                 imageModelId.set(null)
             }
+
             "ALL" -> clear()
         }
     }

@@ -10,7 +10,10 @@ import org.junit.Test
 class NonThinkingStreamTest {
     private fun stream(pieces: List<String>): Pair<String, NonThinkingStream> {
         val out = StringBuilder()
-        val s = NonThinkingStream { out.append(it); true }
+        val s = NonThinkingStream {
+            out.append(it)
+            true
+        }
         pieces.forEach { assertTrue(s.push(it)) }
         s.finish()
         return out.toString() to s
@@ -65,7 +68,10 @@ class NonThinkingStreamTest {
     @Test
     fun answerWithLessThanSignIsHeldThenFlushed() {
         val out = StringBuilder()
-        val s = NonThinkingStream { out.append(it); true }
+        val s = NonThinkingStream {
+            out.append(it)
+            true
+        }
         s.push("a <")
         assertEquals("a ", out.toString())
         s.push(" b")

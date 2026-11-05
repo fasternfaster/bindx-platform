@@ -53,98 +53,98 @@ fun UserMessageBubble(
         horizontalArrangement = Arrangement.End,
     ) {
         Column(horizontalAlignment = Alignment.End) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E3A2F)),
-            shape = RoundedCornerShape(16.dp, 16.dp, 2.dp, 16.dp),
-            modifier = Modifier.widthIn(max = 320.dp),
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E3A2F)),
+                shape = RoundedCornerShape(16.dp, 16.dp, 2.dp, 16.dp),
+                modifier = Modifier.widthIn(max = 320.dp),
             ) {
-                if (video != null) VideoAttachmentCard(video.first, video.second, videoProgress)
-                if (attachments.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (att in attachments) {
-                            var loadedBitmap by remember(att.id, att.uriString) { mutableStateOf<Bitmap?>(null) }
-                            var sizeKb by remember(att.id, att.uriString) { mutableIntStateOf(0) }
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (video != null) VideoAttachmentCard(video.first, video.second, videoProgress)
+                    if (attachments.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (att in attachments) {
+                                var loadedBitmap by remember(att.id, att.uriString) { mutableStateOf<Bitmap?>(null) }
+                                var sizeKb by remember(att.id, att.uriString) { mutableIntStateOf(0) }
 
-                            LaunchedEffect(att.id, att.uriString) {
-                                val decoded = withContext(Dispatchers.IO) {
-                                    decodeBitmapFromUriString(context, att.uriString, targetEdge = 512)
-                                }
-                                if (decoded != null) {
-                                    loadedBitmap = decoded.first
-                                    sizeKb = decoded.second
-                                }
-                            }
-
-                            val bmp = loadedBitmap
-                            if (bmp != null) {
-                                val specs = remember(bmp, sizeKb) {
-                                    String.format(Locale.US, "%d×%d • %d KB", bmp.width, bmp.height, sizeKb)
-                                }
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFF152921))
-                                        .clickable(enabled = onImageClick != null) {
-                                            onImageClick?.invoke(bmp, att.name, specs)
-                                        }
-                                        .padding(6.dp),
-                                ) {
-                                    Image(
-                                        bitmap = bmp.asImageBitmap(),
-                                        contentDescription = att.name,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(140.dp)
-                                            .clip(RoundedCornerShape(8.dp)),
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = specs,
-                                            color = Color(0xFF80CBC4),
-                                            fontSize = 10.sp,
-                                        )
+                                LaunchedEffect(att.id, att.uriString) {
+                                    val decoded = withContext(Dispatchers.IO) {
+                                        decodeBitmapFromUriString(context, att.uriString, targetEdge = 512)
+                                    }
+                                    if (decoded != null) {
+                                        loadedBitmap = decoded.first
+                                        sizeKb = decoded.second
                                     }
                                 }
-                            } else {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(56.dp)
-                                        .background(Color(0xFF152921), RoundedCornerShape(8.dp)),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Image,
-                                        contentDescription = null,
-                                        tint = Color(0xFF80CBC4),
-                                        modifier = Modifier.size(20.dp),
-                                    )
+
+                                val bmp = loadedBitmap
+                                if (bmp != null) {
+                                    val specs = remember(bmp, sizeKb) {
+                                        String.format(Locale.US, "%d×%d • %d KB", bmp.width, bmp.height, sizeKb)
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFF152921))
+                                            .clickable(enabled = onImageClick != null) {
+                                                onImageClick?.invoke(bmp, att.name, specs)
+                                            }
+                                            .padding(6.dp),
+                                    ) {
+                                        Image(
+                                            bitmap = bmp.asImageBitmap(),
+                                            contentDescription = att.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(140.dp)
+                                                .clip(RoundedCornerShape(8.dp)),
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.End,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = specs,
+                                                color = Color(0xFF80CBC4),
+                                                fontSize = 10.sp,
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .background(Color(0xFF152921), RoundedCornerShape(8.dp)),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Image,
+                                            contentDescription = null,
+                                            tint = Color(0xFF80CBC4),
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                if (text.isNotBlank()) {
-                    Text(
-                        text = text,
-                        color = Color.White,
-                        fontSize = 14.sp,
-                    )
+                    if (text.isNotBlank()) {
+                        Text(
+                            text = text,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                        )
+                    }
                 }
             }
-        }
-        captionSlot?.invoke()
+            captionSlot?.invoke()
         }
     }
 }

@@ -12,8 +12,7 @@ import org.junit.Test
 class BranchImageContextTest {
     private fun photo(uri: String) = AttachmentItem(name = uri, mimeType = "image/jpeg", uriString = uri)
 
-    private fun anchorAfter(tree: ConversationTree, parentId: String): MessageNode =
-        tree.appendChild(parentId, "AI", "Summary so far.", route = "Context Memory Anchor")
+    private fun anchorAfter(tree: ConversationTree, parentId: String): MessageNode = tree.appendChild(parentId, "AI", "Summary so far.", route = "Context Memory Anchor")
 
     @Test
     fun `a follow-up with no photo of its own still carries the earlier photos`() {

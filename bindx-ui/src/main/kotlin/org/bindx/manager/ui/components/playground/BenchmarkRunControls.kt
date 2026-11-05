@@ -28,8 +28,7 @@ internal data class BenchmarkRunControlsState(
 
 internal object BenchmarkRunControls {
     /** Turn inputs present: STT needs at least one clip; Text/TTS need every prompt filled. */
-    fun inputsReady(task: BenchmarkTask, prompts: List<String>, clipCount: Int): Boolean =
-        if (task == BenchmarkTask.STT) clipCount > 0 else prompts.isNotEmpty() && prompts.all { it.isNotBlank() }
+    fun inputsReady(task: BenchmarkTask, prompts: List<String>, clipCount: Int): Boolean = if (task == BenchmarkTask.STT) clipCount > 0 else prompts.isNotEmpty() && prompts.all { it.isNotBlank() }
 
     fun state(
         selected: Collection<BenchmarkCandidate>,

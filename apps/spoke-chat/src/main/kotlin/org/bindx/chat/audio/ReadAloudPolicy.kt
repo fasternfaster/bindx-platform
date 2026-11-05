@@ -21,8 +21,7 @@ object ReadAloudPolicy {
      * An explicit id, including the platform row, is kept. Null only when nothing is selected,
      * which [route] treats as the platform voice.
      */
-    fun speakModelId(requested: String?, selected: String?): String? =
-        requested?.takeIf { it.isNotBlank() } ?: selected?.takeIf { it.isNotBlank() }
+    fun speakModelId(requested: String?, selected: String?): String? = requested?.takeIf { it.isNotBlank() } ?: selected?.takeIf { it.isNotBlank() }
 
     fun message(preferredVoice: String?, cause: String?): String {
         val voice = preferredVoice?.takeIf { it.isNotBlank() } ?: "the BindX voice"

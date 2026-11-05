@@ -1,17 +1,15 @@
 package org.bindx.manager.ui.components.playground
 
 import org.bindx.core.Modality
-import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 import org.bindx.manager.ui.model.PlaygroundModel
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BenchmarkEntryStateTest {
-    private fun cand(id: String, available: Boolean = true, accel: String? = null) =
-        BenchmarkCandidate(PlaygroundModel(id = id, displayName = id, modality = Modality.TEXT_LLM, format = "GGUF"), isModelAvailable = available, acceleration = accel)
+    private fun cand(id: String, available: Boolean = true, accel: String? = null) = BenchmarkCandidate(PlaygroundModel(id = id, displayName = id, modality = Modality.TEXT_LLM, format = "GGUF"), isModelAvailable = available, acceleration = accel)
 
-    private fun states(c: BenchmarkCandidate, r: BenchmarkCandidateResult?, run: BenchmarkRunProgress? = null) =
-        BenchmarkEntryState.chips(c, r, run).map { it.state }
+    private fun states(c: BenchmarkCandidate, r: BenchmarkCandidateResult?, run: BenchmarkRunProgress? = null) = BenchmarkEntryState.chips(c, r, run).map { it.state }
 
     private val a = cand("a")
     private val b = cand("b")

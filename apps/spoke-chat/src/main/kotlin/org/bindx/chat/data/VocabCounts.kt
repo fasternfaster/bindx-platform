@@ -22,6 +22,5 @@ object VocabCounts {
      * Pieces keep the rate on screen. A larger vocabulary delta replaces them.
      * A context event that is still at the prefill baseline does not clear the pieces.
      */
-    fun liveRateTokens(pieces: Int, contextGenerated: Int): Int =
-        org.bindx.runtime.common.stats.TokenCounts.liveRateTokens(pieces, contextGenerated)
+    fun liveRateTokens(pieces: Int, contextGenerated: Int): Int = org.bindx.runtime.common.stats.TokenCounts.liveRateTokens(pieces, contextGenerated)
 }

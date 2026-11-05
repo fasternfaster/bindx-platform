@@ -40,6 +40,7 @@ object PlatformFileSpeechRecognizer {
 
     /** Requested on every recognition: hypotheses arrive while the audio is still being fed. */
     const val PARTIAL_RESULTS = true
+
     /** How long a closed audio pipe waits for the recognizer's onError reason. */
     const val PIPE_ERROR_WAIT_MS = 3_000L
 
@@ -72,9 +73,11 @@ object PlatformFileSpeechRecognizer {
     fun unsupportedReason(sdkInt: Int, onDeviceAvailable: Boolean): String? = when {
         sdkInt < MIN_SDK ->
             "Android Platform STT from a recording needs Android 13 (API 33) RecognizerIntent.EXTRA_AUDIO_SOURCE; this device runs API $sdkInt"
+
         !onDeviceAvailable ->
             "No on-device Android SpeechRecognizer on this device (SpeechRecognizer.isOnDeviceRecognitionAvailable = false); " +
                 "the cloud recognizer is not benchmarked"
+
         else -> null
     }
 
@@ -105,8 +108,7 @@ object PlatformFileSpeechRecognizer {
     }
 
     /** Joins segment transcripts in order, single-spaced. */
-    fun joinSegments(segments: List<String>): String =
-        segments.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
+    fun joinSegments(segments: List<String>): String = segments.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
 
     /**
      * Transcribes 16-bit PCM [pcm] ([sampleRate] Hz, [channels]) with the on-device recognizer.
@@ -151,7 +153,9 @@ object PlatformFileSpeechRecognizer {
             var firstResultAt = 0L
             val pipeClosedRef = java.util.concurrent.atomic.AtomicReference<String?>(null)
             val listener = object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) { runCatching { readFd.close() } }
+                override fun onReadyForSpeech(params: Bundle?) {
+                    runCatching { readFd.close() }
+                }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
@@ -247,8 +251,7 @@ object PlatformFileSpeechRecognizer {
         }
     }
 
-    private fun best(b: Bundle?): String =
-        b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+    private fun best(b: Bundle?): String = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
 
     /** API 33 checkRecognitionSupport: the language must be installed on device. Cannot-check is logged, not hidden. */
     @SuppressLint("NewApi")
@@ -260,18 +263,24 @@ object PlatformFileSpeechRecognizer {
             withContext(Dispatchers.Main) {
                 suspendCancellableCoroutine<RecognitionSupport?> { cont ->
                     val direct = Executor { it.run() }
-                    recognizer.checkRecognitionSupport(probe, direct, object : RecognitionSupportCallback {
-                        override fun onSupportResult(s: RecognitionSupport) { if (cont.isActive) cont.resume(s) }
-                        override fun onError(error: Int) {
-                            if (!cont.isActive) return
-                            if (error == 14) {
-                                Log.w(TAG, "checkRecognitionSupport: ERROR_CANNOT_CHECK_SUPPORT; recognition decides")
-                                cont.resume(null)
-                            } else {
-                                cont.resumeWithException(IllegalStateException("Android on-device SpeechRecognizer support check failed: ${errorName(error)} ($error)"))
+                    recognizer.checkRecognitionSupport(
+                        probe,
+                        direct,
+                        object : RecognitionSupportCallback {
+                            override fun onSupportResult(s: RecognitionSupport) {
+                                if (cont.isActive) cont.resume(s)
                             }
-                        }
-                    })
+                            override fun onError(error: Int) {
+                                if (!cont.isActive) return
+                                if (error == 14) {
+                                    Log.w(TAG, "checkRecognitionSupport: ERROR_CANNOT_CHECK_SUPPORT; recognition decides")
+                                    cont.resume(null)
+                                } else {
+                                    cont.resumeWithException(IllegalStateException("Android on-device SpeechRecognizer support check failed: ${errorName(error)} ($error)"))
+                                }
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -280,8 +289,11 @@ object PlatformFileSpeechRecognizer {
         if (!hasLanguage(support.installedOnDeviceLanguages, language)) {
             val pending = hasLanguage(support.pendingOnDeviceLanguages, language)
             throw IllegalStateException(
-                if (pending) "Android on-device speech model for $language is still downloading; try again when it is installed"
-                else "Android on-device speech model for $language is not installed (installed: ${support.installedOnDeviceLanguages.ifEmpty { listOf("none") }.joinToString()})",
+                if (pending) {
+                    "Android on-device speech model for $language is still downloading; try again when it is installed"
+                } else {
+                    "Android on-device speech model for $language is not installed (installed: ${support.installedOnDeviceLanguages.ifEmpty { listOf("none") }.joinToString()})"
+                },
             )
         }
     }

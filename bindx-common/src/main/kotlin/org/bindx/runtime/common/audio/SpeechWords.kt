@@ -9,6 +9,7 @@ import java.util.zip.GZIPInputStream
  */
 object SpeechWords {
     private val words = HashSet<String>(140_000)
+
     @Volatile private var ready = false
 
     fun ensure(context: Context) {

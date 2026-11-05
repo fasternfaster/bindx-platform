@@ -13,15 +13,13 @@ internal object SpeechOutGate {
     fun isVoiceEngine(model: LocalModelEntity): Boolean = model.modality.equals(Modality.TTS, ignoreCase = true)
 
     /** True for a GGUF text model whose mmproj has a speech-out decoder (TTS in its modalities). */
-    fun speaksThroughLlama(model: LocalModelEntity): Boolean =
-        !isVoiceEngine(model) &&
-            model.modalitiesCsv.orEmpty().split(',').any { it.trim().equals(Modality.TTS, ignoreCase = true) } &&
-            model.pairedProjectorUriString != null &&
-            model.fileUriString.substringBefore('?').lowercase().endsWith(".gguf")
+    fun speaksThroughLlama(model: LocalModelEntity): Boolean = !isVoiceEngine(model) &&
+        model.modalitiesCsv.orEmpty().split(',').any { it.trim().equals(Modality.TTS, ignoreCase = true) } &&
+        model.pairedProjectorUriString != null &&
+        model.fileUriString.substringBefore('?').lowercase().endsWith(".gguf")
 
     /** The model to use when the app named none: voice engines first, so a tagged text model is never picked over a voice. */
-    fun autoPick(candidates: List<LocalModelEntity>): LocalModelEntity? =
-        candidates.firstOrNull { isVoiceEngine(it) } ?: candidates.firstOrNull()
+    fun autoPick(candidates: List<LocalModelEntity>): LocalModelEntity? = candidates.firstOrNull { isVoiceEngine(it) } ?: candidates.firstOrNull()
 
     /** Problem with speaking through [model], or null when it can speak (or none was found). */
     fun modelProblem(model: LocalModelEntity?): String? {

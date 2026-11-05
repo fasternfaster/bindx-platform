@@ -62,5 +62,4 @@ fun PlaygroundTurnCaption(reply: PlaygroundChatMessage) {
  * The bubble's own TTFT and rate row, only for a finished turn the runtime gave no timing for. A turn with
  * timed metrics, or one still streaming, shows [PlaygroundTurnCaption] instead.
  */
-fun PlaygroundChatMessage.showsBubbleFooter(): Boolean =
-    !isStreaming && metrics?.let { PlaygroundSessionStats.bubbleLine(it) } == null
+fun PlaygroundChatMessage.showsBubbleFooter(): Boolean = !isStreaming && metrics?.let { PlaygroundSessionStats.bubbleLine(it) } == null

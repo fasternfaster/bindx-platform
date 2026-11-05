@@ -35,17 +35,14 @@ object PlaygroundAudio {
      * The mic shows only for a text, vision, or video Playground entry whose model the runtime tagged STT
      * (it has an audio encoder). No name guessing: an untagged model gets no mic.
      */
-    fun hears(model: PlaygroundModel): Boolean =
-        (model.modality == Modality.TEXT_LLM || model.modality == Modality.VISION || model.modality.equals("VIDEO", ignoreCase = true)) &&
-            tags(model.modalitiesCsv).contains(Modality.STT)
+    fun hears(model: PlaygroundModel): Boolean = (model.modality == Modality.TEXT_LLM || model.modality == Modality.VISION || model.modality.equals("VIDEO", ignoreCase = true)) &&
+        tags(model.modalitiesCsv).contains(Modality.STT)
 
     /** Why one more clip cannot be recorded, or null. */
-    fun addProblem(clipCount: Int): String? =
-        if (clipCount >= MAX_CLIPS) "Up to $MAX_CLIPS audio clips per turn. Remove one to record another." else null
+    fun addProblem(clipCount: Int): String? = if (clipCount >= MAX_CLIPS) "Up to $MAX_CLIPS audio clips per turn. Remove one to record another." else null
 
     /** A turn needs a prompt, an image or a clip; an audio-only turn sends an empty prompt. */
-    fun canSend(prompt: String, imageCount: Int, clipCount: Int): Boolean =
-        prompt.isNotBlank() || imageCount > 0 || clipCount > 0
+    fun canSend(prompt: String, imageCount: Int, clipCount: Int): Boolean = prompt.isNotBlank() || imageCount > 0 || clipCount > 0
 
     /**
      * [request] carrying [clips] in order. No clips leaves it as it is. Throws [IllegalArgumentException]
@@ -78,8 +75,7 @@ object PlaygroundAudio {
     }
 
     /** The note a later turn's history carries for an earlier user turn's audio (the audio is not re-sent). */
-    fun historyNote(audioClips: Int): String =
-        if (audioClips <= 0) "" else "[Attached $audioClips audio clip(s)] "
+    fun historyNote(audioClips: Int): String = if (audioClips <= 0) "" else "[Attached $audioClips audio clip(s)] "
 
     fun estimateTokens(audioMs: Long): Int = (audioMs * AUDIO_TOKENS_PER_SECOND / 1000L).toInt()
 
@@ -127,8 +123,7 @@ object PlaygroundAudio {
         throw IllegalArgumentException("no data chunk")
     }
 
-    private fun tags(csv: String): Set<String> =
-        csv.split(',', ';', '|').map { it.trim().uppercase() }.filter { it.isNotEmpty() }.toSet()
+    private fun tags(csv: String): Set<String> = csv.split(',', ';', '|').map { it.trim().uppercase() }.filter { it.isNotEmpty() }.toSet()
 
     private fun ascii(bytes: ByteArray, at: Int): String = String(bytes, at, 4, Charsets.US_ASCII)
 }

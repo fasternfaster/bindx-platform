@@ -14,6 +14,7 @@ import org.bindx.core.InferenceRequest
 import org.bindx.core.TextGenerationParams
 import org.bindx.core.TextPipeHelper
 import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.data.db.LocalModelEntity
@@ -30,7 +31,6 @@ import org.bindx.runtime.storage.LiteRtModelCache
 import org.bindx.runtime.storage.LiteRtPeakCache
 import org.bindx.runtime.ui.models.ModelTuningPrefs
 import org.bindx.runtime.ui.statuschrome.HubModelChromeBus
-import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 import org.bindx.runtime.ui.statuschrome.ParkingModality
 import org.json.JSONObject
 
@@ -643,19 +643,22 @@ internal class TextInferencePath(
                     val loadDurationMs = audit?.optLong("loadDurationMs") ?: 0L
                     val ttftMs = audit?.optLong("ttftMs") ?: 0L
                     val coldLoad = audit?.optBoolean("coldLoad") ?: !isModelCurrent
-                    Log.i(tag, contextTurnLine(
-                        requestId = request.requestId,
-                        sessionId = request.sessionId,
-                        modelId = modelId,
-                        modality = turnModality,
-                        auditPresent = audit != null,
-                        auditHasContext = audit?.has("contextTokens") == true,
-                        contextTokens = contextTokens,
-                        nCtx = nCtx,
-                        promptTokens = outcome.promptTokens,
-                        completionTokens = completionTokens,
-                        prefillMs = prefillMs,
-                    ))
+                    Log.i(
+                        tag,
+                        contextTurnLine(
+                            requestId = request.requestId,
+                            sessionId = request.sessionId,
+                            modelId = modelId,
+                            modality = turnModality,
+                            auditPresent = audit != null,
+                            auditHasContext = audit?.has("contextTokens") == true,
+                            contextTokens = contextTokens,
+                            nCtx = nCtx,
+                            promptTokens = outcome.promptTokens,
+                            completionTokens = completionTokens,
+                            prefillMs = prefillMs,
+                        ),
+                    )
                     writeAudit(
                         request = request,
                         appInfo = appInfo,

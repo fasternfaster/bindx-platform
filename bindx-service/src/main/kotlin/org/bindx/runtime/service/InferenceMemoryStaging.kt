@@ -8,8 +8,8 @@ import org.bindx.runtime.engine.ContextFitPlan
 import org.bindx.runtime.engine.ContextFitPlanner
 import org.bindx.runtime.engine.LoadPlan
 import org.bindx.runtime.engine.MemoryBudget
-import org.bindx.runtime.engine.ModalityResidencyPolicy
 import org.bindx.runtime.engine.ModalityEvictAction
+import org.bindx.runtime.engine.ModalityResidencyPolicy
 import org.bindx.runtime.engine.ModalityResidencySnapshot
 import org.bindx.runtime.engine.PeakResourceInput
 import org.bindx.runtime.engine.ResidencyEviction

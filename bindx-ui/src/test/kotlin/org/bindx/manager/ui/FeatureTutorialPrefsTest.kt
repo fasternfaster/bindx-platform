@@ -33,8 +33,13 @@ class FeatureTutorialPrefsTest {
             override fun putBoolean(key: String, value: Boolean) = apply { pending[key] = value }
             override fun remove(key: String) = apply { pending[key] = null }
             override fun clear() = apply { map.clear() }
-            override fun commit(): Boolean { apply(); return true }
-            override fun apply() { pending.forEach { (k, v) -> if (v == null) map.remove(k) else map[k] = v } }
+            override fun commit(): Boolean {
+                apply()
+                return true
+            }
+            override fun apply() {
+                pending.forEach { (k, v) -> if (v == null) map.remove(k) else map[k] = v }
+            }
         }
     }
 

@@ -13,4 +13,3 @@ enum class ModelChromeStatus(val displayName: String) {
     UNLOADING("UNLOADING"),
     SWAPPING("SWAPPING"),
 }
-

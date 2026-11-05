@@ -145,11 +145,9 @@ class SessionCacheTest {
         assertTrue(slots.activeTurns.isEmpty())
     }
 
-    private fun images(vararg fill: Int): List<java.nio.ByteBuffer> =
-        fill.map { value -> java.nio.ByteBuffer.wrap(ByteArray(16) { value.toByte() }) }
+    private fun images(vararg fill: Int): List<java.nio.ByteBuffer> = fill.map { value -> java.nio.ByteBuffer.wrap(ByteArray(16) { value.toByte() }) }
 
-    private fun key(vararg fill: Int, width: Int = 2, height: Int = 2): String =
-        SessionCache.mediaKey(images(*fill), fill.map { width }, fill.map { height })
+    private fun key(vararg fill: Int, width: Int = 2, height: Int = 2): String = SessionCache.mediaKey(images(*fill), fill.map { width }, fill.map { height })
 
     @Test
     fun noImagesIsAnEmptyMediaKey() {
@@ -220,4 +218,5 @@ class SessionCacheTest {
         val next = "User: Describe these\nAssistant: three photos\n\nUser: Which one had the dog?"
         assertTrue(slots.decide(next, photos) is SlotDecision.WarmSuffix)
         assertTrue(slots.decide(next, key(1, 2)) is SlotDecision.FullPrefill)
-    }}
+    }
+}

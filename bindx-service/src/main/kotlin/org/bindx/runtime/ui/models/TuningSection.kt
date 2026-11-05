@@ -41,7 +41,9 @@ internal fun tuningSheetSections(
             TuningSheetSection.SAMPLING,
             TuningSheetSection.HARDWARE,
         )
+
         core -> listOf(TuningSheetSection.CORE, TuningSheetSection.HARDWARE)
+
         else -> listOf(TuningSheetSection.HARDWARE)
     }
 }

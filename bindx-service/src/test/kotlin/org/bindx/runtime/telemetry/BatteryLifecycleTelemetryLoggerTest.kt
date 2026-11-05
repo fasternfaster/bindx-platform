@@ -74,7 +74,7 @@ class BatteryLifecycleTelemetryLoggerTest {
 
         assertTrue(logger.logFile.exists())
         assertTrue("File size (${logger.logFile.length()}) should stay below or near threshold", logger.logFile.length() <= 500L)
-        
+
         val lines = logger.logFile.readLines()
         assertTrue(lines.isNotEmpty())
         val lastObj = JSONObject(lines.last())

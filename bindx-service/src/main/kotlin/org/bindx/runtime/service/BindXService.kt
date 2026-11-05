@@ -7,7 +7,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import java.util.concurrent.atomic.AtomicInteger
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Binder
@@ -17,11 +16,12 @@ import android.os.ParcelFileDescriptor
 import android.os.SharedMemory
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.bindx.core.BindXError
 import org.bindx.core.AudioMemoryHelper
+import org.bindx.core.BindXError
 import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
@@ -58,6 +58,7 @@ class BindXService : Service() {
                     Log.i(TAG, "Screen turned OFF broadcast received")
                     app.lifecycleManager.onScreenOff()
                 }
+
                 Intent.ACTION_SCREEN_ON -> {
                     Log.i(TAG, "Screen turned ON broadcast received")
                     app.lifecycleManager.onScreenOn()

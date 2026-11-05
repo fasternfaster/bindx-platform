@@ -22,8 +22,7 @@ class SpeechInClipsTest {
         return b.array()
     }
 
-    private fun att(name: String, kind: String = "dictation", mime: String = "audio/wav") =
-        AttachmentItem(name = name, mimeType = mime, uriString = "file:/x/$name", sourceKind = kind)
+    private fun att(name: String, kind: String = "dictation", mime: String = "audio/wav") = AttachmentItem(name = name, mimeType = mime, uriString = "file:/x/$name", sourceKind = kind)
 
     @Test
     fun readsSixteenKhzMonoPcm16() {

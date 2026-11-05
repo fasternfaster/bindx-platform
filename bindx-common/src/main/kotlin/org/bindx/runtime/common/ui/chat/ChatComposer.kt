@@ -42,8 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -105,8 +105,7 @@ data class ComposerState(
     /** The scrolling graph shows only while the mic records. */
     val showsWaveform: Boolean get() = isRecording && !isTranscribing
 
-    fun canSend(text: String): Boolean =
-        !isGenerating && !isRecording && !isTranscribing && (text.isNotBlank() || hasStagedInput)
+    fun canSend(text: String): Boolean = !isGenerating && !isRecording && !isTranscribing && (text.isNotBlank() || hasStagedInput)
 
     companion object {
         const val TRANSCRIBING_STATUS = "Transcribing, tap to cancel"

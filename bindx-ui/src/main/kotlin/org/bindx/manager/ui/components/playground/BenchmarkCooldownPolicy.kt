@@ -24,8 +24,7 @@ object BenchmarkCooldownPolicy {
 
     class SensorUnavailableException(message: String) : IllegalStateException(message)
 
-    fun isAtOrBelowResume(reading: Reading, batteryResumeCelsius: Float): Boolean =
-        reading.socCelsius <= SOC_RESUME_CELSIUS && reading.batteryCelsius <= batteryResumeCelsius
+    fun isAtOrBelowResume(reading: Reading, batteryResumeCelsius: Float): Boolean = reading.socCelsius <= SOC_RESUME_CELSIUS && reading.batteryCelsius <= batteryResumeCelsius
 
     /**
      * Holds until temps are at/below resume. Calls [onWaiting] once per poll while hot
@@ -47,7 +46,7 @@ object BenchmarkCooldownPolicy {
             if (r.socCelsius <= 0f || r.batteryCelsius <= 0f) {
                 throw SensorUnavailableException(
                     "Thermal sensor unavailable (SoC ${r.socCelsius}C, Bat ${r.batteryCelsius}C). " +
-                        "Turn off thermal cooldown in Benchmark Settings to run without it."
+                        "Turn off thermal cooldown in Benchmark Settings to run without it.",
                 )
             }
             if (isAtOrBelowResume(r, batteryResumeCelsius)) {
@@ -73,6 +72,7 @@ object BenchmarkCooldownPolicy {
      * what we are waiting on when it is ellipsized, e.g.
      * "Cooling: waiting on Bat 37.3→36.0°C · SoC 48.2°C ✓ (95s)".
      */
+
     /** One line per sensor: current->target, check when met. */
     fun sensorLines(reading: Reading, batteryResumeCelsius: Float): Pair<String, String> {
         val waiting = blockers(reading, batteryResumeCelsius)

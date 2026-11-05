@@ -3,6 +3,9 @@ package org.bindx.manager.ui.model
 import org.bindx.client.DiscoveredModel
 import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.ModalityTags
+import org.bindx.runtime.common.ui.ModelListKeys
+import org.bindx.runtime.common.ui.detectHardwareBackendTags
+import org.bindx.runtime.common.ui.resolveDefaultCurrentAccel
 
 data class PlaygroundModel(
     val id: String,
@@ -34,8 +37,17 @@ data class PlaygroundModel(
             ModalityTags.of(modality, modalitiesCsv).any { it.equals(org.bindx.core.Modality.STT, ignoreCase = true) }
 
     /** Modalities this session can test. Embeddings have no playground harness. */
-    fun testModalities(): List<String> =
-        ModalityTags.of(modality, modalitiesCsv).filter { it != "EMBEDDINGS" }
+    fun testModalities(): List<String> = ModalityTags.of(modality, modalitiesCsv).filter { it != "EMBEDDINGS" }
+
+    fun toModelListKeys(): ModelListKeys = ModelListKeys(
+        tags = ModalityTags.of(modality, modalitiesCsv),
+        name = displayName,
+        sizeBytes = sizeBytes,
+        format = format,
+        backendTags = detectHardwareBackendTags(id, modality, format, acceleration),
+        tier = tier,
+        currentAccel = resolveDefaultCurrentAccel(id, modality, format, acceleration),
+    )
 }
 
 /**
@@ -138,9 +150,8 @@ object ModalityClassifier {
     }
 
     /** A non-TTS model that also carries TTS in its modality tags (LFM3-Audio / Omni). */
-    fun speaksAsSecondaryModality(detected: String, modalitiesCsv: String?): Boolean =
-        detected != Modality.TTS &&
-            modalitiesCsv.orEmpty().split(',').any { it.trim().equals(Modality.TTS, ignoreCase = true) }
+    fun speaksAsSecondaryModality(detected: String, modalitiesCsv: String?): Boolean = detected != Modality.TTS &&
+        modalitiesCsv.orEmpty().split(',').any { it.trim().equals(Modality.TTS, ignoreCase = true) }
 
     fun supportsVision(
         modelId: String,

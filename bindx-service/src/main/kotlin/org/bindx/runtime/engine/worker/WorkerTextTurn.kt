@@ -12,7 +12,6 @@ import org.bindx.core.BindXError
 import org.bindx.core.DiffusionPreview
 import org.bindx.core.DiffusionProgress
 import org.bindx.core.FrameMemoryHelper
-import org.bindx.runtime.common.NonThinkingStream
 import org.bindx.core.GeneratedImage
 import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
@@ -20,6 +19,7 @@ import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Lane2WriteTimeoutException
 import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
+import org.bindx.runtime.common.NonThinkingStream
 import org.bindx.runtime.engine.AccelerationPreference
 import org.bindx.runtime.engine.AudioClip
 import org.bindx.runtime.engine.CompositeInferenceEngine
@@ -68,6 +68,7 @@ internal interface WorkerTurnEvents {
  * One text or vision turn inside `:inference_worker`.
  * Maps Lane 3, reads a large prompt, and writes Lane 2. The daemon does not see token bytes.
  */
+
 /** Why a turn that ended without a single token failed. One clear line, no retry hint. */
 internal object EmptyTurnMessage {
     fun of(imageCount: Int, imageNoun: String, liteRt: Boolean, warm: Boolean, audioCount: Int = 0): String = when {

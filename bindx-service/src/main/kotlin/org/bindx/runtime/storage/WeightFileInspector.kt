@@ -20,7 +20,7 @@ import org.json.JSONObject
 internal object WeightFileInspector {
     private const val GGUF_MAGIC = 0x46554747 // "GGUF" little-endian
     private const val GGUF_TYPE_FLOAT32 = 6
-private const val GGUF_TYPE_BOOL = 7
+    private const val GGUF_TYPE_BOOL = 7
     private const val GGUF_TYPE_STRING = 8
     private const val GGUF_TYPE_ARRAY = 9
     private const val MAX_KV = 256
@@ -715,9 +715,13 @@ private const val GGUF_TYPE_BOOL = 7
         private fun skipArrayPayload(elemType: Int, count: Long): Boolean {
             return when (elemType) {
                 0, 1, 7 -> skip(count)
+
                 2, 3 -> skip(count * 2L)
+
                 4, 5, 6 -> skip(count * 4L)
+
                 10, 11, 12 -> skip(count * 8L)
+
                 else -> {
                     var i = 0L
                     while (i < count) {

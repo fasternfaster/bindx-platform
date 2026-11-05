@@ -219,22 +219,26 @@ internal object SpeechMeasurementUnits {
 
     // End in s and are already singular.
     private val uninflectedEndingInS = setOf(
-        "bus", "gas", "lens", "series", "species", "news",
+        "bus",
+        "gas",
+        "lens",
+        "series",
+        "species",
+        "news",
     )
 
     private val unitAgreement = Regex(
         """\b(\d+(?:\.\d+)?)(\s+)([A-Za-z]+(?:-[A-Za-z]+)*)\b(?:\s+([A-Za-z][A-Za-z'-]*))?""",
     )
 
-    private fun agreeUnitNumber(text: String): String =
-        unitAgreement.replace(text) { m ->
-            val number = m.groupValues[1]
-            val word = m.groupValues[3]
-            val next = m.groupValues[4].ifBlank { null }
-            if (!isPluralUnit(word) || !unitIsSingular(number, next)) return@replace m.value
-            val tail = if (next != null) " $next" else ""
-            "$number${m.groupValues[2]}${singularUnit(word)}$tail"
-        }
+    private fun agreeUnitNumber(text: String): String = unitAgreement.replace(text) { m ->
+        val number = m.groupValues[1]
+        val word = m.groupValues[3]
+        val next = m.groupValues[4].ifBlank { null }
+        if (!isPluralUnit(word) || !unitIsSingular(number, next)) return@replace m.value
+        val tail = if (next != null) " $next" else ""
+        "$number${m.groupValues[2]}${singularUnit(word)}$tail"
+    }
 
     private fun isPluralUnit(word: String): Boolean {
         val w = word.lowercase()
@@ -269,14 +273,19 @@ internal object SpeechMeasurementUnits {
         val lower = plural.lowercase()
         val mapped = when {
             lower.endsWith("inches") -> lower.dropLast(2)
+
             lower.endsWith("feet") -> lower.dropLast(4) + "foot"
+
             lower.endsWith("henries") -> lower.dropLast(3) + "y"
+
             // sibilant + es: inches is already handled; boxes → box. ounce+s stays "ounce".
             lower.endsWith("es") && run {
                 val stem = lower.dropLast(2)
                 stem.endsWith("ch") || stem.endsWith("sh") || (stem.lastOrNull() ?: ' ') in "sxz"
             } -> lower.dropLast(2)
+
             lower.endsWith("s") && !lower.endsWith("ss") -> lower.dropLast(1)
+
             else -> lower
         }
         return if (plural.any { it.isUpperCase() }) {

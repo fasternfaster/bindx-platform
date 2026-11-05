@@ -35,8 +35,7 @@ internal object Lfm3DepthManifest {
     fun gguf(): Choice = Choice(GGUF, null, null, null, null)
 
     /** `sm8750` from `SM8750` or `SM8750`. Empty when the SoC string has no letters or digits. */
-    fun socToken(socModel: String): String =
-        socModel.uppercase().filter { it.isLetterOrDigit() }.lowercase()
+    fun socToken(socModel: String): String = socModel.uppercase().filter { it.isLetterOrDigit() }.lowercase()
 
     /**
      * Speech-rule tokens from `tts_rules`. Only `numbers` is accepted.

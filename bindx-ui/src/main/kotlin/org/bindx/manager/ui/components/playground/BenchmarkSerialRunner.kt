@@ -2,18 +2,21 @@ package org.bindx.manager.ui.components.playground
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.draw.clip
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.bindx.client.BindXClient
 import org.bindx.client.InferenceEvent
 import org.bindx.core.ExecutionMode
@@ -21,13 +24,10 @@ import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
-import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 import org.bindx.manager.ui.components.ParkingModality
 import org.bindx.runtime.common.frame.ImageFrameLoader
 import org.bindx.runtime.common.hardware.HardwareThermalMonitor
-import android.net.Uri
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 
 /** Suite thermal sample interval. On-die sensors change faster than this; a read of ~45 zones costs ~1.5 ms. */
 internal const val THERMAL_SAMPLE_MS = 250L
@@ -107,7 +107,6 @@ internal suspend fun runSerialBenchmarkSuite(
         }
     }
     try {
-
         for ((index, candidate) in candidates.withIndex()) {
             activeModelKey.set(null)
             if (isCancelRequested()) break
@@ -152,7 +151,7 @@ internal suspend fun runSerialBenchmarkSuite(
                                     batteryTempCelsius = r.batteryCelsius,
                                     eventLabel = if (elapsedMs == 0L) "$candidateNumber Cooldown Start" else null,
                                     isCooldown = elapsedMs == 0L,
-                                )
+                                ),
                             )
                             onStatusChange(
                                 index,
@@ -169,7 +168,7 @@ internal suspend fun runSerialBenchmarkSuite(
                             candidate = candidate,
                             isFinished = true,
                             errorMessage = e.message,
-                        )
+                        ),
                     )
                     onStatusChange(index, null, ModelChromeStatus.IDLE, candidateModality)
                     break
@@ -183,7 +182,7 @@ internal suspend fun runSerialBenchmarkSuite(
                             batteryTempCelsius = endCd.batteryTempCelsius,
                             eventLabel = if (outcome == BenchmarkCooldownPolicy.Outcome.SKIPPED) "$candidateNumber Cooldown Skipped" else "$candidateNumber Cooldown End",
                             isCooldown = true,
-                        )
+                        ),
                     )
                     onCooldownActive(false)
                 }
@@ -199,7 +198,7 @@ internal suspend fun runSerialBenchmarkSuite(
                     tempCelsius = startSnap.socTempCelsius,
                     batteryTempCelsius = startSnap.batteryTempCelsius,
                     eventLabel = "$candidateNumber Start: ${candidate.model.displayName}",
-                )
+                ),
             )
 
             // Kept so a Stop before this entry's first turn completes restores its earlier data.
@@ -246,9 +245,11 @@ internal suspend fun runSerialBenchmarkSuite(
                             acceleration = candidate.acceleration,
                         )
                     }
-                    if (primeReq != null) try {
-                        client.streamEvents(primeReq).collect {}
-                    } catch (_: Throwable) {}
+                    if (primeReq != null) {
+                        try {
+                            client.streamEvents(primeReq).collect {}
+                        } catch (_: Throwable) {}
+                    }
                     delay(150)
                 }
 
@@ -297,46 +298,54 @@ internal suspend fun runSerialBenchmarkSuite(
                         result = result.copy(activeTurnStartTime = System.currentTimeMillis(), activeTurnFirstTokenTime = 0L)
                         onUpdateResult(result)
                         val speechThermal = watcher.beginTurn()
-                        val turn = try { if (task == BenchmarkTask.IMAGE) {
-                            val imageTurn = runImageBenchmarkTurn(
-                                context, client, candidate, promptText, settings, imageSeed, isCancelRequested,
-                            ) { startMs, firstMs, status, previewPath ->
-                                result = result.copy(
-                                    activeTurnStartTime = startMs,
-                                    activeTurnFirstTokenTime = firstMs,
-                                    currentStreamingResponse = status,
-                                    livePreviewPath = previewPath ?: result.livePreviewPath,
-                                )
-                                onUpdateResult(result)
+                        val turn = try {
+                            if (task == BenchmarkTask.IMAGE) {
+                                val imageTurn = runImageBenchmarkTurn(
+                                    context,
+                                    client,
+                                    candidate,
+                                    promptText,
+                                    settings,
+                                    imageSeed,
+                                    isCancelRequested,
+                                ) { startMs, firstMs, status, previewPath ->
+                                    result = result.copy(
+                                        activeTurnStartTime = startMs,
+                                        activeTurnFirstTokenTime = firstMs,
+                                        currentStreamingResponse = status,
+                                        livePreviewPath = previewPath ?: result.livePreviewPath,
+                                    )
+                                    onUpdateResult(result)
+                                }
+                                if (imageTurn == null) {
+                                    watcher.endTurn(speechThermal)
+                                    break
+                                }
+                                imageTurn
+                            } else if (task == BenchmarkTask.TTS && PlatformTts.isPlatform(candidate.model.id)) {
+                                // OS engine, run here in the Manager; opened once per suite, fails clearly if init fails.
+                                val engine = platformTts ?: PlatformTts.open(context).also { platformTts = it }
+                                runPlatformTtsBenchmarkTurn(context, engine, candidate, promptText)
+                            } else if (task == BenchmarkTask.TTS) {
+                                runTtsBenchmarkTurn(context, client, candidate, promptText, maxTokens = settings.ttsMaxTokens) { startMs, firstMs ->
+                                    result = result.copy(activeTurnStartTime = startMs, activeTurnFirstTokenTime = firstMs)
+                                    onUpdateResult(result)
+                                }
+                            } else if (candidate.model.id == BenchmarkSttInputs.PLATFORM_STT_ID) {
+                                // OS recognizer, run here in the Manager on the clip's PCM (API 33 audio-source pipe, no mic).
+                                runPlatformSttBenchmarkTurn(context, clips[turnIdx])
+                            } else {
+                                runSttBenchmarkTurn(client, candidate, clips[turnIdx], maxTokens = settings.sttMaxTokens, topK = settings.topK, topP = settings.topP) { startMs, firstMs, count, text ->
+                                    result = result.copy(
+                                        activeTurnStartTime = startMs,
+                                        activeTurnFirstTokenTime = firstMs,
+                                        activeTurnTokenCount = count,
+                                        currentStreamingResponse = text,
+                                    )
+                                    onUpdateResult(result)
+                                }
                             }
-                            if (imageTurn == null) {
-                                watcher.endTurn(speechThermal)
-                                break
-                            }
-                            imageTurn
-                        } else if (task == BenchmarkTask.TTS && PlatformTts.isPlatform(candidate.model.id)) {
-                            // OS engine, run here in the Manager; opened once per suite, fails clearly if init fails.
-                            val engine = platformTts ?: PlatformTts.open(context).also { platformTts = it }
-                            runPlatformTtsBenchmarkTurn(context, engine, candidate, promptText)
-                        } else if (task == BenchmarkTask.TTS) {
-                            runTtsBenchmarkTurn(context, client, candidate, promptText, maxTokens = settings.ttsMaxTokens) { startMs, firstMs ->
-                                result = result.copy(activeTurnStartTime = startMs, activeTurnFirstTokenTime = firstMs)
-                                onUpdateResult(result)
-                            }
-                        } else if (candidate.model.id == BenchmarkSttInputs.PLATFORM_STT_ID) {
-                            // OS recognizer, run here in the Manager on the clip's PCM (API 33 audio-source pipe, no mic).
-                            runPlatformSttBenchmarkTurn(context, clips[turnIdx])
-                        } else {
-                            runSttBenchmarkTurn(client, candidate, clips[turnIdx], maxTokens = settings.sttMaxTokens, topK = settings.topK, topP = settings.topP) { startMs, firstMs, count, text ->
-                                result = result.copy(
-                                    activeTurnStartTime = startMs,
-                                    activeTurnFirstTokenTime = firstMs,
-                                    activeTurnTokenCount = count,
-                                    currentStreamingResponse = text,
-                                )
-                                onUpdateResult(result)
-                            }
-                        } } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                             throw e
                         } catch (e: Exception) {
                             // Record the failed turn so its error shows on the results page and in the matrix.
@@ -344,8 +353,13 @@ internal suspend fun runSerialBenchmarkSuite(
                             watcher.endTurn(speechThermal)
                             completedTurns.add(
                                 TurnResult(
-                                    prompt = promptText, expectedAnswer = turnExpected, response = "", error = msg,
-                                    maxThermalStatus = speechThermal.maxStatus, minThermalHeadroom = speechThermal.minHeadroom, maxThermalHeadroom = speechThermal.maxHeadroom,
+                                    prompt = promptText,
+                                    expectedAnswer = turnExpected,
+                                    response = "",
+                                    error = msg,
+                                    maxThermalStatus = speechThermal.maxStatus,
+                                    minThermalHeadroom = speechThermal.minHeadroom,
+                                    maxThermalHeadroom = speechThermal.maxHeadroom,
                                 ),
                             )
                             result = result.copy(
@@ -370,7 +384,7 @@ internal suspend fun runSerialBenchmarkSuite(
                                 tempCelsius = snap.socTempCelsius,
                                 batteryTempCelsius = snap.batteryTempCelsius,
                                 eventLabel = null,
-                            )
+                            ),
                         )
                         suiteTokens += turn.tokens
                         result = result.copy(
@@ -442,6 +456,7 @@ internal suspend fun runSerialBenchmarkSuite(
                                         prefillTps = (promptTokensCount.toDouble() * 1000.0) / prefillDurationMs
                                     }
                                 }
+
                                 is InferenceEvent.Token -> {
                                     val now = System.currentTimeMillis()
                                     if (firstTokenTime == 0L) {
@@ -462,6 +477,7 @@ internal suspend fun runSerialBenchmarkSuite(
                                     )
                                     onUpdateResult(result)
                                 }
+
                                 is InferenceEvent.Complete -> {
                                     turnComplete = true
                                     val stats = event.stats
@@ -479,10 +495,12 @@ internal suspend fun runSerialBenchmarkSuite(
                                         }
                                     }
                                 }
+
                                 is InferenceEvent.Error -> {
                                     turnError = event.message.ifBlank { "Inference failed" }
                                     result = result.copy(errorMessage = result.errorMessage ?: turnError)
                                 }
+
                                 else -> {}
                             }
                         }
@@ -516,7 +534,9 @@ internal suspend fun runSerialBenchmarkSuite(
 
                     val thoughtTokensCount = if (!finalParsed.thinking.isNullOrBlank()) {
                         (finalParsed.thinking.length / 4).coerceAtLeast(1)
-                    } else 0
+                    } else {
+                        0
+                    }
 
                     completedTurns.add(
                         TurnResult(
@@ -541,7 +561,7 @@ internal suspend fun runSerialBenchmarkSuite(
                             maxThermalHeadroom = turnThermal.maxHeadroom,
                             tpsDropRatio = BenchmarkThrottle.tpsDropRatio(tokenTimesNs),
                             peakTokPerSec = BenchmarkThrottle.peakSliceTps(tokenTimesNs),
-                        )
+                        ),
                     )
 
                     suiteTokens += tokenCount
@@ -573,7 +593,7 @@ internal suspend fun runSerialBenchmarkSuite(
                         tempCelsius = endSnap.socTempCelsius,
                         batteryTempCelsius = endSnap.batteryTempCelsius,
                         eventLabel = "$candidateNumber End: ${candidate.model.displayName}",
-                    )
+                    ),
                 )
                 activeModelKey.set(null)
 

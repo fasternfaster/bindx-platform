@@ -142,11 +142,10 @@ class TtsPlaygroundTest {
         assertEquals(0, decoder.finish().size)
     }
 
-    private fun leInt(bytes: ByteArray, at: Int): Int =
-        (bytes[at].toInt() and 0xFF) or
-            ((bytes[at + 1].toInt() and 0xFF) shl 8) or
-            ((bytes[at + 2].toInt() and 0xFF) shl 16) or
-            ((bytes[at + 3].toInt() and 0xFF) shl 24)
+    private fun leInt(bytes: ByteArray, at: Int): Int = (bytes[at].toInt() and 0xFF) or
+        ((bytes[at + 1].toInt() and 0xFF) shl 8) or
+        ((bytes[at + 2].toInt() and 0xFF) shl 16) or
+        ((bytes[at + 3].toInt() and 0xFF) shl 24)
 
     @Test
     fun testTtsTelemetryMapping() {

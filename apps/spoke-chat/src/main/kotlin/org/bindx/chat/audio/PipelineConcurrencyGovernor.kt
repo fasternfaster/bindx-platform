@@ -30,8 +30,7 @@ object PipelineConcurrencyGovernor {
         return tags.contains(Modality.TEXT_LLM) || tags.contains("MULTIMODAL")
     }
 
-    fun isHeavyLlm(model: ModelOption): Boolean =
-        isHeavyLlm(model.format, model.modality, model.modalitiesCsv)
+    fun isHeavyLlm(model: ModelOption): Boolean = isHeavyLlm(model.format, model.modality, model.modalitiesCsv)
 
     fun evaluate(
         textModel: ModelOption?,

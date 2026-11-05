@@ -18,4 +18,6 @@ data class ModelOption(
     /** For STT: streaming | batch | empty (platform). */
     val sttMode: String = "",
     val voices: List<String> = emptyList(),
+    /** Resolved active acceleration backend ("GPU", "NPU", "CPU") from the daemon (`AST-05.3.2`). */
+    val acceleration: String = "",
 )

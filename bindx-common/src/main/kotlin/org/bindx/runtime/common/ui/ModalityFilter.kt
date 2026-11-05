@@ -4,26 +4,42 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.common.R
 
 /** White: the multimodal colour (badge, outline, parking border), never a single modality's colour. */
 val MultimodalWhite = Color(0xFFF5F5F5)
@@ -45,12 +61,11 @@ object ModalityTags {
     }
 
     /** Every modality of a model, in [ORDER]. A bare MULTIMODAL tag means text + vision. */
-    fun of(primary: String, modalitiesCsv: String = ""): List<String> =
-        (listOf(primary) + modalitiesCsv.split(',', ';', '|'))
-            .flatMap { if (it.trim().equals("MULTIMODAL", ignoreCase = true)) listOf("TEXT_LLM", "VISION") else listOf(it) }
-            .mapNotNull { canonical(it) }
-            .distinct()
-            .sortedBy { ORDER.indexOf(it) }
+    fun of(primary: String, modalitiesCsv: String = ""): List<String> = (listOf(primary) + modalitiesCsv.split(',', ';', '|'))
+        .flatMap { if (it.trim().equals("MULTIMODAL", ignoreCase = true)) listOf("TEXT_LLM", "VISION") else listOf(it) }
+        .mapNotNull { canonical(it) }
+        .distinct()
+        .sortedBy { ORDER.indexOf(it) }
 
     fun isMultimodal(primary: String, modalitiesCsv: String = ""): Boolean = of(primary, modalitiesCsv).size > 1
 }
@@ -77,69 +92,409 @@ enum class ModalityFilter(val label: String, val tag: String?, val color: Color)
 }
 
 enum class ModelSort(val label: String) {
+    NAME("A-Z"),
     MODALITY("Modality"),
-    NAME("Name"),
     SIZE("Size"),
+    FORMAT("Format"),
+    TIER("Tier"),
     ;
 
-    fun next(): ModelSort = entries[(ordinal + 1) % entries.size]
+    fun next(): ModelSort = when (this) {
+        MODALITY -> NAME
+        NAME -> SIZE
+        SIZE -> FORMAT
+        FORMAT -> MODALITY
+        TIER -> MODALITY
+    }
 }
 
-/** What a list row exposes for filtering and sorting. */
-data class ModelListKeys(val tags: List<String>, val name: String, val sizeBytes: Long = 0L)
+/** Hardware backend filter chip on the Models tab and Manager Catalog (`AST-05.3.2`). */
+enum class HardwareBackendFilter(val label: String, val color: Color) {
+    ALL("All HW", Color(0xFFB0BEC5)),
+    NPU_READY("NPU Ready", Color(0xFFB388FF)),
+    GPU("GPU", Color(0xFF00E5FF)),
+    CPU("CPU", Color(0xFF81C784)),
+    ;
+
+    fun matches(backendTags: Set<HardwareBackendFilter>): Boolean = when (this) {
+        ALL -> true
+        else -> this in backendTags
+    }
+}
+
+/** Hierarchical filter categories in the "Show: All" / "Showing: ..." menu (`AST-05.3.2`). */
+enum class FilterCategory(val title: String) {
+    MODALITY("Modality"),
+    TIER("Tier"),
+    FORMAT("Format"),
+    ACCEL_CAPABILITY("Accel Capability"),
+    CURRENT_ACCEL("Current Accel"),
+}
+
+/** A single selectable filter value inside a [FilterCategory]. */
+data class ModelFilterChip(
+    val category: FilterCategory,
+    val id: String,
+    val label: String,
+    val color: Color,
+) {
+    fun serializedKey(): String = "${category.name}:$id"
+
+    companion object {
+        fun fromModality(f: ModalityFilter): ModelFilterChip = ModelFilterChip(
+            category = FilterCategory.MODALITY,
+            id = f.name,
+            label = f.label,
+            color = f.color,
+        )
+
+        fun fromHardware(hw: HardwareBackendFilter): ModelFilterChip = ModelFilterChip(
+            category = FilterCategory.ACCEL_CAPABILITY,
+            id = hw.name,
+            label = hw.label,
+            color = hw.color,
+        )
+    }
+}
+
+val TIER_ORDER = listOf("Nano", "Small", "Medium", "Large", "System")
+val FORMAT_ORDER = listOf("GGUF", "LiteRT", "ONNX", "GGML", "QNN", "Safetensors", "BIN", "Platform")
+val CURRENT_ACCEL_ORDER = listOf("NPU", "GPU", "CPU")
+
+fun normalizeTierFilterLabel(raw: String): String = when (raw.trim().lowercase()) {
+    "nano", "tiny", "micro", "t1", "tier 1" -> "Nano"
+    "small", "standard", "t2", "tier 2" -> "Small"
+    "medium", "t3", "tier 3" -> "Medium"
+    "large", "xlarge", "flagship", "t4", "tier 4" -> "Large"
+    "system", "platform" -> "System"
+    else -> raw.trim().replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+}
+
+fun normalizeFormatFilterLabel(raw: String): String = when (raw.trim().uppercase()) {
+    "GGUF" -> "GGUF"
+    "LITERT", "TFLITE" -> "LiteRT"
+    "ONNX" -> "ONNX"
+    "GGML" -> "GGML"
+    "QNN" -> "QNN"
+    "SAFETENSORS" -> "Safetensors"
+    "PLATFORM" -> "Platform"
+    "BIN" -> "BIN"
+    else -> raw.trim()
+}
+
+fun normalizeCurrentAccelLabel(raw: String): String {
+    val u = raw.trim().uppercase()
+    return when {
+        u.contains("NPU") || u.contains("HTP") || u.contains("QNN") -> "NPU"
+        u.contains("GPU") || u.contains("VULKAN") || u.contains("OPENCL") -> "GPU"
+        u.contains("CPU") || u.contains("XNNPACK") -> "CPU"
+        else -> ""
+    }
+}
+
+/** Resolves a default active backend ("NPU", "GPU", or "CPU") when no daemon override is present. */
+fun resolveDefaultCurrentAccel(
+    uriOrPath: String,
+    modality: String? = null,
+    format: String? = null,
+    explicitAccel: String? = null,
+): String {
+    val explicit = normalizeCurrentAccelLabel(explicitAccel.orEmpty())
+    if (explicit.isNotEmpty()) return explicit
+    val backendTags = detectHardwareBackendTags(uriOrPath, modality, format, explicitAccel)
+    val clean = uriOrPath.lowercase().substringBefore('?').substringBefore('#').trimEnd('/')
+    val fmt = format?.trim()?.uppercase().orEmpty()
+    val isQnnOrLiteRt = fmt in setOf("QNN", "LITERT", "TFLITE") ||
+        clean.endsWith(".litertlm") || clean.endsWith(".tflite") ||
+        clean.endsWith(".serialized.bin") || clean.contains("qnn") || clean.contains("htp")
+    return when {
+        HardwareBackendFilter.NPU_READY in backendTags && isQnnOrLiteRt -> "NPU"
+        HardwareBackendFilter.GPU in backendTags -> "GPU"
+        else -> "CPU"
+    }
+}
 
 /**
- * Filter then sort. MODALITY: multimodal models first, then by first modality in [ModalityTags.ORDER], then name.
- * NAME: case-insensitive. SIZE: smallest first, then name.
+ * Hardware backends a model asset can run on or is currently targeting (`AST-05.3.2`).
+ * - NPU Ready: `.litertlm` / `.tflite`, QNN `.serialized.bin` / `genie_config.json`, NPU-dedicated diffusion,
+ *   or an active/configured NPU target.
+ * - GPU: LiteRT or GGUF text/vision models, or an active/configured GPU target.
+ * - CPU: any non-NPU-dedicated model (GGUF, LiteRT, ONNX, GGML), or an active/configured CPU target.
  */
-fun <T> filterAndSortModels(items: List<T>, filter: ModalityFilter, sort: ModelSort, keys: (T) -> ModelListKeys): List<T> {
-    val keyed = items.map { it to keys(it) }.filter { (_, k) -> filter.matches(k.tags) }
-    val byName = compareBy<Pair<T, ModelListKeys>> { it.second.name.lowercase() }
-    val sorted = when (sort) {
-        ModelSort.MODALITY -> keyed.sortedWith(
-            compareBy<Pair<T, ModelListKeys>>(
-                { if (it.second.tags.size > 1) 0 else 1 },
-                { it.second.tags.firstOrNull()?.let { t -> ModalityTags.ORDER.indexOf(t) } ?: Int.MAX_VALUE },
-            ).then(byName),
-        )
-        ModelSort.NAME -> keyed.sortedWith(byName)
-        ModelSort.SIZE -> keyed.sortedWith(compareBy<Pair<T, ModelListKeys>> { it.second.sizeBytes }.then(byName))
+fun detectHardwareBackendTags(
+    uriOrPath: String,
+    modality: String? = null,
+    format: String? = null,
+    activeOrPreferredBackend: String? = null,
+): Set<HardwareBackendFilter> {
+    val clean = uriOrPath.lowercase().substringBefore('?').substringBefore('#').trimEnd('/')
+    val fmt = format?.trim()?.uppercase().orEmpty()
+    val mod = modality?.trim()?.uppercase().orEmpty()
+    val backend = activeOrPreferredBackend?.trim()?.uppercase().orEmpty()
+
+    val isNpuDedicatedImage = mod in setOf("TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE_DIFFUSION", "IMAGE_EDIT") &&
+        (clean.contains("qnn") || clean.contains("htp") || clean.contains("sm8") || clean.endsWith(".bin") || fmt == "QNN")
+
+    val isLiteRt = fmt == "LITERT" || fmt == "TFLITE" || clean.endsWith(".litertlm") || clean.endsWith(".tflite")
+    val isQnnBin = fmt == "QNN" ||
+        clean.endsWith(".serialized.bin") ||
+        clean.endsWith("genie_config.json") ||
+        clean.contains("geniex") ||
+        clean.contains("qairt")
+    val isGguf = fmt == "GGUF" || clean.endsWith(".gguf")
+    val isLlmOrVision = mod.isEmpty() || mod in setOf("TEXT_LLM", "TEXT", "LLM", "VISION", "MULTIMODAL")
+
+    return buildSet {
+        if (isLiteRt || isQnnBin || isNpuDedicatedImage || backend.contains("NPU")) {
+            add(HardwareBackendFilter.NPU_READY)
+        }
+        if ((isLlmOrVision && (isGguf || isLiteRt)) || backend.contains("GPU")) {
+            add(HardwareBackendFilter.GPU)
+        }
+        if ((!isNpuDedicatedImage && !isQnnBin) || backend.contains("CPU")) {
+            add(HardwareBackendFilter.CPU)
+        }
     }
-    return sorted.map { it.first }
+}
+
+/** Non-ALL hardware backend chips that match at least one model in the list (`AST-05.3.2`). */
+fun availableHardwareBackendFilters(backendTagSets: List<Set<HardwareBackendFilter>>): List<HardwareBackendFilter> = HardwareBackendFilter.entries.filter { f -> f != HardwareBackendFilter.ALL && backendTagSets.any { f.matches(it) } }
+
+/** What a list row exposes for filtering and sorting. */
+data class ModelListKeys(
+    val tags: List<String>,
+    val name: String,
+    val sizeBytes: Long = 0L,
+    val format: String = "",
+    val backendTags: Set<HardwareBackendFilter> = emptySet(),
+    val tier: String = "",
+    val currentAccel: String = "",
+)
+
+/** Whether [keys] satisfies a single [ModelFilterChip]. */
+fun matchesFilterChip(keys: ModelListKeys, chip: ModelFilterChip): Boolean = when (chip.category) {
+    FilterCategory.MODALITY -> runCatching { ModalityFilter.valueOf(chip.id) }.getOrNull()?.matches(keys.tags) ?: false
+    FilterCategory.TIER -> normalizeTierFilterLabel(keys.tier).equals(chip.id, ignoreCase = true)
+    FilterCategory.FORMAT -> normalizeFormatFilterLabel(keys.format).equals(chip.id, ignoreCase = true)
+    FilterCategory.ACCEL_CAPABILITY -> runCatching { HardwareBackendFilter.valueOf(chip.id) }.getOrNull()?.matches(keys.backendTags) ?: false
+    FilterCategory.CURRENT_ACCEL -> normalizeCurrentAccelLabel(keys.currentAccel).equals(chip.id, ignoreCase = true)
+}
+
+/** Builds the hierarchical map of available [ModelFilterChip] options per [FilterCategory] for [keyedItems]. */
+fun availableHierarchicalFilters(
+    keyedItems: List<ModelListKeys>,
+    allowedModalities: List<ModalityFilter>? = null,
+): Map<FilterCategory, List<ModelFilterChip>> {
+    val modalityChips = ModalityFilter.entries
+        .filter { f ->
+            f != ModalityFilter.ALL &&
+                (allowedModalities == null || f in allowedModalities) &&
+                keyedItems.any { f.matches(it.tags) }
+        }
+        .map { ModelFilterChip.fromModality(it) }
+
+    val presentTiers = keyedItems.map { normalizeTierFilterLabel(it.tier) }.filter { it.isNotBlank() }.toSet()
+    val tierChips = (TIER_ORDER.filter { it in presentTiers } + (presentTiers - TIER_ORDER.toSet()).sorted())
+        .map { t -> ModelFilterChip(FilterCategory.TIER, t, t, Color(0xFF90A4AE)) }
+
+    val presentFormats = keyedItems.map { normalizeFormatFilterLabel(it.format) }.filter { it.isNotBlank() }.toSet()
+    val formatChips = (FORMAT_ORDER.filter { it in presentFormats } + (presentFormats - FORMAT_ORDER.toSet()).sorted())
+        .map { fmt -> ModelFilterChip(FilterCategory.FORMAT, fmt, fmt, Color(0xFF78909C)) }
+
+    val accelCapChips = availableHardwareBackendFilters(keyedItems.map { it.backendTags })
+        .map { ModelFilterChip.fromHardware(it) }
+
+    val presentCurrentAccels = keyedItems.map { normalizeCurrentAccelLabel(it.currentAccel) }.filter { it.isNotBlank() }.toSet()
+    val currentAccelChips = CURRENT_ACCEL_ORDER.filter { it in presentCurrentAccels }.map { acc ->
+        val color = when (acc) {
+            "NPU" -> Color(0xFFB388FF)
+            "GPU" -> Color(0xFF00E5FF)
+            else -> Color(0xFF81C784)
+        }
+        ModelFilterChip(FilterCategory.CURRENT_ACCEL, acc, acc, color)
+    }
+
+    return buildMap {
+        if (modalityChips.isNotEmpty()) put(FilterCategory.MODALITY, modalityChips)
+        if (tierChips.isNotEmpty()) put(FilterCategory.TIER, tierChips)
+        if (formatChips.isNotEmpty()) put(FilterCategory.FORMAT, formatChips)
+        if (accelCapChips.isNotEmpty()) put(FilterCategory.ACCEL_CAPABILITY, accelCapChips)
+        if (currentAccelChips.isNotEmpty()) put(FilterCategory.CURRENT_ACCEL, currentAccelChips)
+    }
+}
+
+/**
+ * Filter then sort. MODALITY: multimodal models first, then by first modality in [ModalityTags.ORDER],
+ * then file size descending (`AST-05.3.1`), then name.
+ * NAME: case-insensitive. SIZE: smallest first, then name. FORMAT: case-insensitive format, then size descending, then name.
+ * TIER: tier level ascending, then size descending, then name.
+ * When [sortAscending] is false, the sort order is reversed.
+ */
+fun <T> filterAndSortModels(
+    items: List<T>,
+    filter: ModalityFilter,
+    sort: ModelSort,
+    keys: (T) -> ModelListKeys,
+    hardwareFilter: HardwareBackendFilter = HardwareBackendFilter.ALL,
+    sortAscending: Boolean = true,
+): List<T> {
+    val keyed = items
+        .map { it to keys(it) }
+        .filter { (_, k) -> filter.matches(k.tags) && hardwareFilter.matches(k.backendTags) }
+    val byName = compareBy<Pair<T, ModelListKeys>> { it.second.name.lowercase() }
+    val bySizeDesc = compareByDescending<Pair<T, ModelListKeys>> { it.second.sizeBytes }
+    val comparator: Comparator<Pair<T, ModelListKeys>> = when (sort) {
+        ModelSort.MODALITY -> compareBy<Pair<T, ModelListKeys>>(
+            { if (it.second.tags.size > 1) 0 else 1 },
+            { it.second.tags.firstOrNull()?.let { t -> ModalityTags.ORDER.indexOf(t) } ?: Int.MAX_VALUE },
+        ).then(bySizeDesc).then(byName)
+
+        ModelSort.NAME -> byName
+
+        ModelSort.SIZE -> compareBy<Pair<T, ModelListKeys>> { it.second.sizeBytes }.then(byName)
+
+        ModelSort.FORMAT -> compareBy<Pair<T, ModelListKeys>> { it.second.format.lowercase().ifEmpty { "\uFFFF" } }
+            .then(bySizeDesc)
+            .then(byName)
+
+        ModelSort.TIER -> compareBy<Pair<T, ModelListKeys>> { modelTierLevel(it.second.tier.ifBlank { "small" }) }
+            .then(bySizeDesc)
+            .then(byName)
+    }
+    val effectiveComparator = if (sortAscending) comparator else comparator.reversed()
+    return keyed.sortedWith(effectiveComparator).map { it.first }
 }
 
 /** Models that match every filter in [filters] (AND), then sorted as above. An empty set keeps every model. */
-fun <T> filterAndSortModels(items: List<T>, filters: Set<ModalityFilter>, sort: ModelSort, keys: (T) -> ModelListKeys): List<T> {
-    val matching = items.filter { item -> keys(item).tags.let { tags -> filters.all { it.matches(tags) } } }
-    return filterAndSortModels(matching, ModalityFilter.ALL, sort, keys)
+fun <T> filterAndSortModels(
+    items: List<T>,
+    filters: Set<ModalityFilter>,
+    sort: ModelSort,
+    keys: (T) -> ModelListKeys,
+    hardwareFilter: HardwareBackendFilter = HardwareBackendFilter.ALL,
+    sortAscending: Boolean = true,
+): List<T> {
+    val matching = items.filter { item ->
+        val k = keys(item)
+        filters.all { it.matches(k.tags) } && hardwareFilter.matches(k.backendTags)
+    }
+    return filterAndSortModels(matching, ModalityFilter.ALL, sort, keys, HardwareBackendFilter.ALL, sortAscending)
+}
+
+/**
+ * Filters [items] using the full hierarchical [state] (all active category chips + legacy modality/hardware fields)
+ * and sorts according to [ModalityListState.sort] and [ModalityListState.sortAscending].
+ */
+fun <T> filterAndSortModels(
+    items: List<T>,
+    state: ModalityListState,
+    keys: (T) -> ModelListKeys,
+    availableModalities: List<ModalityFilter>? = null,
+    requiredModalities: Set<ModalityFilter> = emptySet(),
+): List<T> {
+    val keyedAll = items.map { keys(it) }
+    val catalogMap = availableHierarchicalFilters(keyedAll, availableModalities)
+    val validChipKeys = catalogMap.values.flatten().map { it.serializedKey() }.toSet()
+    val activeChips = state.activeChips.filter { it.serializedKey() in validChipKeys }
+
+    val matching = items.filter { item ->
+        val k = keys(item)
+        val modalityMatch = if (requiredModalities.isEmpty()) {
+            val f = if (availableModalities != null) state.filterIn(availableModalities) else state.filter
+            f.matches(k.tags) && state.extra.all { it.matches(k.tags) }
+        } else {
+            val extras = if (availableModalities != null) state.extraIn(availableModalities, requiredModalities) else state.extra
+            extras.all { it.matches(k.tags) }
+        }
+        val hwMatch = state.hardwareFilter.matches(k.backendTags)
+        val chipsMatch = activeChips.all { chip -> matchesFilterChip(k, chip) }
+        modalityMatch && hwMatch && chipsMatch
+    }
+    return filterAndSortModels(
+        items = matching,
+        filter = ModalityFilter.ALL,
+        sort = state.sort,
+        keys = keys,
+        hardwareFilter = HardwareBackendFilter.ALL,
+        sortAscending = state.sortAscending,
+    )
 }
 
 /** "1.2 GB" / "500 MB" / "60MB" -> bytes, for catalogs that only carry display text. Unparseable -> 0. */
 fun sizeTextToBytes(text: String): Long {
     val m = Regex("([0-9]+(?:\\.[0-9]+)?)\\s*([KMGT]?)B", RegexOption.IGNORE_CASE).find(text) ?: return 0L
     val n = m.groupValues[1].toDoubleOrNull() ?: return 0L
-    val mult = when (m.groupValues[2].uppercase()) { "K" -> 1L shl 10; "M" -> 1L shl 20; "G" -> 1L shl 30; "T" -> 1L shl 40; else -> 1L }
+    val mult = when (m.groupValues[2].uppercase()) {
+        "K" -> 1L shl 10
+        "M" -> 1L shl 20
+        "G" -> 1L shl 30
+        "T" -> 1L shl 40
+        else -> 1L
+    }
     return (n * mult).toLong()
 }
 
 /** ALL plus every filter that matches at least one model, so the bar never offers an empty filter. */
-fun availableModalityFilters(tags: List<List<String>>): List<ModalityFilter> =
-    ModalityFilter.entries.filter { f -> f == ModalityFilter.ALL || tags.any { f.matches(it) } }
+fun availableModalityFilters(tags: List<List<String>>): List<ModalityFilter> = ModalityFilter.entries.filter { f -> f == ModalityFilter.ALL || tags.any { f.matches(it) } }
+
+/** Formats the filter button summary text: `"Show: All"` when empty, or `"Showing: <chip1>, <chip2>"`. */
+fun formatFilterButtonSummary(chips: List<ModelFilterChip>, required: Set<ModalityFilter> = emptySet()): String {
+    val lockedLabels = required.filter { it != ModalityFilter.ALL }.map { "\uD83D\uDD12 ${it.label}" }
+    val chipLabels = chips.map { it.label }.filter { l -> required.none { r -> r.label == l } }
+    val allLabels = lockedLabels + chipLabels
+    return if (allLabels.isEmpty()) "Show: All" else "Showing: ${allLabels.joinToString(", ")}"
+}
+
+/** Formats the sort button label with direction arrow (`↑` ascending, `↓` descending). */
+fun formatSortButtonLabel(sort: ModelSort, ascending: Boolean = true): String {
+    val arrow = if (ascending) "\u2191" else "\u2193"
+    val keyLabel = if (sort == ModelSort.NAME && !ascending) "Z-A" else sort.label
+    return "Sort: $keyLabel $arrow"
+}
 
 /** Hoisted filter + sort selection, saved across configuration changes. */
-class ModalityListState(filter: ModalityFilter, sort: ModelSort, extra: Set<ModalityFilter> = emptySet()) {
+class ModalityListState(
+    filter: ModalityFilter = ModalityFilter.ALL,
+    sort: ModelSort = ModelSort.MODALITY,
+    extra: Set<ModalityFilter> = emptySet(),
+    hardwareFilter: HardwareBackendFilter = HardwareBackendFilter.ALL,
+    sortAscending: Boolean = true,
+    activeChips: List<ModelFilterChip> = emptyList(),
+) {
     var filter by mutableStateOf(filter)
     var sort by mutableStateOf(sort)
 
     /** Chips the user added on top of locked ([ModalityFilterBar] `required`) chips; AND-ed together. */
     var extra by mutableStateOf(extra)
 
+    /** Selected hardware backend chip (`NPU Ready`, `GPU`, `CPU`), or `ALL` when none is active (`AST-05.3.2`). */
+    var hardwareFilter by mutableStateOf(hardwareFilter)
+
+    /** Ascending (`true`, `↑`) vs descending (`false`, `↓`) sort order. */
+    var sortAscending by mutableStateOf(sortAscending)
+
+    /** Hierarchical filter chips selected across Modality, Tier, Format, Accel Capability, and Current Accel. */
+    var activeChips by mutableStateOf(activeChips)
+
     /** The selected filter, or ALL when the list no longer has a model for it. */
     fun filterIn(available: List<ModalityFilter>): ModalityFilter = if (filter in available) filter else ModalityFilter.ALL
 
+    /** The selected hardware filter, or ALL when the list no longer has a model for it. */
+    fun hardwareFilterIn(availableHardware: List<HardwareBackendFilter>): HardwareBackendFilter = if (hardwareFilter in availableHardware) hardwareFilter else HardwareBackendFilter.ALL
+
+    /** Toggles a hardware backend filter chip on or back to [HardwareBackendFilter.ALL]. */
+    fun toggleHardwareFilter(hw: HardwareBackendFilter) {
+        hardwareFilter = if (hardwareFilter == hw) HardwareBackendFilter.ALL else hw
+        val chip = ModelFilterChip.fromHardware(hw)
+        activeChips = if (activeChips.any { it.serializedKey() == chip.serializedKey() }) {
+            activeChips.filterNot { it.serializedKey() == chip.serializedKey() }
+        } else {
+            activeChips.filterNot { it.category == FilterCategory.ACCEL_CAPABILITY } + chip
+        }
+    }
+
     /** Added chips still offered by [available] (never ALL, never a locked chip). */
-    fun extraIn(available: List<ModalityFilter>, required: Set<ModalityFilter>): Set<ModalityFilter> =
-        extra.filter { it != ModalityFilter.ALL && it in available && it !in required }.toSet()
+    fun extraIn(available: List<ModalityFilter>, required: Set<ModalityFilter>): Set<ModalityFilter> = extra.filter { it != ModalityFilter.ALL && it in available && it !in required }.toSet()
 
     /** Locked chips cannot be toggled; others are added to / removed from [extra]. */
     fun toggleExtra(f: ModalityFilter, required: Set<ModalityFilter>) {
@@ -147,14 +502,112 @@ class ModalityListState(filter: ModalityFilter, sort: ModelSort, extra: Set<Moda
         extra = if (f in extra) extra - f else extra + f
     }
 
+    /** Toggles a [ModelFilterChip] in the hierarchical filter menu and syncs legacy fields. */
+    fun toggleChip(chip: ModelFilterChip, required: Set<ModalityFilter> = emptySet()) {
+        if (chip.category == FilterCategory.MODALITY) {
+            val mod = runCatching { ModalityFilter.valueOf(chip.id) }.getOrNull()
+            if (mod != null && mod in required) return
+        }
+        val exists = activeChips.any { it.serializedKey() == chip.serializedKey() }
+        activeChips = if (exists) {
+            activeChips.filterNot { it.serializedKey() == chip.serializedKey() }
+        } else {
+            activeChips + chip
+        }
+        syncLegacyFieldsFromChips(required)
+    }
+
+    /** Clears all user-selected filters back to `"Show: All"` (preserving locked `required` chips). */
+    fun resetFilters() {
+        filter = ModalityFilter.ALL
+        extra = emptySet()
+        hardwareFilter = HardwareBackendFilter.ALL
+        activeChips = emptyList()
+    }
+
+    /** All active chips for UI rendering, combining [activeChips] and any legacy-set [filter]/[extra]/[hardwareFilter]. */
+    fun resolvedActiveChips(
+        availableMap: Map<FilterCategory, List<ModelFilterChip>>,
+        required: Set<ModalityFilter> = emptySet(),
+    ): List<ModelFilterChip> {
+        val validByKey = availableMap.values.flatten().associateBy { it.serializedKey() }
+        val result = mutableListOf<ModelFilterChip>()
+        activeChips.forEach { chip ->
+            val valid = validByKey[chip.serializedKey()]
+            if (valid != null && result.none { it.serializedKey() == valid.serializedKey() }) {
+                result.add(valid)
+            }
+        }
+        if (required.isEmpty() && filter != ModalityFilter.ALL) {
+            val modChip = ModelFilterChip.fromModality(filter)
+            if (validByKey.containsKey(modChip.serializedKey()) && result.none { it.serializedKey() == modChip.serializedKey() }) {
+                result.add(modChip)
+            }
+        }
+        extra.filter { it != ModalityFilter.ALL && it !in required }.forEach { f ->
+            val modChip = ModelFilterChip.fromModality(f)
+            if (validByKey.containsKey(modChip.serializedKey()) && result.none { it.serializedKey() == modChip.serializedKey() }) {
+                result.add(modChip)
+            }
+        }
+        if (hardwareFilter != HardwareBackendFilter.ALL) {
+            val hwChip = ModelFilterChip.fromHardware(hardwareFilter)
+            if (validByKey.containsKey(hwChip.serializedKey()) && result.none { it.serializedKey() == hwChip.serializedKey() }) {
+                result.add(hwChip)
+            }
+        }
+        return result
+    }
+
+    private fun syncLegacyFieldsFromChips(required: Set<ModalityFilter>) {
+        val modChips = activeChips.filter { it.category == FilterCategory.MODALITY }
+            .mapNotNull { runCatching { ModalityFilter.valueOf(it.id) }.getOrNull() }
+        if (required.isEmpty()) {
+            filter = modChips.firstOrNull() ?: ModalityFilter.ALL
+            extra = modChips.drop(1).toSet()
+        } else {
+            filter = ModalityFilter.ALL
+            extra = modChips.filterNot { it in required }.toSet()
+        }
+        val hwChips = activeChips.filter { it.category == FilterCategory.ACCEL_CAPABILITY }
+            .mapNotNull { runCatching { HardwareBackendFilter.valueOf(it.id) }.getOrNull() }
+        hardwareFilter = hwChips.firstOrNull() ?: HardwareBackendFilter.ALL
+    }
+
     companion object {
         val Saver = listSaver<ModalityListState, String>(
-            save = { listOf(it.filter.name, it.sort.name, it.extra.joinToString(",") { f -> f.name }) },
-            restore = {
+            save = { state ->
+                listOf(
+                    state.filter.name,
+                    state.sort.name,
+                    state.extra.joinToString(",") { f -> f.name },
+                    state.hardwareFilter.name,
+                    state.sortAscending.toString(),
+                    state.activeChips.joinToString(";") { c -> "${c.category.name}|${c.id}|${c.label}|${c.color.value}" },
+                )
+            },
+            restore = { saved ->
+                val restoredChips = saved.getOrNull(5).orEmpty()
+                    .split(';')
+                    .filter { it.isNotBlank() }
+                    .mapNotNull { token ->
+                        val parts = token.split('|')
+                        if (parts.size >= 3) {
+                            val cat = runCatching { FilterCategory.valueOf(parts[0]) }.getOrNull() ?: return@mapNotNull null
+                            ModelFilterChip(cat, parts[1], parts[2], Color(0xFFB0BEC5))
+                        } else {
+                            null
+                        }
+                    }
                 ModalityListState(
-                    ModalityFilter.valueOf(it[0]),
-                    ModelSort.valueOf(it[1]),
-                    it.getOrNull(2).orEmpty().split(',').filter { n -> n.isNotBlank() }.map { n -> ModalityFilter.valueOf(n) }.toSet(),
+                    filter = ModalityFilter.valueOf(saved[0]),
+                    sort = ModelSort.valueOf(saved[1]),
+                    extra = saved.getOrNull(2).orEmpty().split(',').filter { n -> n.isNotBlank() }.map { n -> ModalityFilter.valueOf(n) }.toSet(),
+                    hardwareFilter = saved.getOrNull(3)?.takeIf { n -> n.isNotBlank() }?.let { n ->
+                        runCatching { HardwareBackendFilter.valueOf(n) }.getOrDefault(HardwareBackendFilter.ALL)
+                    } ?: HardwareBackendFilter.ALL,
+                    sortAscending = saved.getOrNull(4)?.toBooleanStrictOrNull() ?: true,
+                    activeChips = restoredChips,
                 )
             },
         )
@@ -165,17 +618,20 @@ class ModalityListState(filter: ModalityFilter, sort: ModelSort, extra: Set<Moda
  * Chips the bar shows when some are [required]: no ALL (it would include incapable models), the locked chips
  * (even if no model has them), then every other available chip, in enum order.
  */
-fun lockedBarChips(available: List<ModalityFilter>, required: Set<ModalityFilter>): List<ModalityFilter> =
-    ModalityFilter.entries.filter { it != ModalityFilter.ALL && (it in required || it in available) }
+fun lockedBarChips(available: List<ModalityFilter>, required: Set<ModalityFilter>): List<ModalityFilter> = ModalityFilter.entries.filter { it != ModalityFilter.ALL && (it in required || it in available) }
 
 @Composable
-fun rememberModalityListState(): ModalityListState =
-    rememberSaveable(saver = ModalityListState.Saver) { ModalityListState(ModalityFilter.ALL, ModelSort.MODALITY) }
+fun rememberModalityListState(): ModalityListState = rememberSaveable(saver = ModalityListState.Saver) { ModalityListState(ModalityFilter.ALL, ModelSort.MODALITY) }
 
 /**
- * Horizontal chip bar: one chip per modality present in the list, plus a sort chip that cycles
- * Modality / Name / Size. Hidden when the list has fewer than [minModels] models.
+ * Hierarchical filter & sort bar shared across BindX Service, Model Manager, and Spoke Chat (`AST-05.3`).
+ * - Left side: `"Show: All"` button (or `"Showing: "` followed by active filter chips) that opens a hierarchical
+ *   category picker (`Modality`, `Tier`, `Format`, `Accel Capability`, `Current Accel`) with a `Reset` action.
+ * - Right side: `"Sort: <Key> ↑/↓"` button that opens a sort popover to toggle ascending/descending order
+ *   or select a different sort key.
+ * Hidden when the list has fewer than [minModels] models.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ModalityFilterBar(
     state: ModalityListState,
@@ -183,49 +639,338 @@ fun ModalityFilterBar(
     modelCount: Int,
     modifier: Modifier = Modifier,
     minModels: Int = 4,
-    /** Put the sort chip first (narrow hosts such as a dropdown menu, where the row end is off screen). */
+    /** Legacy parameter retained for source compatibility; Sort is always placed on the right of the row. */
+    @Suppress("UNUSED_PARAMETER")
     sortFirst: Boolean = false,
     /**
-     * Locked chips: always on, cannot be deselected, and no ALL chip. Other chips then toggle on/off
-     * ([ModalityListState.extra]) and are AND-ed with the locked ones. Empty = classic single-select bar.
+     * Locked chips: always on, cannot be deselected. Other chips then toggle on/off
+     * and are AND-ed with the locked ones.
      */
     required: Set<ModalityFilter> = emptySet(),
+    /** Hardware backend chips (`NPU Ready`, `GPU`, `CPU`) available for the current list (`AST-05.3.2`). */
+    availableHardware: List<HardwareBackendFilter> = emptyList(),
+    /** Full model keys for populating Tier, Format, Accel Capability, and Current Accel categories. */
+    keyedModels: List<ModelListKeys> = emptyList(),
 ) {
     if (modelCount < minModels) return
-    val current = state.filterIn(available)
-    val chips = if (required.isEmpty()) available else lockedBarChips(available, required)
-    val extras = state.extraIn(available, required)
+
+    val availableMap = remember(keyedModels, available, availableHardware, required) {
+        if (keyedModels.isNotEmpty()) {
+            availableHierarchicalFilters(keyedModels, available)
+        } else {
+            buildMap {
+                val modChips = available.filter { it != ModalityFilter.ALL }.map { ModelFilterChip.fromModality(it) }
+                if (modChips.isNotEmpty()) put(FilterCategory.MODALITY, modChips)
+                val hwChips = availableHardware.filter { it != HardwareBackendFilter.ALL }.map { ModelFilterChip.fromHardware(it) }
+                if (hwChips.isNotEmpty()) put(FilterCategory.ACCEL_CAPABILITY, hwChips)
+            }
+        }
+    }
+
+    val activeChips = state.resolvedActiveChips(availableMap, required)
+    val lockedModalityChips = remember(required) {
+        required.filter { it != ModalityFilter.ALL }.map { ModelFilterChip.fromModality(it) }
+    }
+    var showFilterMenu by remember { mutableStateOf(false) }
+    var expandedCategory by remember { mutableStateOf<FilterCategory?>(FilterCategory.MODALITY) }
+    var showSortMenu by remember { mutableStateOf(false) }
+
     Row(
-        modifier = modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val sortPill = @Composable {
+        // Left side: "Show: All" or "Showing: [Chip1] [Chip2]"
+        Box(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val hasActiveFilters = activeChips.isNotEmpty() || lockedModalityChips.isNotEmpty()
+                FilterPill(
+                    label = if (hasActiveFilters) "Showing:" else "Show: All \u25BE",
+                    color = if (hasActiveFilters) Color(0xFF00E5FF) else Color(0xFFB0BEC5),
+                    selected = hasActiveFilters,
+                    description = formatFilterButtonSummary(activeChips, required),
+                    onClick = { showFilterMenu = true },
+                )
+                lockedModalityChips.forEach { lockedChip ->
+                    FilterPill(
+                        label = "\uD83D\uDD12 ${lockedChip.label}",
+                        color = lockedChip.color,
+                        selected = true,
+                        description = "Filter ${lockedChip.label} (required)",
+                        onClick = { showFilterMenu = true },
+                        leading = filterChipLeadingIcon(lockedChip, selected = true),
+                    )
+                }
+                activeChips.forEach { chip ->
+                    FilterPill(
+                        label = "${chip.label} \u00D7",
+                        color = chip.color,
+                        selected = true,
+                        description = "Remove filter ${chip.label}",
+                        onClick = { state.toggleChip(chip, required) },
+                        leading = filterChipLeadingIcon(chip, selected = true),
+                    )
+                }
+            }
+
+            DropdownMenu(
+                expanded = showFilterMenu,
+                onDismissRequest = { showFilterMenu = false },
+                containerColor = Color(0xFF1E1E24),
+                modifier = Modifier.widthIn(min = 250.dp, max = 320.dp),
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Filter Models",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        if (activeChips.isNotEmpty()) {
+                            Text(
+                                text = "Reset",
+                                color = Color(0xFF00E676),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clickable {
+                                        state.resetFilters()
+                                        showFilterMenu = false
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .semantics { contentDescription = "Reset filters" },
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    HorizontalDivider(color = Color(0xFF33333D))
+
+                    FilterCategory.entries.forEach { category ->
+                        val options = availableMap[category].orEmpty()
+                        if (options.isNotEmpty()) {
+                            val isExpanded = expandedCategory == category
+                            val selectedInCat = activeChips.count { it.category == category }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        expandedCategory = if (isExpanded) null else category
+                                    }
+                                    .padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (selectedInCat > 0) "${category.title} ($selectedInCat)" else category.title,
+                                    color = if (selectedInCat > 0) Color(0xFF00E5FF) else Color(0xFFE0E0E0),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = if (isExpanded) "\u25B4" else "\u25BE",
+                                    color = Color(0xFF90A4AE),
+                                    fontSize = 12.sp,
+                                )
+                            }
+                            if (isExpanded) {
+                                FlowRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    options.forEach { option ->
+                                        val isLocked = option.category == FilterCategory.MODALITY &&
+                                            required.any { it.name == option.id }
+                                        val isSelected = isLocked || activeChips.any { it.serializedKey() == option.serializedKey() }
+                                        FilterPill(
+                                            label = if (isLocked) "\uD83D\uDD12 ${option.label}" else option.label,
+                                            color = option.color,
+                                            selected = isSelected,
+                                            description = "Filter ${category.title}: ${option.label}",
+                                            onClick = {
+                                                if (!isLocked) {
+                                                    state.toggleChip(option, required)
+                                                }
+                                            },
+                                            leading = filterChipLeadingIcon(option, selected = isSelected),
+                                        )
+                                    }
+                                }
+                            }
+                            HorizontalDivider(color = Color(0xFF2A2A34))
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        // Right side: "Sort: A-Z ↑" button
+        Box {
+            val sortLabel = formatSortButtonLabel(state.sort, state.sortAscending)
             FilterPill(
-                label = "Sort: ${state.sort.label}",
+                label = sortLabel,
                 color = Color(0xFF90A4AE),
                 selected = false,
-                description = "Sort by ${state.sort.label}",
-                onClick = { state.sort = state.sort.next() },
+                description = sortLabel,
+                onClick = { showSortMenu = true },
+            )
+
+            DropdownMenu(
+                expanded = showSortMenu,
+                onDismissRequest = { showSortMenu = false },
+                containerColor = Color(0xFF1E1E24),
+                modifier = Modifier.widthIn(min = 180.dp),
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Sort By",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFF2C2C36),
+                            border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.6f)),
+                            modifier = Modifier.clickable { state.sortAscending = !state.sortAscending },
+                        ) {
+                            Text(
+                                text = if (state.sortAscending) "\u2191 Asc" else "\u2193 Desc",
+                                color = Color(0xFF00E5FF),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    HorizontalDivider(color = Color(0xFF33333D))
+                    ModelSort.entries.forEach { sortOption ->
+                        val isCurrent = state.sort == sortOption
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (isCurrent) {
+                                        state.sortAscending = !state.sortAscending
+                                    } else {
+                                        state.sort = sortOption
+                                        state.sortAscending = true
+                                    }
+                                    showSortMenu = false
+                                }
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = sortOption.label,
+                                color = if (isCurrent) Color(0xFF00E5FF) else Color(0xFFE0E0E0),
+                                fontSize = 12.sp,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                            )
+                            if (isCurrent) {
+                                Text(
+                                    text = if (state.sortAscending) "\u2191" else "\u2193",
+                                    color = Color(0xFF00E5FF),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun filterChipIconRes(chip: ModelFilterChip): Int? = when (chip.category) {
+    FilterCategory.MODALITY -> when (runCatching { ModalityFilter.valueOf(chip.id) }.getOrNull()) {
+        ModalityFilter.MULTIMODAL -> R.drawable.ic_task_omni
+        ModalityFilter.TEXT, ModalityFilter.EMBEDDINGS -> R.drawable.ic_task_text
+        ModalityFilter.VISION, ModalityFilter.VIDEO -> R.drawable.ic_task_vision
+        ModalityFilter.STT -> R.drawable.ic_task_stt
+        ModalityFilter.TTS -> R.drawable.ic_task_tts
+        ModalityFilter.IMAGE_GEN, ModalityFilter.IMAGE_EDIT -> R.drawable.ic_task_image
+        else -> null
+    }
+
+    FilterCategory.FORMAT -> when (chip.id.uppercase()) {
+        "GGUF" -> R.drawable.ic_fmt_gguf
+        "LITERT", "TFLITE" -> R.drawable.ic_fmt_litert
+        "ONNX" -> R.drawable.ic_fmt_onnx
+        "SAFETENSORS" -> R.drawable.ic_fmt_safetensors
+        else -> R.drawable.ic_fmt_bin
+    }
+
+    else -> null
+}
+
+private fun filterChipLeadingIcon(chip: ModelFilterChip, selected: Boolean): (@Composable () -> Unit)? = when (chip.category) {
+    FilterCategory.MODALITY, FilterCategory.FORMAT -> {
+        val iconRes = filterChipIconRes(chip)
+        if (iconRes != null) {
+            {
+                Icon(
+                    painter = painterResource(id = iconRes),
+                    contentDescription = null,
+                    tint = if (selected) chip.color else chip.color.copy(alpha = 0.85f),
+                    modifier = Modifier.size(11.dp),
+                )
+            }
+        } else {
+            null
+        }
+    }
+
+    FilterCategory.TIER -> {
+        {
+            ModelTierBars(
+                tier = chip.id,
+                activeColor = if (selected) Color.White else chip.color,
+                inactiveColor = Color(0xFF546E7A),
             )
         }
-        if (sortFirst) sortPill()
-        chips.forEach { f ->
-            val locked = f in required
-            FilterPill(
-                label = if (locked) "\uD83D\uDD12 ${f.label}" else f.label,
-                color = f.color,
-                selected = if (required.isEmpty()) current == f else locked || f in extras,
-                description = if (locked) "Filter ${f.label} (required)" else "Filter ${f.label}",
-                onClick = { if (required.isEmpty()) state.filter = f else state.toggleExtra(f, required) },
+    }
+
+    FilterCategory.ACCEL_CAPABILITY, FilterCategory.CURRENT_ACCEL -> {
+        {
+            Text(
+                text = "\uD83D\uDFE2",
+                fontSize = 8.sp,
             )
         }
-        if (!sortFirst) sortPill()
     }
 }
 
 @Composable
-private fun FilterPill(label: String, color: Color, selected: Boolean, description: String, onClick: () -> Unit) {
+private fun FilterPill(
+    label: String,
+    color: Color,
+    selected: Boolean,
+    description: String,
+    onClick: () -> Unit,
+    leading: (@Composable () -> Unit)? = null,
+) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = if (selected) color.copy(alpha = 0.25f) else Color.Transparent,
@@ -234,14 +979,22 @@ private fun FilterPill(label: String, color: Color, selected: Boolean, descripti
             .clickable(onClick = onClick)
             .semantics { contentDescription = description },
     ) {
-        Text(
-            text = label,
-            color = if (selected) color else color.copy(alpha = 0.8f),
-            fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1,
-            softWrap = false,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-        )
+        ) {
+            if (leading != null) {
+                leading()
+                Spacer(modifier = Modifier.width(4.dp))
+            }
+            Text(
+                text = label,
+                color = if (selected) color else color.copy(alpha = 0.8f),
+                fontSize = 11.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }

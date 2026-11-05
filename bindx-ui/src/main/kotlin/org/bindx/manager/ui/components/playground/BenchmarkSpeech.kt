@@ -36,13 +36,11 @@ object BenchmarkSpeech {
         return if (isRiff(bytes)) bytes else TtsAudioHelper.createWavHeader(bytes.size, 22050, 1, 16) + bytes
     }
 
-    fun isRiff(b: ByteArray): Boolean =
-        b.size >= 44 && b[0] == 'R'.code.toByte() && b[1] == 'I'.code.toByte() &&
-            b[2] == 'F'.code.toByte() && b[3] == 'F'.code.toByte()
+    fun isRiff(b: ByteArray): Boolean = b.size >= 44 && b[0] == 'R'.code.toByte() && b[1] == 'I'.code.toByte() &&
+        b[2] == 'F'.code.toByte() && b[3] == 'F'.code.toByte()
 
     /** Processing time / audio time; below 1.0 is faster than real time. 0 when unknown. */
-    fun realTimeFactor(processingMs: Long, audioMs: Long): Double =
-        if (processingMs > 0 && audioMs > 0) processingMs.toDouble() / audioMs else 0.0
+    fun realTimeFactor(processingMs: Long, audioMs: Long): Double = if (processingMs > 0 && audioMs > 0) processingMs.toDouble() / audioMs else 0.0
 
     /** One-line RTF definition for the Copy MD export (the screen has it in About results). */
     const val RTF_NOTE =
@@ -66,8 +64,7 @@ object BenchmarkSpeech {
     }
 
     /** "n/a" when the generation time was not reported (never the total time). */
-    fun rtfText(rtf: Double?): String =
-        if (rtf == null || rtf <= 0.0) "n/a" else String.format(Locale.US, "%.2f", rtf)
+    fun rtfText(rtf: Double?): String = if (rtf == null || rtf <= 0.0) "n/a" else String.format(Locale.US, "%.2f", rtf)
 
     /** RTF pill label: plain RTF for every engine (how each is timed is in About results). */
     const val RTF_LABEL = "RTF"
@@ -84,8 +81,7 @@ object BenchmarkSpeech {
     }
 
     /** Next voice not yet benchmarked for this model, or null when all are used. */
-    fun nextUnusedVoice(options: List<String>, used: Collection<String?>): String? =
-        options.firstOrNull { it !in used }
+    fun nextUnusedVoice(options: List<String>, used: Collection<String?>): String? = options.firstOrNull { it !in used }
 
     /**
      * Keeps candidate voices consistent with the task: TTS candidates get a voice (first option when unset);
@@ -95,13 +91,12 @@ object BenchmarkSpeech {
         selected: List<BenchmarkCandidate>,
         task: BenchmarkTask,
         voicesOf: (BenchmarkCandidate) -> List<String>,
-    ): List<BenchmarkCandidate> =
-        if (task == BenchmarkTask.TTS) {
-            selected.map { c ->
-                if (c.voiceId != null || !c.isModelAvailable) c else c.copy(voiceId = voicesOf(c).firstOrNull())
-            }.distinctBy { it.uniqueKey }
-        } else {
-            selected.map { if (it.isModelAvailable && it.voiceId != null) it.copy(voiceId = null) else it }
-                .distinctBy { it.uniqueKey }
-        }
+    ): List<BenchmarkCandidate> = if (task == BenchmarkTask.TTS) {
+        selected.map { c ->
+            if (c.voiceId != null || !c.isModelAvailable) c else c.copy(voiceId = voicesOf(c).firstOrNull())
+        }.distinctBy { it.uniqueKey }
+    } else {
+        selected.map { if (it.isModelAvailable && it.voiceId != null) it.copy(voiceId = null) else it }
+            .distinctBy { it.uniqueKey }
+    }
 }

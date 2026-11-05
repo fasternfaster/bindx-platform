@@ -12,19 +12,18 @@ internal object BenchmarkSwitch {
         return signature(current) != signature(stored)
     }
 
-    private fun signature(config: SavedBenchmarkConfig): List<String> =
-        config.savedResults.map { result ->
-            val turns = result.turns.joinToString(",") { turn ->
-                "${turn.durationMs}:${turn.audioPath}:${turn.error}:${turn.response}"
-            }
-            listOf(
-                result.candidateKey,
-                result.isFinished,
-                result.errorMessage,
-                result.skippedReason,
-                result.turns.size,
-                result.totalDurationMs,
-                turns,
-            ).joinToString("|")
+    private fun signature(config: SavedBenchmarkConfig): List<String> = config.savedResults.map { result ->
+        val turns = result.turns.joinToString(",") { turn ->
+            "${turn.durationMs}:${turn.audioPath}:${turn.error}:${turn.response}"
         }
+        listOf(
+            result.candidateKey,
+            result.isFinished,
+            result.errorMessage,
+            result.skippedReason,
+            result.turns.size,
+            result.totalDurationMs,
+            turns,
+        ).joinToString("|")
+    }
 }

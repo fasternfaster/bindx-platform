@@ -23,13 +23,12 @@ internal object LiteRtModelCache {
         AccelerationPreference.AUTO -> LiteRtPeakCache.GPU
     }
 
-    internal fun getCacheDirectories(context: Context): List<File> =
-        listOfNotNull(
-            context.cacheDir?.let { File(it, "litert_cache") }?.takeIf { it.exists() && it.isDirectory },
-            context.cacheDir?.takeIf { it.exists() && it.isDirectory },
-            context.filesDir?.let { File(it, "litert_cache") }?.takeIf { it.exists() && it.isDirectory },
-            context.filesDir?.takeIf { it.exists() && it.isDirectory },
-        ).distinct()
+    internal fun getCacheDirectories(context: Context): List<File> = listOfNotNull(
+        context.cacheDir?.let { File(it, "litert_cache") }?.takeIf { it.exists() && it.isDirectory },
+        context.cacheDir?.takeIf { it.exists() && it.isDirectory },
+        context.filesDir?.let { File(it, "litert_cache") }?.takeIf { it.exists() && it.isDirectory },
+        context.filesDir?.takeIf { it.exists() && it.isDirectory },
+    ).distinct()
 
     fun sizeBytes(
         context: Context,

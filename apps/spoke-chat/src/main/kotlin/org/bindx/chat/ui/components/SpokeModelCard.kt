@@ -307,16 +307,14 @@ internal fun resolveSpokeModalityBadge(model: ModelOption): Pair<String, Color> 
     return spokeSingleBadge(model.modality)
 }
 
-private fun spokeSingleBadge(modality: String): Pair<String, Color> {
-    return when (modality.trim().uppercase()) {
-        "TEXT_LLM", "TEXT", "LLM" -> "Text Gen" to Color(0xFFF59E0B)
-        "VISION" -> "Vision" to Color(0xFF8B5CF6)
-        "TEXT_TO_IMAGE" -> "Img Gen" to Color(0xFFEC4899)
-        "TTS" -> "TTS" to Color(0xFF10B981)
-        "STT" -> "STT" to Color(0xFF3B82F6)
-        "VIDEO" -> "Video" to Color(0xFFF97316)
-        else -> modality.take(8) to Color(0xFF9E9E9E)
-    }
+private fun spokeSingleBadge(modality: String): Pair<String, Color> = when (modality.trim().uppercase()) {
+    "TEXT_LLM", "TEXT", "LLM" -> "Text Gen" to Color(0xFFF59E0B)
+    "VISION" -> "Vision" to Color(0xFF8B5CF6)
+    "TEXT_TO_IMAGE" -> "Img Gen" to Color(0xFFEC4899)
+    "TTS" -> "TTS" to Color(0xFF10B981)
+    "STT" -> "STT" to Color(0xFF3B82F6)
+    "VIDEO" -> "Video" to Color(0xFFF97316)
+    else -> modality.take(8) to Color(0xFF9E9E9E)
 }
 
 internal fun resolveSpokeModalityIcon(title: String): Int = when (title) {

@@ -1,10 +1,11 @@
 package org.bindx.manager.ui.components.playground
 
+import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -16,7 +17,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -101,9 +101,11 @@ internal fun naturalCompare(a: String, b: String): Int {
 }
 
 /** Numbers compare numerically, everything else naturally. */
-internal fun compareMatrixValues(a: Any, b: Any): Int =
-    if (a is Number && b is Number) a.toDouble().compareTo(b.toDouble())
-    else naturalCompare(a.toString(), b.toString())
+internal fun compareMatrixValues(a: Any, b: Any): Int = if (a is Number && b is Number) {
+    a.toDouble().compareTo(b.toDouble())
+} else {
+    naturalCompare(a.toString(), b.toString())
+}
 
 /** Stable sort; rows with no value ("---") always go last regardless of direction. */
 internal fun <T> sortMatrixRows(rows: List<T>, ascending: Boolean, key: (T) -> Any?): List<T> {
@@ -152,8 +154,12 @@ internal fun buildSummaryMatrixColumns(
         )
     }
     cols += SummaryMatrixColumn(
-        id = "format", title = "Format", width = 62.dp, color = Color(0xFF90CAF9),
-        text = { it.candidate.model.format }, sortValue = { it.candidate.model.format.ifBlank { null } },
+        id = "format",
+        title = "Format",
+        width = 62.dp,
+        color = Color(0xFF90CAF9),
+        text = { it.candidate.model.format },
+        sortValue = { it.candidate.model.format.ifBlank { null } },
         numeric = false,
     )
     if (hasText) cols += accelMatrixColumn()
@@ -168,19 +174,28 @@ internal fun buildSummaryMatrixColumns(
             lowerIsBetter = true,
         )
         cols += SummaryMatrixColumn(
-            id = "ttfa", title = firstOutTitle, width = 70.dp, color = Color(0xFF00B0FF),
+            id = "ttfa",
+            title = firstOutTitle,
+            width = 70.dp,
+            color = Color(0xFF00B0FF),
             text = { r -> r.turns.firstOrNull()?.takeIf { r.isSpeech && it.ttftMs > 0 }?.let { formatBenchmarkTtft(it.ttftMs) } ?: "---" },
             sortValue = { r -> r.turns.firstOrNull()?.takeIf { r.isSpeech && it.ttftMs > 0 }?.ttftMs?.toDouble() },
         )
         cols += SummaryMatrixColumn(
-            id = "audio", title = "Audio", width = 62.dp, color = Color(0xFFCE93D8),
+            id = "audio",
+            title = "Audio",
+            width = 62.dp,
+            color = Color(0xFFCE93D8),
             text = { r -> if (r.totalAudioMs > 0) String.format("%.1fs", r.totalAudioMs / 1000.0) else "---" },
             sortValue = { r -> r.totalAudioMs.takeIf { it > 0 }?.toDouble() },
         )
     }
     if (hasWer) {
         cols += SummaryMatrixColumn(
-            id = "wer", title = "WER", width = 58.dp, color = Color(0xFFFFD54F),
+            id = "wer",
+            title = "WER",
+            width = 58.dp,
+            color = Color(0xFFFFD54F),
             text = { r -> r.meanWordErrorRate?.let { String.format("%.1f%%", it * 100) } ?: "---" },
             sortValue = { r -> r.meanWordErrorRate },
             bold = { true },
@@ -191,12 +206,18 @@ internal fun buildSummaryMatrixColumns(
     if (hasImage) cols += imageMatrixColumns()
     cols += peakRamMatrixColumn()
     cols += SummaryMatrixColumn(
-        id = "total", title = "Total Time", width = 74.dp, color = Color(0xFFEC4899),
+        id = "total",
+        title = "Total Time",
+        width = 74.dp,
+        color = Color(0xFFEC4899),
         text = { r -> String.format("%.2fs", r.totalDurationMs / 1000.0) },
         sortValue = { r -> r.totalDurationMs.toDouble() },
     )
     cols += SummaryMatrixColumn(
-        id = "dtemp", title = "\u0394Temp", width = 60.dp, color = Color(0xFFFF5252),
+        id = "dtemp",
+        title = "\u0394Temp",
+        width = 60.dp,
+        color = Color(0xFFFF5252),
         text = { r -> "+${fmt1(r.tempDeltaCelsius.toDouble())}\u00B0C" },
         sortValue = { r -> r.tempDeltaCelsius.toDouble() },
     )
@@ -206,32 +227,40 @@ internal fun buildSummaryMatrixColumns(
 }
 
 /** Max Android thermal status over the run's turns: red "Throttled (X)" at MODERATE+, amber LIGHT, green NONE, "---" unknown. */
-private fun thermalMatrixColumn(): SummaryMatrixColumn =
-    SummaryMatrixColumn(
-        id = "thermal", title = "Thermal", width = 148.dp, color = Color(0xFFB0BEC5),
-        text = { r -> BenchmarkThrottle.thermalCell(r) },
-        sortValue = { r -> BenchmarkThrottle.maxStatus(r)?.toDouble() },
-        cellColor = { r -> BenchmarkThrottle.statusColor(BenchmarkThrottle.maxStatus(r)) },
-        bold = { r -> BenchmarkThrottle.isThrottled(BenchmarkThrottle.maxStatus(r)) },
-        monospace = false,
-        wrap = true,
-    )
+private fun thermalMatrixColumn(): SummaryMatrixColumn = SummaryMatrixColumn(
+    id = "thermal", title = "Thermal", width = 148.dp, color = Color(0xFFB0BEC5),
+    text = { r -> BenchmarkThrottle.thermalCell(r) },
+    sortValue = { r -> BenchmarkThrottle.maxStatus(r)?.toDouble() },
+    cellColor = { r -> BenchmarkThrottle.statusColor(BenchmarkThrottle.maxStatus(r)) },
+    bold = { r -> BenchmarkThrottle.isThrottled(BenchmarkThrottle.maxStatus(r)) },
+    monospace = false,
+    wrap = true,
+)
 
 private fun imageMatrixColumns(): List<SummaryMatrixColumn> = listOf(
     SummaryMatrixColumn(
-        id = "steps", title = "Steps", width = 64.dp, color = Color(0xFFFFCC80),
+        id = "steps",
+        title = "Steps",
+        width = 64.dp,
+        color = Color(0xFFFFCC80),
         text = { r -> stepsTakenText(r) },
         sortValue = { r -> r.turns.map { it.tokens }.filter { it > 0 }.takeIf { it.isNotEmpty() }?.average() },
         bold = { true },
     ),
     SummaryMatrixColumn(
-        id = "step1", title = "1st Step", width = 70.dp, color = Color(0xFFF06292),
+        id = "step1",
+        title = "1st Step",
+        width = 70.dp,
+        color = Color(0xFFF06292),
         text = { r -> r.turns.firstOrNull()?.ttftMs?.takeIf { it > 0L }?.let { formatBenchmarkTtft(it) } ?: "---" },
         sortValue = { r -> r.turns.firstOrNull()?.ttftMs?.takeIf { it > 0L }?.toDouble() },
         lowerIsBetter = true,
     ),
     SummaryMatrixColumn(
-        id = "stepss", title = "Steps/s", width = 68.dp, color = Color(0xFFF48FB1),
+        id = "stepss",
+        title = "Steps/s",
+        width = 68.dp,
+        color = Color(0xFFF48FB1),
         text = { r -> r.turns.map { it.tokPerSec }.filter { it > 0.0 }.takeIf { it.isNotEmpty() }?.average()?.let { fmt1(it) } ?: "---" },
         sortValue = { r -> r.turns.map { it.tokPerSec }.filter { it > 0.0 }.takeIf { it.isNotEmpty() }?.average() },
         bold = { true },
@@ -252,52 +281,74 @@ private fun textMatrixColumns(maxTurnCount: Int, hasAnyReasoning: Boolean): List
     for (i in turnIndices) {
         val prefix = if (maxTurnCount > 1) "P${i + 1} " else ""
         cols += SummaryMatrixColumn(
-            id = "ttft$i", title = if (maxTurnCount > 1) "${prefix}TTFT" else "TTFT",
-            width = 62.dp, color = Color(0xFF00B0FF),
+            id = "ttft$i",
+            title = if (maxTurnCount > 1) "${prefix}TTFT" else "TTFT",
+            width = 62.dp,
+            color = Color(0xFF00B0FF),
             text = { r -> r.turns.getOrNull(i)?.ttftMs?.takeIf { it > 0L }?.let { formatBenchmarkTtft(it) } ?: "---" },
             sortValue = { r -> r.turns.getOrNull(i)?.ttftMs?.takeIf { it > 0L }?.toDouble() },
             lowerIsBetter = true,
         )
         cols += SummaryMatrixColumn(
-            id = "prefill$i", title = if (maxTurnCount > 1) "${prefix}Prefill" else "Prefill t/s",
-            width = 80.dp, color = Color(0xFF81D4FA),
+            id = "prefill$i",
+            title = if (maxTurnCount > 1) "${prefix}Prefill" else "Prefill t/s",
+            width = 80.dp,
+            color = Color(0xFF81D4FA),
             text = { r -> r.turns.getOrNull(i)?.prefillTokPerSec?.takeIf { it > 0 }?.let { fmt1(it) } ?: "---" },
             sortValue = { r -> r.turns.getOrNull(i)?.prefillTokPerSec?.takeIf { it > 0 } },
         )
         cols += SummaryMatrixColumn(
-            id = "gen$i", title = "${prefix}Gen t/s",
-            width = 78.dp, color = Color(0xFF80CBC4),
+            id = "gen$i",
+            title = "${prefix}Gen t/s",
+            width = 78.dp,
+            color = Color(0xFF80CBC4),
             text = { r -> r.turns.getOrNull(i)?.tokPerSec?.takeIf { it > 0 }?.let { fmt1(it) } ?: "---" },
             sortValue = { r -> r.turns.getOrNull(i)?.tokPerSec?.takeIf { it > 0 } },
         )
     }
     cols += SummaryMatrixColumn(
-        id = "avg", title = "Avg t/s", width = 66.dp, color = Color(0xFF00E676),
+        id = "avg",
+        title = "Avg t/s",
+        width = 66.dp,
+        color = Color(0xFF00E676),
         text = { r -> if (r.overallTokPerSec > 0) fmt1(r.overallTokPerSec) else "---" },
         sortValue = { r -> r.overallTokPerSec.takeIf { it > 0 } },
         bold = { true },
     )
     // Fastest 16-token decode slice over the run's turns (client-side arrival times).
     cols += SummaryMatrixColumn(
-        id = "peaktps", title = "Peak t/s", width = 68.dp, color = Color(0xFF69F0AE),
+        id = "peaktps",
+        title = "Peak t/s",
+        width = 68.dp,
+        color = Color(0xFF69F0AE),
         text = { r -> BenchmarkThrottle.peakTps(r)?.let { fmt1(it) } ?: "---" },
         sortValue = { r -> BenchmarkThrottle.peakTps(r) },
     )
     // Secondary throttle hint, separate from Thermal: worst last/first 16-token slice ratio; amber below 0.75.
     cols += SummaryMatrixColumn(
-        id = "tpsdrop", title = "TPS drop", width = 70.dp, color = Color(0xFFFFA726),
+        id = "tpsdrop",
+        title = "TPS drop",
+        width = 70.dp,
+        color = Color(0xFFFFA726),
         text = { r -> BenchmarkThrottle.minTpsRatio(r)?.let { String.format(java.util.Locale.US, "%.2f\u00D7", it) } ?: "---" },
         sortValue = { r -> BenchmarkThrottle.minTpsRatio(r) },
         cellColor = { r -> BenchmarkThrottle.tpsColor(BenchmarkThrottle.minTpsRatio(r)) },
     )
     cols += SummaryMatrixColumn(
-        id = "tokens", title = "Tokens", width = 62.dp, color = Color(0xFFFFD54F),
-        text = { r -> "${r.totalTokens}" }, sortValue = { r -> r.totalTokens.toDouble() },
+        id = "tokens",
+        title = "Tokens",
+        width = 62.dp,
+        color = Color(0xFFFFD54F),
+        text = { r -> "${r.totalTokens}" },
+        sortValue = { r -> r.totalTokens.toDouble() },
         bold = { true },
     )
     if (hasAnyReasoning) {
         cols += SummaryMatrixColumn(
-            id = "reasoning", title = "Reasoning", width = 76.dp, color = Color(0xFFCE93D8),
+            id = "reasoning",
+            title = "Reasoning",
+            width = 76.dp,
+            color = Color(0xFFCE93D8),
             text = { r -> if (r.totalThoughtTokens > 0) "${r.totalThoughtTokens}" else "---" },
             sortValue = { r -> r.totalThoughtTokens.takeIf { it > 0 }?.toDouble() },
             cellColor = { r -> if (r.totalThoughtTokens > 0) Color(0xFFCE93D8) else Color.DarkGray },
@@ -310,37 +361,50 @@ private fun textMatrixColumns(maxTurnCount: Int, hasAnyReasoning: Boolean): List
 internal fun formatPeakRam(kb: Long): String = "${kb / 1024} MB"
 
 /** Worker peak RSS (max over turns). Lower is better; "---" when the runtime did not measure it. */
+
 /** Task 10: backend the turns ran on ("GPU"); "requested → actual" in red only when an explicit profile ran elsewhere. */
-private fun accelMatrixColumn(): SummaryMatrixColumn =
-    SummaryMatrixColumn(
-        id = "accel", title = "Accel", width = 84.dp, color = BenchmarkAcceleration.GPU_COLOR,
-        text = { r -> BenchmarkAcceleration.cellText(r) },
-        sortValue = { r -> BenchmarkAcceleration.cellText(r) },
-        cellColor = { r -> BenchmarkAcceleration.cellColor(r) },
-        numeric = false,
-    )
+private fun accelMatrixColumn(): SummaryMatrixColumn = SummaryMatrixColumn(
+    id = "accel",
+    title = "Accel",
+    width = 84.dp,
+    color = BenchmarkAcceleration.GPU_COLOR,
+    text = { r -> BenchmarkAcceleration.cellText(r) },
+    sortValue = { r -> BenchmarkAcceleration.cellText(r) },
+    cellColor = { r -> BenchmarkAcceleration.cellColor(r) },
+    numeric = false,
+)
 
-private fun peakRamMatrixColumn(): SummaryMatrixColumn =
-    SummaryMatrixColumn(
-        id = "peakram", title = "Peak RAM", width = 76.dp, color = Color(0xFFFFAB40),
-        text = { r -> r.peakRssKb?.let(::formatPeakRam) ?: "---" },
-        sortValue = { r -> r.peakRssKb?.toDouble() },
-    )
+private fun peakRamMatrixColumn(): SummaryMatrixColumn = SummaryMatrixColumn(
+    id = "peakram",
+    title = "Peak RAM",
+    width = 76.dp,
+    color = Color(0xFFFFAB40),
+    text = { r -> r.peakRssKb?.let(::formatPeakRam) ?: "---" },
+    sortValue = { r -> r.peakRssKb?.toDouble() },
+)
 
-private fun evalMatrixColumn(): SummaryMatrixColumn =
-        SummaryMatrixColumn(
-            id = "eval", title = "Eval", width = 56.dp, color = Color(0xFF00E676),
-            text = { r -> evalLabel(r) },
-            sortValue = { r -> when (evalLabel(r)) { "PASS" -> 1.0; "FAIL" -> 0.0; else -> null } },
-            cellColor = { r ->
-                when (evalLabel(r)) {
-                    "PASS" -> Color(0xFF00E676)
-                    "FAIL" -> Color(0xFFFF5252)
-                    else -> Color.Gray
-                }
-            },
-            bold = { true },
-        )
+private fun evalMatrixColumn(): SummaryMatrixColumn = SummaryMatrixColumn(
+    id = "eval",
+    title = "Eval",
+    width = 56.dp,
+    color = Color(0xFF00E676),
+    text = { r -> evalLabel(r) },
+    sortValue = { r ->
+        when (evalLabel(r)) {
+            "PASS" -> 1.0
+            "FAIL" -> 0.0
+            else -> null
+        }
+    },
+    cellColor = { r ->
+        when (evalLabel(r)) {
+            "PASS" -> Color(0xFF00E676)
+            "FAIL" -> Color(0xFFFF5252)
+            else -> Color.Gray
+        }
+    },
+    bold = { true },
+)
 
 private fun evalLabel(r: BenchmarkCandidateResult): String {
     val evalTurns = r.turns.mapNotNull { it.evalPassed }
@@ -564,7 +628,6 @@ fun BenchmarkSummaryMatrixView(
                     }
                 }
 
-
                 var sortColumnId by remember { mutableStateOf<String?>(null) }
                 var sortAscending by remember { mutableStateOf(true) }
                 val sortColumn = columns.firstOrNull { it.id == sortColumnId }
@@ -594,7 +657,13 @@ fun BenchmarkSummaryMatrixView(
                             ) {
                                 columns.forEach { col ->
                                     val isSorted = col.id == sortColumnId
-                                    val arrow = if (!isSorted) "" else if (sortAscending) " \u25B2" else " \u25BC"
+                                    val arrow = if (!isSorted) {
+                                        ""
+                                    } else if (sortAscending) {
+                                        " \u25B2"
+                                    } else {
+                                        " \u25BC"
+                                    }
                                     Text(
                                         text = col.title + arrow,
                                         color = col.color,

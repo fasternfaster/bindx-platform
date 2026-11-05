@@ -14,8 +14,7 @@ object BenchmarkErrors {
     val ERROR_COLOR = Color(0xFFFF5252)
 
     /** The candidate's error: its own, else the first failed turn's; null when it ran cleanly. */
-    fun message(r: BenchmarkCandidateResult): String? =
-        r.errorMessage?.takeIf { it.isNotBlank() } ?: r.turns.firstNotNullOfOrNull { it.error?.takeIf { e -> e.isNotBlank() } }
+    fun message(r: BenchmarkCandidateResult): String? = r.errorMessage?.takeIf { it.isNotBlank() } ?: r.turns.firstNotNullOfOrNull { it.error?.takeIf { e -> e.isNotBlank() } }
 
     fun hasError(r: BenchmarkCandidateResult): Boolean = message(r) != null
 

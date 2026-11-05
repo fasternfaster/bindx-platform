@@ -10,9 +10,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import org.bindx.runtime.common.ui.chat.pinFollowGrowth
-import org.bindx.runtime.common.ui.chat.rememberFollowStreamConnection
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -27,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -35,15 +33,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.bindx.core.Modality
-import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
+import org.bindx.manager.ui.components.BenchmarkAboutAssets
+import org.bindx.manager.ui.components.MarkdownInfoLink
 import org.bindx.manager.ui.components.ModelStatusParkingStrip
 import org.bindx.manager.ui.components.ParkingModality
 import org.bindx.manager.ui.components.PlaygroundTestBadge
 import org.bindx.manager.ui.components.ResidentModalitySlot
-import org.bindx.manager.ui.components.BenchmarkAboutAssets
-import org.bindx.manager.ui.components.MarkdownInfoLink
 import org.bindx.runtime.common.ui.chat.AssistantMessageBubble
 import org.bindx.runtime.common.ui.chat.UserMessageBubble
+import org.bindx.runtime.common.ui.chat.pinFollowGrowth
+import org.bindx.runtime.common.ui.chat.rememberFollowStreamConnection
+import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 
 /**
  * Dedicated Full-Screen Execution & Results View.
@@ -92,78 +92,80 @@ fun BenchmarkResultsFullScreen(
         // Summary Matrix page has its own header (Copy MD + Back); the top bar only stays there while a run is live (Stop / cooldown).
         val showTopBar = isBenchmarkRunning || pagerState.currentPage < candidates.size
         // Top Bar: Back, Model index Title, Prev/Next & Stop / Thermal buttons
-        if (showTopBar) Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                IconButton(onClick = onBackToSetup, modifier = Modifier.size(30.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Setup", tint = Color.White)
-                }
-                val pageTitle = if (pagerState.currentPage < candidates.size) {
-                    "Model ${pagerState.currentPage + 1} of ${candidates.size}"
-                } else {
-                    "Summary Matrix"
-                }
-                Text(text = pageTitle, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-            }
-
-            // Parking Strip, Thermal & Stop / Prev-Next controls
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                // Modality status parking strip visible during generation on Results screen
-                if (currentExecutionStatus != null && currentExecutionStatus != ModelChromeStatus.IDLE) {
-                    val parkingModality = currentActiveModality ?: ParkingModality.TEXT
-                    ModelStatusParkingStrip(
-                        slots = listOf(
-                            ResidentModalitySlot(
-                                modality = parkingModality,
-                                status = currentExecutionStatus ?: ModelChromeStatus.IDLE,
-                            )
-                        ),
-                        modifier = Modifier.height(34.dp),
-                    )
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF1E1E22),
-                    border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
-                    modifier = Modifier.clickable(onClick = onOpenThermalGraph),
-                ) {
-                    val snapshot = rememberLiveThermalSnapshot()
-                    Row(modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.Default.Thermostat, contentDescription = null, tint = if (snapshot.peakTempCelsius >= 45f) Color(0xFFFF5252) else Color(0xFF00E676), modifier = Modifier.size(13.dp))
-                        Text(text = formatThermalChip(snapshot), color = Color.LightGray, fontSize = 10.sp, lineHeight = 11.sp, maxLines = 2)
+        if (showTopBar) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    IconButton(onClick = onBackToSetup, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Setup", tint = Color.White)
                     }
+                    val pageTitle = if (pagerState.currentPage < candidates.size) {
+                        "Model ${pagerState.currentPage + 1} of ${candidates.size}"
+                    } else {
+                        "Summary Matrix"
+                    }
+                    Text(text = pageTitle, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
                 }
 
-                if (isBenchmarkRunning) {
-                    Button(
-                        onClick = onStop,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252)),
-                        shape = RoundedCornerShape(6.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(28.dp),
+                // Parking Strip, Thermal & Stop / Prev-Next controls
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Modality status parking strip visible during generation on Results screen
+                    if (currentExecutionStatus != null && currentExecutionStatus != ModelChromeStatus.IDLE) {
+                        val parkingModality = currentActiveModality ?: ParkingModality.TEXT
+                        ModelStatusParkingStrip(
+                            slots = listOf(
+                                ResidentModalitySlot(
+                                    modality = parkingModality,
+                                    status = currentExecutionStatus ?: ModelChromeStatus.IDLE,
+                                ),
+                            ),
+                            modifier = Modifier.height(34.dp),
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF1E1E22),
+                        border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
+                        modifier = Modifier.clickable(onClick = onOpenThermalGraph),
                     ) {
-                        Text("Stop", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        val snapshot = rememberLiveThermalSnapshot()
+                        Row(modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Default.Thermostat, contentDescription = null, tint = if (snapshot.peakTempCelsius >= 45f) Color(0xFFFF5252) else Color(0xFF00E676), modifier = Modifier.size(13.dp))
+                            Text(text = formatThermalChip(snapshot), color = Color.LightGray, fontSize = 10.sp, lineHeight = 11.sp, maxLines = 2)
+                        }
                     }
-                }
 
-                // Prev / Next Buttons
-                IconButton(
-                    onClick = { if (pagerState.currentPage > 0) coroutineScope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } },
-                    enabled = pagerState.currentPage > 0,
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Prev", tint = if (pagerState.currentPage > 0) Color.White else Color.DarkGray)
-                }
-                IconButton(
-                    onClick = { if (pagerState.currentPage < pageCount - 1) coroutineScope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } },
-                    enabled = pagerState.currentPage < pageCount - 1,
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next", tint = if (pagerState.currentPage < pageCount - 1) Color.White else Color.DarkGray)
+                    if (isBenchmarkRunning) {
+                        Button(
+                            onClick = onStop,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252)),
+                            shape = RoundedCornerShape(6.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(28.dp),
+                        ) {
+                            Text("Stop", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    // Prev / Next Buttons
+                    IconButton(
+                        onClick = { if (pagerState.currentPage > 0) coroutineScope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } },
+                        enabled = pagerState.currentPage > 0,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Prev", tint = if (pagerState.currentPage > 0) Color.White else Color.DarkGray)
+                    }
+                    IconButton(
+                        onClick = { if (pagerState.currentPage < pageCount - 1) coroutineScope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } },
+                        enabled = pagerState.currentPage < pageCount - 1,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next", tint = if (pagerState.currentPage < pageCount - 1) Color.White else Color.DarkGray)
+                    }
                 }
             }
         }
@@ -175,34 +177,42 @@ fun BenchmarkResultsFullScreen(
             stoppedEarly -> "Benchmark Stopped"
             else -> "Benchmark Completed"
         }
-        if (showTopBar) Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 34.dp, bottom = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = subStatusText,
-                color = if (isCoolingDown) Color(0xFF00B0FF) else if (isBenchmarkRunning) Color(0xFF00E676) else Color.Gray,
-                fontSize = 11.sp,
-                lineHeight = 13.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (isBenchmarkRunning && isCoolingDown) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color(0xFF1E1E22),
-                    border = BorderStroke(1.dp, Color(0xFF00B0FF)),
-                    modifier = Modifier.clickable(onClick = onSkipCooldown),
-                ) {
-                    Text(
-                        text = "Skip Cooldown",
-                        color = Color(0xFF00B0FF),
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
+        if (showTopBar) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 34.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = subStatusText,
+                    color = if (isCoolingDown) {
+                        Color(0xFF00B0FF)
+                    } else if (isBenchmarkRunning) {
+                        Color(0xFF00E676)
+                    } else {
+                        Color.Gray
+                    },
+                    fontSize = 11.sp,
+                    lineHeight = 13.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (isBenchmarkRunning && isCoolingDown) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFF1E1E22),
+                        border = BorderStroke(1.dp, Color(0xFF00B0FF)),
+                        modifier = Modifier.clickable(onClick = onSkipCooldown),
+                    ) {
+                        Text(
+                            text = "Skip Cooldown",
+                            color = Color(0xFF00B0FF),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
                 }
             }
         }
@@ -396,10 +406,14 @@ fun CandidateModelExecutionCard(
                         val liveNow by rememberTickingNowMs(result.isRunning)
                         val liveElapsedMs = if (result.isRunning && result.activeTurnStartTime > 0L) {
                             (liveNow - result.activeTurnStartTime).coerceAtLeast(0L)
-                        } else 0L
+                        } else {
+                            0L
+                        }
                         val liveTtftMs = if (result.isRunning && result.activeTurnFirstTokenTime > 0L) {
                             (result.activeTurnFirstTokenTime - result.activeTurnStartTime).coerceAtLeast(0L)
-                        } else 0L
+                        } else {
+                            0L
+                        }
                         val liveTurnTokens = if (result.isRunning) result.activeTurnTokenCount else 0
                         val currentTotalTokens = result.totalTokens + liveTurnTokens
 
@@ -514,7 +528,9 @@ fun CandidateModelExecutionCard(
                                         fontFamily = FontFamily.Monospace,
                                     )
                                 }
-                            } else null,
+                            } else {
+                                null
+                            },
                         )
                         AssistantMessageBubble(
                             text = turn.response,
@@ -537,7 +553,9 @@ fun CandidateModelExecutionCard(
                                         fontFamily = FontFamily.Monospace,
                                     )
                                 }
-                            } else null,
+                            } else {
+                                null
+                            },
                         )
                         turn.error?.let { err ->
                             Text(
@@ -577,14 +595,16 @@ fun CandidateModelExecutionCard(
                                 fontFamily = FontFamily.Monospace,
                             )
                         }
-                        if (result.isSpeech) BenchmarkSpeech.turnRtfLine(turn.generationMs, turn.audioDurationMs)?.let { line ->
-                            Text(
-                                text = line,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = BenchmarkSpeech.rtfColor(turn.generationRtf),
-                                fontFamily = FontFamily.Monospace,
-                            )
+                        if (result.isSpeech) {
+                            BenchmarkSpeech.turnRtfLine(turn.generationMs, turn.audioDurationMs)?.let { line ->
+                                Text(
+                                    text = line,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BenchmarkSpeech.rtfColor(turn.generationRtf),
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                            }
                         }
                         turn.wordErrorRate?.let { wer ->
                             BenchmarkWerLine(wer, turn.expectedAnswer, turn.response)
@@ -617,17 +637,23 @@ fun CandidateModelExecutionCard(
                                             fontFamily = FontFamily.Monospace,
                                         )
                                     }
-                                } else null,
+                                } else {
+                                    null
+                                },
                             )
                         }
                         val liveNow by rememberTickingNowMs(result.isRunning)
                         val liveElapsedMs = if (result.activeTurnStartTime > 0L) (liveNow - result.activeTurnStartTime).coerceAtLeast(0L) else 0L
                         val liveTtftMs = if (result.activeTurnFirstTokenTime > 0L) {
                             (result.activeTurnFirstTokenTime - result.activeTurnStartTime).coerceAtLeast(0L)
-                        } else 0L
+                        } else {
+                            0L
+                        }
                         val liveTps = if (liveElapsedMs > 0L && result.activeTurnTokenCount > 0) {
                             (result.activeTurnTokenCount.toDouble() * 1000.0) / liveElapsedMs
-                        } else 0.0
+                        } else {
+                            0.0
+                        }
 
                         AssistantMessageBubble(
                             text = result.currentStreamingResponse,
@@ -640,7 +666,9 @@ fun CandidateModelExecutionCard(
                                     text = buildString {
                                         if (result.isImage) {
                                             if (liveTtftMs > 0L) append(String.format(java.util.Locale.US, "%.2fs 1st step • ", liveTtftMs / 1000.0))
-                                        } else if (liveTtftMs > 0L) append(String.format(java.util.Locale.US, "%.2fs TTFT • ", liveTtftMs / 1000.0))
+                                        } else if (liveTtftMs > 0L) {
+                                            append(String.format(java.util.Locale.US, "%.2fs TTFT • ", liveTtftMs / 1000.0))
+                                        }
                                         if (!result.isImage && liveTps > 0.0) append(String.format(java.util.Locale.US, "%.1f t/s • ", liveTps))
                                         if (!result.isImage && result.activeTurnTokenCount > 0) append("${result.activeTurnTokenCount} tok • ")
                                         if (isMultiTurn) {

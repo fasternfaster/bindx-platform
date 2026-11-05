@@ -50,8 +50,7 @@ object TtsSamplePhrases {
     }
 
     /** Phrases from the app asset (read once). */
-    fun load(context: Context): List<String> =
-        cached ?: parse(context.assets.open(ASSET).bufferedReader().use { it.readText() }).also { cached = it }
+    fun load(context: Context): List<String> = cached ?: parse(context.assets.open(ASSET).bufferedReader().use { it.readText() }).also { cached = it }
 
     /** Index of [text] among [phrases], or -1 for custom text. */
     fun indexOf(phrases: List<String>, text: String): Int = phrases.indexOf(text)

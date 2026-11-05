@@ -14,8 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BenchmarkRunSelectionTest {
-    private fun cand(id: String, available: Boolean = true) =
-        BenchmarkCandidate(PlaygroundModel(id = id, displayName = id, modality = Modality.TEXT_LLM, format = "GGUF"), isModelAvailable = available)
+    private fun cand(id: String, available: Boolean = true) = BenchmarkCandidate(PlaygroundModel(id = id, displayName = id, modality = Modality.TEXT_LLM, format = "GGUF"), isModelAvailable = available)
 
     private val qwen = cand("qwen")
     private val gemma = cand("gemma")

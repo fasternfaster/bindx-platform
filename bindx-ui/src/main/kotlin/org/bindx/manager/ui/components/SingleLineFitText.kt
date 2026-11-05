@@ -49,10 +49,13 @@ fun SingleLineFitText(
     // Same style Text renders with (LocalTextStyle carries letter spacing), so the measured width is the drawn width.
     val baseStyle = LocalTextStyle.current
     val size = remember(text, fontSize, fontWeight, widthPx, density.fontScale, density.density, baseStyle) {
-        if (widthPx <= 0) fontSize.value
-        // The floor is in on-screen size (sp at 1.0 scale), so large font scales can still shrink to fit.
-        else fitFontSizeSp(fontSize.value, minFontSize.value / density.fontScale.coerceAtLeast(1f), 0.25f, widthPx) { sp ->
-            measurer.measure(text, baseStyle.merge(TextStyle(fontSize = sp.sp, fontWeight = fontWeight)), maxLines = 1, softWrap = false).size.width
+        if (widthPx <= 0) {
+            fontSize.value
+        } // The floor is in on-screen size (sp at 1.0 scale), so large font scales can still shrink to fit.
+        else {
+            fitFontSizeSp(fontSize.value, minFontSize.value / density.fontScale.coerceAtLeast(1f), 0.25f, widthPx) { sp ->
+                measurer.measure(text, baseStyle.merge(TextStyle(fontSize = sp.sp, fontWeight = fontWeight)), maxLines = 1, softWrap = false).size.width
+            }
         }
     }
     Text(

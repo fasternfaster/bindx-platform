@@ -72,13 +72,16 @@ internal object BenchmarkWerDiff {
             if (idx > 0) append(" ")
             when (e.op) {
                 WordOp.MATCH -> withStyle(SpanStyle(color = OK)) { append(e.expected.orEmpty()) }
+
                 WordOp.SUBSTITUTION -> {
                     withStyle(SpanStyle(color = MISSING, textDecoration = TextDecoration.LineThrough)) { append(e.expected.orEmpty()) }
                     withStyle(SpanStyle(color = WRONG, fontWeight = FontWeight.Bold)) { append("\u2192${e.actual}") }
                 }
+
                 WordOp.DELETION -> withStyle(SpanStyle(color = MISSING, textDecoration = TextDecoration.LineThrough)) {
                     append("-${e.expected}")
                 }
+
                 WordOp.INSERTION -> withStyle(SpanStyle(color = EXTRA, fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline)) {
                     append("+${e.actual}")
                 }

@@ -124,7 +124,10 @@ class NonThinkingStream(private val forward: (String) -> Boolean) {
         /** The answer in a whole [raw] reply, as [NonThinkingStream] would forward it. Throws like [finish]. */
         fun answerOf(raw: String): String {
             val out = StringBuilder()
-            val stream = NonThinkingStream { out.append(it); true }
+            val stream = NonThinkingStream {
+                out.append(it)
+                true
+            }
             stream.push(raw)
             stream.finish()
             return out.toString()

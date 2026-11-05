@@ -36,8 +36,11 @@ object BenchmarkModalityGate {
             if (imageCount > 0) add(VISION_INPUT)
             if (hasVideo) add(VIDEO_INPUT)
         }
+
         BenchmarkTask.TTS -> listOf(SPEECH_OUTPUT)
+
         BenchmarkTask.STT -> listOf(SPEECH_INPUT)
+
         BenchmarkTask.IMAGE -> listOf(IMAGE_OUTPUT)
     }
 
@@ -48,26 +51,24 @@ object BenchmarkModalityGate {
             if (imageCount > 0) add(ModalityFilter.VISION)
             if (hasVideo) add(ModalityFilter.VIDEO)
         }
+
         BenchmarkTask.TTS -> setOf(ModalityFilter.TTS)
+
         BenchmarkTask.STT -> setOf(ModalityFilter.STT)
+
         BenchmarkTask.IMAGE -> setOf(ModalityFilter.IMAGE_GEN)
     }
 
     /** Models that meet every requirement; the picker lists only these. */
-    fun <T> capable(models: List<T>, tagsOf: (T) -> List<String>, required: List<ModalityRequirement>): List<T> =
-        models.filter { missing(tagsOf(it), required).isEmpty() }
+    fun <T> capable(models: List<T>, tagsOf: (T) -> List<String>, required: List<ModalityRequirement>): List<T> = models.filter { missing(tagsOf(it), required).isEmpty() }
 
-    fun missing(tags: List<String>, required: List<ModalityRequirement>): List<ModalityRequirement> =
-        required.filter { req -> tags.none { it in req.anyOf } }
+    fun missing(tags: List<String>, required: List<ModalityRequirement>): List<ModalityRequirement> = required.filter { req -> tags.none { it in req.anyOf } }
 
     /** Short picker reason ("No vision input"), or null when the model qualifies. */
-    fun disabledReason(tags: List<String>, required: List<ModalityRequirement>): String? =
-        missing(tags, required).takeIf { it.isNotEmpty() }?.let { m -> "No " + m.joinToString(" / ") { it.label } }
+    fun disabledReason(tags: List<String>, required: List<ModalityRequirement>): String? = missing(tags, required).takeIf { it.isNotEmpty() }?.let { m -> "No " + m.joinToString(" / ") { it.label } }
 
     /** Splits [selected] into (kept, removed) against [required]. */
-    fun <T> prune(selected: Collection<T>, tagsOf: (T) -> List<String>, required: List<ModalityRequirement>): Pair<List<T>, List<T>> =
-        selected.partition { missing(tagsOf(it), required).isEmpty() }
+    fun <T> prune(selected: Collection<T>, tagsOf: (T) -> List<String>, required: List<ModalityRequirement>): Pair<List<T>, List<T>> = selected.partition { missing(tagsOf(it), required).isEmpty() }
 
-    fun pruneNotice(removedNames: List<String>, missingLabels: List<String>): String =
-        "Unselected ${removedNames.size} model(s) without ${missingLabels.distinct().joinToString(" / ")}: ${removedNames.joinToString(", ")}"
+    fun pruneNotice(removedNames: List<String>, missingLabels: List<String>): String = "Unselected ${removedNames.size} model(s) without ${missingLabels.distinct().joinToString(" / ")}: ${removedNames.joinToString(", ")}"
 }

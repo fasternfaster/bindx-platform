@@ -157,10 +157,12 @@ class LlamaEngine(
         val useGpu =
             when (params.accelerationPreference) {
                 AccelerationPreference.PREFER_GPU -> true
+
                 AccelerationPreference.PREFER_NPU -> {
                     Log.w(TAG, "GPU_OFFLOAD NPU requested for GGUF model; falling back to CPU.")
                     false
                 }
+
                 // AUTO and CPU_ONLY run on the CPU. GPU is opt-in until it is benchmarked.
                 else -> false
             }
@@ -457,9 +459,8 @@ class LlamaEngine(
      * caller saves and restores the chat KV around it.
      * Throws IllegalStateException with the native reason (fail fast: no fallback voice).
      */
-    fun speechOut(text: String, language: String, voice: String, maxFrames: Int, seed: Int, progress: SpeechOutProgress): ByteArray =
-        speechOutNative(text, language, voice, maxFrames, seed, progress)
-            ?: throw IllegalStateException("LFM3 speech-out failed: ${speechOutErrorNative() ?: "unknown error"}")
+    fun speechOut(text: String, language: String, voice: String, maxFrames: Int, seed: Int, progress: SpeechOutProgress): ByteArray = speechOutNative(text, language, voice, maxFrames, seed, progress)
+        ?: throw IllegalStateException("LFM3 speech-out failed: ${speechOutErrorNative() ?: "unknown error"}")
 
     /**
      * Which TTS graph the next [speechOut] uses. [choice] comes from the loaded model's folder

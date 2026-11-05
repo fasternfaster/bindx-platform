@@ -152,19 +152,23 @@ fun AssistantMessageBubble(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (hasMetrics || captionSlot != null) Column(modifier = Modifier.weight(1f)) {
-                    if (hasMetrics) Text(
-                        text = buildString {
-                            if (ttftMs > 0) append(String.format(java.util.Locale.US, "%.2fs TTFT • ", ttftMs / 1000.0))
-                            if (tokensPerSec > 0) append(String.format(java.util.Locale.US, "%.1f t/s • ", tokensPerSec))
-                            if (totalTokens > 0) append("$totalTokens tok • ")
-                            if (durationMs > 0) append(String.format(java.util.Locale.US, "%.2fs", durationMs / 1000.0))
-                        }.removeSuffix(" • "),
-                        fontSize = 11.sp,
-                        color = Color(0xFF78909C),
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    captionSlot?.invoke()
+                if (hasMetrics || captionSlot != null) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        if (hasMetrics) {
+                            Text(
+                                text = buildString {
+                                    if (ttftMs > 0) append(String.format(java.util.Locale.US, "%.2fs TTFT • ", ttftMs / 1000.0))
+                                    if (tokensPerSec > 0) append(String.format(java.util.Locale.US, "%.1f t/s • ", tokensPerSec))
+                                    if (totalTokens > 0) append("$totalTokens tok • ")
+                                    if (durationMs > 0) append(String.format(java.util.Locale.US, "%.2fs", durationMs / 1000.0))
+                                }.removeSuffix(" • "),
+                                fontSize = 11.sp,
+                                color = Color(0xFF78909C),
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                        captionSlot?.invoke()
+                    }
                 } else {
                     Spacer(modifier = Modifier.weight(1f))
                 }

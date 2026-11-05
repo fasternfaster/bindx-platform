@@ -98,8 +98,10 @@ internal data class AttentionLayout(
             }
             val dim = when {
                 keyLength != null && keyLength > 0 -> keyLength
+
                 headCount != null && headCount > 0 && embeddingLength != null &&
                     embeddingLength > 0 && embeddingLength % headCount == 0 -> embeddingLength / headCount
+
                 else -> return null
             }
             val pattern = slidingWindowPattern?.takeIf { it.size == blockCount }

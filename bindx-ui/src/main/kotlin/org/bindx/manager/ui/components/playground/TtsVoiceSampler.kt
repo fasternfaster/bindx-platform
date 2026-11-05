@@ -66,7 +66,12 @@ fun TtsVoiceSampler(
     DisposableEffect(model.id) {
         onDispose {
             job?.cancel()
-            platformEngine?.let { runCatching { it.stop(); it.shutdown() } }
+            platformEngine?.let {
+                runCatching {
+                    it.stop()
+                    it.shutdown()
+                }
+            }
         }
     }
 
@@ -225,7 +230,9 @@ private fun VoiceSampleCard(s: VoiceSample) {
                     }
                     PlaygroundAudioPlayerCard(audioFile = File(s.audioPath), decodedWav = null)
                 }
+
                 is VoiceSample.Failed -> Text(s.message, color = Color(0xFFFCA5A5), fontSize = 11.sp)
+
                 else -> {}
             }
         }

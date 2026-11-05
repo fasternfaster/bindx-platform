@@ -7,15 +7,12 @@ package org.bindx.manager.ui.components.playground
 internal object BenchmarkTaskScope {
     fun task(c: SavedBenchmarkConfig): BenchmarkTask = BenchmarkTask.fromName(c.task)
 
-    fun isSlot(c: SavedBenchmarkConfig, name: String, task: BenchmarkTask): Boolean =
-        c.name.equals(name, ignoreCase = true) && task(c) == task
+    fun isSlot(c: SavedBenchmarkConfig, name: String, task: BenchmarkTask): Boolean = c.name.equals(name, ignoreCase = true) && task(c) == task
 
-    fun find(configs: List<SavedBenchmarkConfig>, name: String, task: BenchmarkTask): SavedBenchmarkConfig? =
-        configs.firstOrNull { isSlot(it, name, task) }
+    fun find(configs: List<SavedBenchmarkConfig>, name: String, task: BenchmarkTask): SavedBenchmarkConfig? = configs.firstOrNull { isSlot(it, name, task) }
 
     /** Only [task]'s results (the matrix, results pages, Copy MD and run controls read this). */
-    fun resultsFor(results: Map<String, BenchmarkCandidateResult>, task: BenchmarkTask): Map<String, BenchmarkCandidateResult> =
-        results.filterValues { it.task == task }
+    fun resultsFor(results: Map<String, BenchmarkCandidateResult>, task: BenchmarkTask): Map<String, BenchmarkCandidateResult> = results.filterValues { it.task == task }
 
     /** Replaces the same (name, task) slot or appends; other tasks under the same name are untouched. */
     fun upsert(existing: List<SavedBenchmarkConfig>, config: SavedBenchmarkConfig): List<SavedBenchmarkConfig> {
@@ -23,8 +20,7 @@ internal object BenchmarkTaskScope {
         return if (idx >= 0) existing.toMutableList().also { it[idx] = config } else existing + config
     }
 
-    fun remove(existing: List<SavedBenchmarkConfig>, name: String, task: BenchmarkTask): List<SavedBenchmarkConfig> =
-        existing.filterNot { isSlot(it, name, task) }
+    fun remove(existing: List<SavedBenchmarkConfig>, name: String, task: BenchmarkTask): List<SavedBenchmarkConfig> = existing.filterNot { isSlot(it, name, task) }
 
     /**
      * Older saves could hold several tasks' results in one benchmark (STT run, then TTS appended). Splits one into a
@@ -33,8 +29,7 @@ internal object BenchmarkTaskScope {
      */
     fun split(config: SavedBenchmarkConfig): List<SavedBenchmarkConfig> {
         val own = task(config)
-        fun taskOf(r: SavedCandidateResultData): BenchmarkTask =
-            if (r.turns.isEmpty() && !r.isFinished && r.errorMessage == null) own else BenchmarkTask.fromName(r.task)
+        fun taskOf(r: SavedCandidateResultData): BenchmarkTask = if (r.turns.isEmpty() && !r.isFinished && r.errorMessage == null) own else BenchmarkTask.fromName(r.task)
         val groups = config.savedResults.groupBy(::taskOf)
         if (groups.keys.all { it == own }) return listOf(config)
         val withResult = config.savedResults.map { it.candidateKey }.toSet()
@@ -51,8 +46,7 @@ internal object BenchmarkTaskScope {
     fun isPreset(c: SavedBenchmarkConfig, presets: List<SavedBenchmarkConfig>): Boolean = c in presets
 
     /** Saved benchmarks offered on [task]: only that task's slots, so Text presets never show on TTS or STT. */
-    fun offeredFor(configs: List<SavedBenchmarkConfig>, task: BenchmarkTask): List<SavedBenchmarkConfig> =
-        configs.filter { task(it) == task }
+    fun offeredFor(configs: List<SavedBenchmarkConfig>, task: BenchmarkTask): List<SavedBenchmarkConfig> = configs.filter { task(it) == task }
 
     /**
      * Name of [task]'s slot when switching from [name]: the same name, unless [name] is a preset of another task and
@@ -97,6 +91,5 @@ internal object BenchmarkTaskScope {
     }
 
     /** User saves plus presets; a preset is hidden only by a user save of the same (name, task) slot. */
-    fun withPresets(userSaved: List<SavedBenchmarkConfig>, presets: List<SavedBenchmarkConfig>): List<SavedBenchmarkConfig> =
-        userSaved + presets.filterNot { p -> userSaved.any { isSlot(it, p.name, task(p)) } }
+    fun withPresets(userSaved: List<SavedBenchmarkConfig>, presets: List<SavedBenchmarkConfig>): List<SavedBenchmarkConfig> = userSaved + presets.filterNot { p -> userSaved.any { isSlot(it, p.name, task(p)) } }
 }

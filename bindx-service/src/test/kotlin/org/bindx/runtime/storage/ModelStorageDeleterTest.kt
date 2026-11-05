@@ -24,19 +24,17 @@ class ModelStorageDeleterTest {
         file: File,
         pairedProjector: File? = null,
         pairedDraft: File? = null,
-    ): LocalModelEntity {
-        return LocalModelEntity(
-            modelId = modelId,
-            displayName = modelId,
-            modality = "TEXT_LLM",
-            tier = "STANDARD",
-            contextWindow = 2048,
-            fileUriString = "file://${file.absolutePath}",
-            sizeBytes = file.length(),
-            pairedProjectorUriString = pairedProjector?.let { "file://${it.absolutePath}" },
-            pairedDraftModelUriString = pairedDraft?.let { "file://${it.absolutePath}" },
-        )
-    }
+    ): LocalModelEntity = LocalModelEntity(
+        modelId = modelId,
+        displayName = modelId,
+        modality = "TEXT_LLM",
+        tier = "STANDARD",
+        contextWindow = 2048,
+        fileUriString = "file://${file.absolutePath}",
+        sizeBytes = file.length(),
+        pairedProjectorUriString = pairedProjector?.let { "file://${it.absolutePath}" },
+        pairedDraftModelUriString = pairedDraft?.let { "file://${it.absolutePath}" },
+    )
 
     @Test
     fun testDedicatedFolderDeletion_recursivelyRemovesFolder_dropsRow_preservesScannedRoot() = runBlocking {

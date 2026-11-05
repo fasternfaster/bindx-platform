@@ -46,8 +46,7 @@ class WorkerTextTurnCharacterizationTest {
         displayName = "M", swapFrom = "", swapTo = "", maxThoughtTokens = maxThought,
     )
 
-    private fun request(session: String, silent: Boolean = false) =
-        InferenceRequest(requestId = "r1", prompt = "p", sessionId = session, silent = silent)
+    private fun request(session: String, silent: Boolean = false) = InferenceRequest(requestId = "r1", prompt = "p", sessionId = session, silent = silent)
 
     private fun clip() = AudioClip(ByteBuffer.allocateDirect(16), 4)
 
@@ -160,7 +159,10 @@ class WorkerTextTurnCharacterizationTest {
 
     @Test
     fun noLlamaOrLiteRtStreamsTheJoinedPromptThroughTheComposite() {
-        every { engine.streamInference(any(), any()) } answers { arg<TokenListener>(1).onToken("x"); Unit }
+        every { engine.streamInference(any(), any()) } answers {
+            arg<TokenListener>(1).onToken("x")
+            Unit
+        }
         assertTrue(turn.generateSession(request(oneShot), null, null, engine, "q", "sys", spec(), emptyList(), "", listener))
         verify { engine.streamInference(EnginePrompt.join("q", "sys"), any()) }
     }
@@ -169,8 +171,12 @@ class WorkerTextTurnCharacterizationTest {
         val errors = mutableListOf<Pair<Int, String>>()
         var finished = 0
         override fun onStatus(code: Int, detail: String, elapsedMs: Long) = Unit
-        override fun onError(code: Int, message: String) { errors += code to message }
-        override fun onFinished(chunksWritten: Int, promptTokens: Int, durationMs: Long, auditJson: String) { finished++ }
+        override fun onError(code: Int, message: String) {
+            errors += code to message
+        }
+        override fun onFinished(chunksWritten: Int, promptTokens: Int, durationMs: Long, auditJson: String) {
+            finished++
+        }
     }
 
     @Test

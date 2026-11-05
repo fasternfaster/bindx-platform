@@ -4,11 +4,11 @@ import kotlinx.coroutines.runBlocking
 import org.bindx.manager.ui.components.playground.BenchmarkCooldownPolicy
 import org.bindx.manager.ui.components.playground.BenchmarkCooldownPolicy.Outcome
 import org.bindx.manager.ui.components.playground.BenchmarkCooldownPolicy.Reading
+import org.bindx.manager.ui.components.playground.formatThermalChip
 import org.bindx.manager.ui.components.playground.naturalCompare
 import org.bindx.manager.ui.components.playground.sortMatrixRows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.bindx.manager.ui.components.playground.formatThermalChip
 import org.junit.Test
 
 class BenchmarkCooldownAndMatrixTest {

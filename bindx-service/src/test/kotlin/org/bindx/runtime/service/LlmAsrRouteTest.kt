@@ -11,10 +11,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LlmAsrRouteTest {
-    private fun dataUri(pcm: ShortArray, rate: Int): String =
-        "data:audio/wav;base64," + java.util.Base64.getEncoder().encodeToString(
-            AudioDecoder.wrapPcm16MonoWav(AudioDecoder.shortsToLeBytes(pcm), rate),
-        )
+    private fun dataUri(pcm: ShortArray, rate: Int): String = "data:audio/wav;base64," + java.util.Base64.getEncoder().encodeToString(
+        AudioDecoder.wrapPcm16MonoWav(AudioDecoder.shortsToLeBytes(pcm), rate),
+    )
 
     @Test
     fun sixteenKhzWavPassesThroughSampleForSample() {

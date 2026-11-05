@@ -199,7 +199,7 @@ fun BenchmarkCandidateDropdownSelector(
                                 .background(Color(0xFF141414), RoundedCornerShape(12.dp))
                                 .verticalScroll(rememberScrollState()),
                         ) {
-                            val pgKeys = { m: PlaygroundModel -> ModelListKeys(ModalityTags.of(m.modality, m.modalitiesCsv), m.displayName, m.sizeBytes) }
+                            val pgKeys = PlaygroundModel::toModelListKeys
                             val pgFilters = availableModalityFilters(eligibleModels.map { pgKeys(it).tags })
 
                             Row(
@@ -231,15 +231,9 @@ fun BenchmarkCandidateDropdownSelector(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                                 minModels = if (requiredFilters.isEmpty()) 4 else 1,
                                 required = requiredFilters,
+                                keyedModels = eligibleModels.map(pgKeys),
                             )
-
-                            val listFilters = if (requiredFilters.isEmpty()) {
-                                setOf(pgFilterState.filterIn(pgFilters))
-                            } else {
-                                // Locked chips are already applied by the capability gate (e.g. Text also covers vision-only models).
-                                pgFilterState.extraIn(pgFilters, requiredFilters)
-                            }
-                            filterAndSortModels(eligibleModels, listFilters, pgFilterState.sort, pgKeys)
+                            filterAndSortModels(eligibleModels, pgFilterState, pgKeys, pgFilters, requiredFilters)
                                 .forEach { model ->
                                     // Tapping toggles the model (all its voices); a new TTS pick starts on the first voice.
                                     val isSelected = selectedCandidates.any { it.model.id == model.id }

@@ -7,12 +7,12 @@ import android.speech.tts.UtteranceProgressListener
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -57,8 +57,7 @@ object PlatformTts {
     /** Engine voices offered for selection: system default first, then local (installed, offline) voices A-Z. */
     data class VoiceInfo(val name: String, val networkRequired: Boolean, val notInstalled: Boolean)
 
-    fun voiceNames(voices: Collection<VoiceInfo>): List<String> =
-        listOf(DEFAULT_VOICE) + voices.filter { !it.networkRequired && !it.notInstalled }.map { it.name }.distinct().sorted()
+    fun voiceNames(voices: Collection<VoiceInfo>): List<String> = listOf(DEFAULT_VOICE) + voices.filter { !it.networkRequired && !it.notInstalled }.map { it.name }.distinct().sorted()
 
     /**
      * Time to first audio: first audio chunk (onAudioAvailable) when the engine reports it, else synthesis begin
@@ -119,6 +118,7 @@ object PlatformTts {
                 // Engine default: only re-select it when the engine reports one (an earlier sample may have picked
                 // another voice on this instance). No name lookup, so it works whatever the engine calls it.
                 VoiceChoice.EngineDefault -> tts.defaultVoice?.let { d -> if (tts.voice?.name != d.name) tts.voice = d }
+
                 is VoiceChoice.Named -> {
                     val v = engineVoices.first { it.name == choice.name }
                     check(tts.setVoice(v) == TextToSpeech.SUCCESS) { "Android TTS engine refused voice '${choice.name}'" }
@@ -180,6 +180,5 @@ object PlatformTts {
         return Synth(outFile, firstMs, source, totalMs, decoded.durationMs)
     }
 
-    fun describe(s: Synth): String =
-        String.format(Locale.US, "Audio %.1fs \u00B7 RTF %.2f", s.audioMs / 1000.0, BenchmarkSpeech.realTimeFactor(s.totalMs, s.audioMs))
+    fun describe(s: Synth): String = String.format(Locale.US, "Audio %.1fs \u00B7 RTF %.2f", s.audioMs / 1000.0, BenchmarkSpeech.realTimeFactor(s.totalMs, s.audioMs))
 }

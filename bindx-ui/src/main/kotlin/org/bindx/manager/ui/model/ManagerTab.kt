@@ -17,4 +17,3 @@ enum class ManagerTab(
     BENCHMARK("Benchmark", "Serial Multi-Model Comparative Suite", Icons.Default.Compare),
     SETTINGS("Settings", "Storage, Cloud Gateways & Environment", Icons.Default.Tune),
 }
-

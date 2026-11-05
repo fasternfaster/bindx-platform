@@ -19,10 +19,9 @@ internal object BenchmarkMatrixColumns {
     fun groupOf(id: String): String = id.trimEnd { it.isDigit() }
 
     /** One menu entry per group, in column order: (group, label). */
-    fun groups(columns: List<SummaryMatrixColumn>): List<Pair<String, String>> =
-        columns.filter { it.id != ALWAYS_VISIBLE }
-            .distinctBy { groupOf(it.id) }
-            .map { c -> groupOf(c.id) to label(c) }
+    fun groups(columns: List<SummaryMatrixColumn>): List<Pair<String, String>> = columns.filter { it.id != ALWAYS_VISIBLE }
+        .distinctBy { groupOf(it.id) }
+        .map { c -> groupOf(c.id) to label(c) }
 
     private fun label(c: SummaryMatrixColumn): String = when (groupOf(c.id)) {
         "prefill" -> "Prefill t/s"
@@ -31,8 +30,7 @@ internal object BenchmarkMatrixColumns {
         else -> c.title
     }
 
-    fun visible(columns: List<SummaryMatrixColumn>, hidden: Set<String>): List<SummaryMatrixColumn> =
-        columns.filter { it.id == ALWAYS_VISIBLE || groupOf(it.id) !in hidden }
+    fun visible(columns: List<SummaryMatrixColumn>, hidden: Set<String>): List<SummaryMatrixColumn> = columns.filter { it.id == ALWAYS_VISIBLE || groupOf(it.id) !in hidden }
 
     fun toggle(hidden: Set<String>, group: String): Set<String> = when (group) {
         ALWAYS_VISIBLE -> hidden

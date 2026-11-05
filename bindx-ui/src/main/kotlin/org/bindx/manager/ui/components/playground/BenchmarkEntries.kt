@@ -7,8 +7,7 @@ package org.bindx.manager.ui.components.playground
  */
 internal object BenchmarkEntries {
     /** Keys that hold a result worth keeping (finished, or at least one turn). */
-    fun resultKeys(results: Map<String, BenchmarkCandidateResult>): Set<String> =
-        results.filterValues { it.isFinished || it.turns.isNotEmpty() }.keys
+    fun resultKeys(results: Map<String, BenchmarkCandidateResult>): Set<String> = results.filterValues { it.isFinished || it.turns.isNotEmpty() }.keys
 
     /** What removing [entries] deletes. */
     data class Removal(val entries: List<BenchmarkCandidate>, val withResults: Int) {
@@ -17,8 +16,7 @@ internal object BenchmarkEntries {
             "Deletes ${plural(entries.size, "entry", "entries")} and ${plural(withResults, "result", "results")}."
     }
 
-    fun removal(entries: List<BenchmarkCandidate>, resultKeys: Set<String>): Removal =
-        Removal(entries, entries.count { it.uniqueKey in resultKeys })
+    fun removal(entries: List<BenchmarkCandidate>, resultKeys: Set<String>): Removal = Removal(entries, entries.count { it.uniqueKey in resultKeys })
 
     /**
      * [old] becomes [updated] (new voice or accel). With results, [old] stays and [updated] is added right after it
@@ -42,12 +40,10 @@ internal object BenchmarkEntries {
     }
 
     /** Completed results among the selected entries ("View Results (N)"). */
-    fun completedCount(selected: Collection<BenchmarkCandidate>, results: Map<String, BenchmarkCandidateResult>): Int =
-        selected.count { results[it.uniqueKey]?.isFinished == true }
+    fun completedCount(selected: Collection<BenchmarkCandidate>, results: Map<String, BenchmarkCandidateResult>): Int = selected.count { results[it.uniqueKey]?.isFinished == true }
 
     /** Results a saved benchmark holds; never-run placeholders do not count. */
-    fun savedResultCount(config: SavedBenchmarkConfig): Int =
-        config.savedResults.count { it.turns.isNotEmpty() || it.isFinished || it.errorMessage != null }
+    fun savedResultCount(config: SavedBenchmarkConfig): Int = config.savedResults.count { it.turns.isNotEmpty() || it.isFinished || it.errorMessage != null }
 
     private fun plural(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
 }

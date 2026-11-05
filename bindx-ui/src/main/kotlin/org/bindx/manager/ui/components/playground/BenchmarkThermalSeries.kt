@@ -11,8 +11,7 @@ import org.json.JSONObject
 internal object BenchmarkThermalSeries {
     private const val STORE_GAP_MS = 1000L
 
-    fun forModel(points: List<BenchmarkThermalPoint>, modelKey: String): List<BenchmarkThermalPoint> =
-        points.filter { it.modelKey == modelKey }
+    fun forModel(points: List<BenchmarkThermalPoint>, modelKey: String): List<BenchmarkThermalPoint> = points.filter { it.modelKey == modelKey }
 
     /**
      * While [running], the live slice is this attempt. Otherwise the saved run, or the live slice when nothing was saved.
@@ -79,5 +78,4 @@ internal object BenchmarkThermalSeries {
 }
 
 /** Benchmark TTFT, in seconds. Zero is not measured. */
-internal fun formatBenchmarkTtft(ms: Long): String =
-    if (ms > 0L) org.bindx.runtime.common.stats.TurnPhases.seconds(ms) else "---"
+internal fun formatBenchmarkTtft(ms: Long): String = if (ms > 0L) org.bindx.runtime.common.stats.TurnPhases.seconds(ms) else "---"

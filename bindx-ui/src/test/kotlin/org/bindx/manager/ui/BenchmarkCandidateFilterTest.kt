@@ -22,8 +22,7 @@ class BenchmarkCandidateFilterTest {
     private val all = listOf(qwen, gemmaVision, piper, platformTts, whisper, omni, sd, inpaint)
     private val tags = { m: PlaygroundModel -> ModalityTags.of(m.modality, m.modalitiesCsv) }
 
-    private fun capable(task: BenchmarkTask, images: Int = 0) =
-        BenchmarkModalityGate.capable(all, tags, BenchmarkModalityGate.requirements(task, images)).map { it.id }
+    private fun capable(task: BenchmarkTask, images: Int = 0) = BenchmarkModalityGate.capable(all, tags, BenchmarkModalityGate.requirements(task, images)).map { it.id }
 
     @Test
     fun pickerListsOnlyModelsWithTheBenchmarkModality() {

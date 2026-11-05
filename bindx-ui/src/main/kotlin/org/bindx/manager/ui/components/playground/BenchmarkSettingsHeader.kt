@@ -18,10 +18,12 @@ object BenchmarkSettingsHeader {
                 Item("TOPK: ${s.topK}", 0xFFFFCC80),
                 Item("TOPP: ${s.topP}", 0xFFA5D6A7),
             )
+
             BenchmarkTask.TTS -> common + listOf(
                 Item("NORM: ${normLabel(s.ttsNorm)}", 0xFF80CBC4),
                 Item("MAX: ${s.ttsMaxTokens}", 0xFF80CBC4),
             )
+
             // Speech-in transcribes with thinking off. The request sends the longest answer, top-k, and top-p.
             BenchmarkTask.STT -> common + listOf(
                 Item("MAX: ${s.sttMaxTokens}", 0xFF80CBC4),
@@ -29,6 +31,7 @@ object BenchmarkSettingsHeader {
                 Item("TOPK: ${s.topK}", 0xFFFFCC80),
                 Item("TOPP: ${s.topP}", 0xFFA5D6A7),
             )
+
             BenchmarkTask.IMAGE -> common + listOf(
                 Item(if (s.imageStepsAuto) "STEPS: AUTO" else "STEPS: ${s.imageSteps}", 0xFFF06292),
                 Item(
@@ -40,6 +43,5 @@ object BenchmarkSettingsHeader {
         }
     }
 
-    private fun normLabel(norm: BenchmarkTtsNorm): String =
-        if (norm.mode == BenchmarkTtsNorm.AUTO) "AUTO" else norm.mode.uppercase()
+    private fun normLabel(norm: BenchmarkTtsNorm): String = if (norm.mode == BenchmarkTtsNorm.AUTO) "AUTO" else norm.mode.uppercase()
 }

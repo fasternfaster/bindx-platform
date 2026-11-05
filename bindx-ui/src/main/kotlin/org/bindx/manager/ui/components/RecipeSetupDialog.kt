@@ -13,11 +13,9 @@ import org.bindx.manager.ui.model.CatalogModel
 
 /** A recipe names one catalog model; anything else fails clearly (never a different model). */
 object RecipeSetup {
-    fun match(catalog: List<CatalogModel>, suggestedModelId: String): CatalogModel? =
-        catalog.firstOrNull { it.id == suggestedModelId }
+    fun match(catalog: List<CatalogModel>, suggestedModelId: String): CatalogModel? = catalog.firstOrNull { it.id == suggestedModelId }
 
-    fun missingText(suggestedModelId: String): String =
-        if (suggestedModelId.isBlank()) "No model was suggested." else "'$suggestedModelId' is not in the model catalog."
+    fun missingText(suggestedModelId: String): String = if (suggestedModelId.isBlank()) "No model was suggested." else "'$suggestedModelId' is not in the model catalog."
 }
 
 @Composable

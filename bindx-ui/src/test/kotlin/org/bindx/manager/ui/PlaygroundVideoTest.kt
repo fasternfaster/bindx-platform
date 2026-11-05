@@ -3,8 +3,8 @@ package org.bindx.manager.ui
 import org.bindx.manager.ui.components.playground.ChatRole
 import org.bindx.manager.ui.components.playground.PlaygroundChatMessage
 import org.bindx.manager.ui.components.playground.PlaygroundVideo
-import org.bindx.runtime.common.attachment.VideoClipFrames
 import org.bindx.manager.ui.model.PlaygroundModel
+import org.bindx.runtime.common.attachment.VideoClipFrames
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

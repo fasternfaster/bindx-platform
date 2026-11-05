@@ -234,7 +234,7 @@ fun TestWorkspaceSection(
                                         .background(Color(0xFF141414), RoundedCornerShape(12.dp))
                                         .verticalScroll(rememberScrollState()),
                                 ) {
-                                    val pgKeys = { m: PlaygroundModel -> ModelListKeys(ModalityTags.of(m.modality, m.modalitiesCsv), m.displayName, m.sizeBytes) }
+                                    val pgKeys = PlaygroundModel::toModelListKeys
                                     val pgFilters = availableModalityFilters(models.map { pgKeys(it).tags })
                                     ModalityFilterBar(
                                         sortFirst = true,
@@ -242,8 +242,9 @@ fun TestWorkspaceSection(
                                         available = pgFilters,
                                         modelCount = models.size,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        keyedModels = models.map(pgKeys),
                                     )
-                                    filterAndSortModels(models, pgFilterState.filterIn(pgFilters), pgFilterState.sort, pgKeys).forEach { model ->
+                                    filterAndSortModels(models, pgFilterState, pgKeys, pgFilters).forEach { model ->
                                         BindXModelCard(
                                             name = model.displayName,
                                             detail = playgroundDetail(model),

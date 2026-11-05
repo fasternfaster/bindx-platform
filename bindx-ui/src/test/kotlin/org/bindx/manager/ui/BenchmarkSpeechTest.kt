@@ -71,7 +71,8 @@ class BenchmarkSpeechTest {
         assertEquals("kokoro::B", live.uniqueKey)
         assertTrue(live.isModelAvailable)
         val gone = BenchmarkResultCodec.resolveCandidate(
-            "old::A", emptyList(),
+            "old::A",
+            emptyList(),
             SavedCandidateResultData(candidateKey = "old::A", displayLabel = "Old (A)", modality = Modality.TTS),
         )
         assertFalse(gone.isModelAvailable)

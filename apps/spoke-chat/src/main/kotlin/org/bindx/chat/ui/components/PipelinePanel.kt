@@ -301,6 +301,10 @@ internal fun pickListKeys(model: ModelOption) = org.bindx.runtime.common.ui.Mode
     org.bindx.runtime.common.ui.ModalityTags.of(model.modality, model.modalitiesCsv),
     model.name,
     model.sizeBytes,
+    model.format.ifBlank { "GGUF" },
+    org.bindx.runtime.common.ui.detectHardwareBackendTags(model.id, model.modality, model.format.ifBlank { "GGUF" }, model.acceleration),
+    model.tier,
+    org.bindx.runtime.common.ui.resolveDefaultCurrentAccel(model.id, model.modality, model.format.ifBlank { "GGUF" }, model.acceleration),
 )
 
 /** Pick-list filter + sort; platform rows (system voice / recognizer) stay first, unfiltered. */
@@ -311,6 +315,15 @@ internal fun filterPickList(
 ): List<ModelOption> {
     val (platform, installed) = models.partition { SpeechInCatalog.isPlatformRow(it) }
     return platform + org.bindx.runtime.common.ui.filterAndSortModels(installed, filter, sort, ::pickListKeys)
+}
+
+internal fun filterPickList(
+    models: List<ModelOption>,
+    state: org.bindx.runtime.common.ui.ModalityListState,
+    availableModalities: List<org.bindx.runtime.common.ui.ModalityFilter>? = null,
+): List<ModelOption> {
+    val (platform, installed) = models.partition { SpeechInCatalog.isPlatformRow(it) }
+    return platform + org.bindx.runtime.common.ui.filterAndSortModels(installed, state, ::pickListKeys, availableModalities)
 }
 
 /**
@@ -549,7 +562,12 @@ fun PipelinePickList(
         // EPIC_MULTIMODAL_UX: same modality filter / sort bar as the Hub (shown from 4 models up).
         val filterState = org.bindx.runtime.common.ui.rememberModalityListState()
         val available = org.bindx.runtime.common.ui.availableModalityFilters(models.map { pickListKeys(it).tags })
-        org.bindx.runtime.common.ui.ModalityFilterBar(state = filterState, available = available, modelCount = models.size)
+        org.bindx.runtime.common.ui.ModalityFilterBar(
+            state = filterState,
+            available = available,
+            modelCount = models.size,
+            keyedModels = models.map(::pickListKeys),
+        )
         val pickListContext = androidx.compose.ui.platform.LocalContext.current
         val isTtsPicker = activeModality == ParkingModality.TTS || title.equals("Speech out", ignoreCase = true)
         val isSttPicker = activeModality == ParkingModality.STT || title.equals("Speech in", ignoreCase = true)
@@ -569,7 +587,7 @@ fun PipelinePickList(
             isVisionPicker -> available.filter { it == org.bindx.runtime.common.ui.ModalityFilter.ALL || it == org.bindx.runtime.common.ui.ModalityFilter.MULTIMODAL || it == org.bindx.runtime.common.ui.ModalityFilter.VISION }
             else -> available
         }
-        filterPickList(models, filterState.filterIn(availableFilters), filterState.sort).forEach { model ->
+        filterPickList(models, filterState, availableFilters).forEach { model ->
             val isCurrentTextModel = referenceTextModel != null && (model.id.equals(referenceTextModel.id, ignoreCase = true) || model.name.equals(referenceTextModel.name, ignoreCase = true))
             val candidateActiveModalities: Set<ParkingModality>? = when {
                 isTextPicker -> buildSet {

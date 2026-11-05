@@ -34,5 +34,4 @@ fun rememberLiveThermalSnapshot(intervalMs: Long = LIVE_THERMAL_POLL_MS): Hardwa
 }
 
 /** Two lines: SoC on top, battery below. */
-fun formatThermalChip(snapshot: HardwareThermalMonitor.ThermalSnapshot): String =
-    "SoC %.1f\u00B0C\nBat %.1f\u00B0C".format(snapshot.socTempCelsius, snapshot.batteryTempCelsius)
+fun formatThermalChip(snapshot: HardwareThermalMonitor.ThermalSnapshot): String = "SoC %.1f\u00B0C\nBat %.1f\u00B0C".format(snapshot.socTempCelsius, snapshot.batteryTempCelsius)

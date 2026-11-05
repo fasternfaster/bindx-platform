@@ -364,18 +364,17 @@ class SafModelLoader(
         const val PREF_SCANNED_FOLDER_TOTAL_BYTES = "scanned_folder_total_bytes"
         const val PREF_DETECTED_DUPLICATES_JSON = "detected_duplicate_models_json"
 
-        fun findDuplicateModelGroups(discovered: List<LocalModelEntity>): List<DuplicateModelGroup> =
-            discovered
-                .distinctBy { it.fileUriString }
-                .groupBy { it.modelId }
-                .filter { (_, list) -> list.size > 1 }
-                .map { (modelId, list) ->
-                    DuplicateModelGroup(
-                        modelId = modelId,
-                        displayName = list.first().displayName,
-                        copies = list,
-                    )
-                }
+        fun findDuplicateModelGroups(discovered: List<LocalModelEntity>): List<DuplicateModelGroup> = discovered
+            .distinctBy { it.fileUriString }
+            .groupBy { it.modelId }
+            .filter { (_, list) -> list.size > 1 }
+            .map { (modelId, list) ->
+                DuplicateModelGroup(
+                    modelId = modelId,
+                    displayName = list.first().displayName,
+                    copies = list,
+                )
+            }
 
         fun getDetectedDuplicates(context: Context): List<DuplicateModelGroup> = runCatching {
             val raw = context.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)

@@ -4,8 +4,8 @@ import org.bindx.core.Modality
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SpeechModelSelectionTest {

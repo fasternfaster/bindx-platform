@@ -187,4 +187,5 @@ class ConversationEngineTest {
             ConversationEngine.systemText("Be brief.", describeImage = true, imageCount = 2),
             ConversationEngine.systemText("Be brief.", describeImage = true, imageCount = 2, earlierImages = 0),
         )
-    }}
+    }
+}

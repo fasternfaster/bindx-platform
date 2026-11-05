@@ -16,12 +16,15 @@ import org.junit.Test
 
 /** Copy MD per modality: same visible columns as the matrix, one row per result, task-specific input label. */
 class BenchmarkCopyMarkdownTest {
-    private fun result(task: BenchmarkTask, modality: String, turn: TurnResult, error: String? = null, accel: String? = null) =
-        BenchmarkCandidateResult(
-            BenchmarkCandidate(PlaygroundModel(id = "m", displayName = "Model A", modality = modality), acceleration = accel),
-            task = task, turns = listOf(turn), totalTokens = turn.tokens, totalDurationMs = turn.durationMs,
-            isFinished = error == null, errorMessage = error,
-        )
+    private fun result(task: BenchmarkTask, modality: String, turn: TurnResult, error: String? = null, accel: String? = null) = BenchmarkCandidateResult(
+        BenchmarkCandidate(PlaygroundModel(id = "m", displayName = "Model A", modality = modality), acceleration = accel),
+        task = task,
+        turns = listOf(turn),
+        totalTokens = turn.tokens,
+        totalDurationMs = turn.durationMs,
+        isFinished = error == null,
+        errorMessage = error,
+    )
 
     private fun cells(line: String) = line.trim().removePrefix("|").removeSuffix("|").split(Regex("(?<!\\\\)\\|")).map { it.trim() }
 
@@ -32,7 +35,8 @@ class BenchmarkCopyMarkdownTest {
         val table = lines.filter { it.startsWith("|") }
         val evalShown = task == BenchmarkTask.TEXT && results.any { r -> r.turns.any { it.evalPassed != null } }
         val visible = BenchmarkMatrixColumns.visible(
-            matrixColumnsFor(results, inputs.size, results.any { it.totalThoughtTokens > 0 }, evalShown), hidden,
+            matrixColumnsFor(results, inputs.size, results.any { it.totalThoughtTokens > 0 }, evalShown),
+            hidden,
         ).map { it.title }
         assertEquals(visible, cells(table[0]))
         assertEquals(results.size, table.size - 2)

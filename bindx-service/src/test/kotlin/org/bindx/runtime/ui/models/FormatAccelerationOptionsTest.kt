@@ -155,4 +155,5 @@ class FormatAccelerationOptionsTest {
             AccelerationPreference.AUTO,
             ModelTuningPrefs.resolveAccelerationPreference(prefs, "bonsai", format = "GGUF"),
         )
-    }}
+    }
+}

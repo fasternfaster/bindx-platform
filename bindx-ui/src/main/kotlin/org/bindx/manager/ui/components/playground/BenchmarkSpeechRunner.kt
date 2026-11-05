@@ -85,11 +85,14 @@ internal suspend fun runTtsBenchmarkTurn(
                     }
                     payload.append(event.text)
                 }
+
                 is InferenceEvent.Complete -> {
                     peakRssKb = event.stats?.peakRssKb ?: 0L
                     generationMs = event.stats?.generationMs ?: 0L
                 }
+
                 is InferenceEvent.Error -> streamError = event.message
+
                 else -> {}
             }
         }
@@ -244,11 +247,14 @@ internal suspend fun runSttBenchmarkTurn(
                     transcript.append(event.text)
                     onToken(start, firstToken, tokens, transcript.toString())
                 }
+
                 is InferenceEvent.Complete -> {
                     peakRssKb = event.stats?.peakRssKb ?: 0L
                     generationMs = event.stats?.generationMs ?: 0L
                 }
+
                 is InferenceEvent.Error -> streamError = event.message
+
                 else -> {}
             }
         }

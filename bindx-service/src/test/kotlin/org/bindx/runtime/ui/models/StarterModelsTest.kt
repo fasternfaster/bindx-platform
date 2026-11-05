@@ -10,8 +10,7 @@ import org.junit.Test
 class StarterModelsTest {
     private val text = File("src/main/assets/" + StarterModels.ASSET).readText()
 
-    private fun err(mutate: (JSONObject) -> Unit): String =
-        runCatching { StarterModels.parse(JSONObject(text).also(mutate).toString()) }.exceptionOrNull()?.message.orEmpty()
+    private fun err(mutate: (JSONObject) -> Unit): String = runCatching { StarterModels.parse(JSONObject(text).also(mutate).toString()) }.exceptionOrNull()?.message.orEmpty()
 
     @Test
     fun shippedStarterPackParsesAndMatchesInstalledByKey() {

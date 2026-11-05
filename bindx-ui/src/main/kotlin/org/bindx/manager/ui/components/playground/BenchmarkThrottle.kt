@@ -136,10 +136,9 @@ object BenchmarkThrottle {
     }
 
     /** One log line per thermal sample, so the SoC plateau can be lined up with the thermal status afterwards. */
-    fun logLine(socC: Float, batC: Float, status: Int?, headroom: Float?, label: String?): String =
-        "BENCH_THERMAL soc=${String.format(java.util.Locale.US, "%.1f", socC)} bat=${String.format(java.util.Locale.US, "%.1f", batC)} " +
-            "status=${statusName(status)}(${status ?: "-"}) headroom=${headroom?.let { String.format(java.util.Locale.US, "%.3f", it) } ?: "-"}" +
-            (label?.let { " event=\"$it\"" } ?: "")
+    fun logLine(socC: Float, batC: Float, status: Int?, headroom: Float?, label: String?): String = "BENCH_THERMAL soc=${String.format(java.util.Locale.US, "%.1f", socC)} bat=${String.format(java.util.Locale.US, "%.1f", batC)} " +
+        "status=${statusName(status)}(${status ?: "-"}) headroom=${headroom?.let { String.format(java.util.Locale.US, "%.3f", it) } ?: "-"}" +
+        (label?.let { " event=\"$it\"" } ?: "")
 }
 
 /**
@@ -150,8 +149,10 @@ object BenchmarkThrottle {
 class TurnThermalTracker(startStatus: Int?) {
     @Volatile var maxStatus: Int? = startStatus
         private set
+
     @Volatile var minHeadroom: Float? = null
         private set
+
     @Volatile var maxHeadroom: Float? = null
         private set
 

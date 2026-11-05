@@ -133,8 +133,7 @@ object TtsAudioHelper {
         return DecodedWav(pcm, sampleRate, channels, bitsPerSample)
     }
 
-    fun createWavHeader(pcmSize: Int, sampleRate: Int = 22050, channels: Int = 1, bitsPerSample: Int = 16): ByteArray =
-        WavCodec.createWavHeader(pcmSize, sampleRate, channels, bitsPerSample)
+    fun createWavHeader(pcmSize: Int, sampleRate: Int = 22050, channels: Int = 1, bitsPerSample: Int = 16): ByteArray = WavCodec.createWavHeader(pcmSize, sampleRate, channels, bitsPerSample)
 
     /**
      * Rewrites a streamed WAV whose data-chunk size is the unknown-length sentinel, or any

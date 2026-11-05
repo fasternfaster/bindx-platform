@@ -16,8 +16,7 @@ import org.junit.Test
 class GgufAudioProjectorTest {
     private class Kv(val key: String, val type: Int, val value: ByteArray)
 
-    private fun le(size: Int, fill: ByteBuffer.() -> Unit): ByteArray =
-        ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).apply(fill).array()
+    private fun le(size: Int, fill: ByteBuffer.() -> Unit): ByteArray = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).apply(fill).array()
 
     private fun str(s: String): ByteArray {
         val b = s.toByteArray(Charsets.UTF_8)
@@ -42,8 +41,7 @@ class GgufAudioProjectorTest {
     private fun b(key: String, v: Boolean) = Kv(key, 7, byteArrayOf(if (v) 1 else 0))
     private fun u32(key: String, v: Int) = Kv(key, 4, le(4) { putInt(v) })
 
-    private fun inspect(bytes: ByteArray) =
-        WeightFileInspector.inspectGgufInfo(ByteArrayInputStream(bytes), "mmproj-gemma-4-E2B-it-Q8_0.gguf")
+    private fun inspect(bytes: ByteArray) = WeightFileInspector.inspectGgufInfo(ByteArrayInputStream(bytes), "mmproj-gemma-4-E2B-it-Q8_0.gguf")
 
     @Test
     fun gemma4MixedProjectorReportsAudio() {

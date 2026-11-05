@@ -19,11 +19,9 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class PlaygroundAudioTest {
-    private fun model(modality: String, csv: String, id: String = "gemma-4-E2B-it") =
-        PlaygroundModel(id = id, displayName = id, modality = modality, modalitiesCsv = csv)
+    private fun model(modality: String, csv: String, id: String = "gemma-4-E2B-it") = PlaygroundModel(id = id, displayName = id, modality = modality, modalitiesCsv = csv)
 
-    private fun request(prompt: String = "") =
-        InferenceRequest(requestId = "r1", prompt = prompt, modality = Modality.TEXT_LLM, preferredModelId = "gemma-4-E2B-it")
+    private fun request(prompt: String = "") = InferenceRequest(requestId = "r1", prompt = prompt, modality = Modality.TEXT_LLM, preferredModelId = "gemma-4-E2B-it")
 
     private fun clipOf(seconds: Double, rate: Int = AudioMemoryHelper.SAMPLE_RATE): ByteArray {
         val wav = AudioMemoryHelper.toWavPcm16(FloatArray((seconds * AudioMemoryHelper.SAMPLE_RATE).toInt()) { 0.25f })
@@ -108,14 +106,23 @@ class PlaygroundAudioTest {
     @Test
     fun noClipsLeavesTheRequestAsItIs() {
         val base = request("hi")
-        assertSame(base, PlaygroundAudio.withAudio(base, emptyList()) { _, _ -> fail("attached nothing"); base })
+        assertSame(
+            base,
+            PlaygroundAudio.withAudio(base, emptyList()) { _, _ ->
+                fail("attached nothing")
+                base
+            },
+        )
     }
 
     @Test
     fun elevenClipsFailBeforeAnyRegionIsMade() {
         val clips = List(11) { PlaygroundAudio.clipFromWav(clipOf(0.5)) }
         try {
-            PlaygroundAudio.withAudio(request(), clips) { _, _ -> fail("attach ran"); request() }
+            PlaygroundAudio.withAudio(request(), clips) { _, _ ->
+                fail("attach ran")
+                request()
+            }
             fail("11 clips accepted")
         } catch (e: IllegalArgumentException) {
             assertTrue(e.message!!, e.message!!.contains("Too many audio clips"))

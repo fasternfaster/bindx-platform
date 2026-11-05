@@ -458,8 +458,7 @@ object AudioDecoder {
         return out
     }
 
-    fun createWavHeader(pcmSize: Int, sampleRate: Int = 16000, channels: Int = 1, bitsPerSample: Int = 16): ByteArray =
-        WavCodec.createWavHeader(pcmSize, sampleRate, channels, bitsPerSample)
+    fun createWavHeader(pcmSize: Int, sampleRate: Int = 16000, channels: Int = 1, bitsPerSample: Int = 16): ByteArray = WavCodec.createWavHeader(pcmSize, sampleRate, channels, bitsPerSample)
 
     fun pcmRms(buf: ShortArray, n: Int = buf.size): Double = WavCodec.pcmRms(buf, n)
 

@@ -73,8 +73,7 @@ class EpContextModel private constructor(
          * When [expectedInputs] is given, the graph's declared input profile must match it or the
          * session is closed and loading fails.
          */
-        fun open(dir: File, expectedInputs: Map<String, LongArray>? = null): EpContextModel =
-            openWrapper(File(dir, "model.onnx"), File(dir, "model.bin"), expectedInputs)
+        fun open(dir: File, expectedInputs: Map<String, LongArray>? = null): EpContextModel = openWrapper(File(dir, "model.onnx"), File(dir, "model.bin"), expectedInputs)
 
         /**
          * Opens [wrapper] on the QNN HTP backend. [contextBin] must sit beside it; ORT loads whichever
@@ -167,8 +166,11 @@ class EpContextModel private constructor(
         val type = inputTypes.getValue(name)
         return when (type) {
             OnnxJavaType.FLOAT -> OnnxTensor.createTensor(env, FloatBuffer.wrap(data as FloatArray), shape)
+
             OnnxJavaType.INT32 -> OnnxTensor.createTensor(env, IntBuffer.wrap(data as IntArray), shape)
+
             OnnxJavaType.INT64 -> OnnxTensor.createTensor(env, LongBuffer.wrap(data as LongArray), shape)
+
             OnnxJavaType.BOOL -> {
                 val bytes = data as ByteArray
                 val buf = ByteBuffer.allocateDirect(bytes.size)
@@ -176,6 +178,7 @@ class EpContextModel private constructor(
                 buf.rewind()
                 OnnxTensor.createTensor(env, buf, shape, OnnxJavaType.BOOL)
             }
+
             else -> throw IllegalArgumentException("$name input type $type is not supported")
         }
     }

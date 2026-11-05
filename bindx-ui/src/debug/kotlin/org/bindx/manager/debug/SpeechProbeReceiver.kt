@@ -36,11 +36,13 @@ class SpeechProbeReceiver : BroadcastReceiver() {
             try {
                 when (intent.getStringExtra("op")) {
                     "tts" -> tts(app, intent.getStringExtra("text") ?: "The quick brown fox jumps over the lazy dog.", intent.getStringExtra("voice"))
+
                     "stt" -> stt(
                         app,
                         PlatformFileSpeechRecognizer.Feed.valueOf(intent.getStringExtra("feed") ?: "FAST"),
                         intent.getIntExtra("repeat", 1).coerceIn(1, 10),
                     )
+
                     else -> Log.e(TAG, "PROBE_ERROR unknown op ${intent.getStringExtra("op")}")
                 }
             } catch (e: Throwable) {

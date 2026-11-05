@@ -24,16 +24,23 @@ import org.bindx.runtime.R
 import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.ModelListKeys
+import org.bindx.runtime.common.ui.availableHardwareBackendFilters
 import org.bindx.runtime.common.ui.availableModalityFilters
+import org.bindx.runtime.common.ui.detectHardwareBackendTags
 import org.bindx.runtime.common.ui.filterAndSortModels
 import org.bindx.runtime.common.ui.rememberModalityListState
+import org.bindx.runtime.common.ui.resolveDefaultCurrentAccel
 import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.engine.AccelerationPreference
+import org.bindx.runtime.engine.HardwareAssetMatrix
+import org.bindx.runtime.engine.OptimizationTier
 import org.bindx.runtime.storage.SafModelLoader
 import org.bindx.runtime.ui.dashboard.ModelStorageCard
-import org.bindx.runtime.ui.dashboard.formatTotalModelStorageSummary
 import org.bindx.runtime.ui.dashboard.rememberScannedFolderTotalBytes
 import org.bindx.runtime.ui.dashboard.resolveTotalModelStorageBytes
 import org.bindx.runtime.ui.models.ModelItemRow
+import org.bindx.runtime.ui.models.ModelTuningPrefs
+import org.bindx.runtime.ui.models.detectModelFormat
 import org.bindx.runtime.ui.models.rememberModelCacheRevision
 
 @Composable
@@ -65,13 +72,59 @@ fun ModelsTabContent(
             scannedTotalBytes = scannedTotalBytes,
         )
     }
-    val totalSummaryText = remember(effectiveTotalBytes, models.size) {
-        formatTotalModelStorageSummary(effectiveTotalBytes, models.size)
-    }
+    val tuningPrefs = remember { ModelTuningPrefs.prefs(context) }
     val filterState = rememberModalityListState()
-    val modelKeys = { m: LocalModelEntity -> ModelListKeys(ModalityTags.of(m.modality, m.modalitiesCsv), m.displayName, m.sizeBytes) }
-    val availableFilters = availableModalityFilters(models.map { modelKeys(it).tags })
-    val shownModels = filterAndSortModels(models, filterState.filterIn(availableFilters), filterState.sort, modelKeys)
+    val modelKeys = { m: LocalModelEntity ->
+        val fmt = detectModelFormat(m.fileUriString, m.modality)
+        val accelPref = ModelTuningPrefs.resolveAccelerationPreference(tuningPrefs, m.modelId)
+        val preferredBackend = when (accelPref) {
+            AccelerationPreference.PREFER_GPU -> "GPU"
+            AccelerationPreference.CPU_ONLY -> "CPU"
+            AccelerationPreference.PREFER_NPU -> "NPU"
+            AccelerationPreference.AUTO -> null
+        }
+        val optReport = HardwareAssetMatrix.evaluate(
+            modelUriOrPath = m.fileUriString,
+            hasSidecar = m.hasSidecar,
+            modality = m.modality,
+            activeBackend = preferredBackend,
+            preference = accelPref,
+        )
+        val currentAccel = when (optReport.tier) {
+            OptimizationTier.FULLY_ACCELERATED -> when {
+                optReport.badge.contains("NPU", ignoreCase = true) -> "NPU"
+                optReport.badge.contains("GPU", ignoreCase = true) -> "GPU"
+                else -> "NPU"
+            }
+
+            OptimizationTier.SUB_OPTIMAL_FALLBACK,
+            OptimizationTier.PLATFORM_NATIVE,
+            -> "CPU"
+        }.ifBlank { resolveDefaultCurrentAccel(m.fileUriString, m.modality, fmt, preferredBackend) }
+        ModelListKeys(
+            tags = ModalityTags.of(m.modality, m.modalitiesCsv),
+            name = m.displayName,
+            sizeBytes = m.sizeBytes,
+            format = fmt,
+            backendTags = detectHardwareBackendTags(
+                uriOrPath = m.fileUriString,
+                modality = m.modality,
+                format = fmt,
+                activeOrPreferredBackend = preferredBackend,
+            ),
+            tier = m.tier,
+            currentAccel = currentAccel,
+        )
+    }
+    val keyedAll = models.map { modelKeys(it) }
+    val availableFilters = availableModalityFilters(keyedAll.map { it.tags })
+    val availableHardware = availableHardwareBackendFilters(keyedAll.map { it.backendTags })
+    val shownModels = filterAndSortModels(
+        items = models,
+        state = filterState,
+        keys = modelKeys,
+        availableModalities = availableFilters,
+    )
     val cacheRevision = rememberModelCacheRevision()
     LazyColumn(
         modifier = modifier
@@ -172,20 +225,6 @@ fun ModelsTabContent(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = totalSummaryText,
-                    fontSize = 12.sp,
-                    color = Color(0xFFB0BEC5),
-                )
-                if (models.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        "Tap for more details",
-                        fontSize = 12.sp,
-                        color = Color(0xFF888888),
-                    )
-                }
             }
         }
 
@@ -256,9 +295,15 @@ fun ModelsTabContent(
                 }
             }
         } else {
-            // EPIC_MULTIMODAL_UX: filter / sort by modality (shared bar, also in Manager and Spoke).
+            // EPIC_MULTIMODAL_UX & AST-05.3: hierarchical filter / sort by modality, tier, format, and hardware backend.
             item(key = "modality-filter") {
-                ModalityFilterBar(state = filterState, available = availableFilters, modelCount = models.size)
+                ModalityFilterBar(
+                    state = filterState,
+                    available = availableFilters,
+                    modelCount = models.size,
+                    availableHardware = availableHardware,
+                    keyedModels = keyedAll,
+                )
             }
             items(shownModels, key = { it.modelId }) { model ->
                 ModelItemRow(

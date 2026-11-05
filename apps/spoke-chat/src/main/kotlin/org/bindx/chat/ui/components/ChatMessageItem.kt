@@ -704,6 +704,7 @@ private fun BranchSwitcher(
 }
 
 /** Modality icon for an assistant bubble heading (SPOKE-07.1 chrome alignment). */
+
 /** The prompt turn's Read line: the finished prefill, else the live tick. Null when metrics are off. */
 internal fun userTurnMetricsLine(showMetrics: Boolean, finishedRead: String?, liveRead: () -> String?): String? {
     if (!showMetrics) return null

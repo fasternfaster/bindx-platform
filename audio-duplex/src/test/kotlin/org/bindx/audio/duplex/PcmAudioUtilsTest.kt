@@ -128,9 +128,8 @@ class PcmAudioUtilsTest {
         assertEquals(pcm.size * 2, upsampled.size)
     }
 
-    private fun le32(wav: ByteArray, at: Int): Int =
-        (wav[at].toInt() and 0xff) or
-            ((wav[at + 1].toInt() and 0xff) shl 8) or
-            ((wav[at + 2].toInt() and 0xff) shl 16) or
-            ((wav[at + 3].toInt() and 0xff) shl 24)
+    private fun le32(wav: ByteArray, at: Int): Int = (wav[at].toInt() and 0xff) or
+        ((wav[at + 1].toInt() and 0xff) shl 8) or
+        ((wav[at + 2].toInt() and 0xff) shl 16) or
+        ((wav[at + 3].toInt() and 0xff) shl 24)
 }

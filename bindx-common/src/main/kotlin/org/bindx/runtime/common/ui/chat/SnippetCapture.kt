@@ -35,8 +35,7 @@ object SnippetCaptureText {
     const val TITLE = "Snippet Capture (16 kHz Mono)"
     const val RECORD = "Record Snippet"
 
-    fun button(isRecording: Boolean, elapsedSec: Int, maxSec: Int): String =
-        if (isRecording) "Stop (${elapsedSec}s / ${maxSec}s)" else RECORD
+    fun button(isRecording: Boolean, elapsedSec: Int, maxSec: Int): String = if (isRecording) "Stop (${elapsedSec}s / ${maxSec}s)" else RECORD
 }
 
 /**

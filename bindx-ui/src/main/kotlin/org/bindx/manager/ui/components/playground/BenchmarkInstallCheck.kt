@@ -10,8 +10,7 @@ object BenchmarkInstallCheck {
     const val SKIPPED_NOT_INSTALLED = "Skipped: not installed"
 
     /** Platform engines (Android STT / TTS) are part of the OS, not runtime installs. */
-    fun isInstalled(model: PlaygroundModel, installedIds: Set<String>): Boolean =
-        model.format.equals("PLATFORM", ignoreCase = true) || model.id in installedIds
+    fun isInstalled(model: PlaygroundModel, installedIds: Set<String>): Boolean = model.format.equals("PLATFORM", ignoreCase = true) || model.id in installedIds
 
     /**
      * Null when [candidate] is installed and should run. Otherwise the result to show:

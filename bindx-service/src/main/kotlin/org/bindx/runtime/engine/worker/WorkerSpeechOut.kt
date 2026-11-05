@@ -61,37 +61,44 @@ internal fun WorkerTextTurn.speakOut(
     var staged = ByteArray(0)
     var firstAudioAt = 0L
     val wav = try {
-        llama.speechOut(text, voice.locale, voice.gender, maxFrames, -1, object : LlamaEngine.SpeechOutProgress {
-            override fun onFrame(n: Int): Boolean {
-                frames = n
-                return !isCancelled()
-            }
+        llama.speechOut(
+            text,
+            voice.locale,
+            voice.gender,
+            maxFrames,
+            -1,
+            object : LlamaEngine.SpeechOutProgress {
+                override fun onFrame(n: Int): Boolean {
+                    frames = n
+                    return !isCancelled()
+                }
 
-            override fun onPcm(pcm: ByteArray, sampleRate: Int): Boolean {
-                if (isCancelled()) return false
-                if (pcm.isEmpty() || sampleRate <= 0) return true
-                if (firstAudioAt == 0L) firstAudioAt = System.currentTimeMillis()
-                if (!prefixSent) {
-                    pipe.writeLane2("data:audio/wav;base64,")
-                    chunks++
-                    prefixSent = true
+                override fun onPcm(pcm: ByteArray, sampleRate: Int): Boolean {
+                    if (isCancelled()) return false
+                    if (pcm.isEmpty() || sampleRate <= 0) return true
+                    if (firstAudioAt == 0L) firstAudioAt = System.currentTimeMillis()
+                    if (!prefixSent) {
+                        pipe.writeLane2("data:audio/wav;base64,")
+                        chunks++
+                        prefixSent = true
+                    }
+                    val merged = if (staged.isEmpty()) pcm else staged + pcm
+                    val usable = merged.size - merged.size % 3
+                    if (usable > 0) {
+                        val slice = if (usable == merged.size) merged else merged.copyOf(usable)
+                        pipe.writeLane2(
+                            android.util.Base64.encodeToString(
+                                slice,
+                                android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING,
+                            ),
+                        )
+                        chunks++
+                    }
+                    staged = if (usable == merged.size) ByteArray(0) else merged.copyOfRange(usable, merged.size)
+                    return true
                 }
-                val merged = if (staged.isEmpty()) pcm else staged + pcm
-                val usable = merged.size - merged.size % 3
-                if (usable > 0) {
-                    val slice = if (usable == merged.size) merged else merged.copyOf(usable)
-                    pipe.writeLane2(
-                        android.util.Base64.encodeToString(
-                            slice,
-                            android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING,
-                        ),
-                    )
-                    chunks++
-                }
-                staged = if (usable == merged.size) ByteArray(0) else merged.copyOfRange(usable, merged.size)
-                return true
-            }
-        })
+            },
+        )
     } catch (e: IllegalStateException) {
         if (isCancelled()) throw CancellationException("Speech-out stopped by user")
         Log.e(tag, "TEST_LFM3_TTS_FAIL ${e.message}")
@@ -113,7 +120,7 @@ internal fun WorkerTextTurn.speakOut(
     pipe.close()
     val promptTokens = llama.countTokens(text).coerceAtLeast(1)
     val audit = JSONObject()
-        .put("responseText", "[LFM3 speech-out ${voice.id}: ${audioMs} ms, $frames frames]")
+        .put("responseText", "[LFM3 speech-out ${voice.id}: $audioMs ms, $frames frames]")
         .put("audioFile", file.absolutePath)
         .put("audioBytes", wav.size.toLong())
         .put("completionTokens", frames.coerceAtLeast(1))

@@ -4,8 +4,6 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
-import java.io.File
-import java.util.UUID
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,6 +11,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -89,6 +89,7 @@ internal class BenchmarkWorkspaceState(
     internal var benchmarkSettings by mutableStateOf(initialConfig?.settings ?: BenchmarkSettings())
     internal var isSettingsFullScreen by mutableStateOf(false)
     internal var showThermalDialog by mutableStateOf(false)
+
     /** Null opens the recent suite (every model and the cooldown). A candidate key opens that model's run only. */
     internal var thermalGraphModelKey by mutableStateOf<String?>(null)
 
@@ -146,8 +147,10 @@ internal class BenchmarkWorkspaceState(
     )
     internal var pendingRemoval by mutableStateOf<BenchmarkEntries.Removal?>(null)
     internal var pendingDeleteConfig by mutableStateOf<SavedBenchmarkConfig?>(null)
+
     /** Another benchmark the user picked while this one still has unsaved results or a running suite. */
     internal var pendingOpen by mutableStateOf<SavedBenchmarkConfig?>(null)
+
     /** Bumped when a suite is abandoned so its late updates cannot land on the benchmark opened next. */
     internal var runEpoch by mutableIntStateOf(0)
 }
@@ -226,10 +229,12 @@ internal fun BenchmarkWorkspaceState.onVideoPicked(uri: Uri) {
             Toast.makeText(context, "Remove the images before adding a video.", Toast.LENGTH_LONG).show()
             return
         }
+
         benchmarkImages.any { it.isVideo } -> {
             Toast.makeText(context, "A benchmark carries one video.", Toast.LENGTH_LONG).show()
             return
         }
+
         !ImageAttachmentHelper.canAddAttachment(benchmarkImages.size) -> {
             Toast.makeText(context, ImageAttachmentPicker.limitMessage(), Toast.LENGTH_LONG).show()
             return

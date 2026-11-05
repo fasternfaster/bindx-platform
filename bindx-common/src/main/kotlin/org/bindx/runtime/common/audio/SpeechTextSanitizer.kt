@@ -673,5 +673,4 @@ object SpeechTextSanitizer {
     }
 
     fun chunkTextForTts(text: String, maxChars: Int = 180): List<String> = TtsTextChunker.chunkTextForTts(text, maxChars)
-
 }

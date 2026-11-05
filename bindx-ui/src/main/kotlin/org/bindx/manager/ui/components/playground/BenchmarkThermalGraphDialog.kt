@@ -190,7 +190,7 @@ fun BenchmarkThermalGraphPanel(
                         modifier = Modifier
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(if (showThresholds) Color(0xFF00E676) else Color.Gray)
+                            .background(if (showThresholds) Color(0xFF00E676) else Color.Gray),
                     )
                     Text(
                         text = "Thresholds",
@@ -477,78 +477,78 @@ fun BenchmarkThermalGraphPanel(
             }
         }
 
-                // Table below listing #, Model / Event Description, Temp, Time
-                val eventPoints = remember(points) { points.filter { it.eventLabel != null } }
-                if (eventPoints.isNotEmpty()) {
-                    Column(
+        // Table below listing #, Model / Event Description, Temp, Time
+        val eventPoints = remember(points) { points.filter { it.eventLabel != null } }
+        if (eventPoints.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .background(Color(0xFF141418), RoundedCornerShape(6.dp))
+                    .padding(8.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF1E1E24), RoundedCornerShape(4.dp))
+                        .padding(vertical = 4.dp, horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("#", color = Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
+                    Text("Event Description", color = Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("Temp", color = Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+
+                val startTs = points.firstOrNull()?.timestampMs ?: 0L
+                eventPoints.forEachIndexed { idx, ep ->
+                    val relSec = ((ep.timestampMs - startTs) / 1000L).coerceAtLeast(0L)
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f)
-                            .background(Color(0xFF141418), RoundedCornerShape(6.dp))
-                            .padding(8.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                            .padding(vertical = 2.dp, horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(Color(0xFF1E1E24), RoundedCornerShape(4.dp))
-                                .padding(vertical = 4.dp, horizontal = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                        Surface(
+                            shape = CircleShape,
+                            color = if (ep.isCooldown) Color(0xFF00B0FF) else Color(0xFF00E676),
+                            modifier = Modifier.size(17.dp),
                         ) {
-                            Text("#", color = Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
-                            Text("Event Description", color = Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            Text("Temp", color = Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-
-                        val startTs = points.firstOrNull()?.timestampMs ?: 0L
-                        eventPoints.forEachIndexed { idx, ep ->
-                            val relSec = ((ep.timestampMs - startTs) / 1000L).coerceAtLeast(0L)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 2.dp, horizontal = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (ep.isCooldown) Color(0xFF00B0FF) else Color(0xFF00E676),
-                                    modifier = Modifier.size(17.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                        Text(
-                                            text = "${idx + 1}",
-                                            color = Color.Black,
-                                            fontSize = 8.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                            style = LocalTextStyle.current.copy(
-                                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(
-                                                    includeFontPadding = false,
-                                                ),
-                                                lineHeight = 10.sp,
-                                            ),
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                                 Text(
-                                    text = ep.eventLabel.orEmpty(),
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    text = "SoC ${String.format("%.1f", ep.tempCelsius)}°C | Bat ${String.format("%.1f", ep.batteryTempCelsius)}°C (${relSec}s)",
-                                    color = if (ep.tempCelsius >= 50f || ep.batteryTempCelsius >= 40f) Color(0xFFFF5252) else Color(0xFF00E676),
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
+                                    text = "${idx + 1}",
+                                    color = Color.Black,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    style = LocalTextStyle.current.copy(
+                                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(
+                                            includeFontPadding = false,
+                                        ),
+                                        lineHeight = 10.sp,
+                                    ),
                                 )
                             }
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = ep.eventLabel.orEmpty(),
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = "SoC ${String.format("%.1f", ep.tempCelsius)}°C | Bat ${String.format("%.1f", ep.batteryTempCelsius)}°C (${relSec}s)",
+                            color = if (ep.tempCelsius >= 50f || ep.batteryTempCelsius >= 40f) Color(0xFFFF5252) else Color(0xFF00E676),
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                        )
                     }
                 }
+            }
+        }
     }
 }

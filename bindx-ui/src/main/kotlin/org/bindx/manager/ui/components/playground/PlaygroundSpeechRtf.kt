@@ -24,11 +24,9 @@ data class SpeechRtf(
     val rtfText: String get() = rtf?.let { BenchmarkSpeech.rtfText(it) } ?: "n/a"
 
     companion object {
-        fun runtime(stats: InferenceStats?, audioMs: Long, totalMs: Long) =
-            SpeechRtf(generationMs = stats?.generationMs ?: 0L, audioMs = audioMs, totalMs = totalMs, wallClock = false)
+        fun runtime(stats: InferenceStats?, audioMs: Long, totalMs: Long) = SpeechRtf(generationMs = stats?.generationMs ?: 0L, audioMs = audioMs, totalMs = totalMs, wallClock = false)
 
-        fun wallClock(totalMs: Long, audioMs: Long) =
-            SpeechRtf(generationMs = totalMs, audioMs = audioMs, totalMs = totalMs, wallClock = true)
+        fun wallClock(totalMs: Long, audioMs: Long) = SpeechRtf(generationMs = totalMs, audioMs = audioMs, totalMs = totalMs, wallClock = true)
 
         /** Several runtime turns over one recording (STT chunks): n/a when any turn did not report. */
         fun sum(parts: List<SpeechRtf>): SpeechRtf = SpeechRtf(

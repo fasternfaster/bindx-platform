@@ -157,9 +157,9 @@ Native inference engines map `.gguf` model files into process virtual memory usi
 ###### req-ast-01-7
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-7) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Shipped 2026-11-03. Calculates and surfaces total aggregate disk footprint of discovered weights, shards, manifests, companions, and sidecars in the Models tab header and Model Storage section. SafModelLoaderTest and ModelStorageSummaryTest passed.
+**Notes:** Shipped 2026-11-04. Calculates and surfaces total aggregate disk footprint of discovered weights, shards, manifests, companions, and sidecars in the Model Storage Directories section. SafModelLoaderTest and ModelStorageSummaryTest passed.
 **Summary:** Scanned Storage Directory Total Footprint Reporting
-*   **Total Scanned Folder Footprint ([`AST-01.7`](#req-ast-01-7)):** The SAF directory scanner traverses all registered tree URIs and internal model directories to calculate the cumulative storage footprint of all discovered weight files, component shards (STT/TTS ONNX models), manifests, paired `mmproj`/`mtp` companions, and JSON sidecars. The total combined disk consumption (e.g., *"Total Model Storage: 4.8 GB across 5 models"*) and per-folder summaries are reported reactively in the Models tab header and Model Storage section, updating immediately on scan completion and model deletion.
+*   **Total Scanned Folder Footprint ([`AST-01.7`](#req-ast-01-7)):** The SAF directory scanner traverses all registered tree URIs and internal model directories to calculate the cumulative storage footprint of all discovered weight files, component shards (STT/TTS ONNX models), manifests, paired `mmproj`/`mtp` companions, and JSON sidecars. The total combined disk consumption (e.g., *"Total Model Storage: 4.8 GB across 5 models"*) and per-folder summaries are reported reactively in the Model Storage Directories section at the bottom of the Models tab, updating immediately on scan completion and model deletion.
 
 ---
 
@@ -475,7 +475,7 @@ When the BindX runtime or required model is absent, the SDK surfaces a standardi
 
 ## AST-05 Model Selection Governance & UI Filtering
 ###### req-ast-05
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Structured assignment, granular enable toggles, and modern card UI.[cite: [5](../TRACE.md#cite-5)]
 **Cites:** [cite: [5](../TRACE.md#cite-5)]
@@ -500,26 +500,26 @@ Users can toggle loaded models globally or per calling application. Disabled mod
 
 ### AST-05.3 Models Tab Redesign (Sort & Filter)
 ###### req-ast-05-3
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Dynamic sorting bar and modality/hardware filter chips bar.
+**Notes:** Shipped 2026-11-04. Shared hierarchical filter and sort bar (`ModalityFilterBar`) across BindX Service, Model Manager, and Spoke Chat (`ModalityFilterTest`, `PickListFilterTest`).
 **Summary:** Models Tab Sort & Filter Redesign
 
 #### AST-05.3.1 Top-Level Sort Bar
 ###### req-ast-05-3-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-3-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-3-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Default Modality -> Size descending; options for Name and Format.
+**Notes:** Shipped 2026-11-04. Right-aligned `Sort:` button with key selection (`A-Z`, `Modality`, `Size`, `Format`, `Tier`) and ascending/descending arrow toggle (`↑`/`↓`) (`ModalityFilterTest`).
 **Summary:** Dynamic Sort Bar (Modality+Size, Name, Format)
-*   **Top-Level Sort Bar ([`AST-05.3.1`](#req-ast-05-3-1)):** Default order: Modality (`TEXT_LLM` $\rightarrow$ `VISION` $\rightarrow$ `AUDIO` $\rightarrow$ `IMAGE`) $\rightarrow$ File Size (Descending). Additional options: Name (A-Z), File Size, and File Format (`.gguf`, `.litertlm`, `.onnx`, `.bin`).
+*   **Top-Level Sort Bar ([`AST-05.3.1`](#req-ast-05-3-1)):** Right-aligned `"Sort: <Key> ↑/↓"` button that opens a sort popover to toggle ascending/descending order (`↑` / `↓`, e.g., `A-Z` / `Z-A`) or choose a sort key (`A-Z`, `Modality` $\rightarrow$ File Size descending, `Size`, `Format`, `Tier`).
 
 #### AST-05.3.2 Filter Chips Bar
 ###### req-ast-05-3-2
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-3-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-3-2) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Chips for Text/Vision/TTS/STT and NPU Ready/GPU/CPU.
+**Notes:** Shipped 2026-11-04. Hierarchical `"Show: All"` / `"Showing: ..."` filter menu with categories (`Modality`, `Tier`, `Format`, `Accel Capability`, `Current Accel`) and `Reset` (`ModalityFilterTest`).
 **Summary:** Filter Chips Bar (Modality & Backend Chips)
-*   **Filter Chips Bar ([`AST-05.3.2`](#req-ast-05-3-2)):** Modality chips (`Text`, `Vision`, `TTS`, `STT`) and Hardware Backend chips (`NPU Ready`, `GPU`, `CPU`).
+*   **Filter Chips Bar ([`AST-05.3.2`](#req-ast-05-3-2)):** Left-aligned `"Show: All"` button that opens a hierarchical category menu (`Modality`, `Tier`, `Format`, `Accel Capability`, `Current Accel`). Selecting a value adds it as a removable chip after `"Showing:"` (e.g., `"Showing: STT ×"`), and a top-level `Reset` action clears all active filters back to `"Show: All"`. Shared across BindX Service, Model Manager, and Spoke Chat.
 
 ### AST-05.4 Modern Model Card Component
 ###### req-ast-05-4
@@ -530,7 +530,6 @@ Users can toggle loaded models globally or per calling application. Disabled mod
 *   **Responsive 2-Line Layout:**
     *   **Top Line:** Model display name (with subtle 18x18dp `⊘` icon-only pill and card dimming if disabled), IBM Carbon modality task icon, and format/library badge (`GGUF`, `LiteRT`, `GGML`, `ONNX`, `Safetensors`, `BIN`).
     *   **Bottom Line:** File size, compiled shader cache size (scanned from `litert_cache/` or runtime storage), context window, tier badge with upward-filling horizontal 4-bar indicator, and compact target chip (`🟢 NPU`, `🟢 GPU`, `🟢 CPU`, `🟡 CPU`, turning to muted `⚪ Disabled` when disabled), dynamically reflecting tuning acceleration preferences (`Prefer GPU` $\rightarrow$ `🟢 GPU`) per [`ENG-16.1`](SPEC_ENG.md#req-eng-16-1) / [`AST-05.4.2`](#req-ast-05-4-2) (chosen path, not a false Fallback label; immediate refresh on save).
-    *   **Header Helper:** Subtle `"Tap for more details"` prompt under the Installed Models header.
     *   **Details Sheet:** Tapping opens storage paths, persistent disable toggles, rename/delete actions, and parameter tuning knobs.
 
 #### AST-05.4.1 Reactive Model Card Cache Invalidation
@@ -557,9 +556,9 @@ Replaces verbose block explanation paragraphs across catalog and settings screen
 
 ### AST-05.6 Hardware-Asset UI Recommendations
 ###### req-ast-05-6
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-6) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-6) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Recommends models and runtime targets based on detected chipset.
+**Notes:** Shipped 2026-11-04. Recommends models and runtime targets based on detected chipset (`HardwareAssetMatrix.preDownloadRecommendation`, `ModalityFilterTest`).
 **Summary:** Hardware-Asset Pre-Download SoC Recommendations
 Pre-download chipset detection recommends `.serialized.bin` / LiteRT NPU for Qualcomm Hexagon targets, and GGUF/CPU for unaccelerated SoCs.
 

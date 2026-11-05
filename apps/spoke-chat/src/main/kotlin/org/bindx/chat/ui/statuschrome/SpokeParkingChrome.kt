@@ -29,11 +29,10 @@ const val SPOKE_SWAP_DURATION_MS: Int = 2500
 const val SPOKE_RESIDENCY_POLL_MS: Long = 2_000L
 
 /** Hub modality codes to parking icons. An unknown code fails: Hub and Spoke ship together. */
-fun parkingResidents(codes: List<String>): Set<ParkingModality> =
-    codes.filterNot { it.startsWith(COUPLED_PREFIX) }.mapTo(linkedSetOf()) { code ->
-        ParkingModality.fromHubCode(code)
-            ?: throw IllegalArgumentException("Unknown resident modality '$code'")
-    }
+fun parkingResidents(codes: List<String>): Set<ParkingModality> = codes.filterNot { it.startsWith(COUPLED_PREFIX) }.mapTo(linkedSetOf()) { code ->
+    ParkingModality.fromHubCode(code)
+        ?: throw IllegalArgumentException("Unknown resident modality '$code'")
+}
 
 /** Hub prefix for the modalities the resident text model serves itself (WorkerResidencyMirror.coupledEntry). */
 const val COUPLED_PREFIX = "COUPLED:"
@@ -108,12 +107,14 @@ fun rememberSpokeParkingSlots(
         val hub = hubStatus
         when {
             hub == null -> hubProgress.snapTo(1f)
+
             hub.code == InferenceStatus.LOADING_WEIGHTS -> {
                 // Cross-modality: corridor over one duration. Same icon: unload then load, two.
                 val duration = if (hub.isCrossModalitySwap) swapDurationMs else swapDurationMs * 2
                 hubProgress.snapTo(0f)
                 hubProgress.animateTo(1f, tween(durationMillis = duration, easing = LinearEasing))
             }
+
             else -> hubProgress.snapTo(1f)
         }
     }

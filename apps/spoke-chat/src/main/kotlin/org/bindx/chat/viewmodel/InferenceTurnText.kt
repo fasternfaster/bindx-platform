@@ -1,11 +1,11 @@
 package org.bindx.chat.viewmodel
 
 import android.content.Context
+import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.routing.ImageGenTurn
-import org.bindx.chat.data.AttachmentItem
 import org.bindx.core.FrameMemoryHelper
 
 /** Prompt, context-count, attachment and think-block helpers for Spoke turns (moved from InferenceCoordinator's companion, Sprint 26). */
@@ -60,6 +60,7 @@ internal object InferenceTurnText {
      * Context total the engine published for the last finished reply on the active thread.
      * 0 when that reply has none, or a Context Memory Anchor came after it.
      */
+
     /**
      * One line per finished turn for the Context Capacity gauge and the assistant heading.
      * `source` says where the gauge number came from: engine_complete (stats total),

@@ -49,19 +49,17 @@ class BatteryLifecycleTelemetryLogger(
         @Volatile
         private var defaultInstance: BatteryLifecycleTelemetryLogger? = null
 
-        fun getInstance(context: Context): BatteryLifecycleTelemetryLogger {
-            return defaultInstance ?: synchronized(this) {
-                defaultInstance ?: run {
-                    val baseDir = try {
-                        val dir = context.filesDir
-                        if (dir != null && dir.path.isNotEmpty()) dir else File(System.getProperty("java.io.tmpdir", "."), "bindx_telemetry")
-                    } catch (_: Throwable) {
-                        File(System.getProperty("java.io.tmpdir", "."), "bindx_telemetry")
-                    }
-                    BatteryLifecycleTelemetryLogger(
-                        File(baseDir, TELEMETRY_DIR_NAME),
-                    ).also { defaultInstance = it }
+        fun getInstance(context: Context): BatteryLifecycleTelemetryLogger = defaultInstance ?: synchronized(this) {
+            defaultInstance ?: run {
+                val baseDir = try {
+                    val dir = context.filesDir
+                    if (dir != null && dir.path.isNotEmpty()) dir else File(System.getProperty("java.io.tmpdir", "."), "bindx_telemetry")
+                } catch (_: Throwable) {
+                    File(System.getProperty("java.io.tmpdir", "."), "bindx_telemetry")
                 }
+                BatteryLifecycleTelemetryLogger(
+                    File(baseDir, TELEMETRY_DIR_NAME),
+                ).also { defaultInstance = it }
             }
         }
     }

@@ -60,9 +60,13 @@ object BenchmarkEntryState {
         val msg = r?.let { BenchmarkErrors.message(it) }
         return when {
             r?.skippedReason != null -> EntryStateChip(EntryState.SKIPPED, "Skipped: not installed")
+
             msg != null -> EntryStateChip(EntryState.FAILED, "Failed: " + BenchmarkErrors.shorten(msg, ERROR_CHARS))
+
             r != null && r.isFinished -> null
+
             r != null && r.turns.isNotEmpty() -> EntryStateChip(EntryState.PARTIAL, "Partial")
+
             // Never run: no Results available says it; not installed: the Not installed chip does.
             else -> null
         }

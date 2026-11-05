@@ -9,6 +9,13 @@ enum class OptimizationTier {
     PLATFORM_NATIVE, // Tier 3: .gguf on Tensor/MediaTek/Exynos/standard SoC
 }
 
+/** Pre-download SoC recommendation for a catalog model (`AST-05.6`). */
+data class SocModelRecommendation(
+    val badge: String,
+    val detail: String,
+    val isNpuRecommended: Boolean,
+)
+
 data class OptimizationReport(
     val tier: OptimizationTier,
     val badge: String,
@@ -39,6 +46,59 @@ object HardwareAssetMatrix {
         Build.SOC_MODEL.uppercase()
     } else {
         Build.HARDWARE.uppercase()
+    }
+
+    /**
+     * Pre-download chipset recommendation (`AST-05.6`):
+     * Recommends `.serialized.bin` / LiteRT NPU for Qualcomm Hexagon flagship targets, and GGUF/CPU for unaccelerated SoCs.
+     */
+    fun preDownloadRecommendation(
+        downloadUrlOrPath: String,
+        modality: String? = null,
+        socModel: String = getSocModel(),
+    ): SocModelRecommendation {
+        val npuCapable = isSnapdragonFlagship(socModel)
+        val clean = downloadUrlOrPath.lowercase().substringBefore('?').substringBefore('#')
+        val mod = modality?.trim()?.uppercase().orEmpty()
+        val isLiteRt = clean.endsWith(".litertlm") || clean.endsWith(".tflite")
+        val isSerializedBin = clean.endsWith(".serialized.bin") ||
+            clean.endsWith("genie_config.json") ||
+            clean.contains("geniex") ||
+            clean.contains("qairt")
+        val isNpuAsset = isLiteRt || isSerializedBin
+        val isLlmOrVision = mod.isEmpty() || mod in setOf("TEXT_LLM", "TEXT", "LLM", "VISION", "MULTIMODAL")
+
+        return when {
+            npuCapable && isNpuAsset -> SocModelRecommendation(
+                badge = "⚡ Hexagon NPU Ready ($socModel)",
+                detail = "Recommended for $socModel: runs on Qualcomm Hexagon NPU via LiteRT / QNN.",
+                isNpuRecommended = true,
+            )
+
+            npuCapable && isLlmOrVision -> SocModelRecommendation(
+                badge = "🟢 GGUF GPU / CPU ($socModel)",
+                detail = "Runs on $socModel via Adreno GPU (OpenCL) or KleidiAI CPU; .litertlm / .serialized.bin NPU builds are also supported on this SoC.",
+                isNpuRecommended = false,
+            )
+
+            npuCapable -> SocModelRecommendation(
+                badge = "🟢 On-Device Ready ($socModel)",
+                detail = "Optimized for $socModel on-device execution.",
+                isNpuRecommended = false,
+            )
+
+            !npuCapable && isNpuAsset -> SocModelRecommendation(
+                badge = "🟡 NPU Target (GGUF/CPU recommended)",
+                detail = "Detected SoC (${socModel.ifBlank { "Standard" }}) has no Hexagon HTP profile; prefer GGUF/CPU models.",
+                isNpuRecommended = false,
+            )
+
+            else -> SocModelRecommendation(
+                badge = "🟢 Recommended for CPU (KleidiAI / NEON)",
+                detail = "Recommended GGUF / ONNX / GGML format for ${socModel.ifBlank { "this device" }} CPU execution.",
+                isNpuRecommended = false,
+            )
+        }
     }
 
     fun evaluate(
@@ -103,15 +163,24 @@ object HardwareAssetMatrix {
         val tier =
             when {
                 isNpuDedicatedImage -> OptimizationTier.FULLY_ACCELERATED
+
                 isNonLlm -> OptimizationTier.PLATFORM_NATIVE
+
                 cpuChosen -> OptimizationTier.PLATFORM_NATIVE
+
                 // GGUF (llama.cpp OpenCL) on the Adreno GPU is accelerated, not a CPU fallback.
                 !isNpuModel && isGpuActive -> OptimizationTier.FULLY_ACCELERATED
+
                 isFlagshipSnapdragon && isNpuModel && isGpuActive -> OptimizationTier.FULLY_ACCELERATED
+
                 isFlagshipSnapdragon && isNpuModel && isExplicitCpu -> OptimizationTier.SUB_OPTIMAL_FALLBACK
+
                 isFlagshipSnapdragon && isNpuModel && isQnnActive != false -> OptimizationTier.FULLY_ACCELERATED
+
                 isFlagshipSnapdragon && isNpuModel && isQnnActive == false -> OptimizationTier.SUB_OPTIMAL_FALLBACK
+
                 isFlagshipSnapdragon && !isNpuModel && ggufAcceleratorMissed -> OptimizationTier.SUB_OPTIMAL_FALLBACK
+
                 else -> OptimizationTier.PLATFORM_NATIVE
             }
 

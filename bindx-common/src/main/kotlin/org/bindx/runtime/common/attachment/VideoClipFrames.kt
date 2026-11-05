@@ -24,9 +24,8 @@ object VideoClipFrames {
 
     class Clip(val durationMs: Long, val width: Int, val height: Int)
 
-    fun isVideo(mime: String?, name: String?): Boolean =
-        mime.orEmpty().startsWith("video/") ||
-            name.orEmpty().substringAfterLast('.', "").lowercase() in VIDEO_EXTENSIONS
+    fun isVideo(mime: String?, name: String?): Boolean = mime.orEmpty().startsWith("video/") ||
+        name.orEmpty().substringAfterLast('.', "").lowercase() in VIDEO_EXTENSIONS
 
     /** Sample times from the clip start: one every 1/fps s, at most the frame cap, at least one. */
     fun sampleTimesUs(durationMs: Long): List<Long> {
@@ -193,7 +192,9 @@ object VideoClipFrames {
         } catch (e: RuntimeException) {
             throw IllegalArgumentException("Could not read the clip's audio: ${e.message}", e)
         } finally {
-            try { codec?.stop() } catch (_: RuntimeException) {}
+            try {
+                codec?.stop()
+            } catch (_: RuntimeException) {}
             codec?.release()
             extractor.release()
         }
@@ -211,6 +212,7 @@ object VideoClipFrames {
             samples[a] * (1 - frac) + samples[b] * frac
         }
     }
+
     /** A poster frame of the clip, longest edge at most [maxEdge], or null when it cannot be read. */
     fun thumbnail(context: Context, uri: Uri, maxEdge: Int): Bitmap? {
         val retriever = MediaMetadataRetriever()
@@ -225,13 +227,13 @@ object VideoClipFrames {
             retriever.release()
         }
     }
+
     /**
      * One frame near [us]. The exact-time seek is slow and can return null on a long-GOP or hardware-decoded
      * clip, so it falls back to the nearest sync frame, scaled, then unscaled.
      */
-    private fun frameAt(retriever: MediaMetadataRetriever, us: Long, w: Int, h: Int): Bitmap? =
-        retriever.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST, w, h)
-            ?: retriever.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, w, h)
-            ?: retriever.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+    private fun frameAt(retriever: MediaMetadataRetriever, us: Long, w: Int, h: Int): Bitmap? = retriever.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST, w, h)
+        ?: retriever.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, w, h)
+        ?: retriever.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
     private val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "mkv", "webm", "3gp", "avi")
 }

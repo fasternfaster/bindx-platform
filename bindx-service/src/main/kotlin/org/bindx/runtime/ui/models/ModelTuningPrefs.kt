@@ -35,6 +35,7 @@ object ModelTuningPrefs {
      * declares ([contextWindow]) capped at [DECLARED_N_CTX_CAP]; with a sidecar (or nothing declared) the hub
      * default [DEFAULT_N_CTX] as before.
      */
+
     /** Where the tuning sheet's recommended context comes from (matches [modelDefaultNCtx]). */
     fun contextSourceLabel(contextWindow: Int, hasSidecar: Boolean): String = when {
         hasSidecar && contextWindow > 0 -> "from sidecar metadata"
@@ -42,8 +43,7 @@ object ModelTuningPrefs {
         else -> "default for modality"
     }
 
-    fun modelDefaultNCtx(contextWindow: Int, hasSidecar: Boolean): Int =
-        if (!hasSidecar && contextWindow >= 512) contextWindow.coerceAtMost(DECLARED_N_CTX_CAP) else DEFAULT_N_CTX
+    fun modelDefaultNCtx(contextWindow: Int, hasSidecar: Boolean): Int = if (!hasSidecar && contextWindow >= 512) contextWindow.coerceAtMost(DECLARED_N_CTX_CAP) else DEFAULT_N_CTX
 
     const val MAX_TOKENS_MIN = 256
     const val MAX_TOKENS_MAX = 32768

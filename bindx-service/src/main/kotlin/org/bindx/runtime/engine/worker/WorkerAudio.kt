@@ -33,11 +33,16 @@ internal object SpeechInTurn {
         llamaHasProjector: Boolean,
     ): String? = when {
         audioCount == 0 -> null
+
         liteRt && !liteRtHears -> "This LiteRT model has no audio encoder, so it cannot hear the ${clipNoun(audioCount)}."
+
         liteRt -> null
+
         llama && !llamaHasProjector ->
             "This model has no paired mmproj with an audio encoder, so it cannot hear the ${clipNoun(audioCount)}."
+
         llama -> null
+
         else -> "The loaded engine cannot take audio, so it cannot hear the ${clipNoun(audioCount)}."
     }
 
@@ -45,8 +50,7 @@ internal object SpeechInTurn {
      * A speech-in turn is never kept as a warm slot: its clips ride only on this turn, and the next
      * turn's history carries the transcript as text, so it would not describe this KV.
      */
-    fun commits(silent: Boolean, audioCount: Int, imageCount: Int, llama: Boolean, oneShot: Boolean): Boolean =
-        !silent && audioCount == 0 && (imageCount == 0 || llama) && !oneShot
+    fun commits(silent: Boolean, audioCount: Int, imageCount: Int, llama: Boolean, oneShot: Boolean): Boolean = !silent && audioCount == 0 && (imageCount == 0 || llama) && !oneShot
 
     /**
      * A silent turn with clips is an STT transcription (Sprint 22 Task 15): the same loaded weights hear the
@@ -61,9 +65,11 @@ internal object SpeechInTurn {
      * text-prompt prefill, and the audio preprocess (mel) and audio-embedding prefill, which the runtime
      * does not time apart. 0 (shown as n/a) when not a transcription or the encode time was not reported.
      */
-    fun asrGenerationMs(transcription: Boolean, audioEncodeMs: Long, durationMs: Long, ttftMs: Long): Long =
-        if (!transcription || audioEncodeMs <= 0L || ttftMs < 0L) 0L
-        else audioEncodeMs + (durationMs - ttftMs).coerceAtLeast(0L)
+    fun asrGenerationMs(transcription: Boolean, audioEncodeMs: Long, durationMs: Long, ttftMs: Long): Long = if (!transcription || audioEncodeMs <= 0L || ttftMs < 0L) {
+        0L
+    } else {
+        audioEncodeMs + (durationMs - ttftMs).coerceAtLeast(0L)
+    }
 
     /**
      * The chat slot after a transcription. It is never committed and never switched, so a restored KV leaves

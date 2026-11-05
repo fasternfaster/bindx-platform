@@ -41,8 +41,7 @@ object BenchmarkVisionInputs {
     const val MAX_ATTACHMENTS: Int = ImageAttachmentHelper.MAX_ATTACHMENTS
 
     /** Request modality for a turn: VISION when image or video frames ride along, else the model's own. */
-    fun requestModality(primary: String, hasImages: Boolean): String =
-        if (hasImages) Modality.VISION else primary.ifBlank { Modality.TEXT_LLM }
+    fun requestModality(primary: String, hasImages: Boolean): String = if (hasImages) Modality.VISION else primary.ifBlank { Modality.TEXT_LLM }
 
     /**
      * Image and video items are on only when every model in the benchmark supports that input.
@@ -109,8 +108,11 @@ object BenchmarkVisionInputs {
             when {
                 kind == BenchmarkImage.KIND_DOCUMENT && text.isNotEmpty() ->
                     BenchmarkImage(name, uri, BenchmarkImage.KIND_DOCUMENT, text)
+
                 uri.isBlank() -> null
+
                 kind == BenchmarkImage.KIND_VIDEO -> BenchmarkImage(name, uri, BenchmarkImage.KIND_VIDEO)
+
                 else -> BenchmarkImage(name, uri, BenchmarkImage.KIND_IMAGE)
             }
         }

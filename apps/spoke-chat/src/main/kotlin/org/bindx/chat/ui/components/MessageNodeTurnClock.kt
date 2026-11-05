@@ -4,15 +4,14 @@ import org.bindx.chat.data.MessageNode
 import org.bindx.runtime.common.stats.TurnPhaseMarks
 import org.bindx.runtime.common.stats.TurnPhases
 
-fun MessageNode.bubbleTimerMarks(): TurnPhaseMarks =
-    TurnPhaseMarks(
-        waitStartedAtMs = bubbleWaitStartedAtMs,
-        readStartedAtMs = bubbleReadStartedAtMs,
-        generateStartedAtMs = bubbleGenerateStartedAtMs,
-        hadLoad = bubbleHadLoad,
-        readEndedAtMs = bubbleReadEndedAtMs,
-        answered = bubbleAnswered,
-    )
+fun MessageNode.bubbleTimerMarks(): TurnPhaseMarks = TurnPhaseMarks(
+    waitStartedAtMs = bubbleWaitStartedAtMs,
+    readStartedAtMs = bubbleReadStartedAtMs,
+    generateStartedAtMs = bubbleGenerateStartedAtMs,
+    hadLoad = bubbleHadLoad,
+    readEndedAtMs = bubbleReadEndedAtMs,
+    answered = bubbleAnswered,
+)
 
 fun MessageNode.shiftBubbleTimer(marks: TurnPhaseMarks): Boolean {
     if (

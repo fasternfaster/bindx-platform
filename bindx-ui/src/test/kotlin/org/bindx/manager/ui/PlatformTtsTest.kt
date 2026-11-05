@@ -19,7 +19,10 @@ import org.junit.Test
 
 class PlatformTtsTest {
     private val platform = PlaygroundModel(
-        id = PlatformTts.MODEL_ID, displayName = "Android Platform TextToSpeech", modality = Modality.TTS, format = "PLATFORM",
+        id = PlatformTts.MODEL_ID,
+        displayName = "Android Platform TextToSpeech",
+        modality = Modality.TTS,
+        format = "PLATFORM",
     )
 
     @Test

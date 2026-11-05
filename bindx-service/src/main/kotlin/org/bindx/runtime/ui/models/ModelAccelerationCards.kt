@@ -76,6 +76,7 @@ internal fun allowedAccelerationPreferences(
         } else {
             setOf(AccelerationPreference.AUTO, AccelerationPreference.CPU_ONLY)
         }
+
     else -> ALL_ACCEL_PREFERENCES
 }
 
@@ -103,6 +104,7 @@ internal fun unavailableAccelerationReason(
             } else {
                 "Unavailable for GGUF - no Adreno OpenCL GPU found on this device (CPU only)."
             }
+
         else -> "Unavailable for this model format."
     }
 }
@@ -123,6 +125,7 @@ internal fun ModelAccelerationCards(
                 } else {
                     "GGUF runs on CPU via llama.cpp - only Auto and CPU Only are selectable"
                 }
+
             else -> "Choose execution target or let BindX pick the fastest"
         }
     Column {

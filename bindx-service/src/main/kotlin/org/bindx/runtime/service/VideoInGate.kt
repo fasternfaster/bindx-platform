@@ -33,6 +33,5 @@ object VideoInGate {
         return null
     }
 
-    fun seesVideo(modalitiesCsv: String?): Boolean =
-        modalitiesCsv.orEmpty().split(',').any { it.trim().equals(Lfm3Family.VIDEO_TAG, ignoreCase = true) }
+    fun seesVideo(modalitiesCsv: String?): Boolean = modalitiesCsv.orEmpty().split(',').any { it.trim().equals(Lfm3Family.VIDEO_TAG, ignoreCase = true) }
 }

@@ -160,59 +160,58 @@ fun BenchmarkSettingsFullScreen(
 
             // Text generation knobs. Speech has its own longest-answer slider below.
             if (task == BenchmarkTask.TEXT) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionHeading("Sampling", BenchmarkAboutAssets.SAMPLING)
-                SettingSliderRow(
-                    label = "Longest answer allowed",
-                    valueText = "$maxTokens tokens",
-                    value = maxTokens.toFloat(),
-                    valueRange = BenchmarkTokenRange.MIN.toFloat()..BenchmarkTokenRange.MAX.toFloat(),
-                    step = BenchmarkTokenRange.STEP,
-                    onValueChange = { maxTokens = BenchmarkTokenRange.snap(it.roundToInt()) },
-                )
-                SettingSliderRow(
-                    label = "Temperature",
-                    valueText = String.format("%.2f", temperature),
-                    value = temperature,
-                    valueRange = 0.0f..BenchmarkTokenRange.TEMP_MAX,
-                    step = 0,
-                    onValueChange = { temperature = (it * 100).roundToInt() / 100f },
-                )
-                VarietyAndFocus(topK, topP, onTopK = { topK = it }, onTopP = { topP = it })
-            }
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionHeading("Sampling", BenchmarkAboutAssets.SAMPLING)
+                    SettingSliderRow(
+                        label = "Longest answer allowed",
+                        valueText = "$maxTokens tokens",
+                        value = maxTokens.toFloat(),
+                        valueRange = BenchmarkTokenRange.MIN.toFloat()..BenchmarkTokenRange.MAX.toFloat(),
+                        step = BenchmarkTokenRange.STEP,
+                        onValueChange = { maxTokens = BenchmarkTokenRange.snap(it.roundToInt()) },
+                    )
+                    SettingSliderRow(
+                        label = "Temperature",
+                        valueText = String.format("%.2f", temperature),
+                        value = temperature,
+                        valueRange = 0.0f..BenchmarkTokenRange.TEMP_MAX,
+                        step = 0,
+                        onValueChange = { temperature = (it * 100).roundToInt() / 100f },
+                    )
+                    VarietyAndFocus(topK, topP, onTopK = { topK = it }, onTopP = { topP = it })
+                }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                SectionHeading("Thinking / Reasoning Tier", BenchmarkAboutAssets.THINKING)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    BenchmarkThought.TIERS.forEach { tier ->
-                        val isSelected = thoughtTier == tier
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) Color(0xFF1E3A2B) else Color(0xFF202024),
-                            border = BorderStroke(1.dp, if (isSelected) Color(0xFF00E676) else Color(0xFF333333)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { thoughtTier = tier },
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(vertical = 10.dp),
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionHeading("Thinking / Reasoning Tier", BenchmarkAboutAssets.THINKING)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        BenchmarkThought.TIERS.forEach { tier ->
+                            val isSelected = thoughtTier == tier
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSelected) Color(0xFF1E3A2B) else Color(0xFF202024),
+                                border = BorderStroke(1.dp, if (isSelected) Color(0xFF00E676) else Color(0xFF333333)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { thoughtTier = tier },
                             ) {
-                                Text(
-                                    text = tier,
-                                    color = if (isSelected) Color(0xFF00E676) else Color.LightGray,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(vertical = 10.dp),
+                                ) {
+                                    Text(
+                                        text = tier,
+                                        color = if (isSelected) Color(0xFF00E676) else Color.LightGray,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
-
             }
 
             if (task == BenchmarkTask.STT) {
@@ -386,23 +385,25 @@ fun BenchmarkSettingsFullScreen(
             }
 
             // Automated Verification (Eval): Text only (expected answers).
-            if (task == BenchmarkTask.TEXT) Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { enableAutomatedEval = !enableAutomatedEval }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                SectionHeading("Automated Answer Verification (Eval)", BenchmarkAboutAssets.EVAL, Modifier.weight(1f))
-                Switch(
-                    checked = enableAutomatedEval,
-                    onCheckedChange = { enableAutomatedEval = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color(0xFF00E676),
-                        checkedTrackColor = Color(0xFF1E3A2B),
-                    ),
-                )
+            if (task == BenchmarkTask.TEXT) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { enableAutomatedEval = !enableAutomatedEval }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    SectionHeading("Automated Answer Verification (Eval)", BenchmarkAboutAssets.EVAL, Modifier.weight(1f))
+                    Switch(
+                        checked = enableAutomatedEval,
+                        onCheckedChange = { enableAutomatedEval = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color(0xFF00E676),
+                            checkedTrackColor = Color(0xFF1E3A2B),
+                        ),
+                    )
+                }
             }
         }
 

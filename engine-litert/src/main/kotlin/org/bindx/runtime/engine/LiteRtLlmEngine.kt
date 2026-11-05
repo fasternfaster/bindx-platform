@@ -34,6 +34,7 @@ class LiteRtLlmEngine(
 ) : InferenceEngine {
     companion object {
         private const val TAG = "LiteRtLlmEngine"
+
         /** LiteRT-LM BenchmarkInfo mark timed around the audio encoder (runtime/core/session_basic.cc). */
         private const val AUDIO_ENCODE_MARK = "audio_executor"
 
@@ -91,10 +92,10 @@ class LiteRtLlmEngine(
         // drop sessions so the next turn opens a fresh conversation with the updated ConversationConfig.
         if (old != null && (
                 old.temperature != config.temperature ||
-                old.topP != config.topP ||
-                old.topK != config.topK ||
-                old.maxThoughtTokens != config.maxThoughtTokens
-            )
+                    old.topP != config.topP ||
+                    old.topK != config.topK ||
+                    old.maxThoughtTokens != config.maxThoughtTokens
+                )
         ) {
             Log.i(TAG, "Tuning parameters changed (thoughtBudget ${old.maxThoughtTokens}->${config.maxThoughtTokens}, temp ${old.temperature}->${config.temperature}); dropping warm LiteRT sessions")
             dropSessions()
@@ -519,7 +520,13 @@ class LiteRtLlmEngine(
         var hitMaxTokens = false
         val requestedThoughtBudget = activeConfig?.maxThoughtTokens ?: -1
         val thoughtCutByMaxTokens = maxTokens > 0 && requestedThoughtBudget > maxTokens
-        val allowedAnswerTokens = if (thoughtCutByMaxTokens) 512 else if (maxTokens > 0) maxTokens else 0
+        val allowedAnswerTokens = if (thoughtCutByMaxTokens) {
+            512
+        } else if (maxTokens > 0) {
+            maxTokens
+        } else {
+            0
+        }
         turnCounts = null
         val text = prompt.ifBlank { if (audioWav.isNotEmpty()) "Answer what I said." else "Describe this image." }
         val messages =
@@ -620,8 +627,7 @@ class LiteRtLlmEngine(
     }
 
     /** Milliseconds of the "audio_executor" benchmark mark; 0 when the turn encoded no audio. */
-    private fun audioEncodeMs(marks: Map<String, Double>): Long =
-        marks[AUDIO_ENCODE_MARK]?.takeIf { it > 0.0 }?.let { Math.round(it * 1000.0).coerceAtLeast(1L) } ?: 0L
+    private fun audioEncodeMs(marks: Map<String, Double>): Long = marks[AUDIO_ENCODE_MARK]?.takeIf { it > 0.0 }?.let { Math.round(it * 1000.0).coerceAtLeast(1L) } ?: 0L
 
     @OptIn(ExperimentalApi::class)
     private fun recordTurn(conv: Conversation, hitMaxTokens: Boolean = false) {

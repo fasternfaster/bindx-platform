@@ -25,8 +25,7 @@ class BenchmarkSttSampleAndControlsTest {
         assertEquals("after early nightfall", BenchmarkSttInputs.fromJson(BenchmarkSttInputs.toJson(listOf(edited)))[0].expectedTranscript)
     }
 
-    private fun cand(id: String, installed: Boolean = true) =
-        BenchmarkCandidate(PlaygroundModel(id = id, displayName = id, modality = Modality.STT), isModelAvailable = installed)
+    private fun cand(id: String, installed: Boolean = true) = BenchmarkCandidate(PlaygroundModel(id = id, displayName = id, modality = Modality.STT), isModelAvailable = installed)
 
     @Test
     fun everyTaskExposesTheSameRunControls() {

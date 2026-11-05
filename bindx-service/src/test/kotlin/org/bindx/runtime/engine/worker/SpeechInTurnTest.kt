@@ -1,11 +1,11 @@
 package org.bindx.runtime.engine.worker
 
+import org.bindx.runtime.engine.SessionSlotMemory
+import org.bindx.runtime.engine.SlotDecision
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.bindx.runtime.engine.SessionSlotMemory
-import org.bindx.runtime.engine.SlotDecision
 import org.junit.Test
 
 class SpeechInTurnTest {

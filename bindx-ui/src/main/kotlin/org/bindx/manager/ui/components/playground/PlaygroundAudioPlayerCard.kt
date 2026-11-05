@@ -157,8 +157,20 @@ fun PlaygroundAudioPlayerCard(
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Icon(
-                        if (livePlaying) Icons.Default.Stop else if (isPlaying) Icons.Default.Pause else Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = if (livePlaying) "Stop" else if (isPlaying) "Pause" else "Listen",
+                        if (livePlaying) {
+                            Icons.Default.Stop
+                        } else if (isPlaying) {
+                            Icons.Default.Pause
+                        } else {
+                            Icons.AutoMirrored.Filled.VolumeUp
+                        },
+                        contentDescription = if (livePlaying) {
+                            "Stop"
+                        } else if (isPlaying) {
+                            "Pause"
+                        } else {
+                            "Listen"
+                        },
                         tint = if (audioFile != null || livePlaying) Color(0xFF00E676) else Color.Gray,
                         modifier = Modifier.size(16.dp),
                     )

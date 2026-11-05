@@ -145,8 +145,7 @@ internal object ThinkingBudget {
         return ((i - 1) * THINKING_SLIDER_STEP).coerceAtMost(max)
     }
 
-    fun thinkingSliderFromDrag(rawIndex: Float, contextTokens: Int): Int =
-        thinkingValueAtIndex(rawIndex.roundToInt(), contextTokens)
+    fun thinkingSliderFromDrag(rawIndex: Float, contextTokens: Int): Int = thinkingValueAtIndex(rawIndex.roundToInt(), contextTokens)
 
     /** Nearest 512 step inside 0..[thinkingSliderMax]. Does not include unlimited. */
     fun snapThinkingSlider(value: Int, contextTokens: Int): Int {
@@ -187,6 +186,5 @@ internal object ThinkingBudget {
         return value.coerceIn(0, thinkingCustomRoom(contextTokens))
     }
 
-    private fun share(contextTokens: Int, numerator: Int, denominator: Int): Int =
-        (contextTokens.toLong() * numerator / denominator).toInt()
+    private fun share(contextTokens: Int, numerator: Int, denominator: Int): Int = (contextTokens.toLong() * numerator / denominator).toInt()
 }

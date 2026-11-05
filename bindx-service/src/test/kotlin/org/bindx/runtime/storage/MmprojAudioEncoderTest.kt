@@ -33,10 +33,22 @@ class MmprojAudioEncoderTest {
             str(k)
             out.write(le(4).putInt(type).array())
         }
-        fun s(k: String, v: String) = apply { key(k, 8); str(v) }
-        fun u32(k: String, v: Int) = apply { key(k, 4); out.write(le(4).putInt(v).array()) }
-        fun f32(k: String, v: Float) = apply { key(k, 6); out.write(le(4).putFloat(v).array()) }
-        fun bool(k: String, v: Boolean) = apply { key(k, 7); out.write(if (v) 1 else 0) }
+        fun s(k: String, v: String) = apply {
+            key(k, 8)
+            str(v)
+        }
+        fun u32(k: String, v: Int) = apply {
+            key(k, 4)
+            out.write(le(4).putInt(v).array())
+        }
+        fun f32(k: String, v: Float) = apply {
+            key(k, 6)
+            out.write(le(4).putFloat(v).array())
+        }
+        fun bool(k: String, v: Boolean) = apply {
+            key(k, 7)
+            out.write(if (v) 1 else 0)
+        }
         fun f32s(k: String, vararg v: Float) = apply {
             key(k, 9)
             out.write(le(4).putInt(6).array())
@@ -65,8 +77,7 @@ class MmprojAudioEncoderTest {
         return g.bytes()
     }
 
-    private fun inspect(bytes: ByteArray) =
-        WeightFileInspector.inspectGgufInfo(ByteArrayInputStream(bytes), "mmproj-gemma-4-E2B-it-Q8_0.gguf")
+    private fun inspect(bytes: ByteArray) = WeightFileInspector.inspectGgufInfo(ByteArrayInputStream(bytes), "mmproj-gemma-4-E2B-it-Q8_0.gguf")
 
     @Test
     fun gemmaMmprojWithAudioEncoderHears() {
@@ -139,7 +150,8 @@ class MmprojAudioEncoderTest {
         for ((file, csv) in staged) {
             val info = FileInputStream(file).use { WeightFileInspector.inspectGgufInfo(it, file.name) }!!
             val got = ScannedModelAssembler.projectorModalitiesCsv(
-                "", Modality.TEXT_LLM,
+                "",
+                Modality.TEXT_LLM,
                 projectorHasAudio = info.hasAudioEncoder == true,
                 projectorHasVision = info.hasVisionEncoder ?: (info.hasAudioEncoder != true),
                 seesVideo = !file.name.contains("Audio"),

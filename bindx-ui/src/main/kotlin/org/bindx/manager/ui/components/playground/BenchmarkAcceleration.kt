@@ -22,13 +22,11 @@ object BenchmarkAcceleration {
     fun label(profile: String?): String = profile ?: UNKNOWN_LABEL
 
     /** Profile a new [model] entry starts on for [task]: the Hub's concrete backend when selectable, else null (never AUTO). */
-    fun defaultFor(model: PlaygroundModel, task: BenchmarkTask): String? =
-        model.acceleration.trim().uppercase()
-            .takeIf { task == BenchmarkTask.TEXT && it != Acceleration.AUTO && it in Acceleration.ALL && disabledReason(model, task, it) == null }
+    fun defaultFor(model: PlaygroundModel, task: BenchmarkTask): String? = model.acceleration.trim().uppercase()
+        .takeIf { task == BenchmarkTask.TEXT && it != Acceleration.AUTO && it in Acceleration.ALL && disabledReason(model, task, it) == null }
 
     /** New entry for [model] on [task], starting on [defaultFor]. */
-    fun newCandidate(model: PlaygroundModel, task: BenchmarkTask, voiceId: String? = null): BenchmarkCandidate =
-        BenchmarkCandidate(model, voiceId, acceleration = defaultFor(model, task))
+    fun newCandidate(model: PlaygroundModel, task: BenchmarkTask, voiceId: String? = null): BenchmarkCandidate = BenchmarkCandidate(model, voiceId, acceleration = defaultFor(model, task))
 
     /**
      * Saved text entries without a profile (the old "Hub" entry) or on AUTO become the backend they ran on when it was
@@ -63,26 +61,25 @@ object BenchmarkAcceleration {
     }
 
     /** True when [model] has a selectable profile on [task] (text models only). */
-    fun hasProfiles(model: PlaygroundModel, task: BenchmarkTask): Boolean =
-        PROFILES.any { disabledReason(model, task, it) == null }
+    fun hasProfiles(model: PlaygroundModel, task: BenchmarkTask): Boolean = PROFILES.any { disabledReason(model, task, it) == null }
 
     /** Next selectable profile not yet used by [model], or null. */
-    fun nextUnused(model: PlaygroundModel, task: BenchmarkTask, used: Collection<String?>): String? =
-        PROFILES.firstOrNull { it !in used && disabledReason(model, task, it) == null }
+    fun nextUnused(model: PlaygroundModel, task: BenchmarkTask, used: Collection<String?>): String? = PROFILES.firstOrNull { it !in used && disabledReason(model, task, it) == null }
 
     /**
      * Unsupported profiles (and every profile off the text task) revert to [defaultFor]; text entries without one get
      * it; duplicate entries of a model then collapse. Deleted models keep theirs.
      */
-    fun normalize(selected: List<BenchmarkCandidate>, task: BenchmarkTask): List<BenchmarkCandidate> =
-        selected.map { c ->
-            when {
-                !c.isModelAvailable -> c
-                c.acceleration == null || disabledReason(c.model, task, c.acceleration) != null ->
-                    c.copy(acceleration = defaultFor(c.model, task))
-                else -> c
-            }
-        }.distinctBy { it.uniqueKey }
+    fun normalize(selected: List<BenchmarkCandidate>, task: BenchmarkTask): List<BenchmarkCandidate> = selected.map { c ->
+        when {
+            !c.isModelAvailable -> c
+
+            c.acceleration == null || disabledReason(c.model, task, c.acceleration) != null ->
+                c.copy(acceleration = defaultFor(c.model, task))
+
+            else -> c
+        }
+    }.distinctBy { it.uniqueKey }
 
     /** "model::voice|accel=GPU" -> ("model::voice", "GPU"). */
     fun splitKey(key: String): Pair<String, String?> {
@@ -115,8 +112,7 @@ object BenchmarkAcceleration {
         }
     }
 
-    fun actualTier(r: BenchmarkCandidateResult): String =
-        r.turns.map { tierOf(it.backend) }.filter { it.isNotEmpty() }.distinct().joinToString("/")
+    fun actualTier(r: BenchmarkCandidateResult): String = r.turns.map { tierOf(it.backend) }.filter { it.isNotEmpty() }.distinct().joinToString("/")
 
     /** True when an explicit GPU / NPU / CPU request ran elsewhere (the daemon should have refused it). */
     fun isMismatch(r: BenchmarkCandidateResult): Boolean {

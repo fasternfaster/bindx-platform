@@ -167,8 +167,7 @@ internal fun KnobExactField(
     )
 }
 
-internal fun sanitizeDigits(raw: String, maxDigits: Int = 7): String =
-    raw.filter { it.isDigit() }.take(maxDigits)
+internal fun sanitizeDigits(raw: String, maxDigits: Int = 7): String = raw.filter { it.isDigit() }.take(maxDigits)
 
 /** Digits, with one leading minus so a thinking budget can be typed as -1. */
 internal fun sanitizeSignedDigits(raw: String, maxDigits: Int = 7): String {
@@ -182,6 +181,7 @@ internal fun sanitizeDecimal(raw: String, maxDecimals: Int = 4): String {
         for (ch in raw) {
             when {
                 ch.isDigit() -> append(ch)
+
                 ch == '.' && !dot -> {
                     dot = true
                     append(ch)

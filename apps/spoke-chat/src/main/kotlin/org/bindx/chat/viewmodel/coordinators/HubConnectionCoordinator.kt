@@ -189,6 +189,7 @@ class HubConnectionCoordinator(
                             maxImageEdge = m.maxImageEdge,
                             sttMode = resolvedStt.json,
                             voices = m.voices,
+                            acceleration = m.acceleration,
                         ),
                     )
                 }

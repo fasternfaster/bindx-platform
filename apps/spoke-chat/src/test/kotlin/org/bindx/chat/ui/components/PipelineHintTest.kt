@@ -6,8 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PipelineHintTest {
-    private fun opt(id: String, modality: String = "TEXT_LLM", csv: String = "") =
-        ModelOption(id = id, name = id, tier = "T1", sizeText = "1 GB", modality = modality, modalitiesCsv = csv)
+    private fun opt(id: String, modality: String = "TEXT_LLM", csv: String = "") = ModelOption(id = id, name = id, tier = "T1", sizeText = "1 GB", modality = modality, modalitiesCsv = csv)
 
     private val speakingLlm = opt("Speaker 2B", csv = "TEXT_LLM,STT,TTS")
     private val dedicatedVoice = opt("Voice A", "TTS")

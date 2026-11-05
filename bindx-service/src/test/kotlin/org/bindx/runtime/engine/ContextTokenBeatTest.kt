@@ -89,4 +89,5 @@ class ContextTokenBeatTest {
         assertEquals("LENGTH", EngineTurnCounts.finishReasonOf(1))
         val error = runCatching { EngineTurnCounts.finishReasonOf(7) }.exceptionOrNull()
         assertTrue(error is IllegalArgumentException || error is IllegalStateException)
-    }}
+    }
+}

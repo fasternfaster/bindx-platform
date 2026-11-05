@@ -28,14 +28,12 @@ object HardwareThermalMonitor {
     /**
      * Reads current battery temperature in Celsius.
      */
-    fun getBatteryTemperature(context: Context): Float {
-        return try {
-            val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            val tempTenths = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
-            if (tempTenths > 0) tempTenths / 10.0f else 0.0f
-        } catch (_: Throwable) {
-            0.0f
-        }
+    fun getBatteryTemperature(context: Context): Float = try {
+        val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val tempTenths = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+        if (tempTenths > 0) tempTenths / 10.0f else 0.0f
+    } catch (_: Throwable) {
+        0.0f
     }
 
     /** HardwarePropertiesManager needs DEVICE_POWER (system apps); once it throws, ordinary apps skip it. */
@@ -60,8 +58,7 @@ object HardwareThermalMonitor {
     }
 
     /** Hottest valid on-die reading (millidegrees or degrees); null when none is valid. */
-    fun socTempFromRaw(raws: List<Float>): Float? =
-        raws.map { if (it > 1000f) it / 1000f else it }.filter { it in 20.0f..115.0f }.maxOrNull()
+    fun socTempFromRaw(raws: List<Float>): Float? = raws.map { if (it > 1000f) it / 1000f else it }.filter { it in 20.0f..115.0f }.maxOrNull()
 
     private fun scanSocZones(): List<File> {
         val zones = File("/sys/class/thermal").listFiles { f -> f.name.startsWith("thermal_zone") } ?: return emptyList()

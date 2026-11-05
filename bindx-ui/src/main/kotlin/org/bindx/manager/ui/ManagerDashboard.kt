@@ -47,9 +47,12 @@ import org.bindx.manager.ui.model.playgroundSurface
 import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.ModelListKeys
+import org.bindx.runtime.common.ui.availableHardwareBackendFilters
 import org.bindx.runtime.common.ui.availableModalityFilters
+import org.bindx.runtime.common.ui.detectHardwareBackendTags
 import org.bindx.runtime.common.ui.filterAndSortModels
 import org.bindx.runtime.common.ui.rememberModalityListState
+import org.bindx.runtime.common.ui.resolveDefaultCurrentAccel
 import org.bindx.runtime.common.ui.sizeTextToBytes
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -363,12 +366,49 @@ fun ManagerDashboard(
                         }
 
                         // Catalog items
-                        // EPIC_MULTIMODAL_UX: filter / sort the catalog by modality.
-                        val catalogKeys = { m: CatalogModel -> ModelListKeys(ModalityTags.of(m.modalityCode), m.name, sizeTextToBytes(m.sizeText)) }
-                        val catalogFilters = availableModalityFilters(catalog.map { catalogKeys(it).tags })
-                        val filtered = filterAndSortModels(catalog, catalogFilterState.filterIn(catalogFilters), catalogFilterState.sort, catalogKeys)
+                        // EPIC_MULTIMODAL_UX & AST-05.3: filter / sort the catalog by modality, hardware backend, and format.
+                        val catalogKeys = { m: CatalogModel ->
+                            val cleanUrl = m.downloadUrl.lowercase().substringBefore('?').substringBefore('#')
+                            val fmt = when {
+                                cleanUrl.endsWith(".gguf") -> "GGUF"
+                                cleanUrl.endsWith(".litertlm") || cleanUrl.endsWith(".tflite") -> "LiteRT"
+                                cleanUrl.endsWith(".onnx") -> "ONNX"
+                                cleanUrl.endsWith(".safetensors") -> "Safetensors"
+                                cleanUrl.endsWith(".serialized.bin") -> "QNN"
+                                cleanUrl.endsWith(".bin") -> if (m.modalityCode.equals("STT", ignoreCase = true)) "GGML" else "BIN"
+                                else -> cleanUrl.substringAfterLast('.', "").uppercase()
+                            }
+                            ModelListKeys(
+                                tags = ModalityTags.of(m.modalityCode),
+                                name = m.name,
+                                sizeBytes = sizeTextToBytes(m.sizeText),
+                                format = fmt,
+                                backendTags = detectHardwareBackendTags(
+                                    uriOrPath = m.downloadUrl,
+                                    modality = m.modalityCode,
+                                    format = fmt,
+                                ),
+                                tier = m.tier,
+                                currentAccel = resolveDefaultCurrentAccel(m.downloadUrl, m.modalityCode, fmt),
+                            )
+                        }
+                        val keyedCatalog = catalog.map { catalogKeys(it) }
+                        val catalogFilters = availableModalityFilters(keyedCatalog.map { it.tags })
+                        val catalogHardwareFilters = availableHardwareBackendFilters(keyedCatalog.map { it.backendTags })
+                        val filtered = filterAndSortModels(
+                            items = catalog,
+                            state = catalogFilterState,
+                            keys = catalogKeys,
+                            availableModalities = catalogFilters,
+                        )
                         item {
-                            ModalityFilterBar(state = catalogFilterState, available = catalogFilters, modelCount = catalog.size)
+                            ModalityFilterBar(
+                                state = catalogFilterState,
+                                available = catalogFilters,
+                                modelCount = catalog.size,
+                                availableHardware = catalogHardwareFilters,
+                                keyedModels = keyedCatalog,
+                            )
                         }
                         items(filtered.size) { idx ->
                             val model = filtered[idx]

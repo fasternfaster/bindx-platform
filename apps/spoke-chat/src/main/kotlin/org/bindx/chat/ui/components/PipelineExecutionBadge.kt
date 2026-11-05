@@ -218,8 +218,10 @@ fun PipelineExecutionExplainerDialog(
                         when (decision.firstModality) {
                             ParkingModality.STT ->
                                 "In Serial mode, speech-in transcribes the audio first. Because both models require the primary LLM engine, the speech-in model is unloaded and the text engine is reloaded before generating a reply. This causes model swapping between turns."
+
                             ParkingModality.VISION ->
                                 "In Serial mode, the vision model describes the attached picture first. Because both models require the primary LLM engine, the vision model is unloaded and the text engine is reloaded before answering. This causes model swapping when pictures are attached."
+
                             else ->
                                 "In Serial mode, speech-out waits until text reasoning completes before generating audio. This prevents device memory thrashing and native engine collisions."
                         }

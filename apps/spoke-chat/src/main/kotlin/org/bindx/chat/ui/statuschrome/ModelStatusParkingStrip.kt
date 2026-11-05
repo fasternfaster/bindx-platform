@@ -107,75 +107,75 @@ fun ModelStatusParkingStrip(
     // SWAPPING morphs in-place inside one cell (no width jump / no black pill).
     // Narrow screens: slots shrink (30 -> 22 dp) before trailing ones collapse into "+N" (EPIC_MULTIMODAL_UX).
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = modifier.height(StripHeight)) {
-    val fit = if (constraints.hasBoundedWidth) {
-        parkingFit(maxWidth.value, ordered.size, ordered.count { it.coupled })
-    } else {
-        ParkingFit(SlotOuterSize.value, ordered.size)
-    }
-    val slotSize = fit.slotDp.dp
-    Row(
-        modifier = Modifier.height(StripHeight),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(IconGap),
-    ) {
-        if (swapPair != null) {
-            val (src, tgt) = swapPair
-            SwapCorridorMorph(
-                source = src,
-                target = tgt,
-                progress = maxOf(src.progress, tgt.progress),
-                knobs = knobs,
-                nowMs = nowMs,
-                context = context,
-                modifier = Modifier.size(SlotOuterSize),
-            )
+        val fit = if (constraints.hasBoundedWidth) {
+            parkingFit(maxWidth.value, ordered.size, ordered.count { it.coupled })
         } else {
-            val (allGroup, allLoose) = ordered.partition { it.coupled }
-            val shown = (allGroup + allLoose).take(fit.visible)
-            val group = shown.filter { it.coupled }
-            val loose = shown.filterNot { it.coupled }
-            if (group.isNotEmpty()) {
-                // One multimodal model: its modalities sit together inside a white border.
-                Row(
-                    modifier = Modifier
-                        .border(1.dp, CoupledBorder, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(0.dp),
-                ) {
-                    group.forEach { slot ->
-                        ParkingSlot(
-                            slot = slot,
-                            size = slotSize,
-                            knobs = knobs,
-                            nowMs = nowMs,
-                            context = context,
-                            onClick = onSlotClick?.let { handler -> { handler(slot) } },
-                        )
-                    }
-                }
-            }
-            loose.forEach { slot ->
-                ParkingSlot(
-                    slot = slot,
-                    size = slotSize,
+            ParkingFit(SlotOuterSize.value, ordered.size)
+        }
+        val slotSize = fit.slotDp.dp
+        Row(
+            modifier = Modifier.height(StripHeight),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(IconGap),
+        ) {
+            if (swapPair != null) {
+                val (src, tgt) = swapPair
+                SwapCorridorMorph(
+                    source = src,
+                    target = tgt,
+                    progress = maxOf(src.progress, tgt.progress),
                     knobs = knobs,
                     nowMs = nowMs,
                     context = context,
-                    onClick = onSlotClick?.let { handler -> { handler(slot) } },
+                    modifier = Modifier.size(SlotOuterSize),
                 )
-            }
-            val hidden = ordered.size - shown.size
-            if (hidden > 0) {
-                androidx.compose.material3.Text(
-                    text = "+$hidden",
-                    fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp),
-                    color = androidx.compose.ui.graphics.Color(0xFFB0BEC5),
-                    maxLines = 1,
-                )
+            } else {
+                val (allGroup, allLoose) = ordered.partition { it.coupled }
+                val shown = (allGroup + allLoose).take(fit.visible)
+                val group = shown.filter { it.coupled }
+                val loose = shown.filterNot { it.coupled }
+                if (group.isNotEmpty()) {
+                    // One multimodal model: its modalities sit together inside a white border.
+                    Row(
+                        modifier = Modifier
+                            .border(1.dp, CoupledBorder, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    ) {
+                        group.forEach { slot ->
+                            ParkingSlot(
+                                slot = slot,
+                                size = slotSize,
+                                knobs = knobs,
+                                nowMs = nowMs,
+                                context = context,
+                                onClick = onSlotClick?.let { handler -> { handler(slot) } },
+                            )
+                        }
+                    }
+                }
+                loose.forEach { slot ->
+                    ParkingSlot(
+                        slot = slot,
+                        size = slotSize,
+                        knobs = knobs,
+                        nowMs = nowMs,
+                        context = context,
+                        onClick = onSlotClick?.let { handler -> { handler(slot) } },
+                    )
+                }
+                val hidden = ordered.size - shown.size
+                if (hidden > 0) {
+                    androidx.compose.material3.Text(
+                        text = "+$hidden",
+                        fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp),
+                        color = androidx.compose.ui.graphics.Color(0xFFB0BEC5),
+                        maxLines = 1,
+                    )
+                }
             }
         }
-    }
     }
 }
 

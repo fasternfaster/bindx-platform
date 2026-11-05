@@ -43,7 +43,12 @@ class ModelCatalogConfigTest {
         assertTrue(err { it.getJSONObject("quick_starter").put("model_id", "nope") }.contains("quick_starter.model_id 'nope'"))
         assertTrue(err { it.getJSONObject("suite").getJSONArray("model_ids").put("ghost") }.contains("suite.model_ids[4] 'ghost'"))
         assertTrue(err { it.put("recipe_default_model_id", "ghost") }.contains("recipe_default_model_id"))
-        assertTrue(err { val m = it.getJSONArray("models"); m.put(JSONObject(m.getJSONObject(0).toString())) }.contains("duplicate model id"))
+        assertTrue(
+            err {
+                val m = it.getJSONArray("models")
+                m.put(JSONObject(m.getJSONObject(0).toString()))
+            }.contains("duplicate model id"),
+        )
     }
 
     @Test

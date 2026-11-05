@@ -10,12 +10,11 @@ import org.bindx.core.AudioMemoryHelper
  */
 object SpeechInClips {
     /** A dictation recording, or one of the <= 30 s pieces the orchestrator split it into. */
-    fun isDictationAudio(att: AttachmentItem): Boolean =
-        att.mimeType.startsWith("audio/") &&
-            (
-                att.sourceKind == "dictation" || att.sourceKind == "dictation-clip" ||
-                    att.name.contains("dictation", ignoreCase = true) || att.name.startsWith("clip_")
-                )
+    fun isDictationAudio(att: AttachmentItem): Boolean = att.mimeType.startsWith("audio/") &&
+        (
+            att.sourceKind == "dictation" || att.sourceKind == "dictation-clip" ||
+                att.name.contains("dictation", ignoreCase = true) || att.name.startsWith("clip_")
+            )
 
     /**
      * True when Send leaves [att] off the chat turn. "Attach the recording" ([attachRecording]) only decides
@@ -23,9 +22,8 @@ object SpeechInClips {
      * separate STT model or, with integrated speech-in, from [SpeechInTranscription] on the linked model.
      * An audio file the user picked is never stripped (Sprint 24 Task 5).
      */
-    fun strippedOnSend(att: AttachmentItem, attachRecording: Boolean): Boolean =
-        !attachRecording && att.mimeType.startsWith("audio/") &&
-            (att.sourceKind == "dictation" || att.sourceKind == "dictation-clip")
+    fun strippedOnSend(att: AttachmentItem, attachRecording: Boolean): Boolean = !attachRecording && att.mimeType.startsWith("audio/") &&
+        (att.sourceKind == "dictation" || att.sourceKind == "dictation-clip")
 
     /**
      * The clips of [attachments], in the order they were attached, each recording split into pieces of at

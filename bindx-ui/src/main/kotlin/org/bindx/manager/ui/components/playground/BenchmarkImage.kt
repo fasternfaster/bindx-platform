@@ -28,8 +28,7 @@ object BenchmarkImageRun {
     const val DEFAULT_PROMPT = "A red apple on a wooden table"
 
     /** Positive [configured] is used as-is. 0 or less draws one seed for every model in the suite. */
-    fun suiteSeed(configured: Long): Long =
-        if (configured > 0L) configured else Random.nextLong(1L, Long.MAX_VALUE)
+    fun suiteSeed(configured: Long): Long = if (configured > 0L) configured else Random.nextLong(1L, Long.MAX_VALUE)
 
     fun params(settings: BenchmarkSettings, seed: Long, modelId: String, displayName: String): ImageGenerationParams {
         val steps = if (settings.imageStepsAuto) {
@@ -114,19 +113,24 @@ internal suspend fun runImageBenchmarkTurn(
                         status = "Denoising ${event.progress.step}/${event.progress.totalSteps}"
                         onUpdate(start, firstStep, status, null)
                     }
+
                     is InferenceEvent.PreviewFrame -> {
                         val path = withContext(Dispatchers.IO) {
                             writeBenchmarkPreview(previewDir, turnKey, event.preview)
                         }
                         if (path != null) onUpdate(start, firstStep, status, path)
                     }
+
                     is InferenceEvent.ImageReady -> ready = event.image
+
                     is InferenceEvent.Complete -> {
                         peakRssKb = event.stats?.peakRssKb ?: peakRssKb
                         generationMs = event.stats?.generationMs ?: generationMs
                         backend = event.stats?.backend?.takeIf { it.isNotBlank() } ?: backend
                     }
+
                     is InferenceEvent.Error -> streamError = event.message.ifBlank { "Image generation failed" }
+
                     else -> {}
                 }
             }
@@ -150,7 +154,11 @@ internal suspend fun runImageBenchmarkTurn(
         return TurnResult(
             prompt = text,
             response = ImagePlaygroundDefaults.formatSpecsLine(
-                width, height, image.byteSize.takeIf { it > 0L } ?: bytes.size.toLong(), elapsed, image.mimeType,
+                width,
+                height,
+                image.byteSize.takeIf { it > 0L } ?: bytes.size.toLong(),
+                elapsed,
+                image.mimeType,
             ),
             ttftMs = if (firstStep > 0L) firstStep - start else 0L,
             tokPerSec = stepsPerSec,

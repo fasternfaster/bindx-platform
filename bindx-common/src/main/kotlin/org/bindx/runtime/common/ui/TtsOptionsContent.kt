@@ -71,11 +71,10 @@ data class TtsRuleOptions(
     val leetspeak: Boolean = false,
 ) {
     /** A preset other than None with at least one rule class turned on. */
-    fun hasActiveRules(): Boolean =
-        preset != "None" && (
-            codeBlocks || acronyms || mathSymbols || currencies || units || numbersDates ||
-                emojiVerbalization || urlsPaths || homographs || leetspeak
-            )
+    fun hasActiveRules(): Boolean = preset != "None" && (
+        codeBlocks || acronyms || mathSymbols || currencies || units || numbersDates ||
+            emojiVerbalization || urlsPaths || homographs || leetspeak
+        )
 
     companion object {
         fun fromPreset(preset: String, voicePrompt: String = "Default (US)"): TtsRuleOptions = when (preset) {
@@ -188,8 +187,7 @@ data class TtsRuleOptions(
         const val RULE_NUMBERS = "numbers"
 
         /** Comma-separated manifest tokens. Only [RULE_NUMBERS] is applied. */
-        fun preferredRules(csv: String?): Set<String> =
-            csv.orEmpty().split(',').map { it.trim().lowercase() }.filter { it == RULE_NUMBERS }.toSet()
+        fun preferredRules(csv: String?): Set<String> = csv.orEmpty().split(',').map { it.trim().lowercase() }.filter { it == RULE_NUMBERS }.toSet()
 
         /**
          * Turns on classes named by the model manifest. A saved preset is left alone.
@@ -244,21 +242,20 @@ object TtsOptionsPrefs {
         return if (saved || preferredRules.isEmpty()) base else TtsRuleOptions.applyPreferred(base, preferredRules)
     }
 
-    private fun customOptions(modelId: String, voicePrompt: String, sp: android.content.SharedPreferences): TtsRuleOptions =
-        TtsRuleOptions(
-            preset = "Custom",
-            voicePrompt = voicePrompt,
-            codeBlocks = sp.getBoolean("dial_code_$modelId", false),
-            acronyms = sp.getBoolean("dial_acronym_$modelId", false),
-            mathSymbols = sp.getBoolean("dial_math_$modelId", false),
-            currencies = sp.getBoolean("dial_currencies_$modelId", true),
-            units = sp.getBoolean("dial_units_$modelId", true),
-            numbersDates = sp.getBoolean("dial_numbers_$modelId", false),
-            emojiVerbalization = sp.getBoolean("dial_emoji_$modelId", true),
-            urlsPaths = sp.getBoolean("dial_urls_$modelId", false),
-            homographs = sp.getBoolean("dial_homographs_$modelId", true),
-            leetspeak = sp.getBoolean("dial_leetspeak_$modelId", true),
-        )
+    private fun customOptions(modelId: String, voicePrompt: String, sp: android.content.SharedPreferences): TtsRuleOptions = TtsRuleOptions(
+        preset = "Custom",
+        voicePrompt = voicePrompt,
+        codeBlocks = sp.getBoolean("dial_code_$modelId", false),
+        acronyms = sp.getBoolean("dial_acronym_$modelId", false),
+        mathSymbols = sp.getBoolean("dial_math_$modelId", false),
+        currencies = sp.getBoolean("dial_currencies_$modelId", true),
+        units = sp.getBoolean("dial_units_$modelId", true),
+        numbersDates = sp.getBoolean("dial_numbers_$modelId", false),
+        emojiVerbalization = sp.getBoolean("dial_emoji_$modelId", true),
+        urlsPaths = sp.getBoolean("dial_urls_$modelId", false),
+        homographs = sp.getBoolean("dial_homographs_$modelId", true),
+        leetspeak = sp.getBoolean("dial_leetspeak_$modelId", true),
+    )
 
     fun save(context: Context, modelId: String, options: TtsRuleOptions) {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

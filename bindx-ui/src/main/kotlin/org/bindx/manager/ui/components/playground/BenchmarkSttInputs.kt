@@ -54,10 +54,9 @@ object BenchmarkSttInputs {
     }
 
     /** Why a picked file is refused for running past [MAX_CLIP_MS]. */
-    fun tooLong(name: String): String =
-        "$name is longer than ${MAX_CLIP_MS / 1000} s, the most one STT benchmark turn takes " +
-            "(speech-in LLMs: ${org.bindx.core.AudioMemoryHelper.MAX_CLIPS} chunks of ${org.bindx.core.AudioMemoryHelper.MAX_CLIP_SECONDS} s). " +
-            "Trim it first; clips are never cut short."
+    fun tooLong(name: String): String = "$name is longer than ${MAX_CLIP_MS / 1000} s, the most one STT benchmark turn takes " +
+        "(speech-in LLMs: ${org.bindx.core.AudioMemoryHelper.MAX_CLIPS} chunks of ${org.bindx.core.AudioMemoryHelper.MAX_CLIP_SECONDS} s). " +
+        "Trim it first; clips are never cut short."
 
     /** The bundled STT Playground sample. */
     fun importSample(context: Context): BenchmarkClip {
@@ -102,11 +101,10 @@ object BenchmarkSttInputs {
     }
 
     /** Words compared case-insensitively, ignoring punctuation. */
-    fun normalizeWords(text: String): List<String> =
-        text.lowercase(Locale.ROOT)
-            .replace(Regex("[^\\p{L}\\p{N}' ]+"), " ")
-            .split(Regex("\\s+"))
-            .filter { it.isNotBlank() }
+    fun normalizeWords(text: String): List<String> = text.lowercase(Locale.ROOT)
+        .replace(Regex("[^\\p{L}\\p{N}' ]+"), " ")
+        .split(Regex("\\s+"))
+        .filter { it.isNotBlank() }
 
     /** Word error rate = word edit distance / expected word count; null when no expected transcript. */
     fun wordErrorRate(expected: String, actual: String): Double? {
@@ -122,7 +120,17 @@ object BenchmarkSttInputs {
     fun alignWords(expected: String, actual: String): List<WordEdit> {
         val ref = normalizeWords(expected)
         val hyp = normalizeWords(actual)
-        val d = Array(ref.size + 1) { i -> IntArray(hyp.size + 1) { j -> if (i == 0) j else if (j == 0) i else 0 } }
+        val d = Array(ref.size + 1) { i ->
+            IntArray(hyp.size + 1) { j ->
+                if (i == 0) {
+                    j
+                } else if (j == 0) {
+                    i
+                } else {
+                    0
+                }
+            }
+        }
         for (i in 1..ref.size) {
             for (j in 1..hyp.size) {
                 val cost = if (ref[i - 1] == hyp[j - 1]) 0 else 1
@@ -137,7 +145,8 @@ object BenchmarkSttInputs {
         while (i > 0 || j > 0) {
             if (i > 0 && j > 0 && ref[i - 1] == hyp[j - 1] && d[i][j] == d[i - 1][j - 1]) {
                 out += WordEdit(WordOp.MATCH, ref[i - 1], hyp[j - 1])
-                i--; j--
+                i--
+                j--
             } else if (i > 0 && d[i][j] == d[i - 1][j] + 1) {
                 out += WordEdit(WordOp.DELETION, ref[i - 1], null)
                 i--
@@ -146,7 +155,8 @@ object BenchmarkSttInputs {
                 j--
             } else {
                 out += WordEdit(WordOp.SUBSTITUTION, ref[i - 1], hyp[j - 1])
-                i--; j--
+                i--
+                j--
             }
         }
         return out.asReversed()

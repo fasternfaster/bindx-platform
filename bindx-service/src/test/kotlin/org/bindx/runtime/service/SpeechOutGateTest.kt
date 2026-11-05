@@ -14,15 +14,14 @@ import org.junit.Test
 
 /** Sprint 23 Task 7: LFM3-Audio / Omni speak through the text path; untagged or projector-less models fail by name. */
 class SpeechOutGateTest {
-    private fun model(id: String, modality: String, csv: String, file: String = "content://m/$id.gguf", mmproj: String? = "content://m/mmproj.gguf") =
-        mockk<LocalModelEntity>(relaxed = true) {
-            every { modelId } returns id
-            every { displayName } returns id
-            every { this@mockk.modality } returns modality
-            every { modalitiesCsv } returns csv
-            every { fileUriString } returns file
-            every { pairedProjectorUriString } returns mmproj
-        }
+    private fun model(id: String, modality: String, csv: String, file: String = "content://m/$id.gguf", mmproj: String? = "content://m/mmproj.gguf") = mockk<LocalModelEntity>(relaxed = true) {
+        every { modelId } returns id
+        every { displayName } returns id
+        every { this@mockk.modality } returns modality
+        every { modalitiesCsv } returns csv
+        every { fileUriString } returns file
+        every { pairedProjectorUriString } returns mmproj
+    }
 
     private val omni = model("LFM3-Omni-2B", Modality.TEXT_LLM, "TEXT_LLM,VISION,VIDEO,STT,TTS")
     private val piper = model("piper-lessac", Modality.TTS, "TTS", file = "content://m/piper.onnx", mmproj = null)

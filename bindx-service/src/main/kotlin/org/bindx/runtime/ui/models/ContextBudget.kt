@@ -66,8 +66,7 @@ fun contextSliderUp(current: Int, sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX): Int
     return higher.coerceAtMost(max)
 }
 
-private fun sliderCeiling(sliderMax: Int): Int =
-    sliderMax.coerceIn(TEXT_CONTEXT_SLIDER_MIN, TEXT_CONTEXT_TYPED_MAX)
+private fun sliderCeiling(sliderMax: Int): Int = sliderMax.coerceIn(TEXT_CONTEXT_SLIDER_MIN, TEXT_CONTEXT_TYPED_MAX)
 
 /** Stops between the endpoints for a slider whose top is [sliderMax]. */
 fun contextSliderStops(sliderMax: Int): Int {

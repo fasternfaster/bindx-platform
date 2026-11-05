@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -14,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.manager.ui.model.CatalogModel
+import org.bindx.runtime.engine.HardwareAssetMatrix
 
 @Composable
 fun ModelCatalogCard(
@@ -21,6 +23,12 @@ fun ModelCatalogCard(
     isFolderSelected: Boolean,
     onDownload: () -> Unit,
 ) {
+    val socRec = remember(model.downloadUrl, model.modalityCode) {
+        HardwareAssetMatrix.preDownloadRecommendation(
+            downloadUrlOrPath = model.downloadUrl,
+            modality = model.modalityCode,
+        )
+    }
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF242424)),
         shape = RoundedCornerShape(12.dp),
@@ -56,16 +64,37 @@ fun ModelCatalogCard(
                         color = Color(0xFFAAAAAA),
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = Color(0xFF16291C),
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "● ${model.compatibilityBadge}",
-                            color = Color(0xFF00E676),
-                            fontSize = 10.sp,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = Color(0xFF16291C),
+                        ) {
+                            Text(
+                                text = "● ${model.compatibilityBadge}",
+                                color = Color(0xFF00E676),
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = if (socRec.isNpuRecommended) Color(0xFF2A1B3D) else Color(0xFF1E293B),
+                            border = BorderStroke(
+                                1.dp,
+                                if (socRec.isNpuRecommended) Color(0xFFB388FF).copy(alpha = 0.5f) else Color(0xFF64B5F6).copy(alpha = 0.4f),
+                            ),
+                        ) {
+                            Text(
+                                text = socRec.badge,
+                                color = if (socRec.isNpuRecommended) Color(0xFFD1C4E9) else Color(0xFF90CAF9),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                 }
                 Button(

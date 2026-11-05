@@ -84,8 +84,7 @@ object BenchmarkAboutAssets {
 object TutorialPrefs {
     const val PREFS_NAME = "bindx_tutorials"
 
-    fun prefs(context: Context, tutorial: FeatureTutorial): SharedPreferences =
-        context.getSharedPreferences(tutorial.prefsName, Context.MODE_PRIVATE)
+    fun prefs(context: Context, tutorial: FeatureTutorial): SharedPreferences = context.getSharedPreferences(tutorial.prefsName, Context.MODE_PRIVATE)
 
     fun isHidden(prefs: SharedPreferences, tutorial: FeatureTutorial): Boolean = prefs.getBoolean(tutorial.hiddenKey, false)
 
@@ -106,7 +105,9 @@ class TutorialState internal constructor(val tutorial: FeatureTutorial, private 
     /** Stored "Don't show again" value, for the checkbox's initial state. */
     fun storedHidden(): Boolean = TutorialPrefs.isHidden(prefs, tutorial)
 
-    fun open() { visible = true }
+    fun open() {
+        visible = true
+    }
 
     fun close(dontShowAgain: Boolean) {
         TutorialPrefs.onClose(prefs, tutorial, dontShowAgain)

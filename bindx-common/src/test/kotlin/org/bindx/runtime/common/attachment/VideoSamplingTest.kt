@@ -41,12 +41,13 @@ class VideoSamplingTest {
     fun longVideoAtHighFpsExceedsThreshold() {
         val count = VideoClipFrames.sampleTimesUs(
             180_000L, // 3 minutes
-            VideoSamplingConfig(fps = 2.0f, maxFrames = VideoSamplingConfig.maxFramesForContext(32768))
+            VideoSamplingConfig(fps = 2.0f, maxFrames = VideoSamplingConfig.maxFramesForContext(32768)),
         ).size
         val estSec = VideoLatencyEstimator.estimateLatencySeconds(count)
         // 3 min at 2 fps is ~360 frames. 360 * 65ms = 23.4s, which is well tracked
         assertTrue(estSec > 0f)
     }
+
     @Test
     fun maxFramesForContextScalesDynamicallyWithoutHardcodedNames() {
         val frames32k = VideoSamplingConfig.maxFramesForContext(32768)

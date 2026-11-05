@@ -192,7 +192,6 @@ internal object ScannedModelAssembler {
                         ?: (if (file.dirKey.isBlank()) secondaryShardLengths[shardInfo.groupKey] else null)
                         ?: 0L
             } else {
-
                 0L
                     ?: file.parentDirName?.let { secondaryShardLengths["$it:${shardInfo.groupKey}"] }
                     ?: secondaryShardLengths[shardInfo.groupKey]

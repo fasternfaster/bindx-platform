@@ -113,7 +113,7 @@ internal fun ModelCoreGenerationKnobs(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("${minMaxTokens}", fontSize = 10.sp, color = Color.Gray)
+            Text("$minMaxTokens", fontSize = 10.sp, color = Color.Gray)
             Text("Default: ${ModelTuningPrefs.DEFAULT_MAX_TOKENS}", fontSize = 10.sp, color = Color(0xFF81C784))
             Text("32K", fontSize = 10.sp, color = Color.Gray)
         }
@@ -152,193 +152,193 @@ internal fun ModelSamplingParameterKnobs(
     val topKEntry = rememberExactEntry()
     val topPEntry = rememberExactEntry()
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column {
-                    TuningKnobLabel(
-                        title = "Creativity",
-                        valueText = formatKnobDecimal(temperature, 2),
-                        help = "Lower = more focused/predictable; higher = more varied",
-                        technicalAlias = "temperature",
-                        onValueClick = {
-                            val raw = temperatureEntry.takeBadgeTap(formatKnobDecimal(temperature, 2))
-                            if (raw != null) {
-                                parseExactFloat(raw, ModelTuningPrefs.TEMP_MIN, ModelTuningPrefs.TEMP_MAX)
-                                    ?.let(onTemperatureChange)
-                            }
-                        },
-                    )
-                    KnobExactField(
-                        entry = temperatureEntry,
-                        current = formatKnobDecimal(temperature, 2),
-                        label = "Creativity",
-                        accent = Color(0xFFEF5350),
-                        decimal = true,
-                        onCommit = { raw ->
-                            parseExactFloat(raw, ModelTuningPrefs.TEMP_MIN, ModelTuningPrefs.TEMP_MAX)
-                                ?.let(onTemperatureChange)
-                        },
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = {
-                                val next = (((temperature - 0.05f) * 100f).roundToInt() / 100f)
-                                    .coerceIn(ModelTuningPrefs.TEMP_MIN, ModelTuningPrefs.TEMP_MAX)
-                                onTemperatureChange(next)
-                            },
-                            enabled = temperature > ModelTuningPrefs.TEMP_MIN,
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(Icons.Default.Remove, contentDescription = "Decrease temperature", tint = Color.LightGray)
-                        }
-                        Slider(
-                            value = temperature,
-                            onValueChange = { onTemperatureChange((it * 100f).roundToInt() / 100f) },
-                            valueRange = ModelTuningPrefs.TEMP_MIN..ModelTuningPrefs.TEMP_MAX,
-                            modifier = Modifier.weight(1f),
-                            colors = SliderDefaults.colors(
-                                thumbColor = Color(0xFFEF5350),
-                                activeTrackColor = Color(0xFFEF5350),
-                            ),
-                        )
-                        IconButton(
-                            onClick = {
-                                val next = (((temperature + 0.05f) * 100f).roundToInt() / 100f)
-                                    .coerceIn(ModelTuningPrefs.TEMP_MIN, ModelTuningPrefs.TEMP_MAX)
-                                onTemperatureChange(next)
-                            },
-                            enabled = temperature < ModelTuningPrefs.TEMP_MAX,
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = "Increase temperature", tint = Color.LightGray)
-                        }
+        Column {
+            TuningKnobLabel(
+                title = "Creativity",
+                valueText = formatKnobDecimal(temperature, 2),
+                help = "Lower = more focused/predictable; higher = more varied",
+                technicalAlias = "temperature",
+                onValueClick = {
+                    val raw = temperatureEntry.takeBadgeTap(formatKnobDecimal(temperature, 2))
+                    if (raw != null) {
+                        parseExactFloat(raw, ModelTuningPrefs.TEMP_MIN, ModelTuningPrefs.TEMP_MAX)
+                            ?.let(onTemperatureChange)
                     }
-                    Text("Default: $defaultTemperature$defaultSuffix", fontSize = 11.sp, color = Color.Gray)
-                    ImportantLockRow(checked = temperatureImportant, onCheckedChange = onTemperatureImportantChange)
+                },
+            )
+            KnobExactField(
+                entry = temperatureEntry,
+                current = formatKnobDecimal(temperature, 2),
+                label = "Creativity",
+                accent = Color(0xFFEF5350),
+                decimal = true,
+                onCommit = { raw ->
+                    parseExactFloat(raw, ModelTuningPrefs.TEMP_MIN, ModelTuningPrefs.TEMP_MAX)
+                        ?.let(onTemperatureChange)
+                },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = {
+                        val next = (((temperature - 0.05f) * 100f).roundToInt() / 100f)
+                            .coerceIn(ModelTuningPrefs.TEMP_MIN, ModelTuningPrefs.TEMP_MAX)
+                        onTemperatureChange(next)
+                    },
+                    enabled = temperature > ModelTuningPrefs.TEMP_MIN,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(Icons.Default.Remove, contentDescription = "Decrease temperature", tint = Color.LightGray)
                 }
+                Slider(
+                    value = temperature,
+                    onValueChange = { onTemperatureChange((it * 100f).roundToInt() / 100f) },
+                    valueRange = ModelTuningPrefs.TEMP_MIN..ModelTuningPrefs.TEMP_MAX,
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color(0xFFEF5350),
+                        activeTrackColor = Color(0xFFEF5350),
+                    ),
+                )
+                IconButton(
+                    onClick = {
+                        val next = (((temperature + 0.05f) * 100f).roundToInt() / 100f)
+                            .coerceIn(ModelTuningPrefs.TEMP_MIN, ModelTuningPrefs.TEMP_MAX)
+                        onTemperatureChange(next)
+                    },
+                    enabled = temperature < ModelTuningPrefs.TEMP_MAX,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Increase temperature", tint = Color.LightGray)
+                }
+            }
+            Text("Default: $defaultTemperature$defaultSuffix", fontSize = 11.sp, color = Color.Gray)
+            ImportantLockRow(checked = temperatureImportant, onCheckedChange = onTemperatureImportantChange)
+        }
 
-                Column {
-                    TuningKnobLabel(
-                        title = "Word choice variety",
-                        valueText = "${topK.toInt()}",
-                        help = "How many word options the model considers",
-                        technicalAlias = "top_k",
-                        onValueClick = {
-                            val raw = topKEntry.takeBadgeTap(topK.toInt().toString())
-                            if (raw != null) {
-                                parseExactInt(raw, ModelTuningPrefs.TOP_K_MIN, ModelTuningPrefs.TOP_K_MAX)
-                                    ?.let { onTopKChange(it.toFloat()) }
-                            }
-                        },
-                    )
-                    KnobExactField(
-                        entry = topKEntry,
-                        current = topK.toInt().toString(),
-                        label = "Options",
-                        accent = Color(0xFFFFA726),
-                        decimal = false,
-                        onCommit = { raw ->
-                            parseExactInt(raw, ModelTuningPrefs.TOP_K_MIN, ModelTuningPrefs.TOP_K_MAX)
-                                ?.let { onTopKChange(it.toFloat()) }
-                        },
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = {
-                                onTopKChange((topK - 1f).coerceIn(ModelTuningPrefs.TOP_K_MIN.toFloat(), ModelTuningPrefs.TOP_K_MAX.toFloat()))
-                            },
-                            enabled = topK > ModelTuningPrefs.TOP_K_MIN.toFloat(),
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(Icons.Default.Remove, contentDescription = "Decrease top-k", tint = Color.LightGray)
-                        }
-                        Slider(
-                            value = topK,
-                            onValueChange = { onTopKChange(kotlin.math.round(it)) },
-                            valueRange = ModelTuningPrefs.TOP_K_MIN.toFloat()..ModelTuningPrefs.TOP_K_MAX.toFloat(),
-                            modifier = Modifier.weight(1f),
-                            colors = SliderDefaults.colors(
-                                thumbColor = Color(0xFFFFA726),
-                                activeTrackColor = Color(0xFFFFA726),
-                            ),
-                        )
-                        IconButton(
-                            onClick = {
-                                onTopKChange((topK + 1f).coerceIn(ModelTuningPrefs.TOP_K_MIN.toFloat(), ModelTuningPrefs.TOP_K_MAX.toFloat()))
-                            },
-                            enabled = topK < ModelTuningPrefs.TOP_K_MAX.toFloat(),
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = "Increase top-k", tint = Color.LightGray)
-                        }
+        Column {
+            TuningKnobLabel(
+                title = "Word choice variety",
+                valueText = "${topK.toInt()}",
+                help = "How many word options the model considers",
+                technicalAlias = "top_k",
+                onValueClick = {
+                    val raw = topKEntry.takeBadgeTap(topK.toInt().toString())
+                    if (raw != null) {
+                        parseExactInt(raw, ModelTuningPrefs.TOP_K_MIN, ModelTuningPrefs.TOP_K_MAX)
+                            ?.let { onTopKChange(it.toFloat()) }
                     }
-                    Text("Default: $defaultTopK$defaultSuffix", fontSize = 11.sp, color = Color.Gray)
+                },
+            )
+            KnobExactField(
+                entry = topKEntry,
+                current = topK.toInt().toString(),
+                label = "Options",
+                accent = Color(0xFFFFA726),
+                decimal = false,
+                onCommit = { raw ->
+                    parseExactInt(raw, ModelTuningPrefs.TOP_K_MIN, ModelTuningPrefs.TOP_K_MAX)
+                        ?.let { onTopKChange(it.toFloat()) }
+                },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = {
+                        onTopKChange((topK - 1f).coerceIn(ModelTuningPrefs.TOP_K_MIN.toFloat(), ModelTuningPrefs.TOP_K_MAX.toFloat()))
+                    },
+                    enabled = topK > ModelTuningPrefs.TOP_K_MIN.toFloat(),
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(Icons.Default.Remove, contentDescription = "Decrease top-k", tint = Color.LightGray)
                 }
+                Slider(
+                    value = topK,
+                    onValueChange = { onTopKChange(kotlin.math.round(it)) },
+                    valueRange = ModelTuningPrefs.TOP_K_MIN.toFloat()..ModelTuningPrefs.TOP_K_MAX.toFloat(),
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color(0xFFFFA726),
+                        activeTrackColor = Color(0xFFFFA726),
+                    ),
+                )
+                IconButton(
+                    onClick = {
+                        onTopKChange((topK + 1f).coerceIn(ModelTuningPrefs.TOP_K_MIN.toFloat(), ModelTuningPrefs.TOP_K_MAX.toFloat()))
+                    },
+                    enabled = topK < ModelTuningPrefs.TOP_K_MAX.toFloat(),
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Increase top-k", tint = Color.LightGray)
+                }
+            }
+            Text("Default: $defaultTopK$defaultSuffix", fontSize = 11.sp, color = Color.Gray)
+        }
 
-                Column {
-                    TuningKnobLabel(
-                        title = "Answer focus",
-                        valueText = formatKnobDecimal(topP, 2),
-                        help = "How narrowly to pick words",
-                        technicalAlias = "top_p",
-                        onValueClick = {
-                            val raw = topPEntry.takeBadgeTap(formatKnobDecimal(topP, 2))
-                            if (raw != null) {
-                                parseExactFloat(raw, 0f, 1f)?.let(onTopPChange)
-                            }
-                        },
-                    )
-                    KnobExactField(
-                        entry = topPEntry,
-                        current = formatKnobDecimal(topP, 2),
-                        label = "Focus",
-                        accent = Color(0xFF26C6DA),
-                        decimal = true,
-                        onCommit = { raw ->
-                            parseExactFloat(raw, 0f, 1f)?.let(onTopPChange)
-                        },
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = {
-                                val next = (((topP - 0.05f) * 100f).roundToInt() / 100f).coerceIn(0f, 1f)
-                                onTopPChange(next)
-                            },
-                            enabled = topP > 0.001f,
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(Icons.Default.Remove, contentDescription = "Decrease top-p", tint = Color.LightGray)
-                        }
-                        Slider(
-                            value = topP,
-                            onValueChange = { onTopPChange((it * 100f).roundToInt() / 100f) },
-                            valueRange = 0f..1f,
-                            modifier = Modifier.weight(1f),
-                            colors = SliderDefaults.colors(
-                                thumbColor = Color(0xFF26C6DA),
-                                activeTrackColor = Color(0xFF26C6DA),
-                            ),
-                        )
-                        IconButton(
-                            onClick = {
-                                val next = (((topP + 0.05f) * 100f).roundToInt() / 100f).coerceIn(0f, 1f)
-                                onTopPChange(next)
-                            },
-                            enabled = topP < 0.999f,
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = "Increase top-p", tint = Color.LightGray)
-                        }
+        Column {
+            TuningKnobLabel(
+                title = "Answer focus",
+                valueText = formatKnobDecimal(topP, 2),
+                help = "How narrowly to pick words",
+                technicalAlias = "top_p",
+                onValueClick = {
+                    val raw = topPEntry.takeBadgeTap(formatKnobDecimal(topP, 2))
+                    if (raw != null) {
+                        parseExactFloat(raw, 0f, 1f)?.let(onTopPChange)
                     }
-                    Text("Default: ${ModelTuningPrefs.DEFAULT_TOP_P}", fontSize = 11.sp, color = Color.Gray)
+                },
+            )
+            KnobExactField(
+                entry = topPEntry,
+                current = formatKnobDecimal(topP, 2),
+                label = "Focus",
+                accent = Color(0xFF26C6DA),
+                decimal = true,
+                onCommit = { raw ->
+                    parseExactFloat(raw, 0f, 1f)?.let(onTopPChange)
+                },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = {
+                        val next = (((topP - 0.05f) * 100f).roundToInt() / 100f).coerceIn(0f, 1f)
+                        onTopPChange(next)
+                    },
+                    enabled = topP > 0.001f,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(Icons.Default.Remove, contentDescription = "Decrease top-p", tint = Color.LightGray)
                 }
+                Slider(
+                    value = topP,
+                    onValueChange = { onTopPChange((it * 100f).roundToInt() / 100f) },
+                    valueRange = 0f..1f,
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color(0xFF26C6DA),
+                        activeTrackColor = Color(0xFF26C6DA),
+                    ),
+                )
+                IconButton(
+                    onClick = {
+                        val next = (((topP + 0.05f) * 100f).roundToInt() / 100f).coerceIn(0f, 1f)
+                        onTopPChange(next)
+                    },
+                    enabled = topP < 0.999f,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Increase top-p", tint = Color.LightGray)
+                }
+            }
+            Text("Default: ${ModelTuningPrefs.DEFAULT_TOP_P}", fontSize = 11.sp, color = Color.Gray)
+        }
     }
 }
 
@@ -495,8 +495,10 @@ private fun ThinkingCustomSlider(
     Text(
         when {
             sliderMax <= 0 -> "Unlimited is the left end and uses the whole context."
+
             room > sliderMax ->
                 "Unlimited is the left end and uses the whole context. Each step after 0 is 512, through ${"%,d".format(sliderMax)}. A typed number can go up to ${"%,d".format(room)}."
+
             else -> "Unlimited is the left end and uses the whole context. Each step after 0 is 512."
         },
         fontSize = 11.sp,

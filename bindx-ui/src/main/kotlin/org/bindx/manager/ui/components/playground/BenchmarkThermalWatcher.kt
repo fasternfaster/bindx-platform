@@ -17,6 +17,7 @@ class BenchmarkThermalWatcher(context: Context, private val onChange: (Int) -> U
     /** Latest status; null below API 29. */
     @Volatile var status: Int? = null
         private set
+
     @Volatile private var tracker: TurnThermalTracker? = null
     private var lastHeadroomMs = 0L
     private var lastHeadroom: Float? = null

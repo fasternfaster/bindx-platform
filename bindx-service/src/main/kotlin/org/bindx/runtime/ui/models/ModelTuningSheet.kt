@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.border
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,9 +72,9 @@ import org.bindx.runtime.engine.LlamaGpuSupport
 import org.bindx.runtime.engine.LoadAccelerator
 import org.bindx.runtime.engine.OptimizationTier
 import org.bindx.runtime.storage.Lfm3DepthManifest
-import org.bindx.runtime.storage.ModelWeightHeader
 import org.bindx.runtime.storage.LiteRtModelCache
 import org.bindx.runtime.storage.LiteRtPeakCache
+import org.bindx.runtime.storage.ModelWeightHeader
 import org.bindx.runtime.storage.SafModelLoader
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)

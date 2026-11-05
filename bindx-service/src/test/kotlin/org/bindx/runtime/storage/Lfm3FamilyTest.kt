@@ -15,8 +15,7 @@ class Lfm3FamilyTest {
 
     private fun base(tags: List<String>) = WeightFileInspector.GgufInfo("TEXT_LLM", "lfm3", null, 2048, null, tags = tags)
 
-    private fun mmproj(vision: Boolean?, audio: Boolean?) =
-        WeightFileInspector.GgufInfo(null, "clip", null, null, 2048, hasAudioEncoder = audio, hasVisionEncoder = vision)
+    private fun mmproj(vision: Boolean?, audio: Boolean?) = WeightFileInspector.GgufInfo(null, "clip", null, null, 2048, hasAudioEncoder = audio, hasVisionEncoder = vision)
 
     @Test
     fun `variants come from general tags`() {
@@ -69,14 +68,23 @@ class Lfm3FamilyTest {
         assertEquals(
             "TEXT_LLM,STT,TTS",
             ScannedModelAssembler.projectorModalitiesCsv(
-                "TEXT_LLM", "TEXT_LLM", projectorHasAudio = true, projectorHasVision = false, projectorSpeaks = true,
+                "TEXT_LLM",
+                "TEXT_LLM",
+                projectorHasAudio = true,
+                projectorHasVision = false,
+                projectorSpeaks = true,
             ),
         )
         // LFM3-Omni: vision + audio + gen-audio.
         assertEquals(
             "TEXT_LLM,VISION,VIDEO,STT,TTS",
             ScannedModelAssembler.projectorModalitiesCsv(
-                "TEXT_LLM", "TEXT_LLM", projectorHasAudio = true, projectorHasVision = true, seesVideo = true, projectorSpeaks = true,
+                "TEXT_LLM",
+                "TEXT_LLM",
+                projectorHasAudio = true,
+                projectorHasVision = true,
+                seesVideo = true,
+                projectorSpeaks = true,
             ),
         )
         // Sidecar TTS tag is not duplicated.

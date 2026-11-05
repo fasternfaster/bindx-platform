@@ -32,7 +32,9 @@ internal data class Lfm3Voice(val gender: String, val locale: String) {
                     "uk" -> "en-gb"
                     else -> tag
                 }
+
                 '@' in text -> text.substringAfter('@').trim()
+
                 else -> DEFAULT.locale
             }
             require(gender in GENDERS) { "Unknown LFM3 voice '$raw': use female or male (optionally @locale)." }
