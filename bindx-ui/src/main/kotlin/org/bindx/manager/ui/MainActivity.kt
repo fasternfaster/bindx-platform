@@ -22,6 +22,7 @@ import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.downloader.ModelDownloadWorker
 import org.bindx.manager.ui.data.ModelCatalog
 import org.bindx.manager.ui.model.CatalogModel
+import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
@@ -95,24 +96,47 @@ class MainActivity : ComponentActivity() {
                         when (model.modalityCode) {
                             "TEXT_TO_IMAGE" -> "STABLE_DIFFUSION_CPP"
                             "STT" -> "WHISPER_CPP"
-                            "TTS" -> "PIPER"
+                            "TTS" -> if (model.isPackage) "PHONON_ONNX" else "PIPER"
                             else -> "LLAMA_CPP"
                         },
                     )
                 }.toString()
 
-        val inputData =
-            workDataOf(
-                ModelDownloadWorker.KEY_MODEL_URL to model.downloadUrl,
-                ModelDownloadWorker.KEY_MODEL_ID to model.id,
-                ModelDownloadWorker.KEY_DISPLAY_NAME to model.name,
-                ModelDownloadWorker.KEY_SAF_URI to treeUri.toString(),
-                ModelDownloadWorker.KEY_SIDECAR_JSON to sidecarJson,
-            )
+        val inputDataBuilder =
+            androidx.work.Data.Builder()
+                .putString(ModelDownloadWorker.KEY_MODEL_ID, model.id)
+                .putString(ModelDownloadWorker.KEY_DISPLAY_NAME, model.name)
+                .putString(ModelDownloadWorker.KEY_SAF_URI, treeUri.toString())
+                .putString(ModelDownloadWorker.KEY_SIDECAR_JSON, sidecarJson)
+
+        if (model.isPackage) {
+            val packageFilesArray =
+                JSONArray().apply {
+                    for (f in model.packageFiles) {
+                        put(
+                            JSONObject().apply {
+                                put("path", f.path)
+                                put("url", f.downloadUrl)
+                                if (f.sizeBytes > 0) put("size_bytes", f.sizeBytes)
+                            },
+                        )
+                    }
+                }
+            inputDataBuilder.putString(ModelDownloadWorker.KEY_PACKAGE_FILES_JSON, packageFilesArray.toString())
+            inputDataBuilder.putString(ModelDownloadWorker.KEY_TARGET_DIR_NAME, model.id)
+            if (!model.manifestJson.isNullOrBlank()) {
+                inputDataBuilder.putString(ModelDownloadWorker.KEY_MANIFEST_JSON, model.manifestJson)
+            }
+            if (model.downloadUrl.isNotBlank()) {
+                inputDataBuilder.putString(ModelDownloadWorker.KEY_MODEL_URL, model.downloadUrl)
+            }
+        } else {
+            inputDataBuilder.putString(ModelDownloadWorker.KEY_MODEL_URL, model.downloadUrl)
+        }
 
         val request =
             OneTimeWorkRequestBuilder<ModelDownloadWorker>()
-                .setInputData(inputData)
+                .setInputData(inputDataBuilder.build())
                 .addTag("model_download")
                 .addTag(model.id)
                 .build()

@@ -62,4 +62,138 @@ class ModelCatalogConfigTest {
             needles.forEach { n -> assertFalse("'$n' hard-coded in ${f.name}", text.contains("\"$n\"")) }
         }
     }
+
+    @Test
+    fun packageModelParsesFilesAndManifest() {
+        val json = JSONObject(assetText)
+        val models = json.getJSONArray("models")
+        val pkgModel = JSONObject().apply {
+            put("id", "phonon-31m-pkg")
+            put("name", "Phonon 31M Package")
+            put("task_tag", "TTS")
+            put("task_color", "#10B981")
+            put("modality", "TTS")
+            put("tier", "NANO")
+            put("size_text", "150 MB")
+            put("compatibility_badge", "Fast TTS")
+            put("featured", true)
+            put("description", "Flow-matching TTS package")
+            put(
+                "package",
+                JSONObject().apply {
+                    put(
+                        "files",
+                        org.json.JSONArray().apply {
+                            put(
+                                JSONObject().apply {
+                                    put("path", "flow_lm.onnx")
+                                    put("url", "https://huggingface.co/bindx-dev/flow_lm.onnx")
+                                    put("size_bytes", 1000L)
+                                },
+                            )
+                            put(
+                                JSONObject().apply {
+                                    put("path", "voices/voice1.safetensors")
+                                    put("url", "https://huggingface.co/bindx-dev/voice1.safetensors")
+                                    put("size_bytes", 2000L)
+                                },
+                            )
+                        },
+                    )
+                    put(
+                        "manifest",
+                        JSONObject().apply {
+                            put("manifest_version", 1)
+                            put("id", "phonon-31m-pkg")
+                            put("display_name", "Phonon 31M Package")
+                            put("modality", "TTS")
+                            put("engine", "PHONON_ONNX")
+                        },
+                    )
+                },
+            )
+        }
+        models.put(pkgModel)
+
+        val config = ModelCatalog.parse(json.toString())
+        val parsed = config.models.first { it.id == "phonon-31m-pkg" }
+        assertTrue(parsed.isPackage)
+        assertEquals(2, parsed.packageFiles.size)
+        assertEquals("flow_lm.onnx", parsed.packageFiles[0].path)
+        assertEquals("voices/voice1.safetensors", parsed.packageFiles[1].path)
+        assertEquals(2000L, parsed.packageFiles[1].sizeBytes)
+        assertEquals("https://huggingface.co/bindx-dev/flow_lm.onnx", parsed.downloadUrl)
+        assertNotNull(parsed.manifestJson)
+        val manifest = JSONObject(parsed.manifestJson!!)
+        assertEquals("PHONON_ONNX", manifest.getString("engine"))
+    }
+
+    @Test
+    fun malformedPackageFilesFailVerification() {
+        val nonHttpsErr = err { root ->
+            val pkg = JSONObject().apply {
+                put("id", "insecure-pkg")
+                put("name", "Insecure")
+                put("task_tag", "TTS")
+                put("task_color", "#10B981")
+                put("modality", "TTS")
+                put("tier", "NANO")
+                put("size_text", "10 MB")
+                put("compatibility_badge", "Badge")
+                put("featured", false)
+                put("description", "Desc")
+                put(
+                    "package",
+                    JSONObject().apply {
+                        put(
+                            "files",
+                            org.json.JSONArray().apply {
+                                put(
+                                    JSONObject().apply {
+                                        put("path", "file.bin")
+                                        put("url", "http://insecure.com/file.bin")
+                                    },
+                                )
+                            },
+                        )
+                    },
+                )
+            }
+            root.getJSONArray("models").put(pkg)
+        }
+        assertTrue(nonHttpsErr.contains("https"))
+
+        val emptyPathErr = err { root ->
+            val pkg = JSONObject().apply {
+                put("id", "empty-path-pkg")
+                put("name", "Empty")
+                put("task_tag", "TTS")
+                put("task_color", "#10B981")
+                put("modality", "TTS")
+                put("tier", "NANO")
+                put("size_text", "10 MB")
+                put("compatibility_badge", "Badge")
+                put("featured", false)
+                put("description", "Desc")
+                put(
+                    "package",
+                    JSONObject().apply {
+                        put(
+                            "files",
+                            org.json.JSONArray().apply {
+                                put(
+                                    JSONObject().apply {
+                                        put("path", "   ")
+                                        put("url", "https://example.com/file.bin")
+                                    },
+                                )
+                            },
+                        )
+                    },
+                )
+            }
+            root.getJSONArray("models").put(pkg)
+        }
+        assertTrue(emptyPathErr.contains("path must be a non-blank string"))
+    }
 }

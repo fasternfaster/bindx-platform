@@ -3,6 +3,7 @@ package org.bindx.manager.ui.data
 import android.content.Context
 import androidx.compose.ui.graphics.Color
 import org.bindx.manager.ui.model.CatalogModel
+import org.bindx.manager.ui.model.PackageFile
 import org.bindx.runtime.common.catalog.catalogModelsRoot
 import org.json.JSONArray
 import org.json.JSONObject
@@ -64,8 +65,45 @@ object ModelCatalog {
     private fun model(o: JSONObject, at: String): CatalogModel {
         val tier = o.str("tier", at)
         check(tier in TIERS) { "$ASSET: $at.tier must be one of $TIERS (found '$tier')" }
-        val url = o.str("download_url", at)
-        check(url.startsWith("https://")) { "$ASSET: $at.download_url must be https" }
+
+        val packageObj = o.optJSONObject("package")
+        val packageFiles = mutableListOf<PackageFile>()
+        var manifestJson: String? = null
+
+        val filesArr = packageObj?.optJSONArray("files") ?: o.optJSONArray("files")
+        if (filesArr != null) {
+            check(filesArr.length() > 0) { "$ASSET: $at.package.files is empty" }
+            for (i in 0 until filesArr.length()) {
+                val f = filesArr.optJSONObject(i) ?: fail("$at.package.files[$i] must be an object")
+                val path = f.optString("path").ifBlank { f.optString("relative_path") }
+                if (path.isBlank()) fail("$at.package.files[$i].path must be a non-blank string")
+                val url = f.optString("url").ifBlank { f.optString("download_url") }
+                if (url.isBlank()) fail("$at.package.files[$i].url must be a non-blank string")
+                check(url.startsWith("https://")) { "$ASSET: $at.package.files[$i].url must be https" }
+                val sizeBytes = f.optLong("size_bytes", f.optLong("size", 0L))
+                packageFiles.add(PackageFile(path, url, sizeBytes))
+            }
+        }
+
+        val manifestObj = packageObj?.optJSONObject("manifest") ?: o.optJSONObject("manifest")
+        if (manifestObj != null) {
+            manifestJson = manifestObj.toString()
+        }
+
+        val url: String
+        if (packageFiles.isNotEmpty()) {
+            val declaredUrl = o.optString("download_url")
+            if (declaredUrl.isNotBlank()) {
+                check(declaredUrl.startsWith("https://")) { "$ASSET: $at.download_url must be https" }
+                url = declaredUrl
+            } else {
+                url = packageFiles.first().downloadUrl
+            }
+        } else {
+            url = o.str("download_url", at)
+            check(url.startsWith("https://")) { "$ASSET: $at.download_url must be https" }
+        }
+
         if (!o.has("featured") || o.opt("featured") !is Boolean) fail("$at.featured must be true or false")
         return CatalogModel(
             id = o.str("id", at),
@@ -79,6 +117,8 @@ object ModelCatalog {
             isFeatured = o.getBoolean("featured"),
             description = o.str("description", at),
             downloadUrl = url,
+            packageFiles = packageFiles,
+            manifestJson = manifestJson,
         )
     }
 
