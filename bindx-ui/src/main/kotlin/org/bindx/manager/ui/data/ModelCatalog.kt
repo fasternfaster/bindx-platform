@@ -166,6 +166,14 @@ object ModelCatalog {
             }
         }
 
+        val manifestSoc = manifestJson?.let {
+            runCatching {
+                val m = JSONObject(it)
+                m.optString("soc").takeIf { s -> s.isNotBlank() }
+            }.getOrNull()
+        }
+        val targetSoc = o.optString("target_soc").ifBlank { o.optString("soc") }.takeIf { it.isNotBlank() } ?: manifestSoc
+
         if (!o.has("featured") || o.opt("featured") !is Boolean) fail("$at.featured must be true or false")
         return CatalogModel(
             id = o.str("id", at),
@@ -183,6 +191,7 @@ object ModelCatalog {
             manifestJson = manifestJson,
             curatedSets = modelCuratedSets,
             benchmarks = benchmarks,
+            targetSoc = targetSoc,
         )
     }
 

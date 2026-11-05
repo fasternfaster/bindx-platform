@@ -1,6 +1,7 @@
 package org.bindx.manager.ui.model
 
 import androidx.compose.ui.graphics.Color
+import org.bindx.runtime.engine.HardwareAssetMatrix
 
 data class PackageFile(
     val path: String,
@@ -31,6 +32,9 @@ data class CatalogModel(
     val manifestJson: String? = null,
     val curatedSets: List<String> = emptyList(),
     val benchmarks: Map<String, ModelBenchmark> = emptyMap(),
+    val targetSoc: String? = null,
 ) {
     val isPackage: Boolean get() = packageFiles.isNotEmpty()
+
+    fun isCompatibleWith(deviceSoc: String = HardwareAssetMatrix.getSocModel()): Boolean = HardwareAssetMatrix.isSocCompatible(targetSoc, deviceSoc)
 }

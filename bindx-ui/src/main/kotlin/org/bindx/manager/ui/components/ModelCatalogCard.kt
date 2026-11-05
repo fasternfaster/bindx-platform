@@ -21,14 +21,45 @@ import org.bindx.runtime.engine.HardwareAssetMatrix
 fun ModelCatalogCard(
     model: CatalogModel,
     isFolderSelected: Boolean,
+    deviceSoc: String = HardwareAssetMatrix.getSocModel(),
     onDownload: () -> Unit,
 ) {
-    val socRec = remember(model.downloadUrl, model.modalityCode) {
+    val canonicalDeviceSoc = remember(deviceSoc) { HardwareAssetMatrix.canonicalSocModel(deviceSoc) }
+    val isCompatible = remember(model.targetSoc, deviceSoc) { model.isCompatibleWith(deviceSoc) }
+    val socRec = remember(model.downloadUrl, model.modalityCode, deviceSoc) {
         HardwareAssetMatrix.preDownloadRecommendation(
             downloadUrlOrPath = model.downloadUrl,
             modality = model.modalityCode,
+            socModel = deviceSoc,
         )
     }
+
+    val matchingBenchmark = remember(model.benchmarks, deviceSoc, canonicalDeviceSoc) {
+        model.benchmarks[deviceSoc] ?: model.benchmarks[canonicalDeviceSoc]
+    }
+    val fallbackBenchmark = remember(model.benchmarks, matchingBenchmark) {
+        if (matchingBenchmark == null && model.benchmarks.isNotEmpty()) {
+            model.benchmarks.entries.firstOrNull()
+        } else {
+            null
+        }
+    }
+    val highlightedBenchmarkText = matchingBenchmark?.let { bm ->
+        val devSuffix = if (bm.device.isNotBlank()) " (${bm.device})" else ""
+        when {
+            bm.tokensPerSec != null -> "⚡ ${bm.tokensPerSec} t/s on $canonicalDeviceSoc$devSuffix"
+            bm.latencyMs != null -> "⚡ ${bm.latencyMs.toInt()} ms on $canonicalDeviceSoc$devSuffix"
+            else -> null
+        }
+    }
+    val secondaryBenchmarkText = fallbackBenchmark?.let { (soc, bm) ->
+        when {
+            bm.tokensPerSec != null -> "${bm.tokensPerSec} t/s ($soc)"
+            bm.latencyMs != null -> "${bm.latencyMs.toInt()} ms ($soc)"
+            else -> null
+        }
+    }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF242424)),
         shape = RoundedCornerShape(12.dp),
@@ -68,6 +99,36 @@ fun ModelCatalogCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (!isCompatible) {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = Color(0xFF3B1818),
+                                border = BorderStroke(1.dp, Color(0xFFFF5252).copy(alpha = 0.8f)),
+                            ) {
+                                Text(
+                                    text = "⚠️ Incompatible SoC (Requires ${model.targetSoc})",
+                                    color = Color(0xFFFF8A80),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        } else if (!model.targetSoc.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = Color(0xFF132A1F),
+                                border = BorderStroke(1.dp, Color(0xFF00E676).copy(alpha = 0.5f)),
+                            ) {
+                                Text(
+                                    text = "⚡ NPU Matched (${model.targetSoc})",
+                                    color = Color(0xFF69F0AE),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = Color(0xFF16291C),
@@ -96,15 +157,66 @@ fun ModelCatalogCard(
                             )
                         }
                     }
+
+                    if (highlightedBenchmarkText != null || secondaryBenchmarkText != null) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (highlightedBenchmarkText != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = Color(0xFF2E1A47),
+                                    border = BorderStroke(1.dp, Color(0xFFD500F9).copy(alpha = 0.6f)),
+                                ) {
+                                    Text(
+                                        text = highlightedBenchmarkText,
+                                        color = Color(0xFFFF80AB),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            } else if (secondaryBenchmarkText != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = Color(0xFF1E293B),
+                                    border = BorderStroke(1.dp, Color(0xFF475569)),
+                                ) {
+                                    Text(
+                                        text = "⚡ Tested: $secondaryBenchmarkText",
+                                        color = Color(0xFF94A3B8),
+                                        fontSize = 10.sp,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
-                Button(
-                    onClick = onDownload,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C4DFF)),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                ) {
-                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(if (isFolderSelected) "Download" else "Set Folder", fontSize = 12.sp)
+                Spacer(modifier = Modifier.width(8.dp))
+                if (!isCompatible) {
+                    Button(
+                        onClick = {},
+                        enabled = false,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF2C2C2C),
+                            disabledContainerColor = Color(0xFF242424),
+                            disabledContentColor = Color(0xFF757575),
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        border = BorderStroke(1.dp, Color(0xFF3E3E3E)),
+                    ) {
+                        Text("Incompatible", fontSize = 12.sp)
+                    }
+                } else {
+                    Button(
+                        onClick = onDownload,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C4DFF)),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(if (isFolderSelected) "Download" else "Set Folder", fontSize = 12.sp)
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))

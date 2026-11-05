@@ -54,6 +54,7 @@ import org.bindx.runtime.common.ui.filterAndSortModels
 import org.bindx.runtime.common.ui.rememberModalityListState
 import org.bindx.runtime.common.ui.resolveDefaultCurrentAccel
 import org.bindx.runtime.common.ui.sizeTextToBytes
+import org.bindx.runtime.engine.HardwareAssetMatrix
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -309,6 +310,8 @@ fun ManagerDashboard(
                 ManagerTab.CATALOG -> {
                     val catalogFilterState = rememberModalityListState()
                     val catalogTutorial = org.bindx.manager.ui.components.rememberTutorialState(org.bindx.manager.ui.components.FeatureTutorials.CATALOG)
+                    val detectedSoc = remember { HardwareAssetMatrix.getSocModel() }
+                    var filterIncompatibleSoC by remember { mutableStateOf(false) }
                     LazyColumn(
                         modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -365,6 +368,60 @@ fun ManagerDashboard(
                             )
                         }
 
+                        // Hardware status banner and SoC filter toggle (AST-05.6)
+                        item {
+                            Surface(
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                                color = Color(0xFF1E293B),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF334155)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "DETECTED HARDWARE",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF94A3B8),
+                                            letterSpacing = 0.8.sp,
+                                        )
+                                        Text(
+                                            HardwareAssetMatrix.getSocDisplayName(detectedSoc),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFF38BDF8),
+                                        )
+                                    }
+                                    FilterChip(
+                                        selected = filterIncompatibleSoC,
+                                        onClick = { filterIncompatibleSoC = !filterIncompatibleSoC },
+                                        label = {
+                                            Text(
+                                                if (filterIncompatibleSoC) "Compatible Only" else "All Hardware",
+                                                fontSize = 11.sp,
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = Color(0xFF0369A1),
+                                            selectedLabelColor = Color.White,
+                                            containerColor = Color(0xFF0F172A),
+                                            labelColor = Color(0xFFCBD5E1),
+                                        ),
+                                        border = androidx.compose.foundation.BorderStroke(
+                                            1.dp,
+                                            if (filterIncompatibleSoC) Color(0xFF38BDF8) else Color(0xFF475569),
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+
                         // Catalog items
                         // EPIC_MULTIMODAL_UX & AST-05.3: filter / sort the catalog by modality, hardware backend, and format.
                         val catalogKeys = { m: CatalogModel ->
@@ -392,11 +449,16 @@ fun ManagerDashboard(
                                 currentAccel = resolveDefaultCurrentAccel(m.downloadUrl, m.modalityCode, fmt),
                             )
                         }
-                        val keyedCatalog = catalog.map { catalogKeys(it) }
+                        val eligibleCatalog = if (filterIncompatibleSoC) {
+                            catalog.filter { it.isCompatibleWith(detectedSoc) }
+                        } else {
+                            catalog
+                        }
+                        val keyedCatalog = eligibleCatalog.map { catalogKeys(it) }
                         val catalogFilters = availableModalityFilters(keyedCatalog.map { it.tags })
                         val catalogHardwareFilters = availableHardwareBackendFilters(keyedCatalog.map { it.backendTags })
                         val filtered = filterAndSortModels(
-                            items = catalog,
+                            items = eligibleCatalog,
                             state = catalogFilterState,
                             keys = catalogKeys,
                             availableModalities = catalogFilters,
@@ -405,7 +467,7 @@ fun ManagerDashboard(
                             ModalityFilterBar(
                                 state = catalogFilterState,
                                 available = catalogFilters,
-                                modelCount = catalog.size,
+                                modelCount = eligibleCatalog.size,
                                 availableHardware = catalogHardwareFilters,
                                 keyedModels = keyedCatalog,
                             )
@@ -415,6 +477,7 @@ fun ManagerDashboard(
                             ModelCatalogCard(
                                 model = model,
                                 isFolderSelected = selectedTreeUri != null,
+                                deviceSoc = detectedSoc,
                                 onDownload = { requireFolderAndDownload { uri -> onDownload(model, uri) } },
                             )
                         }

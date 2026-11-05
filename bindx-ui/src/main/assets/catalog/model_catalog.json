@@ -397,6 +397,7 @@
     },
     {
       "id": "bk-sdm-tiny-lcm-qnn-sm8750",
+      "target_soc": "SM8750",
       "name": "BK-SDM-Tiny LCM (Snapdragon 8 Elite)",
       "task_tag": "Text-to-Image Generation",
       "task_color": "#EC4899",

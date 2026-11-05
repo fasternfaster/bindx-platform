@@ -7,6 +7,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -303,5 +304,36 @@ class ModelCatalogConfigTest {
                 )
             }.contains("benchmarks.SM8750 must be an object"),
         )
+    }
+
+    @Test
+    fun targetSocAndCatalogHardwareFiltering() {
+        val c = ModelCatalog.parse(assetText)
+
+        // Model with explicit target SoC
+        val qnnModel = c.models.first { it.id == "bk-sdm-tiny-lcm-qnn-sm8750" }
+        assertEquals("SM8750", qnnModel.targetSoc)
+
+        // Compatibility checks
+        assertTrue(qnnModel.isCompatibleWith("SM8750"))
+        assertTrue(qnnModel.isCompatibleWith("sun"))
+        assertFalse(qnnModel.isCompatibleWith("SM8650"))
+        assertFalse(qnnModel.isCompatibleWith("pineapple"))
+        assertFalse(qnnModel.isCompatibleWith("TENSOR_G4"))
+
+        // Models without targetSoc are universal
+        val smol = c.models.first { it.id == "smollm2-360m-instruct" }
+        assertNull(smol.targetSoc)
+        assertTrue(smol.isCompatibleWith("SM8750"))
+        assertTrue(smol.isCompatibleWith("SM8650"))
+        assertTrue(smol.isCompatibleWith("TENSOR_G4"))
+
+        // Catalog filtering by SoC
+        val sm8750Catalog = c.models.filter { it.isCompatibleWith("SM8750") }
+        assertEquals(c.models.size, sm8750Catalog.size) // All compatible on SM8750
+
+        val sm8650Catalog = c.models.filter { it.isCompatibleWith("SM8650") }
+        assertEquals(c.models.size - 1, sm8650Catalog.size)
+        assertFalse(sm8650Catalog.any { it.id == "bk-sdm-tiny-lcm-qnn-sm8750" })
     }
 }

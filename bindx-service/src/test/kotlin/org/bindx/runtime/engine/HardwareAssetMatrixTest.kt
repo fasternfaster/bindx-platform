@@ -293,4 +293,49 @@ class HardwareAssetMatrixTest {
         assertEquals(OptimizationTier.SUB_OPTIMAL_FALLBACK, report.tier)
         assertTrue(report.userMessage.contains("Compatibility Mode"))
     }
+
+    @Test
+    fun testCanonicalSocModelAndCodenames() {
+        assertEquals("SM8750", HardwareAssetMatrix.canonicalSocModel("SM8750"))
+        assertEquals("SM8750", HardwareAssetMatrix.canonicalSocModel("sun"))
+        assertEquals("SM8750", HardwareAssetMatrix.canonicalSocModel("QUALCOMM SM8750-AB"))
+        assertEquals("SM8650", HardwareAssetMatrix.canonicalSocModel("pineapple"))
+        assertEquals("SM8550", HardwareAssetMatrix.canonicalSocModel("kalama"))
+        assertEquals("SM8450", HardwareAssetMatrix.canonicalSocModel("taro"))
+        assertEquals("SM8350", HardwareAssetMatrix.canonicalSocModel("lahaina"))
+        assertEquals("SM8250", HardwareAssetMatrix.canonicalSocModel("kona"))
+        assertEquals("SC8380XP", HardwareAssetMatrix.canonicalSocModel("sc8380xp"))
+        assertEquals("TENSOR_G4", HardwareAssetMatrix.canonicalSocModel("Tensor G4"))
+        assertEquals("DIMENSITY_9300", HardwareAssetMatrix.canonicalSocModel("Dimensity 9300"))
+        assertEquals("EXYNOS_2400", HardwareAssetMatrix.canonicalSocModel("Exynos 2400"))
+    }
+
+    @Test
+    fun testSocDisplayName() {
+        assertTrue(HardwareAssetMatrix.getSocDisplayName("SM8750").contains("Snapdragon 8 Elite"))
+        assertTrue(HardwareAssetMatrix.getSocDisplayName("sun").contains("Snapdragon 8 Elite"))
+        assertTrue(HardwareAssetMatrix.getSocDisplayName("SM8650").contains("Snapdragon 8 Gen 3"))
+        assertTrue(HardwareAssetMatrix.getSocDisplayName("SM8550").contains("Snapdragon 8 Gen 2"))
+        assertTrue(HardwareAssetMatrix.getSocDisplayName("SC8380XP").contains("Snapdragon X Elite"))
+        assertEquals("Standard Device", HardwareAssetMatrix.getSocDisplayName(""))
+    }
+
+    @Test
+    fun testSocCompatibility() {
+        // Universal models (targetSoc null or blank) are compatible with any device
+        assertTrue(HardwareAssetMatrix.isSocCompatible(null, "SM8750"))
+        assertTrue(HardwareAssetMatrix.isSocCompatible("", "SM8650"))
+        assertTrue(HardwareAssetMatrix.isSocCompatible(null, "TENSOR_G4"))
+
+        // Exact match
+        assertTrue(HardwareAssetMatrix.isSocCompatible("SM8750", "SM8750"))
+        assertTrue(HardwareAssetMatrix.isSocCompatible("SM8750", "sun"))
+        assertTrue(HardwareAssetMatrix.isSocCompatible("SM8750", "QUALCOMM SM8750-AB"))
+
+        // Mismatched SoCs
+        assertFalse(HardwareAssetMatrix.isSocCompatible("SM8750", "SM8650"))
+        assertFalse(HardwareAssetMatrix.isSocCompatible("SM8750", "pineapple"))
+        assertFalse(HardwareAssetMatrix.isSocCompatible("SM8750", "TENSOR_G4"))
+        assertFalse(HardwareAssetMatrix.isSocCompatible("SM8750", ""))
+    }
 }

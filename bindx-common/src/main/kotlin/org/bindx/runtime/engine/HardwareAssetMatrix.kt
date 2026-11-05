@@ -32,6 +32,7 @@ data class OptimizationReport(
 
 object HardwareAssetMatrix {
     private val SNAPDRAGON_FLAGSHIP_REGEX = Regex(".*(SM8550|SM8650|SM8750).*", RegexOption.IGNORE_CASE)
+    private val QUALCOMM_SM_PATTERN = Regex("\\b(SM[0-9]{4})[A-Z0-9-]*\\b", RegexOption.IGNORE_CASE)
 
     /** Image modalities whose graphs run dedicated on the Hexagon NPU (no CPU/GPU path). */
     private val NPU_DEDICATED_IMAGE_MODALITIES = listOf("TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE_DIFFUSION", "IMAGE_EDIT")
@@ -40,13 +41,98 @@ object HardwareAssetMatrix {
     const val NPU_ONLY_IMAGE_MESSAGE =
         "NPU-only: Diffusion graph runs dedicated on the Qualcomm Hexagon NPU. CPU and GPU are not applicable."
 
-    fun isSnapdragonFlagship(socModel: String = getSocModel()): Boolean = socModel.matches(SNAPDRAGON_FLAGSHIP_REGEX)
+    /**
+     * Resolves raw chipset strings, Qualcomm codenames, or board properties to canonical SoC IDs (`AST-05.6`).
+     * e.g., "sun" -> "SM8750", "pineapple" -> "SM8650", "kalama" -> "SM8550", "QUALCOMM SM8750-AB" -> "SM8750".
+     */
+    fun canonicalSocModel(raw: String): String {
+        val trimmed = raw.trim().uppercase()
+        if (trimmed.isEmpty()) return ""
+        return when {
+            trimmed.contains("SM8750") || trimmed.contains("SUN") -> "SM8750"
 
-    fun getSocModel(): String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        Build.SOC_MODEL.uppercase()
-    } else {
-        Build.HARDWARE.uppercase()
+            trimmed.contains("SM8650") || trimmed.contains("PINEAPPLE") -> "SM8650"
+
+            trimmed.contains("SM8550") || trimmed.contains("KALAMA") -> "SM8550"
+
+            trimmed.contains("SM8450") || trimmed.contains("TARO") -> "SM8450"
+
+            trimmed.contains("SM8350") || trimmed.contains("LAHAINA") -> "SM8350"
+
+            trimmed.contains("SM8250") || trimmed.contains("KONA") -> "SM8250"
+
+            trimmed.contains("SC8380XP") -> "SC8380XP"
+
+            trimmed.contains("TENSOR G4") -> "TENSOR_G4"
+
+            trimmed.contains("TENSOR G3") -> "TENSOR_G3"
+
+            trimmed.contains("DIMENSITY 9300") -> "DIMENSITY_9300"
+
+            trimmed.contains("EXYNOS 2400") -> "EXYNOS_2400"
+
+            else -> {
+                val smMatch = QUALCOMM_SM_PATTERN.find(trimmed)
+                smMatch?.groupValues?.get(1)?.uppercase() ?: trimmed
+            }
+        }
     }
+
+    /**
+     * Human-readable display label for detected hardware SoC (`AST-05.6`).
+     */
+    fun getSocDisplayName(soc: String = getSocModel()): String {
+        val canonical = canonicalSocModel(soc)
+        return when (canonical) {
+            "SM8750" -> "Snapdragon 8 Elite (SM8750)"
+            "SM8650" -> "Snapdragon 8 Gen 3 (SM8650)"
+            "SM8550" -> "Snapdragon 8 Gen 2 (SM8550)"
+            "SM8450" -> "Snapdragon 8 Gen 1 (SM8450)"
+            "SM8350" -> "Snapdragon 888 (SM8350)"
+            "SM8250" -> "Snapdragon 865 (SM8250)"
+            "SC8380XP" -> "Snapdragon X Elite"
+            "TENSOR_G4" -> "Google Tensor G4"
+            "TENSOR_G3" -> "Google Tensor G3"
+            "DIMENSITY_9300" -> "MediaTek Dimensity 9300"
+            "EXYNOS_2400" -> "Samsung Exynos 2400"
+            else -> soc.ifBlank { "Standard Device" }
+        }
+    }
+
+    /**
+     * Verifies if a model compiled for [targetSoc] can execute on [deviceSoc] (`AST-05.6`).
+     * Models without a specific targetSoc (`null` or blank) are universal across platforms.
+     */
+    fun isSocCompatible(targetSoc: String?, deviceSoc: String = getSocModel()): Boolean {
+        if (targetSoc.isNullOrBlank()) return true
+        val targetCanonical = canonicalSocModel(targetSoc)
+        val deviceCanonical = canonicalSocModel(deviceSoc)
+        return targetCanonical.equals(deviceCanonical, ignoreCase = true)
+    }
+
+    fun isSnapdragonFlagship(socModel: String = getSocModel()): Boolean = canonicalSocModel(socModel).matches(SNAPDRAGON_FLAGSHIP_REGEX)
+
+    fun getSocModel(): String {
+        val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Build.SOC_MODEL.orEmpty()
+        } else {
+            ""
+        }
+        val candidate = soc.ifBlank {
+            getSystemProp("ro.soc.model")
+                .ifBlank { getSystemProp("ro.board.platform") }
+                .ifBlank { getSystemProp("ro.hardware.chipname") }
+                .ifBlank { Build.HARDWARE.orEmpty() }
+                .ifBlank { Build.BOARD.orEmpty() }
+        }
+        return canonicalSocModel(candidate)
+    }
+
+    private fun getSystemProp(key: String): String = runCatching {
+        val clazz = Class.forName("android.os.SystemProperties")
+        val getMethod = clazz.getMethod("get", String::class.java)
+        (getMethod.invoke(null, key) as? String).orEmpty().trim()
+    }.getOrDefault("")
 
     /**
      * Pre-download chipset recommendation (`AST-05.6`):
