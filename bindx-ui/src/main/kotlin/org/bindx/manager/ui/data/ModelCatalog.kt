@@ -3,6 +3,7 @@ package org.bindx.manager.ui.data
 import android.content.Context
 import androidx.compose.ui.graphics.Color
 import org.bindx.manager.ui.model.CatalogModel
+import org.bindx.manager.ui.model.ModelBenchmark
 import org.bindx.manager.ui.model.PackageFile
 import org.bindx.runtime.common.catalog.catalogModelsRoot
 import org.json.JSONArray
@@ -14,12 +15,23 @@ data class CatalogStarter(val badge: String, val model: CatalogModel, val highli
 /** A bundle of catalog models offered together. */
 data class CatalogSuite(val badge: String, val title: String, val models: List<CatalogModel>)
 
+/** A curated collection of models offered together. */
+data class CatalogCuratedSet(
+    val id: String,
+    val title: String,
+    val badge: String,
+    val description: String,
+    val models: List<CatalogModel>,
+    val highlights: List<String> = emptyList(),
+)
+
 /** The curated catalog: models offered for first-run hydrate/download, plus the starter offers. */
 data class CatalogConfig(
     val models: List<CatalogModel>,
     val quickStarter: CatalogStarter?,
     val suite: CatalogSuite?,
     val recipeDefaultModelId: String,
+    val curatedSets: List<CatalogCuratedSet> = emptyList(),
 )
 
 /**
@@ -57,9 +69,28 @@ object ModelCatalog {
                 models = ids.mapIndexed { i, id -> ref(id, "suite.model_ids[$i]") },
             )
         }
+        val curatedSetsArr = root.optJSONArray("curated_sets")
+        val curatedSets = if (curatedSetsArr != null) {
+            val list = mutableListOf<CatalogCuratedSet>()
+            for (i in 0 until curatedSetsArr.length()) {
+                val s = curatedSetsArr.optJSONObject(i) ?: fail("curated_sets[$i] must be an object")
+                val setId = s.str("id", "curated_sets[$i]")
+                val title = s.str("title", "curated_sets[$i]")
+                val badge = s.str("badge", "curated_sets[$i]")
+                val description = s.str("description", "curated_sets[$i]")
+                val modelIds = s.strings("model_ids", "curated_sets[$i]")
+                val highlights = if (s.has("highlights")) s.strings("highlights", "curated_sets[$i]") else emptyList()
+                val setModels = modelIds.mapIndexed { j, mId -> ref(mId, "curated_sets[$i].model_ids[$j]") }
+                list.add(CatalogCuratedSet(setId, title, badge, description, setModels, highlights))
+            }
+            list.groupBy { it.id }.filterValues { it.size > 1 }.keys.firstOrNull()?.let { fail("duplicate curated set id '$it'") }
+            list
+        } else {
+            emptyList()
+        }
         val recipeDefault = root.str("recipe_default_model_id", "root")
         ref(recipeDefault, "recipe_default_model_id")
-        return CatalogConfig(models, starter, suite, recipeDefault)
+        return CatalogConfig(models, starter, suite, recipeDefault, curatedSets)
     }
 
     private fun model(o: JSONObject, at: String): CatalogModel {
@@ -104,6 +135,37 @@ object ModelCatalog {
             check(url.startsWith("https://")) { "$ASSET: $at.download_url must be https" }
         }
 
+        val modelCuratedSets = if (o.has("curated_sets")) {
+            val arr = o.optJSONArray("curated_sets") ?: fail("$at.curated_sets must be an array of strings")
+            List(arr.length()) { i ->
+                val v = arr.opt(i)
+                if (v !is String || v.isBlank()) fail("$at.curated_sets[$i] must be a non-blank string")
+                v
+            }
+        } else {
+            emptyList()
+        }
+
+        val benchmarks = mutableMapOf<String, ModelBenchmark>()
+        val benchmarksObj = o.optJSONObject("benchmarks")
+        if (benchmarksObj != null) {
+            val keys = benchmarksObj.keys()
+            while (keys.hasNext()) {
+                val socKey = keys.next()
+                val bObj = benchmarksObj.optJSONObject(socKey) ?: fail("$at.benchmarks.$socKey must be an object")
+                val tps = if (bObj.has("tokens_per_sec")) bObj.optDouble("tokens_per_sec").takeIf { !it.isNaN() } else null
+                val latency = if (bObj.has("latency_ms")) bObj.optDouble("latency_ms").takeIf { !it.isNaN() } else null
+                val device = bObj.optString("device")
+                val notes = bObj.optString("notes")
+                benchmarks[socKey] = ModelBenchmark(
+                    tokensPerSec = tps,
+                    latencyMs = latency,
+                    device = device,
+                    notes = notes,
+                )
+            }
+        }
+
         if (!o.has("featured") || o.opt("featured") !is Boolean) fail("$at.featured must be true or false")
         return CatalogModel(
             id = o.str("id", at),
@@ -119,6 +181,8 @@ object ModelCatalog {
             downloadUrl = url,
             packageFiles = packageFiles,
             manifestJson = manifestJson,
+            curatedSets = modelCuratedSets,
+            benchmarks = benchmarks,
         )
     }
 

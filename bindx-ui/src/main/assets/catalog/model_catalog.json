@@ -21,6 +21,58 @@
       "whisper-small-stt"
     ]
   },
+  "curated_sets": [
+    {
+      "id": "curated_1",
+      "title": "Quick Starter Suite",
+      "badge": "⚡ QUICK STARTER",
+      "description": "Ultra-lightweight models running smoothly on any phone with under 400 MB RAM.",
+      "model_ids": [
+        "smollm2-360m-instruct",
+        "ggml-tiny.en",
+        "piper-en-us-lessac"
+      ],
+      "highlights": [
+        "RAM Footprint: < 400 MB (Runs on any phone)",
+        "Zero Cloud Dependency: Fully offline text & speech",
+        "Instant Latency: Minimal battery consumption"
+      ]
+    },
+    {
+      "id": "curated_2",
+      "title": "Balanced Productivity Suite",
+      "badge": "⚖️ BALANCED SUITE",
+      "description": "Standard mobile suite providing balanced reasoning, streaming speech-to-text, and image generation.",
+      "model_ids": [
+        "llama-3.2-1b-instruct",
+        "sherpa-zipformer-en-streaming",
+        "phonon-31m-en",
+        "bk-sdm-tiny-lcm"
+      ],
+      "highlights": [
+        "Recommended for everyday modern phones",
+        "Natural conversation & flow-matching voice",
+        "Real-time streaming speech recognition"
+      ]
+    },
+    {
+      "id": "curated_3",
+      "title": "Flagship Multimodal Studio",
+      "badge": "🔥 FLAGSHIP SUITE",
+      "description": "High-throughput intelligence suite leveraging flagship SoC and NPU hardware.",
+      "model_ids": [
+        "qwen2.5-1.5b-instruct",
+        "sherpa-zipformer-en-streaming",
+        "phonon-31m-en",
+        "bk-sdm-tiny-lcm-qnn-sm8750"
+      ],
+      "highlights": [
+        "Full NPU and multi-core acceleration",
+        "High-performance coding & reasoning",
+        "Fast 2-4 step mobile neural generation"
+      ]
+    }
+  ],
   "models": [
     {
       "id": "qwen2.5-0.5b-instruct-q4_k_m",
@@ -33,7 +85,18 @@
       "compatibility_badge": "Runs smoothly on any phone",
       "featured": true,
       "description": "Alibaba's ultra-efficient 0.5B assistant. Exceptional multilingual ability, coding, reasoning, and low memory consumption.",
-      "download_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+      "download_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "curated_sets": [],
+      "benchmarks": {
+        "SM8750": {
+          "tokens_per_sec": 81.8,
+          "device": "Galaxy S25"
+        },
+        "SM8650": {
+          "tokens_per_sec": 65.0,
+          "device": "Galaxy S24"
+        }
+      }
     },
     {
       "id": "bk-sdm-tiny-lcm",
@@ -46,7 +109,16 @@
       "compatibility_badge": "Fast 2-4 step mobile diffusion",
       "featured": true,
       "description": "Pruned 323M parameter Stable Diffusion with LCM distillation. Generates 512x512 images directly on-device in 2-4 steps.",
-      "download_url": "https://huggingface.co/nota-ai/bk-sdm-tiny-lcm/resolve/main/unet/diffusion_pytorch_model.safetensors"
+      "download_url": "https://huggingface.co/nota-ai/bk-sdm-tiny-lcm/resolve/main/unet/diffusion_pytorch_model.safetensors",
+      "curated_sets": [
+        "curated_2"
+      ],
+      "benchmarks": {
+        "SM8750": {
+          "latency_ms": 1200.0,
+          "device": "Galaxy S25"
+        }
+      }
     },
     {
       "id": "ggml-tiny.en",
@@ -59,7 +131,16 @@
       "compatibility_badge": "Instant on-device transcription",
       "featured": true,
       "description": "Ultra-fast, private speech-to-text with zero cloud access. Transcribes voice notes near real-time.",
-      "download_url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin"
+      "download_url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin",
+      "curated_sets": [
+        "curated_1"
+      ],
+      "benchmarks": {
+        "SM8750": {
+          "latency_ms": 350.0,
+          "device": "Galaxy S25"
+        }
+      }
     },
     {
       "id": "piper-en-us-lessac",
@@ -72,7 +153,16 @@
       "compatibility_badge": "Ultra-fast neural speech synthesis",
       "featured": true,
       "description": "Natural sounding on-device neural voice. Reads responses out loud with zero internet connection.",
-      "download_url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx"
+      "download_url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+      "curated_sets": [
+        "curated_1"
+      ],
+      "benchmarks": {
+        "SM8750": {
+          "latency_ms": 45.0,
+          "device": "Galaxy S25"
+        }
+      }
     },
     {
       "id": "smollm2-360m-instruct",
@@ -85,7 +175,20 @@
       "compatibility_badge": "Runs smoothly on any phone",
       "featured": false,
       "description": "Ultra-compact language model. Instant response, extremely low battery usage. Best for quick grammar fixes and short notes.",
-      "download_url": "https://huggingface.co/matheusUema/SmolLM2-360M-Instruct-Q4_K_M-GGUF/resolve/main/smollm2-360m-instruct-q4_k_m.gguf"
+      "download_url": "https://huggingface.co/matheusUema/SmolLM2-360M-Instruct-Q4_K_M-GGUF/resolve/main/smollm2-360m-instruct-q4_k_m.gguf",
+      "curated_sets": [
+        "curated_1"
+      ],
+      "benchmarks": {
+        "SM8750": {
+          "tokens_per_sec": 115.0,
+          "device": "Galaxy S25"
+        },
+        "SM8650": {
+          "tokens_per_sec": 92.0,
+          "device": "Galaxy S24"
+        }
+      }
     },
     {
       "id": "llama-3.2-1b-instruct",
@@ -98,7 +201,20 @@
       "compatibility_badge": "Recommended for everyday phones",
       "featured": false,
       "description": "Meta's lightweight on-device assistant. Great for natural conversations and task planning.",
-      "download_url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf"
+      "download_url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+      "curated_sets": [
+        "curated_2"
+      ],
+      "benchmarks": {
+        "SM8750": {
+          "tokens_per_sec": 48.0,
+          "device": "Galaxy S25"
+        },
+        "SM8650": {
+          "tokens_per_sec": 36.0,
+          "device": "Galaxy S24"
+        }
+      }
     },
     {
       "id": "qwen2.5-1.5b-instruct",
@@ -111,7 +227,20 @@
       "compatibility_badge": "Recommended for everyday phones",
       "featured": false,
       "description": "Balanced intelligent model with excellent reasoning, coding, and summarization abilities.",
-      "download_url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+      "download_url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+      "curated_sets": [
+        "curated_3"
+      ],
+      "benchmarks": {
+        "SM8750": {
+          "tokens_per_sec": 34.5,
+          "device": "Galaxy S25"
+        },
+        "SM8650": {
+          "tokens_per_sec": 26.0,
+          "device": "Galaxy S24"
+        }
+      }
     },
     {
       "id": "whisper-small-stt",
@@ -124,7 +253,204 @@
       "compatibility_badge": "Fast transcription on modern chips",
       "featured": false,
       "description": "Transcribes meetings and voice notes into written text with zero internet access.",
-      "download_url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin"
+      "download_url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
+      "curated_sets": [],
+      "benchmarks": {
+        "SM8750": {
+          "latency_ms": 950.0,
+          "device": "Galaxy S25"
+        }
+      }
+    },
+    {
+      "id": "phonon-31m-en",
+      "name": "Phonon 31M (Flow-Matching)",
+      "task_tag": "Text-to-Speech",
+      "task_color": "#10B981",
+      "modality": "TTS",
+      "tier": "NANO",
+      "size_text": "185 MB",
+      "compatibility_badge": "High-fidelity neural voice synthesis",
+      "featured": true,
+      "description": "Next-gen 31M flow-matching speech synthesis with expressive on-device voices and sub-40ms latency.",
+      "download_url": "https://huggingface.co/bindx-dev/tts/phonon-31m-en/resolve/main/flow_lm.onnx",
+      "curated_sets": [
+        "curated_2",
+        "curated_3"
+      ],
+      "benchmarks": {
+        "SM8750": {
+          "latency_ms": 35.0,
+          "device": "Galaxy S25"
+        }
+      },
+      "package": {
+        "files": [
+          {
+            "path": "flow_lm.onnx",
+            "url": "https://huggingface.co/bindx-dev/tts/phonon-31m-en/resolve/main/flow_lm.onnx",
+            "size_bytes": 125000000
+          },
+          {
+            "path": "mimi_decoder.onnx",
+            "url": "https://huggingface.co/bindx-dev/tts/phonon-31m-en/resolve/main/mimi_decoder.onnx",
+            "size_bytes": 45000000
+          },
+          {
+            "path": "tokenizer.json",
+            "url": "https://huggingface.co/bindx-dev/tts/phonon-31m-en/resolve/main/tokenizer.json",
+            "size_bytes": 2500000
+          },
+          {
+            "path": "config.json",
+            "url": "https://huggingface.co/bindx-dev/tts/phonon-31m-en/resolve/main/config.json",
+            "size_bytes": 15000
+          },
+          {
+            "path": "voices/default-voice.safetensors",
+            "url": "https://huggingface.co/bindx-dev/tts/phonon-31m-en/resolve/main/voices/default-voice.safetensors",
+            "size_bytes": 12000000
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "phonon-31m-en",
+          "display_name": "Phonon 31M (Flow-Matching)",
+          "modality": "TTS",
+          "tier": "NANO",
+          "engine": "PHONON_ONNX",
+          "sample_rate": 24000,
+          "entry_points": {
+            "flow_lm": "flow_lm.onnx",
+            "mimi_decoder": "mimi_decoder.onnx",
+            "tokenizer": "tokenizer.json",
+            "default_voice": "voices/default-voice.safetensors"
+          },
+          "voices_dir": "voices",
+          "ram_required_mb": 140,
+          "hardware_target": "CPU_NEON"
+        }
+      }
+    },
+    {
+      "id": "sherpa-zipformer-en-streaming",
+      "name": "Sherpa Streaming Zipformer STT",
+      "task_tag": "Automatic Speech Recognition",
+      "task_color": "#3B82F6",
+      "modality": "STT",
+      "tier": "NANO",
+      "size_text": "61 MB",
+      "compatibility_badge": "Real-time streaming speech recognition",
+      "featured": true,
+      "description": "Sherpa-ONNX Zipformer streaming transducer for real-time live transcription with zero cloud roundtrips.",
+      "download_url": "https://huggingface.co/bindx-dev/stt/sherpa-zipformer-en/resolve/main/encoder.onnx",
+      "curated_sets": [
+        "curated_2",
+        "curated_3"
+      ],
+      "benchmarks": {
+        "SM8750": {
+          "latency_ms": 20.0,
+          "device": "Galaxy S25"
+        }
+      },
+      "package": {
+        "files": [
+          {
+            "path": "encoder.onnx",
+            "url": "https://huggingface.co/bindx-dev/stt/sherpa-zipformer-en/resolve/main/encoder.onnx",
+            "size_bytes": 48000000
+          },
+          {
+            "path": "decoder.onnx",
+            "url": "https://huggingface.co/bindx-dev/stt/sherpa-zipformer-en/resolve/main/decoder.onnx",
+            "size_bytes": 8000000
+          },
+          {
+            "path": "joiner.onnx",
+            "url": "https://huggingface.co/bindx-dev/stt/sherpa-zipformer-en/resolve/main/joiner.onnx",
+            "size_bytes": 5000000
+          },
+          {
+            "path": "tokens.txt",
+            "url": "https://huggingface.co/bindx-dev/stt/sherpa-zipformer-en/resolve/main/tokens.txt",
+            "size_bytes": 250000
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "sherpa-zipformer-en-streaming",
+          "display_name": "Sherpa Streaming Zipformer STT",
+          "modality": "STT",
+          "tier": "NANO",
+          "engine": "SHERPA_ONNX",
+          "entry_points": {
+            "encoder": "encoder.onnx",
+            "decoder": "decoder.onnx",
+            "joiner": "joiner.onnx",
+            "tokens": "tokens.txt"
+          },
+          "ram_required_mb": 65,
+          "hardware_target": "CPU_NEON"
+        }
+      }
+    },
+    {
+      "id": "bk-sdm-tiny-lcm-qnn-sm8750",
+      "name": "BK-SDM-Tiny LCM (Snapdragon 8 Elite)",
+      "task_tag": "Text-to-Image Generation",
+      "task_color": "#EC4899",
+      "modality": "TEXT_TO_IMAGE",
+      "tier": "SMALL",
+      "size_text": "450 MB",
+      "compatibility_badge": "Qualcomm Hexagon NPU Accelerated",
+      "featured": true,
+      "description": "QNN NPU context binary package targeting Snapdragon 8 Elite (SM8750). Blazing 2-4 step 512x512 image generation in ~450ms.",
+      "download_url": "https://huggingface.co/bindx-dev/image/bk-sdm-tiny-lcm-qnn-sm8750/resolve/main/text_encoder.bin",
+      "curated_sets": [
+        "curated_3"
+      ],
+      "benchmarks": {
+        "SM8750": {
+          "latency_ms": 450.0,
+          "device": "Galaxy S25"
+        }
+      },
+      "package": {
+        "files": [
+          {
+            "path": "text_encoder.bin",
+            "url": "https://huggingface.co/bindx-dev/image/bk-sdm-tiny-lcm-qnn-sm8750/resolve/main/text_encoder.bin",
+            "size_bytes": 120000000
+          },
+          {
+            "path": "unet.bin",
+            "url": "https://huggingface.co/bindx-dev/image/bk-sdm-tiny-lcm-qnn-sm8750/resolve/main/unet.bin",
+            "size_bytes": 280000000
+          },
+          {
+            "path": "vae.bin",
+            "url": "https://huggingface.co/bindx-dev/image/bk-sdm-tiny-lcm-qnn-sm8750/resolve/main/vae.bin",
+            "size_bytes": 50000000
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "bk-sdm-tiny-lcm-qnn-sm8750",
+          "display_name": "BK-SDM-Tiny LCM (Snapdragon 8 Elite)",
+          "modality": "TEXT_TO_IMAGE",
+          "tier": "SMALL",
+          "engine": "QNN",
+          "soc": "SM8750",
+          "entry_points": {
+            "text_encoder": "text_encoder.bin",
+            "unet": "unet.bin",
+            "vae": "vae.bin"
+          },
+          "ram_required_mb": 450,
+          "hardware_target": "NPU_HTP"
+        }
+      }
     }
   ]
 }

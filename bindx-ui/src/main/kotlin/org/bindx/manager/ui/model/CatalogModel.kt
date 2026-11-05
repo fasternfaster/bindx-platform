@@ -8,6 +8,13 @@ data class PackageFile(
     val sizeBytes: Long = 0L,
 )
 
+data class ModelBenchmark(
+    val tokensPerSec: Double? = null,
+    val latencyMs: Double? = null,
+    val device: String = "",
+    val notes: String = "",
+)
+
 data class CatalogModel(
     val id: String,
     val name: String,
@@ -22,6 +29,8 @@ data class CatalogModel(
     val downloadUrl: String = "",
     val packageFiles: List<PackageFile> = emptyList(),
     val manifestJson: String? = null,
+    val curatedSets: List<String> = emptyList(),
+    val benchmarks: Map<String, ModelBenchmark> = emptyMap(),
 ) {
     val isPackage: Boolean get() = packageFiles.isNotEmpty()
 }

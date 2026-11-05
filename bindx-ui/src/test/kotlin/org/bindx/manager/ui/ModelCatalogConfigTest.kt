@@ -196,4 +196,112 @@ class ModelCatalogConfigTest {
         }
         assertTrue(emptyPathErr.contains("path must be a non-blank string"))
     }
+
+    @Test
+    fun shippedCatalogParsesCuratedSetsAndBenchmarks() {
+        val c = ModelCatalog.parse(assetText)
+        assertEquals(3, c.curatedSets.size)
+
+        val set1 = c.curatedSets.first { it.id == "curated_1" }
+        assertEquals("Quick Starter Suite", set1.title)
+        assertTrue(set1.badge.contains("QUICK STARTER"))
+        assertTrue(set1.description.isNotBlank())
+        assertEquals(3, set1.models.size)
+        assertTrue(set1.highlights.isNotEmpty())
+
+        val set2 = c.curatedSets.first { it.id == "curated_2" }
+        assertEquals("Balanced Productivity Suite", set2.title)
+        assertEquals(4, set2.models.size)
+
+        val set3 = c.curatedSets.first { it.id == "curated_3" }
+        assertEquals("Flagship Multimodal Studio", set3.title)
+        assertEquals(4, set3.models.size)
+
+        // Model-level curatedSets tags
+        val smol = c.models.first { it.id == "smollm2-360m-instruct" }
+        assertTrue(smol.curatedSets.contains("curated_1"))
+
+        val llama = c.models.first { it.id == "llama-3.2-1b-instruct" }
+        assertTrue(llama.curatedSets.contains("curated_2"))
+
+        // SoC-specific benchmarks
+        val qwen = c.models.first { it.id == "qwen2.5-0.5b-instruct-q4_k_m" }
+        val qwenSm8750 = qwen.benchmarks["SM8750"]
+        assertNotNull(qwenSm8750)
+        assertEquals(81.8, qwenSm8750!!.tokensPerSec!!, 0.01)
+        assertEquals("Galaxy S25", qwenSm8750.device)
+
+        val smolSm8750 = smol.benchmarks["SM8750"]
+        assertNotNull(smolSm8750)
+        assertEquals(115.0, smolSm8750!!.tokensPerSec!!, 0.01)
+
+        // Multi-file packages targeting bindx-dev
+        val phonon = c.models.first { it.id == "phonon-31m-en" }
+        assertTrue(phonon.isPackage)
+        assertEquals(5, phonon.packageFiles.size)
+        assertTrue(phonon.packageFiles.any { it.path == "voices/default-voice.safetensors" })
+        assertTrue(phonon.downloadUrl.contains("bindx-dev/tts/phonon-31m-en"))
+        assertNotNull(phonon.manifestJson)
+        val phononManifest = JSONObject(phonon.manifestJson!!)
+        assertEquals("PHONON_ONNX", phononManifest.getString("engine"))
+        assertEquals("voices", phononManifest.getString("voices_dir"))
+        assertEquals(35.0, phonon.benchmarks["SM8750"]?.latencyMs!!, 0.01)
+
+        val sherpa = c.models.first { it.id == "sherpa-zipformer-en-streaming" }
+        assertTrue(sherpa.isPackage)
+        assertEquals(4, sherpa.packageFiles.size)
+        assertTrue(sherpa.downloadUrl.contains("bindx-dev/stt/sherpa-zipformer-en"))
+        assertNotNull(sherpa.manifestJson)
+        val sherpaManifest = JSONObject(sherpa.manifestJson!!)
+        assertEquals("SHERPA_ONNX", sherpaManifest.getString("engine"))
+
+        val sdQnn = c.models.first { it.id == "bk-sdm-tiny-lcm-qnn-sm8750" }
+        assertTrue(sdQnn.isPackage)
+        assertEquals(3, sdQnn.packageFiles.size)
+        assertTrue(sdQnn.downloadUrl.contains("bindx-dev/image/bk-sdm-tiny-lcm-qnn-sm8750"))
+        assertNotNull(sdQnn.manifestJson)
+        val sdManifest = JSONObject(sdQnn.manifestJson!!)
+        assertEquals("QNN", sdManifest.getString("engine"))
+        assertEquals("SM8750", sdManifest.getString("soc"))
+        assertEquals(450.0, sdQnn.benchmarks["SM8750"]?.latencyMs!!, 0.01)
+    }
+
+    @Test
+    fun malformedCuratedSetsFailVerification() {
+        assertTrue(
+            err {
+                val sets = it.getJSONArray("curated_sets")
+                sets.getJSONObject(0).remove("title")
+            }.contains("curated_sets[0].title must be a non-blank string"),
+        )
+        assertTrue(
+            err {
+                val sets = it.getJSONArray("curated_sets")
+                sets.getJSONObject(0).getJSONArray("model_ids").put("non-existent-model")
+            }.contains("curated_sets[0].model_ids[3] 'non-existent-model' is not in \"models\""),
+        )
+        assertTrue(
+            err {
+                val sets = it.getJSONArray("curated_sets")
+                sets.put(JSONObject(sets.getJSONObject(0).toString()))
+            }.contains("duplicate curated set id"),
+        )
+        assertTrue(
+            err {
+                val models = it.getJSONArray("models")
+                models.getJSONObject(0).put("curated_sets", "not-an-array")
+            }.contains("curated_sets must be an array of strings"),
+        )
+        assertTrue(
+            err {
+                val models = it.getJSONArray("models")
+                models.getJSONObject(0).put(
+                    "benchmarks",
+                    JSONObject().apply {
+                        put("SM8750", "not-an-object")
+                    },
+                )
+            }.contains("benchmarks.SM8750 must be an object"),
+        )
+    }
 }
