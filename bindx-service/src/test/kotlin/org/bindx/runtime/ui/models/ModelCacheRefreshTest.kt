@@ -107,4 +107,27 @@ class ModelCacheRefreshTest {
         notifyModelCacheChanged()
         assertEquals(before + 1, currentInAppCacheMutationVersion())
     }
+
+    @Test
+    fun `isModelCacheRequired only flags LiteRT models with zero cache and GPU or NPU target`() {
+        // LiteRT with zero cache and GPU target -> true
+        assertTrue(isModelCacheRequired("file:///sdcard/models/gemma-2b.litertlm", "GPU", 0L))
+        assertTrue(isModelCacheRequired("content://downloads/model.tflite", "Adreno GPU", 0L))
+        assertTrue(isModelCacheRequired("file:///sdcard/models/qwen.litertlm", "NPU", 0L))
+
+        // LiteRT with existing cache -> false
+        assertFalse(isModelCacheRequired("file:///sdcard/models/gemma-2b.litertlm", "GPU", 1024L))
+
+        // LiteRT with CPU target -> false
+        assertFalse(isModelCacheRequired("file:///sdcard/models/gemma-2b.litertlm", "CPU", 0L))
+
+        // GGUF even on GPU -> false (GGUF does not compile/require shader cache files)
+        assertFalse(isModelCacheRequired("file:///sdcard/models/qwen-2.5-7b.gguf", "GPU", 0L))
+        assertFalse(isModelCacheRequired("file:///sdcard/models/llama-3.2-3b.gguf", "\uD83D\uDFE2 GPU (OpenCL)", 0L))
+
+        // ONNX / GGML / Safetensors -> false
+        assertFalse(isModelCacheRequired("file:///sdcard/models/encoder.onnx", "GPU", 0L))
+        assertFalse(isModelCacheRequired("file:///sdcard/models/whisper-base.bin", "GPU", 0L))
+        assertFalse(isModelCacheRequired("file:///sdcard/models/model.safetensors", "GPU", 0L))
+    }
 }

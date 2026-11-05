@@ -93,6 +93,7 @@ internal fun missingRequiredMetadata(
 internal fun ModelClassificationNotice(
     unclassified: Boolean,
     missingValues: List<String>,
+    onGenerateSidecar: (() -> Unit)? = null,
 ) {
     if (!unclassified && missingValues.isEmpty()) return
     Card(
@@ -111,34 +112,46 @@ internal fun ModelClassificationNotice(
                 modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                buildString {
-                    if (unclassified) {
-                        append("This model is unavailable until you choose a modality below. ")
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    buildString {
+                        if (unclassified) {
+                            append("This model is unavailable until you choose a modality below. ")
+                        }
+                        if (missingValues.isNotEmpty()) {
+                            append("Missing ${missingValues.joinToString(" and ")}: not in the model file and no sidecar JSON next to it. Add the matching .json (for example model.onnx.json beside model.onnx).")
+                        }
+                    },
+                    fontSize = 12.sp,
+                    color = Color(0xFFFFE0B2),
+                    lineHeight = 16.sp,
+                )
+                if (onGenerateSidecar != null) {
+                    androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(8.dp))
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = onGenerateSidecar,
+                        shape = RoundedCornerShape(8.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                            contentColor = Color(0xFFFFCC80),
+                        ),
+                        border = BorderStroke(1.dp, Color(0xFFFFB74D)),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text("Generate Sidecar JSON", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    if (missingValues.isNotEmpty()) {
-                        append("Missing ${missingValues.joinToString(" and ")}: not in the model file and no sidecar JSON next to it. Add the matching .json (for example model.onnx.json beside model.onnx).")
-                    }
-                },
-                fontSize = 12.sp,
-                color = Color(0xFFFFE0B2),
-                lineHeight = 16.sp,
-            )
+                }
+            }
         }
     }
 }
 
 @Composable
 internal fun ModelTuningPrivacyNote() {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    org.bindx.runtime.common.ui.InfoTextLink(
+        label = "100% On-Device Privacy Guaranteed",
+        title = "Zero-Internet Architecture & Privacy",
+        infoText = "BindX operates strictly without internet permissions. All AI model weights, token processing, neural inference, and prompt caching execute 100% locally on your device hardware (NPU/GPU/CPU). No text, audio, image, or telemetry data is ever transmitted externally.",
+        color = Color(0xFF81C784),
         modifier = Modifier.padding(horizontal = 4.dp),
-    ) {
-        Text(
-            text = "🔒 Privacy: 100% On-Device. BindX operates without internet permission; inference executes locally and prompt data never leaves this device.",
-            fontSize = 11.sp,
-            color = Color(0xFF81C784),
-            lineHeight = 15.sp,
-        )
-    }
+    )
 }

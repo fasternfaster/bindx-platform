@@ -2,6 +2,8 @@ package org.bindx.runtime.ui.models
 
 import android.content.SharedPreferences
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -101,6 +103,19 @@ fun ModelItemRow(
         SafModelLoader.getModelCacheSizeBytes(context, model)
     }
 
+    val missingMeta = remember(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString) {
+        missingRequiredMetadata(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString)
+    }
+    val isSidecarRequired = unclassified || missingMeta.isNotEmpty()
+    val isCacheRequired = remember(model.fileUriString, optReport, cacheBytes) {
+        isModelCacheRequired(
+            fileUriString = model.fileUriString,
+            optReportBadge = optReport.badge,
+            cacheBytes = cacheBytes,
+        )
+    }
+    var showCacheExplanation by remember { mutableStateOf(false) }
+
     val sizeText = "${model.sizeBytes / (1024 * 1024)} MB"
     val cacheText = if (cacheBytes > 0) " • ${cacheBytes / (1024 * 1024)} MB cache" else ""
     val ctxText = if (model.contextWindow > 0 && model.modality != Modality.STT && model.modality != Modality.TTS) {
@@ -188,20 +203,63 @@ fun ModelItemRow(
             }
         },
         line2Extra = {
-            Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = if (isDisabled) Color(0xFF2B2B2B) else targetBadgeColor.copy(alpha = 0.15f),
-                border = BorderStroke(
-                    1.dp,
-                    if (isDisabled) Color(0xFF424242) else targetBadgeColor.copy(alpha = 0.4f),
-                ),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    text = targetBadgeText,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = targetBadgeColor,
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                if (isSidecarRequired) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = Color(0xFF3E1C14),
+                        border = BorderStroke(1.dp, Color(0xFFFF7043).copy(alpha = 0.7f)),
+                        modifier = Modifier.clickable { onClick(model) },
+                    ) {
+                        Text(
+                            text = "Sidecar Required",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFFF8A65),
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                        )
+                    }
+                } else if (isCacheRequired) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = Color(0xFF1E2838),
+                        border = BorderStroke(1.dp, Color(0xFF64B5F6).copy(alpha = 0.7f)),
+                        modifier = Modifier.clickable { showCacheExplanation = true },
+                    ) {
+                        Text(
+                            text = "⚡ Cache Required",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF90CAF9),
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = if (isDisabled) Color(0xFF2B2B2B) else targetBadgeColor.copy(alpha = 0.15f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isDisabled) Color(0xFF424242) else targetBadgeColor.copy(alpha = 0.4f),
+                    ),
+                ) {
+                    Text(
+                        text = targetBadgeText,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = targetBadgeColor,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                    )
+                }
+            }
+            if (showCacheExplanation) {
+                org.bindx.runtime.common.ui.InfoTooltipDialog(
+                    title = "Acceleration Cache Required",
+                    infoText = "This model is configured to run on accelerated hardware (${optReport.badge}). Before first token generation or during warm-up, runtime shaders / microkernels compile into binary cache files (in litert_cache/ or application storage). Initial inference will compile and populate this cache automatically.",
+                    onDismiss = { showCacheExplanation = false },
                 )
             }
         },
@@ -299,3 +357,16 @@ internal fun formatCompactHardwareTarget(optReport: OptimizationReport): Pair<St
 }
 
 internal fun resolveTierLevel(tier: String): Int = modelTierLevel(tier)
+
+internal fun isModelCacheRequired(
+    fileUriString: String,
+    optReportBadge: String,
+    cacheBytes: Long,
+): Boolean {
+    if (cacheBytes > 0L) return false
+    val clean = fileUriString.lowercase().trimEnd('/')
+    val isLiteRt = clean.endsWith(".litertlm") || clean.endsWith(".tflite")
+    if (!isLiteRt) return false
+    return optReportBadge.contains("GPU", ignoreCase = true) ||
+        optReportBadge.contains("NPU", ignoreCase = true)
+}

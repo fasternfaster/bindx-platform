@@ -434,10 +434,28 @@ fun ModelTuningSheet(
                             badge = compatibility?.badge,
                             message = compatibility?.userMessage,
                         )
+                        val missingMeta = remember(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString) {
+                            missingRequiredMetadata(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString)
+                        }
+                        val isSidecarRequired = unclassified || missingMeta.isNotEmpty()
                         ModelClassificationNotice(
                             unclassified = unclassified,
-                            missingValues = remember(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString) {
-                                missingRequiredMetadata(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString)
+                            missingValues = missingMeta,
+                            onGenerateSidecar = {
+                                val targetMod = if (Modality.isUsable(selectedModality)) selectedModality else "TEXT_LLM"
+                                val targetCtx = if (contextSize > 0) contextSize else 2048
+                                val res = org.bindx.runtime.storage.SidecarGenerator.generateSidecar(
+                                    context = app,
+                                    fileUriString = model.fileUriString,
+                                    modality = targetMod,
+                                    contextWindow = targetCtx,
+                                    tier = model.tier,
+                                )
+                                if (res.success) {
+                                    Toast.makeText(app, "Sidecar JSON generated. Rescan folder to index.", Toast.LENGTH_LONG).show()
+                                } else {
+                                    Toast.makeText(app, "Error generating sidecar: ${res.error}", Toast.LENGTH_LONG).show()
+                                }
                             },
                         )
                         ModelModalityField(
@@ -456,6 +474,7 @@ fun ModelTuningSheet(
                             hasSidecar = model.hasSidecar,
                             sidecarNames = sidecarNames,
                             contextWindow = model.contextWindow,
+                            isSidecarRequired = isSidecarRequired,
                         )
                         val sections = tuningSheetSections(
                             textLikeSampling = isTextLikeSampling,
@@ -648,17 +667,22 @@ fun ModelTuningSheet(
                                                 modifier = Modifier.size(24.dp),
                                             )
                                             Column {
-                                                Text(
-                                                    "Hardware: Qualcomm Hexagon NPU",
-                                                    color = Color(0xFF00E676),
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                )
-                                                Text(
-                                                    "Diffusion model graphs execute natively on the Qualcomm Hexagon NPU via QNN FastRPC. General CPU and GPU acceleration modes are not applicable.",
-                                                    color = Color.LightGray,
-                                                    fontSize = 11.sp,
-                                                )
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text(
+                                                        "Hardware: Qualcomm Hexagon NPU",
+                                                        color = Color(0xFF00E676),
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                    )
+                                                    org.bindx.runtime.common.ui.InfoIconButton(
+                                                        title = "Qualcomm Hexagon NPU Diffusion",
+                                                        infoText = "Diffusion model graphs execute natively on the Qualcomm Hexagon NPU via QNN FastRPC. General CPU and GPU acceleration modes are not applicable.",
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -971,12 +995,21 @@ internal fun ModelUnusedAccelerationCacheSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Unused Acceleration Caches",
-                        color = Color(0xFF80D8FF),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            "Unused Acceleration Caches",
+                            color = Color(0xFF80D8FF),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        org.bindx.runtime.common.ui.InfoIconButton(
+                            title = "Unused Acceleration Caches",
+                            infoText = "Active profile: ${activeAccelerator.name}. Dormant acceleration profiles accumulate runtime binary caches (XNNPACK CPU, MLDrift OpenCL GPU, or QNN NPU). Clearing unused caches removes only artifacts from inactive profiles while active caches and application caches are preserved.",
+                        )
+                    }
                     Text(
                         if (unusedBytes > 0L) {
                             "${formatCacheBytes(unusedBytes)} from inactive profiles"
@@ -1002,12 +1035,7 @@ internal fun ModelUnusedAccelerationCacheSection(
                         .padding(top = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        "Active profile: ${activeAccelerator.name}. Dormant acceleration profiles accumulate runtime binary caches (XNNPACK CPU, MLDrift OpenCL GPU, or QNN NPU). Clearing unused caches removes only artifacts from inactive profiles. Active caches and BindX application cache are preserved.",
-                        color = Color(0xFFB0BEC5),
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                    )
+                    // Verbose explanation replaced with inline tooltip (?) icon above (AST-05.5)
 
                     OutlinedButton(
                         onClick = onClear,

@@ -30,6 +30,7 @@ internal fun ModelMetadataCard(
     hasSidecar: Boolean,
     sidecarNames: List<String>,
     contextWindow: Int,
+    isSidecarRequired: Boolean = false,
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF252525)),
@@ -60,16 +61,25 @@ internal fun ModelMetadataCard(
             )
             if (hasSidecar && sidecarNames.isNotEmpty()) {
                 Text(
-                    "• Sidecar JSON: ${sidecarNames.joinToString(", ")}",
+                    "• Sidecar JSON: Present (${sidecarNames.joinToString(", ")})",
                     fontSize = 11.sp,
                     color = Color(0xFF81C784),
                 )
             } else if (!hasSidecar) {
-                Text(
-                    "• Sidecar JSON: none detected beside weights",
-                    fontSize = 11.sp,
-                    color = Color(0xFFFFB74D),
-                )
+                if (isSidecarRequired) {
+                    Text(
+                        "• Sidecar JSON: Required (Missing beside weights)",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFFF7043),
+                    )
+                } else {
+                    Text(
+                        "• Sidecar JSON: Optional (None detected beside weights)",
+                        fontSize = 11.sp,
+                        color = Color(0xFF90A4AE),
+                    )
+                }
             }
             Text(
                 "• Native context window: $contextWindow tokens",

@@ -548,11 +548,11 @@ Users can toggle loaded models globally or per calling application. Disabled mod
 
 ### AST-05.5 Help Text Pruning via Inline Tooltips (`?`)
 ###### req-ast-05-5
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-5) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Replaces verbose explanation paragraphs with inline tooltip icons.
-**Summary:** Help Text Pruning via Inline Tooltips (`?` Popovers)
-Replaces verbose block explanation paragraphs across catalog and settings screens with standard inline `IconButton` question marks (`?`) displaying concise `TooltipBox` popovers or lightweight info dialogs on tap.
+**Notes:** Shipped 2026-11-04. Replaces verbose explanation paragraphs across catalog, tuning sheets, and settings with inline `InfoIconButton` (`?`) popovers, `InfoTextLink` dialogs, and sidecar/cache status indicators (`SidecarGeneratorTest`, `ModelItemRow`, `ModelTuningSheet`).
+**Summary:** Help Text Pruning via Inline Tooltips (`?` Popovers) & Sidecar/Cache Requirement Badges
+Replaces verbose block explanation paragraphs across catalog and settings screens with standard inline `IconButton` question marks (`?`) displaying concise `TooltipBox` popovers or lightweight info dialogs on tap. Surfaces explicit `Sidecar Required` (with 1-tap sidecar JSON generator) and clickable `⚡ Cache Required` badges on model cards.
 
 ### AST-05.6 Hardware-Asset UI Recommendations
 ###### req-ast-05-6
