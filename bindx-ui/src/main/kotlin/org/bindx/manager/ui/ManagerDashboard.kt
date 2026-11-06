@@ -6,16 +6,13 @@ import android.content.ServiceConnection
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,19 +39,22 @@ import org.bindx.manager.ui.model.ManagerTab
 import org.bindx.manager.ui.model.PlaygroundCatalog
 import org.bindx.manager.ui.model.PlaygroundModel
 import org.bindx.manager.ui.model.playgroundSurface
+import org.bindx.runtime.common.ui.ChromeTab
 import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.ModelListKeys
+import org.bindx.runtime.common.ui.ScrollAwareTopBar
 import org.bindx.runtime.common.ui.availableHardwareBackendFilters
 import org.bindx.runtime.common.ui.availableModalityFilters
 import org.bindx.runtime.common.ui.detectHardwareBackendTags
 import org.bindx.runtime.common.ui.filterAndSortModels
 import org.bindx.runtime.common.ui.rememberModalityListState
+import org.bindx.runtime.common.ui.rememberScrollCollapseState
 import org.bindx.runtime.common.ui.resolveDefaultCurrentAccel
 import org.bindx.runtime.common.ui.sizeTextToBytes
 import org.bindx.runtime.engine.HardwareAssetMatrix
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ManagerDashboard(
     app: ModelManagerApp,
@@ -75,7 +75,7 @@ fun ManagerDashboard(
     val coroutineScope = rememberCoroutineScope()
 
     var currentTab by remember { mutableStateOf(ManagerTab.CATALOG) }
-    var isTabsCompact by remember { mutableStateOf(false) }
+    val chrome = rememberScrollCollapseState()
 
     val prefs = remember { context.getSharedPreferences("model_manager_prefs", Context.MODE_PRIVATE) }
     var selectedTreeUri by remember {
@@ -225,16 +225,14 @@ fun ManagerDashboard(
 
     Scaffold(
         topBar = {
-            DashboardHeaderTabs(
-                currentTab = currentTab,
-                onTabSelected = { tab ->
-                    if (currentTab == tab && isTabsCompact) {
-                        isTabsCompact = false
-                    } else {
-                        currentTab = tab
-                    }
+            ScrollAwareTopBar(
+                tabs = ManagerTab.entries.map { ChromeTab(it.title, it.icon) },
+                selectedTabIndex = currentTab.ordinal,
+                collapsed = chrome.collapsed || WindowInsets.isImeVisible,
+                onTabSelected = { index ->
+                    val tab = ManagerTab.entries[index]
+                    if (tab == currentTab) chrome.expand() else currentTab = tab
                 },
-                isCompact = isTabsCompact,
             )
         },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -242,12 +240,7 @@ fun ManagerDashboard(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        awaitFirstDown(pass = PointerEventPass.Initial, requireUnconsumed = false)
-                        isTabsCompact = true
-                    }
-                },
+                .nestedScroll(chrome.connection),
         ) {
             when (currentTab) {
                 ManagerTab.CATALOG -> {

@@ -589,6 +589,17 @@ Users can assign friendly custom names (e.g., `"Qwen 2.5 Mini"`) stored in local
     *   *Reclaim Storage:* 1-tap option to delete the inactive model weights and sidecars to free up internal or SD card storage.
     *   *Comparative Benchmark:* Prompt to run the Multi-Model Benchmark Harness ([`ENG-13`](SPEC_ENG.md#req-eng-13)) comparing the dormant model against active models to verify whether newer models have surpassed it in tok/s or response quality.
 
+### AST-05.9 Scroll-Aware Tab Chrome (Hub & Model Manager)
+###### req-ast-05-9
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-9) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+**Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Decision logic is JVM-tested (`ScrollCollapseTest`); the chrome itself is phone-checked on both dashboards.
+**Summary:** Scroll-Aware Shared Tab Chrome (`:bindx-common`)
+*   **One Chrome Primitive ([`AST-05.9`](#req-ast-05-9)):** The dashboard top bar is one shared component in `:bindx-common` (`ScrollAwareTopBar` + `ScrollCollapseState`), used by the BindX Hub (`HubDashboard`) and the Model Manager (`ManagerDashboard`), so both dashboards collapse identically. The chrome always reserves the status bar inset, so the tab row stays below the notification bar whether or not a header is present.
+*   **Scroll-Driven Collapse:** After the visible list has scrolled `COLLAPSE_DP` (16 dp) past its top, the chrome collapses smoothly: the Hub `BindX` wordmark header leaves the top bar, the tab row drops from `72 dp` to `34 dp`, the tab icons and the Models/Apps count badges go (badges clip at the collapsed height), and each tab shows its name alone (13 sp shrink-to-fit).
+*   **Auto-Restore:** Scrolling the list back to its top restores the expanded chrome. An upward gesture the list cannot consume (a short list already at its top) also releases it. Tapping the already-selected tab expands the chrome without scrolling.
+*   **Gestures Only:** Programmatic scroll changes (`NestedScrollSource.ProgramChange`) never collapse the chrome; user drags and flings do. Tab switching keeps the current collapse state; it is per-dashboard, not per-tab.
+
 ---
 
 ## AST-06 System Prompt Override Governance

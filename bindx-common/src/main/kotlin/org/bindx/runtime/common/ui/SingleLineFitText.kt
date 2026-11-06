@@ -1,4 +1,4 @@
-package org.bindx.manager.ui.components
+package org.bindx.runtime.common.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LocalTextStyle
@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
 /** Largest font size, stepping down from [maxSp] to [minSp], whose single-line width fits [maxWidthPx]. */
-internal fun fitFontSizeSp(maxSp: Float, minSp: Float, stepSp: Float, maxWidthPx: Int, widthAt: (Float) -> Int): Float {
+fun fitFontSizeSp(maxSp: Float, minSp: Float, stepSp: Float, maxWidthPx: Int, widthAt: (Float) -> Int): Float {
     require(minSp in 0f..maxSp && stepSp > 0f) { "bad font range $minSp..$maxSp step $stepSp" }
     var size = maxSp
     while (size > minSp && widthAt(size) > maxWidthPx) size = (size - stepSp).coerceAtLeast(minSp)

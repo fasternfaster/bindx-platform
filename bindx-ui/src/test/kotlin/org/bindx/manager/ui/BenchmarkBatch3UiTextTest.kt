@@ -2,10 +2,10 @@ package org.bindx.manager.ui
 
 import org.bindx.manager.ui.components.BenchmarkAboutAssets
 import org.bindx.manager.ui.components.FeatureTutorials
-import org.bindx.manager.ui.components.fitFontSizeSp
 import org.bindx.manager.ui.components.playground.BenchmarkAboutResults
 import org.bindx.manager.ui.components.playground.BenchmarkSttInputs
 import org.bindx.manager.ui.components.playground.BenchmarkTask
+import org.bindx.runtime.common.ui.fitFontSizeSp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

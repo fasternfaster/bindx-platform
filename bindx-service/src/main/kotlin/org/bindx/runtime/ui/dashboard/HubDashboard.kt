@@ -11,20 +11,21 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.common.ui.ChromeTab
+import org.bindx.runtime.common.ui.ScrollAwareTopBar
+import org.bindx.runtime.common.ui.rememberScrollCollapseState
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.LiteRtAccelAffordance
@@ -138,6 +139,7 @@ fun HubDashboard(
 
     val tabs = remember { HubTab.entries.toTypedArray() }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
+    val chrome = rememberScrollCollapseState()
 
     // One-shot: collapse file:// + content:// aliases in prefs on Hub start.
     LaunchedEffect(Unit) {
@@ -328,97 +330,52 @@ fun HubDashboard(
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
                 topBar = {
-                    Column {
-                        TopAppBar(
-                            title = {
-                                Column {
-                                    Text("BindX", fontWeight = FontWeight.Bold, color = Color.White)
-                                    Text(
-                                        "On-Device Intelligence, Under Your Control",
-                                        fontSize = 12.sp,
-                                        color = Color(0xFF00E676),
-                                    )
-                                }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF1E1E1E)),
-                        )
-                        TabRow(
-                            selectedTabIndex = pagerState.currentPage,
-                            containerColor = Color(0xFF1E1E1E),
-                            contentColor = Color(0xFF00E676),
-                            indicator = { tabPositions ->
-                                TabRowDefaults.SecondaryIndicator(
-                                    modifier = Modifier.tabIndicatorOffset(tabPositions[pagerState.currentPage]),
-                                    color = Color(0xFF00E676),
-                                )
-                            },
-                            divider = {
-                                HorizontalDivider(color = Color(0xFF2C2C2C))
-                            },
-                        ) {
-                            tabs.forEachIndexed { index, tab ->
-                                val selected = pagerState.currentPage == index
-                                val badgeCount = when (tab) {
+                    ScrollAwareTopBar(
+                        tabs = tabs.map { tab ->
+                            ChromeTab(
+                                title = tab.title,
+                                icon = tab.icon,
+                                badgeCount = when (tab) {
                                     HubTab.MODELS -> models.size
                                     HubTab.APPS -> allDisplayApps.size
                                     else -> null
-                                }
-
-                                Tab(
-                                    selected = selected,
-                                    onClick = {
-                                        coroutineScope.launch {
-                                            pagerState.animateScrollToPage(index)
-                                        }
-                                    },
-                                    // Badge overlays the icon so title rows stay the same height —
-                                    // inline count chips next to labels were shifting icon/text alignment.
-                                    icon = {
-                                        BadgedBox(
-                                            badge = {
-                                                if (badgeCount != null && badgeCount > 0) {
-                                                    Badge(
-                                                        modifier = Modifier.offset(x = 6.dp, y = (-8).dp),
-                                                        containerColor = if (selected) Color(0xFF00E676) else Color(0xFF546E7A),
-                                                        contentColor = if (selected) Color(0xFF003300) else Color.White,
-                                                    ) {
-                                                        Text(
-                                                            text = badgeCount.toString(),
-                                                            fontSize = 9.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                        )
-                                                    }
-                                                }
-                                            },
-                                        ) {
-                                            Icon(
-                                                imageVector = tab.icon,
-                                                contentDescription = tab.title,
-                                                tint = if (selected) Color(0xFF00E676) else Color(0xFF9E9E9E),
-                                                modifier = Modifier.size(20.dp),
-                                            )
-                                        }
-                                    },
-                                    text = {
-                                        Text(
-                                            text = tab.title,
-                                            fontSize = 12.sp,
-                                            maxLines = 1,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (selected) Color(0xFF00E676) else Color(0xFF9E9E9E),
-                                        )
-                                    },
-                                )
+                                },
+                            )
+                        },
+                        selectedTabIndex = pagerState.currentPage,
+                        collapsed = chrome.collapsed,
+                        onTabSelected = { index ->
+                            if (index == pagerState.currentPage) {
+                                chrome.expand()
+                            } else {
+                                coroutineScope.launch { pagerState.animateScrollToPage(index) }
                             }
-                        }
-                    }
+                        },
+                        header = {
+                            TopAppBar(
+                                title = {
+                                    Column {
+                                        Text("BindX", fontWeight = FontWeight.Bold, color = Color.White)
+                                        Text(
+                                            "On-Device Intelligence, Under Your Control",
+                                            fontSize = 12.sp,
+                                            color = Color(0xFF00E676),
+                                        )
+                                    }
+                                },
+                                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF1E1E1E)),
+                                windowInsets = WindowInsets(0, 0, 0, 0),
+                            )
+                        },
+                    )
                 },
             ) { innerPadding ->
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding),
+                        .padding(innerPadding)
+                        .nestedScroll(chrome.connection),
                 ) { page ->
                     when (tabs[page]) {
                         HubTab.MODELS -> ModelsTabContent(
