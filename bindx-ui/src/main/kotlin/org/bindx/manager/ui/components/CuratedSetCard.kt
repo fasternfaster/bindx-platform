@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -89,6 +90,7 @@ fun CuratedSetCard(
     curatedSet: CatalogCuratedSet,
     deviceSoc: String = HardwareAssetMatrix.getSocModel(),
     isFolderSelected: Boolean = true,
+    installedModelIds: Set<String> = emptySet(),
     onDownloadSet: () -> Unit,
     onDownloadModel: (CatalogModel) -> Unit = {},
 ) {
@@ -237,16 +239,25 @@ fun CuratedSetCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(model.sizeText, color = Color(0xFFAAAAAA), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         Spacer(modifier = Modifier.width(8.dp))
-                        IconButton(
-                            onClick = { onDownloadModel(model) },
-                            modifier = Modifier.size(24.dp),
-                        ) {
+                        if (model.id in installedModelIds) {
                             Icon(
-                                Icons.Default.Download,
-                                contentDescription = "Download ${model.name}",
-                                tint = theme.accent,
+                                Icons.Default.Check,
+                                contentDescription = "Installed",
+                                tint = Color(0xFF00E676),
                                 modifier = Modifier.size(16.dp),
                             )
+                        } else {
+                            IconButton(
+                                onClick = { onDownloadModel(model) },
+                                modifier = Modifier.size(24.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Download,
+                                    contentDescription = "Download ${model.name}",
+                                    tint = theme.accent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                     }
                 }

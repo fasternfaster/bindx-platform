@@ -92,6 +92,7 @@ fun ManagerDashboard(
 
     var installedFiles by remember { mutableStateOf<List<InstalledFileInfo>>(emptyList()) }
     var fileToDelete by remember { mutableStateOf<InstalledFileInfo?>(null) }
+    val installedModelIds = remember(installedFiles) { installedFiles.map { it.modelId }.toSet() }
 
     // BindX Client connection & Daemon models
     var bindxClient by remember { mutableStateOf<BindXClient?>(null) }
@@ -166,7 +167,14 @@ fun ManagerDashboard(
                                 n.endsWith(".litertlm") || n.endsWith(".tflite") || n == "bindx.json"
                         }
                         if (modelChild != null) {
-                            files.add(InstalledFileInfo(modelChild.name ?: file.name ?: "model", modelChild.length(), modelChild))
+                            files.add(
+                                InstalledFileInfo(
+                                    modelChild.name ?: file.name ?: "model",
+                                    modelChild.length(),
+                                    modelChild,
+                                    modelId = file.name ?: modelChild.name ?: "model",
+                                ),
+                            )
                         }
                     } else {
                         val n = file.name?.lowercase() ?: ""
@@ -362,15 +370,21 @@ fun ManagerDashboard(
                             }
                         }
 
-                        catalogConfig?.curatedSets?.forEach { curatedSet ->
+                        val visibleCuratedSets = catalogConfig?.curatedSets?.filterNot { set ->
+                            set.models.all { model -> model.id in installedModelIds }
+                        }
+                        visibleCuratedSets?.forEach { curatedSet ->
                             item(key = "curated_set_${curatedSet.id}") {
                                 CuratedSetCard(
                                     curatedSet = curatedSet,
                                     deviceSoc = detectedSoc,
                                     isFolderSelected = selectedTreeUri != null,
+                                    installedModelIds = installedModelIds,
                                     onDownloadSet = {
                                         requireFolderAndDownload { uri ->
-                                            curatedSet.models.forEach { model ->
+                                            curatedSet.models.filter { model ->
+                                                model.id !in installedModelIds
+                                            }.forEach { model ->
                                                 onDownload(model, uri)
                                             }
                                         }
@@ -387,6 +401,8 @@ fun ManagerDashboard(
                         item {
                             InstalledModelsSection(
                                 installedFiles = installedFiles,
+                                catalog = catalog,
+                                deviceSoc = detectedSoc,
                                 onDelete = { fileToDelete = it },
                             )
                         }
@@ -501,6 +517,7 @@ fun ManagerDashboard(
                                 model = model,
                                 isFolderSelected = selectedTreeUri != null,
                                 deviceSoc = detectedSoc,
+                                isInstalled = model.id in installedModelIds,
                                 onDownload = { requireFolderAndDownload { uri -> onDownload(model, uri) } },
                             )
                         }
@@ -522,7 +539,7 @@ fun ManagerDashboard(
                                     val converted = CatalogModel(
                                         id = liveModel.id.replace("/", "-"),
                                         name = liveModel.name,
-                                        taskTag = "Text Generation",
+                                        taskTag = "Text Gen",
                                         taskColor = Color(0xFFF59E0B),
                                         modalityCode = "TEXT_LLM",
                                         tier = "SMALL",

@@ -77,7 +77,7 @@
     {
       "id": "qwen2.5-0.5b-instruct-q4_k_m",
       "name": "Qwen 2.5 0.5B Instruct",
-      "task_tag": "Text Generation",
+      "task_tag": "Text Gen",
       "task_color": "#F59E0B",
       "modality": "TEXT_LLM",
       "tier": "NANO",
@@ -101,7 +101,7 @@
     {
       "id": "bk-sdm-tiny-lcm",
       "name": "BK-SDM-Tiny LCM (Image Gen)",
-      "task_tag": "Text-to-Image Generation",
+      "task_tag": "Img Gen",
       "task_color": "#EC4899",
       "modality": "TEXT_TO_IMAGE",
       "tier": "SMALL",
@@ -123,7 +123,7 @@
     {
       "id": "ggml-tiny.en",
       "name": "Whisper Tiny STT",
-      "task_tag": "Automatic Speech Recognition",
+      "task_tag": "STT",
       "task_color": "#3B82F6",
       "modality": "STT",
       "tier": "NANO",
@@ -145,7 +145,7 @@
     {
       "id": "piper-en-us-lessac",
       "name": "Piper Voice en_US (TTS)",
-      "task_tag": "Text-to-Speech",
+      "task_tag": "TTS",
       "task_color": "#10B981",
       "modality": "TTS",
       "tier": "NANO",
@@ -167,7 +167,7 @@
     {
       "id": "smollm2-360m-instruct",
       "name": "SmolLM2 360M",
-      "task_tag": "Text Generation",
+      "task_tag": "Text Gen",
       "task_color": "#F59E0B",
       "modality": "TEXT_LLM",
       "tier": "NANO",
@@ -193,7 +193,7 @@
     {
       "id": "llama-3.2-1b-instruct",
       "name": "Llama 3.2 1B",
-      "task_tag": "Text Generation",
+      "task_tag": "Text Gen",
       "task_color": "#F59E0B",
       "modality": "TEXT_LLM",
       "tier": "SMALL",
@@ -219,7 +219,7 @@
     {
       "id": "qwen2.5-1.5b-instruct",
       "name": "Qwen2.5 1.5B",
-      "task_tag": "Text Generation",
+      "task_tag": "Text Gen",
       "task_color": "#F59E0B",
       "modality": "TEXT_LLM",
       "tier": "SMALL",
@@ -245,7 +245,7 @@
     {
       "id": "whisper-small-stt",
       "name": "Whisper Small STT",
-      "task_tag": "Automatic Speech Recognition",
+      "task_tag": "STT",
       "task_color": "#3B82F6",
       "modality": "STT",
       "tier": "SMALL",
@@ -265,7 +265,7 @@
     {
       "id": "phonon-31m-en",
       "name": "Phonon 31M (Flow-Matching)",
-      "task_tag": "Text-to-Speech",
+      "task_tag": "TTS",
       "task_color": "#10B981",
       "modality": "TTS",
       "tier": "NANO",
@@ -335,7 +335,7 @@
     {
       "id": "sherpa-zipformer-en-streaming",
       "name": "Sherpa Streaming Zipformer STT",
-      "task_tag": "Automatic Speech Recognition",
+      "task_tag": "STT",
       "task_color": "#3B82F6",
       "modality": "STT",
       "tier": "NANO",
@@ -399,7 +399,7 @@
       "id": "bk-sdm-tiny-lcm-qnn-sm8750",
       "target_soc": "SM8750",
       "name": "BK-SDM-Tiny LCM (Snapdragon 8 Elite)",
-      "task_tag": "Text-to-Image Generation",
+      "task_tag": "Img Gen",
       "task_color": "#EC4899",
       "modality": "TEXT_TO_IMAGE",
       "tier": "SMALL",
