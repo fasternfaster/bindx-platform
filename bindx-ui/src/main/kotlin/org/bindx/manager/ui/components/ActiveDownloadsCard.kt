@@ -12,13 +12,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.work.WorkInfo
+import org.bindx.manager.data.db.DownloadFailure
 import org.bindx.manager.downloader.ModelDownloadWorker
 
 @Composable
 fun ActiveDownloadsCard(
     activeDownloads: List<WorkInfo>,
-    failedDownloads: List<WorkInfo> = emptyList(),
-    onDismissFailed: ((WorkInfo) -> Unit)? = null,
+    failedDownloads: List<DownloadFailure> = emptyList(),
+    onDismissFailed: ((DownloadFailure) -> Unit)? = null,
 ) {
     if (activeDownloads.isEmpty() && failedDownloads.isEmpty()) return
     Card(
@@ -84,20 +85,18 @@ fun ActiveDownloadsCard(
                     )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
-                failedDownloads.forEach { workInfo ->
-                    val modelTag = workInfo.tags.firstOrNull { it != "model_download" && !it.startsWith("com.") && !it.contains(":") } ?: "Model"
-                    val errorMsg = workInfo.outputData.getString(ModelDownloadWorker.KEY_ERROR_MESSAGE) ?: "Download failed"
+                failedDownloads.forEach { failure ->
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(modelTag, fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Medium)
-                            Text(errorMsg, fontSize = 11.sp, color = Color(0xFFFF8A80))
+                            Text(failure.displayName, fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Medium)
+                            Text(failure.message, fontSize = 11.sp, color = Color(0xFFFF8A80))
                         }
                         if (onDismissFailed != null) {
-                            TextButton(onClick = { onDismissFailed(workInfo) }) {
+                            TextButton(onClick = { onDismissFailed(failure) }) {
                                 Text("Dismiss", color = Color.LightGray, fontSize = 11.sp)
                             }
                         }

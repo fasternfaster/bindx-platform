@@ -25,6 +25,7 @@ import org.bindx.client.BindXClient
 import org.bindx.client.DiscoveredModel
 import org.bindx.core.Modality
 import org.bindx.manager.ModelManagerApp
+import org.bindx.manager.data.db.DownloadFailureDatabase
 import org.bindx.manager.marketplace.HuggingFaceMarketplace
 import org.bindx.manager.marketplace.MarketplaceModel
 import org.bindx.manager.ui.components.*
@@ -172,7 +173,8 @@ fun ManagerDashboard(
         }
     }
 
-    val workInfos by WorkManager.getInstance(context)
+    val workManager = remember { WorkManager.getInstance(context) }
+    val workInfos by workManager
         .getWorkInfosByTagFlow("model_download")
         .collectAsState(initial = emptyList())
 
@@ -180,10 +182,8 @@ fun ManagerDashboard(
         workInfos.filter { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED }
     }
 
-    var dismissedFailedIds by remember { mutableStateOf(setOf<java.util.UUID>()) }
-    val failedDownloads = remember(workInfos, dismissedFailedIds) {
-        workInfos.filter { it.state == WorkInfo.State.FAILED && it.id !in dismissedFailedIds }
-    }
+    val failureDao = remember { DownloadFailureDatabase.getInstance(context).downloadFailureDao() }
+    val failedDownloads by failureDao.getAllFlow().collectAsState(initial = emptyList())
 
     LaunchedEffect(workInfos) {
         if (workInfos.any { it.state == WorkInfo.State.SUCCEEDED }) {
@@ -280,7 +280,7 @@ fun ManagerDashboard(
                             ActiveDownloadsCard(
                                 activeDownloads = activeDownloads,
                                 failedDownloads = failedDownloads,
-                                onDismissFailed = { dismissedFailedIds = dismissedFailedIds + it.id },
+                                onDismissFailed = { failure -> coroutineScope.launch { failureDao.dismiss(failure.workId) } },
                             )
                         }
 

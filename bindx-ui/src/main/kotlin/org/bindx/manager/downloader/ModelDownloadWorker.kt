@@ -16,6 +16,8 @@ import androidx.work.workDataOf
 import java.io.OutputStream
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.bindx.manager.data.db.DownloadFailure
+import org.bindx.manager.data.db.DownloadFailureDatabase
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -250,6 +252,23 @@ class ModelDownloadWorker(
     }
 
     override suspend fun doWork(): Result {
+        val result = download()
+        if (result is Result.Failure) recordFailure(result.outputData.getString(KEY_ERROR_MESSAGE))
+        return result
+    }
+
+    private suspend fun recordFailure(message: String?) {
+        DownloadFailureDatabase.getInstance(applicationContext).downloadFailureDao().record(
+            DownloadFailure.record(
+                workId = getId().toString(),
+                displayName = inputData.getString(KEY_DISPLAY_NAME),
+                modelId = inputData.getString(KEY_MODEL_ID),
+                message = message,
+            ),
+        )
+    }
+
+    private suspend fun download(): Result {
         val modelId = inputData.getString(KEY_MODEL_ID) ?: return Result.failure()
         val displayName = inputData.getString(KEY_DISPLAY_NAME) ?: modelId
         val treeUriString = inputData.getString(KEY_SAF_URI) ?: return Result.failure()

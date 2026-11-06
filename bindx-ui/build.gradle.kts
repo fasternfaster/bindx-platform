@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 android {
@@ -55,6 +56,11 @@ dependencies {
     // WorkManager & Storage
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.documentfile)
+
+    // Room (download failures the Manager owns, so Dismiss can delete one row)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
 
     // Security & Keystore
     implementation(libs.androidx.security.crypto)
