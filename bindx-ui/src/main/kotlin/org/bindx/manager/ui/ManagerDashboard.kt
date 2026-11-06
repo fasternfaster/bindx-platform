@@ -344,20 +344,25 @@ fun ManagerDashboard(
                             }
                         }
 
-                        catalogConfig?.quickStarter?.let { starter ->
-                            item {
-                                QuickStarterCard(
-                                    starter = starter,
-                                    onDownloadStarter = { requireFolderAndDownload { uri -> onDownload(starter.model, uri) } },
+                        catalogConfig?.curatedSets?.forEach { curatedSet ->
+                            item(key = "curated_set_${curatedSet.id}") {
+                                CuratedSetCard(
+                                    curatedSet = curatedSet,
+                                    deviceSoc = detectedSoc,
+                                    isFolderSelected = selectedTreeUri != null,
+                                    onDownloadSet = {
+                                        requireFolderAndDownload { uri ->
+                                            curatedSet.models.forEach { model ->
+                                                onDownload(model, uri)
+                                            }
+                                        }
+                                    },
+                                    onDownloadModel = { model ->
+                                        requireFolderAndDownload { uri ->
+                                            onDownload(model, uri)
+                                        }
+                                    },
                                 )
-                            }
-                        }
-
-                        catalogConfig?.suite?.let { suite ->
-                            item {
-                                SuiteCard(suite = suite, onDownload = { model ->
-                                    requireFolderAndDownload { uri -> onDownload(model, uri) }
-                                })
                             }
                         }
 

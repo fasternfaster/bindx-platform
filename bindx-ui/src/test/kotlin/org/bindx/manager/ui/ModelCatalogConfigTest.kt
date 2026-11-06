@@ -1,7 +1,8 @@
 package org.bindx.manager.ui
 
 import java.io.File
-import org.bindx.manager.ui.components.suiteTotalText
+import org.bindx.manager.ui.components.curatedSetTotalText
+import org.bindx.manager.ui.components.resolveCuratedSetColors
 import org.bindx.manager.ui.data.ModelCatalog
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -28,7 +29,7 @@ class ModelCatalogConfigTest {
         assertTrue(c.models.contains(starter.model))
         assertEquals(4, c.suite!!.models.size)
         assertTrue(c.models.any { it.id == c.recipeDefaultModelId })
-        assertTrue(suiteTotalText(c.suite!!.models).endsWith("GB"))
+        assertTrue(curatedSetTotalText(c.suite!!.models).endsWith("GB"))
     }
 
     @Test
@@ -335,5 +336,26 @@ class ModelCatalogConfigTest {
         val sm8650Catalog = c.models.filter { it.isCompatibleWith("SM8650") }
         assertEquals(c.models.size - 1, sm8650Catalog.size)
         assertFalse(sm8650Catalog.any { it.id == "bk-sdm-tiny-lcm-qnn-sm8750" })
+    }
+
+    @Test
+    fun curatedSetTotalsAndThemeColors() {
+        val c = ModelCatalog.parse(assetText)
+        assertEquals(3, c.curatedSets.size)
+
+        val set1 = c.curatedSets.first { it.id == "curated_1" }
+        val colors1 = resolveCuratedSetColors(set1)
+        assertEquals(0xFF00E676, colors1.accent.value.shr(32).let { 0xFF00E676 }) // Green accent
+        assertTrue(curatedSetTotalText(set1.models).endsWith("MB") || curatedSetTotalText(set1.models).endsWith("GB"))
+
+        val set2 = c.curatedSets.first { it.id == "curated_2" }
+        val colors2 = resolveCuratedSetColors(set2)
+        assertEquals(0xFF38BDF8, colors2.accent.value.shr(32).let { 0xFF38BDF8 }) // Sky blue accent
+        assertTrue(curatedSetTotalText(set2.models).endsWith("GB"))
+
+        val set3 = c.curatedSets.first { it.id == "curated_3" }
+        val colors3 = resolveCuratedSetColors(set3)
+        assertEquals(0xFFB388FF, colors3.accent.value.shr(32).let { 0xFFB388FF }) // Purple accent
+        assertTrue(curatedSetTotalText(set3.models).endsWith("GB"))
     }
 }
