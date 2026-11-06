@@ -31,7 +31,12 @@ fun RecipeSetupDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text("$callingApp Setup", fontWeight = FontWeight.Bold, color = Color.White)
+            val titleText = if (callingApp.contains("Download", ignoreCase = true) ||
+                callingApp.contains("Service", ignoreCase = true) ||
+                callingApp.contains("Hub", ignoreCase = true) ||
+                callingApp.contains("Daemon", ignoreCase = true)
+            ) "$callingApp Download" else "$callingApp Setup"
+            Text(titleText, fontWeight = FontWeight.Bold, color = Color.White)
         },
         text = {
             Column {

@@ -64,11 +64,13 @@ fun ManagerDashboard(
     catalogConfig: CatalogConfig?,
     catalogError: String?,
     isRecipeMode: Boolean,
+    isDownloadMode: Boolean = false,
     recipeCallingApp: String,
     recipePurpose: String,
     recipeSuggestedModel: String,
     recipeModality: String,
     onFulfillComplete: () -> Unit,
+    onDismissDownload: () -> Unit = onFulfillComplete,
     onDownload: (CatalogModel, Uri) -> Unit,
 ) {
     val context = LocalContext.current
@@ -245,14 +247,14 @@ fun ManagerDashboard(
     var playgroundTelemetry by remember { mutableStateOf(PlaygroundTelemetry()) }
 
     // Dialogs
-    if (isRecipeMode) {
+    if (isRecipeMode || (isDownloadMode && recipeSuggestedModel.isNotBlank())) {
         RecipeSetupDialog(
             callingApp = recipeCallingApp,
             purpose = recipePurpose,
             suggestedModelId = recipeSuggestedModel,
             model = RecipeSetup.match(catalog, recipeSuggestedModel),
             hasFolder = selectedTreeUri != null,
-            onDismiss = onFulfillComplete,
+            onDismiss = onDismissDownload,
             onConfirm = { matched ->
                 requireFolderAndDownload { uri ->
                     onDownload(matched, uri)
@@ -309,6 +311,22 @@ fun ManagerDashboard(
             when (currentTab) {
                 ManagerTab.CATALOG -> {
                     val catalogFilterState = rememberModalityListState()
+                    LaunchedEffect(recipeModality, isDownloadMode, recipeSuggestedModel) {
+                        if (isDownloadMode && recipeSuggestedModel.isBlank() && recipeModality.isNotBlank()) {
+                            val mappedFilter = when (recipeModality.trim().uppercase()) {
+                                "STT" -> org.bindx.runtime.common.ui.ModalityFilter.STT
+                                "TTS" -> org.bindx.runtime.common.ui.ModalityFilter.TTS
+                                "VISION", "VIDEO" -> org.bindx.runtime.common.ui.ModalityFilter.VISION
+                                "TEXT_TO_IMAGE" -> org.bindx.runtime.common.ui.ModalityFilter.IMAGE_GEN
+                                "IMAGE_EDIT" -> org.bindx.runtime.common.ui.ModalityFilter.IMAGE_EDIT
+                                "EMBEDDINGS" -> org.bindx.runtime.common.ui.ModalityFilter.EMBEDDINGS
+                                else -> null
+                            }
+                            if (mappedFilter != null) {
+                                catalogFilterState.filter = mappedFilter
+                            }
+                        }
+                    }
                     val catalogTutorial = org.bindx.manager.ui.components.rememberTutorialState(org.bindx.manager.ui.components.FeatureTutorials.CATALOG)
                     val detectedSoc = remember { HardwareAssetMatrix.getSocModel() }
                     var filterIncompatibleSoC by remember { mutableStateOf(false) }

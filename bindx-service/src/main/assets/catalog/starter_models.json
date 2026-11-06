@@ -5,28 +5,32 @@
   "intro": "Verified models under 500MB designed for on-device inference without cloud access:",
   "models": [
     {
+      "id": "qwen2.5-0.5b-instruct-q4_k_m",
       "name": "Qwen 2.5 0.5B Instruct",
       "summary": "398 MB • Text LLM",
       "match_key": "qwen",
       "download_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
     },
     {
+      "id": "bk-sdm-tiny-lcm",
       "name": "BK-SDM-Tiny LCM",
       "summary": "320 MB • Text-to-Image",
       "match_key": "bk-sdm",
       "download_url": "https://huggingface.co/nota-ai/bk-sdm-tiny-lcm/resolve/main/unet/diffusion_pytorch_model.safetensors"
     },
     {
+      "id": "ggml-tiny.en",
       "name": "Whisper Tiny STT",
       "summary": "75 MB • Speech Recognition",
       "match_key": "whisper",
       "download_url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin"
     },
     {
-      "name": "Piper Voice en_US",
+      "id": "piper-en-us-joe-medium",
+      "name": "Piper Voice Joe en_US",
       "summary": "35 MB • Neural TTS",
       "match_key": "piper",
-      "download_url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx"
+      "download_url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/joe/medium/en_US-joe-medium.onnx"
     }
   ]
 }

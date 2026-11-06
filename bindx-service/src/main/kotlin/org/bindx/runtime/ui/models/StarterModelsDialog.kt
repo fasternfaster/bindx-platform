@@ -30,7 +30,8 @@ fun StarterModelsDialog(
     isManagerInstalled: Boolean,
     coroutineScope: CoroutineScope,
     onDismiss: () -> Unit,
-    onOpenManager: () -> Unit,
+    onDownloadModel: (modelId: String?, modality: String?) -> Unit,
+    onShowMissingManager: () -> Unit,
     onRescan: () -> Unit,
 ) {
     val downloadingStarterModels = remember { mutableStateMapOf<String, Boolean>() }
@@ -116,33 +117,11 @@ fun StarterModelsDialog(
                             } else {
                                 IconButton(
                                     onClick = {
-                                        downloadingStarterModels[name] = true
-                                        coroutineScope.launch {
-                                            try {
-                                                val dm = app.getSystemService(Context.DOWNLOAD_SERVICE) as? android.app.DownloadManager
-                                                if (dm != null) {
-                                                    val req = android.app.DownloadManager.Request(Uri.parse(url))
-                                                        .setTitle(name)
-                                                        .setDescription("Downloading $desc")
-                                                        .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                                        .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, url.substringAfterLast("/"))
-                                                    dm.enqueue(req)
-                                                } else {
-                                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                    }
-                                                    app.startActivity(intent)
-                                                }
-                                            } catch (_: Exception) {
-                                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                }
-                                                app.startActivity(intent)
-                                            }
-                                            delay(2500)
-                                            downloadingStarterModels[name] = false
-                                            completedStarterModels[name] = true
-                                            onRescan()
+                                        if (isManagerInstalled) {
+                                            onDismiss()
+                                            onDownloadModel(entry.id.ifBlank { entry.matchKey }, null)
+                                        } else {
+                                            onShowMissingManager()
                                         }
                                     },
                                     modifier = Modifier.size(32.dp),
@@ -161,30 +140,23 @@ fun StarterModelsDialog(
             }
         },
         confirmButton = {
-            if (isManagerInstalled) {
-                Button(
-                    onClick = {
-                        onDismiss()
-                        onOpenManager()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
-                ) {
-                    Text("Open BindX Manager", fontWeight = FontWeight.Bold)
-                }
-            } else {
-                Button(
-                    onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
-                ) {
-                    Text("Done", fontWeight = FontWeight.Bold)
-                }
+            Button(
+                onClick = {
+                    onDismiss()
+                    if (isManagerInstalled) {
+                        onDownloadModel(null, null)
+                    } else {
+                        onShowMissingManager()
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
+            ) {
+                Text(if (isManagerInstalled) "Open BindX Manager" else "Get Model Manager", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            if (isManagerInstalled) {
-                TextButton(onClick = onDismiss) {
-                    Text("Close", color = Color.Gray)
-                }
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = Color.Gray)
             }
         },
         containerColor = Color(0xFF1E1E1E),

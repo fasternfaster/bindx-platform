@@ -5,7 +5,13 @@ import org.bindx.runtime.common.catalog.catalogModelsRoot
 import org.json.JSONObject
 
 /** One starter download. [matchKey] marks it installed when a local model's id or name contains it. */
-data class StarterModel(val name: String, val summary: String, val matchKey: String, val downloadUrl: String)
+data class StarterModel(
+    val name: String,
+    val summary: String,
+    val matchKey: String,
+    val downloadUrl: String,
+    val id: String = "",
+)
 
 data class StarterPack(val title: String, val intro: String, val models: List<StarterModel>)
 
@@ -26,7 +32,8 @@ object StarterModels {
             val o = arr.optJSONObject(i) ?: fail("models[$i] must be an object")
             val url = o.str("download_url", "models[$i]")
             check(url.startsWith("https://")) { "$ASSET: models[$i].download_url must be https" }
-            StarterModel(o.str("name", "models[$i]"), o.str("summary", "models[$i]"), o.str("match_key", "models[$i]"), url)
+            val id = o.optString("id").ifBlank { o.str("match_key", "models[$i]") }
+            StarterModel(o.str("name", "models[$i]"), o.str("summary", "models[$i]"), o.str("match_key", "models[$i]"), url, id)
         }
         models.groupBy { it.name }.filterValues { it.size > 1 }.keys.firstOrNull()?.let { fail("duplicate model name '$it'") }
         return StarterPack(root.str("title", "root"), root.str("intro", "root"), models)

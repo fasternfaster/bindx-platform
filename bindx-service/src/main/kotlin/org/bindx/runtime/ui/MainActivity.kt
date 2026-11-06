@@ -43,7 +43,23 @@ class MainActivity : ComponentActivity() {
                             tuneModelIdState.value = null
                             tuneFocusState.value = null
                         },
-                        onOpenManager = { openApp("org.bindx.manager") },
+                        onDownloadModel = { modelId, modality ->
+                            val intent = Intent(org.bindx.client.BindXClient.ACTION_DOWNLOAD_MODEL).apply {
+                                setPackage(org.bindx.client.BindXClient.BINDX_MANAGER_PACKAGE)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                if (!modelId.isNullOrBlank()) putExtra(org.bindx.client.BindXClient.EXTRA_MODEL_ID, modelId)
+                                if (!modality.isNullOrBlank()) putExtra(org.bindx.client.BindXClient.EXTRA_MODALITY, modality)
+                                putExtra(org.bindx.client.BindXClient.EXTRA_CALLING_APP_NAME, "BindX Service")
+                            }
+                            try {
+                                startActivity(intent)
+                            } catch (_: Exception) {
+                                openApp(org.bindx.client.BindXClient.BINDX_MANAGER_PACKAGE)
+                            }
+                        },
+                        onInstallManager = {
+                            org.bindx.client.BindXClient.openManagerInstallPage(this@MainActivity)
+                        },
                     )
                 }
             }

@@ -49,7 +49,7 @@ fun ModelsTabContent(
     isManagerInstalled: Boolean,
     requestedModality: String? = null,
     onClearRequestedModality: () -> Unit = {},
-    onOpenManager: () -> Unit,
+    onDownloadModel: (modelId: String?, modality: String?) -> Unit,
     onOpenStarterGuide: () -> Unit,
     onRenameModel: (LocalModelEntity) -> Unit,
     onTuneModel: (LocalModelEntity) -> Unit,
@@ -60,6 +60,7 @@ fun ModelsTabContent(
     onRemoveFolder: (String) -> Unit,
     modifier: Modifier = Modifier,
     totalStorageBytes: Long? = null,
+    onOpenManager: () -> Unit = { onDownloadModel(null, null) },
 ) {
     val context = LocalContext.current
     val foldersToShow = remember(configuredFolderUris) {
@@ -182,13 +183,11 @@ fun ModelsTabContent(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End,
                         ) {
-                            if (isManagerInstalled) {
-                                Button(
-                                    onClick = onOpenManager,
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2)),
-                                ) {
-                                    Text("Open BindX Manager", fontSize = 13.sp)
-                                }
+                            Button(
+                                onClick = { onDownloadModel(null, requestedModality) },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2)),
+                            ) {
+                                Text(if (isManagerInstalled) "Open BindX Manager" else "Download Model", fontSize = 13.sp)
                             }
                         }
                     }
@@ -210,9 +209,9 @@ fun ModelsTabContent(
                         color = Color.White,
                         fontSize = 16.sp,
                     )
-                    if (isManagerInstalled && models.isNotEmpty()) {
+                    if (models.isNotEmpty()) {
                         FilledTonalButton(
-                            onClick = onOpenManager,
+                            onClick = { onDownloadModel(null, null) },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
                             Icon(
@@ -221,7 +220,7 @@ fun ModelsTabContent(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("BindX Manager", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (isManagerInstalled) "BindX Manager" else "Get Models", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -255,25 +254,23 @@ fun ModelsTabContent(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            if (isManagerInstalled) {
-                                Button(
-                                    onClick = onOpenManager,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF1E2638),
-                                        contentColor = Color.White,
-                                    ),
-                                    border = BorderStroke(1.dp, Color(0xFFB388FF)),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                ) {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_model_manager),
-                                        contentDescription = "BindX Manager",
-                                        tint = Color.Unspecified,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("BindX Manager", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                }
+                            Button(
+                                onClick = { onDownloadModel(null, null) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF1E2638),
+                                    contentColor = Color.White,
+                                ),
+                                border = BorderStroke(1.dp, Color(0xFFB388FF)),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_model_manager),
+                                    contentDescription = "BindX Manager",
+                                    tint = Color.Unspecified,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (isManagerInstalled) "BindX Manager" else "Download Models", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
                             OutlinedButton(
                                 onClick = onOpenStarterGuide,

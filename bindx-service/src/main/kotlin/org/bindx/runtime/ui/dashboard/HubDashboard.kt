@@ -57,7 +57,9 @@ fun HubDashboard(
     requestedTuneModelId: String? = null,
     requestedTuneFocus: String? = null,
     onClearRequestedTune: () -> Unit = {},
-    onOpenManager: () -> Unit,
+    onDownloadModel: (modelId: String?, modality: String?) -> Unit,
+    onInstallManager: () -> Unit,
+    onOpenManager: () -> Unit = { onDownloadModel(null, null) },
 ) {
     val coroutineScope = rememberCoroutineScope()
     val apps by app.database.authorizedAppDao().getAllAppsFlow().collectAsState(initial = emptyList())
@@ -122,6 +124,15 @@ fun HubDashboard(
     var modelToRename by remember { mutableStateOf<LocalModelEntity?>(null) }
     var selectedAppForPermissions by remember { mutableStateOf<AuthorizedApp?>(null) }
     var showStarterGuideDialog by remember { mutableStateOf(false) }
+    var showMissingManagerDialog by remember { mutableStateOf(false) }
+
+    val handleDownloadModel: (String?, String?) -> Unit = { modelId, modality ->
+        if (isManagerInstalled) {
+            onDownloadModel(modelId, modality)
+        } else {
+            showMissingManagerDialog = true
+        }
+    }
 
     val allDisplayApps = apps
 
@@ -254,6 +265,16 @@ fun HubDashboard(
         )
     }
 
+    if (showMissingManagerDialog) {
+        org.bindx.runtime.ui.models.MissingManagerDialog(
+            onDismiss = { showMissingManagerDialog = false },
+            onInstallManager = {
+                showMissingManagerDialog = false
+                onInstallManager()
+            },
+        )
+    }
+
     if (showStarterGuideDialog) {
         StarterModelsDialog(
             app = app,
@@ -261,7 +282,11 @@ fun HubDashboard(
             isManagerInstalled = isManagerInstalled,
             coroutineScope = coroutineScope,
             onDismiss = { showStarterGuideDialog = false },
-            onOpenManager = onOpenManager,
+            onDownloadModel = handleDownloadModel,
+            onShowMissingManager = {
+                showStarterGuideDialog = false
+                showMissingManagerDialog = true
+            },
             onRescan = { rescanModels() },
         )
     }
@@ -401,7 +426,7 @@ fun HubDashboard(
                             isManagerInstalled = isManagerInstalled,
                             requestedModality = requestedModality,
                             onClearRequestedModality = onClearRequestedModality,
-                            onOpenManager = onOpenManager,
+                            onDownloadModel = handleDownloadModel,
                             onOpenStarterGuide = { showStarterGuideDialog = true },
                             onRenameModel = { modelToRename = it },
                             onTuneModel = { modelToTune = it },

@@ -1,6 +1,7 @@
 package org.bindx.manager.ui
 
 import android.app.Activity
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -15,17 +16,27 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.mutableStateOf
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.downloader.ModelDownloadWorker
+import org.bindx.manager.ui.data.CatalogConfig
 import org.bindx.manager.ui.data.ModelCatalog
 import org.bindx.manager.ui.model.CatalogModel
 import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
+
+    private val isRecipeModeState = mutableStateOf(false)
+    private val isDownloadModeState = mutableStateOf(false)
+    private val callingAppState = mutableStateOf("Spoke App")
+    private val purposeState = mutableStateOf("On-device neural inference")
+    private val suggestedModelState = mutableStateOf("")
+    private val modalityState = mutableStateOf("TEXT_LLM")
+    private val packagePayloadState = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -44,11 +55,7 @@ class MainActivity : ComponentActivity() {
             null
         }
 
-        val isRecipeMode = intent?.action == "org.bindx.manager.action.FULFILL_RECIPE"
-        val recipeCallingApp = intent?.getStringExtra("EXTRA_CALLING_APP_NAME") ?: "Spoke App"
-        val recipePurpose = intent?.getStringExtra("EXTRA_PURPOSE") ?: "On-device neural inference"
-        val recipeSuggestedModel = intent?.getStringExtra("EXTRA_SUGGESTED_MODEL") ?: catalogConfig?.recipeDefaultModelId.orEmpty()
-        val recipeModality = intent?.getStringExtra("EXTRA_RECIPE_MODALITY") ?: "TEXT_LLM"
+        extractIntent(intent, catalogConfig)
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -56,19 +63,34 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = Color(0xFF121212),
                 ) {
+                    val payloadModel = packagePayloadState.value?.let { ModelCatalog.parsePackagePayload(it) }
+                    val catalogList = catalogConfig?.models.orEmpty()
+                    val effectiveCatalog = if (payloadModel != null && catalogList.none { it.id == payloadModel.id }) {
+                        listOf(payloadModel) + catalogList
+                    } else {
+                        catalogList
+                    }
+
                     ManagerDashboard(
                         app = app,
-                        catalog = catalogConfig?.models.orEmpty(),
+                        catalog = effectiveCatalog,
                         catalogConfig = catalogConfig,
                         catalogError = catalogError,
-                        isRecipeMode = isRecipeMode,
-                        recipeCallingApp = recipeCallingApp,
-                        recipePurpose = recipePurpose,
-                        recipeSuggestedModel = recipeSuggestedModel,
-                        recipeModality = recipeModality,
+                        isRecipeMode = isRecipeModeState.value,
+                        isDownloadMode = isDownloadModeState.value,
+                        recipeCallingApp = callingAppState.value,
+                        recipePurpose = purposeState.value,
+                        recipeSuggestedModel = suggestedModelState.value,
+                        recipeModality = modalityState.value,
                         onFulfillComplete = {
                             setResult(Activity.RESULT_OK)
                             finish()
+                        },
+                        onDismissDownload = {
+                            isDownloadModeState.value = false
+                            if (isRecipeModeState.value) {
+                                finish()
+                            }
                         },
                         onDownload = { model, treeUri ->
                             startDownload(model, treeUri)
@@ -77,6 +99,38 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val catalogConfig = try {
+            ModelCatalog.load(this)
+        } catch (_: Exception) {
+            null
+        }
+        extractIntent(intent, catalogConfig)
+    }
+
+    private fun extractIntent(intent: Intent?, catalogConfig: CatalogConfig?) {
+        val action = intent?.action
+        val isRecipe = action == "org.bindx.manager.action.FULFILL_RECIPE"
+        val isDownload = action == "org.bindx.manager.action.DOWNLOAD_MODEL"
+        isRecipeModeState.value = isRecipe
+        isDownloadModeState.value = isDownload
+        callingAppState.value = intent?.getStringExtra("EXTRA_CALLING_APP_NAME")
+            ?: intent?.getStringExtra("EXTRA_CALLING_APP")
+            ?: if (isRecipe) "Spoke App" else if (isDownload) "BindX Service" else "BindX"
+        suggestedModelState.value = intent?.getStringExtra("EXTRA_MODEL_ID")
+            ?: intent?.getStringExtra("model_id")
+            ?: intent?.getStringExtra("EXTRA_SUGGESTED_MODEL")
+            ?: (if (isRecipe) catalogConfig?.recipeDefaultModelId.orEmpty() else "")
+        purposeState.value = intent?.getStringExtra("EXTRA_PURPOSE")
+            ?: if (isDownload) "Direct model download" else "On-device neural inference"
+        modalityState.value = intent?.getStringExtra("EXTRA_RECIPE_MODALITY")
+            ?: intent?.getStringExtra("EXTRA_MODALITY")
+            ?: "TEXT_LLM"
+        packagePayloadState.value = intent?.getStringExtra("EXTRA_PACKAGE_PAYLOAD")
     }
 
     private fun startDownload(

@@ -42,6 +42,10 @@
                 <action android:name="org.bindx.manager.action.FULFILL_RECIPE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="org.bindx.manager.action.DOWNLOAD_MODEL" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <!-- Background download service -->

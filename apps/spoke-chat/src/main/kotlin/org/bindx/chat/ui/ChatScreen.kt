@@ -804,6 +804,11 @@ fun ChatScreen(
                     MissingCapabilityDialog(
                         modality = missingMod,
                         reason = missingReason,
+                        isManagerInstalled = viewModel.isManagerInstalled(context),
+                        onDownloadModel = {
+                            viewModel.dismissMissingCapabilityDialog()
+                            viewModel.downloadModelFromManager(missingMod, context)
+                        },
                         onAddToWishlist = {
                             viewModel.dismissMissingCapabilityDialog()
                             viewModel.requestModalityFromHub(missingMod, context)

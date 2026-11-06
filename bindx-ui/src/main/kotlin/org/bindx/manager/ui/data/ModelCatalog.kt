@@ -93,6 +93,68 @@ object ModelCatalog {
         return CatalogConfig(models, starter, suite, recipeDefault, curatedSets)
     }
 
+    fun parsePackagePayload(payload: String): CatalogModel? = runCatching {
+        val o = JSONObject(payload)
+        val id = o.optString("id").ifBlank { o.optString("model_id") }
+        if (id.isBlank()) return@runCatching null
+        val name = o.optString("name").ifBlank { o.optString("display_name", id) }
+        val modality = o.optString("modality").ifBlank { "TEXT_LLM" }
+        val rawTier = o.optString("tier").ifBlank { "STANDARD" }
+        val tier = if (rawTier in TIERS) rawTier else "STANDARD"
+        val taskTag = o.optString("task_tag").ifBlank { "Model" }
+        val taskColorHex = o.optString("task_color").ifBlank { "#7C4DFF" }
+        val sizeText = o.optString("size_text").ifBlank { "N/A" }
+        val compatibilityBadge = o.optString("compatibility_badge").ifBlank { "Generic" }
+        val isFeatured = o.optBoolean("featured", false)
+        val description = o.optString("description").ifBlank { name }
+        val targetSoc = o.optString("target_soc").ifBlank { o.optString("soc") }.takeIf { it.isNotBlank() }
+
+        val packageObj = o.optJSONObject("package")
+        val packageFiles = mutableListOf<PackageFile>()
+        var manifestJson: String? = null
+
+        val filesArr = packageObj?.optJSONArray("files") ?: o.optJSONArray("files")
+        if (filesArr != null) {
+            for (i in 0 until filesArr.length()) {
+                val f = filesArr.optJSONObject(i) ?: continue
+                val path = f.optString("path").ifBlank { f.optString("relative_path") }
+                val url = f.optString("url").ifBlank { f.optString("download_url") }
+                if (path.isNotBlank() && url.isNotBlank()) {
+                    val sizeBytes = f.optLong("size_bytes", f.optLong("size", 0L))
+                    packageFiles.add(PackageFile(path, url, sizeBytes))
+                }
+            }
+        }
+
+        val manifestObj = packageObj?.optJSONObject("manifest") ?: o.optJSONObject("manifest")
+        if (manifestObj != null) {
+            manifestJson = manifestObj.toString()
+        }
+
+        val url = if (packageFiles.isNotEmpty()) {
+            o.optString("download_url").ifBlank { packageFiles.first().downloadUrl }
+        } else {
+            o.optString("download_url")
+        }
+
+        CatalogModel(
+            id = id,
+            name = name,
+            taskTag = taskTag,
+            taskColor = color(taskColorHex, "payload.task_color"),
+            modalityCode = modality,
+            tier = tier,
+            sizeText = sizeText,
+            compatibilityBadge = compatibilityBadge,
+            isFeatured = isFeatured,
+            description = description,
+            downloadUrl = url,
+            packageFiles = packageFiles,
+            manifestJson = manifestJson,
+            targetSoc = targetSoc,
+        )
+    }.getOrNull()
+
     private fun model(o: JSONObject, at: String): CatalogModel {
         val tier = o.str("tier", at)
         check(tier in TIERS) { "$ASSET: $at.tier must be one of $TIERS (found '$tier')" }

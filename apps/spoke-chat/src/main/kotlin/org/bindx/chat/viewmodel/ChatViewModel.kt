@@ -607,6 +607,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         missingCapabilityModality = null
         missingCapabilityReason = null
     }
+
+    fun isManagerInstalled(context: Context = getApplication()): Boolean {
+        return org.bindx.client.BindXClient.isManagerInstalled(context)
+    }
+
+    fun downloadModelFromManager(modality: String, context: Context = getApplication()) {
+        val success = org.bindx.client.BindXClient.openModelDownload(
+            context = context,
+            modality = modality,
+            callingAppName = "Spoke Chat",
+        )
+        if (!success) {
+            requestModalityFromHub(modality, context)
+        }
+    }
+
     fun requestModalityFromHub(modality: String, context: Context = getApplication()) {
         val intent = Intent("org.bindx.runtime.action.REQUEST_CAPABILITY").apply {
             setPackage("org.bindx.runtime")
