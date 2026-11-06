@@ -810,7 +810,7 @@ class BindXService : Service() {
         val bitmap = if (icon is android.graphics.drawable.BitmapDrawable && icon.bitmap != null) {
             icon.bitmap
         } else {
-            org.bindx.runtime.ui.components.drawableToBitmap(icon)
+            org.bindx.runtime.common.ui.drawableToBitmap(icon)
         }
         pm.getApplicationLabel(info).toString() to bitmap
     } catch (e: android.content.pm.PackageManager.NameNotFoundException) {

@@ -20,8 +20,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import org.bindx.runtime.common.ui.AppIconImage
 import org.bindx.runtime.data.db.AuthorizedApp
-import org.bindx.runtime.ui.components.AppIconImage
 import org.bindx.runtime.ui.components.ModalityChip
 
 @Composable

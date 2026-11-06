@@ -50,18 +50,26 @@ flowchart LR
 ###### req-ast-01-3
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Symmetric model deletion in both bindx-service and bindx-ui.
+**Notes:** Model deletion is owned by the BindX app (`bindx-service`). `bindx-ui` reads the model list from the daemon scanner and links to the BindX app instead of running its own installed-model scan and delete UI.
 **Summary:** Storage Deletion Confirmation Dialogs
 *   **Concurrent Multi-Tier Scanning ([`AST-01.2`](#req-ast-01-2)):** The catalog scanner traverses internal and external directories concurrently, aggregating disk metrics (e.g., `"1 active • 3 models (705 MB)"`) and surfacing 1-tap **Add Model Folder** and **Rescan** actions.
-*   **Symmetric Deletion Management ([`AST-01.3`](#req-ast-01-3)):** Users can view disk footprints and delete model assets with confirmation modals in both `bindx-service` (Runtime Settings) and `bindx-ui` (Manager).
+*   **Deletion Owned by the BindX App ([`AST-01.3`](#req-ast-01-3)):** Users view disk footprints and delete model assets with a confirmation modal in `bindx-service` (Runtime Settings). `bindx-ui` (Manager) lists models from the daemon scanner (`getAvailableModels`), marks catalog cards as installed from that list, and links to the BindX app where the installed-model list, cache, and deletion live ([`AST-03.5`](#req-ast-03-5)). The Manager keeps a folder picker only to choose where downloads land.
 
 #### AST-01.3.1 Whole Model Folder Removal
 ###### req-ast-01-3-1
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-3-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Shipped 2026-11-03. Confirmed delete removes the model's dedicated folder (weights, shards, manifest, sidecars, companions) and drops the catalog row; loose files in scanned roots delete only the weight and same-stem companions while preserving scan roots and sibling models. ModelStorageDeleterTest and ManagerInstalledModelDeletionTest passed.
+**Notes:** Shipped 2026-11-03. Confirmed delete in the BindX app removes the model's dedicated folder (weights, shards, manifest, sidecars, companions) and drops the catalog row; loose files in scanned roots delete only the weight and same-stem companions while preserving scan roots and sibling models. ModelStorageDeleterTest passed.
 **Summary:** Delete the model folder, not only the weight file
-*   **Whole Model Folder Removal ([`AST-01.3.1`](#req-ast-01-3-1)):** A confirmed delete in the Hub (`bindx-service`) and in the Manager (`bindx-ui`) removes that model's own directory from the SAF tree or the `file://` tree, then drops the catalog row. The directory includes the weight, shards, manifest, sidecars, and companion files. The Hub today calls `DocumentsContract.deleteDocument` on the weight URI only, and for `file://` also deletes the sibling stem `.json`. The Manager deletes the sibling stem `.json` and then `documentFile.delete()`. Delete the directory only when it is that model's folder and it does not contain another catalog model. When the weight sits loose in a scanned root beside other models, delete that weight and its same-stem companions. Do not delete the scanned root or a sibling model directory. When multiple discovered model folders or files share the same `modelId`, the Model Storage Directories card surfaces a duplicate warning and a **Delete Duplicates** action that flags all copies sharing that `modelId` (with their folder paths and sizes) so the user can choose which copy to keep and delete the unselected duplicate folders.
+*   **Whole Model Folder Removal ([`AST-01.3.1`](#req-ast-01-3-1)):** A confirmed delete in the BindX app (`bindx-service`) removes that model's own directory from the SAF tree or the `file://` tree, then drops the catalog row. The directory includes the weight, shards, manifest, sidecars, and companion files. The Hub today calls `DocumentsContract.deleteDocument` on the weight URI only, and for `file://` also deletes the sibling stem `.json`. Delete the directory only when it is that model's folder and it does not contain another catalog model. When the weight sits loose in a scanned root beside other models, delete that weight and its same-stem companions. Do not delete the scanned root or a sibling model directory. When multiple discovered model folders or files share the same `modelId`, the Model Storage Directories card surfaces a duplicate warning and a **Delete Duplicates** action that flags all copies sharing that `modelId` (with their folder paths and sizes) so the user can choose which copy to keep and delete the unselected duplicate folders.
+
+#### AST-01.3.2 Cache Artifacts Cleared With the Model
+###### req-ast-01-3-2
+[![](https://img.shields.io/badge/-Broken%2FRegressed-cf222e)](../TRACE.md#req-ast-01-3-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Defect: `ModelStorageDeleter` removes the model folder and the catalog row only. A deleted model's artifacts under `cacheDir/litert_cache/` stay on disk, and `unusedCacheFilesInDirs` prunes only caches of models still present in the database, so nothing clears them once the row is gone. Fix at delete time in `ModelStorageDeleter`.
+**Summary:** Model delete clears that model's cache artifacts
+*   **Cache Artifacts Cleared With the Model ([`AST-01.3.2`](#req-ast-01-3-2)):** The confirmed delete that removes a model's folder and drops its catalog row also clears the cache artifacts belonging to that model under the runtime cache directory (`cacheDir/litert_cache/`). Caches belonging to other models, shared runtime caches, and generated `tts_audio/`, `stt_audio/`, and `attachment_cache/` content stay. With delete as the eviction point, a model that leaves the catalog through rescanning leaves no cache behind ([`AST-01.4`](#req-ast-01-4)).
 
 ### AST-01.4 Acceleration Cache Lifecycle Governance
 ###### req-ast-01-4
@@ -366,10 +374,10 @@ Verified for devices with 2.5 GB to 4 GB RAM and $<1\text{ GB}$ total storage fo
 **Summary:** Model Manager Discovery Marketplace (Models & Apps Tabs)
 *   **Model Manager Discovery Marketplace ([`AST-03.5`](#req-ast-03-5)):** BindX Model Manager (`bindx-ui`) provides dedicated discovery surfaces structured around **Models** and **Apps** tabs to eliminate friction in discovering and provisioning on-device neural capabilities:
     *   *Models & Apps Discovery Tabs:* Distinct sections focused on exploring compatible neural weights and discovering ecosystem applications supporting BindX.
-    *   *Installed State Awareness:* Model Manager inspects package manager UID bindings and local model directories, marking already installed apps and resident models with distinct badges and primary actions (*"Use"* / *"Open"* vs *"Download"* / *"Install"*).
+    *   *Installed State Awareness:* Model Manager inspects package manager UID bindings and local model directories, marking already installed apps and resident models with distinct badges and primary actions (*"Use"* / *"Open"* vs *"Download"* / *"Install"*). The installed-model list is the daemon scan, not a second scan in `bindx-ui`.
     *   *Store & Distribution Routing:* App install cards route to Google Play Store listing when published, or link to verified external APK hosting locations.
     *   *Atomic Bundle Provisioning:* Downloading any model bundles companion sidecar JSON, templates, and directory manifests into dedicated directories ([`AST-03.4`](#req-ast-03-4)) automatically.
-    *   *Service Navigation Links:* Quick links ("My Models", "My Apps") take the user directly back to core BindX Service local management.
+    *   *Service Navigation Links:* Quick links ("My Models", "My Apps") take the user directly back to core BindX Service local management. Each app-to-app link shows the target app's launcher icon so the jump reads as an app, and both directions carry it: the BindX app links to BindX Manager and BindX Manager links to the BindX app.
 
 ---
 

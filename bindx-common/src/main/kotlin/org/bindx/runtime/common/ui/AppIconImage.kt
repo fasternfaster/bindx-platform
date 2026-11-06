@@ -1,4 +1,4 @@
-package org.bindx.runtime.ui.components
+package org.bindx.runtime.common.ui
 
 import android.graphics.Bitmap
 import android.graphics.Canvas

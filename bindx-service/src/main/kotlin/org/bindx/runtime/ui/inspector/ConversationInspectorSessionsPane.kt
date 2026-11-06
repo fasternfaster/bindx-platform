@@ -44,7 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.bindx.runtime.ui.components.AppIconImage
+import org.bindx.runtime.common.ui.AppIconImage
 
 private const val PIN_PREFS = "inspector_session_pins"
 private const val PIN_KEY = "pinned_session_ids"

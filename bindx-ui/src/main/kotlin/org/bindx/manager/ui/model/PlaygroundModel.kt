@@ -66,11 +66,7 @@ fun playgroundSurface(modality: String?): String = when (modality?.trim()?.upper
 
 /** One playground row per model. The test modality is chosen after the row, not by duplicating it. */
 object PlaygroundCatalog {
-    fun entries(
-        daemonModels: List<DiscoveredModel>,
-        installedFiles: List<InstalledFileInfo>,
-        catalog: List<CatalogModel>,
-    ): List<PlaygroundModel> {
+    fun entries(daemonModels: List<DiscoveredModel>): List<PlaygroundModel> {
         val result = mutableListOf<PlaygroundModel>()
         daemonModels.forEach { dm ->
             val detected = ModalityClassifier.detectModality(dm.id, dm.modality)
@@ -92,23 +88,6 @@ object PlaygroundCatalog {
                     sttMode = dm.sttMode,
                 ),
             )
-        }
-        installedFiles.forEach { file ->
-            val baseName = file.name.substringBeforeLast(".")
-            if (result.none { it.id.equals(baseName, ignoreCase = true) || it.displayName.equals(file.name, ignoreCase = true) }) {
-                val matchedCatalog = catalog.find { it.id.equals(baseName, ignoreCase = true) || it.name.equals(baseName, ignoreCase = true) }
-                val detected = ModalityClassifier.detectModality(file.name, matchedCatalog?.modalityCode)
-                result.add(
-                    PlaygroundModel(
-                        id = baseName,
-                        displayName = matchedCatalog?.name ?: file.name,
-                        modality = detected,
-                        tier = matchedCatalog?.tier ?: "STANDARD",
-                        sizeBytes = file.sizeBytes,
-                        contextWindow = if (detected == Modality.TEXT_TO_IMAGE) 77 else 2048,
-                    ),
-                )
-            }
         }
         result.add(
             PlaygroundModel(

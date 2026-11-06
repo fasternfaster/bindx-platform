@@ -10,10 +10,10 @@ import androidx.core.app.NotificationCompat
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.delay
 import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.common.ui.drawableToBitmap
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.security.AppAuthenticator
 import org.bindx.runtime.ui.ConsentActivity
-import org.bindx.runtime.ui.components.drawableToBitmap
 
 /**
  * Coalesces rapid per-modality consent probes into one heads-up + one dialog,

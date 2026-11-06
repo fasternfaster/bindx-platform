@@ -33,10 +33,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.core.Modality
 import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.common.ui.AppIconImage
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.privacy.ConsentPrefs
 import org.bindx.runtime.service.ConsentNotificationManager
-import org.bindx.runtime.ui.components.AppIconImage
 import org.bindx.runtime.ui.components.ModalityChip
 
 class ConsentActivity : ComponentActivity() {

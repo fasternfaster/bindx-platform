@@ -16,11 +16,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.bindx.runtime.R
+import org.bindx.runtime.common.ui.AppIconImage
 import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.ModelListKeys
@@ -214,11 +213,7 @@ fun ModelsTabContent(
                             onClick = { onDownloadModel(null, null) },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_model_manager),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
+                            AppIconImage(packageName = "org.bindx.manager", modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(if (isManagerInstalled) "BindX Manager" else "Get Models", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -263,12 +258,7 @@ fun ModelsTabContent(
                                 border = BorderStroke(1.dp, Color(0xFFB388FF)),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_model_manager),
-                                    contentDescription = "BindX Manager",
-                                    tint = Color.Unspecified,
-                                    modifier = Modifier.size(18.dp),
-                                )
+                                AppIconImage(packageName = "org.bindx.manager", modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(if (isManagerInstalled) "BindX Manager" else "Download Models", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
