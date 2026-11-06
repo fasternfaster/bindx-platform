@@ -1,6 +1,5 @@
 package org.bindx.manager.ui.components
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
@@ -25,9 +24,7 @@ fun DashboardHeaderTabs(
 
     Surface(
         color = Color(0xFF1E1E1E),
-        modifier = modifier
-            .fillMaxWidth()
-            .animateContentSize(),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Box(
             modifier = Modifier

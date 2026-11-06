@@ -180,6 +180,11 @@ fun ManagerDashboard(
         workInfos.filter { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED }
     }
 
+    var dismissedFailedIds by remember { mutableStateOf(setOf<java.util.UUID>()) }
+    val failedDownloads = remember(workInfos, dismissedFailedIds) {
+        workInfos.filter { it.state == WorkInfo.State.FAILED && it.id !in dismissedFailedIds }
+    }
+
     LaunchedEffect(workInfos) {
         if (workInfos.any { it.state == WorkInfo.State.SUCCEEDED }) {
             bindxClient?.let { refreshDaemonModels(it) }
@@ -232,7 +237,7 @@ fun ManagerDashboard(
                 isCompact = isTabsCompact,
             )
         },
-        contentWindowInsets = WindowInsets.navigationBars,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -267,14 +272,24 @@ fun ManagerDashboard(
                     val detectedSoc = remember { HardwareAssetMatrix.getSocModel() }
                     var filterIncompatibleSoC by remember { mutableStateOf(false) }
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = innerPadding.calculateTopPadding())
+                            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
+                        contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         if (showLegend) {
                             item { TaxonomyLegendCard() }
                         }
 
-                        item { ActiveDownloadsCard(activeDownloads = activeDownloads) }
+                        item {
+                            ActiveDownloadsCard(
+                                activeDownloads = activeDownloads,
+                                failedDownloads = failedDownloads,
+                                onDismissFailed = { dismissedFailedIds = dismissedFailedIds + it.id },
+                            )
+                        }
 
                         if (catalogError != null) {
                             item {
@@ -292,9 +307,19 @@ fun ManagerDashboard(
                         }
 
                         item {
-                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Text("Get Started in BindX", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
-                                org.bindx.manager.ui.components.TutorialInfoButton(catalogTutorial)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            ) {
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Text("Get Started", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                                    org.bindx.manager.ui.components.TutorialInfoButton(catalogTutorial)
+                                }
+                                BindXAppLinkButton(
+                                    isBindXInstalled = BindXClient.isInstalled(context),
+                                    onOpenBindX = { BindXClient.openBindX(context) },
+                                )
                             }
                         }
 
@@ -324,13 +349,6 @@ fun ManagerDashboard(
                                     },
                                 )
                             }
-                        }
-
-                        item {
-                            BindXAppLinkCard(
-                                isBindXInstalled = BindXClient.isInstalled(context),
-                                onOpenBindX = { BindXClient.openBindX(context) },
-                            )
                         }
 
                         // Hardware status banner and SoC filter toggle (AST-05.6)
@@ -571,7 +589,11 @@ fun ManagerDashboard(
 
                 ManagerTab.SETTINGS -> {
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = innerPadding.calculateTopPadding())
+                            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
+                        contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         item {

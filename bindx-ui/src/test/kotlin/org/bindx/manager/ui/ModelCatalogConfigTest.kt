@@ -252,7 +252,7 @@ class ModelCatalogConfigTest {
         val sherpa = c.models.first { it.id == "sherpa-zipformer-en-streaming" }
         assertTrue(sherpa.isPackage)
         assertEquals(4, sherpa.packageFiles.size)
-        assertTrue(sherpa.downloadUrl.contains("bindx-dev/stt/sherpa-zipformer-en"))
+        assertTrue(sherpa.downloadUrl.contains("sherpa-onnx-streaming-zipformer-en-20M-2023-02-17"))
         assertNotNull(sherpa.manifestJson)
         val sherpaManifest = JSONObject(sherpa.manifestJson!!)
         assertEquals("SHERPA_ONNX", sherpaManifest.getString("engine"))

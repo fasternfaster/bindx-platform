@@ -109,7 +109,7 @@
       "compatibility_badge": "Fast 2-4 step mobile diffusion",
       "featured": true,
       "description": "Pruned 323M parameter Stable Diffusion with LCM distillation. Generates 512x512 images directly on-device in 2-4 steps.",
-      "download_url": "https://huggingface.co/nota-ai/bk-sdm-tiny-lcm/resolve/main/unet/diffusion_pytorch_model.safetensors",
+      "download_url": "https://huggingface.co/nota-ai/bk-sdm-tiny/resolve/main/unet/diffusion_pytorch_model.safetensors",
       "curated_sets": [
         "curated_2"
       ],
@@ -343,7 +343,7 @@
       "compatibility_badge": "Real-time streaming speech recognition",
       "featured": true,
       "description": "Sherpa-ONNX Zipformer streaming transducer for real-time live transcription with zero cloud roundtrips.",
-      "download_url": "https://huggingface.co/bindx-dev/stt/sherpa-zipformer-en/resolve/main/encoder.onnx",
+      "download_url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/main/encoder-epoch-99-avg-1.int8.onnx",
       "curated_sets": [
         "curated_2",
         "curated_3"
@@ -357,24 +357,24 @@
       "package": {
         "files": [
           {
-            "path": "encoder.onnx",
-            "url": "https://huggingface.co/bindx-dev/stt/sherpa-zipformer-en/resolve/main/encoder.onnx",
-            "size_bytes": 48000000
+            "path": "encoder-epoch-99-avg-1.int8.onnx",
+            "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/main/encoder-epoch-99-avg-1.int8.onnx",
+            "size_bytes": 32809961
           },
           {
-            "path": "decoder.onnx",
-            "url": "https://huggingface.co/bindx-dev/stt/sherpa-zipformer-en/resolve/main/decoder.onnx",
-            "size_bytes": 8000000
+            "path": "decoder-epoch-99-avg-1.onnx",
+            "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/main/decoder-epoch-99-avg-1.onnx",
+            "size_bytes": 2092272
           },
           {
-            "path": "joiner.onnx",
-            "url": "https://huggingface.co/bindx-dev/stt/sherpa-zipformer-en/resolve/main/joiner.onnx",
-            "size_bytes": 5000000
+            "path": "joiner-epoch-99-avg-1.int8.onnx",
+            "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/main/joiner-epoch-99-avg-1.int8.onnx",
+            "size_bytes": 259572
           },
           {
             "path": "tokens.txt",
-            "url": "https://huggingface.co/bindx-dev/stt/sherpa-zipformer-en/resolve/main/tokens.txt",
-            "size_bytes": 250000
+            "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/main/tokens.txt",
+            "size_bytes": 5048
           }
         ],
         "manifest": {
@@ -385,9 +385,9 @@
           "tier": "NANO",
           "engine": "SHERPA_ONNX",
           "entry_points": {
-            "encoder": "encoder.onnx",
-            "decoder": "decoder.onnx",
-            "joiner": "joiner.onnx",
+            "encoder": "encoder-epoch-99-avg-1.int8.onnx",
+            "decoder": "decoder-epoch-99-avg-1.onnx",
+            "joiner": "joiner-epoch-99-avg-1.int8.onnx",
             "tokens": "tokens.txt"
           },
           "ram_required_mb": 65,

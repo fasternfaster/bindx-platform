@@ -39,6 +39,7 @@ class ModelDownloadWorker(
         const val KEY_MANIFEST_JSON = "KEY_MANIFEST_JSON"
         const val KEY_TARGET_DIR_NAME = "KEY_TARGET_DIR_NAME"
         const val KEY_PROGRESS = "KEY_PROGRESS"
+        const val KEY_ERROR_MESSAGE = "KEY_ERROR_MESSAGE"
         const val CHANNEL_ID = "bindx_downloads"
         const val NOTIFICATION_ID = 2001
         const val MANIFEST_FILE_NAME = "bindx.json"
@@ -90,6 +91,7 @@ class ModelDownloadWorker(
             createTargetFile: (parentDir: DocumentFile, fileName: String) -> DocumentFile?,
             openOutputStream: (file: DocumentFile) -> OutputStream?,
             onProgress: suspend (progressPercent: Int) -> Unit = {},
+            onError: ((errorMessage: String) -> Unit)? = null,
         ): Boolean {
             val existingManifest = targetDir.findFile(MANIFEST_FILE_NAME)
             if (existingManifest != null && existingManifest.length() > 0) {
@@ -137,16 +139,19 @@ class ModelDownloadWorker(
                         httpClient.newCall(request).execute().use { response ->
                             if (!response.isSuccessful) {
                                 targetFile.delete()
+                                onError?.invoke("Download failed HTTP ${response.code} for ${entry.path}")
                                 return@use false
                             }
                             val body = response.body ?: run {
                                 targetFile.delete()
+                                onError?.invoke("Empty response body for ${entry.path}")
                                 return@use false
                             }
                             val fileLength = body.contentLength()
                             val inputStream = body.byteStream()
                             val outputStream: OutputStream = openOutputStream(targetFile) ?: run {
                                 targetFile.delete()
+                                onError?.invoke("Failed to open output stream for ${entry.path}")
                                 return@use false
                             }
 
@@ -176,8 +181,9 @@ class ModelDownloadWorker(
                             totalBytesDownloadedAcrossFiles += if (entry.sizeBytes > 0) entry.sizeBytes else currentFileRead
                             true
                         }
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
                         targetFile.delete()
+                        onError?.invoke("Download error for ${entry.path}: ${e.message ?: e.javaClass.simpleName}")
                         false
                     }
 
@@ -291,6 +297,7 @@ class ModelDownloadWorker(
             targetDir = root.createDirectory(targetDirName) ?: return Result.failure()
         }
 
+        var lastError: String? = null
         val success = executePackageDownload(
             httpClient = httpClient,
             targetDir = targetDir,
@@ -302,9 +309,16 @@ class ModelDownloadWorker(
             createTargetFile = { parent, name -> parent.createFile("application/octet-stream", name) },
             openOutputStream = { file -> applicationContext.contentResolver.openOutputStream(file.uri, "wt") },
             onProgress = { pct -> updateProgress(pct, displayName) },
+            onError = { err -> lastError = err },
         )
 
-        return if (success) Result.success() else Result.failure()
+        return if (success) {
+            Result.success()
+        } else {
+            val reason = lastError ?: "Package download failed for $displayName"
+            showFailureNotification(displayName, reason)
+            Result.failure(workDataOf(KEY_ERROR_MESSAGE to reason))
+        }
     }
 
     private suspend fun downloadSingleFile(
@@ -337,12 +351,16 @@ class ModelDownloadWorker(
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     weightFile.delete()
-                    return Result.failure()
+                    val reason = "Download failed HTTP ${response.code} for $displayName"
+                    showFailureNotification(displayName, reason)
+                    return Result.failure(workDataOf(KEY_ERROR_MESSAGE to reason))
                 }
                 val body =
                     response.body ?: run {
                         weightFile.delete()
-                        return Result.failure()
+                        val reason = "Empty response body for $displayName"
+                        showFailureNotification(displayName, reason)
+                        return Result.failure(workDataOf(KEY_ERROR_MESSAGE to reason))
                     }
 
                 val totalBytes = body.contentLength()
@@ -386,7 +404,9 @@ class ModelDownloadWorker(
             updateProgress(100, displayName)
             return Result.success()
         } catch (e: Exception) {
-            return Result.failure()
+            val reason = "Download error for $displayName: ${e.message ?: e.javaClass.simpleName}"
+            showFailureNotification(displayName, reason)
+            return Result.failure(workDataOf(KEY_ERROR_MESSAGE to reason))
         }
     }
 
@@ -410,6 +430,23 @@ class ModelDownloadWorker(
         } else {
             ForegroundInfo(NOTIFICATION_ID, notification)
         }
+    }
+
+    private fun showFailureNotification(displayName: String, reason: String) {
+        try {
+            createNotificationChannel()
+            val notification: Notification =
+                NotificationCompat
+                    .Builder(applicationContext, CHANNEL_ID)
+                    .setContentTitle("Download Failed: $displayName")
+                    .setContentText(reason)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(reason))
+                    .setSmallIcon(android.R.drawable.stat_notify_error)
+                    .setAutoCancel(true)
+                    .build()
+            val manager = applicationContext.getSystemService(NotificationManager::class.java)
+            manager.notify(displayName.hashCode(), notification)
+        } catch (_: Exception) {}
     }
 
     private fun createNotificationChannel() {
