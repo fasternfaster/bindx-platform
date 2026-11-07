@@ -1,28 +1,45 @@
 package org.bindx.manager.ui.components
 
-import android.content.Intent
-import android.net.Uri
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.manager.ModelManagerApp
+import org.bindx.manager.marketplace.HuggingFaceMarketplace
+import org.bindx.manager.marketplace.HuggingFaceRepoDetails
 import org.bindx.manager.ui.model.CatalogModel
+import org.bindx.manager.ui.model.ModelVariant
+import org.bindx.runtime.common.ui.CommonFormatBadge
+import org.bindx.runtime.common.ui.CommonGatedBadge
+import org.bindx.runtime.common.ui.CommonModalityBadge
+import org.bindx.runtime.common.ui.CommonSttModeBadge
+import org.bindx.runtime.common.ui.CommonTierBadge
+import org.bindx.runtime.common.ui.InfoTooltipDialog
+import org.bindx.runtime.common.ui.ModelTierBars
+import org.bindx.runtime.common.ui.RamEstimatorDialog
+import org.bindx.runtime.common.ui.commonFormatIcon
+import org.bindx.runtime.common.ui.commonModalityIcon
+import org.bindx.runtime.common.ui.estimateCommonModelRam
+import org.bindx.runtime.common.ui.formatExplainer
+import org.bindx.runtime.common.ui.tierExplainer
 import org.bindx.runtime.engine.HardwareAssetMatrix
 
 /**
@@ -39,6 +56,13 @@ fun huggingFaceModelPage(downloadUrl: String): String {
     return if (repo.isBlank()) downloadUrl else "https://huggingface.co/$repo"
 }
 
+fun formatStatsCount(count: Int): String = when {
+    count >= 1_000_000 -> String.format(java.util.Locale.US, "%.1fM", count / 1_000_000.0)
+    count >= 1_000 -> String.format(java.util.Locale.US, "%.1fk", count / 1_000.0)
+    count > 0 -> count.toString()
+    else -> ""
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ModelCatalogCard(
@@ -46,249 +70,349 @@ fun ModelCatalogCard(
     isFolderSelected: Boolean,
     deviceSoc: String = HardwareAssetMatrix.getSocModel(),
     isInstalled: Boolean = false,
+    downloadProgress: Int? = null,
     onDelete: (() -> Unit)? = null,
-    onDownload: () -> Unit,
+    onOpenDetails: (() -> Unit)? = null,
+    onDownload: (ModelVariant) -> Unit,
 ) {
     val canonicalDeviceSoc = remember(deviceSoc) { HardwareAssetMatrix.canonicalSocModel(deviceSoc) }
     val context = LocalContext.current
+    val app = context.applicationContext as? ModelManagerApp
+    var hasHfToken by remember { mutableStateOf(app?.vault?.hasHfToken() == true) }
+    var showHfAuthDialog by remember { mutableStateOf(false) }
     val isCompatible = remember(model.targetSoc, deviceSoc) { model.isCompatibleWith(deviceSoc) }
-    val socRec = remember(model.downloadUrl, model.modalityCode, deviceSoc) {
-        HardwareAssetMatrix.preDownloadRecommendation(
-            downloadUrlOrPath = model.downloadUrl,
-            modality = model.modalityCode,
-            socModel = deviceSoc,
-        )
+
+    var selectedVariant by remember(model.id) { mutableStateOf(model.activeVariant) }
+    var showQuantDialog by remember { mutableStateOf(false) }
+    var showRamEstimator by remember { mutableStateOf(false) }
+
+    val formatLabel = remember(selectedVariant.format, model) {
+        selectedVariant.format.ifBlank { model.detectFormat() }
+    }
+    val displaySize = remember(selectedVariant.sizeText, model.sizeText) {
+        selectedVariant.sizeText.ifBlank { model.sizeText }
     }
 
     val matchingBenchmark = remember(model.benchmarks, deviceSoc, canonicalDeviceSoc) {
         model.benchmarks[deviceSoc] ?: model.benchmarks[canonicalDeviceSoc]
     }
-    val fallbackBenchmark = remember(model.benchmarks, matchingBenchmark) {
-        if (matchingBenchmark == null && model.benchmarks.isNotEmpty()) {
-            model.benchmarks.entries.firstOrNull()
+
+    val metricText = remember(matchingBenchmark, model.modalityCode) {
+        when {
+            matchingBenchmark?.tokensPerSec != null -> "⚡ ${matchingBenchmark.tokensPerSec} t/s"
+            matchingBenchmark?.rtf != null -> {
+                val streamTag = if (matchingBenchmark.isStreaming) " • Stream" else ""
+                "⚡ RTF ${matchingBenchmark.rtf}x$streamTag"
+            }
+            matchingBenchmark?.secondsPerImage != null -> {
+                val resTag = if (matchingBenchmark.resolution.isNotBlank()) " (${matchingBenchmark.resolution})" else ""
+                "⚡ ${matchingBenchmark.secondsPerImage}s/img$resTag"
+            }
+            matchingBenchmark?.latencyMs != null -> "⚡ ${matchingBenchmark.latencyMs.toInt()} ms"
+            else -> when (model.modalityCode.uppercase()) {
+                "STT", "TTS" -> "- RTF"
+                "TEXT_TO_IMAGE" -> "- s/img"
+                else -> "- t/s"
+            }
+        }
+    }
+
+    val ramEst = remember(context, selectedVariant.sizeBytes, model.verifiedContext, model.cacheOverheadMb) {
+        estimateCommonModelRam(
+            context = context,
+            weightBytes = if (selectedVariant.sizeBytes > 0L) selectedVariant.sizeBytes else parseSizeToBytes(displaySize),
+            contextSize = model.verifiedContext,
+            cacheOverheadMb = model.cacheOverheadMb,
+        )
+    }
+
+    // Resolve HF Repo identifier for downloads & likes
+    val repoId = remember(model.hfRepo, model.downloadUrl) {
+        if (model.hfRepo.isNotBlank()) {
+            model.hfRepo
+        } else if (model.downloadUrl.contains("huggingface.co/")) {
+            model.downloadUrl.substringAfter("huggingface.co/").substringBefore("/resolve").substringBefore("/blob").trimEnd('/')
         } else {
-            null
+            ""
         }
     }
-    val highlightedBenchmarkText = matchingBenchmark?.let { bm ->
-        val devSuffix = if (bm.device.isNotBlank()) " (${bm.device})" else ""
-        when {
-            bm.tokensPerSec != null -> "⚡ ${bm.tokensPerSec} t/s on $canonicalDeviceSoc$devSuffix"
-            bm.latencyMs != null -> "⚡ ${bm.latencyMs.toInt()} ms on $canonicalDeviceSoc$devSuffix"
-            else -> null
-        }
-    }
-    val secondaryBenchmarkText = fallbackBenchmark?.let { (soc, bm) ->
-        when {
-            bm.tokensPerSec != null -> "${bm.tokensPerSec} t/s ($soc)"
-            bm.latencyMs != null -> "${bm.latencyMs.toInt()} ms ($soc)"
-            else -> null
+
+    var hfDetails by remember { mutableStateOf<HuggingFaceRepoDetails?>(null) }
+    LaunchedEffect(repoId) {
+        if (repoId.isNotBlank()) {
+            hfDetails = HuggingFaceMarketplace.fetchRepoDetails(repoId)
         }
     }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF242424)),
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = onOpenDetails != null) { onOpenDetails?.invoke() },
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Line 1: Header (Model Name + Modality Badge)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        model.name,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = model.taskColor.copy(alpha = 0.18f),
-                        border = BorderStroke(1.dp, model.taskColor.copy(alpha = 0.45f)),
-                    ) {
-                        Text(
-                            text = model.taskTag,
-                            color = model.taskColor,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-                if (onDelete != null) {
-                    IconButton(onClick = onDelete, modifier = Modifier.size(24.dp)) {
-                        Icon(
-                            Icons.Default.Delete,
-                            contentDescription = "Delete ${model.name}",
-                            tint = Color(0xFFFF5252),
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                } else if (isInstalled) {
-                    Icon(
-                        Icons.Default.Check,
-                        contentDescription = "Installed",
-                        tint = Color(0xFF00E676),
-                        modifier = Modifier.size(16.dp),
-                    )
-                } else {
-                    IconButton(
-                        onClick = onDownload,
-                        enabled = isCompatible,
-                        modifier = Modifier.size(24.dp),
-                    ) {
-                        Icon(
-                            if (isFolderSelected) Icons.Default.Download else Icons.Default.Folder,
-                            contentDescription = if (isCompatible) {
-                                if (isFolderSelected) "Download ${model.name}" else "Set folder"
-                            } else {
-                                "Incompatible SoC"
-                            },
-                            tint = if (isCompatible) model.taskColor else Color(0xFF757575),
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "${model.sizeText} • Tier: ${model.tier}",
-                    fontSize = 11.sp,
-                    color = Color(0xFFAAAAAA),
+                    text = model.name,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Row(
-                    modifier = Modifier.clickable {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(huggingFaceModelPage(model.downloadUrl))))
-                        }
-                    },
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text("🤗", fontSize = 13.sp)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("HF", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    if (model.isGated) {
+                        CommonGatedBadge(
+                            hasToken = hasHfToken,
+                            onClick = { showHfAuthDialog = true },
+                        )
+                    }
+                    if (model.sttMode.isNotBlank()) {
+                        CommonSttModeBadge(sttMode = model.sttMode)
+                    }
+                    CommonModalityBadge(
+                        modalityCode = model.modalityCode,
+                        taskTag = model.taskTag,
+                        taskColor = model.taskColor,
+                    )
                 }
             }
-            Spacer(modifier = Modifier.height(4.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+
+            // Line 2: Specs (Format Badge leading, Size, RAM Badge, Context, Tier Badge trailing)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                if (!isCompatible) {
+                Row(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CommonFormatBadge(formatLabel = formatLabel)
+
+                    Text(
+                        text = "• $displaySize",
+                        fontSize = 11.sp,
+                        color = Color(0xFFAAAAAA),
+                    )
+
+                    // Clickable RAM Badge (whole badge clickable, standard border & styling)
                     Surface(
                         shape = RoundedCornerShape(4.dp),
-                        color = Color(0xFF3B1818),
-                        border = BorderStroke(1.dp, Color(0xFFFF5252).copy(alpha = 0.8f)),
+                        color = when {
+                            ramEst.isHighPressure -> Color(0xFF3B1818)
+                            ramEst.isMildPressure -> Color(0xFF332A15)
+                            else -> Color(0xFF1E2822)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                ramEst.isHighPressure -> Color(0xFFFF5252).copy(alpha = 0.6f)
+                                ramEst.isMildPressure -> Color(0xFFFFB74D).copy(alpha = 0.6f)
+                                else -> Color(0xFF00E676).copy(alpha = 0.4f)
+                            },
+                        ),
+                        modifier = Modifier.clickable { showRamEstimator = true },
                     ) {
                         Text(
-                            text = "⚠️ Incompatible SoC (Requires ${model.targetSoc})",
-                            color = Color(0xFFFF8A80),
+                            text = "RAM ~${ramEst.totalEstimatedMb}M",
                             fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            fontWeight = FontWeight.SemiBold,
+                            color = when {
+                                ramEst.isHighPressure -> Color(0xFFFF8A80)
+                                ramEst.isMildPressure -> Color(0xFFFFB74D)
+                                else -> Color(0xFF81C784)
+                            },
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                         )
                     }
-                } else if (!model.targetSoc.isNullOrBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = Color(0xFF132A1F),
-                        border = BorderStroke(1.dp, Color(0xFF00E676).copy(alpha = 0.5f)),
-                    ) {
+
+                    if (model.verifiedContext > 0 && model.modalityCode.contains("LLM", ignoreCase = true)) {
                         Text(
-                            text = "⚡ NPU Matched (${model.targetSoc})",
-                            color = Color(0xFF69F0AE),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            text = "• ${model.verifiedContext} ctx",
+                            fontSize = 11.sp,
+                            color = Color(0xFF80CBC4),
                         )
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = Color(0xFF16291C),
-                ) {
-                    Text(
-                        text = "● ${model.compatibilityBadge}",
-                        color = Color(0xFF00E676),
-                        fontSize = 10.sp,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = if (socRec.isNpuRecommended) Color(0xFF2A1B3D) else Color(0xFF1E293B),
-                    border = BorderStroke(
-                        1.dp,
-                        if (socRec.isNpuRecommended) {
-                            Color(0xFFB388FF).copy(alpha = 0.5f)
-                        } else {
-                            Color(0xFF64B5F6).copy(alpha = 0.4f)
-                        },
-                    ),
-                ) {
-                    Text(
-                        text = socRec.badge,
-                        color = if (socRec.isNpuRecommended) Color(0xFFD1C4E9) else Color(0xFF90CAF9),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
+                Spacer(modifier = Modifier.width(8.dp))
+
+                CommonTierBadge(tier = model.tier)
             }
 
-            if (highlightedBenchmarkText != null || secondaryBenchmarkText != null) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (highlightedBenchmarkText != null) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = Color(0xFF2E1A47),
-                            border = BorderStroke(1.dp, Color(0xFFD500F9).copy(alpha = 0.6f)),
-                        ) {
-                            Text(
-                                text = highlightedBenchmarkText,
-                                color = Color(0xFFFF80AB),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
+            // Line 3: Metric (Left) | Likes/Downloads + Quant + Actions (Right)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = metricText,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF00E676),
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val details = hfDetails
+                    if (details != null && (details.downloads > 0 || details.likes > 0)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            if (details.downloads > 0) {
+                                Text(
+                                    "⬇ ${formatStatsCount(details.downloads)}",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF90CAF9),
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            if (details.likes > 0) {
+                                Text(
+                                    "❤ ${formatStatsCount(details.likes)}",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFFF48FB1),
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
                         }
-                    } else if (secondaryBenchmarkText != null) {
+                    }
+                    if (model.variants.size > 1 && !isInstalled) {
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = Color(0xFF1E293B),
                             border = BorderStroke(1.dp, Color(0xFF475569)),
+                            modifier = Modifier.clickable { showQuantDialog = true },
                         ) {
-                            Text(
-                                text = "⚡ Tested: $secondaryBenchmarkText",
-                                color = Color(0xFF94A3B8),
-                                fontSize = 10.sp,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    selectedVariant.quant,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF94A3B8),
+                                )
+                                Icon(
+                                    Icons.Default.ArrowDropDown,
+                                    contentDescription = "Select Quant",
+                                    tint = Color(0xFF94A3B8),
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    if (onDelete != null) {
+                        IconButton(onClick = onDelete, modifier = Modifier.size(26.dp)) {
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = "Delete ${model.name}",
+                                tint = Color(0xFFFF5252),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    } else if (isInstalled) {
+                        Icon(
+                            Icons.Default.Check,
+                            contentDescription = "Installed",
+                            tint = Color(0xFF00E676),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    } else if (downloadProgress != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                progress = { if (downloadProgress > 0) downloadProgress / 100f else 0.1f },
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = Color(0xFF00B0FF),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                if (downloadProgress > 0) "$downloadProgress%" else "...",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF00B0FF),
+                            )
+                        }
+                    } else {
+                        IconButton(
+                            onClick = { onDownload(selectedVariant) },
+                            enabled = isCompatible,
+                            modifier = Modifier.size(26.dp),
+                        ) {
+                            Icon(
+                                if (isFolderSelected) Icons.Default.Download else Icons.Default.Folder,
+                                contentDescription = if (isFolderSelected) "Download" else "Set folder",
+                                tint = if (isCompatible) model.taskColor else Color(0xFF757575),
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                model.description,
-                fontSize = 12.sp,
-                color = Color(0xFFCCCCCC),
-                lineHeight = 16.sp,
-            )
         }
+    }
+
+    if (showQuantDialog && model.variants.isNotEmpty()) {
+        QuantSelectionDialog(
+            modelName = model.name,
+            variants = model.variants,
+            selectedVariant = selectedVariant,
+            onVariantSelected = { selectedVariant = it },
+            onDismiss = { showQuantDialog = false },
+        )
+    }
+
+    if (showRamEstimator) {
+        RamEstimatorDialog(
+            context = context,
+            modelName = model.name,
+            weightBytes = if (selectedVariant.sizeBytes > 0L) selectedVariant.sizeBytes else parseSizeToBytes(displaySize),
+            initialContext = model.verifiedContext,
+            cacheOverheadMb = model.cacheOverheadMb,
+            onDismiss = { showRamEstimator = false },
+        )
+    }
+
+    if (showHfAuthDialog) {
+        HuggingFaceAuthDialog(
+            modelName = model.name,
+            repoId = repoId,
+            onDismiss = { showHfAuthDialog = false },
+            onTokenUpdated = {
+                hasHfToken = app?.vault?.hasHfToken() == true
+            },
+        )
+    }
+}
+
+private fun parseSizeToBytes(sizeText: String): Long {
+    val clean = sizeText.trim().uppercase()
+    return when {
+        clean.endsWith("GB") -> {
+            val num = clean.removeSuffix("GB").trim().toDoubleOrNull() ?: 1.0
+            (num * 1024.0 * 1024.0 * 1024.0).toLong()
+        }
+        clean.endsWith("MB") -> {
+            val num = clean.removeSuffix("MB").trim().toDoubleOrNull() ?: 500.0
+            (num * 1024.0 * 1024.0).toLong()
+        }
+        else -> 500L * 1024 * 1024
     }
 }

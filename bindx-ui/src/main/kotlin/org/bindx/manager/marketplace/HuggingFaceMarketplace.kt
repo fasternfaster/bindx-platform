@@ -5,9 +5,11 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONObject
 
 data class MarketplaceModel(
     val id: String,
@@ -21,7 +23,100 @@ data class MarketplaceModel(
     val estimatedSizeText: String,
 )
 
+data class HuggingFaceRepoDetails(
+    val repoId: String,
+    val downloads: Int = 0,
+    val likes: Int = 0,
+    val author: String = "",
+    val pipelineTag: String = "",
+    val license: String = "",
+    val cardText: String = "",
+)
+
 object HuggingFaceMarketplace {
+    private val detailsCache = ConcurrentHashMap<String, HuggingFaceRepoDetails>()
+
+    suspend fun fetchRepoDetails(repoId: String): HuggingFaceRepoDetails = withContext(Dispatchers.IO) {
+        val cleanRepo = repoId.trim().trim('/')
+        if (cleanRepo.isBlank()) return@withContext HuggingFaceRepoDetails(repoId)
+        detailsCache[cleanRepo]?.let { return@withContext it }
+
+        var downloads = 0
+        var likes = 0
+        var author = cleanRepo.substringBefore('/', "")
+        var pipelineTag = ""
+        var license = ""
+        var cardText = ""
+
+        try {
+            val apiUrl = "https://huggingface.co/api/models/$cleanRepo"
+            val conn = URL(apiUrl).openConnection() as HttpURLConnection
+            conn.requestMethod = "GET"
+            conn.connectTimeout = 6000
+            conn.readTimeout = 6000
+            conn.setRequestProperty("User-Agent", "BindX-Android/1.0")
+
+            if (conn.responseCode == 200) {
+                val resp = conn.inputStream.bufferedReader().use { it.readText() }
+                val obj = JSONObject(resp)
+                downloads = obj.optInt("downloads", 0)
+                likes = obj.optInt("likes", 0)
+                pipelineTag = obj.optString("pipeline_tag", "")
+                if (author.isBlank()) {
+                    author = obj.optString("author", cleanRepo.substringBefore('/', ""))
+                }
+                val cardData = obj.optJSONObject("cardData")
+                license = cardData?.optString("license") ?: ""
+                if (license.isBlank()) {
+                    val tags = obj.optJSONArray("tags")
+                    if (tags != null) {
+                        for (tIdx in 0 until tags.length()) {
+                            val tag = tags.optString(tIdx)
+                            if (tag.startsWith("license:")) {
+                                license = tag.substringAfter("license:")
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        try {
+            // Raw README / Model Card
+            val rawUrl = "https://huggingface.co/$cleanRepo/raw/main/README.md"
+            val rawConn = URL(rawUrl).openConnection() as HttpURLConnection
+            rawConn.requestMethod = "GET"
+            rawConn.connectTimeout = 6000
+            rawConn.readTimeout = 6000
+            rawConn.setRequestProperty("User-Agent", "BindX-Android/1.0")
+            if (rawConn.responseCode == 200) {
+                cardText = rawConn.inputStream.bufferedReader().use { it.readText() }
+                // Strip YAML frontmatter if present
+                if (cardText.startsWith("---")) {
+                    val second = cardText.indexOf("---", 3)
+                    if (second > 0) {
+                        cardText = cardText.substring(second + 3).trim()
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        val result = HuggingFaceRepoDetails(
+            repoId = cleanRepo,
+            downloads = downloads,
+            likes = likes,
+            author = author,
+            pipelineTag = pipelineTag,
+            license = license,
+            cardText = cardText,
+        )
+        detailsCache[cleanRepo] = result
+        result
+    }
+
     suspend fun searchModels(query: String = ""): List<MarketplaceModel> = withContext(Dispatchers.IO) {
         val results = mutableListOf<MarketplaceModel>()
         try {

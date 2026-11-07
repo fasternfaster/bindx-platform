@@ -1,0 +1,323 @@
+package org.bindx.runtime.common.ui
+
+import android.app.ActivityManager
+import android.content.Context
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlin.math.roundToInt
+
+data class CommonModelRamEstimate(
+    val weightMb: Int,
+    val kvCacheMb: Int,
+    val contextTokens: Int,
+    val scratchMb: Int,
+    val cacheOverheadMb: Int,
+    val totalEstimatedMb: Int,
+    val totalRamMb: Int,
+    val availRamMb: Int,
+    val ofTotal: Float,
+    val isHighPressure: Boolean,
+    val isMildPressure: Boolean,
+)
+
+/** Estimates loaded RAM footprint across weights, KV cache (by context), scratch, and cache overhead. */
+fun estimateCommonModelRam(
+    context: Context,
+    weightBytes: Long,
+    contextSize: Int,
+    cacheOverheadMb: Int = 0,
+): CommonModelRamEstimate {
+    val actManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    val memInfo = ActivityManager.MemoryInfo().also { actManager?.getMemoryInfo(it) }
+    val totalRamMb = (memInfo.totalMem / (1024 * 1024)).toInt().coerceAtLeast(1)
+    val availRamMb = (memInfo.availMem / (1024 * 1024)).toInt()
+    val weightMb = (weightBytes / (1024 * 1024)).toInt()
+    val kvCacheMb = ((contextSize * 0.5f) / 1024f).toInt().coerceAtLeast(1)
+    val scratchMb = 64
+    val totalEstimatedMb = weightMb + kvCacheMb + scratchMb + cacheOverheadMb
+    val ofTotal = totalEstimatedMb.toFloat() / totalRamMb
+    val reclaimableHeadroomMb = (totalRamMb * 0.20f).roundToInt()
+    val isHighPressure = ofTotal >= 0.75f ||
+        (totalEstimatedMb > availRamMb + reclaimableHeadroomMb && ofTotal >= 0.50f)
+    val isMildPressure = !isHighPressure && totalEstimatedMb > availRamMb
+    return CommonModelRamEstimate(
+        weightMb = weightMb,
+        kvCacheMb = kvCacheMb,
+        contextTokens = contextSize,
+        scratchMb = scratchMb,
+        cacheOverheadMb = cacheOverheadMb,
+        totalEstimatedMb = totalEstimatedMb,
+        totalRamMb = totalRamMb,
+        availRamMb = availRamMb,
+        ofTotal = ofTotal,
+        isHighPressure = isHighPressure,
+        isMildPressure = isMildPressure,
+    )
+}
+
+/** Unified RAM footprint card used in Model Tuning and Model Details. */
+@Composable
+fun CommonModelRamFootprintCard(
+    estimate: CommonModelRamEstimate,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF252525)),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(
+            1.dp,
+            when {
+                estimate.isHighPressure -> Color(0xFFFF5252)
+                estimate.isMildPressure -> Color(0xFFFFA000).copy(alpha = 0.6f)
+                else -> Color(0xFF333333)
+            },
+        ),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Estimated RAM Footprint", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 13.sp)
+                Text(
+                    "${estimate.totalEstimatedMb} MB",
+                    fontWeight = FontWeight.Bold,
+                    color = when {
+                        estimate.isHighPressure -> Color(0xFFFF5252)
+                        estimate.isMildPressure -> Color(0xFFFFB74D)
+                        else -> Color(0xFF00E676)
+                    },
+                    fontSize = 13.sp,
+                )
+            }
+            Text("• Weights: ${estimate.weightMb} MB", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+            if (estimate.contextTokens > 0) {
+                Text(
+                    "• KV Cache: ${estimate.kvCacheMb} MB (at ${estimate.contextTokens} tokens)",
+                    fontSize = 11.sp,
+                    color = Color(0xFFAAAAAA),
+                )
+            }
+            if (estimate.cacheOverheadMb > 0) {
+                Text("• Cache Overhead: ${estimate.cacheOverheadMb} MB (Compilation/LUT buffer)", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+            }
+            Text("• Scratch Buffer: ${estimate.scratchMb} MB", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+            Text(
+                "• Device Free RAM: ${estimate.availRamMb} MB / ${estimate.totalRamMb} MB Total (${(estimate.ofTotal * 100).roundToInt()}% of total)",
+                fontSize = 11.sp,
+                color = Color(0xFF80D8FF),
+            )
+
+            if (estimate.isHighPressure) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0x33FF5252),
+                ) {
+                    Text(
+                        "⚠️ High memory pressure: estimated footprint is a large share of total device RAM " +
+                            "(≥75% of total, or exceeds free + reclaimable headroom on a constrained device). " +
+                            "Lower context size to reduce LMK risk.",
+                        color = Color(0xFFFF8A80),
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(8.dp),
+                    )
+                }
+            } else if (estimate.isMildPressure) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0x33FFA000),
+                ) {
+                    Text(
+                        "ℹ️ Footprint exceeds currently free RAM, but total device memory is ample " +
+                            "(Android can reclaim). Usually fine — lower context only if you see kills or jank.",
+                        color = Color(0xFFFFE0B2),
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(8.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Interactive dialog with standard width, context slider, direct entry, and +/- controls. */
+@Composable
+fun RamEstimatorDialog(
+    context: Context,
+    modelName: String,
+    weightBytes: Long,
+    initialContext: Int,
+    cacheOverheadMb: Int = 0,
+    onDismiss: () -> Unit,
+) {
+    val minCtx = 512
+    val maxCtx = 32768
+    val step = 512
+
+    var currentCtx by remember { mutableIntStateOf(initialContext.coerceIn(minCtx, maxCtx)) }
+    val exactEntry = rememberCommonExactEntry()
+
+    val estimate = remember(weightBytes, currentCtx, cacheOverheadMb) {
+        estimateCommonModelRam(context, weightBytes, currentCtx, cacheOverheadMb)
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFF1E1E1E),
+            border = BorderStroke(1.dp, Color(0xFF333333)),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .padding(vertical = 16.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "RAM Footprint Estimator",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                    )
+                    TextButton(onClick = onDismiss) {
+                        Text("Close", color = Color(0xFF00E676), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Text(
+                    modelName,
+                    color = Color(0xFF90CAF9),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                )
+
+                HorizontalDivider(color = Color(0xFF333333))
+
+                // Context display + Direct Entry Tap
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Context Size:",
+                        color = Color(0xFFAAAAAA),
+                        fontSize = 12.sp,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = Color(0xFF2C323D),
+                        border = BorderStroke(1.dp, Color(0xFF3F4756)),
+                        modifier = Modifier.clickable {
+                            val saved = exactEntry.takeBadgeTap(currentCtx.toString())
+                            if (saved != null) {
+                                saved.toIntOrNull()?.let { currentCtx = it.coerceIn(minCtx, maxCtx) }
+                            }
+                        },
+                    ) {
+                        Text(
+                            text = "$currentCtx tokens",
+                            color = Color(0xFF80D8FF),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+
+                // Direct number field
+                CommonKnobExactField(
+                    entry = exactEntry,
+                    current = currentCtx.toString(),
+                    label = "Context Tokens (512 - 32768)",
+                    accent = Color(0xFF00E676),
+                    onCommit = { raw ->
+                        raw.toIntOrNull()?.let { currentCtx = it.coerceIn(minCtx, maxCtx) }
+                    },
+                )
+
+                // Slider with +/- buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = { currentCtx = (currentCtx - step).coerceAtLeast(minCtx) },
+                        enabled = currentCtx > minCtx,
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(Icons.Default.Remove, contentDescription = "Decrease", tint = Color.LightGray)
+                    }
+
+                    Slider(
+                        value = currentCtx.toFloat(),
+                        onValueChange = { raw ->
+                            val snapped = (minCtx + ((raw - minCtx) / step).roundToInt() * step).coerceIn(minCtx, maxCtx)
+                            currentCtx = snapped
+                        },
+                        valueRange = minCtx.toFloat()..maxCtx.toFloat(),
+                        steps = (maxCtx - minCtx) / step - 1,
+                        modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color(0xFF00E676),
+                            activeTrackColor = Color(0xFF00E676),
+                            inactiveTrackColor = Color(0xFF424242),
+                        ),
+                    )
+
+                    IconButton(
+                        onClick = { currentCtx = (currentCtx + step).coerceAtMost(maxCtx) },
+                        enabled = currentCtx < maxCtx,
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Increase", tint = Color.LightGray)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    listOf(512, 4096, 8192, 16384, 32768).forEach { tick ->
+                        Text(
+                            text = when {
+                                tick >= 1024 -> "${tick / 1024}K"
+                                else -> "$tick"
+                            },
+                            fontSize = 10.sp,
+                            color = if (tick == currentCtx) Color(0xFF00E676) else Color.Gray,
+                        )
+                    }
+                }
+
+                CommonModelRamFootprintCard(estimate = estimate)
+            }
+        }
+    }
+}

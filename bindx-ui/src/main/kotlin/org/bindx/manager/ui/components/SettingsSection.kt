@@ -23,7 +23,9 @@ fun SettingsSection(
 ) {
     var showSettings by remember { mutableStateOf(false) }
     var geminiKey by remember { mutableStateOf(app.vault.getApiKey("GEMINI") ?: "") }
+    var hfToken by remember { mutableStateOf(app.vault.getHfToken() ?: "") }
     var showSavedMessage by remember { mutableStateOf(false) }
+    var showSavedHfMessage by remember { mutableStateOf(false) }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
@@ -85,6 +87,45 @@ fun SettingsSection(
                     if (showSavedMessage) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text("Key safely stored in Keystore.", color = Color(0xFF00E676), fontSize = 11.sp)
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        "Hugging Face User Access Token (Required for downloading gated models):",
+                        fontSize = 11.sp,
+                        color = Color(0xFFAAAAAA),
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = hfToken,
+                        onValueChange = { hfToken = it },
+                        label = { Text("Hugging Face Access Token (hf_...)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                app.vault.storeHfToken(hfToken.trim())
+                                showSavedHfMessage = true
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB74D), contentColor = Color.Black),
+                        ) {
+                            Text("Save HF Token", fontWeight = FontWeight.Bold)
+                        }
+                        if (app.vault.hasHfToken()) {
+                            OutlinedButton(onClick = {
+                                app.vault.removeHfToken()
+                                hfToken = ""
+                            }) {
+                                Text("Clear")
+                            }
+                        }
+                    }
+                    if (showSavedHfMessage) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("Hugging Face token safely stored in Keystore.", color = Color(0xFF00E676), fontSize = 11.sp)
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))

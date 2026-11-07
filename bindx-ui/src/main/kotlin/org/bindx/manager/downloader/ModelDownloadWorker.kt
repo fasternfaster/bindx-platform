@@ -42,6 +42,7 @@ class ModelDownloadWorker(
         const val KEY_TARGET_DIR_NAME = "KEY_TARGET_DIR_NAME"
         const val KEY_PROGRESS = "KEY_PROGRESS"
         const val KEY_ERROR_MESSAGE = "KEY_ERROR_MESSAGE"
+        const val KEY_AUTH_TOKEN = "KEY_AUTH_TOKEN"
         const val CHANNEL_ID = "bindx_downloads"
         const val NOTIFICATION_ID = 2001
         const val MANIFEST_FILE_NAME = "bindx.json"
@@ -92,6 +93,7 @@ class ModelDownloadWorker(
             sidecarJson: String?,
             createTargetFile: (parentDir: DocumentFile, fileName: String) -> DocumentFile?,
             openOutputStream: (file: DocumentFile) -> OutputStream?,
+            authToken: String? = null,
             onProgress: suspend (progressPercent: Int) -> Unit = {},
             onError: ((errorMessage: String) -> Unit)? = null,
         ): Boolean {
@@ -132,10 +134,13 @@ class ModelDownloadWorker(
 
                     val targetFile = createTargetFile(parentDir, fileName) ?: return false
 
-                    val request = Request.Builder()
+                    val reqBuilder = Request.Builder()
                         .url(entry.url)
                         .header("User-Agent", "BindX-Model-Manager/1.0")
-                        .build()
+                    if (!authToken.isNullOrBlank() && entry.url.contains("huggingface.co")) {
+                        reqBuilder.header("Authorization", "Bearer $authToken")
+                    }
+                    val request = reqBuilder.build()
 
                     val success = try {
                         httpClient.newCall(request).execute().use { response ->
@@ -328,6 +333,7 @@ class ModelDownloadWorker(
             createTargetFile = { parent, name -> parent.createFile("application/octet-stream", name) },
             openOutputStream = { file -> applicationContext.contentResolver.openOutputStream(file.uri, "wt") },
             onProgress = { pct -> updateProgress(pct, displayName) },
+            authToken = inputData.getString(KEY_AUTH_TOKEN),
             onError = { err -> lastError = err },
         )
 
@@ -360,12 +366,16 @@ class ModelDownloadWorker(
                 root.createFile("application/octet-stream", "$modelId.gguf")
                     ?: return Result.failure()
 
-            val request =
+            val authToken = inputData.getString(KEY_AUTH_TOKEN)
+            val reqBuilder =
                 Request
                     .Builder()
                     .url(modelUrl)
                     .header("User-Agent", "BindX-Model-Manager/1.0")
-                    .build()
+            if (!authToken.isNullOrBlank() && modelUrl.contains("huggingface.co")) {
+                reqBuilder.header("Authorization", "Bearer $authToken")
+            }
+            val request = reqBuilder.build()
 
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {

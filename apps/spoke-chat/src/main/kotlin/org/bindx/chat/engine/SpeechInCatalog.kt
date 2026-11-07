@@ -12,8 +12,8 @@ object SpeechInCatalog {
     const val PLATFORM_STT_ID = "platform:speech-recognizer"
     const val PLATFORM_TTS_ID = "platform:voice"
 
-    const val NOTE_STREAMING = "Streaming STT • On-device Sherpa"
-    const val NOTE_BATCH = "Batch STT • On-device Whisper"
+    const val NOTE_STREAMING = "Streaming STT"
+    const val NOTE_BATCH = "Batch STT"
 
     /** Short card subtitle — full privacy guidance is on the (i) info dialog. */
     const val NOTE_PLATFORM_STT = "Not from BindX • System STT"

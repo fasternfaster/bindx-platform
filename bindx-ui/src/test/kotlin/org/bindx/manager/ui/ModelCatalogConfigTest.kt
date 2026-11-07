@@ -23,15 +23,15 @@ class ModelCatalogConfigTest {
     }
 
     @Test
-    fun shippedCatalogParsesWithStarterAndSuite() {
+    fun shippedCatalogParsesWithCuratedSets() {
         val c = ModelCatalog.parse(assetText)
         assertTrue(c.models.size >= 4)
-        val starter = assertNotNull(c.quickStarter).let { c.quickStarter!! }
-        assertTrue(starter.highlights.isNotEmpty())
-        assertTrue(c.models.contains(starter.model))
-        assertEquals(4, c.suite!!.models.size)
+        assertTrue(c.curatedSets.isNotEmpty())
+        val firstSet = c.curatedSets.first()
+        assertTrue(firstSet.highlights.isNotEmpty())
+        assertTrue(firstSet.models.isNotEmpty())
         assertTrue(c.models.any { it.id == c.recipeDefaultModelId })
-        assertTrue(curatedSetTotalText(c.suite!!.models).endsWith("GB"))
+        assertTrue(curatedSetTotalText(firstSet.models).endsWith("MB") || curatedSetTotalText(firstSet.models).endsWith("GB"))
     }
 
     @Test
@@ -44,8 +44,7 @@ class ModelCatalogConfigTest {
         assertTrue(err { it.getJSONArray("models").getJSONObject(0).put("task_color", "orange") }.contains("#RRGGBB"))
         assertTrue(err { it.getJSONArray("models").getJSONObject(0).put("tier", "HUGE") }.contains("tier"))
         assertTrue(err { it.getJSONArray("models").getJSONObject(2).put("featured", "yes") }.contains("featured"))
-        assertTrue(err { it.getJSONObject("quick_starter").put("model_id", "nope") }.contains("quick_starter.model_id 'nope'"))
-        assertTrue(err { it.getJSONObject("suite").getJSONArray("model_ids").put("ghost") }.contains("suite.model_ids[4] 'ghost'"))
+
         assertTrue(err { it.put("recipe_default_model_id", "ghost") }.contains("recipe_default_model_id"))
         assertTrue(
             err {
@@ -249,7 +248,7 @@ class ModelCatalogConfigTest {
         val phononManifest = JSONObject(phonon.manifestJson!!)
         assertEquals("PHONON_ONNX", phononManifest.getString("engine"))
         assertEquals("voices", phononManifest.getString("voices_dir"))
-        assertEquals(35.0, phonon.benchmarks["SM8750"]?.latencyMs!!, 0.01)
+        assertEquals(0.44, phonon.benchmarks["SM8750"]?.rtf!!, 0.01)
 
         val sherpa = c.models.first { it.id == "sherpa-zipformer-en-streaming" }
         assertTrue(sherpa.isPackage)

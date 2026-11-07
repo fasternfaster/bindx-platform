@@ -92,6 +92,7 @@ fun ManagerDashboard(
     var pendingDownload by remember { mutableStateOf<((Uri) -> Unit)?>(null) }
     var showLegend by remember { mutableStateOf(false) }
     var openCuratedSet by remember { mutableStateOf<CatalogCuratedSet?>(null) }
+    var openDetailsModel by remember { mutableStateOf<CatalogModel?>(null) }
     val detectedSoc = remember { HardwareAssetMatrix.getSocModel() }
 
     var liveSearchQuery by remember { mutableStateOf("") }
@@ -443,13 +444,29 @@ fun ManagerDashboard(
                         }
                         items(filtered.size) { idx ->
                             val model = filtered[idx]
+                            val matchingWork = activeDownloads.firstOrNull { it.tags.contains(model.id) }
+                            val dlProgress = matchingWork?.progress?.getInt(org.bindx.manager.downloader.ModelDownloadWorker.KEY_PROGRESS, 0)
+
                             Box(sideGutter) {
                                 ModelCatalogCard(
                                     model = model,
                                     isFolderSelected = selectedTreeUri != null,
                                     deviceSoc = detectedSoc,
                                     isInstalled = model.id in installedModelIds,
-                                    onDownload = { requireFolderAndDownload { uri -> onDownload(model, uri) } },
+                                    downloadProgress = dlProgress,
+                                    onOpenDetails = { openDetailsModel = model },
+                                    onDownload = { variant ->
+                                        val dlModel = if (variant.downloadUrl.isNotBlank() && variant.downloadUrl != model.downloadUrl) {
+                                            model.copy(
+                                                downloadUrl = variant.downloadUrl,
+                                                sizeText = variant.sizeText.ifBlank { model.sizeText },
+                                                packageFiles = variant.packageFiles.ifEmpty { model.packageFiles },
+                                            )
+                                        } else {
+                                            model
+                                        }
+                                        requireFolderAndDownload { uri -> onDownload(dlModel, uri) }
+                                    },
                                 )
                             }
                         }
@@ -598,8 +615,38 @@ fun ManagerDashboard(
                 }
             }
 
+            val detailsModel = openDetailsModel
+            if (currentTab == ManagerTab.CATALOG && detailsModel != null) {
+                val matchingWork = activeDownloads.firstOrNull { it.tags.contains(detailsModel.id) }
+                val dlProgress = matchingWork?.progress?.getInt(org.bindx.manager.downloader.ModelDownloadWorker.KEY_PROGRESS, 0)
+
+                org.bindx.manager.ui.components.ModelDetailsScreen(
+                    model = detailsModel,
+                    isFolderSelected = selectedTreeUri != null,
+                    deviceSoc = detectedSoc,
+                    isInstalled = detailsModel.id in installedModelIds,
+                    downloadProgress = dlProgress,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = innerPadding.calculateTopPadding()),
+                    onBack = { openDetailsModel = null },
+                    onDownload = { variant ->
+                        val dlModel = if (variant.downloadUrl.isNotBlank() && variant.downloadUrl != detailsModel.downloadUrl) {
+                            detailsModel.copy(
+                                downloadUrl = variant.downloadUrl,
+                                sizeText = variant.sizeText.ifBlank { detailsModel.sizeText },
+                                packageFiles = variant.packageFiles.ifEmpty { detailsModel.packageFiles },
+                            )
+                        } else {
+                            detailsModel
+                        }
+                        requireFolderAndDownload { uri -> onDownload(dlModel, uri) }
+                    },
+                )
+            }
+
             val openSet = openCuratedSet
-            if (currentTab == ManagerTab.CATALOG && openSet != null) {
+            if (currentTab == ManagerTab.CATALOG && openSet != null && openDetailsModel == null) {
                 CuratedSetDetailPanel(
                     curatedSet = openSet,
                     deviceSoc = detectedSoc,
@@ -610,6 +657,7 @@ fun ManagerDashboard(
                         .background(MaterialTheme.colorScheme.background)
                         .padding(top = innerPadding.calculateTopPadding()),
                     onBack = { openCuratedSet = null },
+                    onOpenModelDetails = { model -> openDetailsModel = model },
                     onDownloadSet = {
                         requireFolderAndDownload { uri ->
                             openSet.models.filter { model -> model.id !in installedModelIds }.forEach { model ->

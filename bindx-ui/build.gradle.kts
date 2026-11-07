@@ -56,6 +56,7 @@ dependencies {
     // WorkManager & Storage
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.documentfile)
+    implementation(libs.androidx.browser)
 
     // Room (download failures the Manager owns, so Dismiss can delete one row)
     implementation(libs.androidx.room.runtime)

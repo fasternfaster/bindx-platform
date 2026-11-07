@@ -12,9 +12,25 @@ data class PackageFile(
 data class ModelBenchmark(
     val tokensPerSec: Double? = null,
     val latencyMs: Double? = null,
+    val rtf: Double? = null,
+    val isStreaming: Boolean = false,
+    val secondsPerImage: Double? = null,
+    val resolution: String = "",
     val device: String = "",
     val notes: String = "",
 )
+
+data class ModelVariant(
+    val quant: String,
+    val format: String,
+    val sizeText: String,
+    val sizeBytes: Long = 0L,
+    val downloadUrl: String = "",
+    val packageFiles: List<PackageFile> = emptyList(),
+    val isDefault: Boolean = false,
+) {
+    val isPackage: Boolean get() = packageFiles.isNotEmpty()
+}
 
 data class CatalogModel(
     val id: String,
@@ -33,8 +49,38 @@ data class CatalogModel(
     val curatedSets: List<String> = emptyList(),
     val benchmarks: Map<String, ModelBenchmark> = emptyMap(),
     val targetSoc: String? = null,
+    val verifiedContext: Int = 2048,
+    val cacheOverheadMb: Int = 0,
+    val author: String = "",
+    val hfRepo: String = "",
+    val variants: List<ModelVariant> = emptyList(),
+    val isGated: Boolean = false,
+    val sttMode: String = "",
 ) {
     val isPackage: Boolean get() = packageFiles.isNotEmpty()
+
+    val activeVariant: ModelVariant
+        get() = variants.firstOrNull { it.isDefault } ?: variants.firstOrNull() ?: ModelVariant(
+            quant = "Default",
+            format = detectFormat(),
+            sizeText = sizeText,
+            downloadUrl = downloadUrl,
+            packageFiles = packageFiles,
+            isDefault = true,
+        )
+
+    fun detectFormat(): String {
+        val cleanUrl = downloadUrl.lowercase().substringBefore('?').substringBefore('#')
+        return when {
+            cleanUrl.endsWith(".gguf") -> "GGUF"
+            cleanUrl.endsWith(".litertlm") || cleanUrl.endsWith(".tflite") -> "LiteRT"
+            cleanUrl.endsWith(".onnx") -> "ONNX"
+            cleanUrl.endsWith(".safetensors") -> "Safetensors"
+            cleanUrl.endsWith(".serialized.bin") -> "QNN"
+            cleanUrl.endsWith(".bin") -> if (modalityCode.equals("STT", ignoreCase = true)) "GGML" else "BIN"
+            else -> cleanUrl.substringAfterLast('.', "").uppercase().ifBlank { "GGUF" }
+        }
+    }
 
     fun isCompatibleWith(deviceSoc: String = HardwareAssetMatrix.getSocModel()): Boolean = HardwareAssetMatrix.isSocCompatible(targetSoc, deviceSoc)
 }

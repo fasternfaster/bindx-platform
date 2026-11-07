@@ -9,12 +9,6 @@ import org.bindx.runtime.common.catalog.catalogModelsRoot
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The "Get Started" quick starter: one catalog model plus short highlight bullets. */
-data class CatalogStarter(val badge: String, val model: CatalogModel, val highlights: List<String>)
-
-/** A bundle of catalog models offered together. */
-data class CatalogSuite(val badge: String, val title: String, val models: List<CatalogModel>)
-
 /** A curated collection of models offered together. */
 data class CatalogCuratedSet(
     val id: String,
@@ -25,11 +19,9 @@ data class CatalogCuratedSet(
     val highlights: List<String> = emptyList(),
 )
 
-/** The curated catalog: models offered for first-run hydrate/download, plus the starter offers. */
+/** The curated catalog: models offered for first-run hydrate/download, plus the curated sets. */
 data class CatalogConfig(
     val models: List<CatalogModel>,
-    val quickStarter: CatalogStarter?,
-    val suite: CatalogSuite?,
     val recipeDefaultModelId: String,
     val curatedSets: List<CatalogCuratedSet> = emptyList(),
 )
@@ -54,21 +46,6 @@ object ModelCatalog {
         val byId = models.associateBy { it.id }
         fun ref(id: String, where: String) = byId[id] ?: fail("$where '$id' is not in \"models\"")
 
-        val starter = root.optJSONObject("quick_starter")?.let { s ->
-            CatalogStarter(
-                badge = s.str("badge", "quick_starter"),
-                model = ref(s.str("model_id", "quick_starter"), "quick_starter.model_id"),
-                highlights = s.strings("highlights", "quick_starter"),
-            )
-        }
-        val suite = root.optJSONObject("suite")?.let { s ->
-            val ids = s.strings("model_ids", "suite")
-            CatalogSuite(
-                badge = s.str("badge", "suite"),
-                title = s.str("title", "suite"),
-                models = ids.mapIndexed { i, id -> ref(id, "suite.model_ids[$i]") },
-            )
-        }
         val curatedSetsArr = root.optJSONArray("curated_sets")
         val curatedSets = if (curatedSetsArr != null) {
             val list = mutableListOf<CatalogCuratedSet>()
@@ -90,7 +67,7 @@ object ModelCatalog {
         }
         val recipeDefault = root.str("recipe_default_model_id", "root")
         ref(recipeDefault, "recipe_default_model_id")
-        return CatalogConfig(models, starter, suite, recipeDefault, curatedSets)
+        return CatalogConfig(models, recipeDefault, curatedSets)
     }
 
     fun parsePackagePayload(payload: String): CatalogModel? = runCatching {
@@ -217,11 +194,19 @@ object ModelCatalog {
                 val bObj = benchmarksObj.optJSONObject(socKey) ?: fail("$at.benchmarks.$socKey must be an object")
                 val tps = if (bObj.has("tokens_per_sec")) bObj.optDouble("tokens_per_sec").takeIf { !it.isNaN() } else null
                 val latency = if (bObj.has("latency_ms")) bObj.optDouble("latency_ms").takeIf { !it.isNaN() } else null
+                val rtf = if (bObj.has("rtf")) bObj.optDouble("rtf").takeIf { !it.isNaN() } else null
+                val isStreaming = bObj.optBoolean("is_streaming", false)
+                val secPerImg = if (bObj.has("seconds_per_image")) bObj.optDouble("seconds_per_image").takeIf { !it.isNaN() } else null
+                val resolution = bObj.optString("resolution")
                 val device = bObj.optString("device")
                 val notes = bObj.optString("notes")
                 benchmarks[socKey] = ModelBenchmark(
                     tokensPerSec = tps,
                     latencyMs = latency,
+                    rtf = rtf,
+                    isStreaming = isStreaming,
+                    secondsPerImage = secPerImg,
+                    resolution = resolution,
                     device = device,
                     notes = notes,
                 )
@@ -237,6 +222,30 @@ object ModelCatalog {
         val targetSoc = o.optString("target_soc").ifBlank { o.optString("soc") }.takeIf { it.isNotBlank() } ?: manifestSoc
 
         if (!o.has("featured") || o.opt("featured") !is Boolean) fail("$at.featured must be true or false")
+        val variantsList = mutableListOf<org.bindx.manager.ui.model.ModelVariant>()
+        val variantsArr = o.optJSONArray("variants")
+        if (variantsArr != null) {
+            for (vIdx in 0 until variantsArr.length()) {
+                val vObj = variantsArr.optJSONObject(vIdx) ?: continue
+                val vQuant = vObj.optString("quant", "Default")
+                val vFormat = vObj.optString("format", "")
+                val vSizeText = vObj.optString("size_text", "")
+                val vSizeBytes = vObj.optLong("size_bytes", 0L)
+                val vUrl = vObj.optString("download_url")
+                val vDefault = vObj.optBoolean("is_default", vIdx == 0)
+                variantsList.add(
+                    org.bindx.manager.ui.model.ModelVariant(
+                        quant = vQuant,
+                        format = vFormat,
+                        sizeText = vSizeText,
+                        sizeBytes = vSizeBytes,
+                        downloadUrl = vUrl,
+                        isDefault = vDefault,
+                    )
+                )
+            }
+        }
+
         return CatalogModel(
             id = o.str("id", at),
             name = o.str("name", at),
@@ -254,6 +263,13 @@ object ModelCatalog {
             curatedSets = modelCuratedSets,
             benchmarks = benchmarks,
             targetSoc = targetSoc,
+            verifiedContext = o.optInt("verified_context", 2048),
+            cacheOverheadMb = o.optInt("cache_overhead_mb", 0),
+            author = o.optString("author"),
+            hfRepo = o.optString("hf_repo"),
+            variants = variantsList,
+            isGated = o.optBoolean("is_gated", false),
+            sttMode = o.optString("stt_mode", ""),
         )
     }
 

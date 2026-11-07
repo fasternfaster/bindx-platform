@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -457,25 +458,18 @@ private fun PipelineOptionsChip(tint: Color, onClick: () -> Unit) {
         color = Color(0xFF263238),
         border = BorderStroke(1.dp, tint),
         modifier = Modifier
-            .height(30.dp)
+            .size(30.dp)
             .clickable { onClick() },
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxSize(),
         ) {
             Icon(
                 Icons.Default.Tune,
                 contentDescription = "Options",
                 tint = tint,
-                modifier = Modifier.size(13.dp),
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = "Options",
-                color = tint,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.size(15.dp),
             )
         }
     }

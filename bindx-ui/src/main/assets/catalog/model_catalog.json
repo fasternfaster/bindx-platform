@@ -2,25 +2,6 @@
   "schema_version": 1,
   "about": "Static stand-in for the online catalog config service. Model names and URLs live here, not in code. The Catalog tab shows these plus live search results.",
   "recipe_default_model_id": "qwen2.5-0.5b-instruct-q4_k_m",
-  "quick_starter": {
-    "badge": "⚡ QUICK STARTER",
-    "model_id": "smollm2-360m-instruct",
-    "highlights": [
-      "Quantization: Q4_K_M GGUF format",
-      "RAM Footprint: < 400 MB (Runs on any phone)",
-      "Latency: Instant responses with minimal battery drain"
-    ]
-  },
-  "suite": {
-    "badge": "🔥 GO FOR BROKE SUITE",
-    "title": "Complete 4-Model On-Device AI Suite",
-    "model_ids": [
-      "smollm2-360m-instruct",
-      "llama-3.2-1b-instruct",
-      "qwen2.5-1.5b-instruct",
-      "whisper-small-stt"
-    ]
-  },
   "curated_sets": [
     {
       "id": "curated_1",
@@ -137,10 +118,11 @@
       ],
       "benchmarks": {
         "SM8750": {
-          "latency_ms": 350.0,
+          "rtf": 0.61,
           "device": "Galaxy S25"
         }
-      }
+      },
+      "stt_mode": "batch"
     },
     {
       "id": "piper-en-us-lessac",
@@ -255,12 +237,8 @@
       "description": "Transcribes meetings and voice notes into written text with zero internet access.",
       "download_url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
       "curated_sets": [],
-      "benchmarks": {
-        "SM8750": {
-          "latency_ms": 950.0,
-          "device": "Galaxy S25"
-        }
-      }
+      "benchmarks": {},
+      "stt_mode": "batch"
     },
     {
       "id": "phonon-31m-en",
@@ -280,7 +258,7 @@
       ],
       "benchmarks": {
         "SM8750": {
-          "latency_ms": 35.0,
+          "rtf": 0.44,
           "device": "Galaxy S25"
         }
       },
@@ -350,7 +328,8 @@
       ],
       "benchmarks": {
         "SM8750": {
-          "latency_ms": 20.0,
+          "rtf": 0.02,
+          "is_streaming": true,
           "device": "Galaxy S25"
         }
       },
@@ -393,7 +372,8 @@
           "ram_required_mb": 65,
           "hardware_target": "CPU_NEON"
         }
-      }
+      },
+      "stt_mode": "streaming"
     },
     {
       "id": "bk-sdm-tiny-lcm-qnn-sm8750",

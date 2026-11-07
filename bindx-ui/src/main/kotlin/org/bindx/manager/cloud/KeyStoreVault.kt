@@ -39,4 +39,16 @@ class KeyStoreVault(
     fun removeApiKey(provider: String) {
         prefs.edit().remove("KEY_${provider.uppercase()}").apply()
     }
+
+    fun getHfToken(): String? = getApiKey("HF_TOKEN")
+
+    fun storeHfToken(token: String) {
+        storeApiKey("HF_TOKEN", token)
+    }
+
+    fun hasHfToken(): Boolean = hasApiKey("HF_TOKEN")
+
+    fun removeHfToken() {
+        removeApiKey("HF_TOKEN")
+    }
 }

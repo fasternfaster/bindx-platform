@@ -1,5 +1,7 @@
 package org.bindx.manager.ui
 
+import kotlinx.coroutines.launch
+
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -55,6 +57,7 @@ class MainActivity : ComponentActivity() {
             null
         }
 
+        handleOAuthRedirect(intent)
         extractIntent(intent, catalogConfig)
 
         setContent {
@@ -109,7 +112,28 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {
             null
         }
+        handleOAuthRedirect(intent)
         extractIntent(intent, catalogConfig)
+    }
+
+
+    private fun handleOAuthRedirect(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (uri.scheme == "bindx" && uri.host == "oauth" && uri.path?.startsWith("/huggingface") == true) {
+            val code = uri.getQueryParameter("code")
+            if (!code.isNullOrBlank()) {
+                val app = application as ModelManagerApp
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                    val result = org.bindx.manager.auth.HuggingFaceOAuthClient.exchangeCodeForToken(code)
+                    result.onSuccess { token ->
+                        app.vault.storeHfToken(token)
+                        Toast.makeText(this@MainActivity, "Hugging Face account connected!", Toast.LENGTH_SHORT).show()
+                    }.onFailure { err ->
+                        Toast.makeText(this@MainActivity, "HF Auth Failed: " + err.message, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
     }
 
     private fun extractIntent(intent: Intent?, catalogConfig: CatalogConfig?) {
@@ -162,12 +186,18 @@ class MainActivity : ComponentActivity() {
                     )
                 }.toString()
 
+        val app = application as ModelManagerApp
+        val hfToken = app.vault.getHfToken()
+
         val inputDataBuilder =
             androidx.work.Data.Builder()
                 .putString(ModelDownloadWorker.KEY_MODEL_ID, model.id)
                 .putString(ModelDownloadWorker.KEY_DISPLAY_NAME, model.name)
                 .putString(ModelDownloadWorker.KEY_SAF_URI, treeUri.toString())
                 .putString(ModelDownloadWorker.KEY_SIDECAR_JSON, sidecarJson)
+        if (!hfToken.isNullOrBlank()) {
+            inputDataBuilder.putString(ModelDownloadWorker.KEY_AUTH_TOKEN, hfToken)
+        }
 
         if (model.isPackage) {
             val packageFilesArray =

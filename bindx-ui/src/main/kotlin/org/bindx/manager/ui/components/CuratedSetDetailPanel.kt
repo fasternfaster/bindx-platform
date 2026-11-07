@@ -31,9 +31,11 @@ fun CuratedSetDetailPanel(
     installedModelIds: Set<String>,
     modifier: Modifier = Modifier,
     onBack: () -> Unit,
+    onOpenModelDetails: ((CatalogModel) -> Unit)? = null,
     onDownloadSet: () -> Unit,
     onDownloadModel: (CatalogModel) -> Unit,
 ) {
+    androidx.activity.compose.BackHandler(enabled = true, onBack = onBack)
     val theme = remember(curatedSet.id, curatedSet.badge) { resolveCuratedSetColors(curatedSet) }
     val totalSize = remember(curatedSet.models) { curatedSetTotalText(curatedSet.models) }
     val isComplete = remember(curatedSet.models, installedModelIds) { curatedSetIsComplete(curatedSet.models, installedModelIds) }
@@ -106,11 +108,23 @@ fun CuratedSetDetailPanel(
         curatedSet.models.forEach { model ->
             Spacer(modifier = Modifier.height(8.dp))
             ModelCatalogCard(
-                model,
-                isFolderSelected,
-                deviceSoc,
+                model = model,
+                isFolderSelected = isFolderSelected,
+                deviceSoc = deviceSoc,
                 isInstalled = model.id in installedModelIds,
-                onDownload = { onDownloadModel(model) },
+                onOpenDetails = if (onOpenModelDetails != null) { { onOpenModelDetails(model) } } else null,
+                onDownload = { variant ->
+                    val dlModel = if (variant.downloadUrl.isNotBlank() && variant.downloadUrl != model.downloadUrl) {
+                        model.copy(
+                            downloadUrl = variant.downloadUrl,
+                            sizeText = variant.sizeText.ifBlank { model.sizeText },
+                            packageFiles = variant.packageFiles.ifEmpty { model.packageFiles },
+                        )
+                    } else {
+                        model
+                    }
+                    onDownloadModel(dlModel)
+                },
             )
         }
 

@@ -136,6 +136,20 @@ fun BindXModelCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    if (modality != null) modality()
+                    if (line1Extra != null) line1Extra()
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     if (formatLabel.isNotBlank()) {
                         Surface(
                             shape = RoundedCornerShape(4.dp),
@@ -165,24 +179,17 @@ fun BindXModelCard(
                             }
                         }
                     }
-                    if (modality != null) modality()
-                    if (line1Extra != null) line1Extra()
+                    if (detail.isNotBlank()) {
+                        Text(
+                            text = detail,
+                            fontSize = 11.sp,
+                            fontWeight = detailFontWeight,
+                            color = detailColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = detail,
-                    fontSize = 11.sp,
-                    fontWeight = detailFontWeight,
-                    color = detailColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
                 Spacer(modifier = Modifier.width(8.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
