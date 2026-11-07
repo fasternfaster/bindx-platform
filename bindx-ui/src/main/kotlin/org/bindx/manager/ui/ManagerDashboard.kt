@@ -6,17 +6,23 @@ import android.content.ServiceConnection
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.round
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +41,7 @@ import org.bindx.manager.ui.components.playground.TextPlaygroundHarness
 import org.bindx.manager.ui.components.playground.TtsPlaygroundHarness
 import org.bindx.manager.ui.components.playground.VisionPlaygroundHarness
 import org.bindx.manager.ui.data.CatalogConfig
+import org.bindx.manager.ui.data.CatalogCuratedSet
 import org.bindx.manager.ui.model.CatalogModel
 import org.bindx.manager.ui.model.ManagerTab
 import org.bindx.manager.ui.model.PlaygroundCatalog
@@ -84,6 +91,8 @@ fun ManagerDashboard(
     }
     var pendingDownload by remember { mutableStateOf<((Uri) -> Unit)?>(null) }
     var showLegend by remember { mutableStateOf(false) }
+    var openCuratedSet by remember { mutableStateOf<CatalogCuratedSet?>(null) }
+    val detectedSoc = remember { HardwareAssetMatrix.getSocModel() }
 
     var liveSearchQuery by remember { mutableStateOf("") }
     var liveMarketplaceResults by remember { mutableStateOf<List<MarketplaceModel>>(emptyList()) }
@@ -231,7 +240,7 @@ fun ManagerDashboard(
                 state = chrome,
                 onTabSelected = { index ->
                     val tab = ManagerTab.entries[index]
-                    if (tab == currentTab) chrome.expand() else currentTab = tab
+                    if (tab == currentTab) chrome.expand() else { currentTab = tab; openCuratedSet = null }
                 },
             )
         },
@@ -262,46 +271,52 @@ fun ManagerDashboard(
                         }
                     }
                     val catalogTutorial = org.bindx.manager.ui.components.rememberTutorialState(org.bindx.manager.ui.components.FeatureTutorials.CATALOG)
-                    val detectedSoc = remember { HardwareAssetMatrix.getSocModel() }
-                    var filterIncompatibleSoC by remember { mutableStateOf(false) }
+                    // contentPadding is vertical only so the curated row can draw to the screen edges; every other item
+                    // adds its own side gutter.
+                    val sidePadding = 16.dp
+                    val sideGutter = Modifier.padding(horizontal = sidePadding)
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(top = innerPadding.calculateTopPadding())
                             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
-                        contentPadding = PaddingValues(16.dp),
+                        contentPadding = PaddingValues(top = 0.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         if (showLegend) {
-                            item { TaxonomyLegendCard() }
+                            item { Box(sideGutter) { TaxonomyLegendCard() } }
                         }
 
                         item {
-                            ActiveDownloadsCard(
-                                activeDownloads = activeDownloads,
-                                failedDownloads = failedDownloads,
-                                onDismissFailed = { failure -> coroutineScope.launch { failureDao.dismiss(failure.workId) } },
-                            )
-                        }
-
-                        if (catalogError != null) {
-                            item {
-                                Text(
-                                    "Catalog config error: $catalogError",
-                                    color = Color(0xFFFF5252),
-                                    fontSize = 13.sp,
-                                    modifier = Modifier.padding(vertical = 4.dp),
+                            Box(sideGutter) {
+                                ActiveDownloadsCard(
+                                    activeDownloads = activeDownloads,
+                                    failedDownloads = failedDownloads,
+                                    onDismissFailed = { failure -> coroutineScope.launch { failureDao.dismiss(failure.workId) } },
                                 )
                             }
                         }
 
+                        if (catalogError != null) {
+                            item {
+                                Box(sideGutter) {
+                                    Text(
+                                        "Catalog config error: $catalogError",
+                                        color = Color(0xFFFF5252),
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+
                         if (catalogTutorial.visible) {
-                            item { org.bindx.manager.ui.components.FeatureTutorialCard(catalogTutorial) }
+                            item { Box(sideGutter) { org.bindx.manager.ui.components.FeatureTutorialCard(catalogTutorial) } }
                         }
 
                         item {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                             ) {
@@ -316,84 +331,64 @@ fun ManagerDashboard(
                             }
                         }
 
-                        val visibleCuratedSets = catalogConfig?.curatedSets?.filterNot { set ->
-                            set.models.all { model -> model.id in installedModelIds }
-                        }
-                        visibleCuratedSets?.forEach { curatedSet ->
-                            item(key = "curated_set_${curatedSet.id}") {
-                                CuratedSetCard(
-                                    curatedSet = curatedSet,
-                                    deviceSoc = detectedSoc,
-                                    isFolderSelected = selectedTreeUri != null,
-                                    installedModelIds = installedModelIds,
-                                    onDownloadSet = {
-                                        requireFolderAndDownload { uri ->
-                                            curatedSet.models.filter { model ->
-                                                model.id !in installedModelIds
-                                            }.forEach { model ->
-                                                onDownload(model, uri)
-                                            }
+                        val curatedSets = catalogConfig?.curatedSets
+                        if (!curatedSets.isNullOrEmpty()) {
+                            item(key = "curated_sets") {
+                                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                                    // Card width matches the model cards below (row width minus both gutters), and the gap is
+                                    // a few dp narrower than the gutter so the neighbour's border shows on both sides.
+                                    val gap = 12.dp
+                                    val cardWidth = maxWidth - sidePadding * 2
+                                    // Gutter spacers: spacedBy adds a gap after the spacer too, so each spacer is one gap
+                                    // shorter than the gutter, which puts the snapped card at exactly the model-card inset.
+                                    val spacer = sidePadding - gap
+                                    val scrollState = rememberScrollState()
+                                    val stepPx = with(LocalDensity.current) { (cardWidth + gap).toPx() }
+                                    // Snap to a card boundary once the swipe settles, so a card never rests half off screen.
+                                    LaunchedEffect(stepPx) {
+                                        snapshotFlow { scrollState.isScrollInProgress }.collect { scrolling ->
+                                            if (scrolling) return@collect
+                                            val target = round(scrollState.value / stepPx) * stepPx
+                                            val delta = target - scrollState.value
+                                            if (delta != 0f) scrollState.animateScrollBy(delta)
                                         }
-                                    },
-                                    onDownloadModel = { model ->
-                                        requireFolderAndDownload { uri ->
-                                            onDownload(model, uri)
-                                        }
-                                    },
-                                )
-                            }
-                        }
-
-                        // Hardware status banner and SoC filter toggle (AST-05.6)
-                        item {
-                            Surface(
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-                                color = Color(0xFF1E293B),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF334155)),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            "DETECTED HARDWARE",
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF94A3B8),
-                                            letterSpacing = 0.8.sp,
-                                        )
-                                        Text(
-                                            HardwareAssetMatrix.getSocDisplayName(detectedSoc),
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color(0xFF38BDF8),
-                                        )
                                     }
-                                    FilterChip(
-                                        selected = filterIncompatibleSoC,
-                                        onClick = { filterIncompatibleSoC = !filterIncompatibleSoC },
-                                        label = {
-                                            Text(
-                                                if (filterIncompatibleSoC) "Compatible Only" else "All Hardware",
-                                                fontSize = 11.sp,
+                                    // IntrinsicSize.Max gives every card the same height as the tallest one.
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(scrollState)
+                                            .height(IntrinsicSize.Max),
+                                        horizontalArrangement = Arrangement.spacedBy(gap),
+                                        verticalAlignment = androidx.compose.ui.Alignment.Top,
+                                    ) {
+                                        Spacer(modifier = Modifier.width(spacer))
+                                        curatedSets.forEach { curatedSet ->
+                                            CuratedSetCard(
+                                                curatedSet = curatedSet,
+                                                deviceSoc = detectedSoc,
+                                                isFolderSelected = selectedTreeUri != null,
+                                                installedModelIds = installedModelIds,
+                                                modifier = Modifier.width(cardWidth).fillMaxHeight(),
+                                                onClick = { openCuratedSet = curatedSet },
+                                                onDownloadSet = {
+                                                    requireFolderAndDownload { uri ->
+                                                        curatedSet.models.filter { model ->
+                                                            model.id !in installedModelIds
+                                                        }.forEach { model ->
+                                                            onDownload(model, uri)
+                                                        }
+                                                    }
+                                                },
+                                                onDownloadModel = { model ->
+                                                    requireFolderAndDownload { uri ->
+                                                        onDownload(model, uri)
+                                                    }
+                                                },
                                             )
-                                        },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = Color(0xFF0369A1),
-                                            selectedLabelColor = Color.White,
-                                            containerColor = Color(0xFF0F172A),
-                                            labelColor = Color(0xFFCBD5E1),
-                                        ),
-                                        border = androidx.compose.foundation.BorderStroke(
-                                            1.dp,
-                                            if (filterIncompatibleSoC) Color(0xFF38BDF8) else Color(0xFF475569),
-                                        ),
-                                    )
+                                        }
+                                        Spacer(modifier = Modifier.width(spacer))
+                                    }
                                 }
                             }
                         }
@@ -425,11 +420,7 @@ fun ManagerDashboard(
                                 currentAccel = resolveDefaultCurrentAccel(m.downloadUrl, m.modalityCode, fmt),
                             )
                         }
-                        val eligibleCatalog = if (filterIncompatibleSoC) {
-                            catalog.filter { it.isCompatibleWith(detectedSoc) }
-                        } else {
-                            catalog
-                        }
+                        val eligibleCatalog = catalog.filter { it.isCompatibleWith(detectedSoc) }
                         val keyedCatalog = eligibleCatalog.map { catalogKeys(it) }
                         val catalogFilters = availableModalityFilters(keyedCatalog.map { it.tags })
                         val catalogHardwareFilters = availableHardwareBackendFilters(keyedCatalog.map { it.backendTags })
@@ -440,55 +431,61 @@ fun ManagerDashboard(
                             availableModalities = catalogFilters,
                         )
                         item {
-                            ModalityFilterBar(
-                                state = catalogFilterState,
-                                available = catalogFilters,
-                                modelCount = eligibleCatalog.size,
-                                availableHardware = catalogHardwareFilters,
-                                keyedModels = keyedCatalog,
-                            )
+                            Box(sideGutter) {
+                                ModalityFilterBar(
+                                    state = catalogFilterState,
+                                    available = catalogFilters,
+                                    modelCount = eligibleCatalog.size,
+                                    availableHardware = catalogHardwareFilters,
+                                    keyedModels = keyedCatalog,
+                                )
+                            }
                         }
                         items(filtered.size) { idx ->
                             val model = filtered[idx]
-                            ModelCatalogCard(
-                                model = model,
-                                isFolderSelected = selectedTreeUri != null,
-                                deviceSoc = detectedSoc,
-                                isInstalled = model.id in installedModelIds,
-                                onDownload = { requireFolderAndDownload { uri -> onDownload(model, uri) } },
-                            )
+                            Box(sideGutter) {
+                                ModelCatalogCard(
+                                    model = model,
+                                    isFolderSelected = selectedTreeUri != null,
+                                    deviceSoc = detectedSoc,
+                                    isInstalled = model.id in installedModelIds,
+                                    onDownload = { requireFolderAndDownload { uri -> onDownload(model, uri) } },
+                                )
+                            }
                         }
 
                         item {
-                            MarketplaceSearchSection(
-                                query = liveSearchQuery,
-                                onQueryChange = { liveSearchQuery = it },
-                                isSearching = isSearchingLive,
-                                results = liveMarketplaceResults,
-                                onSearch = {
-                                    coroutineScope.launch {
-                                        isSearchingLive = true
-                                        liveMarketplaceResults = HuggingFaceMarketplace.searchModels(liveSearchQuery)
-                                        isSearchingLive = false
-                                    }
-                                },
-                                onDownloadLiveModel = { liveModel ->
-                                    val converted = CatalogModel(
-                                        id = liveModel.id.replace("/", "-"),
-                                        name = liveModel.name,
-                                        taskTag = "Text Gen",
-                                        taskColor = Color(0xFFF59E0B),
-                                        modalityCode = "TEXT_LLM",
-                                        tier = "SMALL",
-                                        sizeText = liveModel.estimatedSizeText,
-                                        compatibilityBadge = "Live from Hugging Face",
-                                        isFeatured = false,
-                                        description = "Downloaded from Hugging Face marketplace",
-                                        downloadUrl = liveModel.downloadUrl ?: "",
-                                    )
-                                    requireFolderAndDownload { uri -> onDownload(converted, uri) }
-                                },
-                            )
+                            Box(sideGutter) {
+                                MarketplaceSearchSection(
+                                    query = liveSearchQuery,
+                                    onQueryChange = { liveSearchQuery = it },
+                                    isSearching = isSearchingLive,
+                                    results = liveMarketplaceResults,
+                                    onSearch = {
+                                        coroutineScope.launch {
+                                            isSearchingLive = true
+                                            liveMarketplaceResults = HuggingFaceMarketplace.searchModels(liveSearchQuery)
+                                            isSearchingLive = false
+                                        }
+                                    },
+                                    onDownloadLiveModel = { liveModel ->
+                                        val converted = CatalogModel(
+                                            id = liveModel.id.replace("/", "-"),
+                                            name = liveModel.name,
+                                            taskTag = "Text Gen",
+                                            taskColor = Color(0xFFF59E0B),
+                                            modalityCode = "TEXT_LLM",
+                                            tier = "SMALL",
+                                            sizeText = liveModel.estimatedSizeText,
+                                            compatibilityBadge = "Live from Hugging Face",
+                                            isFeatured = false,
+                                            description = "Downloaded from Hugging Face marketplace",
+                                            downloadUrl = liveModel.downloadUrl ?: "",
+                                        )
+                                        requireFolderAndDownload { uri -> onDownload(converted, uri) }
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -599,6 +596,29 @@ fun ManagerDashboard(
                         item { SettingsSection(app = app) }
                     }
                 }
+            }
+
+            val openSet = openCuratedSet
+            if (currentTab == ManagerTab.CATALOG && openSet != null) {
+                CuratedSetDetailPanel(
+                    curatedSet = openSet,
+                    deviceSoc = detectedSoc,
+                    isFolderSelected = selectedTreeUri != null,
+                    installedModelIds = installedModelIds,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(top = innerPadding.calculateTopPadding()),
+                    onBack = { openCuratedSet = null },
+                    onDownloadSet = {
+                        requireFolderAndDownload { uri ->
+                            openSet.models.filter { model -> model.id !in installedModelIds }.forEach { model ->
+                                onDownload(model, uri)
+                            }
+                        }
+                    },
+                    onDownloadModel = { model -> requireFolderAndDownload { uri -> onDownload(model, uri) } },
+                )
             }
         }
     }

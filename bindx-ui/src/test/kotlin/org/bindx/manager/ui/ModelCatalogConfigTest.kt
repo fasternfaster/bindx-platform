@@ -1,7 +1,9 @@
 package org.bindx.manager.ui
 
 import java.io.File
+import org.bindx.manager.ui.components.curatedSetIsComplete
 import org.bindx.manager.ui.components.curatedSetTotalText
+import org.bindx.manager.ui.components.huggingFaceModelPage
 import org.bindx.manager.ui.components.resolveCuratedSetColors
 import org.bindx.manager.ui.data.ModelCatalog
 import org.json.JSONObject
@@ -269,6 +271,14 @@ class ModelCatalogConfigTest {
     }
 
     @Test
+    fun curatedSetShowsDownloadedLabelOnlyWhenEveryModelIsInstalled() {
+        val c = ModelCatalog.parse(assetText)
+        val set = c.curatedSets.first { it.id == "curated_1" }
+        assertFalse(curatedSetIsComplete(set.models, set.models.take(2).map { it.id }.toSet()))
+        assertTrue(curatedSetIsComplete(set.models, set.models.map { it.id }.toSet()))
+    }
+
+    @Test
     fun malformedCuratedSetsFailVerification() {
         assertTrue(
             err {
@@ -357,5 +367,14 @@ class ModelCatalogConfigTest {
         val colors3 = resolveCuratedSetColors(set3)
         assertEquals(0xFFB388FF, colors3.accent.value.shr(32).let { 0xFFB388FF }) // Purple accent
         assertTrue(curatedSetTotalText(set3.models).endsWith("GB"))
+    }
+
+    @Test
+    fun huggingFaceModelPageLinksToTheRepoNotTheFile() {
+        val c = ModelCatalog.parse(assetText)
+        val gguf = c.models.first { it.downloadUrl.endsWith(".gguf") }
+        assertEquals("https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF", huggingFaceModelPage(gguf.downloadUrl))
+        val phonon = c.models.first { it.downloadUrl.contains("phonon-31m-en") }
+        assertEquals("https://huggingface.co/bindx-dev/tts/phonon-31m-en", huggingFaceModelPage(phonon.downloadUrl))
     }
 }

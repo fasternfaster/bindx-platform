@@ -1,6 +1,9 @@
 package org.bindx.manager.ui.components
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -14,12 +17,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.manager.ui.model.CatalogModel
 import org.bindx.runtime.engine.HardwareAssetMatrix
+
+/**
+ * Hugging Face model page for a catalog download URL: `https://huggingface.co/<repo>/resolve/<rev>/<file>` becomes
+ * `https://huggingface.co/<repo>`. Non-Hugging-Face URLs are returned unchanged.
+ */
+fun huggingFaceModelPage(downloadUrl: String): String {
+    val url = downloadUrl.substringBefore('?')
+    if (!url.contains("huggingface.co")) return downloadUrl
+    val repo = url.substringAfter("huggingface.co/")
+        .substringBefore("/resolve")
+        .substringBefore("/blob")
+        .trimEnd('/')
+    return if (repo.isBlank()) downloadUrl else "https://huggingface.co/$repo"
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -32,6 +50,7 @@ fun ModelCatalogCard(
     onDownload: () -> Unit,
 ) {
     val canonicalDeviceSoc = remember(deviceSoc) { HardwareAssetMatrix.canonicalSocModel(deviceSoc) }
+    val context = LocalContext.current
     val isCompatible = remember(model.targetSoc, deviceSoc) { model.isCompatibleWith(deviceSoc) }
     val socRec = remember(model.downloadUrl, model.modalityCode, deviceSoc) {
         HardwareAssetMatrix.preDownloadRecommendation(
@@ -141,11 +160,26 @@ fun ModelCatalogCard(
                 }
             }
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                "${model.sizeText} • Tier: ${model.tier}",
-                fontSize = 11.sp,
-                color = Color(0xFFAAAAAA),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${model.sizeText} • Tier: ${model.tier}",
+                    fontSize = 11.sp,
+                    color = Color(0xFFAAAAAA),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    modifier = Modifier.clickable {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(huggingFaceModelPage(model.downloadUrl))))
+                        }
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("🤗", fontSize = 13.sp)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("HF", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
             Spacer(modifier = Modifier.height(4.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
