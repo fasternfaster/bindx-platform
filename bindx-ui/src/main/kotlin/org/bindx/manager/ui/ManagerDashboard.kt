@@ -55,7 +55,7 @@ import org.bindx.runtime.common.ui.resolveDefaultCurrentAccel
 import org.bindx.runtime.common.ui.sizeTextToBytes
 import org.bindx.runtime.engine.HardwareAssetMatrix
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ManagerDashboard(
     app: ModelManagerApp,
@@ -228,7 +228,7 @@ fun ManagerDashboard(
             ScrollAwareTopBar(
                 tabs = ManagerTab.entries.map { ChromeTab(it.title, it.icon) },
                 selectedTabIndex = currentTab.ordinal,
-                collapsed = chrome.collapsed || WindowInsets.isImeVisible,
+                state = chrome,
                 onTabSelected = { index ->
                     val tab = ManagerTab.entries[index]
                     if (tab == currentTab) chrome.expand() else currentTab = tab

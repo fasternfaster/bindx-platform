@@ -343,7 +343,7 @@ fun HubDashboard(
                             )
                         },
                         selectedTabIndex = pagerState.currentPage,
-                        collapsed = chrome.collapsed,
+                        state = chrome,
                         onTabSelected = { index ->
                             if (index == pagerState.currentPage) {
                                 chrome.expand()

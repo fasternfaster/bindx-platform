@@ -2,7 +2,7 @@ package org.bindx.runtime.common.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
@@ -16,63 +16,59 @@ import androidx.compose.ui.unit.dp
  *
  * Sign convention matches [androidx.compose.foundation.lazy.LazyListState]: a gesture that moves away
  * from the top of the list reports negative `y`, one that travels back toward the top reports positive `y`.
+ *
+ * The chrome consumes its own height change out of the gesture before the list gets the rest, so the row under
+ * the finger never drifts: chrome shrink pixels + list scroll pixels = finger pixels. That only holds while the
+ * pixels the chrome claims equal the height it actually gives up, which is why [ScrollCollapseState.rangePx] is
+ * the measured chrome travel (header height plus the tab row travel), not a fixed constant.
  */
 object ScrollCollapse {
-    /** Scroll distance away from the top that collapses the chrome. */
-    const val COLLAPSE_DP = 16
+    /** Tab row height the chrome gives up between fully open and fully collapsed. */
+    const val TAB_TRAVEL_DP = 38
 
-    /**
-     * Accumulated scroll after one gesture. [consumedYPx] is what the list took, [availableYPx] is what it
-     * could not take. An upward delta the list cannot take means the list is already at its top, so the
-     * chrome releases.
-     */
-    fun nextAccumulatedPx(
-        accumulatedPx: Int,
-        consumedYPx: Int,
-        availableYPx: Int,
-        isUserGesture: Boolean,
-    ): Int {
-        if (!isUserGesture) return accumulatedPx
-        if (consumedYPx == 0 && availableYPx > 0) return 0
-        return accumulatedPx + consumedYPx
-    }
+    /** 0 = fully open, 1 = fully collapsed. */
+    fun nextProgress(progress: Float, deltaYPx: Float, rangePx: Float): Float = (progress - deltaYPx / rangePx).coerceIn(0f, 1f)
 
-    fun isCollapsed(accumulatedPx: Int, thresholdPx: Int): Boolean = accumulatedPx <= -thresholdPx
+    /** Pixels of the gesture the chrome takes, in the sign of [deltaYPx]; never more than its remaining travel. */
+    fun chromeConsumedPx(progress: Float, deltaYPx: Float, rangePx: Float): Float = (progress - nextProgress(progress, deltaYPx, rangePx)) * rangePx
+
+    /** Drags and flings only, same gesture test as FollowStream. Compose 1.7 folds programmatic scroll into [SideEffect]. */
+    fun isGesture(source: NestedScrollSource): Boolean = source == NestedScrollSource.UserInput || source == NestedScrollSource.SideEffect
 }
 
-/** Collapse state plus the nested-scroll hook the content area carries. */
-class ScrollCollapseState(private val thresholdPx: Int) {
-    var accumulatedPx by mutableIntStateOf(0)
+/** Chrome progress plus the nested-scroll hook the content area carries. */
+class ScrollCollapseState(var rangePx: Float) {
+    /** 0 = fully open, 1 = fully collapsed. */
+    var progress by mutableFloatStateOf(0f)
         private set
-
-    val collapsed: Boolean get() = ScrollCollapse.isCollapsed(accumulatedPx, thresholdPx)
 
     /** Manual expand, used when the already-selected tab is tapped again. */
     fun expand() {
-        accumulatedPx = 0
+        progress = 0f
+    }
+
+    private fun take(deltaYPx: Float, source: NestedScrollSource): Float {
+        if (!ScrollCollapse.isGesture(source) || rangePx <= 0f) return 0f
+        val target = ScrollCollapse.nextProgress(progress, deltaYPx, rangePx)
+        val consumed = (progress - target) * rangePx
+        progress = target
+        return consumed
     }
 
     val connection: NestedScrollConnection = object : NestedScrollConnection {
-        override fun onPostScroll(
-            consumed: Offset,
-            available: Offset,
-            source: NestedScrollSource,
-        ): Offset {
-            // Drags and flings only, same gesture test as FollowStream.
-            val isUserGesture = source == NestedScrollSource.UserInput || source == NestedScrollSource.SideEffect
-            accumulatedPx = ScrollCollapse.nextAccumulatedPx(
-                accumulatedPx,
-                consumed.y.toInt(),
-                available.y.toInt(),
-                isUserGesture,
-            )
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset = Offset(0f, take(available.y, source))
+
+        // Pixels the list could not take (a short list already at its top) still move the chrome.
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            if (source == NestedScrollSource.SideEffect) take(consumed.y + available.y, source) else take(available.y, source)
             return Offset.Zero
         }
     }
 }
 
+/** The chrome starts at its tab-row travel; [ScrollAwareTopBar] updates [rangePx] once the header is measured. */
 @Composable
 fun rememberScrollCollapseState(): ScrollCollapseState {
-    val thresholdPx = with(LocalDensity.current) { ScrollCollapse.COLLAPSE_DP.dp.toPx().toInt() }
-    return remember(thresholdPx) { ScrollCollapseState(thresholdPx) }
+    val initialRange = with(LocalDensity.current) { ScrollCollapse.TAB_TRAVEL_DP.dp.toPx() }
+    return remember(initialRange) { ScrollCollapseState(initialRange) }
 }

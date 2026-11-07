@@ -1,48 +1,58 @@
 package org.bindx.runtime.common.ui
 
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScrollCollapseTest {
-    // 16 dp at 2.75 density.
-    private val thresholdPx = 44
-
-    private fun scrolled(accumulatedPx: Int, consumedY: Int, availableY: Int = 0): Int = ScrollCollapse.nextAccumulatedPx(accumulatedPx, consumedY, availableY, isUserGesture = true)
+    // Measured chrome travel: 64 dp header + 38 dp tab row travel at 2.75 density.
+    private val rangePx = (64f + ScrollCollapse.TAB_TRAVEL_DP.toFloat()) * 2.75f
 
     @Test
-    fun chromeStaysOpenUntilTheThresholdIsPassed() {
-        assertFalse(ScrollCollapse.isCollapsed(scrolled(0, -20), thresholdPx))
-        assertTrue(ScrollCollapse.isCollapsed(scrolled(0, -thresholdPx), thresholdPx))
+    fun theChromeStartsMovingOnTheFirstPixel() {
+        assertEquals(1f / rangePx, ScrollCollapse.nextProgress(0f, -1f, rangePx), 0.0001f)
     }
 
     @Test
-    fun scrollingBackToTheTopReopensTheChrome() {
-        val deep = scrolled(0, -200)
-        // Partway back it is still past the threshold; the top releases it.
-        assertTrue(ScrollCollapse.isCollapsed(scrolled(deep, 150), thresholdPx))
-        val backToTop = scrolled(deep, 200)
-        assertEquals(0, backToTop)
-        assertFalse(ScrollCollapse.isCollapsed(backToTop, thresholdPx))
+    fun progressMovesSymmetricallyWithTheGesture() {
+        assertEquals(1f, ScrollCollapse.nextProgress(0.5f, -140.25f, rangePx), 0.001f)
+        assertEquals(0.5f, ScrollCollapse.nextProgress(1f, 140.25f, rangePx), 0.001f)
     }
 
     @Test
-    fun anUpwardDeltaTheListCannotTakeMeansTheListIsAlreadyAtItsTop() {
-        assertEquals(0, scrolled(-200, 0, availableY = 30))
+    fun progressIsClampedAtBothEnds() {
+        assertEquals(1f, ScrollCollapse.nextProgress(0f, -1000f, rangePx), 0.001f)
+        assertEquals(0f, ScrollCollapse.nextProgress(1f, 1000f, rangePx), 0.001f)
     }
 
     @Test
-    fun programmaticScrollChangesNeverCollapse() {
-        val before = -200
-        assertEquals(before, ScrollCollapse.nextAccumulatedPx(before, -100, 0, isUserGesture = false))
+    fun theChromeClaimsOnlyItsRemainingTravel() {
+        // Half way through its travel the chrome takes the whole gesture; near the end it takes what is left.
+        assertEquals(-100f, ScrollCollapse.chromeConsumedPx(0.5f, -100f, rangePx), 0.001f)
+        val taken = ScrollCollapse.chromeConsumedPx(0.9f, -100f, rangePx)
+        assertEquals(-28.05f, taken, 0.001f)
+        // The rest of the gesture belongs to the list, so chrome travel plus list scroll equals the finger.
+        assertEquals(-71.95f, -100f - taken, 0.001f)
+    }
+
+    @Test
+    fun nothingIsClaimedWhenTheChromeCannotMove() {
+        assertEquals(0f, ScrollCollapse.chromeConsumedPx(1f, -100f, rangePx), 0.001f)
+        assertEquals(0f, ScrollCollapse.chromeConsumedPx(0f, 100f, rangePx), 0.001f)
+    }
+
+    @Test
+    fun onlyGestureSourcesMoveTheChrome() {
+        assertTrue(ScrollCollapse.isGesture(NestedScrollSource.UserInput))
+        assertTrue(ScrollCollapse.isGesture(NestedScrollSource.SideEffect))
     }
 
     @Test
     fun aTapAloneDoesNotCollapseAndTappingTheSelectedTabReopens() {
-        val state = ScrollCollapseState(thresholdPx)
-        assertFalse(state.collapsed)
+        val state = ScrollCollapseState(rangePx)
+        assertEquals(0f, state.progress, 0.001f)
         state.expand()
-        assertFalse(state.collapsed)
+        assertEquals(0f, state.progress, 0.001f)
     }
 }
