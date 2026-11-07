@@ -38,16 +38,20 @@ class DownloadModelIntentTest {
     @Test
     fun parsePackagePayloadMultiFilePackage() {
         val files = JSONArray().apply {
-            put(JSONObject().apply {
-                put("path", "model.onnx")
-                put("url", "https://huggingface.co/custom/model.onnx")
-                put("size_bytes", 1024L)
-            })
-            put(JSONObject().apply {
-                put("path", "tokens.txt")
-                put("url", "https://huggingface.co/custom/tokens.txt")
-                put("size_bytes", 256L)
-            })
+            put(
+                JSONObject().apply {
+                    put("path", "model.onnx")
+                    put("url", "https://huggingface.co/custom/model.onnx")
+                    put("size_bytes", 1024L)
+                },
+            )
+            put(
+                JSONObject().apply {
+                    put("path", "tokens.txt")
+                    put("url", "https://huggingface.co/custom/tokens.txt")
+                    put("size_bytes", 256L)
+                },
+            )
         }
         val manifest = JSONObject().apply {
             put("schema_version", 1)

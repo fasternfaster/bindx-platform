@@ -608,9 +608,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         missingCapabilityReason = null
     }
 
-    fun isManagerInstalled(context: Context = getApplication()): Boolean {
-        return org.bindx.client.BindXClient.isManagerInstalled(context)
-    }
+    fun isManagerInstalled(context: Context = getApplication()): Boolean = org.bindx.client.BindXClient.isManagerInstalled(context)
 
     fun downloadModelFromManager(modality: String, context: Context = getApplication()) {
         val success = org.bindx.client.BindXClient.openModelDownload(

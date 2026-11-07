@@ -14,9 +14,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.runtime.mutableStateOf
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
@@ -120,7 +120,13 @@ class MainActivity : ComponentActivity() {
         isDownloadModeState.value = isDownload
         callingAppState.value = intent?.getStringExtra("EXTRA_CALLING_APP_NAME")
             ?: intent?.getStringExtra("EXTRA_CALLING_APP")
-            ?: if (isRecipe) "Spoke App" else if (isDownload) "BindX Service" else "BindX"
+            ?: if (isRecipe) {
+                "Spoke App"
+            } else if (isDownload) {
+                "BindX Service"
+            } else {
+                "BindX"
+            }
         suggestedModelState.value = intent?.getStringExtra("EXTRA_MODEL_ID")
             ?: intent?.getStringExtra("model_id")
             ?: intent?.getStringExtra("EXTRA_SUGGESTED_MODEL")
