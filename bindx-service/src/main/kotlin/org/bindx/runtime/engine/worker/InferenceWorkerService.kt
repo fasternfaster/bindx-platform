@@ -173,6 +173,13 @@ class InferenceWorkerService : Service() {
             } catch (_: Exception) {
             }
         }
+
+        override fun onAudioChunk(pcm: ByteArray, sampleRate: Int) {
+            try {
+                callback.onAudioChunk(pcm, sampleRate)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun releaseText() {

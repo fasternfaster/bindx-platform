@@ -65,6 +65,8 @@ open class InferenceCoordinator(internal val context: Context) {
         onHubParkingStatus: ((HubParkingStatus?) -> Unit)? = null,
         /** Runtime session occupancy. The gauge draws this number. */
         onContextTokens: ((Int) -> Unit)? = null,
+        /** Live interleaved audio chunk from mixed audio inference (Option A). */
+        onAudioChunk: ((ByteArray, Int) -> Unit)? = null,
     ) {
         val startTime = System.currentTimeMillis()
         val effectivePrompt = buildFullContextPrompt(conversationTree, aiNodeId, prompt, customSystemPrompt)
@@ -121,6 +123,7 @@ open class InferenceCoordinator(internal val context: Context) {
                 onInferenceFailed = onInferenceFailed,
                 onHubParkingStatus = onHubParkingStatus,
                 onContextTokens = onContextTokens,
+                onAudioChunk = onAudioChunk,
             )
             val maxAttempts = if (stream.effectiveModality == Modality.TEXT_TO_IMAGE) 1 else LlmRetryPolicy.MAX_ATTEMPTS
             try {

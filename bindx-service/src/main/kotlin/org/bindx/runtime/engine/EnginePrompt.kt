@@ -8,7 +8,17 @@ object EnginePrompt {
     fun join(prompt: String, system: String?): String {
         val sys = system?.trim().orEmpty()
         if (sys.isEmpty()) return prompt
-        if (prompt.startsWith("System: ")) return prompt
+        if (prompt.startsWith("System: ")) {
+            val sep = prompt.indexOf("\n\n")
+            if (sep != -1) {
+                val existingSys = prompt.substring(8, sep).trim()
+                if (existingSys != sys) {
+                    val remaining = prompt.substring(sep + 2)
+                    return "System: $sys\n\n$remaining"
+                }
+            }
+            return prompt
+        }
         return "System: $sys\n\n$prompt"
     }
 }

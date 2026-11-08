@@ -156,6 +156,8 @@ class AudioAssistant(
 
     fun enqueueSpeakChunk(text: String) = tts.enqueueSpeakChunk(text)
 
+    fun pushLivePcm(sampleRate: Int, pcm: ByteArray) = tts.pushLivePcm(sampleRate, pcm)
+
     fun finishSpeakQueue() = tts.finishSpeakQueue()
 
     /** Cancel playback, drop the cached WAV, and return to idle. */

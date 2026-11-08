@@ -163,6 +163,7 @@ internal object TestControlIpcHarness {
                                     Log.i("TC-IPC-002", "Test 3 Binder: consent")
                                     resultLatch.countDown()
                                 }
+                                override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
                                 override fun onParamsAcknowledged(ack: InferenceAck?) {
                                     Log.i(TAG, "TEST_INFERENCE_PARAMS_ACK: reasons=${ack?.reasons} msg=${ack?.message} providedModel=${ack?.providedModelId}")
                                 }
@@ -336,6 +337,7 @@ internal object TestControlIpcHarness {
                             }
                             override fun onContextTokens(contextTokens: Int) {}
                             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+                            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
                         }
                         val pfd = serviceBinder!!.streamInference(binderReq, callback)
                         val readerThread = Thread {

@@ -555,6 +555,7 @@ fun ModelTuningSheet(
                                         onOptionsChanged = { ttsOptions = it },
                                         availableVoicePrompts = availableVoices,
                                         isPhononModel = model.modelId.contains("phonon", ignoreCase = true),
+                                        supportsMixedAudio = org.bindx.runtime.service.SpeechOutGate.speaksThroughLlama(model),
                                     )
                                 }
                             }

@@ -190,6 +190,7 @@ internal class ImageInferencePath(
             }
 
             override fun onPartialTranscript(requestId: String?, text: String?) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
 
             // Worker callbacks are serialized per binder, so the relayed
             // image event always reaches the client before onComplete (sent after onExecutionFinished).

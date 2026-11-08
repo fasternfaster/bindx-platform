@@ -385,6 +385,13 @@ internal class TextInferencePath(
             maxThoughtTokens = maxThoughtTokens,
             thoughtContextReserve = thoughtContextReserve,
             requiredTier = org.bindx.runtime.engine.AccelerationProfile.requiredTier(requestedAccel),
+            mixedAudio = request.textParams?.mixedAudio == true,
+            mixedVoice = if (request.textParams?.mixedAudio == true) {
+                request.textParams?.mixedVoice
+                    ?: org.bindx.runtime.common.ui.TtsOptionsPrefs.load(context, modelId).voicePrompt
+            } else {
+                null
+            },
         )
         // Room stores the client turn. The worker receives the replayed transcript.
         val workerPrompt = promptForWorker(request)
@@ -428,6 +435,12 @@ internal class TextInferencePath(
 
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {
                 callback.onPrefill(promptTokens, prefillMs)
+            }
+
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {
+                if (pcm != null && pcm.isNotEmpty() && sampleRate > 0) {
+                    callback.callback.onAudioChunk(pcm, sampleRate)
+                }
             }
 
             override fun onError(errorCode: Int, errorMessage: String?) {

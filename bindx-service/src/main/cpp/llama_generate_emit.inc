@@ -23,6 +23,12 @@
         }
     }
 
+    if (mixed_audio_active && mixed_gen.valid()) {
+        mixed_gen.flush();
+        pull_mixed_audio();
+        llama_set_embeddings(g_active.ctx, false);
+    }
+
     auto t_gen_end = std::chrono::steady_clock::now();
     llama_sampler_free(smpl);
     if (env->ExceptionCheck()) {

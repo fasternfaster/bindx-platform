@@ -423,6 +423,8 @@ internal fun WorkerTextTurn.generate(
         thoughtContextReserve = spec.thoughtContextReserve,
         warmSuffix = warm,
         listener = listener,
+        mixedAudio = spec.mixedAudio,
+        mixedVoice = spec.mixedVoice,
     )
 } else {
     val joined = EnginePrompt.join(prompt, system)

@@ -219,8 +219,9 @@ class InferenceOrchestrator(
         val ttsVoice = voiceCoordinator.currentSelectedTtsVoice()
         val ttsOptions = ttsVoice?.let { TtsOptionsPrefs.load(context, it) }
         val autoSpeakMode = ttsOptions?.autoSpeak ?: TtsRuleOptions.AUTO_SPEAK_OFF
-        val autoSpeakAnswer = autoSpeakMode == TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY || autoSpeakMode == TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER
-        val autoSpeakThinking = autoSpeakMode == TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER
+        val mixedAudioEnabled = ttsOptions?.isMixedAudio == true
+        val autoSpeakAnswer = (autoSpeakMode == TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY || autoSpeakMode == TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER) && !mixedAudioEnabled
+        val autoSpeakThinking = autoSpeakMode == TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER && !mixedAudioEnabled
 
         Log.i(
             StreamingTtsBudget.TAG,
@@ -267,8 +268,9 @@ class InferenceOrchestrator(
         val ttsVoice = voiceCoordinator.currentSelectedTtsVoice()
         val ttsOptions = ttsVoice?.let { TtsOptionsPrefs.load(context, it) }
         val autoSpeakMode = ttsOptions?.autoSpeak ?: TtsRuleOptions.AUTO_SPEAK_OFF
-        val autoSpeakAnswer = autoSpeakMode == TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY || autoSpeakMode == TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER
-        val autoSpeakThinking = autoSpeakMode == TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER
+        val mixedAudioEnabled = ttsOptions?.isMixedAudio == true
+        val autoSpeakAnswer = (autoSpeakMode == TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY || autoSpeakMode == TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER) && !mixedAudioEnabled
+        val autoSpeakThinking = autoSpeakMode == TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER && !mixedAudioEnabled
 
         streamNodeReply(
             hubClient = hubClient,
@@ -296,6 +298,20 @@ class InferenceOrchestrator(
         autoSpeakAnswer: Boolean,
         autoSpeakThinking: Boolean,
     ) {
+        val effectiveSystemPrompt = run {
+            val base = promptProvider()
+            val chosenId = currentModelNameProvider()
+            val ttsOpts = chosenId?.let { org.bindx.runtime.common.ui.TtsOptionsPrefs.load(context, it) }
+            if (ttsOpts?.isMixedAudio == true) {
+                val parsedVoice = org.bindx.chat.audio.Lfm3Voices.promptFor(chosenId, ttsOpts.voicePrompt) ?: ttsOpts.voicePrompt
+                if (parsedVoice != null) {
+                    val isMale = parsedVoice.contains("male", ignoreCase = true)
+                    val directive = "Perform TTS in American English using a ${if (isMale) "male" else "female"} voice."
+                    if (base.isNotBlank()) "$base\n$directive" else directive
+                } else base
+            } else base
+        }
+
         inferenceCoordinator.streamInference(
             scope = scope,
             client = hubClient,
@@ -304,7 +320,7 @@ class InferenceOrchestrator(
             prompt = prompt,
             currentModelName = currentModelNameProvider(),
             availableModels = availableModelsProvider(),
-            customSystemPrompt = promptProvider(),
+            customSystemPrompt = effectiveSystemPrompt,
             onDisplayRefresh = onDisplayRefresh,
             onVoiceTranscriptUpdated = { text: String ->
                 if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.aiVoiceTranscript = text
@@ -387,6 +403,8 @@ class InferenceOrchestrator(
                     }
                 } else if (enqueuedThinkTail && voiceCoordinator.isStreamingSpeak) {
                     voiceCoordinator.endStreamingSpeak()
+                } else if (voiceCoordinator.isStreamingSpeak) {
+                    voiceCoordinator.endStreamingSpeak()
                 }
             },
             onInferenceRetrying = { _, _, message: String ->
@@ -415,6 +433,10 @@ class InferenceOrchestrator(
             onActiveInferenceModality = onActiveInferenceModality,
             onHubParkingStatus = onHubParkingStatus,
             onContextTokens = onContextTokens,
+            onAudioChunk = { pcm, sampleRate ->
+                onTtsPlayingNodeChanged(aiNodeId)
+                voiceCoordinator.pushLivePcm(sampleRate, pcm)
+            },
         )
     }
 

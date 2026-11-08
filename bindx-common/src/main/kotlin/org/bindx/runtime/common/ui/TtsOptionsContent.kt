@@ -70,7 +70,10 @@ data class TtsRuleOptions(
     val urlsPaths: Boolean = false,
     val homographs: Boolean = true,
     val leetspeak: Boolean = false,
+    val mixedAudio: Boolean = false,
 ) {
+    val isMixedAudio: Boolean
+        get() = autoSpeak == AUTO_SPEAK_NATIVE_MIXED || mixedAudio
     /** A preset other than None with at least one rule class turned on. */
     fun hasActiveRules(): Boolean = preset != "None" && (
         codeBlocks || acronyms || mathSymbols || currencies || units || numbersDates ||
@@ -81,6 +84,7 @@ data class TtsRuleOptions(
         const val AUTO_SPEAK_OFF = "Off"
         const val AUTO_SPEAK_ANSWER_ONLY = "Answer Only"
         const val AUTO_SPEAK_THINKING_ANSWER = "Thinking + Answer"
+        const val AUTO_SPEAK_NATIVE_MIXED = "Native Mixed (Answer)"
 
         fun fromPreset(preset: String, voicePrompt: String = "Default (US)", autoSpeak: String = AUTO_SPEAK_OFF): TtsRuleOptions = when (preset) {
             "None" -> TtsRuleOptions(
@@ -236,7 +240,13 @@ object TtsOptionsPrefs {
         val saved = sp.contains("preset_$modelId")
         val preset = sp.getString("preset_$modelId", "Casual") ?: "Casual"
         val rawVoice = sp.getString("voice_prompt_$modelId", "Default (US)") ?: "Default (US)"
-        val autoSpeak = sp.getString("auto_speak_$modelId", TtsRuleOptions.AUTO_SPEAK_OFF) ?: TtsRuleOptions.AUTO_SPEAK_OFF
+        val rawAutoSpeak = sp.getString("auto_speak_$modelId", TtsRuleOptions.AUTO_SPEAK_OFF) ?: TtsRuleOptions.AUTO_SPEAK_OFF
+        val mixedAudio = sp.getBoolean("mixed_audio_$modelId", false)
+        val autoSpeak = if (mixedAudio && (rawAutoSpeak == TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY || rawAutoSpeak == TtsRuleOptions.AUTO_SPEAK_NATIVE_MIXED)) {
+            TtsRuleOptions.AUTO_SPEAK_NATIVE_MIXED
+        } else {
+            rawAutoSpeak
+        }
         val voicePrompt = when (rawVoice.lowercase()) {
             "default", "default-voice" -> "Default (US)"
             "aria" -> "Aria (US)"
@@ -245,9 +255,9 @@ object TtsOptionsPrefs {
             else -> rawVoice
         }
         val base = if (preset != "Custom") {
-            TtsRuleOptions.fromPreset(preset, voicePrompt, autoSpeak)
+            TtsRuleOptions.fromPreset(preset, voicePrompt, autoSpeak).copy(mixedAudio = mixedAudio)
         } else {
-            customOptions(modelId, voicePrompt, autoSpeak, sp)
+            customOptions(modelId, voicePrompt, autoSpeak, sp).copy(mixedAudio = mixedAudio)
         }
         return if (saved || preferredRules.isEmpty()) base else TtsRuleOptions.applyPreferred(base, preferredRules)
     }
@@ -274,6 +284,7 @@ object TtsOptionsPrefs {
             .putString("preset_$modelId", options.preset)
             .putString("voice_prompt_$modelId", options.voicePrompt)
             .putString("auto_speak_$modelId", options.autoSpeak)
+            .putBoolean("mixed_audio_$modelId", options.isMixedAudio)
             .putBoolean("dial_code_$modelId", options.codeBlocks)
             .putBoolean("dial_acronym_$modelId", options.acronyms)
             .putBoolean("dial_math_$modelId", options.mathSymbols)
@@ -297,6 +308,7 @@ fun TtsOptionsContent(
     onOptionsChanged: (TtsRuleOptions) -> Unit,
     availableVoicePrompts: List<String> = emptyList(),
     isPhononModel: Boolean = true,
+    supportsMixedAudio: Boolean = false,
     /** Benchmark settings apply rules only; the voice stays on each candidate. */
     showVoice: Boolean = true,
     modifier: Modifier = Modifier,
@@ -363,11 +375,21 @@ fun TtsOptionsContent(
                 expanded = autoSpeakMenuExpanded,
                 onDismissRequest = { autoSpeakMenuExpanded = false },
             ) {
-                listOf(
-                    TtsRuleOptions.AUTO_SPEAK_OFF,
-                    TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY,
-                    TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER,
-                ).forEach { mode ->
+                val availableModes = if (supportsMixedAudio) {
+                    listOf(
+                        TtsRuleOptions.AUTO_SPEAK_OFF,
+                        TtsRuleOptions.AUTO_SPEAK_NATIVE_MIXED,
+                        TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY,
+                        TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER,
+                    )
+                } else {
+                    listOf(
+                        TtsRuleOptions.AUTO_SPEAK_OFF,
+                        TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY,
+                        TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER,
+                    )
+                }
+                availableModes.forEach { mode ->
                     DropdownMenuItem(
                         text = {
                             Text(
@@ -379,7 +401,8 @@ fun TtsOptionsContent(
                         },
                         onClick = {
                             autoSpeakMenuExpanded = false
-                            onOptionsChanged(options.copy(autoSpeak = mode))
+                            val isMixed = mode == TtsRuleOptions.AUTO_SPEAK_NATIVE_MIXED
+                            onOptionsChanged(options.copy(autoSpeak = mode, mixedAudio = isMixed))
                         },
                     )
                 }
@@ -388,8 +411,8 @@ fun TtsOptionsContent(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Voice Prompt Dropdown (Phonon models only)
-        if (showVoice && isPhononModel) {
+        // Voice Prompt Dropdown (Phonon or LFM3 mixed audio models)
+        if (showVoice && (isPhononModel || supportsMixedAudio)) {
             Text(
                 text = "Voice",
                 fontSize = 11.sp,
@@ -822,6 +845,7 @@ fun TtsOptionsDialog(
     modelDisplayName: String,
     availableVoicePrompts: List<String> = listOf("Default (US)"),
     isPhononModel: Boolean = true,
+    supportsMixedAudio: Boolean = false,
     onDismiss: () -> Unit,
 ) {
     var options by remember(modelId) {
@@ -882,6 +906,7 @@ fun TtsOptionsDialog(
                     },
                     availableVoicePrompts = effectiveVoicePrompts,
                     isPhononModel = isPhononModel,
+                    supportsMixedAudio = supportsMixedAudio,
                 )
 
                 Spacer(modifier = Modifier.height(20.dp))

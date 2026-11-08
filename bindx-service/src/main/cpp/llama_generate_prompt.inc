@@ -25,6 +25,7 @@
     jmethodID beatMethod = turn_method(env, engineClass, "nativeTurnBeat", "(I)V");
     jmethodID prefillMethod = turn_method(env, engineClass, "nativeTurnPrefill", "(IJ)V");
     jmethodID countsMethod = turn_method(env, engineClass, "nativeTurnCounts", "(IIIJIIIJJIJ)V");
+    jmethodID audioChunkMethod = turn_method(env, engineClass, "nativeAudioChunk", "([BI)V");
     env->DeleteLocalRef(engineClass);
 
     const char* prompt_cstr = env->GetStringUTFChars(jprompt, nullptr);

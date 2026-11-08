@@ -57,6 +57,7 @@ internal class InferenceStream(
     val onInferenceFailed: ((Int, String) -> Unit)?,
     val onHubParkingStatus: ((HubParkingStatus?) -> Unit)?,
     val onContextTokens: ((Int) -> Unit)?,
+    val onAudioChunk: ((ByteArray, Int) -> Unit)? = null,
 ) {
     val aiNode = turn.aiNode
     val chosenTextModel = turn.chosenTextModel
@@ -132,6 +133,34 @@ internal class InferenceStream(
         val modelThoughtTier = chosenModel?.id?.let { id ->
             spokeChatPrefs.getString("thought_tier_$id", null)
         }
+        val mixedAudioEnabled = chosenModel?.id?.let { id ->
+            org.bindx.runtime.common.ui.TtsOptionsPrefs.load(context, id).isMixedAudio
+        } ?: false
+
+        val chosenModelId = chosenModel?.id
+        val voicePrompt = chosenModelId?.let { org.bindx.runtime.common.ui.TtsOptionsPrefs.load(context, it).voicePrompt }
+        val parsedVoice = chosenModelId?.let { org.bindx.chat.audio.Lfm3Voices.promptFor(it, voicePrompt) } ?: voicePrompt
+
+        val effectiveSystemPrompt = if (isImageGen) {
+            null
+        } else {
+            val baseSys = turnSystemPrompt.takeIf { it.isNotBlank() }
+            if (mixedAudioEnabled) {
+                val voiceCondition = if (parsedVoice != null) {
+                    val isMale = parsedVoice.contains("male", ignoreCase = true)
+                    "Perform TTS in American English using a ${if (isMale) "male" else "female"} voice."
+                } else {
+                    null
+                }
+                if (voiceCondition != null) {
+                    if (baseSys != null) "$baseSys\n$voiceCondition" else voiceCondition
+                } else {
+                    baseSys
+                }
+            } else {
+                baseSys
+            }
+        }
 
         var request = InferenceRequest(
             requestId = UUID.randomUUID().toString().also { imageTurnRequestId = it },
@@ -139,13 +168,15 @@ internal class InferenceStream(
             parentSessionId = conversationTree.parentSessionId,
             branchId = conversationTree.branchId,
             prompt = cleanedPrompt,
-            systemPrompt = if (isImageGen) null else turnSystemPrompt.takeIf { it.isNotBlank() },
+            systemPrompt = effectiveSystemPrompt,
             modality = effectiveModality,
             preferredModelId = chosenModel?.id,
             allowCloudFallback = false,
             textParams = TextGenerationParams(
                 maxTokens = if (nativeFrames.isNotEmpty()) ConversationEngine.PICTURE_TURN_MAX_TOKENS else null,
                 thoughtTier = modelThoughtTier,
+                mixedAudio = if (mixedAudioEnabled) true else null,
+                mixedVoice = if (mixedAudioEnabled) parsedVoice else null,
             ),
             // The prompt above already carries every earlier turn of this branch, so the runtime must
             // not add the session's stored rows, which also hold discarded and regenerated turns.
@@ -419,6 +450,10 @@ internal class InferenceStream(
                     }
                     onDisplayRefresh()
                 } // end non-image Token path
+            }
+
+            is InferenceEvent.AudioChunk -> {
+                onAudioChunk?.invoke(event.pcm, event.sampleRate)
             }
 
             is InferenceEvent.Complete -> {

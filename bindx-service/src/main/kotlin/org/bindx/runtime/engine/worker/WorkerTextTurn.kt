@@ -62,6 +62,9 @@ internal interface WorkerTurnEvents {
 
     /** ENG-01.4 prompt eval. Text turns publish it once prefill finishes. Other turns do not. */
     fun onPrefill(promptTokens: Int, prefillMs: Long) = Unit
+
+    /** TTS-01.3 mixed audio chunk. */
+    fun onAudioChunk(pcm: ByteArray, sampleRate: Int) = Unit
 }
 
 /**
@@ -324,8 +327,20 @@ internal class WorkerTextTurn(
                 ""
             }
             if (activeLlama != null && !request.silent) staleLlama = activeLlama
+            if (activeLlama != null && spec.mixedAudio) {
+                val depth = org.bindx.runtime.storage.Lfm3DepthManifest.resolve(
+                    spec.modelUri,
+                    org.bindx.runtime.ui.models.ModelTuningPrefs.ttsBackendOverride(
+                        org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(context),
+                        spec.modelId,
+                    ),
+                    org.bindx.runtime.engine.HardwareAssetMatrix.getSocModel(),
+                )
+                activeLlama.prepareSpeechDepth(depth)
+            }
             activeLlama?.contextBeat = { count -> events.onContextTokens(count) }
             activeLlama?.prefillBeat = { tokens, ms -> events.onPrefill(tokens, ms) }
+            activeLlama?.audioChunkBeat = { pcm, rate -> events.onAudioChunk(pcm, rate) }
             activeLiteRt?.contextBeat = { count -> events.onContextTokens(count) }
             activeLiteRt?.prefillBeat = { tokens, ms -> events.onPrefill(tokens, ms) }
             val toClient = TokenListener { token ->

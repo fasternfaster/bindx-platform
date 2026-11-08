@@ -112,6 +112,19 @@ static void call_turn_prefill(JNIEnv* env, jobject engine, jmethodID method, jin
     if (env->ExceptionCheck()) env->ExceptionClear();
 }
 
+static void call_audio_chunk(JNIEnv* env, jobject engine, jmethodID method, const char* pcm_data, size_t pcm_len, int32_t sample_rate) {
+    if (engine == nullptr || method == nullptr || pcm_data == nullptr || pcm_len == 0 || env->ExceptionCheck()) return;
+    jbyteArray jarr = env->NewByteArray(static_cast<jsize>(pcm_len));
+    if (jarr == nullptr || env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return;
+    }
+    env->SetByteArrayRegion(jarr, 0, static_cast<jsize>(pcm_len), reinterpret_cast<const jbyte*>(pcm_data));
+    env->CallVoidMethod(engine, method, jarr, static_cast<jint>(sample_rate));
+    env->DeleteLocalRef(jarr);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+}
+
 static void call_turn_counts(
     JNIEnv* env,
     jobject engine,

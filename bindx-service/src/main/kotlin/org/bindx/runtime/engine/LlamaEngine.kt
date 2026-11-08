@@ -96,6 +96,11 @@ class LlamaEngine(
     }
 
     @Suppress("unused")
+    private fun nativeAudioChunk(pcm: ByteArray, sampleRate: Int) {
+        audioChunkBeat?.invoke(pcm, sampleRate)
+    }
+
+    @Suppress("unused")
     private fun nativeTurnCounts(
         promptTokens: Int,
         completionTokens: Int,
@@ -328,6 +333,8 @@ class LlamaEngine(
         warmSuffix: Boolean = false,
         listener: TokenListener,
         audio: List<AudioClip> = emptyList(),
+        mixedAudio: Boolean = false,
+        mixedVoice: String? = null,
     ): Boolean = try {
         resetTurnCounts()
         require(audio.isEmpty() || !warmSuffix) { "A speech-in turn reads the whole prompt; it cannot be a warm suffix." }
@@ -348,6 +355,8 @@ class LlamaEngine(
             warmSuffix,
             isVideoTurn(images),
             listener,
+            mixedAudio,
+            mixedVoice,
         )
     } catch (e: UnsatisfiedLinkError) {
         if (audio.isNotEmpty()) throw e
@@ -442,6 +451,9 @@ class LlamaEngine(
     }
 
     private external fun asrPresetNative(language: String): Array<String>?
+
+    /** Mixed audio chunk callback from native generation. */
+    var audioChunkBeat: ((ByteArray, Int) -> Unit)? = null
 
     /**
      * Speech-out progress. [onFrame] is the frame count. [onPcm] is the next WAV bytes
@@ -588,6 +600,8 @@ class LlamaEngine(
         warmSuffix: Boolean,
         framesAreVideo: Boolean,
         listener: TokenListener,
+        mixedAudio: Boolean = false,
+        mixedVoice: String? = null,
     ): Boolean
 
     private external fun clearKvNative()

@@ -10,7 +10,8 @@ class EnginePromptTest {
         assertEquals("hello", EnginePrompt.join("hello", null))
         assertEquals("hello", EnginePrompt.join("hello", "  "))
         assertEquals("System: Be brief.\n\nhello", EnginePrompt.join("hello", "Be brief."))
-        assertEquals("System: already\n\nhello", EnginePrompt.join("System: already\n\nhello", "ignored"))
+        assertEquals("System: updated\n\nhello", EnginePrompt.join("System: already\n\nhello", "updated"))
+        assertEquals("System: already\n\nhello", EnginePrompt.join("System: already\n\nhello", "already"))
     }
 
     @Test

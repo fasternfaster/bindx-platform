@@ -640,16 +640,18 @@ fun ChatScreen(
                 val ttsTarget = ttsOptionsModel
                 if (ttsTarget != null) {
                     val isPhonon = ttsTarget.id.contains("phonon", ignoreCase = true) || ttsTarget.name.contains("phonon", ignoreCase = true)
+                    val isMixedCapable = ConversationEngine.supportsMixedAudio(ttsTarget)
                     TtsOptionsDialog(
                         context = context,
                         modelId = ttsTarget.id,
                         modelDisplayName = ttsTarget.name,
-                        availableVoicePrompts = if (org.bindx.chat.audio.Lfm3Voices.isLfm3(ttsTarget.id)) {
+                        availableVoicePrompts = if (isMixedCapable) {
                             org.bindx.chat.audio.Lfm3Voices.CHOICES
                         } else {
                             ttsTarget.voices.ifEmpty { listOf("Default (US)") }
                         },
-                        isPhononModel = isPhonon || org.bindx.chat.audio.Lfm3Voices.isLfm3(ttsTarget.id),
+                        isPhononModel = isPhonon,
+                        supportsMixedAudio = isMixedCapable,
                         onDismiss = { ttsOptionsModel = null },
                     )
                 }

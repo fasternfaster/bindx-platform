@@ -109,6 +109,8 @@ internal class TtsPlayback(
     internal var ttsJob: Job? = null
     internal var synthProducerJob: Job? = null
     internal var liveWav: StreamingWavPlayer? = null
+    private val livePcmAccumulator = java.io.ByteArrayOutputStream()
+    private var livePcmSampleRate: Int = 24000
 
     /** Bumps on every speak()/stopSpeaking() so stale jobs never play audio. */
     internal var ttsGeneration: Long = 0L
@@ -329,7 +331,74 @@ internal class TtsPlayback(
         }
     }
 
+    fun pushLivePcm(sampleRate: Int, pcm: ByteArray) {
+        synchronized(host.lock) {
+            var player = liveWav
+            if (player == null) {
+                livePcmAccumulator.reset()
+                livePcmSampleRate = sampleRate
+                player = StreamingWavPlayer(scope) {
+                    host.requestTtsAudioFocus()
+                    isTtsPlaying = true
+                    isTtsPaused = false
+                    notifyPlayback(TtsPlaybackState.PLAYING)
+                    host.onTtsPlaybackStarted()
+                    true
+                }
+                liveWav = player
+            }
+            if (sampleRate > 0) livePcmSampleRate = sampleRate
+            try {
+                livePcmAccumulator.write(pcm)
+            } catch (_: Exception) {}
+            player.pushPcm(sampleRate, pcm)
+        }
+    }
+
     fun finishSpeakQueue() {
+        val live = liveWav
+        if (live != null && chunkInbox == null) {
+            // Mixed audio mode: live stream player was directly pushed with PCM. Drain and finish.
+            val currentVoice = lastPreferredVoice
+            val currentText = lastSpeakText
+            val ttsOptions = currentVoice?.let { TtsOptionsPrefs.load(context, it) }
+            val pcmBytes = synchronized(host.lock) { livePcmAccumulator.toByteArray() }
+            val rate = livePcmSampleRate
+            scope.launch {
+                live.awaitDrained()
+                synchronized(host.lock) {
+                    if (liveWav === live) {
+                        liveWav = null
+                        live.release()
+                        livePcmAccumulator.reset()
+                    }
+                }
+                if (pcmBytes.isNotEmpty() && !currentText.isNullOrBlank()) {
+                    try {
+                        val cleanText = SpeechTextSanitizer.sanitizeForSpeech(currentText, ttsOptions)
+                        if (cleanText.isNotBlank()) {
+                            val targetFile = getUtteranceCacheFile(cleanText, currentVoice, ttsOptions)
+                            val wavBytes = wrapWav(pcmBytes, rate)
+                            val tmpFile = File.createTempFile("utt_save_", ".tmp", context.cacheDir)
+                            tmpFile.writeBytes(wavBytes)
+                            if (tmpFile.renameTo(targetFile)) {
+                                Log.i(TAG, "Saved mixed audio utterance WAV cache: " + targetFile.name + " (" + wavBytes.size + " bytes)")
+                                lastWavFile = targetFile
+                                pruneUtteranceCacheIfNeeded()
+                            } else {
+                                targetFile.writeBytes(wavBytes)
+                                tmpFile.delete()
+                                lastWavFile = targetFile
+                            }
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed saving mixed audio cache: " + e.message)
+                    }
+                }
+                finishPlayback(lastOnDone)
+            }
+            return
+        }
         flushPendingSpeakChunks()
         val inbox = chunkInbox
         if (inbox != null) {
@@ -490,6 +559,7 @@ internal class TtsPlayback(
         val live = liveWav
         liveWav = null
         live?.release()
+        livePcmAccumulator.reset()
         try {
             chunkInbox?.close()
         } catch (_: Exception) {}

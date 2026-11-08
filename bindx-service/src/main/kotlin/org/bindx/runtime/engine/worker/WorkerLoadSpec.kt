@@ -32,6 +32,8 @@ internal data class WorkerLoadSpec(
     val thoughtContextReserve: Int = 0,
     /** GPU / NPU / CPU when the request named that profile: the worker refuses the turn on any other tier. "" = any. */
     val requiredTier: String = "",
+    val mixedAudio: Boolean = false,
+    val mixedVoice: String? = null,
 ) {
     fun toJson(): String = JSONObject()
         .put("modelUri", modelUri)
@@ -60,6 +62,8 @@ internal data class WorkerLoadSpec(
         .put("maxThoughtTokens", maxThoughtTokens)
         .put("thoughtContextReserve", thoughtContextReserve)
         .put("requiredTier", requiredTier)
+        .put("mixedAudio", mixedAudio)
+        .put("mixedVoice", mixedVoice ?: JSONObject.NULL)
         .toString()
 
     companion object {
@@ -98,6 +102,8 @@ internal data class WorkerLoadSpec(
                 maxThoughtTokens = o.optInt("maxThoughtTokens", -1),
                 thoughtContextReserve = o.optInt("thoughtContextReserve", 0),
                 requiredTier = o.optString("requiredTier", ""),
+                mixedAudio = o.optBoolean("mixedAudio", false),
+                mixedVoice = if (o.isNull("mixedVoice")) null else o.optString("mixedVoice").ifBlank { null },
             )
         }
     }

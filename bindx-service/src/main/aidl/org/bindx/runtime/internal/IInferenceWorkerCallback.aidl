@@ -22,4 +22,6 @@ oneway interface IInferenceWorkerCallback {
     void onContextTokens(int contextTokens);
     /** ENG-01.4 prompt eval for this turn. The daemon relays this to IInferenceCallback. */
     void onPrefill(int promptTokens, long prefillMs);
+    /** TTS-01.3 mixed audio chunk. Daemon relays to IInferenceCallback. */
+    void onAudioChunk(in byte[] pcm, int sampleRate);
 }

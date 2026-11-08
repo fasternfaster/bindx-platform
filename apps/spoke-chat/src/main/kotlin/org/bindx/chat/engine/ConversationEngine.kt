@@ -74,6 +74,12 @@ object ConversationEngine {
     fun canLinkSpeechOut(model: ModelOption): Boolean = hasText(model) && tags(model).contains(Modality.TTS)
 
     /**
+     * True when the model has both text generation and speech-out capabilities derived from its weights
+     * (e.g. GGUF with speech-out projector `clip.has_gen_audio_encoder`), allowing native mixed-audio mode.
+     */
+    fun supportsMixedAudio(model: ModelOption): Boolean = canLinkSpeechOut(model)
+
+    /**
      * Speech-out sits on the text model when that model speaks and the link is already on,
      * or the saved voice is already that same model. A round trip through a text model that
      * cannot speak leaves the old id in the voice slot; coming back must couple those rows.

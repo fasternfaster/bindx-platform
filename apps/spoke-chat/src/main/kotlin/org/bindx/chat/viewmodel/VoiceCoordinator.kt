@@ -553,6 +553,16 @@ class VoiceCoordinator(private val context: Context) {
         audioAssistant?.enqueueSpeakChunk(text)
     }
 
+    fun pushLivePcm(sampleRate: Int, pcm: ByteArray) {
+        if (!streamingUtterance) {
+            syncAuditSessionId()
+            streamingUtterance = true
+            workingHint = ""
+            voiceState = LiveVoiceState.SPEAKING
+        }
+        audioAssistant?.pushLivePcm(sampleRate, pcm)
+    }
+
     /** Blank request → the model selected now. Remembers it so a later resume still has an id. */
     private fun resolveSpeakVoice(requested: String?): String? {
         val voice = ReadAloudPolicy.speakModelId(requested, selectedTtsVoice())

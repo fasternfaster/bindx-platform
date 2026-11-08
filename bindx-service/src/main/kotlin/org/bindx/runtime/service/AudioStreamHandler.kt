@@ -273,6 +273,7 @@ class AudioStreamHandler(
             override fun onContextTokens(contextTokens: Int) {}
 
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
 
             override fun onError(errorCode: Int, errorMessage: String?) {
                 done.complete(WorkerTurnEnd.Failed(errorCode, errorMessage ?: "STT streaming error"))
