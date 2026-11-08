@@ -10,6 +10,8 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import org.bindx.chat.audio.GemmaAudioChunker
 import org.bindx.chat.audio.LiveReplySpeak
+import org.bindx.runtime.common.ui.TtsOptionsPrefs
+import org.bindx.runtime.common.ui.TtsRuleOptions
 import org.bindx.chat.audio.StreamingSentenceBuffer
 import org.bindx.chat.audio.StreamingTtsBudget
 import org.bindx.chat.audio.StreamingTtsMode
@@ -51,6 +53,7 @@ class InferenceOrchestrator(
     private val streamingSentenceBuffer: StreamingSentenceBuffer = StreamingSentenceBuffer()
     private val voiceAnswerGate: VoiceAnswerGate = VoiceAnswerGate()
     private val liveReplySpeak: LiveReplySpeak = LiveReplySpeak()
+    private val autoSpeakThinkingBuffer: StreamingSentenceBuffer = StreamingSentenceBuffer()
     private var activeStreamingMode: StreamingTtsMode = StreamingTtsMode.SERIAL
 
     /**
@@ -208,10 +211,16 @@ class InferenceOrchestrator(
 
         streamingSentenceBuffer.reset()
         voiceAnswerGate.reset()
+        autoSpeakThinkingBuffer.reset()
         val voiceMode: Boolean = voiceCoordinator.showVoiceOverlay
         val ttsDecision = StreamingTtsBudget.decide(currentTtsSnapshot())
         activeStreamingMode = if (hasLocalTtsProvider()) ttsDecision.mode else StreamingTtsMode.SERIAL
         val voiceAnswerStream: Boolean = voiceMode
+        val ttsVoice = voiceCoordinator.currentSelectedTtsVoice()
+        val ttsOptions = ttsVoice?.let { TtsOptionsPrefs.load(context, it) }
+        val autoSpeakMode = ttsOptions?.autoSpeak ?: TtsRuleOptions.AUTO_SPEAK_OFF
+        val autoSpeakAnswer = autoSpeakMode == TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY || autoSpeakMode == TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER
+        val autoSpeakThinking = autoSpeakMode == TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER
 
         Log.i(
             StreamingTtsBudget.TAG,
@@ -225,12 +234,74 @@ class InferenceOrchestrator(
         // Drive parking chrome immediately from routing (avoid TEXT flash on image turns).
         onActiveInferenceModality?.invoke(requestedModality)
 
+        streamNodeReply(
+            hubClient = hubClient,
+            conversationTree = conversationTree,
+            aiNodeId = aiNode.id,
+            prompt = finalPrompt,
+            requestedModality = requestedModality,
+            onTtsPlayingNodeChanged = onTtsPlayingNodeChanged,
+            voiceMode = voiceMode,
+            voiceAnswerStream = voiceAnswerStream,
+            autoSpeakAnswer = autoSpeakAnswer,
+            autoSpeakThinking = autoSpeakThinking,
+        )
+    }
+
+    /** Streams a reply into [aiNodeId] (used by sendMessage, edit-and-branch, and retryResponse). */
+    fun streamReply(
+        hubClient: BindXClient,
+        conversationTree: ConversationTree,
+        aiNodeId: String,
+        prompt: String,
+        onTtsPlayingNodeChanged: (String?) -> Unit,
+    ) {
+        liveReplySpeak.nodeId?.let { liveReplySpeak.finish(it) }
+        streamingSentenceBuffer.reset()
+        voiceAnswerGate.reset()
+        autoSpeakThinkingBuffer.reset()
+        val voiceMode: Boolean = voiceCoordinator.showVoiceOverlay
+        val ttsDecision = StreamingTtsBudget.decide(currentTtsSnapshot())
+        activeStreamingMode = if (hasLocalTtsProvider()) ttsDecision.mode else StreamingTtsMode.SERIAL
+        val voiceAnswerStream: Boolean = voiceMode
+        val ttsVoice = voiceCoordinator.currentSelectedTtsVoice()
+        val ttsOptions = ttsVoice?.let { TtsOptionsPrefs.load(context, it) }
+        val autoSpeakMode = ttsOptions?.autoSpeak ?: TtsRuleOptions.AUTO_SPEAK_OFF
+        val autoSpeakAnswer = autoSpeakMode == TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY || autoSpeakMode == TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER
+        val autoSpeakThinking = autoSpeakMode == TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER
+
+        streamNodeReply(
+            hubClient = hubClient,
+            conversationTree = conversationTree,
+            aiNodeId = aiNodeId,
+            prompt = prompt,
+            requestedModality = null,
+            onTtsPlayingNodeChanged = onTtsPlayingNodeChanged,
+            voiceMode = voiceMode,
+            voiceAnswerStream = voiceAnswerStream,
+            autoSpeakAnswer = autoSpeakAnswer,
+            autoSpeakThinking = autoSpeakThinking,
+        )
+    }
+
+    private fun streamNodeReply(
+        hubClient: BindXClient,
+        conversationTree: ConversationTree,
+        aiNodeId: String,
+        prompt: String,
+        requestedModality: String?,
+        onTtsPlayingNodeChanged: (String?) -> Unit,
+        voiceMode: Boolean,
+        voiceAnswerStream: Boolean,
+        autoSpeakAnswer: Boolean,
+        autoSpeakThinking: Boolean,
+    ) {
         inferenceCoordinator.streamInference(
             scope = scope,
             client = hubClient,
             conversationTree = conversationTree,
-            aiNodeId = aiNode.id,
-            prompt = finalPrompt,
+            aiNodeId = aiNodeId,
+            prompt = prompt,
             currentModelName = currentModelNameProvider(),
             availableModels = availableModelsProvider(),
             customSystemPrompt = promptProvider(),
@@ -238,22 +309,42 @@ class InferenceOrchestrator(
             onVoiceTranscriptUpdated = { text: String ->
                 if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.aiVoiceTranscript = text
             },
+            onThinkingTextDelta = { delta: String, _: String ->
+                if (autoSpeakThinking && !voiceMode) {
+                    val sentences = autoSpeakThinkingBuffer.append(delta)
+                    for (s in sentences) {
+                        enqueueVoiceAnswerSentence(aiNodeId, s, onTtsPlayingNodeChanged)
+                    }
+                }
+            },
             onVisibleTextDelta = { delta: String, _: String ->
-                val followedSentences = liveReplySpeak.onDelta(aiNode.id, delta)
+                if (autoSpeakThinking && !voiceMode) {
+                    val thinkTail = autoSpeakThinkingBuffer.flush()
+                    if (thinkTail.isNotBlank()) {
+                        enqueueVoiceAnswerSentence(aiNodeId, thinkTail, onTtsPlayingNodeChanged)
+                    }
+                }
+                val followedSentences = liveReplySpeak.onDelta(aiNodeId, delta)
                 if (followedSentences != null) {
-                    for (s in followedSentences) enqueueVoiceAnswerSentence(aiNode.id, s, onTtsPlayingNodeChanged)
+                    for (s in followedSentences) enqueueVoiceAnswerSentence(aiNodeId, s, onTtsPlayingNodeChanged)
                     return@streamInference
                 }
                 val streamNow: Boolean =
-                    voiceAnswerStream || (activeStreamingMode == StreamingTtsMode.OVERLAP && voiceCoordinator.showVoiceOverlay)
+                    voiceAnswerStream || (activeStreamingMode == StreamingTtsMode.OVERLAP && voiceCoordinator.showVoiceOverlay) || (autoSpeakAnswer && !voiceMode)
                 if (!streamNow) return@streamInference
                 val sentences: List<String> = streamingSentenceBuffer.append(delta)
                 for (raw in sentences) {
                     val toSpeak: List<String> = if (voiceMode) voiceAnswerGate.accept(raw) else listOf(raw)
-                    for (s in toSpeak) enqueueVoiceAnswerSentence(aiNode.id, s, onTtsPlayingNodeChanged)
+                    for (s in toSpeak) enqueueVoiceAnswerSentence(aiNodeId, s, onTtsPlayingNodeChanged)
                 }
             },
             onThinkingActiveChanged = { active: Boolean ->
+                if (!active && autoSpeakThinking && !voiceMode) {
+                    val thinkTail = autoSpeakThinkingBuffer.flush()
+                    if (thinkTail.isNotBlank()) {
+                        enqueueVoiceAnswerSentence(aiNodeId, thinkTail, onTtsPlayingNodeChanged)
+                    }
+                }
                 if (!voiceCoordinator.showVoiceOverlay) return@streamInference
                 if (active) {
                     voiceCoordinator.updateWorkingHint("Thinking… (answer next)")
@@ -265,7 +356,15 @@ class InferenceOrchestrator(
                 onSessionSave()
                 val followed = liveReplySpeak.isArmed(completedAiNode.id)
                 if (followed) closeLiveReplySpeak(completedAiNode.id)
-                if (!followed && voiceCoordinator.showVoiceOverlay && fullText.isNotBlank()) {
+                var enqueuedThinkTail = false
+                if (!followed && autoSpeakThinking && !voiceMode) {
+                    val thinkTail = autoSpeakThinkingBuffer.flush()
+                    if (thinkTail.isNotBlank()) {
+                        enqueueVoiceAnswerSentence(completedAiNode.id, thinkTail, onTtsPlayingNodeChanged)
+                        enqueuedThinkTail = true
+                    }
+                }
+                if (!followed && (voiceCoordinator.showVoiceOverlay || autoSpeakAnswer) && fullText.isNotBlank()) {
                     val tail: String = streamingSentenceBuffer.flush()
                     if (voiceCoordinator.isStreamingSpeak || tail.isNotBlank() || voiceAnswerGate.answerStarted) {
                         onTtsPlayingNodeChanged(completedAiNode.id)
@@ -286,6 +385,8 @@ class InferenceOrchestrator(
                             voiceCoordinator.onAnswerSpeakFinished()
                         }
                     }
+                } else if (enqueuedThinkTail && voiceCoordinator.isStreamingSpeak) {
+                    voiceCoordinator.endStreamingSpeak()
                 }
             },
             onInferenceRetrying = { _, _, message: String ->
@@ -301,7 +402,9 @@ class InferenceOrchestrator(
                     "SPOKE_TURN_FAILED code=$code connection=${hubClient.connectionState} message='$message'",
                 )
                 onSessionSave()
-                closeLiveReplySpeak(aiNode.id)
+                closeLiveReplySpeak(aiNodeId)
+                autoSpeakThinkingBuffer.reset()
+                streamingSentenceBuffer.reset()
                 if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.onBindXInferenceFailed(message)
             },
             onGenerationStateChanged = onGenerationStateChanged,
@@ -427,6 +530,8 @@ class InferenceOrchestrator(
 
     fun cancel() {
         liveReplySpeak.nodeId?.let { closeLiveReplySpeak(it) }
+        autoSpeakThinkingBuffer.reset()
+        streamingSentenceBuffer.reset()
         inferenceCoordinator.cancelActiveJob()
     }
 

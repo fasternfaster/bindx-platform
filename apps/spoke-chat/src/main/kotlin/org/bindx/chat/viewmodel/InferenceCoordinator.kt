@@ -45,6 +45,7 @@ open class InferenceCoordinator(internal val context: Context) {
         onDisplayRefresh: () -> Unit,
         onVoiceTranscriptUpdated: (String) -> Unit,
         onVisibleTextDelta: ((delta: String, accumulated: String) -> Unit)? = null,
+        onThinkingTextDelta: ((delta: String, accumulated: String) -> Unit)? = null,
         /** Fired when <think> opens/closes so voice UI can show working (not dump CoT). */
         onThinkingActiveChanged: ((active: Boolean) -> Unit)? = null,
         onInferenceCompleted: (aiNode: MessageNode, fullText: String) -> Unit,
@@ -115,6 +116,7 @@ open class InferenceCoordinator(internal val context: Context) {
                 onVoiceTranscriptUpdated = onVoiceTranscriptUpdated,
                 onVisibleTextDelta = onVisibleTextDelta,
                 onThinkingActiveChanged = onThinkingActiveChanged,
+                onThinkingTextDelta = onThinkingTextDelta,
                 onInferenceCompleted = onInferenceCompleted,
                 onInferenceFailed = onInferenceFailed,
                 onHubParkingStatus = onHubParkingStatus,

@@ -59,6 +59,7 @@ import java.io.File
 data class TtsRuleOptions(
     val preset: String = "Casual",
     val voicePrompt: String = "Default (US)",
+    val autoSpeak: String = AUTO_SPEAK_OFF,
     val codeBlocks: Boolean = false,
     val acronyms: Boolean = false,
     val mathSymbols: Boolean = false,
@@ -77,9 +78,14 @@ data class TtsRuleOptions(
         )
 
     companion object {
-        fun fromPreset(preset: String, voicePrompt: String = "Default (US)"): TtsRuleOptions = when (preset) {
+        const val AUTO_SPEAK_OFF = "Off"
+        const val AUTO_SPEAK_ANSWER_ONLY = "Answer Only"
+        const val AUTO_SPEAK_THINKING_ANSWER = "Thinking + Answer"
+
+        fun fromPreset(preset: String, voicePrompt: String = "Default (US)", autoSpeak: String = AUTO_SPEAK_OFF): TtsRuleOptions = when (preset) {
             "None" -> TtsRuleOptions(
                 preset = "None",
+                autoSpeak = autoSpeak,
                 voicePrompt = voicePrompt,
                 codeBlocks = false,
                 acronyms = false,
@@ -95,6 +101,7 @@ data class TtsRuleOptions(
 
             "Developer" -> TtsRuleOptions(
                 preset = "Developer",
+                autoSpeak = autoSpeak,
                 voicePrompt = voicePrompt,
                 codeBlocks = true,
                 acronyms = true,
@@ -110,6 +117,7 @@ data class TtsRuleOptions(
 
             "Accessibility" -> TtsRuleOptions(
                 preset = "Accessibility",
+                autoSpeak = autoSpeak,
                 voicePrompt = voicePrompt,
                 codeBlocks = false,
                 acronyms = true,
@@ -125,6 +133,7 @@ data class TtsRuleOptions(
 
             else -> TtsRuleOptions(
                 preset = "Casual",
+                autoSpeak = autoSpeak,
                 voicePrompt = voicePrompt,
                 codeBlocks = false,
                 acronyms = false,
@@ -227,6 +236,7 @@ object TtsOptionsPrefs {
         val saved = sp.contains("preset_$modelId")
         val preset = sp.getString("preset_$modelId", "Casual") ?: "Casual"
         val rawVoice = sp.getString("voice_prompt_$modelId", "Default (US)") ?: "Default (US)"
+        val autoSpeak = sp.getString("auto_speak_$modelId", TtsRuleOptions.AUTO_SPEAK_OFF) ?: TtsRuleOptions.AUTO_SPEAK_OFF
         val voicePrompt = when (rawVoice.lowercase()) {
             "default", "default-voice" -> "Default (US)"
             "aria" -> "Aria (US)"
@@ -235,16 +245,17 @@ object TtsOptionsPrefs {
             else -> rawVoice
         }
         val base = if (preset != "Custom") {
-            TtsRuleOptions.fromPreset(preset, voicePrompt)
+            TtsRuleOptions.fromPreset(preset, voicePrompt, autoSpeak)
         } else {
-            customOptions(modelId, voicePrompt, sp)
+            customOptions(modelId, voicePrompt, autoSpeak, sp)
         }
         return if (saved || preferredRules.isEmpty()) base else TtsRuleOptions.applyPreferred(base, preferredRules)
     }
 
-    private fun customOptions(modelId: String, voicePrompt: String, sp: android.content.SharedPreferences): TtsRuleOptions = TtsRuleOptions(
+    private fun customOptions(modelId: String, voicePrompt: String, autoSpeak: String, sp: android.content.SharedPreferences): TtsRuleOptions = TtsRuleOptions(
         preset = "Custom",
         voicePrompt = voicePrompt,
+        autoSpeak = autoSpeak,
         codeBlocks = sp.getBoolean("dial_code_$modelId", false),
         acronyms = sp.getBoolean("dial_acronym_$modelId", false),
         mathSymbols = sp.getBoolean("dial_math_$modelId", false),
@@ -262,6 +273,7 @@ object TtsOptionsPrefs {
         sp.edit()
             .putString("preset_$modelId", options.preset)
             .putString("voice_prompt_$modelId", options.voicePrompt)
+            .putString("auto_speak_$modelId", options.autoSpeak)
             .putBoolean("dial_code_$modelId", options.codeBlocks)
             .putBoolean("dial_acronym_$modelId", options.acronyms)
             .putBoolean("dial_math_$modelId", options.mathSymbols)
@@ -291,6 +303,7 @@ fun TtsOptionsContent(
 ) {
     var voiceMenuExpanded by remember { mutableStateOf(false) }
     var presetMenuExpanded by remember { mutableStateOf(false) }
+    var autoSpeakMenuExpanded by remember { mutableStateOf(false) }
     var dialsExpanded by remember { mutableStateOf(false) }
 
     val accentGreen = Color(0xFF4DD0A7)
@@ -300,6 +313,81 @@ fun TtsOptionsContent(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        // Auto-Speak Output Dropdown
+        Text(
+            text = "Auto-Speak Output",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF9E9E9E),
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = cardBackground,
+                border = BorderStroke(1.dp, Color(0xFF333333)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { autoSpeakMenuExpanded = true },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Default.RecordVoiceOver,
+                            contentDescription = null,
+                            tint = accentGreen,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = options.autoSpeak,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                    }
+                    Icon(
+                        Icons.Default.ArrowDropDown,
+                        contentDescription = null,
+                        tint = Color.LightGray,
+                    )
+                }
+            }
+
+            DropdownMenu(
+                expanded = autoSpeakMenuExpanded,
+                onDismissRequest = { autoSpeakMenuExpanded = false },
+            ) {
+                listOf(
+                    TtsRuleOptions.AUTO_SPEAK_OFF,
+                    TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY,
+                    TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER,
+                ).forEach { mode ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = mode,
+                                fontSize = 13.sp,
+                                fontWeight = if (options.autoSpeak == mode) FontWeight.Bold else FontWeight.Normal,
+                                color = if (options.autoSpeak == mode) accentGreen else Color.White,
+                            )
+                        },
+                        onClick = {
+                            autoSpeakMenuExpanded = false
+                            onOptionsChanged(options.copy(autoSpeak = mode))
+                        },
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
         // Voice Prompt Dropdown (Phonon models only)
         if (showVoice && isPhononModel) {
             Text(
@@ -431,13 +519,15 @@ fun TtsOptionsContent(
                                 onOptionsChanged(options.copy(preset = "Custom"))
                                 dialsExpanded = true
                             } else {
-                                onOptionsChanged(TtsRuleOptions.fromPreset(presetName, options.voicePrompt))
+                                onOptionsChanged(TtsRuleOptions.fromPreset(presetName, options.voicePrompt, options.autoSpeak))
                             }
                         },
                     )
                 }
             }
         }
+
+
 
         Spacer(modifier = Modifier.height(14.dp))
 

@@ -52,6 +52,7 @@ internal class InferenceStream(
     val onVoiceTranscriptUpdated: (String) -> Unit,
     val onVisibleTextDelta: ((String, String) -> Unit)?,
     val onThinkingActiveChanged: ((Boolean) -> Unit)?,
+    val onThinkingTextDelta: ((String, String) -> Unit)? = null,
     val onInferenceCompleted: (MessageNode, String) -> Unit,
     val onInferenceFailed: ((Int, String) -> Unit)?,
     val onHubParkingStatus: ((HubParkingStatus?) -> Unit)?,
@@ -335,6 +336,8 @@ internal class InferenceStream(
                     val openIdx = indexOfThinkOpen(token)
                     val closeIdx = indexOfThinkClose(token)
                     var answerDelta: String? = null
+                    var thinkingDelta: String? = null
+                    var notifyThinkingClosed = false
                     when {
                         openIdx >= 0 && (closeIdx < 0 || openIdx < closeIdx) -> {
                             if (!inThinking && openIdx > 0) {
@@ -350,9 +353,11 @@ internal class InferenceStream(
                             val afterOpen = token.substring(openIdx + thinkOpenLen(token, openIdx))
                             val closeInRest = indexOfThinkClose(afterOpen)
                             if (closeInRest >= 0) {
-                                thinkingBuffer.append(afterOpen.substring(0, closeInRest))
+                                val thinkPiece = afterOpen.substring(0, closeInRest)
+                                thinkingBuffer.append(thinkPiece)
+                                thinkingDelta = thinkPiece
                                 inThinking = false
-                                if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
+                                if (thinkingNotified) notifyThinkingClosed = true
                                 val after = afterOpen.substring(closeInRest + thinkCloseLen(afterOpen, closeInRest))
                                 if (after.isNotBlank()) {
                                     textBuffer.append(after)
@@ -360,15 +365,18 @@ internal class InferenceStream(
                                 }
                             } else if (afterOpen.isNotBlank()) {
                                 thinkingBuffer.append(afterOpen)
+                                thinkingDelta = afterOpen
                             }
                         }
 
                         closeIdx >= 0 -> {
                             if (inThinking && closeIdx > 0) {
-                                thinkingBuffer.append(token.substring(0, closeIdx))
+                                val thinkPiece = token.substring(0, closeIdx)
+                                thinkingBuffer.append(thinkPiece)
+                                thinkingDelta = thinkPiece
                             }
                             inThinking = false
-                            if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
+                            if (thinkingNotified) notifyThinkingClosed = true
                             val after = token.substring(closeIdx + thinkCloseLen(token, closeIdx))
                             if (after.isNotBlank()) {
                                 textBuffer.append(after)
@@ -378,13 +386,14 @@ internal class InferenceStream(
 
                         inThinking -> {
                             thinkingBuffer.append(token)
+                            thinkingDelta = token
                             val early = tryEarlySalvageFromThinking(thinkingBuffer.toString())
                             if (early != null) {
                                 thinkingBuffer.clear()
                                 thinkingBuffer.append(early.first)
                                 textBuffer.append(early.second)
                                 inThinking = false
-                                if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
+                                if (thinkingNotified) notifyThinkingClosed = true
                                 answerDelta = early.second
                             }
                         }
@@ -399,6 +408,12 @@ internal class InferenceStream(
                     val visible = textBuffer.toString()
                     aiNode.text = visible
                     onVoiceTranscriptUpdated(visible)
+                    if (!thinkingDelta.isNullOrEmpty()) {
+                        onThinkingTextDelta?.invoke(thinkingDelta, thinkingBuffer.toString())
+                    }
+                    if (notifyThinkingClosed) {
+                        onThinkingActiveChanged?.invoke(false)
+                    }
                     if (!answerDelta.isNullOrEmpty()) {
                         onVisibleTextDelta?.invoke(answerDelta, visible)
                     }

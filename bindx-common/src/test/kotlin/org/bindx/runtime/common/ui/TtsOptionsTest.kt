@@ -54,4 +54,16 @@ class TtsOptionsTest {
         assertTrue(options.urlsPaths)
         assertTrue(options.homographs)
     }
+
+    @Test
+    fun autoSpeakDefaultsToOffAndCanBeSet() {
+        val defaultOptions = TtsRuleOptions.fromPreset("Casual")
+        assertEquals(TtsRuleOptions.AUTO_SPEAK_OFF, defaultOptions.autoSpeak)
+
+        val answerOnly = TtsRuleOptions.fromPreset("Developer", autoSpeak = TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY)
+        assertEquals(TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY, answerOnly.autoSpeak)
+
+        val thinkingAnswer = TtsRuleOptions.fromPreset("Custom", autoSpeak = TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER)
+        assertEquals(TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER, thinkingAnswer.autoSpeak)
+    }
 }

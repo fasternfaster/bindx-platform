@@ -1020,40 +1020,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Streams the reply into [aiNodeId] (edit-and-branch and retry share this). */
     private fun streamReply(client: BindXClient, aiNodeId: String, prompt: String) {
-        inferenceCoordinator.streamInference(
-            scope = viewModelScope,
-            client = client,
+        inferenceOrchestrator.streamReply(
+            hubClient = client,
             conversationTree = sessionCoordinator.conversationTree,
             aiNodeId = aiNodeId,
             prompt = prompt,
-            currentModelName = hubCoordinator.currentModelName,
-            availableModels = hubCoordinator.availableModels,
-            customSystemPrompt = promptCoordinator.effectiveSystemPromptForRequest(),
-            onDisplayRefresh = { onInferenceDisplayRefresh() },
-            onVoiceTranscriptUpdated = { text: String -> if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.aiVoiceTranscript = text },
-            onInferenceCompleted = { _, _: String ->
-                sessionCoordinator.saveCurrentSession()
-                requestSuffixCount()
+            onTtsPlayingNodeChanged = { id ->
+                voicePlaybackCoordinator.setPlayingNode(id)
+                ttsPlayingNodeId = id
             },
-            onInferenceRetrying = { _, _, message: String ->
-                if (voiceCoordinator.showVoiceOverlay) {
-                    voiceCoordinator.voiceState = LiveVoiceState.THINKING
-                    voiceCoordinator.updateWorkingHint(message)
-                }
-            },
-            onInferenceFailed = { _, message: String ->
-                sessionCoordinator.saveCurrentSession()
-                if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.onBindXInferenceFailed(message)
-            },
-            onGenerationStateChanged = { generating: Boolean ->
-                onInferenceGenerationStateChanged(generating)
-            },
-            onActiveInferenceModality = { modality: String? -> activeInferenceModality = modality },
-            onHubParkingStatus = { status -> hubParkingStatus = status },
-            onContextTokens = { count -> publishRuntimeContext(count) },
-            selectedImageGenModelId = hubCoordinator.selectedImageGenModelId,
-            visionLinked = hubCoordinator.visionLinked,
-            selectedVisionModelId = hubCoordinator.selectedVisionModelId,
         )
     }
 
