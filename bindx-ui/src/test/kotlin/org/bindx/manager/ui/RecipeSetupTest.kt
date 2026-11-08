@@ -1,6 +1,5 @@
 package org.bindx.manager.ui
 
-import androidx.compose.ui.graphics.Color
 import org.bindx.manager.ui.components.RecipeSetup
 import org.bindx.manager.ui.model.CatalogModel
 import org.junit.Assert.assertEquals
@@ -8,7 +7,15 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class RecipeSetupTest {
-    private fun model(id: String) = CatalogModel(id, id, "", Color.White, "", "", "1 GB", "", false, "", "")
+    private fun model(id: String) = CatalogModel(
+        id = id,
+        name = id,
+        modalityCode = "TEXT_LLM",
+        tier = "STANDARD",
+        sizeText = "1 GB",
+        description = "",
+        downloadUrl = "",
+    )
 
     @Test
     fun aRecipeModelOutsideTheCatalogIsNotSwappedForAnother() {

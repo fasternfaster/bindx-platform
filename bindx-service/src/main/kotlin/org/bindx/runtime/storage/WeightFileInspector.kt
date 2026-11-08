@@ -159,7 +159,18 @@ internal object WeightFileInspector {
         val slidingWindowPattern: List<Int>? = null,
         /** `<arch>.shortconv.l_cache`. Null when the file has no short conv. */
         val shortconvLCache: Int? = null,
-    )
+    ) {
+        /** Modality capability: tags declaring video comprehension or any-to-any omni processing. */
+        val seesVideo: Boolean
+            get() = tags.any {
+                it.equals("video", ignoreCase = true) ||
+                    it.equals("video-text-to-text", ignoreCase = true) ||
+                    it.equals("any-to-any", ignoreCase = true) ||
+                    it.equals("omni", ignoreCase = true) ||
+                    it.equals("lfm3-omni", ignoreCase = true) ||
+                    it.equals("lfm3-vl", ignoreCase = true)
+            }
+    }
 
     /**
      * Returns the routing modality for the given file, or null if not determinable.
@@ -598,8 +609,11 @@ internal object WeightFileInspector {
             val hasAudio =
                 metaStr.contains("audio_encoder") || metaStr.contains("audio_adapter") ||
                     metaStr.contains("audio_preprocessor") || metaStr.contains("end_of_audio")
+            val hasVideo =
+                metaStr.contains("video") || (hasVision && hasAudio)
             val modalities = mutableSetOf(Modality.TEXT_LLM)
             if (hasVision) modalities.add(Modality.VISION)
+            if (hasVideo) modalities.add(Lfm3Family.VIDEO_TAG)
             if (hasAudio) modalities.add(Modality.STT)
             return WeightFileInfo(
                 primaryModality = Modality.TEXT_LLM,
@@ -623,6 +637,8 @@ internal object WeightFileInspector {
         val hasAudio =
             fbStr.contains("audio_encoder") || fbStr.contains("audio_adapter") ||
                 fbStr.contains("audio_preprocessor")
+        val hasVideo =
+            fbStr.contains("video") || (hasVision && hasAudio)
         val hasLlm =
             fbStr.contains("prefill_decode") || fbStr.contains("embedder") ||
                 fbStr.contains("tflite") || fbStr.contains("model_type")
@@ -631,6 +647,7 @@ internal object WeightFileInspector {
         }
         val modalities = mutableSetOf(Modality.TEXT_LLM)
         if (hasVision) modalities.add(Modality.VISION)
+        if (hasVideo) modalities.add(Lfm3Family.VIDEO_TAG)
         if (hasAudio) modalities.add(Modality.STT)
         return WeightFileInfo(
             primaryModality = Modality.TEXT_LLM,
@@ -844,8 +861,11 @@ internal object WeightFileInspector {
                 it.contains("audio_encoder") || it.contains("audio_preprocessor") ||
                     it.contains("audio_adapter")
             }
+        val hasVideo =
+            entries.any { it.contains("video") } || (hasVision && hasAudio)
         val modalities = mutableSetOf(Modality.TEXT_LLM)
         if (hasVision) modalities.add(Modality.VISION)
+        if (hasVideo) modalities.add(Lfm3Family.VIDEO_TAG)
         if (hasAudio) modalities.add(Modality.STT)
         return WeightFileInfo(
             primaryModality = Modality.TEXT_LLM,

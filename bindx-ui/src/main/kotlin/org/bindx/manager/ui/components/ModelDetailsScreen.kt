@@ -314,7 +314,7 @@ fun ModelDetailsScreen(
                     // Line 1: Header (Model Name + Modality Badge)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.Top,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
@@ -322,9 +322,9 @@ fun ModelDetailsScreen(
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             fontSize = 16.sp,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
+                            modifier = Modifier.weight(1f),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Row(
@@ -344,6 +344,7 @@ fun ModelDetailsScreen(
                                 modalityCode = model.modalityCode,
                                 taskTag = model.taskTag,
                                 taskColor = model.taskColor,
+                                modalitiesCsv = model.modalitiesCsv,
                             )
                         }
                     }
@@ -451,7 +452,7 @@ fun ModelDetailsScreen(
 
             // Modality Flow Graphic
             CommonModalityFlowGraphic(
-                tags = listOf(model.modalityCode),
+                tags = model.displayTags,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -495,7 +496,8 @@ fun ModelDetailsScreen(
                                         else -> "N/A"
                                     }
                                     val devStr = if (bm.device.isNotBlank()) " (${bm.device})" else ""
-                                    Text("• $soc$devStr: $stat", fontSize = 11.sp, color = Color(0xFFB0BEC5))
+                                    val srcStr = if (bm.source.isNotBlank()) " [Src: ${bm.source}]" else ""
+                                    Text("• $soc$devStr: $stat$srcStr", fontSize = 11.sp, color = Color(0xFFB0BEC5))
                                 }
                             }
                         }

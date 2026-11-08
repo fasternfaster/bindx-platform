@@ -36,14 +36,20 @@ fun modalityExplainer(modalityCode: String, taskTag: String = ""): Pair<String, 
     when (modalityCode.trim().uppercase().replace('-', '_').replace(' ', '_')) {
         "TEXT_LLM", "TEXT", "LLM", "TEXT_GENERATION" ->
             "Text Generation (LLM)" to "Generates text responses, conversational reasoning, and summaries using local on-device autoregressive generation."
-        "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT" ->
+        "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" ->
             "Vision & Multimodal Understanding" to "Processes images and visual frames alongside text to understand visual scenes, answer questions, and extract context."
+        "VIDEO" ->
+            "Video Understanding" to "Processes multi-frame video clips and visual sequences alongside text on-device for temporal scene comprehension."
         "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" ->
             "Speech-to-Text (STT)" to "Transcribes spoken voice audio into text on-device for live dictation, commands, and real-time conversation."
         "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO" ->
             "Text-to-Speech (TTS)" to "Synthesizes natural-sounding speech audio from text tokens in real time without network connectivity."
         "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE" ->
             "Text-to-Image Generation" to "Generates high-resolution images from descriptive text prompts directly on your device GPU/NPU."
+        "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" ->
+            "Image Editing & Inpainting" to "Modifies or regenerates image regions and masks using local diffusion models."
+        "EMBEDDINGS", "FEATURE_EXTRACTION" ->
+            "Embeddings" to "Generates dense vector embeddings for semantic search and retrieval."
         else -> {
             val label = if (taskTag.isNotBlank()) taskTag else modalityCode
             "$label Modality" to "Executes specialized on-device machine learning inference for $label tasks."
@@ -69,48 +75,88 @@ fun gatedModelExplainer(hasToken: Boolean): Pair<String, String> = if (hasToken)
 }
 
 /**
- * Common interactive Modality Badge.
+ * Common interactive Modality Badge supporting single and multimodal models with internal icons.
  */
 @Composable
 fun CommonModalityBadge(
     modalityCode: String,
-    taskTag: String,
+    taskTag: String = "",
     taskColor: Color = commonModalityColor(modalityCode),
+    modalitiesCsv: String = "",
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
 ) {
+    val tags = ModalityTags.of(modalityCode, modalitiesCsv)
+    val isMulti = tags.size > 1
     var showDialog by remember { mutableStateOf(false) }
 
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = taskColor.copy(alpha = 0.18f),
-        border = BorderStroke(1.dp, taskColor.copy(alpha = 0.45f)),
-        modifier = modifier.clickable {
-            if (onClick != null) onClick() else showDialog = true
-        },
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+    if (isMulti) {
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = MultimodalWhite.copy(alpha = 0.10f),
+            border = BorderStroke(1.dp, MultimodalWhite.copy(alpha = 0.85f)),
+            modifier = modifier.clickable {
+                if (onClick != null) onClick() else showDialog = true
+            },
         ) {
-            Icon(
-                painter = painterResource(id = commonModalityIcon(modalityCode)),
-                contentDescription = null,
-                tint = taskColor,
-                modifier = Modifier.size(11.dp),
-            )
-            Spacer(modifier = Modifier.width(3.dp))
-            Text(
-                text = if (taskTag.isNotBlank()) taskTag else commonModalityFace(modalityCode).first,
-                color = taskColor,
-                fontWeight = FontWeight.Bold,
-                fontSize = 10.sp,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = "Multimodal",
+                    color = MultimodalWhite,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                tags.forEach { tag ->
+                    Icon(
+                        painter = painterResource(id = commonModalityIcon(tag)),
+                        contentDescription = null,
+                        tint = commonModalityColor(tag),
+                        modifier = Modifier.padding(horizontal = 1.dp).size(11.dp),
+                    )
+                }
+            }
+        }
+    } else {
+        val effectiveColor = if (taskColor != MultimodalWhite) taskColor else commonModalityColor(modalityCode)
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = effectiveColor.copy(alpha = 0.18f),
+            border = BorderStroke(1.dp, effectiveColor.copy(alpha = 0.45f)),
+            modifier = modifier.clickable {
+                if (onClick != null) onClick() else showDialog = true
+            },
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Icon(
+                    painter = painterResource(id = commonModalityIcon(modalityCode)),
+                    contentDescription = null,
+                    tint = effectiveColor,
+                    modifier = Modifier.size(11.dp),
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                    text = if (taskTag.isNotBlank() && taskTag != "Multimodal") taskTag else commonModalityFace(modalityCode).first,
+                    color = effectiveColor,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                )
+            }
         }
     }
 
     if (showDialog && onClick == null) {
-        val (title, desc) = modalityExplainer(modalityCode, taskTag)
+        val (title, desc) = if (isMulti) {
+            "Multimodal Architecture" to ("Processes and correlates multiple modalities (" + tags.joinToString(", ") { commonModalityFace(it).first } + ") in a unified local neural network pipeline.")
+        } else {
+            modalityExplainer(modalityCode, taskTag)
+        }
         InfoTooltipDialog(title = title, infoText = desc, onDismiss = { showDialog = false })
     }
 }

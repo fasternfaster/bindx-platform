@@ -355,15 +355,42 @@ class ModelDownloadWorker(
         val sidecarJson = inputData.getString(KEY_SIDECAR_JSON) ?: return Result.failure()
 
         try {
-            val existingFile = root.findFile("$modelId.gguf")
+            val targetDirName = inputData.getString(KEY_TARGET_DIR_NAME)?.ifBlank { null } ?: modelId
+            var targetDir = root.findFile(targetDirName)
+            if (targetDir != null && !targetDir.isDirectory) {
+                return Result.failure()
+            }
+            if (targetDir == null) {
+                targetDir = root.createDirectory(targetDirName) ?: return Result.failure()
+            }
+
+            val rawFileName = modelUrl.substringBefore('?').substringBefore('#').substringAfterLast('/')
+            val fileName = when {
+                rawFileName.endsWith(".gguf", ignoreCase = true) -> rawFileName
+                rawFileName.endsWith(".bin", ignoreCase = true) -> rawFileName
+                rawFileName.endsWith(".onnx", ignoreCase = true) -> rawFileName
+                rawFileName.endsWith(".safetensors", ignoreCase = true) -> rawFileName
+                rawFileName.endsWith(".litertlm", ignoreCase = true) -> rawFileName
+                rawFileName.endsWith(".tflite", ignoreCase = true) -> rawFileName
+                else -> "$modelId.gguf"
+            }
+
+            val existingFile = targetDir.findFile(fileName)
             if (existingFile != null && existingFile.length() > 0) {
+                val manifestFile = targetDir.findFile(MANIFEST_FILE_NAME) ?: targetDir.createFile("application/json", MANIFEST_FILE_NAME)
+                if (manifestFile != null) {
+                    applicationContext.contentResolver.openOutputStream(manifestFile.uri, "wt")?.use { os ->
+                        os.write(generateBindxJson(sidecarJson, modelId, displayName, fileName).toByteArray(Charsets.UTF_8))
+                        os.flush()
+                    }
+                }
                 return Result.success()
             } else if (existingFile != null) {
                 existingFile.delete()
             }
 
             val weightFile =
-                root.createFile("application/octet-stream", "$modelId.gguf")
+                targetDir.createFile("application/octet-stream", fileName)
                     ?: return Result.failure()
 
             val authToken = inputData.getString(KEY_AUTH_TOKEN)
@@ -419,14 +446,11 @@ class ModelDownloadWorker(
                 }
             }
 
-            val existingSidecar = root.findFile("$modelId.json")
-            existingSidecar?.delete()
-
-            val sidecarFile =
-                root.createFile("application/json", "$modelId.json")
-                    ?: return Result.failure()
-            applicationContext.contentResolver.openOutputStream(sidecarFile.uri, "wt")?.use { os ->
-                os.write(sidecarJson.toByteArray(Charsets.UTF_8))
+            val manifestContent = generateBindxJson(sidecarJson, modelId, displayName, fileName)
+            val manifestFile = targetDir.createFile("application/json", MANIFEST_FILE_NAME)
+                ?: return Result.failure()
+            applicationContext.contentResolver.openOutputStream(manifestFile.uri, "wt")?.use { os ->
+                os.write(manifestContent.toByteArray(Charsets.UTF_8))
                 os.flush()
             }
 
@@ -436,6 +460,33 @@ class ModelDownloadWorker(
             val reason = "Download error for $displayName: ${e.message ?: e.javaClass.simpleName}"
             showFailureNotification(displayName, reason)
             return Result.failure(workDataOf(KEY_ERROR_MESSAGE to reason))
+        }
+    }
+
+    private fun generateBindxJson(
+        sidecarJson: String,
+        modelId: String,
+        displayName: String,
+        weightFileName: String,
+    ): String {
+        return try {
+            val obj = JSONObject(sidecarJson)
+            if (!obj.has("manifest_version")) obj.put("manifest_version", 1)
+            if (!obj.has("id")) obj.put("id", modelId)
+            if (!obj.has("display_name")) obj.put("display_name", displayName)
+            if (!obj.has("entry_points")) {
+                val ep = JSONObject()
+                ep.put("model", weightFileName)
+                obj.put("entry_points", ep)
+            }
+            obj.toString()
+        } catch (_: Exception) {
+            JSONObject().apply {
+                put("manifest_version", 1)
+                put("id", modelId)
+                put("display_name", displayName)
+                put("entry_points", JSONObject().apply { put("model", weightFileName) })
+            }.toString()
         }
     }
 

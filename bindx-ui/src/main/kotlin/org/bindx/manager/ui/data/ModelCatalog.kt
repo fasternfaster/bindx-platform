@@ -78,11 +78,7 @@ object ModelCatalog {
         val modality = o.optString("modality").ifBlank { "TEXT_LLM" }
         val rawTier = o.optString("tier").ifBlank { "STANDARD" }
         val tier = if (rawTier in TIERS) rawTier else "STANDARD"
-        val taskTag = o.optString("task_tag").ifBlank { "Model" }
-        val taskColorHex = o.optString("task_color").ifBlank { "#7C4DFF" }
         val sizeText = o.optString("size_text").ifBlank { "N/A" }
-        val compatibilityBadge = o.optString("compatibility_badge").ifBlank { "Generic" }
-        val isFeatured = o.optBoolean("featured", false)
         val description = o.optString("description").ifBlank { name }
         val targetSoc = o.optString("target_soc").ifBlank { o.optString("soc") }.takeIf { it.isNotBlank() }
 
@@ -117,18 +113,15 @@ object ModelCatalog {
         CatalogModel(
             id = id,
             name = name,
-            taskTag = taskTag,
-            taskColor = color(taskColorHex, "payload.task_color"),
             modalityCode = modality,
             tier = tier,
             sizeText = sizeText,
-            compatibilityBadge = compatibilityBadge,
-            isFeatured = isFeatured,
             description = description,
             downloadUrl = url,
             packageFiles = packageFiles,
             manifestJson = manifestJson,
             targetSoc = targetSoc,
+            modalitiesCsv = o.optString("modalities_csv", ""),
         )
     }.getOrNull()
 
@@ -200,6 +193,7 @@ object ModelCatalog {
                 val resolution = bObj.optString("resolution")
                 val device = bObj.optString("device")
                 val notes = bObj.optString("notes")
+                val source = bObj.optString("source")
                 benchmarks[socKey] = ModelBenchmark(
                     tokensPerSec = tps,
                     latencyMs = latency,
@@ -209,6 +203,7 @@ object ModelCatalog {
                     resolution = resolution,
                     device = device,
                     notes = notes,
+                    source = source,
                 )
             }
         }
@@ -221,7 +216,6 @@ object ModelCatalog {
         }
         val targetSoc = o.optString("target_soc").ifBlank { o.optString("soc") }.takeIf { it.isNotBlank() } ?: manifestSoc
 
-        if (!o.has("featured") || o.opt("featured") !is Boolean) fail("$at.featured must be true or false")
         val variantsList = mutableListOf<org.bindx.manager.ui.model.ModelVariant>()
         val variantsArr = o.optJSONArray("variants")
         if (variantsArr != null) {
@@ -249,13 +243,9 @@ object ModelCatalog {
         return CatalogModel(
             id = o.str("id", at),
             name = o.str("name", at),
-            taskTag = o.str("task_tag", at),
-            taskColor = color(o.str("task_color", at), "$at.task_color"),
             modalityCode = o.str("modality", at),
             tier = tier,
             sizeText = o.str("size_text", at),
-            compatibilityBadge = o.str("compatibility_badge", at),
-            isFeatured = o.getBoolean("featured"),
             description = o.str("description", at),
             downloadUrl = url,
             packageFiles = packageFiles,
@@ -270,6 +260,7 @@ object ModelCatalog {
             variants = variantsList,
             isGated = o.optBoolean("is_gated", false),
             sttMode = o.optString("stt_mode", ""),
+            modalitiesCsv = o.optString("modalities_csv", ""),
         )
     }
 

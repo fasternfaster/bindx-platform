@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -138,9 +139,16 @@ fun ModelCatalogCard(
     }
 
     var hfDetails by remember { mutableStateOf<HuggingFaceRepoDetails?>(null) }
+    var isRemoteAvailable by remember { mutableStateOf(true) }
     LaunchedEffect(repoId) {
         if (repoId.isNotBlank()) {
             hfDetails = HuggingFaceMarketplace.fetchRepoDetails(repoId)
+        }
+    }
+    LaunchedEffect(selectedVariant.downloadUrl, model.downloadUrl, isInstalled) {
+        val checkUrl = selectedVariant.downloadUrl.ifBlank { model.downloadUrl }
+        if (checkUrl.isNotBlank() && !isInstalled) {
+            isRemoteAvailable = HuggingFaceMarketplace.probeDownloadUrl(checkUrl)
         }
     }
 
@@ -185,6 +193,7 @@ fun ModelCatalogCard(
                         modalityCode = model.modalityCode,
                         taskTag = model.taskTag,
                         taskColor = model.taskColor,
+                        modalitiesCsv = model.modalitiesCsv,
                     )
                 }
             }
@@ -348,6 +357,19 @@ fun ModelCatalogCard(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF00B0FF),
+                            )
+                        }
+                    } else if (!isRemoteAvailable) {
+                        IconButton(
+                            onClick = {},
+                            enabled = false,
+                            modifier = Modifier.size(26.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Warning,
+                                contentDescription = "Remote model asset not yet available on Hugging Face",
+                                tint = Color(0xFFF59E0B),
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     } else {

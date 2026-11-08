@@ -23,9 +23,9 @@
 
         std::string metadataJson;
         {
-            std::ifstream metaIn(dir + "/metadata.json");
+            std::ifstream metaIn(dir + "/bindx.json");
             if (!metaIn.is_open()) {
-                __android_log_print(ANDROID_LOG_ERROR, TAG, "Missing metadata.json in %s", dir.c_str());
+                __android_log_print(ANDROID_LOG_ERROR, TAG, "Missing bindx.json in %s", dir.c_str());
                 return false;
             }
             metadataJson.assign((std::istreambuf_iterator<char>(metaIn)), std::istreambuf_iterator<char>());

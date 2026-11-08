@@ -185,4 +185,27 @@ object HuggingFaceMarketplace {
         }
         results
     }
+    private val reachabilityCache = ConcurrentHashMap<String, Boolean>()
+
+    suspend fun probeDownloadUrl(url: String): Boolean = withContext(Dispatchers.IO) {
+        if (url.isBlank()) return@withContext false
+        val cleanUrl = url.trim()
+        val cached = reachabilityCache[cleanUrl]
+        if (cached != null) return@withContext cached
+
+        try {
+            val conn = URL(cleanUrl).openConnection() as HttpURLConnection
+            conn.requestMethod = "HEAD"
+            conn.connectTimeout = 3000
+            conn.readTimeout = 3000
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("User-Agent", "BindX-Android/1.0")
+            val code = conn.responseCode
+            val reachable = code in 200..399
+            reachabilityCache[cleanUrl] = reachable
+            reachable
+        } catch (_: Exception) {
+            true
+        }
+    }
 }

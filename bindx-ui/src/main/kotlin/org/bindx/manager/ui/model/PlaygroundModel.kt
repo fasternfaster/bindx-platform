@@ -139,13 +139,6 @@ object ModalityClassifier {
     ): Boolean {
         if (detectModality(modelId, declaredModality) == Modality.VISION) return true
         val csv = modalitiesCsv.orEmpty().uppercase()
-        if (csv.contains(Modality.VISION) || csv.contains("MULTIMODAL")) return true
-        val lower = modelId.lowercase()
-        return lower.contains("vision") ||
-            lower.contains("minicpm") ||
-            lower.contains("llava") ||
-            lower.contains("vl-") ||
-            lower.contains("gemma-4") ||
-            lower.contains("gemma4")
+        return csv.contains(Modality.VISION) || csv.contains("MULTIMODAL")
     }
 }

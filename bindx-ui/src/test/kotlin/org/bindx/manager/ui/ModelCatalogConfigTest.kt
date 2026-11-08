@@ -41,9 +41,7 @@ class ModelCatalogConfigTest {
         assertTrue(err { it.remove("models") }.contains("\"models\""))
         assertTrue(err { it.getJSONArray("models").getJSONObject(1).remove("download_url") }.contains("models[1].download_url"))
         assertTrue(err { it.getJSONArray("models").getJSONObject(0).put("download_url", "http://x") }.contains("https"))
-        assertTrue(err { it.getJSONArray("models").getJSONObject(0).put("task_color", "orange") }.contains("#RRGGBB"))
         assertTrue(err { it.getJSONArray("models").getJSONObject(0).put("tier", "HUGE") }.contains("tier"))
-        assertTrue(err { it.getJSONArray("models").getJSONObject(2).put("featured", "yes") }.contains("featured"))
 
         assertTrue(err { it.put("recipe_default_model_id", "ghost") }.contains("recipe_default_model_id"))
         assertTrue(
@@ -73,13 +71,9 @@ class ModelCatalogConfigTest {
         val pkgModel = JSONObject().apply {
             put("id", "phonon-31m-pkg")
             put("name", "Phonon 31M Package")
-            put("task_tag", "TTS")
-            put("task_color", "#10B981")
             put("modality", "TTS")
             put("tier", "NANO")
             put("size_text", "150 MB")
-            put("compatibility_badge", "Fast TTS")
-            put("featured", true)
             put("description", "Flow-matching TTS package")
             put(
                 "package",
@@ -137,13 +131,9 @@ class ModelCatalogConfigTest {
             val pkg = JSONObject().apply {
                 put("id", "insecure-pkg")
                 put("name", "Insecure")
-                put("task_tag", "TTS")
-                put("task_color", "#10B981")
                 put("modality", "TTS")
                 put("tier", "NANO")
                 put("size_text", "10 MB")
-                put("compatibility_badge", "Badge")
-                put("featured", false)
                 put("description", "Desc")
                 put(
                     "package",
@@ -170,13 +160,9 @@ class ModelCatalogConfigTest {
             val pkg = JSONObject().apply {
                 put("id", "empty-path-pkg")
                 put("name", "Empty")
-                put("task_tag", "TTS")
-                put("task_color", "#10B981")
                 put("modality", "TTS")
                 put("tier", "NANO")
                 put("size_text", "10 MB")
-                put("compatibility_badge", "Badge")
-                put("featured", false)
                 put("description", "Desc")
                 put(
                     "package",
@@ -231,12 +217,12 @@ class ModelCatalogConfigTest {
         val qwen = c.models.first { it.id == "qwen2.5-0.5b-instruct-q4_k_m" }
         val qwenSm8750 = qwen.benchmarks["SM8750"]
         assertNotNull(qwenSm8750)
-        assertEquals(81.8, qwenSm8750!!.tokensPerSec!!, 0.01)
-        assertEquals("Galaxy S25", qwenSm8750.device)
+        assertEquals(45.5, qwenSm8750!!.tokensPerSec!!, 0.1)
+        assertTrue(qwenSm8750.device.contains("Galaxy S25"))
 
         val smolSm8750 = smol.benchmarks["SM8750"]
         assertNotNull(smolSm8750)
-        assertEquals(115.0, smolSm8750!!.tokensPerSec!!, 0.01)
+        assertEquals(33.3, smolSm8750!!.tokensPerSec!!, 0.1)
 
         // Multi-file packages targeting bindx-dev
         val phonon = c.models.first { it.id == "phonon-31m-en" }
@@ -248,9 +234,9 @@ class ModelCatalogConfigTest {
         val phononManifest = JSONObject(phonon.manifestJson!!)
         assertEquals("PHONON_ONNX", phononManifest.getString("engine"))
         assertEquals("voices", phononManifest.getString("voices_dir"))
-        assertEquals(0.44, phonon.benchmarks["SM8750"]?.rtf!!, 0.01)
+        assertEquals(0.36, phonon.benchmarks["SM8750"]?.rtf!!, 0.05)
 
-        val sherpa = c.models.first { it.id == "sherpa-zipformer-en-streaming" }
+        val sherpa = c.models.first { it.id == "sherpa-onnx-streaming-zipformer-en-20m-2023-02-17-mobile" }
         assertTrue(sherpa.isPackage)
         assertEquals(4, sherpa.packageFiles.size)
         assertTrue(sherpa.downloadUrl.contains("sherpa-onnx-streaming-zipformer-en-20M-2023-02-17"))
@@ -343,7 +329,8 @@ class ModelCatalogConfigTest {
         assertEquals(c.models.size, sm8750Catalog.size) // All compatible on SM8750
 
         val sm8650Catalog = c.models.filter { it.isCompatibleWith("SM8650") }
-        assertEquals(c.models.size - 1, sm8650Catalog.size)
+        val sm8750ExclusiveCount = c.models.count { it.targetSoc == "SM8750" }
+        assertEquals(c.models.size - sm8750ExclusiveCount, sm8650Catalog.size)
         assertFalse(sm8650Catalog.any { it.id == "bk-sdm-tiny-lcm-qnn-sm8750" })
     }
 

@@ -300,6 +300,11 @@ internal object ScannedModelAssembler {
             val resolvedModelId = index.resolveModelId(sidecar, baseName, file.parentDirName, shardInfo, dirMetadataSidecar)
 
             val existingModalitiesCsv = sidecar?.modalitiesCsv?.ifBlank { dirMetadataSidecar?.modalitiesCsv }.orEmpty()
+            val seesVideo =
+                baseInfo?.seesVideo == true ||
+                    projectorInfo?.seesVideo == true ||
+                    lfm3Variant?.seesVideo == true
+
             val resolvedModalitiesCsv =
                 if (matchingProjector != null) {
                     projectorModalitiesCsv(
@@ -308,7 +313,7 @@ internal object ScannedModelAssembler {
                         projectorHasAudio = projectorInfo?.hasAudioEncoder == true,
                         // An mmproj without the key predates the flag and is a vision projector.
                         projectorHasVision = projectorInfo?.hasVisionEncoder ?: (projectorInfo?.hasAudioEncoder != true),
-                        seesVideo = lfm3Variant?.seesVideo == true,
+                        seesVideo = seesVideo,
                         projectorSpeaks = projectorInfo?.hasGenAudioEncoder == true,
                     )
                 } else if (weightInfo != null && weightInfo.modalities.isNotEmpty()) {

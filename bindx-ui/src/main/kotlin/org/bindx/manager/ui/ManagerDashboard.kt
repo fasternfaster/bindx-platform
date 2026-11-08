@@ -408,7 +408,7 @@ fun ManagerDashboard(
                                 else -> cleanUrl.substringAfterLast('.', "").uppercase()
                             }
                             ModelListKeys(
-                                tags = ModalityTags.of(m.modalityCode),
+                                tags = ModalityTags.of(m.modalityCode, m.modalitiesCsv),
                                 name = m.name,
                                 sizeBytes = sizeTextToBytes(m.sizeText),
                                 format = fmt,
@@ -489,13 +489,9 @@ fun ManagerDashboard(
                                         val converted = CatalogModel(
                                             id = liveModel.id.replace("/", "-"),
                                             name = liveModel.name,
-                                            taskTag = "Text Gen",
-                                            taskColor = Color(0xFFF59E0B),
                                             modalityCode = "TEXT_LLM",
                                             tier = "SMALL",
                                             sizeText = liveModel.estimatedSizeText,
-                                            compatibilityBadge = "Live from Hugging Face",
-                                            isFeatured = false,
                                             description = "Downloaded from Hugging Face marketplace",
                                             downloadUrl = liveModel.downloadUrl ?: "",
                                         )

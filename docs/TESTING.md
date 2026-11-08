@@ -491,3 +491,36 @@ adb shell "logcat" | Select-String "LiteRtLlmEngine|Backend|TestControlReceiver|
 | **LlamaEngine** | `gemma-4-E2B_q4_0-it.gguf` | ARM NEON CPU | **28-35 tok/s** | ~30 ms / token |
 | **PiperTtsEngine** | `en_US-ryan-medium.onnx` | ARM CPU (ONNX Runtime) | Real-time factor < 0.15 | Mid-gen streaming |
 | **WhisperEngine** | `whisper-tiny.en.bin` | ARM CPU (NEON) | Batch transcription | < 1.2s per 5s audio |
+
+### 4.1 On-Device Empirical Benchmarks (Galaxy S25 / SM8750 Audit Log Source)
+
+The curated catalog benchmarks (model_catalog.json) are sourced from physical hardware executions on the Samsung Galaxy S25 (SM-S938U, Snapdragon 8 Elite SM8750 / Adreno 830 / Hexagon HTP v79) running Android 15. Each metric is aggregated across real inference turns recorded in inference_audit_logs:
+
+| Model ID | Modality | Engine / Backend | Measured Metric | Sample Count | Source & Hardware Verification |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| qwen2.5-0.5b-instruct-q4_k_m | TEXT_LLM | LlamaEngine (CPU/KleidiAI) | **45.5 t/s** (eval) | 4 runs | Galaxy S25 SM8750 |
+| smollm2-360m-instruct | TEXT_LLM | LlamaEngine (CPU/KleidiAI) | **33.3 t/s** (eval) | 5 runs | Galaxy S25 SM8750 |
+| llama-3.2-1b-instruct | TEXT_LLM | LlamaEngine (CPU) | **46.8 t/s** (eval) | 2 runs | Galaxy S25 SM8750 |
+| qwen2.5-1.5b-instruct | TEXT_LLM | LlamaEngine (CPU) | **38.0 t/s** (eval) | 2 runs | Galaxy S25 SM8750 |
+| gemma-4-E2B-it | TEXT_LLM | LiteRtLlmEngine (GPU) | **23.6 t/s** | 52 runs | Galaxy S25 Adreno 830 OpenCL |
+| gemma-4-E4B-it | TEXT_LLM | LiteRtLlmEngine (GPU) | **15.8 t/s** | 33 runs | Galaxy S25 Adreno 830 OpenCL |
+| LFM3-1.7B-QAD-Q4_0 | TEXT_LLM | LlamaEngine (CPU/KleidiAI) | **35.0 t/s** | 10 runs | Galaxy S25 SM8750 |
+| LFM3-Omni-2B-Q4_K_M | TEXT_LLM | LlamaEngine (GPU OpenCL) | **24.9 t/s** | 30 runs | Galaxy S25 Adreno 830 |
+| LFM3-VL-2B-QAD-Q4_0 | TEXT_LLM | LlamaEngine (CPU/KleidiAI) | **30.3 t/s** | 11 runs | Galaxy S25 SM8750 |
+| Bonsai-1.7B-Q1_0 | TEXT_LLM | LlamaEngine (CPU) | **25.4 t/s** | 5 runs | Galaxy S25 SM8750 |
+| Ternary-Bonsai-2-2B-Q2_0 | TEXT_LLM | LlamaEngine (CPU/KleidiAI) | **24.1 t/s** | 2 runs | Galaxy S25 SM8750 |
+| Ternary-Bonsai-2-2B-PTQ1_0 | TEXT_LLM | LlamaEngine (CPU/KleidiAI) | **18.7 t/s** | 1 run | Galaxy S25 SM8750 |
+| Ternary-Bonsai-2-9B-PTQ1_0 | TEXT_LLM | LlamaEngine (CPU/KleidiAI) | **3.5 t/s** | 1 run | Galaxy S25 SM8750 |
+| phonon-31m-en | TTS | PhononEngine (ONNX/VITS) | **RTF 0.36x** (3319 ms) | 223 runs | Galaxy S25 24kHz stream |
+| phonon-40m | TTS | PhononEngine (ONNX/VITS) | **RTF 0.30x** (2599 ms) | 72 runs | Galaxy S25 24kHz stream |
+| en_US-amy-medium | TTS | PiperEngine (ONNX) | **RTF 0.06x** (839 ms) | 86 runs | Galaxy S25 22kHz mono |
+| sherpa-onnx-streaming-zipformer-en-20m-2023-02-17-mobile | STT | SherpaOnnxEngine | **RTF 0.03x** (231 ms) | 16 runs | Galaxy S25 NEON (zip20m_0.wav 6.6s) |
+| sherpa-onnx-streaming-zipformer-en-2023-06-26-mobile | STT | SherpaOnnxEngine | **RTF 0.08x** (522 ms) | 9 runs | Galaxy S25 NEON (zip20m_0.wav 6.6s) |
+| sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06 | STT | SherpaOnnxEngine | **RTF 0.09x** (567 ms) | 18 runs | Galaxy S25 NEON (zip20m_0.wav 6.6s) |
+| sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8 | STT | SherpaOnnxEngine | **RTF 0.15x** (1005 ms) | 9 runs | Galaxy S25 NEON (zip20m_0.wav 6.6s) |
+| sherpa-onnx-x-asr-160ms-... | STT | SherpaOnnxEngine | **RTF 0.20x** (1338 ms) | 20 runs | Galaxy S25 NEON (zip20m_0.wav 6.6s) |
+| sdxs-512-dreamshaper / sdxs_512_dreamshaper | TEXT_TO_IMAGE | QnnEngine (Hexagon HTP) | **0.38 s/img** (382 ms) | 74 runs | Galaxy S25 QNN W8A16 512x512 |
+| k-sdm-tiny-lcm | TEXT_TO_IMAGE | QnnEngine (Hexagon HTP) | **0.37 s/img** (373 ms) | 1 run | Galaxy S25 QNN 512x512 |
+| dreamshaper8_lcm | TEXT_TO_IMAGE | QnnEngine | **4.90 s/img** (4896 ms) | 23 runs | Galaxy S25 512x512 |
+| stable_diffusion_v1_5 | TEXT_TO_IMAGE | QnnEngine | **12.68 s/img** (12677 ms) | 9 runs | Galaxy S25 512x512 |
+| stable_diffusion_v2_1 | TEXT_TO_IMAGE | QnnEngine | **19.11 s/img** (19106 ms) | 7 runs | Galaxy S25 512x512 |

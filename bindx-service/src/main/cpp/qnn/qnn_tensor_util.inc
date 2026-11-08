@@ -91,13 +91,30 @@ struct DiffusionStageFiles {
 };
 
 static bool resolveDiffusionStageFiles(const std::string& metadataJson, DiffusionStageFiles& out, std::string& error) {
-    const size_t modelFilesPos = metadataJson.find("\"model_files\"");
-    if (modelFilesPos == std::string::npos) {
-        error = "metadata.json has no model_files";
+    size_t filesPos = metadataJson.find("\"entry_points\"");
+    if (filesPos == std::string::npos) {
+        filesPos = metadataJson.find("\"model_files\"");
+    }
+    if (filesPos == std::string::npos) {
+        error = "bindx.json has no entry_points or model_files";
         return false;
     }
+    static const std::regex entryPointVal(":\\s*\"([^\"/\\\\]+\\.bin)\"");
+    for (std::sregex_iterator it(metadataJson.begin() + static_cast<std::ptrdiff_t>(filesPos), metadataJson.end(), entryPointVal), end;
+         it != end; ++it) {
+        const std::string name = (*it)[1].str();
+        std::string lower = name;
+        std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+        if (lower.find("text_encoder") != std::string::npos) {
+            if (out.textEncoder.empty()) out.textEncoder = name;
+        } else if (lower.find("unet") != std::string::npos) {
+            if (out.unet.empty()) out.unet = name;
+        } else if (lower.find("vae") != std::string::npos && lower.find("encoder") == std::string::npos) {
+            if (out.vae.empty()) out.vae = name;
+        }
+    }
     static const std::regex binKey("\"([^\"/\\\\]+\\.bin)\"\\s*:");
-    for (std::sregex_iterator it(metadataJson.begin() + static_cast<std::ptrdiff_t>(modelFilesPos), metadataJson.end(), binKey), end;
+    for (std::sregex_iterator it(metadataJson.begin() + static_cast<std::ptrdiff_t>(filesPos), metadataJson.end(), binKey), end;
          it != end; ++it) {
         const std::string name = (*it)[1].str();
         std::string lower = name;
@@ -111,7 +128,7 @@ static bool resolveDiffusionStageFiles(const std::string& metadataJson, Diffusio
         }
     }
     if (out.textEncoder.empty() || out.unet.empty() || out.vae.empty()) {
-        error = "metadata.json model_files must name a text_encoder, unet and vae .bin (found te='" + out.textEncoder +
+        error = "manifest must name a text_encoder, unet and vae .bin (found te='" + out.textEncoder +
                 "' unet='" + out.unet + "' vae='" + out.vae + "')";
         return false;
     }

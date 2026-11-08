@@ -18,6 +18,7 @@ data class ModelBenchmark(
     val resolution: String = "",
     val device: String = "",
     val notes: String = "",
+    val source: String = "",
 )
 
 data class ModelVariant(
@@ -35,13 +36,9 @@ data class ModelVariant(
 data class CatalogModel(
     val id: String,
     val name: String,
-    val taskTag: String,
-    val taskColor: Color,
     val modalityCode: String,
     val tier: String,
     val sizeText: String,
-    val compatibilityBadge: String,
-    val isFeatured: Boolean,
     val description: String,
     val downloadUrl: String = "",
     val packageFiles: List<PackageFile> = emptyList(),
@@ -56,8 +53,16 @@ data class CatalogModel(
     val variants: List<ModelVariant> = emptyList(),
     val isGated: Boolean = false,
     val sttMode: String = "",
+    val modalitiesCsv: String = "",
 ) {
+    val displayTags: List<String> get() = org.bindx.runtime.common.ui.ModalityTags.of(modalityCode, modalitiesCsv)
+    val isMultimodal: Boolean get() = org.bindx.runtime.common.ui.ModalityTags.isMultimodal(modalityCode, modalitiesCsv)
+    val taskTag: String get() = if (isMultimodal) "Multimodal" else org.bindx.runtime.common.ui.commonModalityFace(modalityCode).first
+    val taskColor: Color get() = if (isMultimodal) org.bindx.runtime.common.ui.MultimodalWhite else org.bindx.runtime.common.ui.commonModalityColor(modalityCode)
     val isPackage: Boolean get() = packageFiles.isNotEmpty()
+
+    val resolvedAuthor: String
+        get() = author.ifBlank { hfRepo.substringBefore('/', "").trim() }
 
     val activeVariant: ModelVariant
         get() = variants.firstOrNull { it.isDefault } ?: variants.firstOrNull() ?: ModelVariant(
