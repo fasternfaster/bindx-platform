@@ -44,8 +44,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -58,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.audio.AudioWaveformVisualizer
 import org.bindx.runtime.common.ui.chat.SnippetCapture
 import org.bindx.runtime.common.ui.chat.SnippetCaptureText
@@ -195,13 +194,9 @@ internal fun SttPlaygroundState.SttPlaygroundSections(modifier: Modifier) {
                                     color = Color(0xFF888888),
                                     fontSize = 11.sp,
                                 )
-                                Switch(
+                                CompactSwitch(
                                     checked = autoTranscribeSnippet,
                                     onCheckedChange = { autoTranscribeSnippet = it },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color(0xFF00E676),
-                                        checkedTrackColor = Color(0xFF1B3828),
-                                    ),
                                 )
                             }
                         } else {

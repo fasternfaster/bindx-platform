@@ -20,8 +20,32 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
+/** Short on/off track. Off is slate. On uses the Inspector session-badge cyan. */
+internal const val COMPACT_SWITCH_TRACK_WIDTH_DP = 40
+internal const val COMPACT_SWITCH_TRACK_HEIGHT_DP = 22
+
+internal data class CompactSwitchPaint(
+    val track: Color,
+    val thumb: Color,
+    val edge: Color,
+)
+
+internal fun compactSwitchPaint(checked: Boolean): CompactSwitchPaint = if (checked) {
+    CompactSwitchPaint(
+        track = Color(0xFF16384A),
+        thumb = Color(0xFF80D8FF),
+        edge = Color(0xFF4FC3F7),
+    )
+} else {
+    CompactSwitchPaint(
+        track = Color(0xFF24303A),
+        thumb = Color(0xFF90A4AE),
+        edge = Color(0xFF3A4A58),
+    )
+}
+
 /**
- * Short track used where a Material switch crowds the row.
+ * Short track for every on/off switch.
  * Off is slate. On is the same cyan as Inspector session badges.
  */
 @Composable
@@ -36,16 +60,14 @@ fun CompactSwitch(
         animationSpec = tween(durationMillis = 160),
         label = "compactSwitchThumb",
     )
-    val track = if (checked) Color(0xFF16384A) else Color(0xFF24303A)
-    val thumb = if (checked) Color(0xFF80D8FF) else Color(0xFF90A4AE)
-    val edge = if (checked) Color(0xFF4FC3F7) else Color(0xFF3A4A58)
+    val paint = compactSwitchPaint(checked)
     Box(
         modifier = modifier
             .alpha(if (enabled) 1f else 0.45f)
-            .size(width = 40.dp, height = 22.dp)
+            .size(width = COMPACT_SWITCH_TRACK_WIDTH_DP.dp, height = COMPACT_SWITCH_TRACK_HEIGHT_DP.dp)
             .clip(RoundedCornerShape(11.dp))
-            .background(track)
-            .border(1.dp, edge, RoundedCornerShape(11.dp))
+            .background(paint.track)
+            .border(1.dp, paint.edge, RoundedCornerShape(11.dp))
             .toggleable(
                 value = checked,
                 enabled = enabled,
@@ -59,7 +81,7 @@ fun CompactSwitch(
                 .offset(x = thumbOffset)
                 .size(16.dp)
                 .clip(CircleShape)
-                .background(thumb),
+                .background(paint.thumb),
         )
     }
 }

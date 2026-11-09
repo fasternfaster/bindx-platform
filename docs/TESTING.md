@@ -281,7 +281,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 * **Target Requirements:** `SPOKE-11.2`, `SPOKE-11`, `SPOKE-11.1`, `SPOKE-02.9`, `SPOKE-12`, `SPOKE-13`
 * **Verification Objectives:** Automatic context compression trigger at > 70% window capacity; correct rendering of complex mathematical notations and markdown tables.
 * **Scroll position (`SPOKE-12`):** A thin mark in the trailing gutter of a vertical pane or a multi-line field. On a screen pane it sits at the screen edge. On a dialog or menu it sits at that pane's edge, and it does not cover cards or badges. A lazy list sizes it from each row's measured height. It is hidden when the content fits, and it does not take touch. JVM: `:bindx-common:testDebugUnitTest --tests org.bindx.runtime.common.ui.ScrollPositionTest` (9 passed). The phone screen was not opened.
-* **Compact switch (`SPOKE-13`):** Not started. The reference look is the Inspector Auditing switch: a short track, slate when off, and the session-badge cyan when on.
+* **Compact switch (`SPOKE-13`):** Every on/off switch in Spoke Chat, the Hub, the Inspector, Model Manager, and Smart Notes uses one short track. Off is slate. On is the Inspector session-badge cyan. Each switch keeps its existing behavior. JVM: `:bindx-common:testDebugUnitTest --tests org.bindx.runtime.common.ui.CompactSwitchTest` (3 passed). The phone screen was not opened.
 * **Core Verification Procedure:**
   * Inject synthetic conversation history exceeding 70% of model context window.
   * Trigger compression; assert `Context Memory Anchor` reclaims 80%+ context space.

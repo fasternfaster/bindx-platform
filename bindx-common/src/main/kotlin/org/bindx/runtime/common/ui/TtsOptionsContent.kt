@@ -35,8 +35,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -817,15 +815,9 @@ private fun RuleDialToggle(
                 Text(subtitle, fontSize = 10.sp, color = Color(0xFF888888))
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Switch(
+            CompactSwitch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color(0xFF00E676),
-                    checkedTrackColor = Color(0xFF1B3828),
-                    uncheckedThumbColor = Color.Gray,
-                    uncheckedTrackColor = Color(0xFF262626),
-                ),
             )
         }
     }

@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 import org.bindx.runtime.engine.KeepWarm
 import org.bindx.runtime.engine.LiteRtAccelAffordance
@@ -175,13 +176,9 @@ fun SettingsTabContent(
                                 lineHeight = 14.sp,
                             )
                         }
-                        Switch(
+                        CompactSwitch(
                             checked = keepUserVoice,
                             onCheckedChange = onKeepUserVoiceChange,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color(0xFF00E676),
-                                checkedTrackColor = Color(0xFF1B5E20),
-                            ),
                         )
                     }
                 }

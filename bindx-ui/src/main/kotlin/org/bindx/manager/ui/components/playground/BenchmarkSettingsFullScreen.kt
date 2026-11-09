@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import org.bindx.manager.ui.components.BenchmarkAboutAssets
 import org.bindx.manager.ui.components.MarkdownInfoButton
+import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.TtsOptionsContent
 import org.bindx.runtime.common.ui.TtsRuleOptions
 
@@ -375,13 +376,9 @@ fun BenchmarkSettingsFullScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 SectionHeading("Adaptive SoC Cooldown Pauses", BenchmarkAboutAssets.COOLDOWN, Modifier.weight(1f))
-                Switch(
+                CompactSwitch(
                     checked = enableThermalCooldown,
                     onCheckedChange = { enableThermalCooldown = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color(0xFF00E676),
-                        checkedTrackColor = Color(0xFF1E3A2B),
-                    ),
                 )
             }
 
@@ -396,13 +393,9 @@ fun BenchmarkSettingsFullScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     SectionHeading("Automated Answer Verification (Eval)", BenchmarkAboutAssets.EVAL, Modifier.weight(1f))
-                    Switch(
+                    CompactSwitch(
                         checked = enableAutomatedEval,
                         onCheckedChange = { enableAutomatedEval = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color(0xFF00E676),
-                            checkedTrackColor = Color(0xFF1E3A2B),
-                        ),
                     )
                 }
             }

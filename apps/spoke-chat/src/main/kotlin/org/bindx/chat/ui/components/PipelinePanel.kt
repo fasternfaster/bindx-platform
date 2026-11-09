@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,6 +48,7 @@ import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.ui.statuschrome.ParkingModality
 import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.BindXModelCard
+import org.bindx.runtime.common.ui.CompactSwitch
 
 enum class PipelineSlot { TEXT, VISION, STT, TTS, IMAGE_GEN }
 
@@ -233,7 +233,7 @@ fun PipelinePanel(
                             modifier = Modifier.size(16.dp),
                         )
                     }
-                    Switch(
+                    CompactSwitch(
                         checked = includeDictationAudio,
                         onCheckedChange = onIncludeDictationAudioChange,
                     )

@@ -357,7 +357,7 @@ A thin indicator on the trailing edge of a vertical scroll pane or a multi-line 
 **Notes:** Visual only. Each switch keeps the behavior already specified for that control.
 **Summary:** Compact Themed Switch
 Every on/off switch uses one short track. Off is slate. On is the same cyan as the Inspector session badges.
-*   **Compact switch ([`SPOKE-13`](#req-spoke-13)):** Spoke Chat, the Hub, the Inspector, Model Manager, and Smart Notes use one compact switch for every on/off control. The track is short. Off is slate. On is the same cyan as the Inspector session badges, which is the Auditing switch on the Inspector app list. The change is visual. It does not change what a switch does: modality kill switches ([`SEC-05`](SPEC_SEC.md#req-sec-05)), the installed-model enable switch, audit capture, Keep User Voice, and the other existing toggles keep their specified behavior.
+*   **Compact switch ([`SPOKE-13`](#req-spoke-13)):** Spoke Chat, the Hub, the Inspector, Model Manager, and Smart Notes use one compact switch for every on/off control. The track is short. Off is slate. On is the same cyan as the Inspector session badges. The change is visual. It does not change what a switch does: modality kill switches ([`SEC-05`](SPEC_SEC.md#req-sec-05)), the installed-model enable switch, audit capture, Keep User Voice, and the other existing toggles keep their specified behavior.
 
 ---
 

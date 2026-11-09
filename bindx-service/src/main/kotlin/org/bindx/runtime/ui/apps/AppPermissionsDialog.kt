@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import org.bindx.runtime.common.ui.AppIconImage
+import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.ui.components.ModalityChip
 
@@ -166,10 +167,9 @@ fun AppPermissionsDialog(
                                     lineHeight = 13.sp,
                                 )
                             }
-                            Switch(
+                            CompactSwitch(
                                 checked = allowCloudFallback,
                                 onCheckedChange = { allowCloudFallback = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFFFFB74D)),
                             )
                         }
 
@@ -184,10 +184,9 @@ fun AppPermissionsDialog(
                                 Text("Block Application", fontSize = 13.sp, color = Color(0xFFFF8A80), fontWeight = FontWeight.Medium)
                                 Text("Instantly reject all inference requests from this app", fontSize = 10.sp, color = Color.Gray)
                             }
-                            Switch(
+                            CompactSwitch(
                                 checked = isBlocked,
                                 onCheckedChange = { isBlocked = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFFFF5252)),
                             )
                         }
 
