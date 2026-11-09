@@ -285,6 +285,17 @@ class BindXService : Service() {
             }
         }
 
+        override fun reportSpeechPace(queuedAudioMs: Int, unsentChars: Int) {
+            val auth = runBlocking { app.appAuthenticator.authenticateCaller(Binder.getCallingUid()) }
+            if (auth !is AppAuthenticator.AuthResult.Approved) return
+            val worker = app.workerProcessManager.getWorker() ?: return
+            try {
+                worker.reportSpeechPace(queuedAudioMs, unsentChars)
+            } catch (e: Exception) {
+                Log.w(TAG, "reportSpeechPace failed: ${e.message}")
+            }
+        }
+
         override fun getResidentModalities(): List<String> {
             val auth = runBlocking { app.appAuthenticator.authenticateCaller(Binder.getCallingUid()) }
             if (auth !is AppAuthenticator.AuthResult.Approved) {

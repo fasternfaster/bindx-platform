@@ -47,4 +47,32 @@ class StreamingSentenceBufferTest {
         assertEquals("", b.pending())
         assertEquals("Hi.", b.append("Hi. ").first())
     }
+
+    @Test
+    fun speaksTheFirstEightWordsWhenAnotherWordStarts() {
+        val b = StreamingSentenceBuffer()
+        val head = "one two three four five six seven eight"
+        assertTrue(b.append(head).isEmpty())
+        assertEquals(listOf(head), b.append(" nine"))
+        assertEquals("nine", b.pending())
+    }
+
+    @Test
+    fun holdsARunOnUntilFortyWordsAfterTheFirstPiece() {
+        val b = StreamingSentenceBuffer()
+        val head = "one two three four five six seven eight"
+        assertEquals(listOf(head), b.append("$head nine"))
+        val runOn = (1..39).joinToString(" ") { "w$it" }
+        assertTrue(b.append(" $runOn").isEmpty())
+        val forty = "nine $runOn"
+        assertEquals(listOf(forty), b.append(" tail"))
+        assertEquals("tail", b.pending())
+    }
+
+    @Test
+    fun punctuationStillEndsAShortSentence() {
+        val b = StreamingSentenceBuffer()
+        assertEquals(listOf("Hi."), b.append("Hi. there"))
+        assertEquals("there", b.pending())
+    }
 }

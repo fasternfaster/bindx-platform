@@ -92,6 +92,16 @@
     g_thought_lo = -1;
     g_thought_hi = -1;
 
+    // Native Mixed is hidden in TTS Options. Putting this voice sentence next to the
+    // system prompt was buggy: the selected voice did not stick, and a warm follow-up
+    // kept the first sentence. A warm follow-up still does not write the line again.
+    if (jmixed_audio == JNI_TRUE && !warm) {
+        const std::string voice = jmixed_voice != nullptr ? jstr(env, jmixed_voice) : std::string();
+        const std::string line = lfm3_tts_system_line(voice);
+        inject_tts_system_line(source, line);
+        __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3 mixed voice line: '%s'", line.c_str());
+    }
+
     // Apply chat template if client requested it. A warm suffix skips the prompt
     // render: the template already ran on the first turn, and turn N+1 is not a token prefix.
     // The session still parses generated tokens into the one <think> stream.

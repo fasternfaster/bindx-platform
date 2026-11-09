@@ -143,10 +143,24 @@ class AudioAssistant(
         hubClientProvider = hubClientProvider,
         host = ttsHost,
     )
+
+    /** Characters of generated speech still sitting in the sentence buffer. */
+    var sentenceHoldChars: () -> Int = { 0 }
+        set(value) {
+            field = value
+            tts.sentenceHoldChars = value
+        }
+
     var onPlaybackStateChanged: ((TtsPlaybackState) -> Unit)?
         get() = tts.onPlaybackStateChanged
         set(value) {
             tts.onPlaybackStateChanged = value
+        }
+
+    var onPlaybackCancelled: (() -> Unit)?
+        get() = tts.onPlaybackCancelled
+        set(value) {
+            tts.onPlaybackCancelled = value
         }
     val playbackState: TtsPlaybackState get() = tts.playbackState
 
@@ -158,6 +172,8 @@ class AudioAssistant(
 
     fun pushLivePcm(sampleRate: Int, pcm: ByteArray) = tts.pushLivePcm(sampleRate, pcm)
 
+    fun prepareLiveCache(displayText: String, preferredVoice: String?) = tts.prepareLiveCache(displayText, preferredVoice)
+
     fun finishSpeakQueue() = tts.finishSpeakQueue()
 
     /** Cancel playback, drop the cached WAV, and return to idle. */
@@ -168,6 +184,9 @@ class AudioAssistant(
 
     /** Freeze the current player and keep the cached WAV so it can resume. */
     fun pauseSpeaking() = tts.pauseSpeaking()
+
+    /** True while a neural chunk is still inside the Hub TTS request. Playback can outlive it. */
+    fun synthInFlight(): Boolean = tts.ttsJob?.isActive == true
 
     /**
      * Continue a paused player from the pause point.

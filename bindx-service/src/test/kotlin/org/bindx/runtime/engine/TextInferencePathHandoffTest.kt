@@ -30,7 +30,10 @@ import org.bindx.runtime.service.InferenceStatusNotifier
 import org.bindx.runtime.service.PipedCallback
 import org.bindx.runtime.service.TextInferencePath
 import org.bindx.runtime.service.TtsWarmState
+import org.bindx.runtime.service.CoupledSpeechAdmit
+import org.bindx.runtime.service.coupledSpeechAdmit
 import org.bindx.runtime.service.killsWorkerOnModelSwap
+import org.bindx.runtime.service.overlapsResidentLlamaSpeech
 import org.bindx.runtime.service.loadDeathRetryContext
 import org.bindx.runtime.ui.models.ModelTuningPrefs
 import org.json.JSONObject
@@ -316,6 +319,25 @@ class TextInferencePathHandoffTest {
         assertTrue(!killsWorkerOnModelSwap(null, "gemma-4-E4B-it"))
         assertTrue(!killsWorkerOnModelSwap("gemma-4-E4B-it", "gemma-4-E4B-it"))
         assertTrue(killsWorkerOnModelSwap("gemma-4-E2B-it", "gemma-4-E4B-it"))
+    }
+
+    @Test
+    fun coupledSpeechWaitsUntilTheColdTextTurnPublishes() {
+        assertEquals(CoupledSpeechAdmit.WAIT, coupledSpeechAdmit(overlapsResident = false, textHoldsMutex = true))
+        assertEquals(CoupledSpeechAdmit.OVERLAP, coupledSpeechAdmit(overlapsResident = true, textHoldsMutex = true))
+        assertEquals(CoupledSpeechAdmit.EXCLUSIVE, coupledSpeechAdmit(overlapsResident = false, textHoldsMutex = false))
+        assertEquals(CoupledSpeechAdmit.EXCLUSIVE, coupledSpeechAdmit(overlapsResident = true, textHoldsMutex = false))
+    }
+
+    @Test
+    fun residentLlamaSpeechOverlapsOnlyTheSameLoadedModel() {
+        assertTrue(overlapsResidentLlamaSpeech("TTS", true, "lfm", "PREFER_GPU", "lfm", "PREFER_GPU"))
+        assertTrue(overlapsResidentLlamaSpeech("tts", true, "lfm", "PREFER_GPU", "lfm", "PREFER_GPU"))
+        assertFalse(overlapsResidentLlamaSpeech("TEXT_LLM", true, "lfm", "PREFER_GPU", "lfm", "PREFER_GPU"))
+        assertFalse(overlapsResidentLlamaSpeech("TTS", false, "lfm", "PREFER_GPU", "lfm", "PREFER_GPU"))
+        assertFalse(overlapsResidentLlamaSpeech("TTS", true, "lfm", "PREFER_GPU", "other", "PREFER_GPU"))
+        assertFalse(overlapsResidentLlamaSpeech("TTS", true, "lfm", "PREFER_GPU", "lfm", "PREFER_NPU"))
+        assertFalse(overlapsResidentLlamaSpeech("TTS", true, "lfm", "PREFER_GPU", null, null))
     }
 
     @Test

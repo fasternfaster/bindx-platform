@@ -98,6 +98,9 @@ internal class TtsPlayback(
     }
 
     var onPlaybackStateChanged: ((TtsPlaybackState) -> Unit)? = null
+
+    /** Fired from [stopSpeaking], not from a chunk finishing or from [beginUtterance]. */
+    var onPlaybackCancelled: (() -> Unit)? = null
     var playbackState: TtsPlaybackState = TtsPlaybackState.IDLE
         private set
     internal var isTtsPlaying: Boolean = false
@@ -120,10 +123,29 @@ internal class TtsPlayback(
 
     /** Chunks that arrived before beginUtterance opened the inbox (or after close). */
     private val pendingSpeakChunks = ArrayDeque<String>()
+
+    /** Speech text accepted but not yet inside a synth call. */
+    private val unsentChars = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** Characters still in the sentence buffer, not yet passed to [enqueueSpeakChunk]. */
+    internal var sentenceHoldChars: () -> Int = { 0 }
+
+    internal fun unsentSpeechChars(): Int = unsentChars.get().coerceAtLeast(0) + sentenceHoldChars()
+
+    private fun holdUnsent(text: String) {
+        if (text.isNotEmpty()) unsentChars.addAndGet(text.length)
+    }
+
+    internal fun releaseUnsent(text: String) {
+        if (text.isEmpty()) return
+        unsentChars.updateAndGet { (it - text.length).coerceAtLeast(0) }
+    }
     internal var isTtsInitialized = false
     internal var isTtsPaused = false
     internal var lastSpeakText: String? = null
     internal var lastPreferredVoice: String? = null
+    /** lastSpeakText is already the key speak() looks up, so finish must not sanitize it again. */
+    private var liveCacheKeyReady = false
     internal var lastOnDone: (() -> Unit)? = null
     internal var lastWavFile: File? = null
 
@@ -310,6 +332,7 @@ internal class TtsPlayback(
         val inbox = chunkInbox
         if (inbox != null) {
             for (fragment in fragments) {
+                holdUnsent(fragment)
                 val sent = inbox.trySend(fragment)
                 if (sent.isSuccess) {
                     Log.i(TAG, "TTS enqueue chunk '${fragment.take(40)}'")
@@ -326,6 +349,7 @@ internal class TtsPlayback(
         Log.w(TAG, "enqueueSpeakChunk no inbox yet; buffering '${clean.take(40)}'")
         synchronized(pendingSpeakChunks) {
             for (fragment in fragments) {
+                holdUnsent(fragment)
                 pendingSpeakChunks.addLast(fragment)
             }
         }
@@ -355,7 +379,26 @@ internal class TtsPlayback(
         }
     }
 
+    /**
+     * Remember the bubble text so the PCM already played can be replayed by [speak].
+     * The key is sanitize(sanitize(display)) with the same model id and options speak() uses.
+     * No-op unless a live player is open and the chunk inbox is not (mixed audio, not Piper).
+     */
+    fun prepareLiveCache(displayText: String, preferredVoice: String?) {
+        if (liveWav == null || chunkInbox != null || displayText.isBlank()) return
+        val options = preferredVoice?.let { TtsOptionsPrefs.load(context, it) }
+        if (options?.acronyms == true) SpeechWords.ensure(context)
+        val collapsed = SpeechTextSanitizer.sanitizeForSpeech(displayText)
+        val key = SpeechTextSanitizer.sanitizeForSpeech(collapsed, options)
+        if (key.isBlank()) return
+        lastSpeakText = key
+        lastPreferredVoice = preferredVoice
+        liveCacheKeyReady = true
+    }
+
     fun finishSpeakQueue() {
+        val keyReady = liveCacheKeyReady
+        liveCacheKeyReady = false
         val live = liveWav
         if (live != null && chunkInbox == null) {
             // Mixed audio mode: live stream player was directly pushed with PCM. Drain and finish.
@@ -375,7 +418,7 @@ internal class TtsPlayback(
                 }
                 if (pcmBytes.isNotEmpty() && !currentText.isNullOrBlank()) {
                     try {
-                        val cleanText = SpeechTextSanitizer.sanitizeForSpeech(currentText, ttsOptions)
+                        val cleanText = if (keyReady) currentText else SpeechTextSanitizer.sanitizeForSpeech(currentText, ttsOptions)
                         if (cleanText.isNotBlank()) {
                             val targetFile = getUtteranceCacheFile(cleanText, currentVoice, ttsOptions)
                             val wavBytes = wrapWav(pcmBytes, rate)
@@ -450,6 +493,7 @@ internal class TtsPlayback(
         synchronized(host.lock) { stopSpeakingLocked() }
         host.abandonTtsAudioFocus()
         notifyPlayback(TtsPlaybackState.IDLE)
+        onPlaybackCancelled?.invoke()
     }
 
     /** Cancel active TTS playback, flush in-flight synthesized chunks, and return to idle (VOICE-04.1). */
@@ -565,6 +609,7 @@ internal class TtsPlayback(
         } catch (_: Exception) {}
         chunkInbox = null
         synchronized(pendingSpeakChunks) { pendingSpeakChunks.clear() }
+        unsentChars.set(0)
         val player = mediaPlayer
         mediaPlayer = null
         if (player != null) {

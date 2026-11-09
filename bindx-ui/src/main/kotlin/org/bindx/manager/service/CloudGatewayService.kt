@@ -89,6 +89,8 @@ class CloudGatewayService : Service() {
 
             // The cloud gateway runs no on-device inference workers.
             override fun getResidentModalities(): List<String> = emptyList()
+
+            override fun reportSpeechPace(queuedAudioMs: Int, unsentChars: Int) {}
         }
 
     override fun onBind(intent: Intent?): IBinder = binder

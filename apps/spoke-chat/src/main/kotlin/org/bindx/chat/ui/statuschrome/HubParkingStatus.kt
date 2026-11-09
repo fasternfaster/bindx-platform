@@ -73,6 +73,73 @@ fun reduceHubParkingOnToken(current: HubParkingStatus?): HubParkingStatus {
     )
 }
 
+private fun sameParkingModality(left: String, right: String): Boolean {
+    val a = ParkingModality.fromHubCode(left)
+    val b = ParkingModality.fromHubCode(right)
+    return if (a != null && b != null) a == b else left.equals(right, ignoreCase = true)
+}
+
+/**
+ * One phase per modality. Code 0 drops only [InferenceStatusDetail.modality].
+ * A second modality's GENERATING is kept beside the first. Rank rules inside one
+ * modality match [reduceHubParkingStatus].
+ */
+fun reduceHubParkingPhases(
+    current: List<HubParkingStatus>,
+    statusCode: Int,
+    detail: InferenceStatusDetail?,
+): List<HubParkingStatus> {
+    if (statusCode == InferenceStatus.WORKER_ALIVE) return current
+    if (!InferenceStatus.isKnown(statusCode) || detail == null) return current
+    val rest = current.filterNot { sameParkingModality(it.modality, detail.modality) }
+    if (statusCode == InferenceStatus.IDLE) return rest
+    val existing = current.firstOrNull { sameParkingModality(it.modality, detail.modality) }
+    val next = reduceHubParkingStatus(existing, statusCode, detail) ?: return rest
+    return rest + next
+}
+
+/**
+ * Voice and speech parking (TTS chunks, STT). A missing detail is STT, which is what the
+ * speech-in paths send for code 0. TTS must name itself so it does not clear STT or text.
+ * While speech is paused, a late TTS GENERATING does not put the spinner back.
+ */
+fun applyVoiceHubStatus(
+    phases: List<HubParkingStatus>,
+    statusCode: Int,
+    detailMessage: String?,
+    ttsPaused: Boolean = false,
+): List<HubParkingStatus> {
+    val detail = detailMessage?.let { InferenceStatusDetail.decode(it) }
+        ?: InferenceStatusDetail(org.bindx.core.Modality.STT, "", "", "")
+    val next = reduceHubParkingPhases(phases, statusCode, detail)
+    if (!ttsPaused) return next
+    return next.filterNot {
+        it.code == InferenceStatus.GENERATING && ParkingModality.fromHubCode(it.modality) == ParkingModality.TTS
+    }
+}
+
+/**
+ * The text, vision, or image stream publishes one phase. Null drops that turn's modality
+ * and leaves speech phases alone. [turnModality] is the modality this stream last published.
+ */
+fun applyStreamHubPhase(
+    phases: List<HubParkingStatus>,
+    turnModality: String?,
+    status: HubParkingStatus?,
+): Pair<List<HubParkingStatus>, String?> {
+    if (status == null) {
+        val key = turnModality ?: return phases to null
+        return phases.filterNot { sameParkingModality(it.modality, key) } to null
+    }
+    val modality = status.modality.ifBlank { turnModality?.takeIf { it.isNotBlank() } ?: org.bindx.core.Modality.TEXT_LLM }
+    val stored = if (status.modality.isBlank()) status.copy(modality = modality) else status
+    var next = phases.filterNot { sameParkingModality(it.modality, modality) }
+    if (turnModality != null && !sameParkingModality(turnModality, modality)) {
+        next = next.filterNot { sameParkingModality(it.modality, turnModality) }
+    }
+    return next + stored to modality
+}
+
 /**
  * Hub phase wins while [hub] is set. A cross-modality code 1 plays the corridor
  * until [swapProgress] reaches 1, then holds the destination in LOADING_WEIGHTS

@@ -24,10 +24,24 @@ static std::mutex g_active_mutex;
 // Second context on the same weights. Speech-out uses it so a TTS turn does not clear the chat KV.
 // Text and speech take turns on this mutex: one GPU, one sentence at a time.
 static llama_context * g_speech_ctx = nullptr;
-static constexpr int k_speech_n_ctx = 1024;
+// One sentence: system line, the text, and about four audio rows per text token.
+// 512 fits that. 1024 only doubled the KV. The chat context is unchanged.
+static constexpr int k_speech_n_ctx = 512;
 static std::condition_variable g_turn_cv;
 static std::atomic<bool> g_text_wants{false};
 static std::atomic<bool> g_speech_pending{false};
+// Spoke reports unplayed WAV and speech text not yet sent. At or above 2s of
+// queued audio, speech yields the GPU. Under 0.8s, text yields. A negative
+// report, or one older than 500ms, keeps the sentence-boundary yield.
+static constexpr int k_pace_speech_yield_ms = 2000;
+static constexpr int k_pace_text_yield_ms = 800;
+static constexpr long long k_pace_fresh_ms = 500;
+static std::atomic<int> g_pace_queued_ms{-1};
+static std::atomic<int> g_pace_unsent{-1};
+static std::atomic<long long> g_pace_at_ms{0};
+// True from the moment speech wants the GPU until speechOutNative holds g_active_mutex.
+// Text yields on the next piece while this is set, then only at a sentence boundary.
+static std::atomic<bool> g_speech_blocked{false};
 static int g_text_grant = 0;
 static int g_speech_consumed = 0;
 static bool g_thought_span_known = true;

@@ -144,22 +144,7 @@ internal class InferenceStream(
         val effectiveSystemPrompt = if (isImageGen) {
             null
         } else {
-            val baseSys = turnSystemPrompt.takeIf { it.isNotBlank() }
-            if (mixedAudioEnabled) {
-                val voiceCondition = if (parsedVoice != null) {
-                    val isMale = parsedVoice.contains("male", ignoreCase = true)
-                    "Perform TTS in American English using a ${if (isMale) "male" else "female"} voice."
-                } else {
-                    null
-                }
-                if (voiceCondition != null) {
-                    if (baseSys != null) "$baseSys\n$voiceCondition" else voiceCondition
-                } else {
-                    baseSys
-                }
-            } else {
-                baseSys
-            }
+            turnSystemPrompt.takeIf { it.isNotBlank() }
         }
 
         var request = InferenceRequest(
@@ -199,7 +184,9 @@ internal class InferenceStream(
     suspend fun handle(event: InferenceEvent): Boolean {
         fun markHubGenerating() {
             // Lane 2 token/partial can race ahead of Lane 1 status code 4 — deduce GENERATING from Hub stream.
-            val generated = reduceHubParkingOnToken(hubParking)
+            val generated = reduceHubParkingOnToken(hubParking).let { phase ->
+                if (phase.modality.isBlank()) phase.copy(modality = effectiveModality) else phase
+            }
             if (generated != hubParking) {
                 hubParking = generated
                 onHubParkingStatus?.invoke(generated)

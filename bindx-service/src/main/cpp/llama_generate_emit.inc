@@ -29,6 +29,52 @@
         llama_set_embeddings(g_active.ctx, false);
     }
 
+    // <|mixed_start|>, the other mixed markers, and audio embeddings share the chat sequence.
+    // Drop them before the next warm turn, or a follow-up speaks the previous session.
+    if (mixed_kv_unsafe) {
+        mixed_span_invalid = true;
+        __android_log_print(ANDROID_LOG_WARN, TAG, "LFM3 mixed KV left in place; next turn prefills clean");
+    } else if (!mixed_drop.empty()) {
+        llama_memory_t mem = llama_get_memory(g_active.ctx);
+        bool excised = mem != nullptr && llama_memory_can_shift(mem);
+        if (excised) {
+            std::sort(mixed_drop.begin(), mixed_drop.end());
+            mixed_drop.erase(std::unique(mixed_drop.begin(), mixed_drop.end()), mixed_drop.end());
+            for (auto it = mixed_drop.rbegin(); it != mixed_drop.rend(); ++it) {
+                const llama_pos p = *it;
+                if (!llama_memory_seq_rm(mem, 0, p, p + 1)) {
+                    excised = false;
+                    break;
+                }
+                llama_memory_seq_add(mem, 0, p + 1, -1, -1);
+            }
+        }
+        if (!excised) {
+            mixed_span_invalid = true;
+            __android_log_print(ANDROID_LOG_WARN, TAG, "LFM3 mixed KV excision failed; next turn prefills clean");
+        } else {
+            if (think_lo >= 0 && think_hi > think_lo) {
+                bool inside = false;
+                llama_pos below_lo = 0;
+                llama_pos below_hi = 0;
+                for (llama_pos p : mixed_drop) {
+                    if (p >= think_lo && p < think_hi) inside = true;
+                    if (p < think_lo) below_lo++;
+                    if (p < think_hi) below_hi++;
+                }
+                if (inside) {
+                    mixed_span_invalid = true;
+                } else {
+                    think_lo -= below_lo;
+                    think_hi -= below_hi;
+                }
+            }
+            const llama_pos end = llama_memory_seq_pos_max(mem, 0);
+            n_cur = end >= 0 ? static_cast<int>(end) + 1 - context_base : 0;
+            __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3 mixed KV excised drops=%zu n_cur=%d", mixed_drop.size(), n_cur);
+        }
+    }
+
     auto t_gen_end = std::chrono::steady_clock::now();
     llama_sampler_free(smpl);
     if (env->ExceptionCheck()) {
@@ -43,7 +89,7 @@
                         gen_tokens, gen_ms, gen_tps);
     log_cl_kernel_phase("generate");
     const bool prompt_think = formatted_prompt.find("<think>") != std::string::npos;
-    if (prompt_think || (saw_think_open && !saw_think_close)) {
+    if (mixed_span_invalid || prompt_think || (saw_think_open && !saw_think_close)) {
         g_thought_span_known = false;
         g_thought_lo = -1;
         g_thought_hi = -1;

@@ -92,13 +92,69 @@ internal class WorkerTextTurn(
     private val openModelFd: (Uri) -> Int = { uri -> SafModelLoader(context).openNativeFd(uri) },
 ) {
     internal val tag = "InferenceWorker"
-    private var residentUri: String? = null
-    private var residentAccel: String? = null
+    // Published to a TTS turn that failed to take textTurnMutex. A failed tryLock does not
+    // synchronize with the holder, so these reads have to be volatile.
+    @Volatile private var residentUri: String? = null
+    @Volatile private var residentAccel: String? = null
     private var opened = false
     internal val slots = SessionSlotMemory()
 
     /** True while the last llama turn read only a framed follow-up on the reused context. */
     internal var lastTurnWarm = false
+
+    /** Same GGUF already loaded. Does not call into native, so it does not wait on the text turn's lock. */
+    internal fun canSpeakDuringText(spec: WorkerLoadSpec): Boolean = overlapBlockReason(spec) == null
+
+    /** Null when [canSpeakDuringText] is true. A short reason otherwise, for the wait log. */
+    internal fun overlapBlockReason(spec: WorkerLoadSpec): String? {
+        val uri = residentUri
+        if (uri == null) return "no-resident"
+        if (uri != spec.modelUri) return "uri"
+        if (residentAccel != spec.acceleration) return "accel"
+        if (engines().activeEngine !is LlamaEngine) return "engine"
+        return null
+    }
+
+    /**
+     * Speech-out while a text turn holds the worker mutex. Arms the native yield before any
+     * pipe work so the text reply stays inside generateTokens, then calls [speakOut] only.
+     * Does not load, discard slots, or bind the session.
+     */
+    internal fun speakDuringText(
+        request: InferenceRequest,
+        outboundTokenPipe: ParcelFileDescriptor?,
+        largePromptPipe: ParcelFileDescriptor?,
+        spec: WorkerLoadSpec,
+        events: WorkerTurnEvents,
+        isCancelled: () -> Boolean,
+    ) {
+        val started = System.currentTimeMillis()
+        val engine = engines()
+        val llama = engine.activeEngine as? LlamaEngine
+        if (llama == null || !canSpeakDuringText(spec)) {
+            fail(null, events, BindXError.ERROR_INTERNAL, "Speech-out could not share the resident text model.")
+            return
+        }
+        Log.i(tag, "LFM3_TURN speech overlaps resident text model=${spec.modelId}")
+        llama.setSpeechPending(true)
+        try {
+            val promptPayload = if (largePromptPipe != null) LargePromptFrame.read(largePromptPipe) else null
+            val prompt = promptPayload?.prompt?.takeIf { it.isNotEmpty() } ?: request.prompt
+            val system = promptPayload?.system ?: request.systemPrompt
+            if (outboundTokenPipe == null) {
+                fail(null, events, BindXError.ERROR_INTERNAL, "Token pipe was not handed to the worker.")
+                return
+            }
+            val writer = TokenPipeHelper.openWriter(outboundTokenPipe)
+            if (engines().activeEngine !== llama || !canSpeakDuringText(spec)) {
+                fail(writer, events, BindXError.ERROR_INTERNAL, "The text model changed before speech-out started.")
+                return
+            }
+            speakOut(request, llama, prompt, system, spec, writer, events, started, cold = false, loadDurationMs = 0L, isCancelled)
+        } finally {
+            llama.setSpeechPending(false)
+        }
+    }
 
     fun unload() {
         slots.discardAll()

@@ -288,12 +288,36 @@ class InferenceWorkerService : Service() {
                             image().run(request, outboundTokenPipe, spec, events)
                         }
 
-                        // LFM3 speech-out runs on the resident llama model (one load for text, STT and TTS).
-                        modality.equals(Modality.TTS, ignoreCase = true) && spec.format.equals("GGUF", ignoreCase = true) ->
-                            textTurnMutex.withLock {
+                        // LFM3 speech-out uses the resident GGUF. Idle text runs the full turn under the mutex.
+                        // A text reply already on that model speaks without the mutex, so speech can wait
+                        // on the native lock and the reply can yield. A different GGUF still waits, then loads.
+                        modality.equals(Modality.TTS, ignoreCase = true) && spec.format.equals("GGUF", ignoreCase = true) -> {
+                            val text = turn()
+                            if (textTurnMutex.tryLock()) {
+                                try {
+                                    peak.begin()
+                                    text.run(request, outboundTokenPipe, largePromptPipe, spec, events, isCancelled = { !isActive })
+                                } finally {
+                                    textTurnMutex.unlock()
+                                }
+                            } else if (text.canSpeakDuringText(spec)) {
                                 peak.begin()
-                                turn().run(request, outboundTokenPipe, largePromptPipe, spec, events, isCancelled = { !isActive })
+                                text.speakDuringText(
+                                    request,
+                                    outboundTokenPipe,
+                                    largePromptPipe,
+                                    spec,
+                                    events,
+                                    isCancelled = { !isActive },
+                                )
+                            } else {
+                                Log.i(tag, "LFM3_TURN speech waits on text mutex reason=${text.overlapBlockReason(spec)}")
+                                textTurnMutex.withLock {
+                                    peak.begin()
+                                    text.run(request, outboundTokenPipe, largePromptPipe, spec, events, isCancelled = { !isActive })
+                                }
                             }
+                        }
 
                         modality.equals(Modality.TTS, ignoreCase = true) -> {
                             peak.begin()
@@ -380,6 +404,10 @@ class InferenceWorkerService : Service() {
             if (body.isEmpty()) return 0
             val llama = engines?.llamaEngine ?: return -1
             return llama.countTokens(body)
+        }
+
+        override fun reportSpeechPace(queuedAudioMs: Int, unsentChars: Int) {
+            engines?.llamaEngine?.setSpeechPace(queuedAudioMs, unsentChars)
         }
     }
 

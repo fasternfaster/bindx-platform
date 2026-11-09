@@ -7,6 +7,7 @@ import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HubParkingStatusTest {
@@ -126,6 +127,72 @@ class HubParkingStatusTest {
                 InferenceStatusDetail(Modality.TEXT_LLM, "qwen", "", ""),
             ),
         )
+    }
+
+    @Test
+    fun parallelGeneratingKeepsEachModality() {
+        val text = reduceHubParkingPhases(
+            emptyList(),
+            InferenceStatus.GENERATING,
+            InferenceStatusDetail(Modality.TEXT_LLM, "lfm", "", ""),
+        )
+        val both = reduceHubParkingPhases(
+            text,
+            InferenceStatus.GENERATING,
+            InferenceStatusDetail(Modality.TTS, "lfm", "", ""),
+        )
+        assertEquals(setOf(Modality.TEXT_LLM, Modality.TTS), both.map { it.modality }.toSet())
+        assertTrue(both.all { it.code == InferenceStatus.GENERATING })
+
+        val afterTts = reduceHubParkingPhases(
+            both,
+            InferenceStatus.IDLE,
+            InferenceStatusDetail(Modality.TTS, "lfm", "", ""),
+        )
+        assertEquals(Modality.TEXT_LLM, afterTts.single().modality)
+        assertEquals(InferenceStatus.GENERATING, afterTts.single().code)
+    }
+
+    @Test
+    fun voiceIdleWithoutDetailClearsSttOnly() {
+        val phases = listOf(
+            hub(InferenceStatus.GENERATING, Modality.TEXT_LLM, "", ""),
+            hub(InferenceStatus.GENERATING, Modality.TTS, "", ""),
+            hub(InferenceStatus.GENERATING, Modality.STT, "", ""),
+        )
+        val next = applyVoiceHubStatus(phases, InferenceStatus.IDLE, detailMessage = null)
+        assertEquals(setOf(Modality.TEXT_LLM, Modality.TTS), next.map { it.modality }.toSet())
+    }
+
+    @Test
+    fun pausedSpeechDropsALateTtsGenerating() {
+        val text = listOf(hub(InferenceStatus.GENERATING, Modality.TEXT_LLM, "", ""))
+        val next = applyVoiceHubStatus(
+            text,
+            InferenceStatus.GENERATING,
+            InferenceStatusDetail.encode(Modality.TTS, "lfm"),
+            ttsPaused = true,
+        )
+        assertEquals(Modality.TEXT_LLM, next.single().modality)
+        val resumed = applyVoiceHubStatus(
+            next,
+            InferenceStatus.GENERATING,
+            InferenceStatusDetail.encode(Modality.TTS, "lfm"),
+            ttsPaused = false,
+        )
+        assertEquals(setOf(Modality.TEXT_LLM, Modality.TTS), resumed.map { it.modality }.toSet())
+    }
+
+    @Test
+    fun streamEndClearsOnlyThatTurn() {
+        val both = listOf(
+            hub(InferenceStatus.GENERATING, Modality.TEXT_LLM, "", ""),
+            hub(InferenceStatus.GENERATING, Modality.TTS, "", ""),
+        )
+        val (phases, modality) = applyStreamHubPhase(both, Modality.TEXT_LLM, null)
+        assertNull(modality)
+        assertEquals(Modality.TTS, phases.single().modality)
+        assertEquals(InferenceStatus.GENERATING, phases.single().code)
     }
 
     @Test

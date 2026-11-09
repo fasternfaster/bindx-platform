@@ -84,6 +84,8 @@ data class TtsRuleOptions(
         const val AUTO_SPEAK_OFF = "Off"
         const val AUTO_SPEAK_ANSWER_ONLY = "Answer Only"
         const val AUTO_SPEAK_THINKING_ANSWER = "Thinking + Answer"
+        // Hidden from TTS Options. Native Mixed spoke inside the text sequence. It was
+        // buggy and did not work well with the selected voice and the system prompt together.
         const val AUTO_SPEAK_NATIVE_MIXED = "Native Mixed (Answer)"
 
         fun fromPreset(preset: String, voicePrompt: String = "Default (US)", autoSpeak: String = AUTO_SPEAK_OFF): TtsRuleOptions = when (preset) {
@@ -241,9 +243,14 @@ object TtsOptionsPrefs {
         val preset = sp.getString("preset_$modelId", "Casual") ?: "Casual"
         val rawVoice = sp.getString("voice_prompt_$modelId", "Default (US)") ?: "Default (US)"
         val rawAutoSpeak = sp.getString("auto_speak_$modelId", TtsRuleOptions.AUTO_SPEAK_OFF) ?: TtsRuleOptions.AUTO_SPEAK_OFF
-        val mixedAudio = sp.getBoolean("mixed_audio_$modelId", false)
-        val autoSpeak = if (mixedAudio && (rawAutoSpeak == TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY || rawAutoSpeak == TtsRuleOptions.AUTO_SPEAK_NATIVE_MIXED)) {
-            TtsRuleOptions.AUTO_SPEAK_NATIVE_MIXED
+        // A saved Native Mixed selection, including the older answer-only flag this screen
+        // used to relabel, loads as Answer Only. The stored mixed_audio flag is ignored.
+        val storedMixed = sp.getBoolean("mixed_audio_$modelId", false)
+        val autoSpeak = if (
+            rawAutoSpeak == TtsRuleOptions.AUTO_SPEAK_NATIVE_MIXED ||
+            (storedMixed && rawAutoSpeak == TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY)
+        ) {
+            TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY
         } else {
             rawAutoSpeak
         }
@@ -255,9 +262,9 @@ object TtsOptionsPrefs {
             else -> rawVoice
         }
         val base = if (preset != "Custom") {
-            TtsRuleOptions.fromPreset(preset, voicePrompt, autoSpeak).copy(mixedAudio = mixedAudio)
+            TtsRuleOptions.fromPreset(preset, voicePrompt, autoSpeak).copy(mixedAudio = false)
         } else {
-            customOptions(modelId, voicePrompt, autoSpeak, sp).copy(mixedAudio = mixedAudio)
+            customOptions(modelId, voicePrompt, autoSpeak, sp).copy(mixedAudio = false)
         }
         return if (saved || preferredRules.isEmpty()) base else TtsRuleOptions.applyPreferred(base, preferredRules)
     }
@@ -375,21 +382,12 @@ fun TtsOptionsContent(
                 expanded = autoSpeakMenuExpanded,
                 onDismissRequest = { autoSpeakMenuExpanded = false },
             ) {
-                val availableModes = if (supportsMixedAudio) {
-                    listOf(
-                        TtsRuleOptions.AUTO_SPEAK_OFF,
-                        TtsRuleOptions.AUTO_SPEAK_NATIVE_MIXED,
-                        TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY,
-                        TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER,
-                    )
-                } else {
-                    listOf(
-                        TtsRuleOptions.AUTO_SPEAK_OFF,
-                        TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY,
-                        TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER,
-                    )
-                }
-                availableModes.forEach { mode ->
+                // Native Mixed (Answer) is not listed. See AUTO_SPEAK_NATIVE_MIXED.
+                listOf(
+                    TtsRuleOptions.AUTO_SPEAK_OFF,
+                    TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY,
+                    TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER,
+                ).forEach { mode ->
                     DropdownMenuItem(
                         text = {
                             Text(
@@ -401,8 +399,7 @@ fun TtsOptionsContent(
                         },
                         onClick = {
                             autoSpeakMenuExpanded = false
-                            val isMixed = mode == TtsRuleOptions.AUTO_SPEAK_NATIVE_MIXED
-                            onOptionsChanged(options.copy(autoSpeak = mode, mixedAudio = isMixed))
+                            onOptionsChanged(options.copy(autoSpeak = mode, mixedAudio = false))
                         },
                     )
                 }

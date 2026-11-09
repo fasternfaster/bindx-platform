@@ -13,6 +13,9 @@ class LiveReplySpeak {
 
     fun isArmed(id: String): Boolean = nodeId == id
 
+    /** Characters of this reply not yet returned as a sentence. */
+    fun pendingCharCount(): Int = buffer.pendingCharCount()
+
     /** Start following [nodeId] from [textSoFar]. Returns sentences ready to speak now. */
     @Synchronized
     fun arm(nodeId: String, textSoFar: String): List<String> {

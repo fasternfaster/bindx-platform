@@ -475,6 +475,32 @@ class LlamaEngine(
         ?: throw IllegalStateException("LFM3 speech-out failed: ${speechOutErrorNative() ?: "unknown error"}")
 
     /**
+     * Publish that LFM speech wants the GPU before [speechOut] takes the native lock.
+     * A text reply yields on its next piece. [false] is a no-op once speech-out has cleared the flag.
+     */
+    internal fun setSpeechPending(pending: Boolean) {
+        try {
+            setSpeechPendingNative(pending)
+        } catch (_: UnsatisfiedLinkError) {
+        }
+    }
+
+    private external fun setSpeechPendingNative(pending: Boolean)
+
+    /**
+     * Latest unplayed audio and speech text not yet sent. A negative value clears the report.
+     * Does not take the generation lock.
+     */
+    internal fun setSpeechPace(queuedAudioMs: Int, unsentChars: Int) {
+        try {
+            setSpeechPaceNative(queuedAudioMs, unsentChars)
+        } catch (_: UnsatisfiedLinkError) {
+        }
+    }
+
+    private external fun setSpeechPaceNative(queuedAudioMs: Int, unsentChars: Int)
+
+    /**
      * Which TTS graph the next [speechOut] uses. [choice] comes from the loaded model's folder
      * manifest and the tuning switch. Call this on the speech-out thread before [speechOut].
      */

@@ -154,7 +154,7 @@ fun ChatScreen(
                             parkingSlots = rememberSpokeParkingSlots(
                                 hubConnected = viewModel.hubClient != null,
                                 resident = viewModel.residentModalities,
-                                hubStatus = viewModel.hubParkingStatus,
+                                hubPhases = viewModel.hubParkingPhases,
                                 coupled = viewModel.coupledModalities,
                             ),
                             onMenuClick = { scope.launch { drawerState.open() } },

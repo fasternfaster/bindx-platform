@@ -44,6 +44,24 @@ class SpokeParkingSlotsTest {
     }
 
     @Test
+    fun parallelPhasesAnimateBothModalities() {
+        val hubs = listOf(
+            HubParkingStatus(InferenceStatus.GENERATING, Modality.TEXT_LLM, "lfm", "", ""),
+            HubParkingStatus(InferenceStatus.GENERATING, Modality.TTS, "lfm", "", ""),
+        )
+        val slots = spokeParkingSlots(
+            resident = setOf(ParkingModality.TEXT, ParkingModality.TTS),
+            unloading = emptyMap(),
+            hub = null,
+            hubProgress = 1f,
+            hubs = hubs,
+        )
+        assertEquals(ModelChromeStatus.GENERATING, slots.single { it.modality == ParkingModality.TEXT }.status)
+        assertEquals(ModelChromeStatus.GENERATING, slots.single { it.modality == ParkingModality.TTS }.status)
+        assertEquals(2, slots.size)
+    }
+
+    @Test
     fun hubPhaseReplacesItsModalityAndOtherResidentsStayIdle() {
         val hub = HubParkingStatus(InferenceStatus.GENERATING, Modality.TTS, "phonon", "", "")
         val slots = spokeParkingSlots(setOf(ParkingModality.TEXT, ParkingModality.TTS), emptyMap(), hub, 1f)

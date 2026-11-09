@@ -31,13 +31,11 @@ import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.ui.statuschrome.ParkingModality
-import org.bindx.chat.ui.statuschrome.reduceHubParkingStatus
-import org.bindx.chat.ui.statuschrome.residencyRefreshDue
+import org.bindx.chat.ui.statuschrome.applyStreamHubPhase
+import org.bindx.chat.ui.statuschrome.applyVoiceHubStatus
 import org.bindx.chat.viewmodel.coordinators.*
 import org.bindx.client.BindXClient
 import org.bindx.client.HubSttMode
-import org.bindx.core.InferenceStatus
-import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
 
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
@@ -112,7 +110,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 onInferenceGenerationStateChanged(generating)
             },
             onActiveInferenceModality = { modality: String? -> activeInferenceModality = modality },
-            onHubParkingStatus = { status -> hubParkingStatus = status },
+            onHubParkingStatus = { status -> applyStreamParking(status) },
             onContextTokens = { count -> publishRuntimeContext(count) },
             selectedImageGenModelIdProvider = { hubCoordinator.selectedImageGenModelId },
             visionLinkedProvider = { hubCoordinator.visionLinked },
@@ -222,20 +220,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var activeInferenceModality: String? by mutableStateOf(null)
         private set
 
-    /** IPC-01.2 phase while a turn is in flight. Null: the strip shows worker residency only. */
-    private var hubParkingState: HubParkingStatus? by mutableStateOf(null)
+    /** IPC-01.2 phases while turns are in flight. Empty: the strip shows worker residency only. */
+    private var hubParkingState by mutableStateOf<List<HubParkingStatus>>(emptyList())
+
+    /** Modality last published by the text, vision, or image stream. Speech phases are separate. */
+    private var streamParkingModality: String? = null
 
     /**
-     * In-flight Hub phase. Every phase change re-reads worker residency at once, so a model
-     * the Hub evicted to stage this turn (ENG-07.3) leaves the strip when it goes.
+     * In-flight Hub phases, one per modality. A phase change re-reads worker residency at once,
+     * so a model the Hub evicted to stage this turn (ENG-07.3) leaves the strip when it goes.
      */
-    var hubParkingStatus: HubParkingStatus?
+    var hubParkingPhases: List<HubParkingStatus>
         get() = hubParkingState
         private set(value) {
-            val due = residencyRefreshDue(hubParkingState, value)
+            val due = hubParkingState.map { it.modality to it.code } != value.map { it.modality to it.code }
             hubParkingState = value
             if (due) viewModelScope.launch { refreshResidentModalities() }
         }
+
+    private fun applyStreamParking(status: HubParkingStatus?) {
+        val (phases, modality) = applyStreamHubPhase(hubParkingPhases, streamParkingModality, status)
+        streamParkingModality = modality
+        hubParkingPhases = phases
+    }
 
     /** Modalities with an engine loaded in a live Hub inference worker (parking strip). */
     var residentModalities: Set<ParkingModality> by mutableStateOf(emptySet())
@@ -375,13 +382,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         wireDictationStaging()
         voiceCoordinator.onHubStatusUpdate = { code, detailMsg ->
-            if (code == InferenceStatus.IDLE) {
-                hubParkingStatus = null
-            } else {
-                val detail = detailMsg?.let { InferenceStatusDetail.decode(it) }
-                    ?: InferenceStatusDetail(Modality.STT, "", "", "")
-                hubParkingStatus = reduceHubParkingStatus(hubParkingStatus, code, detail)
-            }
+            hubParkingPhases = applyVoiceHubStatus(
+                hubParkingPhases,
+                code,
+                detailMsg,
+                ttsPaused = voiceCoordinator.ttsPlaybackState == TtsPlaybackState.PAUSED,
+            )
         }
         voiceCoordinator.onBargeIn = {
             voicePlaybackCoordinator.stop()
@@ -528,7 +534,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (generating) suffixCountJob?.cancel()
         if (!generating) {
             activeInferenceModality = null
-            hubParkingStatus = null
+            applyStreamParking(null)
         }
     }
 

@@ -49,7 +49,8 @@ fun parkingCoupled(codes: List<String>): Set<ParkingModality> {
 
 /**
  * Pure strip contents. [resident] modalities are IDLE; [unloading] (modality to progress 0-1)
- * plays UNLOADING for modalities no longer resident; the Hub phase replaces its own modality.
+ * plays UNLOADING for modalities no longer resident. Each Hub phase replaces only its own
+ * modality, so text and speech can both be GENERATING.
  */
 fun spokeParkingSlots(
     resident: Set<ParkingModality>,
@@ -57,8 +58,22 @@ fun spokeParkingSlots(
     hub: HubParkingStatus?,
     hubProgress: Float,
     coupled: Set<ParkingModality> = emptySet(),
+    hubs: List<HubParkingStatus> = emptyList(),
 ): List<ResidentModalitySlot> {
-    val live = overlayHubParking(clientSlots = emptyList(), hub = hub, swapProgress = hubProgress)
+    val phases = buildList {
+        if (hub != null) add(hub)
+        for (extra in hubs) {
+            if (hub == null || !extra.modality.equals(hub.modality, ignoreCase = true)) add(extra)
+        }
+    }
+    val live = mutableListOf<ResidentModalitySlot>()
+    for (phase in phases) {
+        val progress = if (phase.code == InferenceStatus.LOADING_WEIGHTS) hubProgress else 1f
+        val produced = overlayHubParking(clientSlots = emptyList(), hub = phase, swapProgress = progress)
+        val mods = produced.map { it.modality }.toSet()
+        live.removeAll { it.modality in mods }
+        live.addAll(produced)
+    }
     val liveModalities = live.map { it.modality }.toSet()
     val shown = resident + coupled
     val parked = shown.map { ResidentModalitySlot(it, status = ModelChromeStatus.IDLE) } +
@@ -76,7 +91,7 @@ fun spokeParkingSlots(
 fun rememberSpokeParkingSlots(
     hubConnected: Boolean,
     resident: Set<ParkingModality>,
-    hubStatus: HubParkingStatus?,
+    hubPhases: List<HubParkingStatus> = emptyList(),
     swapDurationMs: Int = SPOKE_SWAP_DURATION_MS,
     coupled: Set<ParkingModality> = emptySet(),
 ): List<ResidentModalitySlot> {
@@ -103,27 +118,27 @@ fun rememberSpokeParkingSlots(
         }
     }
 
-    LaunchedEffect(hubStatus) {
-        val hub = hubStatus
+    val loadPhase = if (hubConnected) hubPhases.firstOrNull { it.code == InferenceStatus.LOADING_WEIGHTS } else null
+    LaunchedEffect(loadPhase) {
+        val hub = loadPhase
         when {
             hub == null -> hubProgress.snapTo(1f)
 
-            hub.code == InferenceStatus.LOADING_WEIGHTS -> {
+            else -> {
                 // Cross-modality: corridor over one duration. Same icon: unload then load, two.
                 val duration = if (hub.isCrossModalitySwap) swapDurationMs else swapDurationMs * 2
                 hubProgress.snapTo(0f)
                 hubProgress.animateTo(1f, tween(durationMillis = duration, easing = LinearEasing))
             }
-
-            else -> hubProgress.snapTo(1f)
         }
     }
 
     return spokeParkingSlots(
         resident = shown,
         unloading = unloading.toMap(),
-        hub = if (hubConnected) hubStatus else null,
+        hub = null,
         hubProgress = hubProgress.value,
         coupled = if (hubConnected) coupled else emptySet(),
+        hubs = if (hubConnected) hubPhases else emptyList(),
     )
 }

@@ -180,6 +180,107 @@ static int tokenize_count(const std::string& formatted) {
     return n_tokens;
 }
 
+static std::string lfm3_ascii_lower(std::string s) {
+    for (char& c : s) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return s;
+}
+
+static bool lfm3_locale_known(const std::string& locale) {
+    static const char* locales[] = {
+        "en", "en-gb", "ar", "da", "de", "el", "es", "fi", "fr", "he",
+        "it", "ja", "ko", "nl", "pl", "pt", "sv", "tr", "zh",
+    };
+    for (const char* item : locales) {
+        if (locale == item) return true;
+    }
+    return false;
+}
+
+// Names from llama.cpp conversion/lfm3.py _tts_langs. en is American English, not "English".
+static const char* lfm3_tts_lang_name(const std::string& locale) {
+    if (locale == "en" || locale == "en-us") return "American English";
+    if (locale == "en-gb") return "British English";
+    if (locale == "ar") return "Arabic";
+    if (locale == "da") return "Danish";
+    if (locale == "de") return "German";
+    if (locale == "el") return "Greek";
+    if (locale == "es") return "Spanish";
+    if (locale == "fi") return "Finnish";
+    if (locale == "fr") return "French";
+    if (locale == "he") return "Hebrew";
+    if (locale == "it") return "Italian";
+    if (locale == "ja") return "Japanese";
+    if (locale == "ko") return "Korean";
+    if (locale == "nl") return "Dutch";
+    if (locale == "pl") return "Polish";
+    if (locale == "pt") return "Portuguese";
+    if (locale == "sv") return "Swedish";
+    if (locale == "tr") return "Turkish";
+    if (locale == "zh") return "Chinese";
+    return "American English";
+}
+
+// Lfm3Voice.parse: the word before '(' or '@', never a substring of "female".
+// Unknown gender or locale keeps female@en for that field and does not fail the turn.
+static std::string lfm3_tts_system_line(const std::string& raw) {
+    const std::string text = lfm3_trim(lfm3_ascii_lower(raw));
+    std::string gender = "female";
+    std::string locale = "en";
+    bool unknown = false;
+    if (!text.empty()) {
+        const bool labelled = text.find('(') != std::string::npos && text.back() == ')';
+        std::string parsed_gender;
+        std::string parsed_locale = "en";
+        if (labelled) {
+            const size_t open = text.find('(');
+            const size_t close = text.rfind(')');
+            parsed_gender = lfm3_trim(text.substr(0, open));
+            const std::string tag = lfm3_trim(text.substr(open + 1, close - open - 1));
+            if (tag == "us") parsed_locale = "en";
+            else if (tag == "uk") parsed_locale = "en-gb";
+            else parsed_locale = tag;
+        } else if (text.find('@') != std::string::npos) {
+            const size_t at = text.find('@');
+            parsed_gender = lfm3_trim(text.substr(0, at));
+            parsed_locale = lfm3_trim(text.substr(at + 1));
+            if (parsed_locale == "en-us") parsed_locale = "en";
+        } else {
+            parsed_gender = text;
+        }
+        if (parsed_gender == "female" || parsed_gender == "male") gender = parsed_gender;
+        else unknown = true;
+        if (lfm3_locale_known(parsed_locale)) locale = parsed_locale;
+        else unknown = true;
+    }
+    if (unknown) {
+        __android_log_print(
+            ANDROID_LOG_WARN,
+            TAG,
+            "LFM3 mixed voice '%s' is unknown; using %s@%s",
+            raw.c_str(),
+            gender.c_str(),
+            locale.c_str());
+    }
+    return std::string("Perform TTS in ") + lfm3_tts_lang_name(locale) + " using a " + gender + " voice.";
+}
+
+// The TTS sentence has to be inside the system role the chat template decodes.
+// A blank line would split it into the user message. A warm suffix must not call this.
+static void inject_tts_system_line(std::string& source, const std::string& line) {
+    if (line.empty() || source.find(line) != std::string::npos) return;
+    const std::string prefix = "System: ";
+    if (source.compare(0, prefix.size(), prefix) == 0) {
+        const size_t sep = source.find("\n\n");
+        if (sep != std::string::npos) {
+            source.insert(prefix.size(), sep == prefix.size() ? line : line + "\n");
+            return;
+        }
+    }
+    source.insert(0, prefix + line + "\n\n");
+}
+
 static void fill_chat_messages(const std::string& source, std::vector<common_chat_msg>& msgs) {
     if (source.rfind("System: ", 0) == 0) {
         size_t sep = source.find("\n\n");

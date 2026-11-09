@@ -263,7 +263,7 @@ static size_t lfm3_utf8_floor(const std::string & s, size_t i) {
     return i;
 }
 
-// One sentence can still be longer than the 1024-token speech context. Split it on a clause, then a
+// One sentence can still be longer than the speech context. Split it on a clause, then a
 // word, then a character, so each set_input leaves room to speak. [max_chars] is bytes.
 static void lfm3_limit_piece_length(std::vector<std::string> & pieces, size_t max_chars) {
     if (max_chars < 32) max_chars = 32;
@@ -405,12 +405,48 @@ static bool sentence_piece_boundary(const std::string & text) {
     return false;
 }
 
-// Text holds the mutex for a reply. At a sentence boundary, if speech is waiting, drop it so one
-// LFM sentence can run on g_speech_ctx, then take it back.
+static long long pace_now_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// False leaves [queued] and [unsent] at -1. A stale report is the same as no report.
+static bool pace_fresh(int * queued, int * unsent) {
+    *queued = -1;
+    *unsent = -1;
+    const int q = g_pace_queued_ms.load(std::memory_order_acquire);
+    if (q < 0) return false;
+    const long long at = g_pace_at_ms.load(std::memory_order_acquire);
+    if (pace_now_ms() - at > k_pace_fresh_ms) return false;
+    *queued = q;
+    *unsent = g_pace_unsent.load(std::memory_order_acquire);
+    return true;
+}
+
+// Speech waiting on the mutex yields immediately. A fresh thin buffer yields now so playback
+// does not underrun. A full buffer keeps the GPU on text. Unknown pace stays on a sentence boundary.
+static bool text_should_yield(const std::string & text) {
+    if (!g_speech_pending.load(std::memory_order_acquire)) return false;
+    if (g_speech_blocked.load(std::memory_order_acquire)) return true;
+    int queued = -1, unsent = -1;
+    if (!pace_fresh(&queued, &unsent)) return sentence_piece_boundary(text);
+    // unsent is logged on the yield. The middle band stays on a sentence boundary so a
+    // full-enough buffer is not handed back on every token.
+    (void) unsent;
+    if (queued >= k_pace_speech_yield_ms) return false;
+    if (queued < k_pace_text_yield_ms) return true;
+    return sentence_piece_boundary(text);
+}
+
+// Text holds the mutex for a reply. When speech is blocked on that mutex, drop it on the next
+// piece. After speech has the mutex, further yields follow the playback buffer.
 static void yield_to_speech_locked(std::unique_lock<std::mutex> & lock) {
     if (!g_speech_pending.load(std::memory_order_acquire)) return;
     ++g_text_grant;
-    __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3_TURN text yields grant=%d", g_text_grant);
+    int queued = -1, unsent = -1;
+    pace_fresh(&queued, &unsent);
+    __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3_TURN text yields grant=%d queued_ms=%d unsent=%d",
+                        g_text_grant, queued, unsent);
     const int grant = g_text_grant;
     g_turn_cv.notify_all();
     g_turn_cv.wait(lock, [&] {
@@ -418,14 +454,14 @@ static void yield_to_speech_locked(std::unique_lock<std::mutex> & lock) {
     });
 }
 
-// Lazy 1024-token context on the resident weights. Same thread count as text: only one side runs at a time.
+// Lazy context on the resident weights. Same thread count as text: only one side runs at a time.
 static llama_context * ensure_speech_ctx_locked() {
     if (g_speech_ctx != nullptr) return g_speech_ctx;
     if (g_active.model == nullptr) return nullptr;
     llama_context_params cparams = llama_context_default_params();
     cparams.n_ctx = k_speech_n_ctx;
-    cparams.n_batch = 512;
-    cparams.n_ubatch = 512;
+    cparams.n_batch = k_speech_n_ctx;
+    cparams.n_ubatch = k_speech_n_ctx;
     cparams.n_threads = g_active.n_threads;
     cparams.n_threads_batch = g_active.n_threads;
     cparams.embeddings = true;
@@ -438,10 +474,43 @@ static llama_context * ensure_speech_ctx_locked() {
     return g_speech_ctx;
 }
 
+// Kotlin arms this before pipe setup so a live text reply yields and stays inside generateTokens.
+// Clearing takes the mutex only while the flag is still set, then wakes a yielded text reply.
+extern "C" JNIEXPORT void JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_setSpeechPendingNative(
+    JNIEnv* /* env */, jobject /* thiz */, jboolean pending
+) {
+    if (pending == JNI_TRUE) {
+        g_speech_pending.store(true, std::memory_order_release);
+        g_speech_blocked.store(true, std::memory_order_release);
+        return;
+    }
+    if (!g_speech_pending.load(std::memory_order_acquire) &&
+        !g_speech_blocked.load(std::memory_order_acquire)) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(g_active_mutex);
+    g_speech_pending.store(false, std::memory_order_release);
+    g_speech_blocked.store(false, std::memory_order_release);
+    g_speech_consumed = g_text_grant;
+    g_turn_cv.notify_all();
+}
+
+// Stores the client's playback backlog. Does not take the generation mutex.
+extern "C" JNIEXPORT void JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_setSpeechPaceNative(
+    JNIEnv* /* env */, jobject /* thiz */, jint queued_ms, jint unsent_chars
+) {
+    g_pace_queued_ms.store(queued_ms, std::memory_order_release);
+    g_pace_unsent.store(unsent_chars, std::memory_order_release);
+    g_pace_at_ms.store(queued_ms < 0 ? 0 : pace_now_ms(), std::memory_order_release);
+}
+
 // Speaks [text] with the model's "tts" chat template (language, voice female|male) and returns a 16-bit mono
 // WAV at the decoder's rate (24 kHz), or null with speechOutErrorNative() set. Each sentence runs on
 // g_speech_ctx, which shares the weights and keeps its own KV, so the chat KV is not cleared. When a text
-// reply is in flight the two calls take turns at a sentence boundary. Sentences are separate turns because
+// reply is in flight the two calls take turns from the playback buffer, or at a sentence boundary when
+// the client has not reported a pace. Sentences are separate turns because
 // the model stops at the end-of-audio frame; their PCM is one stream and the NPU session stays open.
 // [max_frames] is a per-piece ceiling (0 means the piece formula only). It is not a cap on the whole prompt:
 // a long prompt keeps streaming. Each piece also stops at (chars*3+40) frames, clamped to 80..2250, and at
@@ -453,12 +522,15 @@ extern "C" JNIEXPORT jbyteArray JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
     JNIEnv* env, jobject thiz, jstring jtext, jstring jlang, jstring jvoice, jint max_frames, jint seed, jobject progress
 ) {
-    // Published before the lock so a text reply can yield at its next sentence instead of running to the end.
+    // Published before the lock so a text reply can yield on its next piece instead of running to the end.
     g_speech_pending.store(true, std::memory_order_release);
+    g_speech_blocked.store(true, std::memory_order_release);
     std::unique_lock<std::mutex> lock(g_active_mutex);
+    g_speech_blocked.store(false, std::memory_order_release);
     struct SpeechPendingOff {
         ~SpeechPendingOff() {
             g_speech_pending.store(false, std::memory_order_release);
+            g_speech_blocked.store(false, std::memory_order_release);
             g_speech_consumed = g_text_grant;
             g_turn_cv.notify_all();
         }
@@ -502,7 +574,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
                             g_active.n_threads, g_active.use_gpu ? "opencl" : "cpu");
     }
     std::vector<std::string> pieces = lfm3_tts_chunks(text);
-    // 180 bytes leaves a 1024-token speech context room to decode the prompt and the frames that follow.
+    // 180 bytes leaves the 512-token speech context room to decode the prompt and the frames that follow.
     lfm3_limit_piece_length(pieces, 180);
     if (pieces.empty()) { g_speech_out_error = "nothing to speak"; return nullptr; }
     if (common_chat_get_tts_prompt(g_active.templates.get(), pieces[0], lang, voice).empty()) {
@@ -614,16 +686,32 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
         }
         return true;
     };
-    // Between sentences, let a waiting text reply use the GPU. The ISTFT tail is flushed first.
+    // Let a waiting text reply use the GPU. The caller has already flushed any ISTFT tail
+    // that had to finish first. cv.wait releases the mutex while text runs.
     auto handoff_if_text_waiting = [&]() {
         if (!g_text_wants.load(std::memory_order_acquire)) return;
         g_speech_consumed = g_text_grant;
         const int seen = g_text_grant;
-        __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3_TURN speech yields grant=%d", seen);
+        int queued = -1, unsent = -1;
+        pace_fresh(&queued, &unsent);
+        __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3_TURN speech yields grant=%d queued_ms=%d unsent=%d",
+                            seen, queued, unsent);
         g_turn_cv.notify_all();
         g_turn_cv.wait(lock, [&] {
             return !g_text_wants.load(std::memory_order_acquire) || g_text_grant > seen;
         });
+    };
+    // Known pace: keep synthesizing while the playback buffer is under 2s.
+    // Unknown pace: hand off between pieces, which is the old sentence turn.
+    auto handoff_for_pace = [&](bool between_pieces) {
+        int queued = -1, unsent = -1;
+        const bool fresh = pace_fresh(&queued, &unsent);
+        (void) unsent;
+        if (fresh) {
+            if (queued >= k_pace_speech_yield_ms) handoff_if_text_waiting();
+            return;
+        }
+        if (between_pieces) handoff_if_text_waiting();
     };
     // Same count set_input uses (add_special false). A negative llama_tokenize result is the size.
     auto prompt_token_count = [](const std::string & prompt) -> int {
@@ -670,7 +758,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
             }
             gen_ms += ms_since(t_tail);
             drop_header = true;
-            handoff_if_text_waiting();
+            handoff_for_pace(true);
         }
         if (llama_memory_t mem = llama_get_memory(ctx)) llama_memory_clear(mem, true);
         mtmd_helper_gen_audio_inp inp = mtmd_helper_gen_audio_inp_default();
@@ -685,7 +773,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
         const auto t_prompt = phase_clock::now();
         if (gen.set_input(&inp) != 0) { g_speech_out_error = "speech-out input was rejected"; return nullptr; }
         for (;;) {
-            const int32_t left = gen.step_prompt(512);
+            const int32_t left = gen.step_prompt(k_speech_n_ctx);
             if (left < 0) { g_speech_out_error = "speech-out prompt decode failed"; return nullptr; }
             if (left == 0) break;
         }
@@ -714,6 +802,8 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
             if (on_frame != nullptr && !env->CallBooleanMethod(progress, on_frame, frames)) { cancelled = true; }
             if (env->ExceptionCheck()) return nullptr;
             if (cancelled) break;
+            // The buffer is ahead of playback. Give the text reply the GPU until it runs low.
+            handoff_for_pace(false);
         }
         gen_ms += ms_since(t_piece);
         const bool hit_cap = !stop && !cancelled && piece_frames >= budget;

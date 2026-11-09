@@ -42,4 +42,9 @@ interface IInferenceWorker {
      * -1 when no GGUF is resident or a turn holds the model.
      */
     int countContextSuffix(String text);
+
+    /**
+     * Latest playback backlog from the client. Negative values mean "not reporting".
+     */
+    oneway void reportSpeechPace(int queuedAudioMs, int unsentChars);
 }

@@ -12,7 +12,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.audio.duplex.StreamingBase64Decoder
@@ -148,12 +150,34 @@ internal suspend fun TtsPlayback.consumeChunksAndPlay(
             true
         }.also { liveWav = it }
     }
+    val paceJob = if (live != null && client != null) {
+        scope.launch {
+            try {
+                while (isActive && myGeneration == ttsGeneration) {
+                    val queued = live.queuedAudioMs()
+                    client.reportSpeechPace(queued, unsentSpeechChars())
+                    delay(SpeechPace.REPORT_INTERVAL_MS)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    } else {
+        null
+    }
     val producer = scope.launch {
         var index = 0
         try {
             for (chunk in chunks) {
                 ensureActive()
                 if (myGeneration != ttsGeneration) return@launch
+                while (SpeechPace.holdNextChunk(live?.queuedAudioMs() ?: -1, index > 0, Lfm3Voices.isLfm3(preferredVoice))) {
+                    ensureActive()
+                    if (myGeneration != ttsGeneration) return@launch
+                    delay(SpeechPace.REPORT_INTERVAL_MS)
+                }
+                releaseUnsent(chunk)
                 index++
                 Log.i(TAG, "TTS chunk $index synth: '${chunk.take(40)}...'")
                 val isSupported = SpeechTextSanitizer.isPiperSupported(chunk)
@@ -261,6 +285,11 @@ internal suspend fun TtsPlayback.consumeChunksAndPlay(
             completed = true
         }
     } finally {
+        paceJob?.cancel()
+        try {
+            client?.reportSpeechPace(-1, -1)
+        } catch (_: Exception) {
+        }
         producer.cancel()
         if (!completed) {
             live?.release()
@@ -373,7 +402,9 @@ internal suspend fun TtsPlayback.synthNeuralChunk(
         }
         if (myGeneration == ttsGeneration) feed(decoder.finish())
     } finally {
-        withContext(Dispatchers.Main) { host.onHubStatusUpdate(0, null) }
+        withContext(Dispatchers.Main) {
+            host.onHubStatusUpdate(InferenceStatus.IDLE, InferenceStatusDetail.encode(Modality.TTS, ""))
+        }
     }
     val fullPayload = audioBuffer.toString()
     if (myGeneration != ttsGeneration) return null

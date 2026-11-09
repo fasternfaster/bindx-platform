@@ -24,6 +24,7 @@ import org.bindx.chat.routing.ModalityIntentRouter
 import org.bindx.chat.routing.RoutingDecision
 import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.chat.ui.components.ModelOption
+import org.bindx.chat.ui.components.hideRepeatedDisclosureHeading
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.viewmodel.InferenceCoordinator
 import org.bindx.chat.viewmodel.VoiceCoordinator
@@ -55,6 +56,14 @@ class InferenceOrchestrator(
     private val liveReplySpeak: LiveReplySpeak = LiveReplySpeak()
     private val autoSpeakThinkingBuffer: StreamingSentenceBuffer = StreamingSentenceBuffer()
     private var activeStreamingMode: StreamingTtsMode = StreamingTtsMode.SERIAL
+
+    init {
+        voiceCoordinator.bindSentenceHoldChars {
+            streamingSentenceBuffer.pendingCharCount() +
+                autoSpeakThinkingBuffer.pendingCharCount() +
+                liveReplySpeak.pendingCharCount()
+        }
+    }
 
     /**
      * Speaker tapped on a reply that is still generating. Speak the text so far,
@@ -298,19 +307,7 @@ class InferenceOrchestrator(
         autoSpeakAnswer: Boolean,
         autoSpeakThinking: Boolean,
     ) {
-        val effectiveSystemPrompt = run {
-            val base = promptProvider()
-            val chosenId = currentModelNameProvider()
-            val ttsOpts = chosenId?.let { org.bindx.runtime.common.ui.TtsOptionsPrefs.load(context, it) }
-            if (ttsOpts?.isMixedAudio == true) {
-                val parsedVoice = org.bindx.chat.audio.Lfm3Voices.promptFor(chosenId, ttsOpts.voicePrompt) ?: ttsOpts.voicePrompt
-                if (parsedVoice != null) {
-                    val isMale = parsedVoice.contains("male", ignoreCase = true)
-                    val directive = "Perform TTS in American English using a ${if (isMale) "male" else "female"} voice."
-                    if (base.isNotBlank()) "$base\n$directive" else directive
-                } else base
-            } else base
-        }
+        val effectiveSystemPrompt = promptProvider()
 
         inferenceCoordinator.streamInference(
             scope = scope,
@@ -370,6 +367,11 @@ class InferenceOrchestrator(
             },
             onInferenceCompleted = { completedAiNode, fullText: String ->
                 onSessionSave()
+                val collapsedAnswer = if (completedAiNode.thinkingText.isNullOrBlank()) {
+                    fullText
+                } else {
+                    hideRepeatedDisclosureHeading(fullText, "Thinking Process")
+                }
                 val followed = liveReplySpeak.isArmed(completedAiNode.id)
                 if (followed) closeLiveReplySpeak(completedAiNode.id)
                 var enqueuedThinkTail = false
@@ -392,7 +394,7 @@ class InferenceOrchestrator(
                             }
                         }
                         if (tail.isNotBlank()) voiceCoordinator.enqueueSpeak(tail)
-                        voiceCoordinator.endStreamingSpeak()
+                        voiceCoordinator.endStreamingSpeak(collapsedAnswer)
                     } else {
                         voiceCoordinator.voiceState = LiveVoiceState.SPEAKING
                         onTtsPlayingNodeChanged(completedAiNode.id)
@@ -402,9 +404,9 @@ class InferenceOrchestrator(
                         }
                     }
                 } else if (enqueuedThinkTail && voiceCoordinator.isStreamingSpeak) {
-                    voiceCoordinator.endStreamingSpeak()
+                    voiceCoordinator.endStreamingSpeak(collapsedAnswer)
                 } else if (voiceCoordinator.isStreamingSpeak) {
-                    voiceCoordinator.endStreamingSpeak()
+                    voiceCoordinator.endStreamingSpeak(collapsedAnswer)
                 }
             },
             onInferenceRetrying = { _, _, message: String ->

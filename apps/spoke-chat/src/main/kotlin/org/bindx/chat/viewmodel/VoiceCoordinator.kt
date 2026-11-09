@@ -16,6 +16,9 @@ import org.bindx.chat.audio.VoiceInferenceFailure
 import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.client.BindXClient
 import org.bindx.client.HubSttMode
+import org.bindx.core.InferenceStatus
+import org.bindx.core.InferenceStatusDetail
+import org.bindx.core.Modality
 
 class VoiceCoordinator(private val context: Context) {
 
@@ -74,6 +77,14 @@ class VoiceCoordinator(private val context: Context) {
 
     /** Speech-out model the picker has selected. A blank speak request uses this, not the platform voice. */
     private var selectedTtsVoice: () -> String? = { null }
+
+    /** Generated speech still in the sentence buffers, not yet handed to playback. */
+    private var sentenceHoldCharsProvider: () -> Int = { 0 }
+
+    fun bindSentenceHoldChars(provider: () -> Int) {
+        sentenceHoldCharsProvider = provider
+        audioAssistant?.sentenceHoldChars = provider
+    }
 
     fun bindSelectedTtsVoice(provider: () -> String?) {
         selectedTtsVoice = provider
@@ -150,9 +161,29 @@ class VoiceCoordinator(private val context: Context) {
                 }
             },
         )
+        audioAssistant?.sentenceHoldChars = sentenceHoldCharsProvider
         audioAssistant?.onReadAloudFailed = { message -> onReadAloudFailed?.invoke(message) }
         audioAssistant?.onPlaybackStateChanged = { state ->
+            val previous = ttsPlaybackState
             ttsPlaybackState = state
+            when {
+                // A paused player leaves the Hub request in GENERATING. Drop that phase until resume.
+                state == TtsPlaybackState.PAUSED ->
+                    onHubStatusUpdate?.invoke(InferenceStatus.IDLE, InferenceStatusDetail.encode(Modality.TTS, ""))
+
+                state == TtsPlaybackState.PLAYING && previous == TtsPlaybackState.PAUSED &&
+                    audioAssistant?.synthInFlight() == true ->
+                    onHubStatusUpdate?.invoke(
+                        InferenceStatus.GENERATING,
+                        InferenceStatusDetail.encode(Modality.TTS, ""),
+                    )
+            }
+        }
+        // stopPlayback closes the chunk inbox and does not run the utterance onDone callback.
+        // Without this, the next answer keeps the flag, never opens a neural inbox, and the
+        // buffered sentences finish on the platform voice (the selected Phonon voice is dropped).
+        audioAssistant?.onPlaybackCancelled = {
+            streamingUtterance = false
         }
         audioAssistant?.onBargeInListening = {
             streamingUtterance = false
@@ -571,7 +602,10 @@ class VoiceCoordinator(private val context: Context) {
         return voice
     }
 
-    fun endStreamingSpeak() {
+    fun endStreamingSpeak(spokenText: String? = null) {
+        if (!spokenText.isNullOrBlank()) {
+            audioAssistant?.prepareLiveCache(spokenText, resolveSpeakVoice(null))
+        }
         audioAssistant?.finishSpeakQueue()
         // Keep streamingUtterance true until playback onDone clears it via beginStreamingSpeak callback.
     }

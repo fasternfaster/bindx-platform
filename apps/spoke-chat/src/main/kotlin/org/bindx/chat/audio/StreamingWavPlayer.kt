@@ -34,6 +34,7 @@ internal class StreamingWavPlayer(
     private var sampleRate: Int = 0
     private var bufferBytes: Int = 0
     private val framesWritten = AtomicInteger(0)
+    private val framesAccepted = AtomicInteger(0)
 
     @Volatile var started: Boolean = false
         private set
@@ -79,6 +80,23 @@ internal class StreamingWavPlayer(
         }
         enqueue(pcm)
         return true
+    }
+
+    /**
+     * Milliseconds of PCM accepted but not yet played, including samples still waiting to be written.
+     * 0 before the track is open.
+     */
+    fun queuedAudioMs(): Int {
+        val rate = sampleRate
+        if (!started || rate <= 0) return 0
+        val accepted = framesAccepted.get()
+        val head = try {
+            track?.playbackHeadPosition?.toLong()?.and(0xffffffffL) ?: 0L
+        } catch (_: Exception) {
+            0L
+        }
+        val queued = (accepted - head).coerceAtLeast(0L)
+        return (queued * 1000L / rate).toInt()
     }
 
     fun pause() {
@@ -160,7 +178,10 @@ internal class StreamingWavPlayer(
 
     private fun enqueue(pcm: ByteArray) {
         if (released) return
-        oddTail.push(pcm)?.let { incoming.trySend(it) }
+        oddTail.push(pcm)?.let { block ->
+            if (block.size >= 2) framesAccepted.addAndGet(block.size / 2)
+            incoming.trySend(block)
+        }
     }
 
     private fun openTrack(rate: Int): AudioTrack? {

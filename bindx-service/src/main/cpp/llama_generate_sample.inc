@@ -119,7 +119,9 @@
             __android_log_print(ANDROID_LOG_WARN, TAG, "Token listener threw; stopping generation");
             return false;
         }
-        if (keep_going && sentence_piece_boundary(text)) yield_to_speech_locked(lock);
+        if (keep_going && text_should_yield(text)) {
+            yield_to_speech_locked(lock);
+        }
         return keep_going;
     };
 
@@ -131,6 +133,30 @@
     HtpDepthGuard mixed_htp_guard;
     bool drop_first_wav_header = true;
     llama_token mixed_tok_text_end = LLAMA_TOKEN_NULL;
+    llama_token mixed_tok_mixed_start = LLAMA_TOKEN_NULL;
+    llama_token mixed_tok_mixed_end = LLAMA_TOKEN_NULL;
+    llama_token mixed_tok_audio_start = LLAMA_TOKEN_NULL;
+    std::vector<llama_pos> mixed_drop;
+    bool mixed_kv_unsafe = false;
+    bool mixed_span_invalid = false;
+    auto mixed_marker = [&](llama_token id) {
+        return id != LLAMA_TOKEN_NULL && (
+            id == mixed_tok_text_end || id == mixed_tok_mixed_start ||
+            id == mixed_tok_mixed_end || id == mixed_tok_audio_start);
+    };
+    auto strip_mixed_markers = [](std::string& piece) {
+        static const char* markers[] = {
+            "<|text_end|>", "<|mixed_start|>", "<|mixed_end|>", "<|audio_start|>",
+        };
+        for (const char* marker : markers) {
+            const std::string needle(marker);
+            for (;;) {
+                const size_t at = piece.find(needle);
+                if (at == std::string::npos) break;
+                piece.erase(at, needle.size());
+            }
+        }
+    };
 
     auto pull_mixed_audio = [&]() {
         if (!mixed_audio_active || !mixed_gen.valid()) return;
@@ -171,42 +197,25 @@
                 __android_log_print(ANDROID_LOG_WARN, TAG, "Mixed audio disabled: gen_audio init failed");
                 mixed_audio_active = false;
             } else {
+                const int kv_end = context_base + n_tokens;
                 mtmd_helper_gen_audio_inp inp = mtmd_helper_gen_audio_inp_default();
                 inp.seq_id = 0;
-                inp.prompt = formatted_prompt.c_str();
-                inp.prompt_len = formatted_prompt.size();
-                inp.n_past = n_tokens;
+                inp.prompt = "";
+                inp.prompt_len = 0;
+                inp.n_past = kv_end;
+                // The mtmd helper no longer accepts an empty continued prompt. set_input
+                // fails and mixed audio turns itself off. The option is hidden in TTS Options.
                 inp.out_mode = MTMD_HELPER_GEN_AUDIO_OUT_MIXED;
                 inp.stream = true;
                 inp.out_type = MTMD_HELPER_GEN_AUDIO_OUTTYPE_WAV;
                 inp.seed = LLAMA_DEFAULT_SEED;
-                std::string mixed_voice_str, mixed_lang_str;
-                if (jmixed_voice != nullptr) {
-                    std::string raw_v = jstr(env, jmixed_voice);
-                    std::transform(raw_v.begin(), raw_v.end(), raw_v.begin(), ::tolower);
-                    if (raw_v.find("male") != std::string::npos) {
-                        mixed_voice_str = "male";
-                    } else if (raw_v.find("female") != std::string::npos) {
-                        mixed_voice_str = "female";
-                    }
-                    if (raw_v.find("(us)") != std::string::npos || raw_v.find("@en") != std::string::npos) {
-                        mixed_lang_str = "en";
-                    } else if (raw_v.find("(uk)") != std::string::npos || raw_v.find("@en-gb") != std::string::npos) {
-                        mixed_lang_str = "en-gb";
-                    } else if (raw_v.find('(') != std::string::npos && raw_v.find(')') != std::string::npos) {
-                        size_t p1 = raw_v.find('(') + 1;
-                        size_t p2 = raw_v.find(')');
-                        if (p2 > p1) mixed_lang_str = raw_v.substr(p1, p2 - p1);
-                    } else if (raw_v.find('@') != std::string::npos) {
-                        mixed_lang_str = raw_v.substr(raw_v.find('@') + 1);
-                    }
-                }
-                if (!mixed_voice_str.empty()) inp.voice = mixed_voice_str.c_str();
-                if (!mixed_lang_str.empty()) inp.lang = mixed_lang_str.c_str();
-                __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3 Mixed audio input params: voice='%s' lang='%s' (from jmixed_voice='%s')",
-                                    mixed_voice_str.c_str(), mixed_lang_str.c_str(),
-                                    jmixed_voice ? jstr(env, jmixed_voice).c_str() : "<null>");
-                if (mixed_gen.set_input(&inp) != 0) {
+                // LFM3 set_input ignores voice and lang. The voice is the system sentence already in the KV.
+                __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3 mixed continue at n_past=%d", kv_end);
+                if (kv_end <= 0) {
+                    __android_log_print(ANDROID_LOG_WARN, TAG, "Mixed audio disabled: KV end is %d", kv_end);
+                    mixed_audio_active = false;
+                    mixed_gen.reset();
+                } else if (mixed_gen.set_input(&inp) != 0) {
                     __android_log_print(ANDROID_LOG_WARN, TAG, "Mixed audio disabled: set_input failed");
                     mixed_audio_active = false;
                     mixed_gen.reset();
@@ -216,16 +225,21 @@
                     if (prompt_ret < 0) {
                         __android_log_print(ANDROID_LOG_WARN, TAG, "Mixed audio disabled: step_prompt failed");
                         mixed_audio_active = false;
+                        mixed_kv_unsafe = true;
                         mixed_gen.reset();
                     } else {
+                        mixed_drop.push_back(kv_end);
                         const float* h_embd = llama_get_embeddings_ith(g_active.ctx, -1);
                         if (h_embd != nullptr) {
                             mixed_h_state.assign(h_embd, h_embd + llama_model_n_embd(g_active.model));
-                            for (llama_token t = 0; t < llama_vocab_n_tokens(g_active.vocab); ++t) {
-                                if (std::string("<|text_end|>") == llama_vocab_get_text(g_active.vocab, t)) {
-                                    mixed_tok_text_end = t;
-                                    break;
-                                }
+                            const int n_vocab_tok = llama_vocab_n_tokens(g_active.vocab);
+                            for (llama_token t = 0; t < n_vocab_tok; ++t) {
+                                const char* text = llama_vocab_get_text(g_active.vocab, t);
+                                if (text == nullptr) continue;
+                                if (mixed_tok_text_end < 0 && std::strcmp(text, "<|text_end|>") == 0) mixed_tok_text_end = t;
+                                else if (mixed_tok_mixed_start < 0 && std::strcmp(text, "<|mixed_start|>") == 0) mixed_tok_mixed_start = t;
+                                else if (mixed_tok_mixed_end < 0 && std::strcmp(text, "<|mixed_end|>") == 0) mixed_tok_mixed_end = t;
+                                else if (mixed_tok_audio_start < 0 && std::strcmp(text, "<|audio_start|>") == 0) mixed_tok_audio_start = t;
                             }
                             __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3 Mixed audio enabled successfully (tok_text_end=%d)", (int)mixed_tok_text_end);
                         } else {
@@ -265,11 +279,19 @@
             const float* h_next = nullptr;
             if (mixed_gen.step_gen(new_token_id, mixed_h_state.data(), &h_next, &stop_gen) != 0) {
                 __android_log_print(ANDROID_LOG_ERROR, TAG, "mixed_gen.step_gen failed during step %d", step);
+                mixed_kv_unsafe = true;
                 hit_cap = false;
                 break;
             }
             if (h_next != nullptr) {
                 mixed_h_state.assign(h_next, h_next + llama_model_n_embd(g_active.model));
+                // The mtmd continue-position helpers were removed with Native Mixed.
+                // The last written KV slot is the sequence end.
+                llama_memory_t mem = llama_get_memory(g_active.ctx);
+                const llama_pos written = mem ? llama_memory_seq_pos_max(mem, 0) : -1;
+                if (written >= 0 && (!sampling_text || mixed_marker(new_token_id))) {
+                    mixed_drop.push_back(written);
+                }
             }
             pull_mixed_audio();
             n_cur++;
@@ -289,17 +311,25 @@
 
             if (llama_decode(g_active.ctx, single_batch) != 0) {
                 __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_decode failed during step %d", step);
+                if (mixed_audio_active) mixed_kv_unsafe = true;
                 hit_cap = false;
                 break;
             }
             call_turn_beat(env, thiz, beatMethod, context_base + n_cur);
             if (mixed_audio_active) {
+                if (mixed_marker(new_token_id)) {
+                    llama_memory_t mem = llama_get_memory(g_active.ctx);
+                    const llama_pos written = mem ? llama_memory_seq_pos_max(mem, 0) : -1;
+                    if (written >= 0) mixed_drop.push_back(written);
+                }
                 const float* h_embd = llama_get_embeddings_ith(g_active.ctx, -1);
                 if (h_embd != nullptr) {
                     mixed_h_state.assign(h_embd, h_embd + llama_model_n_embd(g_active.model));
                 }
             }
         }
+
+        if (mixed_audio_active) strip_mixed_markers(piece_str);
 
         if (step == 0) {
             __android_log_print(ANDROID_LOG_INFO, TAG, "First generated token: id=%d piece='%s'", (int)new_token_id, piece_str.c_str());

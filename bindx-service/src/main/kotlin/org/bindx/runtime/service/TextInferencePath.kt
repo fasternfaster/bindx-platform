@@ -53,6 +53,21 @@ internal class TextInferencePath(
     private val tag = "InferencePipeline"
     private val executionMutex = Mutex()
 
+    /** One coupled speech-out at a time. The text turn does not hold this, so speech can run beside it. */
+    private val speechLane = Mutex()
+    private val overlapGate = Mutex()
+    private var speechOverlaps = 0
+    private val overlapWaiters = ArrayList<CompletableDeferred<Unit>>()
+
+    /** Model the worker is already serving. One reference so a speech turn sees both fields together. */
+    @Volatile private var overlapResident: OverlapResident? = null
+
+    /** Speech turns waiting for a cold text load to publish [overlapResident], or for the mutex to free. */
+    private val openingLock = Any()
+    private val speechOpening = ArrayList<CompletableDeferred<Unit>>()
+
+    private data class OverlapResident(val modelId: String, val accelName: String)
+
     suspend fun execute(
         request: InferenceRequest,
         selectedModel: LocalModelEntity?,
@@ -60,8 +75,189 @@ internal class TextInferencePath(
         callback: PipedCallback,
         startTime: Long,
         tokenWriteEnd: ParcelFileDescriptor?,
-    ) = executionMutex.withLock {
-        executeInternal(request, selectedModel, appInfo, callback, startTime, tokenWriteEnd)
+    ) {
+        // The text turn holds [executionMutex] until the worker returns. A llama TTS request
+        // that takes that lock waits out the whole reply. Resident speech skips it. A cold
+        // load publishes the model on the first token; until then speech waits and retries
+        // instead of blocking on the mutex.
+        if (usesSpeechLane(request, selectedModel)) {
+            runCoupledSpeech(request, selectedModel, appInfo, callback, startTime, tokenWriteEnd)
+            return
+        }
+        runExclusive {
+            executeInternal(request, selectedModel, appInfo, callback, startTime, tokenWriteEnd)
+        }
+    }
+
+    private suspend fun runCoupledSpeech(
+        request: InferenceRequest,
+        selectedModel: LocalModelEntity?,
+        appInfo: AuthorizedApp,
+        callback: PipedCallback,
+        startTime: Long,
+        tokenWriteEnd: ParcelFileDescriptor?,
+    ) {
+        var loggedWait = false
+        while (true) {
+            when (coupledSpeechAdmit(residentSpeechOverlap(request, selectedModel), executionMutex.isLocked)) {
+                CoupledSpeechAdmit.OVERLAP -> if (runSpeechOverlap(request, selectedModel, appInfo, callback, startTime, tokenWriteEnd)) return
+                CoupledSpeechAdmit.EXCLUSIVE -> {
+                    // tryLock, not lock: a cold text turn can take the mutex between the check and
+                    // the acquire, and a blocking lock would then wait until that reply returns.
+                    if (executionMutex.tryLock()) {
+                        try {
+                            awaitNoSpeechOverlap()
+                            speechLane.withLock {
+                                executeInternal(request, selectedModel, appInfo, callback, startTime, tokenWriteEnd)
+                            }
+                        } finally {
+                            executionMutex.unlock()
+                            signalSpeechOpening()
+                        }
+                        return
+                    }
+                    awaitSpeechOpening(request, selectedModel)
+                }
+                CoupledSpeechAdmit.WAIT -> {
+                    if (!loggedWait) {
+                        loggedWait = true
+                        Log.i(
+                            tag,
+                            "LFM3_TURN daemon speech waits for resident text model=${selectedModel?.modelId} requestId=${request.requestId}",
+                        )
+                    }
+                    awaitSpeechOpening(request, selectedModel)
+                }
+            }
+        }
+    }
+
+    private suspend fun runSpeechOverlap(
+        request: InferenceRequest,
+        selectedModel: LocalModelEntity?,
+        appInfo: AuthorizedApp,
+        callback: PipedCallback,
+        startTime: Long,
+        tokenWriteEnd: ParcelFileDescriptor?,
+    ): Boolean {
+        if (!beginSpeechOverlap(request, selectedModel)) return false
+        var ran = false
+        try {
+            Log.i(
+                tag,
+                "LFM3_TURN daemon speech overlaps resident text model=${selectedModel?.modelId} requestId=${request.requestId}",
+            )
+            speechLane.withLock {
+                if (residentSpeechOverlap(request, selectedModel)) {
+                    executeInternal(request, selectedModel, appInfo, callback, startTime, tokenWriteEnd)
+                    ran = true
+                }
+            }
+        } finally {
+            endSpeechOverlap()
+        }
+        return ran
+    }
+
+    /** Text turns take the mutex and hold it. Releasing it wakes a speech turn that was waiting. */
+    private suspend fun runExclusive(block: suspend () -> Unit) {
+        executionMutex.lock()
+        try {
+            awaitNoSpeechOverlap()
+            block()
+        } finally {
+            executionMutex.unlock()
+            signalSpeechOpening()
+        }
+    }
+
+    private fun signalSpeechOpening() {
+        val waiters = synchronized(openingLock) {
+            val copy = speechOpening.toList()
+            speechOpening.clear()
+            copy
+        }
+        waiters.forEach { it.complete(Unit) }
+    }
+
+    private suspend fun awaitSpeechOpening(request: InferenceRequest, selectedModel: LocalModelEntity?) {
+        while (true) {
+            val waiter = synchronized(openingLock) {
+                val admit = coupledSpeechAdmit(residentSpeechOverlap(request, selectedModel), executionMutex.isLocked)
+                if (admit != CoupledSpeechAdmit.WAIT) {
+                    null
+                } else {
+                    CompletableDeferred<Unit>().also { speechOpening.add(it) }
+                }
+            } ?: return
+            waiter.await()
+        }
+    }
+
+    private suspend fun beginSpeechOverlap(request: InferenceRequest, selectedModel: LocalModelEntity?): Boolean =
+        overlapGate.withLock {
+            if (!residentSpeechOverlap(request, selectedModel) || !executionMutex.isLocked) {
+                false
+            } else {
+                speechOverlaps++
+                true
+            }
+        }
+
+    private suspend fun endSpeechOverlap() {
+        val waiters = overlapGate.withLock {
+            speechOverlaps = (speechOverlaps - 1).coerceAtLeast(0)
+            if (speechOverlaps == 0) {
+                val copy = overlapWaiters.toList()
+                overlapWaiters.clear()
+                copy
+            } else {
+                emptyList()
+            }
+        }
+        waiters.forEach { it.complete(Unit) }
+    }
+
+    /** A new exclusive turn must not call the worker while coupled speech is still inside it. */
+    private suspend fun awaitNoSpeechOverlap() {
+        while (true) {
+            val waiter = overlapGate.withLock {
+                if (speechOverlaps == 0) {
+                    null
+                } else {
+                    CompletableDeferred<Unit>().also { overlapWaiters.add(it) }
+                }
+            } ?: return
+            waiter.await()
+        }
+    }
+
+    private fun residentSpeechOverlap(request: InferenceRequest, selectedModel: LocalModelEntity?): Boolean {
+        val resident = overlapResident ?: return false
+        if (selectedModel == null) return false
+        return overlapsResidentLlamaSpeech(
+            requestModality = request.modality,
+            speaksThroughLlama = SpeechOutGate.speaksThroughLlama(selectedModel),
+            modelId = selectedModel.modelId,
+            accelName = accelerationName(request, selectedModel),
+            residentModelId = resident.modelId,
+            residentAccelName = resident.accelName,
+        )
+    }
+
+    private fun usesSpeechLane(request: InferenceRequest, selectedModel: LocalModelEntity?): Boolean =
+        selectedModel != null &&
+            request.modality.equals(org.bindx.core.Modality.TTS, ignoreCase = true) &&
+            SpeechOutGate.speaksThroughLlama(selectedModel)
+
+    /** Same accel the text turn stores, so speech overlaps only when it would not reload. */
+    private fun accelerationName(request: InferenceRequest, selectedModel: LocalModelEntity): String {
+        val format = org.bindx.runtime.ui.models.detectModelFormat(selectedModel.fileUriString, selectedModel.modality)
+        val ggufGpu = format.equals("GGUF", ignoreCase = true) && org.bindx.runtime.engine.LlamaGpuSupport.isAvailable()
+        val prefs = tuningPrefs?.invoke() ?: ModelTuningPrefs.prefs(context)
+        val accel = request.acceleration?.let { org.bindx.runtime.engine.AccelerationProfile.preferenceOf(it) }
+            ?: ModelTuningPrefs.resolveAccelerationPreference(prefs, selectedModel.modelId, format, ggufGpu)
+        return accel.name
     }
 
     private suspend fun executeInternal(
@@ -155,9 +351,20 @@ internal class TextInferencePath(
             ?: ModelTuningPrefs.resolveAccelerationPreference(prefs, selectedModel.modelId, modelFormat, ggufGpu)
         val swapFromModality = app.lifecycleManager.loadedModelModality
         val swapFromModelId = app.lifecycleManager.loadedModelId
-        val isModelCurrent = app.lifecycleManager.loadedModelId == selectedModel.modelId &&
+        val lifecycleCurrent = app.lifecycleManager.loadedModelId == selectedModel.modelId &&
             app.lifecycleManager.loadedAccelerationPreference == accelPref &&
             app.lifecycleManager.isModelLoaded.get()
+        // Speech reads this snapshot instead of the lifecycle fields. A matching snapshot means the
+        // text turn already found the model resident, so this speech turn must not plan a load.
+        val snapshot = overlapResident
+        val snapshotCurrent = snapshot != null &&
+            snapshot.modelId == selectedModel.modelId &&
+            snapshot.accelName == accelPref.name &&
+            usesSpeechLane(request, selectedModel)
+        val isModelCurrent = lifecycleCurrent || snapshotCurrent
+        // A warm model is visible before the next token. A cold load stays unpublished until the
+        // worker reports GENERATING, which is the first moment the resident URI is set.
+        overlapResident = if (isModelCurrent) OverlapResident(selectedModel.modelId, accelPref.name) else null
         val modelName = selectedModel.displayName
         val turnModality = if (request.modality.equals("VISION", ignoreCase = true)) {
             "VISION"
@@ -346,7 +553,8 @@ internal class TextInferencePath(
             nextModality = turnModality,
             nextModelId = selectedModel.modelId,
         )
-        if (killsWorkerOnModelSwap(swapFromModelId, modelId)) {
+        if (!snapshotCurrent && killsWorkerOnModelSwap(swapFromModelId, modelId)) {
+            overlapResident = null
             Log.i(tag, "Model swap $swapFromModelId -> $modelId: killing :inference_worker so the kernel releases its memory")
             try {
                 app.workerProcessManager.recycleWorker(forceKill = true)
@@ -414,6 +622,12 @@ internal class TextInferencePath(
         val slot = TurnEndSlot()
         val workerCallback = object : IInferenceWorkerCallback.Stub() {
             override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {
+                // First token: the worker has already stored the resident URI. Publish before the
+                // reply returns so a TTS request does not sit on [executionMutex] for the whole turn.
+                if (statusCode == org.bindx.core.InferenceStatus.GENERATING) {
+                    overlapResident = OverlapResident(selectedModel.modelId, accelPref.name)
+                    signalSpeechOpening()
+                }
                 val detail = detailMessage.orEmpty()
                 callback.status?.forward(statusCode, detail, elapsedMillis)
                     ?: callback.onStatusUpdate(statusCode, detail, elapsedMillis)
@@ -708,6 +922,7 @@ internal class TextInferencePath(
                         accelPref,
                         sizeBytes = selectedModel.sizeBytes,
                     )
+                    overlapResident = OverlapResident(selectedModel.modelId, accelPref.name)
                     activeJobs.remove(request.requestId)
                     callback.onComplete(
                         finishReason = finishReason,
@@ -930,6 +1145,34 @@ internal fun contextTurnLine(
  * process does. The same model keeps the worker.
  */
 internal fun killsWorkerOnModelSwap(residentModelId: String?, nextModelId: String): Boolean = !residentModelId.isNullOrBlank() && residentModelId != nextModelId
+
+/**
+ * True when this TTS request can enter the worker beside an in-flight text turn.
+ * The model and accel must already be the resident llama speech model, so the turn
+ * does not plan a load or kill the worker.
+ */
+/** How a llama TTS request enters while a text turn may already hold [executionMutex]. */
+internal enum class CoupledSpeechAdmit { OVERLAP, EXCLUSIVE, WAIT }
+
+internal fun coupledSpeechAdmit(overlapsResident: Boolean, textHoldsMutex: Boolean): CoupledSpeechAdmit = when {
+    overlapsResident && textHoldsMutex -> CoupledSpeechAdmit.OVERLAP
+    textHoldsMutex -> CoupledSpeechAdmit.WAIT
+    else -> CoupledSpeechAdmit.EXCLUSIVE
+}
+
+internal fun overlapsResidentLlamaSpeech(
+    requestModality: String,
+    speaksThroughLlama: Boolean,
+    modelId: String,
+    accelName: String,
+    residentModelId: String?,
+    residentAccelName: String?,
+): Boolean = requestModality.equals(org.bindx.core.Modality.TTS, ignoreCase = true) &&
+    speaksThroughLlama &&
+    residentModelId != null &&
+    residentModelId == modelId &&
+    residentAccelName != null &&
+    residentAccelName == accelName
 
 internal class TurnEndSlot {
     var done: CompletableDeferred<WorkerTurnEnd> = CompletableDeferred()
