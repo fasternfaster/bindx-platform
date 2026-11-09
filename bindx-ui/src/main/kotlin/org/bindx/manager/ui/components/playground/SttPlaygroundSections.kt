@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShortText
 import androidx.compose.material.icons.filled.AutoMode
@@ -70,7 +70,8 @@ internal fun SttPlaygroundState.SttPlaygroundSections(modifier: Modifier) {
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(scrollState),
+            .verticalScrollWithIndicator(scrollState)
+            .padding(end = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // ── Input Mode Selector Bar ──

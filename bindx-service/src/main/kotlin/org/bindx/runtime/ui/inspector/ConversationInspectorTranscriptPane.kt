@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
+import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 import org.bindx.runtime.data.db.InferenceAuditLog
 
 /**
@@ -102,7 +103,7 @@ internal fun ConversationInspectorTranscriptPane(
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(end = 30.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBackToSessions, modifier = Modifier.size(28.dp)) {
@@ -204,12 +205,15 @@ internal fun ConversationInspectorTranscriptPane(
                             text = "No turns to display for current filter settings.",
                             fontSize = 12.sp,
                             color = Color.Gray,
-                            modifier = Modifier.padding(vertical = 8.dp),
+                            modifier = Modifier.padding(top = 8.dp, bottom = 8.dp, end = 30.dp),
                         )
                     } else {
                         LazyColumn(
                             state = listState,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .lazyScrollPositionIndicator(listState)
+                                .padding(end = 30.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(bottom = 8.dp),
                         ) {

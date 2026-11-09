@@ -26,7 +26,9 @@ import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.internal.IInferenceWorker
 import org.bindx.runtime.internal.IInferenceWorkerCallback
+import org.bindx.runtime.privacy.AuditCapture
 import org.bindx.runtime.privacy.AuditRetention
+import org.bindx.runtime.privacy.SttAuditAudio
 import org.bindx.runtime.security.AppAuthenticator
 import org.json.JSONObject
 
@@ -401,13 +403,23 @@ class AudioStreamHandler(
         workerDurationMs: Long,
     ) {
         val durationMs = if (workerDurationMs > 0L) workerDurationMs else System.currentTimeMillis() - session.startTimeMs
-        val pcmBytes = if (session.retainVoice) session.pcmOutputStream.toByteArray() else ByteArray(0)
-        val auditInput = AuditRetention.retainPcmAudioForAudit(
-            context = context,
-            pcmBytes = pcmBytes,
-            requestId = session.requestId,
-            forceRetain = session.retainVoice,
-        )
+        val pkgForCapture = session.appInfo?.packageName ?: "org.bindx.chat"
+        val captureForInspector = insertAudit != null || AuditCapture.allows(context, pkgForCapture)
+        val pcmBytes = if (captureForInspector && session.retainVoice) {
+            session.pcmOutputStream.toByteArray()
+        } else {
+            ByteArray(0)
+        }
+        val auditInput = if (captureForInspector) {
+            AuditRetention.retainPcmAudioForAudit(
+                context = context,
+                pcmBytes = pcmBytes,
+                requestId = session.requestId,
+                forceRetain = session.retainVoice,
+            )
+        } else {
+            SttAuditAudio(promptText = null, audio = null)
+        }
         val promptTokens = if (workerPromptTokens > 0) {
             workerPromptTokens
         } else {
@@ -418,7 +430,7 @@ class AudioStreamHandler(
         } else {
             (finalTranscript.length / 4).coerceAtLeast(1)
         }
-        val pkg = session.appInfo?.packageName ?: "org.bindx.chat"
+        val pkg = pkgForCapture
         val canonicalSessionId = CanonicalSessionId.canonicalize(session.callingUid, pkg, session.sessionId)
         val row = InferenceAuditLog(
             requestId = session.requestId,
@@ -437,11 +449,7 @@ class AudioStreamHandler(
             parentSessionId = session.parentSessionId,
             branchId = session.branchId,
         )
-        if (insertAudit != null) {
-            insertAudit.invoke(row)
-        } else {
-            app.database.inferenceAuditDao().insertLog(row)
-        }
+        AuditCapture.commit(app, row, insertAudit)
         Log.i(
             TAG,
             "TEST_STREAM_STT_RECEIVED_CHUNKS: count=${session.chunkCount} totalBytes=${session.totalBytesReceived} dur=${durationMs}ms",

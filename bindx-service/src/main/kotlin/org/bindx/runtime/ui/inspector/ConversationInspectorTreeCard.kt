@@ -43,11 +43,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.common.ui.CompactSwitch
+import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
 
 @Composable
 fun ConversationInspectorTreeCard(
     auditLogs: List<InferenceAuditLog>,
+    authorizedApps: List<AuthorizedApp> = emptyList(),
+    auditEnabledPackages: Set<String> = emptySet(),
+    auditControlsReady: Boolean = true,
+    onAuditEnabledChange: (packageName: String, enabled: Boolean) -> Unit = { _, _ -> },
+    onAuditAllChange: (packageNames: List<String>, enabled: Boolean) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     var navState by remember { mutableStateOf<InspectorNav>(InspectorNav.Apps) }
@@ -64,8 +71,11 @@ fun ConversationInspectorTreeCard(
     val appRollups = remember(auditLogs) {
         groupAuditLogs(auditLogs)
     }
-    val sortedAppRollups = remember(appRollups, appSort) {
-        sortAppRollups(appRollups, appSort)
+    val appEntries = remember(authorizedApps, appRollups, auditEnabledPackages) {
+        inspectorAppEntries(authorizedApps, appRollups, auditEnabledPackages)
+    }
+    val sortedApps = remember(appEntries, appSort) {
+        sortInspectorApps(appEntries, appSort)
     }
     val auditActions = rememberInspectorAuditActions()
 
@@ -77,19 +87,20 @@ fun ConversationInspectorTreeCard(
 
     // After audit clear / prune, stay on a deleted session shows an empty transcript.
     // Fall back to Apps so the latest TEXT_LLM conversation is reachable.
-    LaunchedEffect(appRollups, navState) {
+    LaunchedEffect(sortedApps, navState) {
         when (val nav = navState) {
             is InspectorNav.Sessions -> {
-                if (appRollups.none { it.packageName == nav.packageName }) {
+                if (sortedApps.none { it.packageName == nav.packageName }) {
                     navState = InspectorNav.Apps
                 }
             }
 
             is InspectorNav.Transcript -> {
-                val app = appRollups.firstOrNull { it.packageName == nav.packageName }
+                val app = sortedApps.firstOrNull { it.packageName == nav.packageName }
+                val sessions = app?.rollup?.sessions.orEmpty()
                 if (app == null) {
                     navState = InspectorNav.Apps
-                } else if (app.sessions.none { it.sessionId == nav.sessionId }) {
+                } else if (sessions.none { it.sessionId == nav.sessionId }) {
                     navState = InspectorNav.Sessions(nav.packageName, nav.appName)
                 }
             }
@@ -105,13 +116,13 @@ fun ConversationInspectorTreeCard(
             border = BorderStroke(1.dp, Color(0xFF2C3847)),
             modifier = Modifier.fillMaxSize(),
         ) {
-            Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
+            Column(modifier = Modifier.fillMaxSize().padding(start = 30.dp, top = 14.dp, bottom = 14.dp)) {
                 val onAppsLevel = navState is InspectorNav.Apps
 
                 if (onAppsLevel) {
                     // Level 1 header: App Sessions + overflow (Clear all / Sort by). Not collapsible.
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(end = 30.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -138,11 +149,11 @@ fun ConversationInspectorTreeCard(
                                     color = Color.White,
                                     fontSize = 15.sp,
                                 )
-                                val totalSessions = sortedAppRollups.sumOf { it.sessions.size }
+                                val totalSessions = sortedApps.sumOf { it.rollup?.sessions?.size ?: 0 }
                                 val sessionsLabel = if (totalSessions == 1) "session" else "sessions"
-                                val appsLabel = if (sortedAppRollups.size == 1) "app" else "apps"
+                                val appsLabel = if (sortedApps.size == 1) "app" else "apps"
                                 Text(
-                                    text = "$totalSessions $sessionsLabel across ${sortedAppRollups.size} $appsLabel",
+                                    text = "$totalSessions $sessionsLabel across ${sortedApps.size} $appsLabel",
                                     fontSize = 11.sp,
                                     color = Color(0xFF90A4AE),
                                 )
@@ -212,9 +223,16 @@ fun ConversationInspectorTreeCard(
                     Spacer(modifier = Modifier.height(10.dp))
                 }
 
-                if (sortedAppRollups.isEmpty()) {
+                if (!auditControlsReady) {
                     Text(
-                        text = "No conversation activity recorded yet. Inferences from spoke apps will be logged here.",
+                        text = "Loading audit settings…",
+                        fontSize = 12.sp,
+                        color = Color.Gray,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                } else if (sortedApps.isEmpty() && navState is InspectorNav.Apps) {
+                    Text(
+                        text = "No authorized apps yet. After you approve an app, it shows up here so you can turn Audit on.",
                         fontSize = 12.sp,
                         color = Color.Gray,
                         modifier = Modifier.padding(vertical = 8.dp),
@@ -222,19 +240,41 @@ fun ConversationInspectorTreeCard(
                 } else {
                     when (val nav = navState) {
                         is InspectorNav.Apps -> {
-                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                ConversationInspectorAppsPane(
-                                    appRollups = sortedAppRollups,
-                                    onOpenSessions = { packageName, appName ->
-                                        navState = InspectorNav.Sessions(packageName, appName)
-                                    },
-                                )
+                            Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(end = 30.dp, bottom = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Select all",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color(0xFFB0BEC5),
+                                    )
+                                    CompactSwitch(
+                                        checked = inspectorAuditAllSelected(sortedApps),
+                                        onCheckedChange = { enabled ->
+                                            onAuditAllChange(sortedApps.map { it.packageName }, enabled)
+                                        },
+                                    )
+                                }
+                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                    ConversationInspectorAppsPane(
+                                        apps = sortedApps,
+                                        auditControlsReady = auditControlsReady,
+                                        onOpenSessions = { packageName, appName ->
+                                            navState = InspectorNav.Sessions(packageName, appName)
+                                        },
+                                        onAuditEnabledChange = onAuditEnabledChange,
+                                    )
+                                }
                             }
                         }
 
                         is InspectorNav.Sessions -> {
-                            val targetApp = sortedAppRollups.firstOrNull { it.packageName == nav.packageName }
-                            val sessions = targetApp?.sessions ?: emptyList()
+                            val targetApp = sortedApps.firstOrNull { it.packageName == nav.packageName }
+                            val sessions = targetApp?.rollup?.sessions ?: emptyList()
                             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                 ConversationInspectorSessionsPane(
                                     context = context,
@@ -250,8 +290,8 @@ fun ConversationInspectorTreeCard(
                         }
 
                         is InspectorNav.Transcript -> {
-                            val targetApp = sortedAppRollups.firstOrNull { it.packageName == nav.packageName }
-                            val session = targetApp?.sessions?.firstOrNull { it.sessionId == nav.sessionId }
+                            val targetApp = sortedApps.firstOrNull { it.packageName == nav.packageName }
+                            val session = targetApp?.rollup?.sessions?.firstOrNull { it.sessionId == nav.sessionId }
                             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                 if (session == null) {
                                     Text(
@@ -329,12 +369,4 @@ internal fun inspectorNavBackStep(nav: InspectorNav): InspectorNav? = when (nav)
     is InspectorNav.Apps -> null
 }
 
-internal fun sortAppRollups(
-    rollups: List<AppAuditRollup>,
-    sort: AppSessionsSort,
-): List<AppAuditRollup> = when (sort) {
-    AppSessionsSort.Latest -> rollups.sortedByDescending { it.lastUsedTimestamp }
-    AppSessionsSort.Alphabetic -> rollups.sortedBy { it.appName.lowercase() }
-    AppSessionsSort.MessageCount -> rollups.sortedByDescending { it.messageCount }
-    AppSessionsSort.TokenCount -> rollups.sortedByDescending { it.totalTokens }
-}
+

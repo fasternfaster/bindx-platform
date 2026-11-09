@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import org.bindx.runtime.common.ui.rememberMultiLineEntry
 import androidx.compose.ui.unit.sp
 import kotlin.random.Random
 
@@ -273,12 +274,19 @@ internal fun ModelDiffusionKnobs(
                 technicalAlias = "negative_prompt",
             )
             Spacer(modifier = Modifier.height(6.dp))
+            val entry = rememberMultiLineEntry(
+                maxLines = 4,
+                shape = RoundedCornerShape(10.dp),
+                focusedBorderColor = Color(0xFF00E676),
+                unfocusedBorderColor = Color(0xFF444444),
+            )
             OutlinedTextField(
                 value = negativePrompt,
                 onValueChange = onNegativePromptChange,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(entry.modifier),
+                interactionSource = entry.interactionSource,
                 minLines = 2,
-                maxLines = 4,
+                maxLines = entry.fieldMaxLines,
                 shape = RoundedCornerShape(10.dp),
                 placeholder = {
                     Text(
@@ -288,8 +296,8 @@ internal fun ModelDiffusionKnobs(
                     )
                 },
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color(0xFF00E676),
-                    unfocusedBorderColor = Color(0xFF444444),
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
                     focusedContainerColor = Color(0xFF1E1E1E),

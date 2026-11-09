@@ -18,6 +18,9 @@ interface AuthorizedAppDao {
     @Query("SELECT * FROM authorized_apps ORDER BY appName ASC")
     fun getAllAppsFlow(): Flow<List<AuthorizedApp>>
 
+    @Query("SELECT packageName FROM authorized_apps")
+    suspend fun packageNames(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrUpdate(app: AuthorizedApp)
 
@@ -93,6 +96,9 @@ interface LocalModelDao {
 interface InferenceAuditDao {
     @Query("SELECT * FROM inference_audit_logs ORDER BY timestamp DESC LIMIT :limit")
     fun getRecentLogsFlow(limit: Int = 500): Flow<List<InferenceAuditLog>>
+
+    @Query("SELECT DISTINCT packageName FROM inference_audit_logs")
+    suspend fun packageNames(): List<String>
 
     @Query("SELECT SUM(promptTokens + completionTokens) FROM inference_audit_logs WHERE packageName = :packageName")
     suspend fun getTotalTokensForApp(packageName: String): Long?

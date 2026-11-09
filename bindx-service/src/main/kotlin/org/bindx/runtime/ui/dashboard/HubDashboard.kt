@@ -29,6 +29,7 @@ import org.bindx.runtime.common.ui.rememberScrollCollapseState
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.LiteRtAccelAffordance
+import org.bindx.runtime.privacy.AuditCapture
 import org.bindx.runtime.privacy.AuditRetention
 import org.bindx.runtime.privacy.ConsentPrefs
 import org.bindx.runtime.storage.ModelStorageDeleter
@@ -66,6 +67,17 @@ fun HubDashboard(
     val apps by app.database.authorizedAppDao().getAllAppsFlow().collectAsState(initial = emptyList())
     val models by app.database.localModelDao().getAllModelsFlow().collectAsState(initial = emptyList())
     val auditLogs by app.database.inferenceAuditDao().getRecentLogsFlow().collectAsState(initial = emptyList())
+    var auditControlsReady by remember { mutableStateOf(AuditCapture.isSeeded(app)) }
+    var auditEnabledPackages by remember {
+        mutableStateOf(if (auditControlsReady) AuditCapture.enabledPackages(app) else emptySet())
+    }
+    LaunchedEffect(Unit) {
+        if (!auditControlsReady) {
+            withContext(Dispatchers.IO) { AuditCapture.awaitReady() }
+            auditEnabledPackages = AuditCapture.enabledPackages(app)
+            auditControlsReady = true
+        }
+    }
 
     val prefs = remember { app.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE) }
     var auditRetentionDays by remember {
@@ -406,6 +418,29 @@ fun HubDashboard(
 
                         HubTab.INSPECTOR -> InspectorTabContent(
                             auditLogs = auditLogs,
+                            authorizedApps = apps,
+                            auditEnabledPackages = auditEnabledPackages,
+                            auditControlsReady = auditControlsReady,
+                            onAuditEnabledChange = { packageName, enabled ->
+                                auditEnabledPackages = if (enabled) {
+                                    auditEnabledPackages + packageName
+                                } else {
+                                    auditEnabledPackages - packageName
+                                }
+                                coroutineScope.launch(Dispatchers.IO) {
+                                    AuditCapture.setEnabled(app, packageName, enabled)
+                                }
+                            },
+                            onAuditAllChange = { packageNames, enabled ->
+                                auditEnabledPackages = if (enabled) {
+                                    auditEnabledPackages + packageNames
+                                } else {
+                                    auditEnabledPackages - packageNames.toSet()
+                                }
+                                coroutineScope.launch(Dispatchers.IO) {
+                                    AuditCapture.setAll(app, packageNames, enabled)
+                                }
+                            },
                         )
 
                         HubTab.SETTINGS -> SettingsTabContent(

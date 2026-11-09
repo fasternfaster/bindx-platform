@@ -10,7 +10,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import org.bindx.runtime.common.ui.rememberMultiLineEntry
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -83,7 +84,8 @@ internal fun ImagePlaygroundState.ImagePlaygroundSections(modifier: Modifier = M
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(scrollState),
+                .verticalScrollWithIndicator(scrollState)
+                .padding(end = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // Sample Prompts Strip
@@ -156,13 +158,21 @@ internal fun ImagePlaygroundState.ImagePlaygroundSections(modifier: Modifier = M
                     }
                 }
 
+                val entry = rememberMultiLineEntry(
+                    maxLines = 4,
+                    shape = RoundedCornerShape(10.dp),
+                    focusedBorderColor = Color(0xFFEC4899),
+                    unfocusedBorderColor = Color(0xFF333333),
+                    enabled = !isGenerating,
+                )
                 OutlinedTextField(
                     value = promptText,
                     onValueChange = { promptText = it },
                     enabled = !isGenerating,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().then(entry.modifier),
+                    interactionSource = entry.interactionSource,
                     minLines = 2,
-                    maxLines = 4,
+                    maxLines = entry.fieldMaxLines,
                     placeholder = {
                         Text(
                             text = "Describe the image to synthesize on-device…",
@@ -171,8 +181,8 @@ internal fun ImagePlaygroundState.ImagePlaygroundSections(modifier: Modifier = M
                         )
                     },
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color(0xFFEC4899),
-                        unfocusedBorderColor = Color(0xFF333333),
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
                         focusedContainerColor = Color(0xFF1E1E1E),
                         unfocusedContainerColor = Color(0xFF1E1E1E),
                         disabledContainerColor = Color(0xFF181818),
@@ -478,11 +488,19 @@ internal fun ImagePlaygroundState.ImagePlaygroundSections(modifier: Modifier = M
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                 )
+                                val negativeEntry = rememberMultiLineEntry(
+                                    maxLines = 2,
+                                    shape = RoundedCornerShape(8.dp),
+                                    focusedBorderColor = Color(0xFFEC4899),
+                                    unfocusedBorderColor = Color(0xFF3A3A3A),
+                                    enabled = !isGenerating,
+                                )
                                 OutlinedTextField(
                                     value = negativePrompt,
                                     onValueChange = { negativePrompt = it },
                                     enabled = !isGenerating,
-                                    maxLines = 2,
+                                    interactionSource = negativeEntry.interactionSource,
+                                    maxLines = negativeEntry.fieldMaxLines,
                                     placeholder = {
                                         Text(
                                             text = ImagePlaygroundDefaults.DEFAULT_NEGATIVE_PROMPT,
@@ -490,11 +508,11 @@ internal fun ImagePlaygroundState.ImagePlaygroundSections(modifier: Modifier = M
                                             fontSize = 12.sp,
                                         )
                                     },
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth().then(negativeEntry.modifier),
                                     shape = RoundedCornerShape(8.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = Color(0xFFEC4899),
-                                        unfocusedBorderColor = Color(0xFF3A3A3A),
+                                        focusedBorderColor = Color.Transparent,
+                                        unfocusedBorderColor = Color.Transparent,
                                         focusedTextColor = Color.White,
                                         unfocusedTextColor = Color.White,
                                         focusedContainerColor = Color(0xFF141414),

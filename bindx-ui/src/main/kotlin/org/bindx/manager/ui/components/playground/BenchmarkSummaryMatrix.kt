@@ -8,7 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -639,7 +639,8 @@ fun BenchmarkSummaryMatrixView(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScroll(verticalScrollState),
+                        .verticalScrollWithIndicator(verticalScrollState)
+                        .padding(end = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Box(modifier = Modifier.fillMaxWidth().horizontalScroll(horizontalScrollState)) {

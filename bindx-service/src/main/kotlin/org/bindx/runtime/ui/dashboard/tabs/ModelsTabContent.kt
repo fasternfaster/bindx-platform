@@ -3,6 +3,7 @@ package org.bindx.runtime.ui.dashboard.tabs
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,6 +28,7 @@ import org.bindx.runtime.common.ui.availableHardwareBackendFilters
 import org.bindx.runtime.common.ui.availableModalityFilters
 import org.bindx.runtime.common.ui.detectHardwareBackendTags
 import org.bindx.runtime.common.ui.filterAndSortModels
+import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 import org.bindx.runtime.common.ui.rememberModalityListState
 import org.bindx.runtime.common.ui.resolveDefaultCurrentAccel
 import org.bindx.runtime.data.db.LocalModelEntity
@@ -126,9 +128,12 @@ fun ModelsTabContent(
         availableModalities = availableFilters,
     )
     val cacheRevision = rememberModelCacheRevision()
+    val listState = rememberLazyListState()
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
+            .lazyScrollPositionIndicator(listState)
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(vertical = 16.dp),

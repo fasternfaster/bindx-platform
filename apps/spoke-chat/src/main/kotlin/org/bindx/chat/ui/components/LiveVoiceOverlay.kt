@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -309,7 +309,7 @@ fun LiveVoiceOverlay(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(transcriptScrollState)
+                .verticalScrollWithIndicator(transcriptScrollState)
                 .clickable(
                     enabled = voiceState == LiveVoiceState.SPEAKING,
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },

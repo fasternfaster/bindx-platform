@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.runtime.common.ui.AppIconImage
+import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 
 private const val PIN_PREFS = "inspector_session_pins"
 private const val PIN_KEY = "pinned_session_ids"
@@ -77,7 +79,7 @@ internal fun ConversationInspectorSessionsPane(
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(end = 30.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(
@@ -141,12 +143,21 @@ internal fun ConversationInspectorSessionsPane(
         Spacer(modifier = Modifier.height(10.dp))
 
         if (orderedSessions.isEmpty()) {
-            Text("No sessions found for this application.", fontSize = 12.sp, color = Color.Gray)
+            Text(
+                "No sessions found for this application.",
+                fontSize = 12.sp,
+                color = Color.Gray,
+                modifier = Modifier.padding(end = 30.dp),
+            )
         } else {
+            val listState = rememberLazyListState()
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .lazyScrollPositionIndicator(listState)
+                    .padding(end = 30.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(bottom = 8.dp),
             ) {

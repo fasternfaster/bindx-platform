@@ -7,7 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
@@ -240,7 +240,11 @@ private fun MarkdownInfoDialog(title: String, asset: String, onDismiss: () -> Un
             Text(text = title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
         },
         text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+            Column(
+                modifier = Modifier
+                    .verticalScrollWithIndicator(rememberScrollState())
+                    .padding(end = 12.dp),
+            ) {
                 markdown.fold(
                     onSuccess = { CommonMarkdownRenderer(markdown = it, baseTextColor = Color(0xFFCBD5E1), fontSize = 13.sp) },
                     onFailure = { Text(it.message ?: "Tutorial file $asset could not be read", color = Color(0xFFFF5252), fontSize = 13.sp) },

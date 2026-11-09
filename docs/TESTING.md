@@ -278,8 +278,10 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 * **Liveness watchdog (`SPOKE-01.8`):** A worker that is loading, thinking, or replying is not cancelled at the 35s silence window and is not stopped by the 300s text, 120s vision, or 60s image walls. A long prompt with no first token yet, and a long reply, both finish. A worker that goes silent is cancelled. The worker process stays up. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.viewmodel.SpokeTurnWatchTest` and `--tests org.bindx.chat.ui.statuschrome.HubParkingStatusTest`. Phone check is still open.
 
 #### TC-SPK-002: Context Anchor & Typography Verification
-* **Target Requirements:** `SPOKE-11.2`, `SPOKE-11`, `SPOKE-11.1`, `SPOKE-02.9`
+* **Target Requirements:** `SPOKE-11.2`, `SPOKE-11`, `SPOKE-11.1`, `SPOKE-02.9`, `SPOKE-12`, `SPOKE-13`
 * **Verification Objectives:** Automatic context compression trigger at > 70% window capacity; correct rendering of complex mathematical notations and markdown tables.
+* **Scroll position (`SPOKE-12`):** A thin mark in the trailing gutter of a vertical pane or a multi-line field. On a screen pane it sits at the screen edge. On a dialog or menu it sits at that pane's edge, and it does not cover cards or badges. A lazy list sizes it from each row's measured height. It is hidden when the content fits, and it does not take touch. JVM: `:bindx-common:testDebugUnitTest --tests org.bindx.runtime.common.ui.ScrollPositionTest` (9 passed). The phone screen was not opened.
+* **Compact switch (`SPOKE-13`):** Not started. The reference look is the Inspector Auditing switch: a short track, slate when off, and the session-badge cyan when on.
 * **Core Verification Procedure:**
   * Inject synthetic conversation history exceeding 70% of model context window.
   * Trigger compression; assert `Context Memory Anchor` reclaims 80%+ context space.
@@ -300,7 +302,8 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * Covered by `./gradlew :apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.MarkdownTextTest`.
 
 #### TC-SPK-003: Inspector Audit, Collapsible UI & Image Disclosure
-* **Target Requirements:** `INSP-01.2.4`, `INSP-01.2.5`, `INSP-01.2.6`, `INSP-04.1`, `INSP-04.2`, `INSP-06`, `INSP-06.1`
+* **Target Requirements:** `INSP-01.2.4`, `INSP-01.2.5`, `INSP-01.2.6`, `INSP-01.4`, `INSP-04.1`, `INSP-04.2`, `INSP-06`, `INSP-06.1`
+* **Per-app audit capture (`INSP-01.4`):** Level 1 lists authorized apps and apps that already have audit rows when none of them are monitored. Each card has an Audit switch. Select all turns every listed app on, or every listed app off, and is on only when all are on. A package authorized after the one-time seed is not recorded until its switch is on. Packages already authorized or already present in the audit log stay monitored on that first run. JVM: `InspectorAppListTest`, `AuditCapturePolicyTest`.
 * **Verification Objectives:** Speak controls bound to the typed `audioUri` audit column and persistently visible; full disclosure of image generation hyperparameters; collapsible token statistics; raw unformatted token view.
 * **Typed Audio Replay:**
   * Run a TTS turn and an STT turn with Keep user voice ON; verify the Inspector replays both from `audioUri`, details list the `file://` URI and byte size, and `responseText`/`promptText` contain no `[WAV Audio`.

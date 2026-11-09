@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -60,6 +59,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import org.bindx.core.Modality
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.common.ui.TtsOptionsContent
@@ -370,7 +370,7 @@ fun ModelTuningSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp),
+                    .padding(start = 20.dp, top = 20.dp, bottom = 20.dp),
             ) {
                 ModelTuningHeader(
                     displayName = model.displayName,
@@ -407,7 +407,8 @@ fun ModelTuningSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .verticalScroll(scrollState),
+                            .verticalScrollWithIndicator(scrollState)
+                            .padding(end = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         // Lev 2026-10-28 20:30: modality graphic first (moved from the metadata card).

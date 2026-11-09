@@ -6,14 +6,14 @@
 **Tests:** [`TC-SPK-003`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Chat-first 3-level audit transparency: App Rollup -> Sessions -> Turn Audit.
 **Summary:** 3-Level Hierarchical Inspector
-The BindX Conversation Inspector provides a chat-first 3-level audit inspection interface inside the BindX Manager UI (`org.bindx.manager` / `:bindx-ui`), giving complete transparency into on-device inference latency, tokens, memory, and privacy across all connected spoke applications[cite: [2](#cite-2), [3](#cite-3)].
+The BindX Conversation Inspector provides a chat-first 3-level audit inspection interface inside the BindX Manager UI (`org.bindx.manager` / `:bindx-ui`). It shows on-device inference latency, tokens, memory, and privacy for each app the device owner is monitoring ([`INSP-01.4`](#req-insp-01-4))[cite: [2](#cite-2), [3](#cite-3)].
 
-As on-device AI applications expand across text, voice, vision, and diffusion modalities, platform-wide observability must decouple audit records from client application sandboxes. The Conversation Inspector operates directly against the BindX Daemon's local Room audit database (`inference_audit_logs`), enforcing authoritative auditing even when client apps crash, terminate, or discard their volatile UI state[cite: [2](#cite-2), [10](#cite-10)].
+As on-device AI applications expand across text, voice, vision, and diffusion modalities, platform-wide observability must decouple audit records from client application sandboxes. The Conversation Inspector reads the BindX Daemon's local Room audit database (`inference_audit_logs`). The daemon writes a new row only when that app's audit capture is on. Rows already stored stay available when the client app crashes, terminates, or discards its volatile UI state, until the user deletes them or retention prunes them[cite: [2](#cite-2), [10](#cite-10)].
 
 ```
 ┌────────────────────────────────────────────────────────┐
 │ Level 1: App Sessions (full-size; not collapsible)     │
-│ Icon, name, session/message/token badges; ⋯ sort/clear │
+│ Icon, name, Audit switch, badges; Select all; ⋯ sort   │
 ├────────────────────────────────────────────────────────┤
 │ Level 2: Sessions (← app · count · ⋯)                  │
 │ Title, ID, date, tokens, msg count; ⋯ copy/delete/pin  │
@@ -26,7 +26,7 @@ As on-device AI applications expand across text, voice, vision, and diffusion mo
 ```mermaid
 flowchart TD
     subgraph Level1["Level 1: App Sessions (INSP-V1 / INSP-01.1)"]
-        Apps["App Sessions (full-size panel)<br/>• Title: App Sessions + ⋯ Clear all / Sort by<br/>• Icon, name, session/message/token badges<br/>• Package UID & granted modalities"]
+        Apps["App Sessions (full-size panel)<br/>• Title: App Sessions + ⋯ Clear all / Sort by<br/>• Select all + per-app Audit switch (INSP-01.4)<br/>• Icon, name, session/message/token badges<br/>• Package UID & granted modalities"]
     end
 
     subgraph Level2["Level 2: Sessions Drill (INSP-V2 / INSP-01.3)"]
@@ -53,7 +53,7 @@ flowchart TD
 **Tests:** [`TC-SPK-003`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Connected apps overview and collapsible session history cards.
 **Summary:** Level 1 App Rollup Table & Level 2 Session Browser
-The top-level inspector view aggregates activity across all client applications bound to the platform daemon:
+The top-level inspector view lists every authorized app and every app that already has audit history, including apps with no recorded sessions ([`INSP-01.4`](#req-insp-01-4)):
 
 *   **App Sessions ([`INSP-01.1`](#req-insp-01-1)):** Top Inspector panel titled **App Sessions** (Sprint 9 redesign): full-size (not collapsible), one header + app list, no Card-in-Card nesting. Header ⋯ overflow provides **Clear all** and **Sort by** (latest | alphabetic | # messages | # tokens). App cards keep icon, name, and badges for sessions / messages / tokens, plus granted modalities (Text, Audio, Vision, Image).
 *   **Package Authentication & UID Verification:** Package identity is verified authoritatively at the Binder IPC boundary via `Binder.getCallingUid()` and package manager signature validation ([`SEC-01`](SPEC_SEC.md#req-sec-01), [`SEC-02`](SPEC_SEC.md#req-sec-02)), preventing unauthorized spoofing of client application identities in audit cards.
@@ -137,6 +137,19 @@ Drilling into an application opens the session browser, organizing execution his
 
 *   **Session Identification ([`INSP-01.3`](#req-insp-01-3)):** The header dynamically reports `"X sessions across Y apps"`. Sessions are individually collapsible sections displaying display title, start timestamp, canonical session ID, and total turn counts. In the collapsed state, long titles are rendered as a single-line truncated preview; when expanded, the card displays the full untruncated session title across multiple lines without displacing badges, chevrons, or action controls. When a prompt contains an attached image, the title generator strips the prepended `![Attached Image](file:///...)` markdown link and any preceding `System: ...` scaffold, ensuring the session header and preview display only the first sentence of the actual user prompt.
 *   **Fixed Headers & System Back Navigation ([`INSP-01.3.1`](#req-insp-01-3-1)):** Sprint 9 redesign (Lev-approved): **one fixed header + one list per drill level**. Sessions header shows ← app name · session count · ⋯ (clear app, etc.). Session cards retain title, **ID**, date, tokens, and message count; per-card ⋯ offers **Copy**, **Delete**, and **Pin to top / Unpin**. Hooks Android `BackHandler` so system back walks Turn Audit → Sessions → App Sessions instead of exiting the dashboard. Hide-on-scroll is optional and not required for this redesign.
+
+### INSP-01.4 Per-app Audit Capture
+###### req-insp-01-4
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-01-4) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+**Tests:** [`TC-SPK-003`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Capture is off for an app authorized after this control ships. The first run of this build marks every package already in `authorized_apps` or already present in `inference_audit_logs` as monitored. JVM: `InspectorAppListTest` (5), `AuditCapturePolicyTest` (3). The Inspector switches were not opened on a phone.
+**Summary:** Inspector per-app audit switch, Select all, default off
+
+The device owner chooses which apps the daemon records for the Inspector. Inference still runs when capture is off.
+
+*   **Default off ([`INSP-01.4`](#req-insp-01-4)):** A package absent from the monitored set is not monitored. The set is stored in the daemon prefs `bindx_audit_capture`. The first time this build runs, BindX marks monitored every package already in `authorized_apps` and every package that already has an `inference_audit_logs` row. An app authorized after that starts off. Turning a switch off stops new rows. It does not delete rows already stored.
+*   **What is skipped:** For an app that is off, the daemon does not insert an `inference_audit_logs` row from a text, image, STT, TTS, streaming-audio, cancelled-turn, or `recordSpokeAudit` / `recordClientAudit` path. It does not copy that turn's Inspector attachment or retained mic audio. A TTS wav written for the turn is removed when the row is skipped. The client's own transcript is unchanged. A client that sends only the new message and expects the daemon to replay history from the audit log (`historyInPrompt` false) gets no new replay rows for an app that is off. Spoke Chat sends history in the prompt.
+*   **Level 1 list:** App Sessions lists the union of `authorized_apps` and packages that already have audit rows, even when every switch is off and every session count is zero. Each card has an Audit switch. **Select all** turns capture on for every listed app, or off for every listed app. It is on only when every listed app is on. An app with no sessions still opens an empty session list.
 
 ---
 

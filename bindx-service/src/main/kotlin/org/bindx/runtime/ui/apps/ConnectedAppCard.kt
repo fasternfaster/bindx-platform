@@ -137,7 +137,7 @@ fun ConnectedAppCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "Daily Quota: ${appItem.dailyTokenQuota} tokens",
+                    text = "Daily Quota: ${appItem.dailyQuotaLabel()}",
                     fontSize = 11.sp,
                     color = Color(0xFF90A4AE),
                 )

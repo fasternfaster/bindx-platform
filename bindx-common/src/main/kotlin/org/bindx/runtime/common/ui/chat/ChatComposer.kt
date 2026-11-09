@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.common.ui.rememberMultiLineEntry
 
 /** The mic icon inside the composer. */
 enum class ComposerMicLook(val description: String) {
@@ -189,6 +190,7 @@ fun ChatComposer(
             border = BorderStroke(1.dp, Color(0xFF333333)),
             modifier = Modifier.fillMaxWidth(),
         ) {
+            val entry = rememberMultiLineEntry(maxLines = maxLines)
             Row(
                 modifier = Modifier
                     .padding(start = if (leading != null) 6.dp else 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
@@ -203,7 +205,8 @@ fun ChatComposer(
                     modifier = Modifier
                         .weight(1f)
                         .widthIn(min = 0.dp)
-                        .padding(horizontal = 4.dp),
+                        .padding(horizontal = 4.dp)
+                        .then(entry.modifier),
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,
                         unfocusedContainerColor = Color.Transparent,
@@ -214,7 +217,7 @@ fun ChatComposer(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
                     ),
-                    maxLines = maxLines,
+                    maxLines = entry.fieldMaxLines,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, keyboardType = KeyboardType.Text),
                     keyboardActions = KeyboardActions(onSend = { if (sendable) onSend() }),
                 )

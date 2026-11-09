@@ -16,6 +16,7 @@ import org.bindx.core.TextPipeHelper
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
+import org.bindx.runtime.privacy.AuditCapture
 import org.bindx.runtime.privacy.AuditRetention
 
 class InferencePipeline(
@@ -336,6 +337,9 @@ class InferencePipeline(
                     if (!request.silent) {
                         try {
                             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                                if (!AuditCapture.allows(app, appInfo.packageName)) {
+                                    return@withContext
+                                }
                                 val cachedAttachments = org.bindx.runtime.privacy.AuditRetention.persistAttachedFrames(
                                     app,
                                     request.requestId,
@@ -346,7 +350,8 @@ class InferencePipeline(
                                     request.prompt,
                                     cachedAttachments,
                                 )
-                                app.database.inferenceAuditDao().insertLog(
+                                AuditCapture.commit(
+                                    app,
                                     InferenceAuditLog(
                                         requestId = request.requestId,
                                         sessionId = request.sessionId ?: "",
@@ -364,6 +369,7 @@ class InferencePipeline(
                                         parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
                                         branchId = CanonicalSessionId.storedBranch(request.branchId),
                                     ),
+                                    null,
                                 )
                             }
                         } catch (_: Exception) {
@@ -408,6 +414,10 @@ class InferencePipeline(
         timestampMs: Long,
     ) {
         if (request.silent) return
+        if (!AuditCapture.allows(app, appInfo.packageName)) {
+            Log.i(TAG, "recordClientAudit skipped ${appInfo.packageName}: audit capture off")
+            return
+        }
         val canonicalSessionId = CanonicalSessionId.canonicalize(
             callingUid = android.os.Binder.getCallingUid(),
             packageName = appInfo.packageName,
@@ -430,7 +440,8 @@ class InferencePipeline(
         )
         val cachedAttachment = cachedAttachments.firstOrNull()
         val finalAuditPrompt = AuditRetention.promptWithAttachments(auditPrompt, cachedAttachments)
-        app.database.inferenceAuditDao().insertLog(
+        AuditCapture.commit(
+            app,
             InferenceAuditLog(
                 requestId = canonicalRequest.requestId.ifBlank { "client_${System.currentTimeMillis()}" },
                 sessionId = canonicalSessionId,
@@ -451,6 +462,7 @@ class InferencePipeline(
                 parentSessionId = CanonicalSessionId.storedParent(canonicalRequest.parentSessionId),
                 branchId = CanonicalSessionId.storedBranch(canonicalRequest.branchId),
             ),
+            null,
         )
         Log.i(TAG, "recordClientAudit ${appInfo.packageName} $modality session=$canonicalSessionId dur=${durationMs}ms")
     }

@@ -4,7 +4,8 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.padding
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.runtime.Composable
@@ -41,7 +42,8 @@ internal fun PlaygroundTranscriptColumn(
             .fillMaxSize()
             .nestedScroll(streamFollow)
             .pinFollowGrowth(scrollState, followingBottom, followMaxPx)
-            .verticalScroll(scrollState),
+            .verticalScrollWithIndicator(scrollState)
+            .padding(end = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for ((index, msg) in messages.withIndex()) {

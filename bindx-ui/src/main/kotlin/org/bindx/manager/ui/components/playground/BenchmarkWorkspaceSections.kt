@@ -8,7 +8,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import org.bindx.runtime.common.ui.rememberMultiLineEntry
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -19,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -50,8 +52,9 @@ internal fun BenchmarkWorkspaceState.BenchmarkWorkspaceSections(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .verticalScroll(rememberScrollState()),
+            .padding(vertical = 6.dp)
+            .verticalScrollWithIndicator(rememberScrollState())
+            .padding(horizontal = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // Tutorial (What / Why / How + thermal notes); "(i) Notice" on the Benchmark row reopens it.
@@ -492,22 +495,28 @@ internal fun BenchmarkWorkspaceState.BenchmarkWorkspaceSections(
                                 )
                             }
                             val isCurrentExpanded = expandedPromptIndex == index
+                            val entry = rememberMultiLineEntry(
+                                maxLines = if (isCurrentExpanded) 16 else 3,
+                                minHeight = if (isCurrentExpanded) 180.dp else Dp.Unspecified,
+                                maxHeight = if (isCurrentExpanded) 320.dp else null,
+                                focusedBorderColor = Color(0xFF00E676),
+                                unfocusedBorderColor = Color(0xFF333333),
+                            )
                             OutlinedTextField(
                                 value = promptText,
                                 onValueChange = { newTxt ->
                                     guardedEdit { prompts = prompts.mapIndexed { i, txt -> if (i == index) newTxt else txt } }
                                 },
                                 placeholder = { Text("Enter prompt text...", fontSize = 12.sp, color = Color.Gray) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .then(if (isCurrentExpanded) Modifier.heightIn(min = 180.dp, max = 320.dp) else Modifier),
+                                modifier = Modifier.fillMaxWidth().then(entry.modifier),
+                                interactionSource = entry.interactionSource,
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = Color(0xFF00E676),
-                                    unfocusedBorderColor = Color(0xFF333333),
+                                    focusedBorderColor = Color.Transparent,
+                                    unfocusedBorderColor = Color.Transparent,
                                     focusedTextColor = Color.White,
                                     unfocusedTextColor = Color.White,
                                 ),
-                                maxLines = if (isCurrentExpanded) 16 else 3,
+                                maxLines = entry.fieldMaxLines,
                             )
 
                             // Expected answer is text eval only. TTS has no text answer. Image generation has no eval.

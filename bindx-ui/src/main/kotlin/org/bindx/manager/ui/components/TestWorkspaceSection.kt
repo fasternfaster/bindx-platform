@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
@@ -232,7 +232,8 @@ fun TestWorkspaceSection(
                                         .width(menuWidth)
                                         .height(menuHeight)
                                         .background(Color(0xFF141414), RoundedCornerShape(12.dp))
-                                        .verticalScroll(rememberScrollState()),
+                                        .verticalScrollWithIndicator(rememberScrollState())
+                                        .padding(end = 8.dp),
                                 ) {
                                     val pgKeys = PlaygroundModel::toModelListKeys
                                     val pgFilters = availableModalityFilters(models.map { pgKeys(it).tags })

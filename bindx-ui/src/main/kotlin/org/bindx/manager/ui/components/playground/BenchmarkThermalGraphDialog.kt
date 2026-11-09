@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -485,8 +485,8 @@ fun BenchmarkThermalGraphPanel(
                     .fillMaxWidth()
                     .weight(1f)
                     .background(Color(0xFF141418), RoundedCornerShape(6.dp))
-                    .padding(8.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScrollWithIndicator(rememberScrollState())
+                    .padding(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(

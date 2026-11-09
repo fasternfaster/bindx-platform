@@ -16,7 +16,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import org.bindx.runtime.common.ui.rememberMultiLineEntry
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -419,7 +420,8 @@ fun TtsPlaygroundHarness(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(scrollState),
+            .verticalScrollWithIndicator(scrollState)
+            .padding(end = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         val isPhonon = remember(selectedModel) {
@@ -530,14 +532,21 @@ fun TtsPlaygroundHarness(
                 }
             }
 
+            val entry = rememberMultiLineEntry(
+                maxLines = 4,
+                shape = RoundedCornerShape(8.dp),
+                focusedBorderColor = Color(0xFF10B981),
+                unfocusedBorderColor = Color(0xFF333333),
+            )
             OutlinedTextField(
                 value = promptText,
                 onValueChange = {
                     promptText = it
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(entry.modifier),
+                interactionSource = entry.interactionSource,
                 minLines = 2,
-                maxLines = 4,
+                maxLines = entry.fieldMaxLines,
                 placeholder = {
                     Text(
                         text = "Enter text to synthesize into neural speech...",
@@ -546,8 +555,8 @@ fun TtsPlaygroundHarness(
                     )
                 },
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color(0xFF10B981),
-                    unfocusedBorderColor = Color(0xFF333333),
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
                     focusedContainerColor = Color(0xFF1E1E1E),
                     unfocusedContainerColor = Color(0xFF1E1E1E),
                     focusedTextColor = Color.White,

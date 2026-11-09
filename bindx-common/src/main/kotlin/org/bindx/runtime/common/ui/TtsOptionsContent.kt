@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -868,8 +867,9 @@ fun TtsOptionsDialog(
         ) {
             Column(
                 modifier = Modifier
-                    .padding(20.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .padding(start = 20.dp, top = 20.dp, bottom = 20.dp)
+                    .verticalScrollWithIndicator(rememberScrollState())
+                    .padding(end = 20.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

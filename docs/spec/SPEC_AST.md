@@ -356,6 +356,47 @@ Verified for devices with 2.5 GB to 4 GB RAM and $<1\text{ GB}$ total storage fo
 **Notes:** In-app marketplace browser with background download service.
 **Summary:** Manager In-App 1-Tap Downloader & Notifications
 
+#### AST-03.3.1 Modality Compatibility Filter Table
+###### req-ast-03-3-1
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-3-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** The compatible search applies a row only after that row's filters have been tried against the Hub and the hits are files BindX can load.
+**Summary:** Modality Compatibility Filter Table
+*   **Modality compatibility filter table ([`AST-03.3.1`](#req-ast-03-3-1)):** Model Manager keeps one table of Hugging Face query filters, one row per modality BindX can run. The compatible search sends a row's filters and no others. A row whose filters are not set is not queried. Chipset-specific files (a QNN context or a QNN speech graph) add the phone's SoC from [`AST-05.6`](#req-ast-05-6). A format that runs on any SoC does not add a chipset filter. The query stays in `bindx-ui`. The daemon has no `INTERNET` permission. Filling and testing the filter cells is required before the compatible search for that modality can be checked.
+
+| Modality | Files BindX loads | Hugging Face filters | SoC qualifier |
+| :--- | :--- | :--- | :--- |
+| Text LLM | GGUF, LiteRT `.litertlm` | not set | none |
+| Vision | mmproj GGUF, LiteRT vision | not set | none |
+| Speech-to-text | Whisper GGML or GGUF, Sherpa ONNX | not set | none |
+| Text-to-speech | Piper ONNX, Phonon ONNX, GGUF speech-out | not set | QNN speech graph only |
+| Text-to-image | QNN context binary | not set | the file's chipset |
+| Image edit | QNN inpaint context | not set | the file's chipset |
+
+#### AST-03.3.2 Compatible Hub Search
+###### req-ast-03-3-2
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-3-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Replaces the single `filter=gguf` search. Depends on the tested rows in [`AST-03.3.1`](#req-ast-03-3-1).
+**Summary:** Compatible Hugging Face Search
+*   **Compatible Hub search ([`AST-03.3.2`](#req-ast-03-3-2)):** The live Hugging Face list queries the Hub with the tested rows of [`AST-03.3.1`](#req-ast-03-3-1) for this phone's SoC, plus the text the user typed. A modality with no tested row is absent. The list is paged and sorted by [`AST-03.3.3`](#req-ast-03-3-3).
+
+#### AST-03.3.3 Hub Pagination and Sort
+###### req-ast-03-3-3
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-3-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** The installed Models tab sort in [`AST-05.3.1`](#req-ast-05-3-1) is a different list and keeps its keys.
+**Summary:** Hugging Face Pagination and Sort
+*   **Hub pagination and sort ([`AST-03.3.3`](#req-ast-03-3-3)):** The live list requests one page of 25 models and offers a control for the next page, using the Hub's next-page cursor. Sort choices are downloads, likes, last modified, and trending. The default is downloads, descending, which is the current request. The direction can flip. This sort does not change the installed-model sort bar ([`AST-05.3.1`](#req-ast-05-3-1)).
+
+#### AST-03.3.4 Live Result Cards
+###### req-ast-03-3-4
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-3-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** The live card currently shows the repo name, a fixed "Text Generation" label, and a size guessed from the name.
+**Summary:** Live Hugging Face Cards from Model Info
+*   **Live result cards ([`AST-03.3.4`](#req-ast-03-3-4)):** A live Hub result uses the catalog card (`ModelCatalogCard`): modality badge, format badge, and size. Those fields come from the Hub model record (`pipeline_tag`, tags, library, `cardData`, and the listed files), not from the repository name. Size is the selected file's size when the Hub returns it. When the Hub returns no size, the card does not invent one from substrings such as `360m`, `0.5b`, `1b`, or `3b`. The fixed "Text Generation" label is removed. Shader cache, the disable toggle, the local path, and tuning stay off this card because they exist only after install. A file whose name or tags name a different chipset uses the catalog card's existing incompatibility mark.
+
 ### AST-03.4 Automated ADB Starter Ingestion (`install-and-run.bat`)
 ###### req-ast-03-4
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-4) ![](https://img.shields.io/badge/-Unverified-cf222e)

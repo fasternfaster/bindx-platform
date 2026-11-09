@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Settings
@@ -33,6 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import org.bindx.runtime.common.ui.rememberMultiLineEntry
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.ui.components.*
@@ -427,7 +428,7 @@ fun ChatScreen(
                                             .fillMaxSize()
                                             .nestedScroll(streamFollow)
                                             .pinFollowGrowth(scrollState, followingBottom, followMaxPx)
-                                            .verticalScroll(scrollState)
+                                            .verticalScrollWithIndicator(scrollState)
                                             .padding(horizontal = 16.dp, vertical = 12.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
@@ -706,11 +707,22 @@ fun ChatScreen(
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
+                                val entry = rememberMultiLineEntry(
+                                    maxLines = 5,
+                                    shape = OutlinedTextFieldDefaults.shape,
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                                )
                                 OutlinedTextField(
                                     value = editingText,
                                     onValueChange = { editingText = it },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    maxLines = 5,
+                                    modifier = Modifier.fillMaxWidth().then(entry.modifier),
+                                    interactionSource = entry.interactionSource,
+                                    maxLines = entry.fieldMaxLines,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = Color.Transparent,
+                                        unfocusedBorderColor = Color.Transparent,
+                                    ),
                                 )
                             }
                         },

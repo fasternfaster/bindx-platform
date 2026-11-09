@@ -6,7 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Assessment
@@ -197,7 +197,8 @@ fun BenchmarkCandidateDropdownSelector(
                                 .width(menuWidth)
                                 .height(menuHeight)
                                 .background(Color(0xFF141414), RoundedCornerShape(12.dp))
-                                .verticalScroll(rememberScrollState()),
+                                .verticalScrollWithIndicator(rememberScrollState())
+                                .padding(end = 8.dp),
                         ) {
                             val pgKeys = PlaygroundModel::toModelListKeys
                             val pgFilters = availableModalityFilters(eligibleModels.map { pgKeys(it).tags })

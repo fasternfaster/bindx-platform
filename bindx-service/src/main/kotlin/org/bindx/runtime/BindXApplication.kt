@@ -18,6 +18,7 @@ import org.bindx.runtime.engine.MemoryPressure
 import org.bindx.runtime.engine.WorkerProcessManager
 import org.bindx.runtime.engine.WorkerResidencyMirror
 import org.bindx.runtime.engine.worker.WorkerSignalMask
+import org.bindx.runtime.privacy.AuditCapture
 import org.bindx.runtime.privacy.AuditRetention
 import org.bindx.runtime.security.AppAuthenticator
 import org.bindx.runtime.storage.ModelModalityClassifier
@@ -130,7 +131,16 @@ class BindXApplication : Application() {
         }
         createNotificationChannels()
         BatteryLifecycleTelemetryLogger.getInstance(this).registerBatteryMonitor(this)
+        AuditCapture.markSeedStarted()
         appScope.launch {
+            try {
+                val known = database.authorizedAppDao().packageNames().toSet() +
+                    database.inferenceAuditDao().packageNames().toSet()
+                AuditCapture.seed(this@BindXApplication, known)
+            } catch (t: Throwable) {
+                android.util.Log.e("BindXApp", "audit capture seed failed", t)
+                AuditCapture.unblock()
+            }
             AuditRetention.pruneIfNeeded(this@BindXApplication, database)
         }
     }

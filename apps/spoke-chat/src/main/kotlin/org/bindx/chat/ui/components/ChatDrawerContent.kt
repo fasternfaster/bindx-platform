@@ -3,6 +3,7 @@ package org.bindx.chat.ui.components
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -20,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.data.SessionSummary
+import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 
 @Composable
 fun ChatDrawerContent(
@@ -85,14 +87,14 @@ fun ChatDrawerContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp),
+                .padding(start = 16.dp, top = 16.dp, bottom = 16.dp),
         ) {
             // New Chat Button
             Button(
                 onClick = onNewChatClick,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF263238)),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(end = 16.dp),
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFF80D8FF))
                 Spacer(modifier = Modifier.width(8.dp))
@@ -105,12 +107,17 @@ fun ChatDrawerContent(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF757575),
-                modifier = Modifier.padding(horizontal = 4.dp),
+                modifier = Modifier.padding(start = 4.dp, end = 20.dp),
             )
             Spacer(modifier = Modifier.height(8.dp))
 
+            val listState = rememberLazyListState()
             LazyColumn(
-                modifier = Modifier.weight(1f),
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .lazyScrollPositionIndicator(listState)
+                    .padding(end = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(sessions, key = { it.id }) { s ->

@@ -18,6 +18,7 @@ import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.worker.WorkerLoadSpec
 import org.bindx.runtime.internal.IInferenceWorker
+import org.bindx.runtime.privacy.AuditCapture
 import org.bindx.runtime.privacy.AuditRetention
 import org.bindx.runtime.privacy.SttAuditAudio
 import org.bindx.runtime.ui.models.ModelTuningPrefs
@@ -74,7 +75,12 @@ internal class SttInferencePath(
             callback.onError(BindXError.ERROR_INTERNAL, "STT prompt must be a data:audio/wav;base64, payload.")
             return
         }
-        val auditInput = AuditRetention.retainSttAudioForAudit(app, request.prompt, request.requestId)
+        val captureForInspector = insertAudit != null || AuditCapture.allows(context, appInfo.packageName)
+        val auditInput = if (captureForInspector) {
+            AuditRetention.retainSttAudioForAudit(app, request.prompt, request.requestId)
+        } else {
+            SttAuditAudio(promptText = null, audio = null)
+        }
         var writeClosed = false
         var largeClosed = false
         var handedOff = false
@@ -270,11 +276,7 @@ internal class SttInferencePath(
             parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
             branchId = CanonicalSessionId.storedBranch(request.branchId),
         )
-        if (insertAudit != null) {
-            insertAudit.invoke(row)
-        } else {
-            app.database.inferenceAuditDao().insertLog(row)
-        }
+        AuditCapture.commit(app, row, insertAudit)
     }
 
     private fun closeQuietly(closeable: java.io.Closeable?) {

@@ -3,6 +3,7 @@ package org.bindx.runtime.ui.dashboard.tabs
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
@@ -18,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 import org.bindx.runtime.engine.KeepWarm
 import org.bindx.runtime.engine.LiteRtAccelAffordance
 import org.bindx.runtime.privacy.ConsentPrefs
@@ -48,9 +50,12 @@ fun SettingsTabContent(
     onKeepWarmChange: (KeepWarm) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val listState = rememberLazyListState()
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
+            .lazyScrollPositionIndicator(listState)
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(vertical = 16.dp),

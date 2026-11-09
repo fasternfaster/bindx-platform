@@ -10,7 +10,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -471,10 +471,11 @@ fun CandidateModelExecutionCard(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(10.dp)
+                    .padding(vertical = 10.dp)
                     .nestedScroll(streamFollow)
                     .pinFollowGrowth(listScrollState, followingBottom, followMaxPx)
-                    .verticalScroll(listScrollState),
+                    .verticalScrollWithIndicator(listScrollState)
+                    .padding(horizontal = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (result == null) {

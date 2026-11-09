@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -56,6 +57,7 @@ import org.bindx.runtime.common.ui.availableHardwareBackendFilters
 import org.bindx.runtime.common.ui.availableModalityFilters
 import org.bindx.runtime.common.ui.detectHardwareBackendTags
 import org.bindx.runtime.common.ui.filterAndSortModels
+import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 import org.bindx.runtime.common.ui.rememberModalityListState
 import org.bindx.runtime.common.ui.rememberScrollCollapseState
 import org.bindx.runtime.common.ui.resolveDefaultCurrentAccel
@@ -276,11 +278,14 @@ fun ManagerDashboard(
                     // adds its own side gutter.
                     val sidePadding = 16.dp
                     val sideGutter = Modifier.padding(horizontal = sidePadding)
+                    val catalogListState = rememberLazyListState()
                     LazyColumn(
+                        state = catalogListState,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(top = innerPadding.calculateTopPadding())
-                            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
+                            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                            .lazyScrollPositionIndicator(catalogListState),
                         contentPadding = PaddingValues(top = 0.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -591,11 +596,14 @@ fun ManagerDashboard(
                 }
 
                 ManagerTab.SETTINGS -> {
+                    val settingsListState = rememberLazyListState()
                     LazyColumn(
+                        state = settingsListState,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(top = innerPadding.calculateTopPadding())
-                            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
+                            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                            .lazyScrollPositionIndicator(settingsListState),
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {

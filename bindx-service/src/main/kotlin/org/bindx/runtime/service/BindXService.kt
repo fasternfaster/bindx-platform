@@ -35,6 +35,7 @@ import org.bindx.core.TokenPipeWriter
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.R
 import org.bindx.runtime.engine.KeepWarm
+import org.bindx.runtime.privacy.AuditCapture
 import org.bindx.runtime.security.AppAuthenticator
 import org.bindx.runtime.telemetry.BatteryLifecycleTelemetryLogger
 import org.json.JSONArray
@@ -437,7 +438,9 @@ class BindXService : Service() {
         }
 
         val frameMemories = effectiveRequest.frameMemories
-        if (frameMemories.isNotEmpty()) {
+        val callerPackage = packageManager.getPackagesForUid(callingUid)?.firstOrNull()
+        val captureFrames = callerPackage != null && AuditCapture.allows(this, callerPackage)
+        if (frameMemories.isNotEmpty() && captureFrames) {
             withContext(Dispatchers.IO) {
                 org.bindx.runtime.privacy.AuditRetention.persistAttachedFrames(
                     this@BindXService,

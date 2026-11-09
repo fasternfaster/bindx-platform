@@ -5,7 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.*
@@ -66,9 +66,12 @@ fun AppPermissionsDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp),
+                    .padding(start = 20.dp, top = 20.dp, bottom = 20.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.padding(end = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     AppIconImage(packageName = app.packageName, modifier = Modifier.size(32.dp))
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -88,7 +91,8 @@ fun AppPermissionsDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .verticalScroll(scrollState),
+                            .verticalScrollWithIndicator(scrollState)
+                            .padding(end = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
@@ -97,31 +101,35 @@ fun AppPermissionsDialog(
                             fontSize = 13.sp,
                             color = Color.White,
                         )
-                        for (modKey in modalitiesList) {
-                            val isChecked = allowedModalities.split(",").map { it.trim() }.contains(modKey)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        val current = allowedModalities.split(",").map { it.trim() }
-                                            .filter { it.isNotEmpty() }.toMutableSet()
-                                        if (isChecked) current.remove(modKey) else current.add(modKey)
-                                        allowedModalities = current.joinToString(",")
-                                    },
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(
-                                    checked = isChecked,
-                                    onCheckedChange = { checked ->
-                                        val current = allowedModalities.split(",").map { it.trim() }
-                                            .filter { it.isNotEmpty() }.toMutableSet()
-                                        if (checked) current.add(modKey) else current.remove(modKey)
-                                        allowedModalities = current.joinToString(",")
-                                    },
-                                    colors = CheckboxDefaults.colors(checkedColor = Color(0xFF00E676)),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                ModalityChip(modality = modKey, compact = true)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            modalitiesList.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    pair.forEach { modKey ->
+                                        val isChecked = modalityAllowed(allowedModalities, modKey)
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable {
+                                                    allowedModalities = toggleModality(allowedModalities, modKey, !isChecked)
+                                                },
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Checkbox(
+                                                checked = isChecked,
+                                                onCheckedChange = { checked ->
+                                                    allowedModalities = toggleModality(allowedModalities, modKey, checked)
+                                                },
+                                                colors = CheckboxDefaults.colors(checkedColor = Color(0xFF00E676)),
+                                            )
+                                            Spacer(modifier = Modifier.width(2.dp))
+                                            ModalityChip(modality = modKey, compact = true)
+                                        }
+                                    }
+                                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                }
                             }
                         }
 
@@ -188,13 +196,18 @@ fun AppPermissionsDialog(
                         Column {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Daily Token Quota", fontSize = 12.sp, color = Color.White)
-                                Text("${dailyQuota.toInt()} tokens", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF80D8FF))
+                                Text(
+                                    if (dailyQuota <= 0f) "Unlimited" else "${dailyQuota.toInt()} tokens",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF80D8FF),
+                                )
                             }
                             Slider(
-                                value = dailyQuota,
+                                value = dailyQuota.coerceIn(0f, 200000f),
                                 onValueChange = { dailyQuota = it },
-                                valueRange = 5000f..200000f,
-                                steps = 38,
+                                valueRange = 0f..200000f,
+                                steps = 39,
                                 colors = SliderDefaults.colors(thumbColor = Color(0xFF80D8FF), activeTrackColor = Color(0xFF80D8FF)),
                             )
                         }
@@ -272,4 +285,13 @@ fun AppPermissionsDialog(
             }
         }
     }
+}
+
+private fun modalityAllowed(csv: String, key: String): Boolean =
+    csv.split(",").map { it.trim() }.contains(key)
+
+private fun toggleModality(csv: String, key: String, checked: Boolean): String {
+    val current = csv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
+    if (checked) current.add(key) else current.remove(key)
+    return current.joinToString(",")
 }

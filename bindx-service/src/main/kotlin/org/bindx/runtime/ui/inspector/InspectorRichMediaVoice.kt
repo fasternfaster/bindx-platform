@@ -24,7 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -83,7 +83,8 @@ fun InspectorVoiceDetailsDropdown(
                         modifier = Modifier
                             .padding(top = 6.dp)
                             .heightIn(max = 280.dp)
-                            .verticalScroll(rememberScrollState()),
+                            .verticalScrollWithIndicator(rememberScrollState())
+                            .padding(end = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         lines.filter { it.isNotBlank() }.forEach { line ->
@@ -123,7 +124,8 @@ fun InspectorVoiceDetailsPanel(
                     modifier = Modifier
                         .padding(top = 6.dp)
                         .heightIn(max = 320.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScrollWithIndicator(rememberScrollState())
+                        .padding(end = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     lines.filter { it.isNotBlank() }.forEach { line ->

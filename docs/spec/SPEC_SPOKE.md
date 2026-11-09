@@ -339,6 +339,28 @@ flowchart TD
 
 ---
 
+## SPOKE-12 Scroll Position Indicator
+###### req-spoke-12
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-12) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Display only. The mark sits in the trailing gutter. A lazy list uses each row's measured height. Scrolling stays on the content, and follow-the-stream ([`SPOKE-01.7`](#req-spoke-01-7)) is unchanged.
+**Summary:** Thin Scroll Position Indicator
+A thin indicator on the trailing edge of a vertical scroll pane or a multi-line text field shows how far through the content the viewport is. On a screen pane the mark sits in the gutter at the screen edge. On a dialog, sheet, or menu it sits in that pane's gutter, and it does not cover cards or badges.
+*   **Scroll position indicator ([`SPOKE-12`](#req-spoke-12)):** Spoke Chat, the Hub, the Inspector, and Model Manager draw one shared indicator on every vertical scroll pane and every multi-line text field. It sits in the trailing gutter: at the screen edge on a screen pane, and at the pane edge on a dialog, sheet, or menu. It does not cover cards or badges. It is thin and low contrast. It shows the fraction of the content currently in view, so a long chat shows how far down the reader is. It stays visible while the content is taller than the pane, and it is hidden when the content fits. A lazy list sizes that fraction from each row's measured height, so one tall row does not shrink the mark. It does not take touch or pointer input. Scrolling stays on the content. A single-line field does not draw it. Follow-the-stream ([`SPOKE-01.7`](#req-spoke-01-7)) is unchanged.
+
+---
+
+## SPOKE-13 Compact Switch
+###### req-spoke-13
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-13) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Visual only. Each switch keeps the behavior already specified for that control.
+**Summary:** Compact Themed Switch
+Every on/off switch uses one short track. Off is slate. On is the same cyan as the Inspector session badges.
+*   **Compact switch ([`SPOKE-13`](#req-spoke-13)):** Spoke Chat, the Hub, the Inspector, Model Manager, and Smart Notes use one compact switch for every on/off control. The track is short. Off is slate. On is the same cyan as the Inspector session badges, which is the Auditing switch on the Inspector app list. The change is visual. It does not change what a switch does: modality kill switches ([`SEC-05`](SPEC_SEC.md#req-sec-05)), the installed-model enable switch, audit capture, Keep User Voice, and the other existing toggles keep their specified behavior.
+
+---
+
 ## 3-Level Conversation Inspector
 
 *Specified in [`SPEC_INSPECTOR.md`](SPEC_INSPECTOR.md#req-insp-01) ([`INSP-01`](SPEC_INSPECTOR.md#req-insp-01)); this section is the Spoke-side summary.*

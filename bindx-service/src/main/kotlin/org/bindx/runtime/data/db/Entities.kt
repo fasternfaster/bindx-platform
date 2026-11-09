@@ -34,6 +34,9 @@ data class AuthorizedApp(
     fun isExpired(): Boolean = expiresAt > 0 && System.currentTimeMillis() > expiresAt
 
     fun allowsModality(modality: String): Boolean = allowedModalities.split(",").map { it.trim() }.contains(modality)
+
+    /** `0` is no daily cap. */
+    fun dailyQuotaLabel(): String = if (dailyTokenQuota <= 0L) "Unlimited" else "$dailyTokenQuota tokens"
 }
 
 /**

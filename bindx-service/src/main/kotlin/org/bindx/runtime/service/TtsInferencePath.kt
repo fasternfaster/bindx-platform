@@ -20,6 +20,7 @@ import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.worker.WorkerLoadSpec
 import org.bindx.runtime.internal.IInferenceWorker
+import org.bindx.runtime.privacy.AuditCapture
 import org.bindx.runtime.privacy.RetainedAudio
 import org.json.JSONObject
 
@@ -298,10 +299,6 @@ internal class TtsInferencePath(
             parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
             branchId = CanonicalSessionId.storedBranch(request.branchId),
         )
-        if (insertAudit != null) {
-            insertAudit.invoke(row)
-        } else {
-            app.database.inferenceAuditDao().insertLog(row)
-        }
+        AuditCapture.commit(app, row, insertAudit)
     }
 }

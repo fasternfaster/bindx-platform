@@ -3,7 +3,6 @@ package org.bindx.manager.ui.components
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -15,6 +14,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import org.bindx.manager.ModelManagerApp
 
 @Composable
@@ -152,7 +152,8 @@ fun SettingsSection(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(max = 350.dp)
-                                        .verticalScroll(rememberScrollState()),
+                                        .verticalScrollWithIndicator(rememberScrollState())
+                                        .padding(end = 12.dp),
                                 ) {
                                     Column {
                                         openSourceNotices.forEachIndexed { index, (title, body) ->

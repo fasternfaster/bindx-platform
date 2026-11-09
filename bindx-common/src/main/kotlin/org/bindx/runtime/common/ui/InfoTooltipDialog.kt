@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
@@ -144,7 +143,9 @@ fun InfoTooltipDialog(
                 fontSize = 13.sp,
                 color = Color(0xFFCBD5E1),
                 lineHeight = 18.sp,
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .verticalScrollWithIndicator(rememberScrollState())
+                    .padding(end = 12.dp),
             )
         },
         confirmButton = {

@@ -19,6 +19,7 @@ import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.AuditReplayRow
+import org.bindx.runtime.privacy.AuditCapture
 import org.bindx.runtime.engine.HardwareAssetMatrix
 import org.bindx.runtime.engine.ModelFormat
 import org.bindx.runtime.engine.ModelPerfLog
@@ -324,13 +325,19 @@ internal class TextInferencePath(
             }
         }
         val prefs = tuningPrefs?.invoke() ?: ModelTuningPrefs.prefs(context)
-        val cachedAttachmentUris = org.bindx.runtime.privacy.AuditRetention.persistAttachedFrames(
-            context,
-            request.requestId,
-            request.frameMemories,
-        )
+        // Test hooks record every row. Production skips Inspector copies when this app is not monitored.
+        val captureForInspector = insertAudit != null || AuditCapture.allows(context, appInfo.packageName)
+        val cachedAttachmentUris = if (captureForInspector) {
+            org.bindx.runtime.privacy.AuditRetention.persistAttachedFrames(
+                context,
+                request.requestId,
+                request.frameMemories,
+            )
+        } else {
+            emptyList()
+        }
         // A silent turn writes no audit row, so its clips are not retained (the app records the STT transcription).
-        val speechInAudit = if (request.silent) {
+        val speechInAudit = if (request.silent || !captureForInspector) {
             null
         } else {
             org.bindx.runtime.privacy.AuditRetention.retainSpeechInForAudit(
@@ -1046,11 +1053,7 @@ internal class TextInferencePath(
             parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
             branchId = CanonicalSessionId.storedBranch(request.branchId),
         )
-        if (insertAudit != null) {
-            insertAudit.invoke(row)
-        } else {
-            app.database.inferenceAuditDao().insertLog(row)
-        }
+        AuditCapture.commit(app, row, insertAudit)
     }
 
     private fun failBeforeHandoff(

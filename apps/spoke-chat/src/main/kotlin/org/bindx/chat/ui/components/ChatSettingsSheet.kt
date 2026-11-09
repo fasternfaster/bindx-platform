@@ -3,7 +3,7 @@ package org.bindx.chat.ui.components
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.common.ui.CompactSwitch
+import org.bindx.runtime.common.ui.rememberMultiLineEntry
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -38,8 +40,9 @@ fun ChatSettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp)
-                .verticalScroll(rememberScrollState()),
+                .padding(vertical = 12.dp)
+                .verticalScrollWithIndicator(rememberScrollState())
+                .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -61,10 +64,9 @@ fun ChatSettingsSheet(
                     Text("Display response latency (ms/s) and generation speed (t/s) below responses.", color = Color.Gray, fontSize = 12.sp)
                 }
                 Spacer(modifier = Modifier.width(12.dp))
-                Switch(
+                CompactSwitch(
                     checked = showMetrics,
                     onCheckedChange = onShowMetricsChange,
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676)),
                 )
             }
 
@@ -81,10 +83,9 @@ fun ChatSettingsSheet(
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(modifier = Modifier.width(12.dp))
-                Switch(
+                CompactSwitch(
                     checked = backgroundAnimations,
                     onCheckedChange = onBackgroundAnimationsChange,
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676)),
                 )
             }
 
@@ -99,10 +100,9 @@ fun ChatSettingsSheet(
                     Text("Automatically compacts historical turns into a memory anchor when approaching context limits.", color = Color.Gray, fontSize = 12.sp)
                 }
                 Spacer(modifier = Modifier.width(12.dp))
-                Switch(
+                CompactSwitch(
                     checked = autoCompress,
                     onCheckedChange = onAutoCompressChange,
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676)),
                 )
             }
 
@@ -117,10 +117,9 @@ fun ChatSettingsSheet(
                     Text("Prompt for privacy confirmation when audio recording/TTS falls back to device cloud services.", color = Color.Gray, fontSize = 12.sp)
                 }
                 Spacer(modifier = Modifier.width(12.dp))
-                Switch(
+                CompactSwitch(
                     checked = warnCloudSpeechFallback,
                     onCheckedChange = onWarnCloudSpeechFallbackChange,
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676)),
                 )
             }
 
@@ -129,18 +128,26 @@ fun ChatSettingsSheet(
                 Text("Custom System Instructions", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
                 Text("Persona and rules applied to every inference turn.", color = Color.Gray, fontSize = 12.sp)
                 Spacer(modifier = Modifier.height(8.dp))
+                val entry = rememberMultiLineEntry(
+                    maxLines = 8,
+                    minHeight = 90.dp,
+                    maxHeight = 150.dp,
+                    shape = OutlinedTextFieldDefaults.shape,
+                    focusedBorderColor = Color(0xFF4285F4),
+                    unfocusedBorderColor = Color(0xFF444444),
+                )
                 OutlinedTextField(
                     value = systemPrompt,
                     onValueChange = onSystemPromptChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 90.dp, max = 150.dp),
+                    modifier = Modifier.fillMaxWidth().then(entry.modifier),
+                    interactionSource = entry.interactionSource,
+                    maxLines = entry.fieldMaxLines,
                     placeholder = { Text("E.g. You are a helpful, concise AI assistant...") },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color(0xFF4285F4),
-                        unfocusedBorderColor = Color(0xFF444444),
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
                     ),
                 )
             }
