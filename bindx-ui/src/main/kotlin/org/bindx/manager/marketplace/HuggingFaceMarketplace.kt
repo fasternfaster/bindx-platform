@@ -19,20 +19,36 @@ data class HuggingFaceRepoDetails(
 
 object HuggingFaceMarketplace {
     private val detailsCache = ConcurrentHashMap<String, HuggingFaceRepoDetails>()
-    private val sizeCache = ConcurrentHashMap<String, Map<String, Long>>()
+    private val fileCache = ConcurrentHashMap<String, List<RepoFile>>()
+
+    /** Every file in one repository. The list page names siblings and omits byte sizes. */
+    suspend fun fetchRepoFiles(repoId: String): List<RepoFile> = withContext(Dispatchers.IO) {
+        val cleanRepo = repoId.trim().trim('/')
+        if (cleanRepo.isBlank()) return@withContext emptyList()
+        fileCache[cleanRepo]?.let { return@withContext it }
+        val files = try {
+            PackageManifest.parseTree(httpGet(HubSearch.treeUrl(cleanRepo)))
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (files.isNotEmpty()) fileCache[cleanRepo] = files
+        files
+    }
 
     /** Byte size of each file in one repository. The list page does not include sizes. */
-    suspend fun fetchFileSizes(repoId: String): Map<String, Long> = withContext(Dispatchers.IO) {
-        val cleanRepo = repoId.trim().trim('/')
-        if (cleanRepo.isBlank()) return@withContext emptyMap()
-        sizeCache[cleanRepo]?.let { return@withContext it }
-        val sizes = try {
-            HubSearch.parseTreeSizes(httpGet(HubSearch.treeUrl(cleanRepo)))
+    suspend fun fetchFileSizes(repoId: String): Map<String, Long> =
+        fetchRepoFiles(repoId).mapNotNull { file ->
+            if (file.sizeBytes > 0L) file.path to file.sizeBytes else null
+        }.toMap()
+
+    /** Filenames from a `weight_map`, or an empty list when the index cannot be read. */
+    suspend fun fetchWeightMap(repoId: String, indexPath: String): List<String> = withContext(Dispatchers.IO) {
+        if (repoId.isBlank() || indexPath.isBlank()) return@withContext emptyList()
+        try {
+            PackageManifest.parseWeightMap(httpGet(HubSearch.resolveUrl(repoId, indexPath)))
         } catch (_: Exception) {
-            emptyMap()
+            emptyList()
         }
-        if (sizes.isNotEmpty()) sizeCache[cleanRepo] = sizes
-        sizes
     }
 
     suspend fun fetchRepoDetails(repoId: String): HuggingFaceRepoDetails = withContext(Dispatchers.IO) {

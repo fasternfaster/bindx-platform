@@ -7,6 +7,13 @@ import org.bindx.manager.ui.model.PackageFile
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** One row in the download manifest editor. */
+data class ManifestPick(
+    val path: String,
+    val sizeBytes: Long = 0L,
+    val checked: Boolean = true,
+)
+
 enum class LiveModality(val label: String, val pipelineTag: String) {
     TEXT("Text", "text-generation"),
     VISION("Multi", "image-text-to-text"),
@@ -155,6 +162,72 @@ internal object HubSearch {
             hfRepo = item.id,
             variants = variants,
             verified = verified,
+            confirmDownload = !verified,
+        )
+    }
+
+    /** Files proposed for [variant], before the repository tree is read. */
+    fun initialManifest(variant: ModelVariant): List<ManifestPick> {
+        val picks = mutableListOf<ManifestPick>()
+        val own = repoPath(variant.downloadUrl)
+        if (own.isNotEmpty()) {
+            val sized = if (variant.packageFiles.isEmpty()) variant.sizeBytes else 0L
+            picks += ManifestPick(own, sized, true)
+        }
+        for (file in variant.packageFiles) {
+            val path = file.path.ifBlank { repoPath(file.downloadUrl) }
+            if (path.isNotEmpty() && picks.none { it.path == path }) {
+                picks += ManifestPick(path, file.sizeBytes, true)
+            }
+        }
+        return picks
+    }
+
+    /**
+     * Every repository file. The quant's package is checked. [confident] is false when a
+     * split is missing a part or the weight index could not be resolved.
+     */
+    fun manifestDraft(
+        variant: ModelVariant,
+        files: List<RepoFile>,
+        weightMaps: Map<String, List<String>> = emptyMap(),
+    ): Pair<List<ManifestPick>, Boolean> {
+        if (files.isEmpty()) return initialManifest(variant) to true
+        val planned = PackageManifest.plan(files, weightMaps)
+        val primary = repoPath(variant.downloadUrl)
+        val match = planned.firstOrNull { it.primary == primary }
+            ?: planned.firstOrNull { it.label == variant.quant }
+        val checked = match?.paths?.toSet() ?: variantPaths(variant).toSet()
+        val rows = mutableListOf<ManifestPick>()
+        val seen = mutableSetOf<String>()
+        val ordered = files.sortedWith(compareByDescending<RepoFile> { it.path in checked }.thenBy { it.path })
+        for (file in ordered) {
+            rows += ManifestPick(file.path, file.sizeBytes, file.path in checked)
+            seen += file.path
+        }
+        for (path in checked) {
+            if (path !in seen) rows += ManifestPick(path, 0L, true)
+        }
+        return rows to (match?.confident ?: true)
+    }
+
+    /** The files the user left checked, with the original weight kept as the primary when it is still checked. */
+    fun applyManifest(variant: ModelVariant, repoId: String, picks: List<ManifestPick>): ModelVariant {
+        val picked = picks.filter { it.checked }
+        if (picked.isEmpty()) return variant
+        val previous = repoPath(variant.downloadUrl)
+        val primary = picked.firstOrNull { it.path == previous }
+            ?: picked.firstOrNull { isManifestWeight(it.path) }
+            ?: picked.first()
+        val bytes = picked.sumOf { it.sizeBytes }
+        val same = picked.map { it.path }.toSet() == variantPaths(variant).toSet()
+        return variant.copy(
+            downloadUrl = urlFor(repoId, primary.path, variant),
+            sizeBytes = if (bytes > 0L) bytes else if (same) variant.sizeBytes else 0L,
+            sizeText = if (bytes > 0L) sizeText(bytes) else if (same) variant.sizeText else "",
+            packageFiles = picked.map { file ->
+                PackageFile(file.path, urlFor(repoId, file.path, variant), file.sizeBytes)
+            },
         )
     }
 
@@ -176,7 +249,8 @@ internal object HubSearch {
     }
 
     /**
-     * A GGUF, LiteRT, or GGML quant shows that file's size. A pack shows the sum of its files.
+     * A GGUF quant shows the sum of its weight shards. An mmproj beside it is not added.
+     * LiteRT and GGML show that file. Any other pack shows the sum of its files.
      * Paths the tree did not return stay blank.
      */
     fun applyFileSizes(variants: List<ModelVariant>, sizes: Map<String, Long>): List<ModelVariant> {
@@ -184,19 +258,19 @@ internal object HubSearch {
         return variants.map { variant ->
             val own = repoPath(variant.downloadUrl)
             val ownSize = sizes[own] ?: 0L
-            val total = if (variant.packageFiles.isEmpty() || variant.format == "GGUF" ||
-                variant.format == "LiteRT" || variant.format == "GGML" || variant.format == "other chip"
-            ) {
-                ownSize
-            } else {
-                val paths = buildList {
-                    if (own.isNotEmpty()) add(own)
-                    variant.packageFiles.forEach { file ->
-                        val path = file.path.ifBlank { repoPath(file.downloadUrl) }
-                        if (path.isNotEmpty()) add(path)
-                    }
-                }.distinct()
-                paths.sumOf { sizes[it] ?: 0L }
+            val total = when (variant.format) {
+                "GGUF", "other chip" -> weightShardBytes(own, variant, sizes)
+                "LiteRT", "GGML" -> ownSize
+                else -> {
+                    val paths = buildList {
+                        if (own.isNotEmpty()) add(own)
+                        variant.packageFiles.forEach { file ->
+                            val path = file.path.ifBlank { repoPath(file.downloadUrl) }
+                            if (path.isNotEmpty()) add(path)
+                        }
+                    }.distinct()
+                    paths.sumOf { sizes[it] ?: 0L }
+                }
             }
             if (total <= 0L) variant else variant.copy(sizeBytes = total, sizeText = sizeText(total))
         }
@@ -232,6 +306,10 @@ internal object HubSearch {
         if (userPicked) return weightBytes(selected)
         return variants.map { weightBytes(it) }.filter { it > 0L }.minOrNull() ?: weightBytes(selected)
     }
+
+    /** True when the selected package is larger than this phone's RAM. Equal sizes are not over. */
+    fun overDeviceRam(packageBytes: Long, ramBytes: Long): Boolean =
+        packageBytes > 0L && ramBytes > 0L && packageBytes > ramBytes
 
     fun sizeText(bytes: Long): String {
         if (bytes <= 0L) return ""
@@ -273,17 +351,15 @@ internal object HubSearch {
 
     private fun liveVariants(repoId: String, files: List<String>, deviceSoc: String): List<ModelVariant> {
         val variants = mutableListOf<ModelVariant>()
-        val projectors = files.filter { isMmproj(it) }
-        val weights = files.filter { isTextGguf(it) }
-        val labels = quantLabels(weights)
-        weights.forEachIndexed { index, path ->
-            val otherChip = ModalityCompatibility.namesOtherChip(path, deviceSoc)
+        val planned = PackageManifest.plan(files.map { RepoFile(it) })
+        for (pack in planned) {
+            val otherChip = pack.format == "GGUF" && ModalityCompatibility.namesOtherChip(pack.primary, deviceSoc)
             variants += ModelVariant(
-                quant = labels[index],
-                format = if (otherChip) "other chip" else "GGUF",
+                quant = pack.label,
+                format = if (otherChip) "other chip" else pack.format,
                 sizeText = "",
-                downloadUrl = resolveUrl(repoId, path),
-                packageFiles = projectors.map { PackageFile(it, resolveUrl(repoId, it)) },
+                downloadUrl = resolveUrl(repoId, pack.primary),
+                packageFiles = pack.companions.map { PackageFile(it, resolveUrl(repoId, it)) },
             )
         }
         val litert = files.filter { it.lowercase().substringAfterLast('/').endsWith(".litertlm") }
@@ -406,15 +482,46 @@ internal object HubSearch {
         }
     }
 
-    private fun isTextGguf(path: String): Boolean {
-        val leaf = path.substringAfterLast('/').lowercase()
-        return leaf.endsWith(".gguf") && "mmproj" !in leaf
+    private fun variantPaths(variant: ModelVariant): Set<String> {
+        val own = repoPath(variant.downloadUrl)
+        return buildSet {
+            if (own.isNotEmpty()) add(own)
+            variant.packageFiles.forEach { file ->
+                val path = file.path.ifBlank { repoPath(file.downloadUrl) }
+                if (path.isNotEmpty()) add(path)
+            }
+        }
     }
 
-    private fun isMmproj(path: String): Boolean {
-        val leaf = path.substringAfterLast('/').lowercase()
-        return leaf.endsWith(".gguf") && "mmproj" in leaf
+    private fun urlFor(repoId: String, path: String, variant: ModelVariant): String {
+        if (repoPath(variant.downloadUrl) == path) return variant.downloadUrl
+        variant.packageFiles.firstOrNull { it.path == path || repoPath(it.downloadUrl) == path }?.let { return it.downloadUrl }
+        return if (repoId.isNotBlank()) resolveUrl(repoId, path) else ""
     }
+
+    private fun isManifestWeight(path: String): Boolean {
+        val leaf = path.substringAfterLast('/').lowercase()
+        return isGgufLeaf(leaf) || leaf.endsWith(".safetensors") || leaf.endsWith(".bin") ||
+            leaf.endsWith(".litertlm") || leaf.endsWith(".onnx") || leaf.endsWith(".tflite")
+    }
+
+    private fun weightShardBytes(own: String, variant: ModelVariant, sizes: Map<String, Long>): Long {
+        val paths = linkedSetOf<String>()
+        if (isWeightShard(own)) paths += own
+        for (file in variant.packageFiles) {
+            val path = file.path.ifBlank { repoPath(file.downloadUrl) }
+            if (isWeightShard(path)) paths += path
+        }
+        return paths.sumOf { sizes[it] ?: 0L }
+    }
+
+    private fun isWeightShard(path: String): Boolean {
+        val leaf = path.substringAfterLast('/').lowercase()
+        return isGgufLeaf(leaf) && "mmproj" !in leaf
+    }
+
+    private fun isGgufLeaf(leaf: String): Boolean =
+        leaf.endsWith(".gguf") || ".gguf.part" in leaf || ".gguf-split-" in leaf
 
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 

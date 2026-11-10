@@ -55,6 +55,15 @@ class HubSearchTest {
     }
 
     @Test
+    fun aPackageLargerThanRamWarnsWithoutBlockingAnEqualSize() {
+        val twelve = 12L * 1024 * 1024 * 1024
+        assertTrue(HubSearch.overDeviceRam(twelve + 1, twelve))
+        assertFalse(HubSearch.overDeviceRam(twelve, twelve))
+        assertFalse(HubSearch.overDeviceRam(0L, twelve))
+        assertFalse(HubSearch.overDeviceRam(twelve, 0L))
+    }
+
+    @Test
     fun quantChoicesMarkMemoryAndUnknownNames() {
         val record = HubModelRecord(
             repoId = "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
@@ -126,7 +135,79 @@ class HubSearchTest {
         assertEquals("Q4_K_M", model.variants.first { it.isDefault }.quant)
         assertEquals(listOf("Q4_K_M", "Q8_0"), model.variants.map { it.quant })
         assertTrue(model.variants.first().packageFiles.single().path.endsWith("mmproj-qwen.gguf"))
+        assertFalse(model.confirmDownload)
         assertEquals("https://huggingface.co/api/models?cursor=next", page.nextUrl)
+    }
+
+    @Test
+    fun aLiveModelOutsideTheCatalogConfirmsTheManifest() = runBlocking {
+        val body = """
+            [{
+              "id":"someone/new-model-gguf",
+              "pipeline_tag":"text-generation",
+              "siblings":[{"rfilename":"model-q4_k_m.gguf"}]
+            }]
+        """.trimIndent()
+        val page = HuggingFaceMarketplace.fetchLivePage(
+            url = HubSearch.pageUrl(LiveQuery()),
+            deviceSoc = soc,
+            fetchPage = { _ -> body to null },
+        )
+        assertTrue(page.models.single().confirmDownload)
+    }
+
+    @Test
+    fun splitQuantSizeSumsShardsAndSkipsTheProjector() {
+        val filled = HubSearch.applyFileSizes(
+            listOf(
+                ModelVariant(
+                    quant = "Q4_K_M",
+                    format = "GGUF",
+                    sizeText = "",
+                    downloadUrl = "https://huggingface.co/acme/m/resolve/main/model-Q4_K_M-00001-of-00002.gguf",
+                    packageFiles = listOf(
+                        PackageFile("model-Q4_K_M-00002-of-00002.gguf", "https://huggingface.co/acme/m/resolve/main/model-Q4_K_M-00002-of-00002.gguf"),
+                        PackageFile("mmproj.gguf", "https://huggingface.co/acme/m/resolve/main/mmproj.gguf"),
+                    ),
+                ),
+            ),
+            mapOf(
+                "model-Q4_K_M-00001-of-00002.gguf" to 1000L,
+                "model-Q4_K_M-00002-of-00002.gguf" to 3000L,
+                "mmproj.gguf" to 9000L,
+            ),
+        )
+        assertEquals(4000L, filled.single().sizeBytes)
+    }
+
+    @Test
+    fun manifestDraftChecksTheQuantAndLeavesTheReadmeOff() {
+        val variant = ModelVariant(
+            quant = "Q4_K_M",
+            format = "GGUF",
+            sizeText = "",
+            downloadUrl = "https://huggingface.co/acme/m/resolve/main/model-Q4_K_M-00001-of-00002.gguf",
+            packageFiles = listOf(
+                PackageFile(
+                    "model-Q4_K_M-00002-of-00002.gguf",
+                    "https://huggingface.co/acme/m/resolve/main/model-Q4_K_M-00002-of-00002.gguf",
+                ),
+            ),
+        )
+        val files = listOf(
+            RepoFile("model-Q4_K_M-00001-of-00002.gguf", 1000L),
+            RepoFile("model-Q4_K_M-00002-of-00002.gguf", 3000L),
+            RepoFile("README.md", 20L),
+        )
+        val (rows, confident) = HubSearch.manifestDraft(variant, files)
+        assertTrue(confident)
+        assertEquals(setOf("model-Q4_K_M-00001-of-00002.gguf", "model-Q4_K_M-00002-of-00002.gguf"), rows.filter { it.checked }.map { it.path }.toSet())
+        assertFalse(rows.first { it.path == "README.md" }.checked)
+        val edited = rows.map { if (it.path.endsWith("00002-of-00002.gguf")) it.copy(checked = false) else it }
+        val applied = HubSearch.applyManifest(variant, "acme/m", edited)
+        assertTrue(applied.downloadUrl.endsWith("00001-of-00002.gguf"))
+        assertEquals(listOf("model-Q4_K_M-00001-of-00002.gguf"), applied.packageFiles.map { it.path })
+        assertEquals(1000L, applied.sizeBytes)
     }
 
     @Test

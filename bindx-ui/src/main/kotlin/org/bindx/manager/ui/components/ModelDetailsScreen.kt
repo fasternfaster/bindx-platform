@@ -101,6 +101,7 @@ fun ModelDetailsScreen(
         if (match != null && match != selectedVariant) selectedVariant = match
     }
     var showQuantDialog by remember { mutableStateOf(false) }
+    var showManifest by remember { mutableStateOf(false) }
     var showRamEstimator by remember { mutableStateOf(false) }
     var manifestExpanded by remember { mutableStateOf(false) }
     var benchmarksExpanded by remember { mutableStateOf(false) }
@@ -301,7 +302,9 @@ fun ModelDetailsScreen(
                         }
                     } else if (!downloadActive) {
                         Button(
-                            onClick = { onDownload(selectedVariant) },
+                            onClick = {
+                                if (model.confirmDownload) showManifest = true else onDownload(selectedVariant)
+                            },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
                             shape = RoundedCornerShape(6.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -651,6 +654,20 @@ fun ModelDetailsScreen(
                 }
             }
         }
+    }
+
+    if (showManifest && model.confirmDownload) {
+        DownloadManifestDialog(
+            modelName = model.name,
+            repoId = repoId,
+            variant = selectedVariant,
+            confirmLabel = if (isFolderSelected) "Download" else "Continue",
+            onConfirm = { edited ->
+                showManifest = false
+                onDownload(edited)
+            },
+            onDismiss = { showManifest = false },
+        )
     }
 
     if (showQuantDialog && variants.isNotEmpty()) {

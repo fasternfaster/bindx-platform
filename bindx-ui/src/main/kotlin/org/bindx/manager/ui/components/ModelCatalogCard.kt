@@ -96,6 +96,7 @@ fun ModelCatalogCard(
         if (match != null && match != selectedVariant) selectedVariant = match
     }
     var showQuantDialog by remember { mutableStateOf(false) }
+    var showManifest by remember { mutableStateOf(false) }
     var showRamEstimator by remember { mutableStateOf(false) }
 
     val formatLabel = remember(selectedVariant.format, model) {
@@ -460,7 +461,9 @@ fun ModelCatalogCard(
                         }
                     } else {
                         IconButton(
-                            onClick = { onDownload(selectedVariant) },
+                            onClick = {
+                                if (model.confirmDownload) showManifest = true else onDownload(selectedVariant)
+                            },
                             enabled = isCompatible,
                             modifier = Modifier.size(26.dp),
                         ) {
@@ -475,6 +478,20 @@ fun ModelCatalogCard(
                 }
             }
         }
+    }
+
+    if (showManifest && model.confirmDownload) {
+        DownloadManifestDialog(
+            modelName = model.name,
+            repoId = repoId,
+            variant = selectedVariant,
+            confirmLabel = if (isFolderSelected) "Download" else "Continue",
+            onConfirm = { edited ->
+                showManifest = false
+                onDownload(edited)
+            },
+            onDismiss = { showManifest = false },
+        )
     }
 
     if (showQuantDialog && variants.isNotEmpty()) {

@@ -55,6 +55,8 @@ data class CatalogModel(
     val sttMode: String = "",
     val modalitiesCsv: String = "",
     val verified: Boolean = false,
+    /** A live Hub model that is not in model_catalog.json. The download confirms the file list first. */
+    val confirmDownload: Boolean = false,
 ) {
     val displayTags: List<String> get() = org.bindx.runtime.common.ui.ModalityTags.of(modalityCode, modalitiesCsv)
     val isMultimodal: Boolean get() = org.bindx.runtime.common.ui.ModalityTags.isMultimodal(modalityCode, modalitiesCsv)
