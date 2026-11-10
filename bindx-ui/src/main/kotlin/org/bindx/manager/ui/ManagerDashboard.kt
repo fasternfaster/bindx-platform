@@ -77,6 +77,7 @@ private data class DownloadUiState(
     val paused: Boolean,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = 0L,
+    val bytesPerSecond: Long = 0L,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -210,6 +211,8 @@ fun ManagerDashboard(
         }
     }
 
+    val queuedDownloads = remember { mutableStateMapOf<String, CatalogModel>() }
+
     fun requireFolderAndDownload(downloadAction: (Uri) -> Unit) {
         if (selectedTreeUri != null) {
             downloadAction(selectedTreeUri!!)
@@ -217,6 +220,11 @@ fun ManagerDashboard(
             pendingDownload = downloadAction
             folderLauncher.launch(null)
         }
+    }
+
+    fun enqueueDownload(model: CatalogModel) {
+        queuedDownloads[model.id] = model
+        requireFolderAndDownload { uri -> onDownload(model, uri) }
     }
 
     val workManager = remember { WorkManager.getInstance(context) }
@@ -240,7 +248,8 @@ fun ManagerDashboard(
     }
 
     fun modelForDownload(modelId: String): CatalogModel? {
-        return catalog.firstOrNull { it.id == modelId }
+        return queuedDownloads[modelId]
+            ?: catalog.firstOrNull { it.id == modelId }
             ?: liveModels.firstOrNull { it.id == modelId }
             ?: openDetailsModel?.takeIf { it.id == modelId }
     }
@@ -264,6 +273,7 @@ fun ManagerDashboard(
                 paused = false,
                 downloadedBytes = bytes,
                 totalBytes = withKnownTotal(reported, modelId),
+                bytesPerSecond = data.getLong(org.bindx.manager.downloader.ModelDownloadWorker.KEY_RATE, 0L),
             )
         }
         val paused = pausedDownloads.firstOrNull { it.modelId == modelId } ?: return DownloadUiState(null, false)
@@ -392,6 +402,7 @@ fun ManagerDashboard(
             hasFolder = selectedTreeUri != null,
             onDismiss = onDismissDownload,
             onConfirm = { matched ->
+                queuedDownloads[matched.id] = matched
                 requireFolderAndDownload { uri ->
                     onDownload(matched, uri)
                     onFulfillComplete()
@@ -490,6 +501,9 @@ fun ManagerDashboard(
                                     labelFor = { downloadLabel(it) },
                                     onDismissFailed = { failure -> coroutineScope.launch { failureDao.dismiss(failure.workId) } },
                                     onStopDownload = { modelId, pause -> stopDownload(modelId, downloadLabel(modelId), pause) },
+                                    onResumeDownload = { modelId ->
+                                        modelForDownload(modelId)?.let { enqueueDownload(it) }
+                                    },
                                     onOpenModel = { openDownloadModel(it) },
                                     knownTotalFor = { knownTotal(it) },
                                 )
@@ -571,19 +585,15 @@ fun ManagerDashboard(
                                                 modifier = Modifier.width(cardWidth).fillMaxHeight(),
                                                 onClick = { openCuratedSet = curatedSet },
                                                 onDownloadSet = {
+                                                    val pending = curatedSet.models.filter { model ->
+                                                        model.id !in installedModelIds
+                                                    }
+                                                    pending.forEach { queuedDownloads[it.id] = it }
                                                     requireFolderAndDownload { uri ->
-                                                        curatedSet.models.filter { model ->
-                                                            model.id !in installedModelIds
-                                                        }.forEach { model ->
-                                                            onDownload(model, uri)
-                                                        }
+                                                        pending.forEach { model -> onDownload(model, uri) }
                                                     }
                                                 },
-                                                onDownloadModel = { model ->
-                                                    requireFolderAndDownload { uri ->
-                                                        onDownload(model, uri)
-                                                    }
-                                                },
+                                                onDownloadModel = { model -> enqueueDownload(model) },
                                             )
                                         }
                                         Spacer(modifier = Modifier.width(spacer))
@@ -653,9 +663,7 @@ fun ManagerDashboard(
                                     downloadProgress = dlProgress,
                                     downloadPaused = dlPaused,
                                     onOpenDetails = { openDetailsModel = model },
-                                    onDownload = { variant ->
-                                        requireFolderAndDownload { uri -> onDownload(model.forDownload(variant), uri) }
-                                    },
+                                    onDownload = { variant -> enqueueDownload(model.forDownload(variant)) },
                                     onStopDownload = { pause -> stopDownload(model.id, model.name, pause) },
                                 )
                             }
@@ -684,9 +692,7 @@ fun ManagerDashboard(
                                     downloadProgress = dlProgress,
                                     downloadPaused = dlPaused,
                                     onOpenDetails = { openDetailsModel = model },
-                                    onDownload = { variant ->
-                                        requireFolderAndDownload { uri -> onDownload(model.forDownload(variant), uri) }
-                                    },
+                                    onDownload = { variant -> enqueueDownload(model.forDownload(variant)) },
                                     onStopDownload = { pause -> stopDownload(model.id, model.name, pause) },
                                 )
                             }
@@ -849,12 +855,11 @@ fun ManagerDashboard(
                     downloadPaused = download.paused,
                     downloadBytes = download.downloadedBytes,
                     downloadTotalBytes = download.totalBytes,
+                    downloadBytesPerSecond = download.bytesPerSecond,
                     showAccessPreview = showAccessPreview,
                     modifier = Modifier.fillMaxSize(),
                     onBack = { openDetailsModel = null },
-                    onDownload = { variant ->
-                        requireFolderAndDownload { uri -> onDownload(detailsModel.forDownload(variant), uri) }
-                    },
+                    onDownload = { variant -> enqueueDownload(detailsModel.forDownload(variant)) },
                     onStopDownload = { pause -> stopDownload(detailsModel.id, detailsModel.name, pause) },
                 )
             }
@@ -872,13 +877,13 @@ fun ManagerDashboard(
                     onBack = { openCuratedSet = null },
                     onOpenModelDetails = { model -> openDetailsModel = model },
                     onDownloadSet = {
+                        val pending = openSet.models.filter { model -> model.id !in installedModelIds }
+                        pending.forEach { queuedDownloads[it.id] = it }
                         requireFolderAndDownload { uri ->
-                            openSet.models.filter { model -> model.id !in installedModelIds }.forEach { model ->
-                                onDownload(model, uri)
-                            }
+                            pending.forEach { model -> onDownload(model, uri) }
                         }
                     },
-                    onDownloadModel = { model -> requireFolderAndDownload { uri -> onDownload(model, uri) } },
+                    onDownloadModel = { model -> enqueueDownload(model) },
                 )
             }
             }

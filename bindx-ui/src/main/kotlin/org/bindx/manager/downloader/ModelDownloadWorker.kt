@@ -31,6 +31,8 @@ class ModelDownloadWorker(
 
     internal var httpClient: OkHttpClient = defaultHttpClient
     private var activeCall: Call? = null
+    private var lastProgressAtMs = 0L
+    private var lastProgressBytes = 0L
     internal var rootResolver: (String) -> DocumentFile? = { uriStr ->
         DocumentFile.fromTreeUri(applicationContext, Uri.parse(uriStr))
     }
@@ -47,6 +49,7 @@ class ModelDownloadWorker(
         const val KEY_PROGRESS = "KEY_PROGRESS"
         const val KEY_BYTES = "KEY_BYTES"
         const val KEY_TOTAL = "KEY_TOTAL"
+        const val KEY_RATE = "KEY_RATE"
         const val KEY_EXPECTED_BYTES = "KEY_EXPECTED_BYTES"
         const val KEY_ERROR_MESSAGE = "KEY_ERROR_MESSAGE"
         const val KEY_AUTH_TOKEN = "KEY_AUTH_TOKEN"
@@ -113,9 +116,9 @@ class ModelDownloadWorker(
         ): Boolean {
             val existingManifest = targetDir.findFile(MANIFEST_FILE_NAME)
             if (existingManifest != null && existingManifest.length() > 0) {
-                val allPresent = entries.all { entry ->
+                val allPresent = entries.isNotEmpty() && entries.all { entry ->
                     val doc = findNestedDocumentFile(targetDir, entry.path)
-                    doc != null && doc.length() > 0
+                    doc != null && weightIsComplete(storedBytes(doc), entry.sizeBytes, hasManifest = true)
                 }
                 if (allPresent) {
                     return true
@@ -341,16 +344,30 @@ class ModelDownloadWorker(
         downloadedBytes: Long = 0L,
         totalBytes: Long = 0L,
     ) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val done = progressPercent >= 100
+        if (!done && lastProgressAtMs != 0L && now - lastProgressAtMs < 1000L) return
+        val elapsed = if (lastProgressAtMs == 0L) 0L else now - lastProgressAtMs
+        val rate = if (elapsed > 0L) {
+            ((downloadedBytes - lastProgressBytes).coerceAtLeast(0L) * 1000.0) / elapsed
+        } else {
+            0.0
+        }
+        lastProgressAtMs = now
+        lastProgressBytes = downloadedBytes
         try {
             setProgress(
                 workDataOf(
                     KEY_PROGRESS to progressPercent,
                     KEY_BYTES to downloadedBytes.coerceAtLeast(0L),
                     KEY_TOTAL to totalBytes.coerceAtLeast(0L),
+                    KEY_RATE to rate.toLong(),
                 ),
             )
             val modelId = inputData.getString(KEY_MODEL_ID).orEmpty()
-            setForeground(createForegroundInfo(displayName, progressPercent, modelId, downloadedBytes, totalBytes))
+            setForeground(
+                createForegroundInfo(displayName, progressPercent, modelId, downloadedBytes, totalBytes, rate),
+            )
         } catch (_: IllegalStateException) {
             // Standalone execution without WorkManager queue
         } catch (_: Exception) {
@@ -517,24 +534,39 @@ class ModelDownloadWorker(
             }
 
             val existingFile = targetDir.findFile(fileName)
-            if (existingFile != null && existingFile.length() > 0) {
-                val manifestFile = targetDir.findFile(MANIFEST_FILE_NAME) ?: targetDir.createFile("application/json", MANIFEST_FILE_NAME)
-                if (manifestFile != null) {
-                    applicationContext.contentResolver.openOutputStream(manifestFile.uri, "wt")?.use { os ->
+            val existingBytes = if (existingFile != null) byteSize(existingFile) else 0L
+            val existingManifest = targetDir.findFile(MANIFEST_FILE_NAME)
+            if (existingFile != null && weightIsComplete(existingBytes, expectedTotal, existingManifest != null && existingManifest.length() > 0)) {
+                val manifest = existingManifest ?: targetDir.createFile("application/json", MANIFEST_FILE_NAME)
+                if (manifest != null) {
+                    applicationContext.contentResolver.openOutputStream(manifest.uri, "wt")?.use { os ->
                         os.write(generateBindxJson(sidecarJson, modelId, displayName, fileName).toByteArray(Charsets.UTF_8))
                         os.flush()
                     }
                 }
                 return Result.success()
-            } else if (existingFile != null) {
+            } else if (existingFile != null && existingBytes <= 0L) {
                 existingFile.delete()
+            } else if (existingFile != null) {
+                existingManifest?.delete()
+                android.util.Log.i("ModelDownload", "Continuing $fileName at $existingBytes of $expectedTotal")
             }
 
             val partialName = "$fileName.partial"
             var from = 0L
-            val existingPartial = targetDir.findFile(partialName)
-            val have = if (existingPartial != null) byteSize(existingPartial) else 0L
-            var weightFile: DocumentFile = if (existingPartial != null && have > 0L) {
+            val shortFinal = existingFile?.takeIf {
+                existingBytes > 0L && !weightIsComplete(existingBytes, expectedTotal)
+            }
+            val existingPartial = if (shortFinal != null) null else targetDir.findFile(partialName)
+            val have = when {
+                shortFinal != null -> existingBytes
+                existingPartial != null -> byteSize(existingPartial)
+                else -> 0L
+            }
+            var weightFile: DocumentFile = if (shortFinal != null) {
+                from = existingBytes
+                shortFinal
+            } else if (existingPartial != null && have > 0L) {
                 from = have
                 existingPartial
             } else {
@@ -657,7 +689,7 @@ class ModelDownloadWorker(
             }
             if (!finished) return Result.failure()
 
-            if (!weightFile.renameTo(fileName)) {
+            if (weightFile.name != fileName && !weightFile.renameTo(fileName)) {
                 weightFile.delete()
                 return Result.failure(workDataOf(KEY_ERROR_MESSAGE to "Could not finish $displayName"))
             }
@@ -718,6 +750,7 @@ class ModelDownloadWorker(
         modelId: String,
         downloadedBytes: Long,
         totalBytes: Long,
+        bytesPerSecond: Double,
     ): ForegroundInfo {
         createNotificationChannel()
         val text = downloadStatusLine(
@@ -725,7 +758,14 @@ class ModelDownloadWorker(
             percent = progress,
             downloadedBytes = downloadedBytes,
             totalBytes = totalBytes,
+            bytesPerSecond = bytesPerSecond,
         )
+        val barMax = 1000
+        val bar = if (totalBytes > 0L) {
+            ((downloadedBytes.coerceAtLeast(0L) * barMax) / totalBytes).toInt().coerceIn(0, barMax)
+        } else {
+            progress.coerceIn(0, 100) * (barMax / 100)
+        }
         val notification: Notification =
             NotificationCompat
                 .Builder(applicationContext, CHANNEL_ID)
@@ -734,7 +774,7 @@ class ModelDownloadWorker(
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setColor(DOWNLOAD_PROGRESS_COLOR)
-                .setProgress(100, progress, text == "Starting")
+                .setProgress(barMax, bar, false)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(DownloadStatusNotifier.openModelPendingIntent(applicationContext, modelId))
@@ -791,6 +831,16 @@ internal fun storedByteCount(statSize: Long, reportedLength: Long): Long {
     if (statSize > 0L) return statSize
     if (reportedLength > 0L) return reportedLength
     return 0L
+}
+
+/**
+ * A file already in the folder is finished only when its size reaches the expected size.
+ * An unknown size counts as finished only when a manifest was written for it.
+ */
+internal fun weightIsComplete(stored: Long, expected: Long, hasManifest: Boolean = false): Boolean {
+    if (stored <= 0L) return false
+    if (expected > 0L) return stored >= expected
+    return hasManifest
 }
 
 /** -1 when [stored] already covers [expectedSize]. */

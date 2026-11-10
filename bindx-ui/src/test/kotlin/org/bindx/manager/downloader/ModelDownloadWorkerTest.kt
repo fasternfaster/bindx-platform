@@ -187,6 +187,40 @@ class ModelDownloadWorkerTest {
     }
 
     @Test
+    fun testExecutePackageDownload_shortFileWithManifestIsNotFinished(): Unit = runBlocking {
+        val targetDir = FakeDocumentFile("short-pkg", true)
+        val manifestFile = targetDir.createFile("application/json", ModelDownloadWorker.MANIFEST_FILE_NAME) as FakeDocumentFile
+        manifestFile.outputStream.write("{}".toByteArray())
+        val weightFile = targetDir.createFile("application/octet-stream", "weights.bin") as FakeDocumentFile
+        weightFile.outputStream.write("no".toByteArray())
+
+        var networkCalls = 0
+        val client = OkHttpClient.Builder().addInterceptor { _ ->
+            networkCalls++
+            throw IOException("short file must continue")
+        }.build()
+
+        val success = ModelDownloadWorker.executePackageDownload(
+            httpClient = client,
+            targetDir = targetDir,
+            modelId = "short-pkg",
+            displayName = "Short",
+            entries = listOf(ModelDownloadWorker.PackageFileEntry("weights.bin", "https://example.com/weights.bin", 13L)),
+            manifestJson = null,
+            sidecarJson = null,
+            createTargetFile = { parent, name -> parent.createFile("application/octet-stream", name) },
+            openOutputStream = { file -> (file as FakeDocumentFile).outputStream },
+        )
+
+        assertFalse(success)
+        assertTrue(networkCalls > 0)
+        assertFalse(weightIsComplete(2L, 13L, hasManifest = true))
+        assertTrue(weightIsComplete(13L, 13L))
+        assertFalse(weightIsComplete(8L, 0L))
+        assertTrue(weightIsComplete(8L, 0L, hasManifest = true))
+    }
+
+    @Test
     fun testExecutePackageDownload_networkFailureDeletesPartialFileAndOmitsBindxJson(): Unit = runBlocking {
         val targetDir = FakeDocumentFile("failing-pkg", true)
 

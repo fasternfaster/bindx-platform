@@ -21,6 +21,7 @@ import androidx.work.WorkInfo
 import org.bindx.manager.data.db.DownloadFailure
 import org.bindx.manager.downloader.ModelDownloadWorker
 import org.bindx.manager.downloader.PausedDownload
+import org.bindx.manager.downloader.downloadFraction
 import org.bindx.manager.downloader.downloadStatusLine
 import org.bindx.manager.downloader.preferDownloadTotal
 
@@ -32,6 +33,7 @@ fun ActiveDownloadsCard(
     labelFor: (String) -> String = { it },
     onDismissFailed: ((DownloadFailure) -> Unit)? = null,
     onStopDownload: ((modelId: String, pause: Boolean) -> Unit)? = null,
+    onResumeDownload: ((modelId: String) -> Unit)? = null,
     onOpenModel: ((modelId: String) -> Unit)? = null,
     knownTotalFor: (String) -> Long = { 0L },
 ) {
@@ -58,13 +60,23 @@ fun ActiveDownloadsCard(
                 val progress = workInfo.progress.getInt(ModelDownloadWorker.KEY_PROGRESS, 0)
                 val reportedTotal = workInfo.progress.getLong(ModelDownloadWorker.KEY_TOTAL, 0L)
                 val bytes = workInfo.progress.getLong(ModelDownloadWorker.KEY_BYTES, 0L)
+                val rate = workInfo.progress.getLong(ModelDownloadWorker.KEY_RATE, 0L).toDouble()
                 val total = preferDownloadTotal(reportedTotal, knownTotalFor(modelId))
                 DownloadStatusLine(
                     name = labelFor(modelId),
-                    status = downloadStatusLine(paused = false, percent = progress, downloadedBytes = bytes, totalBytes = total),
+                    status = downloadStatusLine(
+                        paused = false,
+                        percent = progress,
+                        downloadedBytes = bytes,
+                        totalBytes = total,
+                        bytesPerSecond = rate,
+                    ),
                     percent = progress,
+                    downloadedBytes = bytes,
+                    totalBytes = total,
                     paused = false,
                     onOpen = { onOpenModel?.invoke(modelId) },
+                    onResume = null,
                     onCancel = if (onStopDownload != null) {
                         { stoppingId = modelId }
                     } else {
@@ -82,10 +94,17 @@ fun ActiveDownloadsCard(
                         totalBytes = preferDownloadTotal(item.totalBytes, knownTotalFor(item.modelId)),
                     ),
                     percent = item.percent,
+                    downloadedBytes = item.downloadedBytes,
+                    totalBytes = preferDownloadTotal(item.totalBytes, knownTotalFor(item.modelId)),
                     paused = true,
                     onOpen = { onOpenModel?.invoke(item.modelId) },
+                    onResume = if (onResumeDownload != null) {
+                        { onResumeDownload(item.modelId) }
+                    } else {
+                        null
+                    },
                     onCancel = if (onStopDownload != null) {
-                        { stoppingId = item.modelId }
+                        { onStopDownload(item.modelId, false) }
                     } else {
                         null
                     },
@@ -141,13 +160,17 @@ private fun DownloadStatusLine(
     name: String,
     status: String,
     percent: Int,
+    downloadedBytes: Long,
+    totalBytes: Long,
     paused: Boolean,
     onOpen: () -> Unit,
+    onResume: (() -> Unit)?,
     onCancel: (() -> Unit)?,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -159,13 +182,11 @@ private fun DownloadStatusLine(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).clickable(onClick = onOpen),
             )
+            if (paused && onResume != null) {
+                StatusActionButton("Resume", Color(0xFF00E676), Color.Black, onResume)
+            }
             if (onCancel != null) {
-                TextButton(
-                    onClick = onCancel,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                ) {
-                    Text("Cancel", color = Color(0xFFFF5252), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
+                StatusActionButton("Cancel", Color(0xFFFF5252), Color.White, onCancel)
             }
         }
         Text(
@@ -173,16 +194,33 @@ private fun DownloadStatusLine(
             fontSize = 12.sp,
             color = Color(0xFFECEFF1),
             fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            softWrap = false,
+            maxLines = 2,
             modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
         )
         LinearProgressIndicator(
-            progress = { if (percent > 0) percent / 100f else if (paused) 0f else 0.05f },
+            progress = { downloadFraction(downloadedBytes, totalBytes, percent, paused) },
             modifier = Modifier.fillMaxWidth().height(3.dp),
             color = DownloadProgressGreen,
             trackColor = Color(0xFF333333),
         )
+    }
+}
+
+@Composable
+private fun StatusActionButton(
+    label: String,
+    container: Color,
+    content: Color,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        modifier = Modifier.height(26.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = content),
+        shape = RoundedCornerShape(6.dp),
+    ) {
+        Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 

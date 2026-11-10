@@ -66,6 +66,35 @@ class DownloadControlTest {
     }
 
     @Test
+    fun testDownloadStatusLine_showsSpeedEtaAndAFractionUnderOnePercent() {
+        val mb = 1024.0 * 1024.0
+        val eight = (8.0 * mb).toLong()
+        val fiveGig = (5.0 * 1024.0 * mb).toLong()
+        val line = downloadStatusLine(
+            paused = false,
+            percent = 0,
+            downloadedBytes = eight,
+            totalBytes = fiveGig,
+            bytesPerSecond = 4.0 * mb,
+        )
+        assertEquals(
+            "Downloading 0.2% 4.0 MB/s ETA: 21:18 8.0 MB / 5.0 GB",
+            line,
+        )
+        val paused = downloadStatusLine(
+            paused = true,
+            percent = 0,
+            downloadedBytes = eight,
+            totalBytes = fiveGig,
+            bytesPerSecond = 4.0 * mb,
+        )
+        assertEquals("Paused 0.2% 8.0 MB / 5.0 GB", paused)
+        assertEquals("", formatTransferRate(0.0))
+        assertEquals("", formatDownloadEta(100L, 0.0))
+        assertEquals("1:05", formatDownloadEta(65L * 1024L * 1024L, mb))
+    }
+
+    @Test
     fun testDecodePausedDownloads_blankAndGarbage() {
         assertTrue(decodePausedDownloads("").isEmpty())
         assertTrue(decodePausedDownloads("not-json").isEmpty())

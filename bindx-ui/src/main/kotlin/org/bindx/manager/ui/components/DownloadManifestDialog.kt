@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -198,11 +199,11 @@ fun DownloadManifestDialog(
                                         checkmarkColor = Color.Black,
                                     ),
                                 )
-                                Text(
-                                    row.path,
-                                    color = Color.White,
-                                    fontSize = 12.sp,
+                                ManifestFileLabel(
+                                    path = row.path,
                                     modifier = Modifier.weight(1f),
+                                    nameColor = Color.White,
+                                    nameSize = 12.sp,
                                 )
                                 if (row.sizeBytes > 0L) {
                                     Text(
@@ -238,3 +239,29 @@ fun DownloadManifestDialog(
         }
     }
 
+@Composable
+internal fun ManifestFileLabel(
+    path: String,
+    modifier: Modifier = Modifier,
+    nameColor: Color = Color.White,
+    nameSize: TextUnit = 12.sp,
+    bullet: Boolean = false,
+) {
+    val (name, folder) = HubSearch.fileNameAndFolder(path)
+    Column(modifier = modifier) {
+        Text(
+            text = if (bullet) "• $name" else name,
+            color = nameColor,
+            fontSize = nameSize,
+        )
+        if (folder != null) {
+            Text(
+                text = folder,
+                color = Color(0xFF78909C),
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                modifier = if (bullet) Modifier.padding(start = 10.dp) else Modifier,
+            )
+        }
+    }
+}

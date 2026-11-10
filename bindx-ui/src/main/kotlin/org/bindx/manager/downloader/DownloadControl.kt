@@ -162,23 +162,75 @@ internal fun downloadStatusText(
 ): DownloadStatusText {
     val shown = percent.coerceIn(0, 100)
     val moving = downloadedBytes > 0L || shown > 0
+    val percentLabel = formatDownloadPercent(shown, downloadedBytes, totalBytes)
     val label = when {
-        paused -> "Paused $shown%"
+        paused -> "Paused $percentLabel"
         !moving -> "Starting"
-        else -> "Downloading $shown%"
+        else -> "Downloading $percentLabel"
     }
     return DownloadStatusText(label, formatDownloadSizes(downloadedBytes, totalBytes))
 }
 
-/** One row: "Downloading 42% 323.5 MB / 770.2 MB". */
+/** One row: "Downloading 42% 4.2 MB/s ETA: 1:05 323.5 MB / 770.2 MB". */
 internal fun downloadStatusLine(
     paused: Boolean,
     percent: Int,
     downloadedBytes: Long,
     totalBytes: Long,
+    bytesPerSecond: Double = 0.0,
 ): String {
     val text = downloadStatusText(paused, percent, downloadedBytes, totalBytes)
-    return if (text.sizes.isBlank()) text.label else "${text.label} ${text.sizes}"
+    val rate = if (paused) "" else formatTransferRate(bytesPerSecond)
+    val eta = if (paused) "" else formatDownloadEta(totalBytes - downloadedBytes, bytesPerSecond)
+    return buildString {
+        append(text.label)
+        if (rate.isNotEmpty()) {
+            append(' ')
+            append(rate)
+        }
+        if (eta.isNotEmpty()) {
+            append(" ETA: ")
+            append(eta)
+        }
+        if (text.sizes.isNotBlank()) {
+            append(' ')
+            append(text.sizes)
+        }
+    }
+}
+
+/** Below 1% the integer percent stays at 0, so the label keeps one decimal. */
+internal fun formatDownloadPercent(percent: Int, downloadedBytes: Long, totalBytes: Long): String {
+    val shown = percent.coerceIn(0, 100)
+    if (totalBytes > 0L && downloadedBytes > 0L) {
+        val fraction = downloadedBytes * 100.0 / totalBytes
+        if (fraction > 0.0 && fraction < 1.0) {
+            return String.format(java.util.Locale.US, "%.1f%%", fraction)
+        }
+    }
+    return "$shown%"
+}
+
+internal fun formatTransferRate(bytesPerSecond: Double): String {
+    if (bytesPerSecond <= 0.0) return ""
+    val mb = bytesPerSecond / (1024.0 * 1024.0)
+    return String.format(java.util.Locale.US, "%.1f MB/s", mb)
+}
+
+/** Minutes can pass 59. An unknown rate or a finished file has no ETA. */
+internal fun formatDownloadEta(remainingBytes: Long, bytesPerSecond: Double): String {
+    if (remainingBytes <= 0L || bytesPerSecond <= 0.0) return ""
+    val seconds = kotlin.math.ceil(remainingBytes / bytesPerSecond).toLong().coerceAtLeast(0L)
+    return String.format(java.util.Locale.US, "%d:%02d", seconds / 60, seconds % 60)
+}
+
+internal fun downloadFraction(downloadedBytes: Long, totalBytes: Long, percent: Int, paused: Boolean): Float {
+    if (totalBytes > 0L && downloadedBytes > 0L) {
+        return (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+    }
+    if (percent > 0) return (percent / 100f).coerceIn(0f, 1f)
+    if (paused) return 0f
+    return 0.05f
 }
 
 internal fun encodePausedDownloads(items: Collection<PausedDownload>): String {
