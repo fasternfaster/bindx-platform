@@ -114,18 +114,7 @@ fun CuratedSetDetailPanel(
                 deviceSoc = deviceSoc,
                 isInstalled = model.id in installedModelIds,
                 onOpenDetails = if (onOpenModelDetails != null) { { onOpenModelDetails(model) } } else null,
-                onDownload = { variant ->
-                    val dlModel = if (variant.downloadUrl.isNotBlank() && variant.downloadUrl != model.downloadUrl) {
-                        model.copy(
-                            downloadUrl = variant.downloadUrl,
-                            sizeText = variant.sizeText.ifBlank { model.sizeText },
-                            packageFiles = variant.packageFiles.ifEmpty { model.packageFiles },
-                        )
-                    } else {
-                        model
-                    }
-                    onDownloadModel(dlModel)
-                },
+                onDownload = { variant -> onDownloadModel(model.forDownload(variant)) },
             )
         }
 

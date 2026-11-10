@@ -24,13 +24,15 @@ import org.json.JSONObject
 object HuggingFaceOAuthClient {
     private const val TAG = "HFOAuthClient"
 
-    // Default Client ID for BindX Public Mobile App on Hugging Face
-    // If not registered yet, users can also use fine-grained manual tokens
-    const val CLIENT_ID = "bindx-android-runtime"
+    // BindX Model Manager public app. PKCE only; do not put a client secret in the app.
+    // The Hugging Face app must list redirect URI bindx://oauth/huggingface.
+    const val CLIENT_ID = "885df23d-134b-4fc8-b87b-9cfb443c0f1a"
     const val REDIRECT_URI = "bindx://oauth/huggingface"
     const val AUTH_URL = "https://huggingface.co/oauth/authorize"
     const val TOKEN_URL = "https://huggingface.co/oauth/token"
-    const val SCOPES = "openid profile read-repos"
+    // read-repos: the user's private repos. gated-repos: public gated repos they can access.
+    // The token is only sent as Bearer on a download. No profile, write, or org scopes.
+    const val SCOPES = "read-repos gated-repos"
 
     private var currentCodeVerifier: String? = null
     private val httpClient by lazy { OkHttpClient() }
@@ -57,6 +59,10 @@ object HuggingFaceOAuthClient {
      * Initiates the OAuth 2.1 flow via Android Custom Tabs.
      */
     fun startOAuthFlow(context: Context, clientId: String = CLIENT_ID) {
+        if (clientId.isBlank()) {
+            Log.w(TAG, "Hugging Face OAuth client id is not registered")
+            return
+        }
         val verifier = generateCodeVerifier()
         currentCodeVerifier = verifier
         val challenge = generateCodeChallenge(verifier)

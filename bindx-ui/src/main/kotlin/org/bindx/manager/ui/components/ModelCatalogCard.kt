@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.manager.ModelManagerApp
+import org.bindx.manager.marketplace.HubSearch
 import org.bindx.manager.marketplace.HuggingFaceMarketplace
 import org.bindx.manager.marketplace.HuggingFaceRepoDetails
 import org.bindx.manager.ui.model.CatalogModel
@@ -72,25 +74,34 @@ fun ModelCatalogCard(
     deviceSoc: String = HardwareAssetMatrix.getSocModel(),
     isInstalled: Boolean = false,
     downloadProgress: Int? = null,
+    downloadPaused: Boolean = false,
     onDelete: (() -> Unit)? = null,
     onOpenDetails: (() -> Unit)? = null,
     onDownload: (ModelVariant) -> Unit,
+    onStopDownload: ((pause: Boolean) -> Unit)? = null,
 ) {
     val canonicalDeviceSoc = remember(deviceSoc) { HardwareAssetMatrix.canonicalSocModel(deviceSoc) }
     val context = LocalContext.current
     val app = context.applicationContext as? ModelManagerApp
     var hasHfToken by remember { mutableStateOf(app?.vault?.hasHfToken() == true) }
     var showHfAuthDialog by remember { mutableStateOf(false) }
+    var showStopDownload by remember { mutableStateOf(false) }
     val isCompatible = remember(model.targetSoc, deviceSoc) { model.isCompatibleWith(deviceSoc) }
 
+    val variants = rememberSizedVariants(model)
     var selectedVariant by remember(model.id) { mutableStateOf(model.activeVariant) }
+    var userPickedQuant by remember(model.id) { mutableStateOf(false) }
+    LaunchedEffect(variants) {
+        val match = variants.firstOrNull { it.quant == selectedVariant.quant && it.downloadUrl == selectedVariant.downloadUrl }
+        if (match != null && match != selectedVariant) selectedVariant = match
+    }
     var showQuantDialog by remember { mutableStateOf(false) }
     var showRamEstimator by remember { mutableStateOf(false) }
 
     val formatLabel = remember(selectedVariant.format, model) {
         selectedVariant.format.ifBlank { model.detectFormat() }
     }
-    val displaySize = remember(selectedVariant.sizeText, model.sizeText) {
+    val displaySize = HubSearch.sizeRangeLabel(variants).ifBlank {
         selectedVariant.sizeText.ifBlank { model.sizeText }
     }
 
@@ -118,10 +129,13 @@ fun ModelCatalogCard(
         }
     }
 
-    val ramEst = remember(context, selectedVariant.sizeBytes, model.verifiedContext, model.cacheOverheadMb) {
+    val weightBytes = HubSearch.cardWeightBytes(variants, selectedVariant, userPickedQuant).let { bytes ->
+        if (bytes > 0L) bytes else parseSizeToBytes(model.sizeText)
+    }
+    val ramEst = remember(context, weightBytes, model.verifiedContext, model.cacheOverheadMb) {
         estimateCommonModelRam(
             context = context,
-            weightBytes = if (selectedVariant.sizeBytes > 0L) selectedVariant.sizeBytes else parseSizeToBytes(displaySize),
+            weightBytes = weightBytes,
             contextSize = model.verifiedContext,
             cacheOverheadMb = model.cacheOverheadMb,
         )
@@ -180,6 +194,14 @@ fun ModelCatalogCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    if (model.verified) {
+                        Text(
+                            "Verified",
+                            color = Color(0xFF80D8FF),
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp,
+                        )
+                    }
                     if (model.isGated) {
                         CommonGatedBadge(
                             hasToken = hasHfToken,
@@ -211,14 +233,15 @@ fun ModelCatalogCard(
                 ) {
                     CommonFormatBadge(formatLabel = formatLabel)
 
-                    Text(
-                        text = "• $displaySize",
-                        fontSize = 11.sp,
-                        color = Color(0xFFAAAAAA),
-                    )
+                    if (displaySize.isNotBlank()) {
+                        Text(
+                            text = "• $displaySize",
+                            fontSize = 11.sp,
+                            color = Color(0xFFAAAAAA),
+                        )
+                    }
 
-                    // Clickable RAM Badge (whole badge clickable, standard border & styling)
-                    Surface(
+                    if (weightBytes > 0L) Surface(
                         shape = RoundedCornerShape(4.dp),
                         color = when {
                             ramEst.isHighPressure -> Color(0xFF3B1818)
@@ -259,7 +282,9 @@ fun ModelCatalogCard(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                CommonTierBadge(tier = model.tier)
+                if (model.tier.isNotBlank()) {
+                    CommonTierBadge(tier = model.tier)
+                }
             }
 
             // Line 3: Metric (Left) | Likes/Downloads + Quant + Actions (Right)
@@ -300,7 +325,7 @@ fun ModelCatalogCard(
                             }
                         }
                     }
-                    if (model.variants.size > 1 && !isInstalled) {
+                    if (variants.size > 1 && !isInstalled) {
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = Color(0xFF1E293B),
@@ -316,6 +341,9 @@ fun ModelCatalogCard(
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF94A3B8),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 140.dp),
                                 )
                                 Icon(
                                     Icons.Default.ArrowDropDown,
@@ -343,6 +371,43 @@ fun ModelCatalogCard(
                             tint = Color(0xFF00E676),
                             modifier = Modifier.size(18.dp),
                         )
+                    } else if (downloadPaused) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.Pause,
+                                contentDescription = "Paused",
+                                tint = Color(0xFFFFB74D),
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                "${downloadProgress ?: 0}%",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFFB74D),
+                                maxLines = 1,
+                            )
+                            IconButton(
+                                onClick = { onDownload(selectedVariant) },
+                                modifier = Modifier.size(26.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Download,
+                                    contentDescription = "Resume download",
+                                    tint = Color(0xFF00E676),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            if (onStopDownload != null) {
+                                TextButton(
+                                    onClick = { showStopDownload = true },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(26.dp),
+                                ) {
+                                    Text("Cancel", color = Color(0xFFFF5252), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
                     } else if (downloadProgress != null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(
@@ -351,13 +416,34 @@ fun ModelCatalogCard(
                                 strokeWidth = 2.dp,
                                 color = Color(0xFF00B0FF),
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                if (downloadProgress > 0) "$downloadProgress%" else "...",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF00B0FF),
-                            )
+                            if (downloadProgress > 0) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    "$downloadProgress%",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF00B0FF),
+                                    maxLines = 1,
+                                )
+                            }
+                            if (onStopDownload != null) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                TextButton(
+                                    onClick = { showStopDownload = true },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(26.dp),
+                                ) {
+                                    Text("Cancel", color = Color(0xFFFF5252), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            } else if (downloadProgress <= 0) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    "...",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF00B0FF),
+                                )
+                            }
                         }
                     } else if (!isRemoteAvailable) {
                         IconButton(
@@ -391,12 +477,15 @@ fun ModelCatalogCard(
         }
     }
 
-    if (showQuantDialog && model.variants.isNotEmpty()) {
+    if (showQuantDialog && variants.isNotEmpty()) {
         QuantSelectionDialog(
             modelName = model.name,
-            variants = model.variants,
+            variants = variants,
             selectedVariant = selectedVariant,
-            onVariantSelected = { selectedVariant = it },
+            onVariantSelected = {
+                selectedVariant = it
+                userPickedQuant = true
+            },
             onDismiss = { showQuantDialog = false },
         )
     }
@@ -405,10 +494,24 @@ fun ModelCatalogCard(
         RamEstimatorDialog(
             context = context,
             modelName = model.name,
-            weightBytes = if (selectedVariant.sizeBytes > 0L) selectedVariant.sizeBytes else parseSizeToBytes(displaySize),
+            weightBytes = weightBytes,
             initialContext = model.verifiedContext,
             cacheOverheadMb = model.cacheOverheadMb,
             onDismiss = { showRamEstimator = false },
+        )
+    }
+
+    if (showStopDownload) {
+        DownloadStopDialog(
+            onPause = {
+                showStopDownload = false
+                onStopDownload?.invoke(true)
+            },
+            onCancel = {
+                showStopDownload = false
+                onStopDownload?.invoke(false)
+            },
+            onDismiss = { showStopDownload = false },
         )
     }
 
@@ -428,13 +531,38 @@ private fun parseSizeToBytes(sizeText: String): Long {
     val clean = sizeText.trim().uppercase()
     return when {
         clean.endsWith("GB") -> {
-            val num = clean.removeSuffix("GB").trim().toDoubleOrNull() ?: 1.0
+            val num = clean.removeSuffix("GB").trim().toDoubleOrNull() ?: return 0L
             (num * 1024.0 * 1024.0 * 1024.0).toLong()
         }
         clean.endsWith("MB") -> {
-            val num = clean.removeSuffix("MB").trim().toDoubleOrNull() ?: 500.0
+            val num = clean.removeSuffix("MB").trim().toDoubleOrNull() ?: return 0L
             (num * 1024.0 * 1024.0).toLong()
         }
-        else -> 500L * 1024 * 1024
+        else -> 0L
     }
+}
+
+/** Fills blank variant sizes from that repository's file tree. Catalog rows that already have a size are left alone. */
+@Composable
+fun rememberSizedVariants(model: CatalogModel): List<ModelVariant> {
+    val repoId = remember(model.hfRepo, model.downloadUrl) {
+        when {
+            model.hfRepo.isNotBlank() -> model.hfRepo
+            model.downloadUrl.contains("huggingface.co/") -> model.downloadUrl
+                .substringAfter("huggingface.co/")
+                .substringBefore("/resolve")
+                .substringBefore("/blob")
+                .trimEnd('/')
+            else -> ""
+        }
+    }
+    var variants by remember(model.id, model.variants) { mutableStateOf(model.variants) }
+    LaunchedEffect(repoId, model.id) {
+        if (repoId.isBlank()) return@LaunchedEffect
+        if (model.variants.none { it.sizeBytes <= 0L && it.sizeText.isBlank() }) return@LaunchedEffect
+        val sizes = HuggingFaceMarketplace.fetchFileSizes(repoId)
+        if (sizes.isEmpty()) return@LaunchedEffect
+        variants = HubSearch.applyFileSizes(model.variants, sizes)
+    }
+    return variants
 }

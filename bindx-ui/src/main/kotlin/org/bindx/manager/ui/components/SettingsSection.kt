@@ -8,14 +8,49 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import org.bindx.manager.ModelManagerApp
+
+const val SHOW_ACCESS_PREVIEW_PREF = "show_access_preview"
+
+@Composable
+fun AccessPreviewSetting(
+    visible: Boolean,
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+) {
+    if (!visible) return
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Access preview", fontWeight = FontWeight.Medium, color = Color.White, fontSize = 13.sp)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "Shows sign-in, license, and granted on a model page. Turn this off to see the page without them.",
+                    fontSize = 11.sp,
+                    color = Color(0xFFAAAAAA),
+                )
+            }
+            CompactSwitch(checked = enabled, onCheckedChange = onEnabledChange)
+        }
+    }
+}
 
 @Composable
 fun SettingsSection(

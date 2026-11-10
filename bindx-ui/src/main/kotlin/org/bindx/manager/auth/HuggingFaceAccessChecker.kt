@@ -16,6 +16,13 @@ enum class ModelAccessStatus {
     ERROR,
 }
 
+internal fun statusForHttpCode(code: Int): ModelAccessStatus = when (code) {
+    in 200..399 -> ModelAccessStatus.GRANTED
+    401 -> ModelAccessStatus.AUTH_REQUIRED
+    403 -> ModelAccessStatus.LICENSE_REQUIRED
+    else -> ModelAccessStatus.GRANTED
+}
+
 object HuggingFaceAccessChecker {
 
     /**
@@ -39,13 +46,7 @@ object HuggingFaceAccessChecker {
                 conn.setRequestProperty("Authorization", bearer)
             }
 
-            val code = conn.responseCode
-            when (code) {
-                in 200..399 -> ModelAccessStatus.GRANTED
-                401 -> ModelAccessStatus.AUTH_REQUIRED
-                403 -> ModelAccessStatus.LICENSE_REQUIRED
-                else -> ModelAccessStatus.GRANTED // fallback to standard attempt
-            }
+            statusForHttpCode(conn.responseCode)
         } catch (e: Exception) {
             ModelAccessStatus.ERROR
         }

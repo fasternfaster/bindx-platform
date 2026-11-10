@@ -1,0 +1,422 @@
+package org.bindx.manager.marketplace
+
+import java.net.URLEncoder
+import org.bindx.manager.ui.model.CatalogModel
+import org.bindx.manager.ui.model.ModelVariant
+import org.bindx.manager.ui.model.PackageFile
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class LiveModality(val label: String, val pipelineTag: String) {
+    TEXT("Text", "text-generation"),
+    VISION("Multi", "image-text-to-text"),
+    STT("Speech-to-text", "automatic-speech-recognition"),
+    TTS("Text-to-speech", "text-to-speech"),
+}
+
+enum class LiveFormat(val label: String) {
+    GGUF("GGUF"),
+    LITERT("LiteRT"),
+    WHISPER("Whisper"),
+    SHERPA("Sherpa"),
+    PIPER("Piper"),
+    LFM3("LFM3"),
+    ALL("All"),
+}
+
+enum class LiveSort(val label: String, val parameter: String) {
+    DOWNLOADS("Downloads", "downloads"),
+    LIKES("Likes", "likes"),
+    MODIFIED("Updated", "lastModified"),
+    TRENDING("Trending", "trendingScore"),
+}
+
+/** One Hub list request. Modality and format are a single AND, which is what the server supports. */
+data class LiveQuery(
+    val modality: LiveModality = LiveModality.TEXT,
+    val format: LiveFormat = LiveFormat.GGUF,
+    val search: String = "",
+    val sort: LiveSort = LiveSort.DOWNLOADS,
+    val ascending: Boolean = false,
+)
+
+internal data class HubListItem(
+    val id: String,
+    val downloads: Int,
+    val likes: Int,
+    val pipelineTag: String,
+    val files: List<String> = emptyList(),
+)
+
+data class LivePage(
+    val models: List<CatalogModel>,
+    val nextUrl: String?,
+)
+
+/** One-page Hub browse. The server sorts and pages. File names come back on the same response. */
+internal object HubSearch {
+    const val PAGE_SIZE = 25
+
+    fun formatsFor(modality: LiveModality): List<LiveFormat> = when (modality) {
+        LiveModality.TEXT -> listOf(LiveFormat.GGUF, LiveFormat.LITERT, LiveFormat.ALL)
+        LiveModality.VISION -> listOf(LiveFormat.GGUF, LiveFormat.LITERT, LiveFormat.LFM3, LiveFormat.ALL)
+        LiveModality.STT -> listOf(LiveFormat.WHISPER, LiveFormat.SHERPA, LiveFormat.ALL)
+        LiveModality.TTS -> listOf(LiveFormat.PIPER, LiveFormat.LFM3, LiveFormat.ALL)
+    }
+
+    fun withModality(query: LiveQuery, modality: LiveModality): LiveQuery {
+        val allowed = formatsFor(modality)
+        val format = if (query.format in allowed) query.format else allowed.first()
+        return query.copy(modality = modality, format = format)
+    }
+
+    fun pageUrl(query: LiveQuery): String {
+        // LFM3 Omni and Audio are tagged any-to-any. The Multi tab's LFM3 chip asks for that tag.
+        val pipeline = if (query.format == LiveFormat.LFM3 && query.modality == LiveModality.VISION) {
+            "any-to-any"
+        } else {
+            query.modality.pipelineTag
+        }
+        val params = mutableListOf("pipeline_tag=${encode(pipeline)}")
+        when (query.format) {
+            LiveFormat.GGUF -> params += "filter=gguf"
+            LiveFormat.LITERT -> params += "filter=litertlm"
+            LiveFormat.WHISPER -> params += "filter=${encode("whisper.cpp")}"
+            LiveFormat.SHERPA -> params += "filter=sherpa-onnx"
+            LiveFormat.PIPER -> params += "filter=piper"
+            LiveFormat.LFM3 -> params += "filter=gguf"
+            LiveFormat.ALL -> Unit
+        }
+        val search = buildList {
+            if (query.format == LiveFormat.LFM3) add("LFM3")
+            val typed = query.search.trim()
+            if (typed.isNotEmpty()) add(typed)
+        }
+        if (search.isNotEmpty()) params += "search=${encode(search.joinToString(" "))}"
+        params += "sort=${query.sort.parameter}"
+        params += "direction=${if (query.ascending) 1 else -1}"
+        params += "limit=$PAGE_SIZE"
+        params += "full=true"
+        return "https://huggingface.co/api/models?${params.joinToString("&")}"
+    }
+
+    fun nextUrl(linkHeader: String?): String? {
+        if (linkHeader.isNullOrBlank()) return null
+        for (part in linkHeader.split(',')) {
+            val relNext = part.contains("rel=\"next\"") || part.contains("rel=next")
+            if (!relNext) continue
+            val start = part.indexOf('<')
+            val end = part.indexOf('>')
+            if (start >= 0 && end > start) return part.substring(start + 1, end).trim()
+        }
+        return null
+    }
+
+    fun detailUrl(repoId: String): String = "https://huggingface.co/api/models/${repoId.trim().trim('/')}"
+
+    fun resolveUrl(repoId: String, path: String): String {
+        val encoded = path.split('/').joinToString("/") { encode(it) }
+        return "https://huggingface.co/$repoId/resolve/main/$encoded"
+    }
+
+    fun parseList(json: String): List<HubListItem> {
+        val array = JSONArray(json)
+        val items = mutableListOf<HubListItem>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val id = obj.optString("id")
+            if (id.isBlank()) continue
+            items += HubListItem(
+                id = id,
+                downloads = obj.optInt("downloads", 0),
+                likes = obj.optInt("likes", 0),
+                pipelineTag = obj.optString("pipeline_tag"),
+                files = siblingNames(obj),
+            )
+        }
+        return items
+    }
+
+    fun toCatalog(item: HubListItem, deviceSoc: String, verified: Boolean): CatalogModel {
+        val variants = liveVariants(item.id, item.files, deviceSoc)
+        val selected = variants.firstOrNull { it.isDefault } ?: variants.firstOrNull()
+        val modality = modalityCode(item.pipelineTag)
+        return CatalogModel(
+            id = item.id.replace("/", "-"),
+            name = item.id.substringAfter('/').replace("-GGUF", "", ignoreCase = true),
+            modalityCode = modality,
+            tier = "",
+            sizeText = selected?.sizeText.orEmpty(),
+            description = "",
+            downloadUrl = selected?.downloadUrl.orEmpty(),
+            packageFiles = selected?.packageFiles.orEmpty(),
+            verifiedContext = 0,
+            author = item.id.substringBefore('/', ""),
+            hfRepo = item.id,
+            variants = variants,
+            verified = verified,
+        )
+    }
+
+    fun treeUrl(repoId: String): String =
+        "https://huggingface.co/api/models/${repoId.trim().trim('/')}/tree/main?recursive=1"
+
+    /** File sizes from a Hub tree response. The list endpoint's siblings have names and no byte size. */
+    fun parseTreeSizes(json: String): Map<String, Long> {
+        val array = JSONArray(json)
+        val sizes = linkedMapOf<String, Long>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            if (obj.optString("type") != "file") continue
+            val path = obj.optString("path")
+            val size = obj.optLong("size", 0L)
+            if (path.isNotEmpty() && size > 0L) sizes[path] = size
+        }
+        return sizes
+    }
+
+    /**
+     * A GGUF, LiteRT, or GGML quant shows that file's size. A pack shows the sum of its files.
+     * Paths the tree did not return stay blank.
+     */
+    fun applyFileSizes(variants: List<ModelVariant>, sizes: Map<String, Long>): List<ModelVariant> {
+        if (sizes.isEmpty()) return variants
+        return variants.map { variant ->
+            val own = repoPath(variant.downloadUrl)
+            val ownSize = sizes[own] ?: 0L
+            val total = if (variant.packageFiles.isEmpty() || variant.format == "GGUF" ||
+                variant.format == "LiteRT" || variant.format == "GGML" || variant.format == "other chip"
+            ) {
+                ownSize
+            } else {
+                val paths = buildList {
+                    if (own.isNotEmpty()) add(own)
+                    variant.packageFiles.forEach { file ->
+                        val path = file.path.ifBlank { repoPath(file.downloadUrl) }
+                        if (path.isNotEmpty()) add(path)
+                    }
+                }.distinct()
+                paths.sumOf { sizes[it] ?: 0L }
+            }
+            if (total <= 0L) variant else variant.copy(sizeBytes = total, sizeText = sizeText(total))
+        }
+    }
+
+    fun weightBytes(variant: ModelVariant): Long {
+        if (variant.sizeBytes > 0L) return variant.sizeBytes
+        return parseSizeLabel(variant.sizeText)
+    }
+
+    /** Bytes to show as the download total. Prefers the selected file, then the label such as "5.4 GB". */
+    fun catalogBytes(model: CatalogModel): Long {
+        val matched = model.variants.firstOrNull { it.downloadUrl.isNotBlank() && it.downloadUrl == model.downloadUrl }
+        val fromVariant = matched?.let { weightBytes(it) } ?: 0L
+        if (fromVariant > 0L) return fromVariant
+        val files = model.packageFiles.sumOf { it.sizeBytes }
+        if (files > 0L) return files
+        return weightBytes(ModelVariant(quant = "", format = "", sizeText = model.sizeText))
+    }
+
+    /** Low and high file sizes. One size returns that size. None returns an empty string. */
+    fun sizeRangeLabel(variants: List<ModelVariant>): String {
+        val weights = variants.map { weightBytes(it) }.filter { it > 0L }.distinct().sorted()
+        return when (weights.size) {
+            0 -> ""
+            1 -> sizeText(weights.first())
+            else -> "${sizeText(weights.first())} – ${sizeText(weights.last())}"
+        }
+    }
+
+    /** The card shows [sizeRangeLabel]. RAM uses the smaller file until the user picks a quant. */
+    fun cardWeightBytes(variants: List<ModelVariant>, selected: ModelVariant, userPicked: Boolean): Long {
+        if (userPicked) return weightBytes(selected)
+        return variants.map { weightBytes(it) }.filter { it > 0L }.minOrNull() ?: weightBytes(selected)
+    }
+
+    fun sizeText(bytes: Long): String {
+        if (bytes <= 0L) return ""
+        val gib = bytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
+        if (gib >= 1.0) return String.format(java.util.Locale.US, "%.1f GB", gib)
+        val mib = bytes.toDouble() / (1024.0 * 1024.0)
+        if (mib >= 1.0) return String.format(java.util.Locale.US, "%.0f MB", mib)
+        return String.format(java.util.Locale.US, "%.0f KB", bytes.toDouble() / 1024.0)
+    }
+
+    fun repoPath(downloadUrl: String): String {
+        val marker = "/resolve/main/"
+        val start = downloadUrl.indexOf(marker)
+        if (start < 0) return ""
+        return try {
+            java.net.URLDecoder.decode(downloadUrl.substring(start + marker.length), "UTF-8")
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun siblingNames(obj: JSONObject): List<String> {
+        val siblings = obj.optJSONArray("siblings") ?: return emptyList()
+        val names = mutableListOf<String>()
+        for (i in 0 until siblings.length()) {
+            val name = siblings.optJSONObject(i)?.optString("rfilename").orEmpty()
+            if (name.isNotEmpty()) names += name
+        }
+        return names
+    }
+
+    private fun modalityCode(pipelineTag: String): String = when (pipelineTag) {
+        "any-to-any" -> "MULTIMODAL"
+        "image-text-to-text" -> ModalityCompatibility.VISION
+        "automatic-speech-recognition" -> ModalityCompatibility.STT
+        "text-to-speech" -> ModalityCompatibility.TTS
+        else -> ModalityCompatibility.TEXT
+    }
+
+    private fun liveVariants(repoId: String, files: List<String>, deviceSoc: String): List<ModelVariant> {
+        val variants = mutableListOf<ModelVariant>()
+        val projectors = files.filter { isMmproj(it) }
+        val weights = files.filter { isTextGguf(it) }
+        val labels = quantLabels(weights)
+        weights.forEachIndexed { index, path ->
+            val otherChip = ModalityCompatibility.namesOtherChip(path, deviceSoc)
+            variants += ModelVariant(
+                quant = labels[index],
+                format = if (otherChip) "other chip" else "GGUF",
+                sizeText = "",
+                downloadUrl = resolveUrl(repoId, path),
+                packageFiles = projectors.map { PackageFile(it, resolveUrl(repoId, it)) },
+            )
+        }
+        val litert = files.filter { it.lowercase().substringAfterLast('/').endsWith(".litertlm") }
+        val litertLabels = quantLabels(litert)
+        litert.forEachIndexed { index, path ->
+            val otherChip = ModalityCompatibility.namesOtherChip(path, deviceSoc)
+            variants += ModelVariant(
+                quant = litertLabels[index],
+                format = if (otherChip) "other chip" else "LiteRT",
+                sizeText = "",
+                downloadUrl = resolveUrl(repoId, path),
+            )
+        }
+        val ggml = files.filter { path ->
+            val leaf = path.substringAfterLast('/').lowercase()
+            leaf.startsWith("ggml-") && leaf.endsWith(".bin")
+        }
+        val ggmlLabels = quantLabels(ggml)
+        ggml.forEachIndexed { index, path ->
+            variants += ModelVariant(
+                quant = ggmlLabels[index],
+                format = "GGML",
+                sizeText = "",
+                downloadUrl = resolveUrl(repoId, path),
+            )
+        }
+        addDirectoryPacks(repoId, files, variants)
+        if (variants.isEmpty()) return variants
+        val defaultIndex = variants.indices.maxByOrNull { quantRank(variants[it]) } ?: 0
+        return variants.mapIndexed { index, variant -> variant.copy(isDefault = index == defaultIndex) }
+    }
+
+    private fun addDirectoryPacks(repoId: String, files: List<String>, variants: MutableList<ModelVariant>) {
+        val byDir = files.groupBy { path ->
+            val slash = path.lastIndexOf('/')
+            if (slash < 0) "" else path.substring(0, slash)
+        }
+        for ((_, paths) in byDir) {
+            val bases = paths.associateBy { it.substringAfterLast('/').lowercase() }
+            val piperWeights = bases.keys.filter { it.endsWith(".onnx") && !it.endsWith(".onnx.json") }
+            for (weight in piperWeights) {
+                val sidecar = bases["${weight.removeSuffix(".onnx")}.onnx.json"] ?: continue
+                val weightPath = bases.getValue(weight)
+                variants += ModelVariant(
+                    quant = "Piper",
+                    format = "ONNX",
+                    sizeText = "",
+                    downloadUrl = resolveUrl(repoId, weightPath),
+                    packageFiles = listOf(
+                        PackageFile(weightPath, resolveUrl(repoId, weightPath)),
+                        PackageFile(sidecar, resolveUrl(repoId, sidecar)),
+                    ),
+                )
+            }
+            val leaves = bases.keys.toList()
+            val sherpa = leaves.any { it.endsWith(".onnx") && "encoder" in it } &&
+                leaves.any { it.endsWith(".onnx") && "decoder" in it } &&
+                leaves.any { it.endsWith(".onnx") && "joiner" in it } &&
+                leaves.any { it == "tokens.txt" || (it.startsWith("tokens") && !it.endsWith(".onnx") && !it.endsWith(".json")) }
+            if (sherpa) {
+                val pack = paths.filter { path ->
+                    val leaf = path.substringAfterLast('/').lowercase()
+                    leaf == "tokens.txt" || leaf.startsWith("tokens") ||
+                        (leaf.endsWith(".onnx") && ("encoder" in leaf || "decoder" in leaf || "joiner" in leaf))
+                }
+                val first = pack.first()
+                variants += ModelVariant(
+                    quant = "Sherpa",
+                    format = "ONNX",
+                    sizeText = "",
+                    downloadUrl = resolveUrl(repoId, first),
+                    packageFiles = pack.map { PackageFile(it, resolveUrl(repoId, it)) },
+                )
+            }
+        }
+    }
+
+    private fun quantLabels(paths: List<String>): List<String> {
+        val raw = paths.map { quantLabel(it) }
+        return raw.mapIndexed { index, label ->
+            if (raw.count { it == label } == 1) label else "$label ${index + 1}"
+        }
+    }
+
+    private fun quantLabel(path: String): String {
+        val leaf = path.substringAfterLast('/')
+        val match = QUANT.find(leaf.lowercase()) ?: return leaf
+        return match.value.uppercase()
+    }
+
+    private fun parseSizeLabel(sizeText: String): Long {
+        val clean = sizeText.trim().uppercase()
+        return when {
+            clean.endsWith("GB") -> {
+                val num = clean.removeSuffix("GB").trim().toDoubleOrNull() ?: return 0L
+                (num * 1024.0 * 1024.0 * 1024.0).toLong()
+            }
+            clean.endsWith("MB") -> {
+                val num = clean.removeSuffix("MB").trim().toDoubleOrNull() ?: return 0L
+                (num * 1024.0 * 1024.0).toLong()
+            }
+            clean.endsWith("KB") -> {
+                val num = clean.removeSuffix("KB").trim().toDoubleOrNull() ?: return 0L
+                (num * 1024.0).toLong()
+            }
+            else -> 0L
+        }
+    }
+
+    private fun quantRank(variant: ModelVariant): Int {
+        if (variant.format == "other chip") return -1
+        val quant = variant.quant.lowercase()
+        return when {
+            "q4_k_m" in quant -> 50
+            quant.startsWith("q4_k") -> 40
+            quant.startsWith("q5_k") -> 30
+            quant.startsWith("q4") -> 20
+            quant.startsWith("q") || quant.startsWith("iq") -> 10
+            else -> 0
+        }
+    }
+
+    private fun isTextGguf(path: String): Boolean {
+        val leaf = path.substringAfterLast('/').lowercase()
+        return leaf.endsWith(".gguf") && "mmproj" !in leaf
+    }
+
+    private fun isMmproj(path: String): Boolean {
+        val leaf = path.substringAfterLast('/').lowercase()
+        return leaf.endsWith(".gguf") && "mmproj" in leaf
+    }
+
+    private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    private val QUANT = Regex("(iq[1-4]_[a-z0-9]+|q[2-8]_(?:k_[a-z0-9]+|[0-9k]+)|bf16|f16|f32)")
+}

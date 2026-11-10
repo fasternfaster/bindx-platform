@@ -54,6 +54,7 @@ data class CatalogModel(
     val isGated: Boolean = false,
     val sttMode: String = "",
     val modalitiesCsv: String = "",
+    val verified: Boolean = false,
 ) {
     val displayTags: List<String> get() = org.bindx.runtime.common.ui.ModalityTags.of(modalityCode, modalitiesCsv)
     val isMultimodal: Boolean get() = org.bindx.runtime.common.ui.ModalityTags.isMultimodal(modalityCode, modalitiesCsv)
@@ -73,6 +74,21 @@ data class CatalogModel(
             packageFiles = packageFiles,
             isDefault = true,
         )
+
+    /** Keeps the quant the user picked, including its byte size, on the model that is enqueued. */
+    fun forDownload(variant: ModelVariant): CatalogModel {
+        val url = variant.downloadUrl.ifBlank { downloadUrl }
+        val label = variant.sizeText.ifBlank { sizeText }
+        val files = variant.packageFiles.ifEmpty { packageFiles }
+        val sized = variant.copy(downloadUrl = url, sizeText = label, packageFiles = files, isDefault = true)
+        val rest = variants.filterNot { it.downloadUrl == url && it.quant == variant.quant }
+        return copy(
+            downloadUrl = url,
+            sizeText = label,
+            packageFiles = files,
+            variants = listOf(sized) + rest,
+        )
+    }
 
     fun detectFormat(): String {
         val cleanUrl = downloadUrl.lowercase().substringBefore('?').substringBefore('#')

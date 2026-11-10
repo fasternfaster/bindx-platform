@@ -1,6 +1,10 @@
 package org.bindx.manager.ui
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 import android.app.Activity
 import android.content.Intent
@@ -12,6 +16,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -20,10 +25,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import org.bindx.manager.ModelManagerApp
+import org.bindx.manager.downloader.DownloadControl
+import org.bindx.manager.downloader.DownloadStatusNotifier
 import org.bindx.manager.downloader.ModelDownloadWorker
+import org.bindx.manager.marketplace.HubSearch
 import org.bindx.manager.ui.data.CatalogConfig
 import org.bindx.manager.ui.data.ModelCatalog
 import org.bindx.manager.ui.model.CatalogModel
@@ -39,6 +48,7 @@ class MainActivity : ComponentActivity() {
     private val suggestedModelState = mutableStateOf("")
     private val modalityState = mutableStateOf("TEXT_LLM")
     private val packagePayloadState = mutableStateOf<String?>(null)
+    private val openModelIdState = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -59,6 +69,7 @@ class MainActivity : ComponentActivity() {
 
         handleOAuthRedirect(intent)
         extractIntent(intent, catalogConfig)
+        readOpenModel(intent)
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -98,6 +109,11 @@ class MainActivity : ComponentActivity() {
                         onDownload = { model, treeUri ->
                             startDownload(model, treeUri)
                         },
+                        pendingModelId = openModelIdState.value,
+                        onPendingModelHandled = {
+                            openModelIdState.value = null
+                            intent?.removeExtra(DownloadStatusNotifier.EXTRA_OPEN_MODEL_ID)
+                        },
                     )
                 }
             }
@@ -114,6 +130,12 @@ class MainActivity : ComponentActivity() {
         }
         handleOAuthRedirect(intent)
         extractIntent(intent, catalogConfig)
+        readOpenModel(intent)
+    }
+
+    private fun readOpenModel(intent: Intent?) {
+        val id = intent?.getStringExtra(DownloadStatusNotifier.EXTRA_OPEN_MODEL_ID)
+        if (!id.isNullOrBlank()) openModelIdState.value = id
     }
 
 
@@ -198,20 +220,13 @@ class MainActivity : ComponentActivity() {
         if (!hfToken.isNullOrBlank()) {
             inputDataBuilder.putString(ModelDownloadWorker.KEY_AUTH_TOKEN, hfToken)
         }
+        val expectedBytes = HubSearch.catalogBytes(model)
+        if (expectedBytes > 0L) {
+            inputDataBuilder.putLong(ModelDownloadWorker.KEY_EXPECTED_BYTES, expectedBytes)
+        }
 
         if (model.isPackage) {
-            val packageFilesArray =
-                JSONArray().apply {
-                    for (f in model.packageFiles) {
-                        put(
-                            JSONObject().apply {
-                                put("path", f.path)
-                                put("url", f.downloadUrl)
-                                if (f.sizeBytes > 0) put("size_bytes", f.sizeBytes)
-                            },
-                        )
-                    }
-                }
+            val packageFilesArray = packageEntries(model, expectedBytes)
             inputDataBuilder.putString(ModelDownloadWorker.KEY_PACKAGE_FILES_JSON, packageFilesArray.toString())
             inputDataBuilder.putString(ModelDownloadWorker.KEY_TARGET_DIR_NAME, model.id)
             if (!model.manifestJson.isNullOrBlank()) {
@@ -231,7 +246,66 @@ class MainActivity : ComponentActivity() {
                 .addTag(model.id)
                 .build()
 
-        WorkManager.getInstance(this).enqueue(request)
+        // A resume must not clear the pause flag before the previous worker stops, or that stop deletes the partial.
+        DownloadControl.requestPause(model.id)
+        DownloadControl.forgetPaused(this, model.id)
+        val wm = WorkManager.getInstance(this)
+        lifecycleScope.launch {
+            val finished = try {
+                awaitStopped(wm, model.id)
+            } catch (_: Exception) {
+                true
+            }
+            if (finished) DownloadControl.clear(model.id)
+            wm.enqueue(request)
+        }
         Toast.makeText(this, "Started download for ${model.name}. Check notification shade for progress.", Toast.LENGTH_LONG).show()
     }
+
+    private suspend fun awaitStopped(wm: WorkManager, modelId: String): Boolean {
+        val live = withContext(Dispatchers.IO) {
+            wm.getWorkInfosByTag(modelId).get().any { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED }
+        }
+        if (!live) return true
+        wm.cancelAllWorkByTag(modelId)
+        return withTimeoutOrNull(15_000) {
+            wm.getWorkInfosByTagFlow(modelId).first { infos ->
+                infos.none { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED }
+            }
+        } != null
+    }
+}
+
+private fun packageEntries(model: CatalogModel, weightBytes: Long): JSONArray {
+    val array = JSONArray()
+    val weightLeaf = model.downloadUrl.substringBefore('?').substringBefore('#').substringAfterLast('/')
+    val listed = model.packageFiles.any { file ->
+        file.downloadUrl == model.downloadUrl ||
+            file.path.substringAfterLast('/').substringAfterLast('\\') == weightLeaf
+    }
+    if (!listed && isWeightFile(weightLeaf)) {
+        array.put(
+            JSONObject().apply {
+                put("path", weightLeaf)
+                put("url", model.downloadUrl)
+                if (weightBytes > 0L) put("size_bytes", weightBytes)
+            },
+        )
+    }
+    for (file in model.packageFiles) {
+        array.put(
+            JSONObject().apply {
+                put("path", file.path)
+                put("url", file.downloadUrl)
+                if (file.sizeBytes > 0L) put("size_bytes", file.sizeBytes)
+            },
+        )
+    }
+    return array
+}
+
+private fun isWeightFile(name: String): Boolean {
+    val leaf = name.lowercase()
+    return leaf.endsWith(".gguf") || leaf.endsWith(".bin") || leaf.endsWith(".onnx") ||
+        leaf.endsWith(".safetensors") || leaf.endsWith(".litertlm") || leaf.endsWith(".tflite")
 }

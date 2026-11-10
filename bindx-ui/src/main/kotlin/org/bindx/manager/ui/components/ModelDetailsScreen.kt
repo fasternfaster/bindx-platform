@@ -1,6 +1,7 @@
 package org.bindx.manager.ui.components
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -23,6 +24,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,6 +39,8 @@ import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.auth.HuggingFaceAccessChecker
 import org.bindx.manager.auth.HuggingFaceOAuthClient
 import org.bindx.manager.auth.ModelAccessStatus
+import org.bindx.manager.downloader.downloadStatusLine
+import org.bindx.manager.marketplace.HubSearch
 import org.bindx.manager.marketplace.HuggingFaceMarketplace
 import org.bindx.manager.marketplace.HuggingFaceRepoDetails
 import org.bindx.manager.ui.model.CatalogModel
@@ -61,17 +67,39 @@ fun ModelDetailsScreen(
     deviceSoc: String = HardwareAssetMatrix.getSocModel(),
     isInstalled: Boolean = false,
     downloadProgress: Int? = null,
+    downloadPaused: Boolean = false,
+    downloadBytes: Long = 0L,
+    downloadTotalBytes: Long = 0L,
+    showAccessPreview: Boolean = false,
     modifier: Modifier = Modifier,
     onBack: () -> Unit,
     onDownload: (ModelVariant) -> Unit,
+    onStopDownload: (pause: Boolean) -> Unit = {},
 ) {
     BackHandler(enabled = true, onBack = onBack)
     val context = LocalContext.current
     val app = context.applicationContext as? ModelManagerApp
     var hasHfToken by remember { mutableStateOf(app?.vault?.hasHfToken() == true) }
     var showHfAuthDialog by remember { mutableStateOf(false) }
+    var showStopDownload by remember { mutableStateOf(false) }
+    val tokenRevision by (app?.vault?.hfTokenRevision)?.collectAsState() ?: remember { mutableIntStateOf(0) }
+    var resumeTick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val canonicalDeviceSoc = remember(deviceSoc) { HardwareAssetMatrix.canonicalSocModel(deviceSoc) }
+    val variants = rememberSizedVariants(model)
     var selectedVariant by remember(model.id) { mutableStateOf(model.activeVariant) }
+    var userPickedQuant by remember(model.id) { mutableStateOf(false) }
+    LaunchedEffect(variants) {
+        val match = variants.firstOrNull { it.quant == selectedVariant.quant && it.downloadUrl == selectedVariant.downloadUrl }
+        if (match != null && match != selectedVariant) selectedVariant = match
+    }
     var showQuantDialog by remember { mutableStateOf(false) }
     var showRamEstimator by remember { mutableStateOf(false) }
     var manifestExpanded by remember { mutableStateOf(false) }
@@ -80,7 +108,7 @@ fun ModelDetailsScreen(
     val formatLabel = remember(selectedVariant.format, model) {
         selectedVariant.format.ifBlank { model.detectFormat() }
     }
-    val displaySize = remember(selectedVariant.sizeText, model.sizeText) {
+    val displaySize = HubSearch.sizeRangeLabel(variants).ifBlank {
         selectedVariant.sizeText.ifBlank { model.sizeText }
     }
 
@@ -108,10 +136,13 @@ fun ModelDetailsScreen(
         }
     }
 
-    val ramEst = remember(context, selectedVariant.sizeBytes, model.verifiedContext, model.cacheOverheadMb) {
+    val weightBytes = HubSearch.cardWeightBytes(variants, selectedVariant, userPickedQuant).let { bytes ->
+        if (bytes > 0L) bytes else parseSize(model.sizeText)
+    }
+    val ramEst = remember(context, weightBytes, model.verifiedContext, model.cacheOverheadMb) {
         estimateCommonModelRam(
             context = context,
-            weightBytes = if (selectedVariant.sizeBytes > 0L) selectedVariant.sizeBytes else parseSize(displaySize),
+            weightBytes = weightBytes,
             contextSize = model.verifiedContext,
             cacheOverheadMb = model.cacheOverheadMb,
         )
@@ -131,12 +162,22 @@ fun ModelDetailsScreen(
     var hfDetails by remember { mutableStateOf<HuggingFaceRepoDetails?>(null) }
     var isLoadingHf by remember { mutableStateOf(false) }
     var accessStatus by remember { mutableStateOf(ModelAccessStatus.GRANTED) }
+    val debuggable = remember(context) {
+        (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    }
+    var accessPreview by remember { mutableStateOf<ModelAccessStatus?>(null) }
 
     val activeUrl = remember(selectedVariant.downloadUrl, model.downloadUrl) {
         selectedVariant.downloadUrl.ifBlank { model.downloadUrl }
     }
 
-    LaunchedEffect(activeUrl, hasHfToken) {
+    LaunchedEffect(activeUrl, tokenRevision, resumeTick, accessPreview) {
+        val preview = accessPreview
+        if (preview != null) {
+            accessStatus = preview
+            return@LaunchedEffect
+        }
+        hasHfToken = app?.vault?.hasHfToken() == true
         if (model.isGated || activeUrl.contains("huggingface.co")) {
             val token = app?.vault?.getHfToken()
             accessStatus = HuggingFaceAccessChecker.checkAccess(activeUrl, token)
@@ -165,10 +206,14 @@ fun ModelDetailsScreen(
             modifier = Modifier.fillMaxWidth(),
             border = BorderStroke(1.dp, Color(0xFF262626)),
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+            val downloadActive = downloadPaused || downloadProgress != null
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -192,7 +237,7 @@ fun ModelDetailsScreen(
 
                 // Top Right Action Cluster: Quant selector + Download Action
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (model.variants.size > 1 && !isInstalled) {
+                    if (variants.size > 1 && !isInstalled) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = Color(0xFF262626),
@@ -234,38 +279,16 @@ fun ModelDetailsScreen(
                                 Text("Installed", color = Color(0xFF00E676), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
                         }
-                    } else if (downloadProgress != null) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color(0x2200B0FF),
-                            border = BorderStroke(1.dp, Color(0xFF00B0FF)),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            ) {
-                                CircularProgressIndicator(
-                                    progress = { if (downloadProgress > 0) downloadProgress / 100f else 0.1f },
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 2.dp,
-                                    color = Color(0xFF00B0FF),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("$downloadProgress%", color = Color(0xFF00B0FF), fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
-                        }
-                    } else if (accessStatus == ModelAccessStatus.AUTH_REQUIRED) {
+                    } else if (!downloadActive && accessStatus == ModelAccessStatus.AUTH_REQUIRED) {
                         Button(
-                            onClick = {
-                                HuggingFaceOAuthClient.startOAuthFlow(context)
-                            },
+                            onClick = { showHfAuthDialog = true },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD21E), contentColor = Color.Black),
                             shape = RoundedCornerShape(6.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
                             Text("🤗 Connect HF", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
-                    } else if (accessStatus == ModelAccessStatus.LICENSE_REQUIRED) {
+                    } else if (!downloadActive && accessStatus == ModelAccessStatus.LICENSE_REQUIRED) {
                         Button(
                             onClick = {
                                 HuggingFaceOAuthClient.openLicenseAgreement(context, repoId)
@@ -276,7 +299,7 @@ fun ModelDetailsScreen(
                         ) {
                             Text("📜 Accept License", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
-                    } else {
+                    } else if (!downloadActive) {
                         Button(
                             onClick = { onDownload(selectedVariant) },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
@@ -294,6 +317,18 @@ fun ModelDetailsScreen(
                     }
                 }
             }
+            if (downloadActive) {
+                Spacer(modifier = Modifier.height(8.dp))
+                DownloadActionRow(
+                    paused = downloadPaused,
+                    percent = downloadProgress ?: 0,
+                    downloadedBytes = downloadBytes,
+                    totalBytes = downloadTotalBytes,
+                    onResume = { onDownload(selectedVariant) },
+                    onCancel = { showStopDownload = true },
+                )
+            }
+            }
         }
 
         // Scrollable Content
@@ -304,6 +339,9 @@ fun ModelDetailsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (debuggable && showAccessPreview) {
+                AccessPreviewRow(selected = accessPreview, onSelect = { accessPreview = it })
+            }
             // Summary Header Card (Matches Level 1 card layout with badges, metrics, likes/downloads, and HF button)
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF242424)),
@@ -360,9 +398,11 @@ fun ModelDetailsScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             CommonFormatBadge(formatLabel = formatLabel)
-                            Text(text = "• $displaySize", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+                            if (displaySize.isNotBlank()) {
+                                Text(text = "• $displaySize", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+                            }
 
-                            Surface(
+                            if (weightBytes > 0L) Surface(
                                 shape = RoundedCornerShape(4.dp),
                                 color = when {
                                     ramEst.isHighPressure -> Color(0xFF3B1818)
@@ -397,7 +437,9 @@ fun ModelDetailsScreen(
                             }
                         }
 
-                        CommonTierBadge(tier = model.tier)
+                        if (model.tier.isNotBlank()) {
+                            CommonTierBadge(tier = model.tier)
+                        }
                     }
 
                     // Line 3: Metric (Left) | Likes/Downloads + 🤗 View on HF Link (Right)
@@ -611,12 +653,15 @@ fun ModelDetailsScreen(
         }
     }
 
-    if (showQuantDialog && model.variants.isNotEmpty()) {
+    if (showQuantDialog && variants.isNotEmpty()) {
         QuantSelectionDialog(
             modelName = model.name,
-            variants = model.variants,
+            variants = variants,
             selectedVariant = selectedVariant,
-            onVariantSelected = { selectedVariant = it },
+            onVariantSelected = {
+                selectedVariant = it
+                userPickedQuant = true
+            },
             onDismiss = { showQuantDialog = false },
         )
     }
@@ -625,10 +670,24 @@ fun ModelDetailsScreen(
         RamEstimatorDialog(
             context = context,
             modelName = model.name,
-            weightBytes = if (selectedVariant.sizeBytes > 0L) selectedVariant.sizeBytes else parseSize(displaySize),
+            weightBytes = weightBytes,
             initialContext = model.verifiedContext,
             cacheOverheadMb = model.cacheOverheadMb,
             onDismiss = { showRamEstimator = false },
+        )
+    }
+
+    if (showStopDownload) {
+        DownloadStopDialog(
+            onPause = {
+                showStopDownload = false
+                onStopDownload(true)
+            },
+            onCancel = {
+                showStopDownload = false
+                onStopDownload(false)
+            },
+            onDismiss = { showStopDownload = false },
         )
     }
 
@@ -644,17 +703,103 @@ fun ModelDetailsScreen(
     }
 }
 
+@Composable
+private fun DownloadActionRow(
+    paused: Boolean,
+    percent: Int,
+    downloadedBytes: Long,
+    totalBytes: Long,
+    onResume: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val shown = percent.coerceIn(0, 100)
+    val status = downloadStatusLine(paused, shown, downloadedBytes, totalBytes)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (paused) {
+            Button(
+                onClick = onResume,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
+                shape = RoundedCornerShape(6.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Text("Resume", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+            }
+        }
+        Button(
+            onClick = onCancel,
+            modifier = Modifier.weight(1f),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252), contentColor = Color.White),
+            shape = RoundedCornerShape(6.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            Text("Cancel", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+        }
+    }
+    Text(
+        text = status,
+        color = Color(0xFFECEFF1),
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+    )
+    LinearProgressIndicator(
+        progress = { if (shown > 0) shown / 100f else if (paused) 0f else 0.05f },
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(3.dp),
+        color = DownloadProgressGreen,
+        trackColor = Color(0xFF333333),
+    )
+}
+
+@Composable
+private fun AccessPreviewRow(
+    selected: ModelAccessStatus?,
+    onSelect: (ModelAccessStatus?) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Access preview", color = Color(0xFF888888), fontSize = 11.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(
+                "Live" to null,
+                "Sign-in" to ModelAccessStatus.AUTH_REQUIRED,
+                "License" to ModelAccessStatus.LICENSE_REQUIRED,
+                "Granted" to ModelAccessStatus.GRANTED,
+            ).forEach { (label, status) ->
+                val on = selected == status
+                TextButton(
+                    onClick = { onSelect(status) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.height(28.dp),
+                ) {
+                    Text(
+                        label,
+                        color = if (on) Color(0xFF80D8FF) else Color(0xFF888888),
+                        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
 private fun parseSize(sizeText: String): Long {
     val clean = sizeText.trim().uppercase()
     return when {
         clean.endsWith("GB") -> {
-            val num = clean.removeSuffix("GB").trim().toDoubleOrNull() ?: 1.0
+            val num = clean.removeSuffix("GB").trim().toDoubleOrNull() ?: return 0L
             (num * 1024.0 * 1024.0 * 1024.0).toLong()
         }
         clean.endsWith("MB") -> {
-            val num = clean.removeSuffix("MB").trim().toDoubleOrNull() ?: 500.0
+            val num = clean.removeSuffix("MB").trim().toDoubleOrNull() ?: return 0L
             (num * 1024.0 * 1024.0).toLong()
         }
-        else -> 500L * 1024 * 1024
+        else -> 0L
     }
 }

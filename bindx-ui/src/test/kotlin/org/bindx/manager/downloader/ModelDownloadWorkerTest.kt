@@ -220,4 +220,159 @@ class ModelDownloadWorkerTest {
         val manifest = targetDir.findFile(ModelDownloadWorker.MANIFEST_FILE_NAME)
         assertNull(manifest)
     }
+
+    @Test
+    fun testExecutePackageDownload_stopDeletesThePartialAndSkipsTheManifest(): Unit = runBlocking {
+        val targetDir = FakeDocumentFile("stopped-pkg", true)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body("partial-bytes".toByteArray().toResponseBody("application/octet-stream".toMediaType()))
+                .build()
+        }.build()
+
+        val success = ModelDownloadWorker.executePackageDownload(
+            httpClient = client,
+            targetDir = targetDir,
+            modelId = "stopped-pkg",
+            displayName = "Stopped",
+            entries = listOf(ModelDownloadWorker.PackageFileEntry("weights.bin", "https://example.com/weights.bin", 13L)),
+            manifestJson = "{}",
+            sidecarJson = null,
+            createTargetFile = { parent, name -> parent.createFile("application/octet-stream", name) },
+            openOutputStream = { file -> (file as FakeDocumentFile).outputStream },
+            shouldStop = { true },
+            onError = { error("A stop is not a download failure: $it") },
+        )
+
+        assertFalse(success)
+        assertNull(targetDir.findFile("weights.bin"))
+        assertNull(targetDir.findFile(ModelDownloadWorker.MANIFEST_FILE_NAME))
+    }
+
+    @Test
+    fun testExecutePackageDownload_pauseKeepsThePartial(): Unit = runBlocking {
+        val targetDir = FakeDocumentFile("paused-pkg", true)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body("partial-bytes".toByteArray().toResponseBody("application/octet-stream".toMediaType()))
+                .build()
+        }.build()
+
+        val success = ModelDownloadWorker.executePackageDownload(
+            httpClient = client,
+            targetDir = targetDir,
+            modelId = "paused-pkg",
+            displayName = "Paused",
+            entries = listOf(ModelDownloadWorker.PackageFileEntry("weights.bin", "https://example.com/weights.bin", 13L)),
+            manifestJson = "{}",
+            sidecarJson = null,
+            createTargetFile = { parent, name -> parent.createFile("application/octet-stream", name) },
+            openOutputStream = { file -> (file as FakeDocumentFile).outputStream },
+            shouldStop = { true },
+            discardPartialOnStop = { false },
+        )
+
+        assertFalse(success)
+        assertNotNull(targetDir.findFile("weights.bin"))
+        assertNull(targetDir.findFile(ModelDownloadWorker.MANIFEST_FILE_NAME))
+    }
+
+    @Test
+    fun testResumeMath_keepsAnUnknownSizeAndReadsTheRealTotal() {
+        assertEquals(5L, resumeFromByte(5L, 0L))
+        assertEquals(-1L, resumeFromByte(13L, 13L))
+        assertEquals(0L, resumeFromByte(0L, 13L))
+        assertEquals(5L, storedByteCount(-1L, 5L))
+        assertEquals(9L, storedByteCount(9L, 0L))
+        assertEquals(16L, httpDownloadTotal(5L, 206, 11L, "bytes 5-15/16"))
+        assertEquals(5_794_787_328L, resolvedDownloadTotal(-1L, 5_794_787_328L))
+        assertEquals(807_694_464L, bestObservedTotal(-1L, 807_694_464L))
+        assertEquals(300L, packageReportedTotal(listOf(100L, 200L), 0, 999L, 0L, 0L))
+        assertEquals(800L, packageReportedTotal(listOf(0L, 0L), 0, 500L, 800L, 0L))
+        assertEquals(700L, packageReportedTotal(listOf(0L, 0L), 1, 200L, 0L, 500L))
+        assertTrue(rangeWasIgnored(5L, 200, 16L))
+        assertFalse(rangeWasIgnored(5L, 200, 3L))
+        assertFalse(rangeWasIgnored(5L, 206, 11L))
+    }
+
+    @Test
+    fun testExecutePackageDownload_unknownSizeResumesInsteadOfRestarting(): Unit = runBlocking {
+        val targetDir = FakeDocumentFile("resume-pkg", true)
+        val existing = FakeDocumentFile("weights.bin", false, lengthBytes = 5L)
+        targetDir.children.add(existing)
+        val ranges = mutableListOf<String?>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            ranges += chain.request().header("Range")
+            val body = "56789".toByteArray().toResponseBody("application/octet-stream".toMediaType())
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(206)
+                .message("Partial Content")
+                .header("Content-Range", "bytes 5-9/10")
+                .body(body)
+                .build()
+        }.build()
+
+        val success = ModelDownloadWorker.executePackageDownload(
+            httpClient = client,
+            targetDir = targetDir,
+            modelId = "resume-pkg",
+            displayName = "Resume",
+            entries = listOf(ModelDownloadWorker.PackageFileEntry("weights.bin", "https://example.com/weights.bin", 0L)),
+            manifestJson = "{}",
+            sidecarJson = null,
+            createTargetFile = { parent, name -> parent.createFile("application/octet-stream", name) },
+            openOutputStream = { file -> (file as FakeDocumentFile).outputStream },
+            openAppendStream = { file -> (file as FakeDocumentFile).outputStream },
+            expectedTotalBytes = 10L,
+        )
+
+        assertTrue(success)
+        assertFalse(existing.isDeleted)
+        assertEquals(listOf("bytes=5-"), ranges)
+        assertEquals("56789", existing.outputStream.toString("UTF-8"))
+    }
+
+    @Test
+    fun testExecutePackageDownload_fullResponseSkipsTheSavedPrefix(): Unit = runBlocking {
+        val targetDir = FakeDocumentFile("skip-pkg", true)
+        val existing = FakeDocumentFile("weights.bin", false, lengthBytes = 5L)
+        targetDir.children.add(existing)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val body = "0123456789".toByteArray().toResponseBody("application/octet-stream".toMediaType())
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(body)
+                .build()
+        }.build()
+
+        val success = ModelDownloadWorker.executePackageDownload(
+            httpClient = client,
+            targetDir = targetDir,
+            modelId = "skip-pkg",
+            displayName = "Skip",
+            entries = listOf(ModelDownloadWorker.PackageFileEntry("weights.bin", "https://example.com/weights.bin", 0L)),
+            manifestJson = "{}",
+            sidecarJson = null,
+            createTargetFile = { parent, name -> parent.createFile("application/octet-stream", name) },
+            openOutputStream = { file -> (file as FakeDocumentFile).outputStream },
+            openAppendStream = { file -> (file as FakeDocumentFile).outputStream },
+        )
+
+        assertTrue(success)
+        assertFalse(existing.isDeleted)
+        assertEquals("56789", existing.outputStream.toString("UTF-8"))
+    }
 }

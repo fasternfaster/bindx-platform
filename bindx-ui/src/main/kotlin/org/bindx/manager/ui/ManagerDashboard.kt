@@ -1,11 +1,16 @@
 package org.bindx.manager.ui
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
@@ -33,8 +38,11 @@ import org.bindx.client.DiscoveredModel
 import org.bindx.core.Modality
 import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.data.db.DownloadFailureDatabase
+import org.bindx.manager.downloader.DownloadControl
+import org.bindx.manager.downloader.DownloadStatusNotifier
+import org.bindx.manager.marketplace.HubSearch
 import org.bindx.manager.marketplace.HuggingFaceMarketplace
-import org.bindx.manager.marketplace.MarketplaceModel
+import org.bindx.manager.marketplace.LiveQuery
 import org.bindx.manager.ui.components.*
 import org.bindx.manager.ui.components.playground.ImagePlaygroundHarness
 import org.bindx.manager.ui.components.playground.SttPlaygroundHarness
@@ -64,6 +72,13 @@ import org.bindx.runtime.common.ui.resolveDefaultCurrentAccel
 import org.bindx.runtime.common.ui.sizeTextToBytes
 import org.bindx.runtime.engine.HardwareAssetMatrix
 
+private data class DownloadUiState(
+    val progress: Int?,
+    val paused: Boolean,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ManagerDashboard(
@@ -80,6 +95,8 @@ fun ManagerDashboard(
     onFulfillComplete: () -> Unit,
     onDismissDownload: () -> Unit = onFulfillComplete,
     onDownload: (CatalogModel, Uri) -> Unit,
+    pendingModelId: String? = null,
+    onPendingModelHandled: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -88,6 +105,10 @@ fun ManagerDashboard(
     val chrome = rememberScrollCollapseState()
 
     val prefs = remember { context.getSharedPreferences("model_manager_prefs", Context.MODE_PRIVATE) }
+    val debuggable = remember(context) {
+        (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    }
+    var showAccessPreview by remember { mutableStateOf(prefs.getBoolean(SHOW_ACCESS_PREVIEW_PREF, true)) }
     var selectedTreeUri by remember {
         mutableStateOf(prefs.getString("selected_tree_uri", null)?.let { Uri.parse(it) })
     }
@@ -97,9 +118,23 @@ fun ManagerDashboard(
     var openDetailsModel by remember { mutableStateOf<CatalogModel?>(null) }
     val detectedSoc = remember { HardwareAssetMatrix.getSocModel() }
 
-    var liveSearchQuery by remember { mutableStateOf("") }
-    var liveMarketplaceResults by remember { mutableStateOf<List<MarketplaceModel>>(emptyList()) }
+    var catalogBrowse by remember { mutableStateOf(CatalogBrowse.BINDX) }
+    var liveQuery by remember { mutableStateOf(LiveQuery()) }
+    var liveDraft by remember { mutableStateOf("") }
+    var liveModels by remember { mutableStateOf<List<CatalogModel>>(emptyList()) }
+    var liveNextUrl by remember { mutableStateOf<String?>(null) }
     var isSearchingLive by remember { mutableStateOf(false) }
+
+    fun loadLivePage(url: String) {
+        val repos = catalog.mapNotNull { model -> model.hfRepo.ifBlank { null } }.toSet()
+        coroutineScope.launch {
+            isSearchingLive = true
+            val page = HuggingFaceMarketplace.fetchLivePage(url, detectedSoc, repos)
+            liveModels = page.models
+            liveNextUrl = page.nextUrl
+            isSearchingLive = false
+        }
+    }
 
     // BindX Client connection & Daemon models
     var bindxClient by remember { mutableStateOf<BindXClient?>(null) }
@@ -153,10 +188,9 @@ fun ManagerDashboard(
         }
     }
 
-    LaunchedEffect(Unit) {
-        isSearchingLive = true
-        liveMarketplaceResults = HuggingFaceMarketplace.searchModels("")
-        isSearchingLive = false
+    LaunchedEffect(liveQuery, catalogBrowse) {
+        if (catalogBrowse == CatalogBrowse.BINDX) return@LaunchedEffect
+        loadLivePage(HubSearch.pageUrl(liveQuery))
     }
 
     val folderLauncher = rememberLauncherForActivityResult(
@@ -188,17 +222,148 @@ fun ManagerDashboard(
     val workManager = remember { WorkManager.getInstance(context) }
     val workInfos by workManager
         .getWorkInfosByTagFlow("model_download")
-        .collectAsState(initial = emptyList())
+        .collectAsState(initial = null)
 
     val activeDownloads = remember(workInfos) {
-        workInfos.filter { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED }
+        workInfos.orEmpty().filter { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED }
+    }
+    remember(context) { DownloadControl.ensureLoaded(context) }
+    val pauseTick by DownloadControl.updates.collectAsState()
+    val pausedDownloads = remember(pauseTick) { DownloadControl.pausedList() }
+
+    fun downloadLabel(modelId: String): String {
+        return pausedDownloads.firstOrNull { it.modelId == modelId }?.name?.takeIf { it.isNotBlank() }
+            ?: catalog.firstOrNull { it.id == modelId }?.name
+            ?: liveModels.firstOrNull { it.id == modelId }?.name
+            ?: openDetailsModel?.takeIf { it.id == modelId }?.name
+            ?: modelId
+    }
+
+    fun modelForDownload(modelId: String): CatalogModel? {
+        return catalog.firstOrNull { it.id == modelId }
+            ?: liveModels.firstOrNull { it.id == modelId }
+            ?: openDetailsModel?.takeIf { it.id == modelId }
+    }
+
+    fun knownTotal(modelId: String): Long {
+        val model = modelForDownload(modelId) ?: return 0L
+        return HubSearch.catalogBytes(model)
+    }
+
+    fun withKnownTotal(reported: Long, modelId: String): Long =
+        org.bindx.manager.downloader.preferDownloadTotal(reported, knownTotal(modelId))
+
+    fun downloadState(modelId: String): DownloadUiState {
+        val running = activeDownloads.firstOrNull { it.tags.contains(modelId) }
+        if (running != null) {
+            val data = running.progress
+            val bytes = data.getLong(org.bindx.manager.downloader.ModelDownloadWorker.KEY_BYTES, 0L)
+            val reported = data.getLong(org.bindx.manager.downloader.ModelDownloadWorker.KEY_TOTAL, 0L)
+            return DownloadUiState(
+                progress = data.getInt(org.bindx.manager.downloader.ModelDownloadWorker.KEY_PROGRESS, 0),
+                paused = false,
+                downloadedBytes = bytes,
+                totalBytes = withKnownTotal(reported, modelId),
+            )
+        }
+        val paused = pausedDownloads.firstOrNull { it.modelId == modelId } ?: return DownloadUiState(null, false)
+        return DownloadUiState(
+            paused.percent,
+            true,
+            paused.downloadedBytes,
+            withKnownTotal(paused.totalBytes, modelId),
+        )
+    }
+
+    fun stopDownload(modelId: String, name: String, pause: Boolean) {
+        if (pause) {
+            val running = activeDownloads.firstOrNull { it.tags.contains(modelId) }
+            val saved = DownloadControl.pausedOf(modelId)
+            val data = running?.progress
+            val percent = data?.getInt(org.bindx.manager.downloader.ModelDownloadWorker.KEY_PROGRESS, 0)
+                ?: saved?.percent
+                ?: 0
+            val bytes = data?.getLong(org.bindx.manager.downloader.ModelDownloadWorker.KEY_BYTES, 0L)
+                ?: saved?.downloadedBytes
+                ?: 0L
+            val reportedTotal = data?.getLong(org.bindx.manager.downloader.ModelDownloadWorker.KEY_TOTAL, 0L)
+                ?: saved?.totalBytes
+                ?: 0L
+            val total = withKnownTotal(reportedTotal, modelId)
+            DownloadControl.requestPause(modelId)
+            DownloadControl.markPaused(context, modelId, name, percent, bytes, total)
+        } else {
+            DownloadControl.requestCancel(modelId)
+            DownloadControl.forgetPaused(context, modelId)
+            val stillRunning = activeDownloads.any { it.tags.contains(modelId) }
+            if (!stillRunning) {
+                val tree = selectedTreeUri
+                coroutineScope.launch(Dispatchers.IO) {
+                    DownloadControl.deletePartialFiles(context, tree, modelId)
+                }
+            }
+        }
+        workManager.cancelAllWorkByTag(modelId)
+    }
+
+    val notificationPermission = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { }
+    var askedNotifications by remember { mutableStateOf(false) }
+    LaunchedEffect(activeDownloads.isNotEmpty(), pausedDownloads.isNotEmpty()) {
+        val needsShade = activeDownloads.isNotEmpty() || pausedDownloads.isNotEmpty()
+        if (!needsShade || askedNotifications || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@LaunchedEffect
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            askedNotifications = true
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    LaunchedEffect(workInfos, pauseTick) {
+        if (workInfos == null || activeDownloads.isNotEmpty()) return@LaunchedEffect
+        val next = pausedDownloads.lastOrNull()
+        if (next != null) {
+            DownloadStatusNotifier.showPaused(
+                context,
+                next.modelId,
+                next.name,
+                next.percent,
+                next.downloadedBytes,
+                withKnownTotal(next.totalBytes, next.modelId),
+            )
+        } else {
+            DownloadStatusNotifier.clearShade(context)
+        }
+    }
+
+    fun openDownloadModel(modelId: String) {
+        val model = modelForDownload(modelId) ?: return
+        currentTab = ManagerTab.CATALOG
+        openCuratedSet = null
+        openDetailsModel = model
+    }
+
+    var appliedPendingId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingModelId, catalog, liveModels) {
+        val id = pendingModelId ?: return@LaunchedEffect
+        if (appliedPendingId != id) {
+            appliedPendingId = id
+            currentTab = ManagerTab.CATALOG
+        }
+        val model = modelForDownload(id) ?: return@LaunchedEffect
+        openCuratedSet = null
+        openDetailsModel = model
+        onPendingModelHandled()
     }
 
     val failureDao = remember { DownloadFailureDatabase.getInstance(context).downloadFailureDao() }
     val failedDownloads by failureDao.getAllFlow().collectAsState(initial = emptyList())
 
     LaunchedEffect(workInfos) {
-        if (workInfos.any { it.state == WorkInfo.State.SUCCEEDED }) {
+        val infos = workInfos ?: return@LaunchedEffect
+        if (infos.any { it.state == WorkInfo.State.SUCCEEDED }) {
             bindxClient?.let { refreshDaemonModels(it) }
         }
     }
@@ -237,8 +402,25 @@ fun ManagerDashboard(
 
     Scaffold(
         topBar = {
+            val catalogPercent = if (currentTab == ManagerTab.CATALOG) {
+                null
+            } else {
+                val running = activeDownloads.firstOrNull()
+                when {
+                    running != null -> "${running.progress.getInt(org.bindx.manager.downloader.ModelDownloadWorker.KEY_PROGRESS, 0)}%"
+                    pausedDownloads.isNotEmpty() -> "${pausedDownloads.last().percent}%"
+                    else -> null
+                }
+            }
             ScrollAwareTopBar(
-                tabs = ManagerTab.entries.map { ChromeTab(it.title, it.icon) },
+                tabs = ManagerTab.entries.map { tab ->
+                    val title = if (tab == ManagerTab.CATALOG && catalogPercent != null) {
+                        "${tab.title} $catalogPercent"
+                    } else {
+                        tab.title
+                    }
+                    ChromeTab(title, tab.icon)
+                },
                 selectedTabIndex = currentTab.ordinal,
                 state = chrome,
                 onTabSelected = { index ->
@@ -249,11 +431,13 @@ fun ManagerDashboard(
         },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .nestedScroll(chrome.connection),
+                .nestedScroll(chrome.connection)
+                .padding(top = innerPadding.calculateTopPadding()),
         ) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (currentTab) {
                 ManagerTab.CATALOG -> {
                     val catalogFilterState = rememberModalityListState()
@@ -279,17 +463,21 @@ fun ManagerDashboard(
                     val sidePadding = 16.dp
                     val sideGutter = Modifier.padding(horizontal = sidePadding)
                     val catalogListState = rememberLazyListState()
+                    val browseBarClearance = 72.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    LaunchedEffect(catalogBrowse) {
+                        catalogListState.scrollToItem(0)
+                    }
+                    Box(modifier = Modifier.fillMaxSize()) {
                     LazyColumn(
                         state = catalogListState,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(top = innerPadding.calculateTopPadding())
-                            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                            .windowInsetsPadding(WindowInsets.ime)
                             .lazyScrollPositionIndicator(catalogListState),
-                        contentPadding = PaddingValues(top = 0.dp, bottom = 16.dp),
+                        contentPadding = PaddingValues(top = 0.dp, bottom = browseBarClearance),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        if (showLegend) {
+                        if (catalogBrowse == CatalogBrowse.BINDX && showLegend) {
                             item { Box(sideGutter) { TaxonomyLegendCard() } }
                         }
 
@@ -297,8 +485,13 @@ fun ManagerDashboard(
                             Box(sideGutter) {
                                 ActiveDownloadsCard(
                                     activeDownloads = activeDownloads,
+                                    pausedDownloads = pausedDownloads,
                                     failedDownloads = failedDownloads,
+                                    labelFor = { downloadLabel(it) },
                                     onDismissFailed = { failure -> coroutineScope.launch { failureDao.dismiss(failure.workId) } },
+                                    onStopDownload = { modelId, pause -> stopDownload(modelId, downloadLabel(modelId), pause) },
+                                    onOpenModel = { openDownloadModel(it) },
+                                    knownTotalFor = { knownTotal(it) },
                                 )
                             }
                         }
@@ -316,11 +509,11 @@ fun ManagerDashboard(
                             }
                         }
 
-                        if (catalogTutorial.visible) {
+                        if (catalogBrowse == CatalogBrowse.BINDX && catalogTutorial.visible) {
                             item { Box(sideGutter) { org.bindx.manager.ui.components.FeatureTutorialCard(catalogTutorial) } }
                         }
 
-                        item {
+                        if (catalogBrowse == CatalogBrowse.BINDX) item {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -338,7 +531,7 @@ fun ManagerDashboard(
                         }
 
                         val curatedSets = catalogConfig?.curatedSets
-                        if (!curatedSets.isNullOrEmpty()) {
+                        if (catalogBrowse == CatalogBrowse.BINDX && !curatedSets.isNullOrEmpty()) {
                             item(key = "curated_sets") {
                                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                                     // Card width matches the model cards below (row width minus both gutters), and the gap is
@@ -436,7 +629,7 @@ fun ManagerDashboard(
                             keys = catalogKeys,
                             availableModalities = catalogFilters,
                         )
-                        item {
+                        if (catalogBrowse == CatalogBrowse.BINDX) item {
                             Box(sideGutter) {
                                 ModalityFilterBar(
                                     state = catalogFilterState,
@@ -447,10 +640,9 @@ fun ManagerDashboard(
                                 )
                             }
                         }
-                        items(filtered.size) { idx ->
+                        if (catalogBrowse == CatalogBrowse.BINDX) items(filtered.size) { idx ->
                             val model = filtered[idx]
-                            val matchingWork = activeDownloads.firstOrNull { it.tags.contains(model.id) }
-                            val dlProgress = matchingWork?.progress?.getInt(org.bindx.manager.downloader.ModelDownloadWorker.KEY_PROGRESS, 0)
+                            val (dlProgress, dlPaused) = downloadState(model.id)
 
                             Box(sideGutter) {
                                 ModelCatalogCard(
@@ -459,52 +651,68 @@ fun ManagerDashboard(
                                     deviceSoc = detectedSoc,
                                     isInstalled = model.id in installedModelIds,
                                     downloadProgress = dlProgress,
+                                    downloadPaused = dlPaused,
                                     onOpenDetails = { openDetailsModel = model },
                                     onDownload = { variant ->
-                                        val dlModel = if (variant.downloadUrl.isNotBlank() && variant.downloadUrl != model.downloadUrl) {
-                                            model.copy(
-                                                downloadUrl = variant.downloadUrl,
-                                                sizeText = variant.sizeText.ifBlank { model.sizeText },
-                                                packageFiles = variant.packageFiles.ifEmpty { model.packageFiles },
-                                            )
-                                        } else {
-                                            model
-                                        }
-                                        requireFolderAndDownload { uri -> onDownload(dlModel, uri) }
+                                        requireFolderAndDownload { uri -> onDownload(model.forDownload(variant), uri) }
                                     },
+                                    onStopDownload = { pause -> stopDownload(model.id, model.name, pause) },
                                 )
                             }
                         }
 
-                        item {
+                        if (catalogBrowse != CatalogBrowse.BINDX) item {
                             Box(sideGutter) {
                                 MarketplaceSearchSection(
-                                    query = liveSearchQuery,
-                                    onQueryChange = { liveSearchQuery = it },
+                                    query = liveQuery,
+                                    draft = liveDraft,
+                                    onDraftChange = { liveDraft = it },
+                                    onQueryChange = { liveQuery = it },
                                     isSearching = isSearchingLive,
-                                    results = liveMarketplaceResults,
-                                    onSearch = {
-                                        coroutineScope.launch {
-                                            isSearchingLive = true
-                                            liveMarketplaceResults = HuggingFaceMarketplace.searchModels(liveSearchQuery)
-                                            isSearchingLive = false
-                                        }
-                                    },
-                                    onDownloadLiveModel = { liveModel ->
-                                        val converted = CatalogModel(
-                                            id = liveModel.id.replace("/", "-"),
-                                            name = liveModel.name,
-                                            modalityCode = "TEXT_LLM",
-                                            tier = "SMALL",
-                                            sizeText = liveModel.estimatedSizeText,
-                                            description = "Downloaded from Hugging Face marketplace",
-                                            downloadUrl = liveModel.downloadUrl ?: "",
-                                        )
-                                        requireFolderAndDownload { uri -> onDownload(converted, uri) }
-                                    },
                                 )
                             }
                         }
+                        if (catalogBrowse != CatalogBrowse.BINDX) items(liveModels.size) { idx ->
+                            val model = liveModels[idx]
+                            val (dlProgress, dlPaused) = downloadState(model.id)
+                            Box(sideGutter) {
+                                ModelCatalogCard(
+                                    model = model,
+                                    isFolderSelected = selectedTreeUri != null,
+                                    deviceSoc = detectedSoc,
+                                    isInstalled = model.id in installedModelIds,
+                                    downloadProgress = dlProgress,
+                                    downloadPaused = dlPaused,
+                                    onOpenDetails = { openDetailsModel = model },
+                                    onDownload = { variant ->
+                                        requireFolderAndDownload { uri -> onDownload(model.forDownload(variant), uri) }
+                                    },
+                                    onStopDownload = { pause -> stopDownload(model.id, model.name, pause) },
+                                )
+                            }
+                        }
+                        if (catalogBrowse != CatalogBrowse.BINDX && !liveNextUrl.isNullOrBlank()) {
+                            item {
+                                Box(sideGutter) {
+                                    androidx.compose.material3.TextButton(
+                                        onClick = { liveNextUrl?.let { loadLivePage(it) } },
+                                        enabled = !isSearchingLive,
+                                    ) {
+                                        androidx.compose.material3.Text("Next page", color = Color(0xFF80D8FF))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    CatalogBrowseBar(
+                        selected = catalogBrowse,
+                        onSelect = { tab ->
+                            catalogBrowse = tab
+                            val modality = tab.modality ?: return@CatalogBrowseBar
+                            liveQuery = HubSearch.withModality(liveQuery, modality).copy(search = liveDraft.trim())
+                        },
+                        modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter),
+                    )
                     }
                 }
 
@@ -512,7 +720,6 @@ fun ManagerDashboard(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(top = innerPadding.calculateTopPadding())
                             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
                     ) {
                         TestWorkspaceSection(
@@ -583,7 +790,6 @@ fun ManagerDashboard(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(top = innerPadding.calculateTopPadding())
                             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
                     ) {
                         org.bindx.manager.ui.components.playground.BenchmarkWorkspaceView(
@@ -601,7 +807,6 @@ fun ManagerDashboard(
                         state = settingsListState,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(top = innerPadding.calculateTopPadding())
                             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
                             .lazyScrollPositionIndicator(settingsListState),
                         contentPadding = PaddingValues(16.dp),
@@ -614,6 +819,18 @@ fun ManagerDashboard(
                             )
                         }
                         item { TaxonomyLegendCard() }
+                        if (debuggable) {
+                            item {
+                                AccessPreviewSetting(
+                                    visible = true,
+                                    enabled = showAccessPreview,
+                                    onEnabledChange = { enabled ->
+                                        showAccessPreview = enabled
+                                        prefs.edit().putBoolean(SHOW_ACCESS_PREVIEW_PREF, enabled).apply()
+                                    },
+                                )
+                            }
+                        }
                         item { SettingsSection(app = app) }
                     }
                 }
@@ -621,31 +838,24 @@ fun ManagerDashboard(
 
             val detailsModel = openDetailsModel
             if (currentTab == ManagerTab.CATALOG && detailsModel != null) {
-                val matchingWork = activeDownloads.firstOrNull { it.tags.contains(detailsModel.id) }
-                val dlProgress = matchingWork?.progress?.getInt(org.bindx.manager.downloader.ModelDownloadWorker.KEY_PROGRESS, 0)
+                val download = downloadState(detailsModel.id)
 
                 org.bindx.manager.ui.components.ModelDetailsScreen(
                     model = detailsModel,
                     isFolderSelected = selectedTreeUri != null,
                     deviceSoc = detectedSoc,
                     isInstalled = detailsModel.id in installedModelIds,
-                    downloadProgress = dlProgress,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = innerPadding.calculateTopPadding()),
+                    downloadProgress = download.progress,
+                    downloadPaused = download.paused,
+                    downloadBytes = download.downloadedBytes,
+                    downloadTotalBytes = download.totalBytes,
+                    showAccessPreview = showAccessPreview,
+                    modifier = Modifier.fillMaxSize(),
                     onBack = { openDetailsModel = null },
                     onDownload = { variant ->
-                        val dlModel = if (variant.downloadUrl.isNotBlank() && variant.downloadUrl != detailsModel.downloadUrl) {
-                            detailsModel.copy(
-                                downloadUrl = variant.downloadUrl,
-                                sizeText = variant.sizeText.ifBlank { detailsModel.sizeText },
-                                packageFiles = variant.packageFiles.ifEmpty { detailsModel.packageFiles },
-                            )
-                        } else {
-                            detailsModel
-                        }
-                        requireFolderAndDownload { uri -> onDownload(dlModel, uri) }
+                        requireFolderAndDownload { uri -> onDownload(detailsModel.forDownload(variant), uri) }
                     },
+                    onStopDownload = { pause -> stopDownload(detailsModel.id, detailsModel.name, pause) },
                 )
             }
 
@@ -658,8 +868,7 @@ fun ManagerDashboard(
                     installedModelIds = installedModelIds,
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                        .padding(top = innerPadding.calculateTopPadding()),
+                        .background(MaterialTheme.colorScheme.background),
                     onBack = { openCuratedSet = null },
                     onOpenModelDetails = { model -> openDetailsModel = model },
                     onDownloadSet = {
@@ -671,6 +880,7 @@ fun ManagerDashboard(
                     },
                     onDownloadModel = { model -> requireFolderAndDownload { uri -> onDownload(model, uri) } },
                 )
+            }
             }
         }
     }

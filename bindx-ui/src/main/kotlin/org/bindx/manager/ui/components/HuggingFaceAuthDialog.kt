@@ -38,7 +38,6 @@ fun HuggingFaceAuthDialog(
 
     var tokenInput by remember { mutableStateOf(vault?.getHfToken() ?: "") }
     var saveSuccess by remember { mutableStateOf(false) }
-    var showManualInput by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -63,33 +62,52 @@ fun HuggingFaceAuthDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (modelName.isNotBlank()) {
                     Text(
-                        text = "Model '$modelName' is gated by its authors. Link your Hugging Face account to download.",
+                        text = "Model '$modelName' is gated. Paste a Hugging Face access token to download it.",
                         fontSize = 12.sp,
                         color = Color(0xFFCBD5E1),
                         lineHeight = 17.sp,
                     )
                 } else {
                     Text(
-                        text = "Connect Hugging Face to authorize downloading gated or private models directly to your device.",
+                        text = "Paste a Hugging Face access token to download gated or private models.",
                         fontSize = 12.sp,
                         color = Color(0xFFCBD5E1),
                     )
                 }
 
-                // 1. One-tap OAuth 2.1 Sign-in Button
-                Button(
-                    onClick = {
-                        HuggingFaceOAuthClient.startOAuthFlow(context)
-                        onDismiss()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD21E), contentColor = Color.Black),
-                    shape = RoundedCornerShape(8.dp),
-                ) {
-                    Text("🤗 Sign in with Hugging Face", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                if (HuggingFaceOAuthClient.CLIENT_ID.isNotBlank()) {
+                    Button(
+                        onClick = {
+                            HuggingFaceOAuthClient.startOAuthFlow(context)
+                            onDismiss()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD21E), contentColor = Color.Black),
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text("🤗 Sign in with Hugging Face", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
                 }
 
-                // 2. License acceptance shortcut if a specific gated repo is active
+                OutlinedButton(
+                    onClick = {
+                        val tokens = Uri.parse("https://huggingface.co/settings/tokens")
+                        context.startActivity(Intent(Intent.ACTION_VIEW, tokens))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFD21E)),
+                    shape = RoundedCornerShape(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.OpenInBrowser,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Create a token on Hugging Face", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                // License acceptance shortcut if a specific gated repo is active
                 if (repoId.isNotBlank()) {
                     OutlinedButton(
                         onClick = {
@@ -113,50 +131,36 @@ fun HuggingFaceAuthDialog(
                     }
                 }
 
-                // 3. Fallback: Manual Token Option
-                TextButton(
-                    onClick = { showManualInput = !showManualInput },
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                OutlinedTextField(
+                    value = tokenInput,
+                    onValueChange = {
+                        tokenInput = it
+                        saveSuccess = false
+                    },
+                    label = { Text("Access Token (hf_...)") },
+                    placeholder = { Text("hf_xxxxxxxxxxxxxxxxxxxx") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
                 ) {
-                    Text(
-                        text = if (showManualInput) "▲ Hide manual token entry" else "▼ Or enter access token manually (hf_...)",
-                        fontSize = 11.sp,
-                        color = Color(0xFF90A4AE),
-                    )
-                }
-
-                if (showManualInput) {
-                    OutlinedTextField(
-                        value = tokenInput,
-                        onValueChange = {
-                            tokenInput = it
-                            saveSuccess = false
+                    Button(
+                        onClick = {
+                            val trimmed = tokenInput.trim()
+                            if (trimmed.isNotBlank()) {
+                                vault?.storeHfToken(trimmed)
+                                saveSuccess = true
+                                onTokenUpdated()
+                            }
                         },
-                        label = { Text("Access Token (hf_...)") },
-                        placeholder = { Text("hf_xxxxxxxxxxxxxxxxxxxx") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB74D), contentColor = Color.Black),
+                        shape = RoundedCornerShape(6.dp),
                     ) {
-                        Button(
-                            onClick = {
-                                val trimmed = tokenInput.trim()
-                                if (trimmed.isNotBlank()) {
-                                    vault?.storeHfToken(trimmed)
-                                    saveSuccess = true
-                                    onTokenUpdated()
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB74D), contentColor = Color.Black),
-                            shape = RoundedCornerShape(6.dp),
-                        ) {
-                            Text("Save Token", fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                        }
+                        Text("Save Token", fontWeight = FontWeight.Bold, fontSize = 11.sp)
                     }
                 }
 

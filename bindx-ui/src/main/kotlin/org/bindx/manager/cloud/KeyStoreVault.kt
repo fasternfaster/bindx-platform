@@ -3,6 +3,8 @@ package org.bindx.manager.cloud
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 class KeyStoreVault(
     context: Context,
@@ -40,15 +42,22 @@ class KeyStoreVault(
         prefs.edit().remove("KEY_${provider.uppercase()}").apply()
     }
 
+    private val hfTokenGeneration = MutableStateFlow(0)
+
+    /** Changes when the Hugging Face token is saved or cleared, including from the OAuth redirect. */
+    val hfTokenRevision: StateFlow<Int> = hfTokenGeneration
+
     fun getHfToken(): String? = getApiKey("HF_TOKEN")
 
     fun storeHfToken(token: String) {
         storeApiKey("HF_TOKEN", token)
+        hfTokenGeneration.value++
     }
 
     fun hasHfToken(): Boolean = hasApiKey("HF_TOKEN")
 
     fun removeHfToken() {
         removeApiKey("HF_TOKEN")
+        hfTokenGeneration.value++
     }
 }
