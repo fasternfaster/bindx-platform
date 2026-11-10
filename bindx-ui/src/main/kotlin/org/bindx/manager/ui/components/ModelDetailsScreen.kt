@@ -47,6 +47,8 @@ import org.bindx.manager.downloader.downloadStatusLine
 import org.bindx.manager.marketplace.HubSearch
 import org.bindx.manager.marketplace.HuggingFaceMarketplace
 import org.bindx.manager.marketplace.HuggingFaceRepoDetails
+import org.bindx.manager.ui.readme.ReadmeHtml
+import org.bindx.manager.ui.readme.ReadmeRemoteImage
 import org.bindx.manager.ui.model.CatalogModel
 import org.bindx.manager.ui.model.ModelVariant
 import org.bindx.runtime.common.ui.CommonFormatBadge
@@ -676,8 +678,14 @@ fun ModelDetailsScreen(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Model Card & Readme", color = Color(0xFF80D8FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     val readme = hfDetails?.cardText
-                    if (!readme.isNullOrBlank()) {
-                        CommonMarkdownRenderer(markdown = readme)
+                    val readmeMarkdown = remember(readme, repoId) {
+                        readme?.let { ReadmeHtml.toMarkdown(it, repoId) }
+                    }
+                    if (!readmeMarkdown.isNullOrBlank()) {
+                        CommonMarkdownRenderer(
+                            markdown = readmeMarkdown,
+                            renderImageBlock = { alt, url -> ReadmeRemoteImage(alt = alt, url = url) },
+                        )
                     } else if (isLoadingHf) {
                         Text("Loading README from Hugging Face...", color = Color(0xFFAAAAAA), fontSize = 12.sp)
                     } else {
