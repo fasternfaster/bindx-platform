@@ -12,6 +12,12 @@ internal data class ProjectorHeader(
     val genAudio: Boolean,
 )
 
+/** `general.architecture` and `general.type` from a weight GGUF. The rest of the metadata may be unread. */
+internal data class ModelHeader(
+    val architecture: String,
+    val type: String,
+)
+
 internal object GgufMetadata {
     private const val GGUF_MAGIC = 0x46554747
     private const val MAX_KV = 4096
@@ -27,7 +33,8 @@ internal object GgufMetadata {
 
     /**
      * Modalities for a result card and Model Details.
-     * A parsed mmproj wins. Otherwise a parsed `.litertlm` header replaces [fallback].
+     * A parsed mmproj wins for vision, speech-in, and speech-out. A parsed weight header sets text.
+     * Otherwise a parsed `.litertlm` header replaces [fallback].
      * When neither file can be read, [fallback] stays and a video template adds VIDEO.
      */
     fun fileModalities(
@@ -36,8 +43,9 @@ internal object GgufMetadata {
         chatTemplate: String?,
         litert: LitertSections?,
         fallback: List<String>,
+        model: ModelHeader? = null,
     ): List<String> {
-        if (header != null) return detailModalities(weightPath, header, chatTemplate, fallback)
+        if (header != null) return detailModalities(weightPath, header, chatTemplate, fallback, model)
         if (litert != null) {
             val tags = mutableListOf<String>()
             if (litert.text) tags += "TEXT_LLM"
@@ -47,30 +55,52 @@ internal object GgufMetadata {
             if (litert.audio) tags += "STT"
             return ordered(tags)
         }
-        return detailModalities(weightPath, null, chatTemplate, fallback)
+        return detailModalities(weightPath, null, chatTemplate, fallback, model)
+    }
+
+    /**
+     * True when the weight header is the language-model file (`general.type` = `model`) and
+     * [ModelHeader.architecture] is one this runtime opens as a text model.
+     */
+    fun isTextModel(header: ModelHeader?): Boolean {
+        if (header == null) return false
+        if (!header.type.equals("model", ignoreCase = true)) return false
+        return ModalityCompatibility.isTextArchitecture(header.architecture)
     }
 
     /**
      * Modalities from an mmproj header. [header] null keeps [fallback], and a video template adds VIDEO.
-     * A parsed mmproj replaces the fallback: text from the weight, then the three encoder bools.
+     * A parsed mmproj replaces the fallback for the encoder bools. Text comes from [model].
+     * When [model] was not read, a parsed mmproj still treats a non-projector weight as text.
      */
     fun detailModalities(
         weightPath: String,
         header: ProjectorHeader?,
         chatTemplate: String?,
         fallback: List<String>,
+        model: ModelHeader? = null,
     ): List<String> {
         val video = !chatTemplate.isNullOrEmpty() && seesVideo(chatTemplate)
+        val text = weightIsText(weightPath, header, model)
         if (header == null) {
-            return if (video) ordered(fallback + "VIDEO") else fallback
+            val tags = fallback.toMutableList()
+            if (video) tags += "VIDEO"
+            if (text) tags += "TEXT_LLM"
+            return ordered(tags)
         }
         val tags = mutableListOf<String>()
-        if (!isMmprojPath(weightPath)) tags += "TEXT_LLM"
+        if (text) tags += "TEXT_LLM"
         if (header.vision) tags += "VISION"
         if (video) tags += "VIDEO"
         if (header.audio) tags += "STT"
         if (header.genAudio) tags += "TTS"
         return ordered(tags)
+    }
+
+    /** A read weight header decides text. An unread header keeps the non-projector weight as text. */
+    private fun weightIsText(weightPath: String, header: ProjectorHeader?, model: ModelHeader?): Boolean {
+        if (model != null) return isTextModel(model)
+        return header != null && !isMmprojPath(weightPath)
     }
 
     /**
@@ -79,6 +109,16 @@ internal object GgufMetadata {
      */
     fun parse(bytes: ByteArray): ProjectorHeader? = try {
         parseHeader(bytes)
+    } catch (_: End) {
+        null
+    }
+
+    /**
+     * Reads `general.architecture` and `general.type`. Returns null until both keys have been seen.
+     * Stops once they have, so a vocabulary that does not fit in [bytes] still yields a header.
+     */
+    fun parseModel(bytes: ByteArray): ModelHeader? = try {
+        parseModelHeader(bytes)
     } catch (_: End) {
         null
     }
@@ -125,6 +165,36 @@ internal object GgufMetadata {
             sawClipKey
         if (!clip) return null
         return ProjectorHeader(vision, audio, genAudio)
+    }
+
+    private fun parseModelHeader(bytes: ByteArray): ModelHeader? {
+        val cursor = Cursor(bytes)
+        val magic = cursor.u32() ?: return null
+        if (magic.toInt() != GGUF_MAGIC) return null
+        val version = cursor.u32() ?: return null
+        if (version < 2L || version > 3L) return null
+        cursor.u64() ?: return null
+        val kvCount = cursor.u64() ?: return null
+        if (kvCount < 0L || kvCount > MAX_KV) return null
+
+        var architecture: String? = null
+        var fileType: String? = null
+        for (i in 0 until kvCount) {
+            if (architecture != null && fileType != null) break
+            val key = cursor.string() ?: return modelHeader(architecture, fileType)
+            val type = cursor.u32()?.toInt() ?: return modelHeader(architecture, fileType)
+            when {
+                key == "general.architecture" && type == 8 -> architecture = cursor.string()
+                key == "general.type" && type == 8 -> fileType = cursor.string()
+                else -> if (!cursor.skipValue(type)) return modelHeader(architecture, fileType)
+            }
+        }
+        return modelHeader(architecture, fileType)
+    }
+
+    private fun modelHeader(architecture: String?, type: String?): ModelHeader? {
+        if (architecture.isNullOrBlank() || type.isNullOrBlank()) return null
+        return ModelHeader(architecture, type)
     }
 
     fun isMmprojPath(path: String): Boolean {

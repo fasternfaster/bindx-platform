@@ -41,6 +41,90 @@ class GgufMetadataTest {
     }
 
     @Test
+    fun aTextWeightHeaderIsReadBeforeTheVocabulary() {
+        val bytes = gguf(6) {
+            kvString("general.architecture", "lfm3")
+            kvString("general.type", "model")
+        }
+        assertEquals(ModelHeader("lfm3", "model"), GgufMetadata.parseModel(bytes))
+        assertTrue(GgufMetadata.isTextModel(GgufMetadata.parseModel(bytes)))
+    }
+
+    @Test
+    fun fileKindAndArchitectureDecideText() {
+        val imatrix = gguf(2) {
+            kvString("general.architecture", "lfm3")
+            kvString("general.type", "imatrix")
+        }
+        val bert = gguf(2) {
+            kvString("general.architecture", "bert")
+            kvString("general.type", "model")
+        }
+        val projector = gguf(2) {
+            kvString("general.architecture", "clip")
+            kvString("general.type", "mmproj")
+        }
+        val typeOnly = gguf(1) {
+            kvString("general.type", "model")
+        }
+        assertFalse(GgufMetadata.isTextModel(GgufMetadata.parseModel(imatrix)))
+        assertFalse(GgufMetadata.isTextModel(GgufMetadata.parseModel(bert)))
+        assertFalse(GgufMetadata.isTextModel(GgufMetadata.parseModel(projector)))
+        assertNull(GgufMetadata.parseModel(typeOnly))
+    }
+
+    @Test
+    fun aTextWeightAddsTextWithoutAnMmproj() {
+        assertEquals(
+            listOf("TEXT_LLM", "VIDEO", "TTS"),
+            GgufMetadata.fileModalities(
+                weightPath = "LFM3-Omni-2B-heretic.i1-Q4_K_M.gguf",
+                header = null,
+                chatTemplate = """== "video" """,
+                litert = null,
+                fallback = listOf("TTS"),
+                model = ModelHeader("lfm3", "model"),
+            ),
+        )
+        assertEquals(
+            listOf("TTS"),
+            GgufMetadata.fileModalities(
+                weightPath = "LFM3-Omni-2B-heretic.imatrix.gguf",
+                header = null,
+                chatTemplate = "",
+                litert = null,
+                fallback = listOf("TTS"),
+                model = ModelHeader("lfm3", "imatrix"),
+            ),
+        )
+    }
+
+    @Test
+    fun aReadWeightHeaderReplacesTheFilenameGuess() {
+        val encoders = ProjectorHeader(vision = true, audio = false, genAudio = true)
+        assertEquals(
+            listOf("TEXT_LLM", "VISION", "TTS"),
+            GgufMetadata.detailModalities(
+                weightPath = "LFM3-Omni-2B-heretic.i1-Q4_K_M.gguf",
+                header = encoders,
+                chatTemplate = "",
+                fallback = listOf("TTS"),
+                model = ModelHeader("lfm3", "model"),
+            ),
+        )
+        assertEquals(
+            listOf("VISION", "TTS"),
+            GgufMetadata.detailModalities(
+                weightPath = "LFM3-Omni-2B-heretic.i1-Q4_K_M.gguf",
+                header = encoders,
+                chatTemplate = "",
+                fallback = listOf("TEXT_LLM"),
+                model = ModelHeader("clip", "mmproj"),
+            ),
+        )
+    }
+
+    @Test
     fun aShortBufferIsNotAHeader() {
         val bytes = gguf(4) {
             kvString("general.architecture", "clip")

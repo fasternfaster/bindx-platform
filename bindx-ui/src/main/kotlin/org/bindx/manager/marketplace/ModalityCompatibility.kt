@@ -88,6 +88,10 @@ object ModalityCompatibility {
 
     fun isQueried(modality: String): Boolean = queries(modality).isNotEmpty()
 
+    /** True when [architecture] is a graph this runtime opens as a text model. */
+    internal fun isTextArchitecture(architecture: String): Boolean =
+        architecture.trim().lowercase() in TEXT_ARCH
+
     /**
      * Why [record] is a file this runtime can load for [modality] on [deviceSoc],
      * or null when it is not a hit.

@@ -24,6 +24,7 @@ object HuggingFaceMarketplace {
     private val detailsCache = ConcurrentHashMap<String, HuggingFaceRepoDetails>()
     private val fileCache = ConcurrentHashMap<String, List<RepoFile>>()
     private val headerCache = ConcurrentHashMap<String, ProjectorHeader>()
+    private val modelHeaderCache = ConcurrentHashMap<String, ModelHeader>()
     private val litertCache = ConcurrentHashMap<String, LitertSections>()
     private val modalityCache = ConcurrentHashMap<String, List<String>>()
     private const val GGUF_PREFIX_BYTES = 1024 * 1024
@@ -232,8 +233,9 @@ object HuggingFaceMarketplace {
 
     /**
      * Modalities for the selected file. The result card and Model Details both use this.
-     * A GGUF reads the paired mmproj. A LiteRT file reads its own header. A failed read
-     * keeps [fallback], and a video chat template can still add VIDEO.
+     * A GGUF reads the weight header for text and the paired mmproj for the encoders.
+     * A LiteRT file reads its own header. A failed read keeps [fallback], and a video
+     * chat template can still add VIDEO.
      */
     internal suspend fun modalitiesFor(
         repoId: String,
@@ -245,13 +247,17 @@ object HuggingFaceMarketplace {
         val weightPath = HubSearch.repoPath(variant.downloadUrl).ifBlank { variant.downloadUrl }
         val projector = HubSearch.projectorCompanion(variant)
         val header = projector?.downloadUrl?.takeIf { it.isNotBlank() }?.let { readProjectorHeader(it) }
+        val weightUrl = variant.downloadUrl.takeIf { it.isNotBlank() && isGgufWeight(variant, weightPath) }
+        val model = weightUrl?.let { readModelHeader(it) }
         val litert = if (header == null && isLitert(variant, weightPath)) {
             variant.downloadUrl.takeIf { it.isNotBlank() }?.let { readLitertHeader(it) }
         } else {
             null
         }
-        val tags = GgufMetadata.fileModalities(weightPath, header, template, litert, fallback)
-        val readFailed = (projector != null && header == null) || (litert == null && isLitert(variant, weightPath))
+        val tags = GgufMetadata.fileModalities(weightPath, header, template, litert, fallback, model)
+        val readFailed = (projector != null && header == null) ||
+            (weightUrl != null && model == null) ||
+            (litert == null && isLitert(variant, weightPath))
         if (!readFailed) modalityCache[modalityKey(repoId, variant)] = tags
         return tags
     }
@@ -266,6 +272,20 @@ object HuggingFaceMarketplace {
             file.path.ifBlank { HubSearch.repoPath(file.downloadUrl) }.ifBlank { file.downloadUrl }.trim()
         }
         return repoId.trim().trim('/') + "\n" + variant.downloadUrl.trim() + "\n" + files
+    }
+
+    /** `general.architecture` and `general.type` from the weight at [url]. A failed read is null and is not cached. */
+    internal suspend fun readModelHeader(url: String): ModelHeader? = withContext(Dispatchers.IO) {
+        val clean = url.trim()
+        if (clean.isBlank()) return@withContext null
+        modelHeaderCache[clean]?.let { return@withContext it }
+        val header = try {
+            GgufMetadata.parseModel(httpGetPrefix(clean, GGUF_PREFIX_BYTES))
+        } catch (_: Exception) {
+            null
+        }
+        if (header != null) modelHeaderCache[clean] = header
+        header
     }
 
     /** Encoder flags from the mmproj at [url]. A failed or non-clip read is null and is not cached. */
@@ -299,6 +319,15 @@ object HuggingFaceMarketplace {
     private fun isLitert(variant: ModelVariant, weightPath: String): Boolean =
         variant.format.equals("LiteRT", ignoreCase = true) ||
             weightPath.substringAfterLast('/').endsWith(".litertlm", ignoreCase = true)
+
+    private fun isGgufWeight(variant: ModelVariant, weightPath: String): Boolean {
+        val leaf = weightPath.substringAfterLast('/').substringBefore('?').lowercase()
+        if (leaf.endsWith(".litertlm") || leaf.endsWith(".onnx") || leaf.endsWith(".bin")) return false
+        if (variant.format.equals("LiteRT", true) || variant.format.equals("ONNX", true) || variant.format.equals("GGML", true)) {
+            return false
+        }
+        return variant.format.equals("GGUF", true) || leaf.endsWith(".gguf") || ".gguf." in leaf
+    }
 
     internal suspend fun httpGet(url: String): String {
         val conn = URL(url).openConnection() as HttpURLConnection
