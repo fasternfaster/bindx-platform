@@ -1,0 +1,223 @@
+package org.bindx.manager.marketplace
+
+import org.bindx.runtime.common.ui.ModalityTags
+
+/**
+ * Encoder flags from an mmproj GGUF header, and video from a chat template.
+ * The bools are the keys llama.cpp writes: a missing key means that encoder is absent.
+ */
+internal data class ProjectorHeader(
+    val vision: Boolean,
+    val audio: Boolean,
+    val genAudio: Boolean,
+)
+
+internal object GgufMetadata {
+    private const val GGUF_MAGIC = 0x46554747
+    private const val MAX_KV = 4096
+    private const val MAX_STRING = 1_048_576
+    private const val MAX_ARRAY = 1_000_000L
+    private val VIDEO_CONTENT = Regex(
+        """==\s*["']video["']|<\|\s*video(?:_pad)?\s*\|>""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when the template names a video content type or a video placeholder token. */
+    fun seesVideo(chatTemplate: String): Boolean = VIDEO_CONTENT.containsMatchIn(chatTemplate)
+
+    /**
+     * Modalities for a result card and Model Details.
+     * A parsed mmproj wins. Otherwise a parsed `.litertlm` header replaces [fallback].
+     * When neither file can be read, [fallback] stays and a video template adds VIDEO.
+     */
+    fun fileModalities(
+        weightPath: String,
+        header: ProjectorHeader?,
+        chatTemplate: String?,
+        litert: LitertSections?,
+        fallback: List<String>,
+    ): List<String> {
+        if (header != null) return detailModalities(weightPath, header, chatTemplate, fallback)
+        if (litert != null) {
+            val tags = mutableListOf<String>()
+            if (litert.text) tags += "TEXT_LLM"
+            if (litert.vision) tags += "VISION"
+            val video = litert.video || (!chatTemplate.isNullOrEmpty() && seesVideo(chatTemplate))
+            if (video) tags += "VIDEO"
+            if (litert.audio) tags += "STT"
+            return ordered(tags)
+        }
+        return detailModalities(weightPath, null, chatTemplate, fallback)
+    }
+
+    /**
+     * Modalities from an mmproj header. [header] null keeps [fallback], and a video template adds VIDEO.
+     * A parsed mmproj replaces the fallback: text from the weight, then the three encoder bools.
+     */
+    fun detailModalities(
+        weightPath: String,
+        header: ProjectorHeader?,
+        chatTemplate: String?,
+        fallback: List<String>,
+    ): List<String> {
+        val video = !chatTemplate.isNullOrEmpty() && seesVideo(chatTemplate)
+        if (header == null) {
+            return if (video) ordered(fallback + "VIDEO") else fallback
+        }
+        val tags = mutableListOf<String>()
+        if (!isMmprojPath(weightPath)) tags += "TEXT_LLM"
+        if (header.vision) tags += "VISION"
+        if (video) tags += "VIDEO"
+        if (header.audio) tags += "STT"
+        if (header.genAudio) tags += "TTS"
+        return ordered(tags)
+    }
+
+    /**
+     * Reads one GGUF metadata section. Returns null when the bytes are not a clip mmproj
+     * or when the metadata does not fit in [bytes].
+     */
+    fun parse(bytes: ByteArray): ProjectorHeader? = try {
+        parseHeader(bytes)
+    } catch (_: End) {
+        null
+    }
+
+    private fun parseHeader(bytes: ByteArray): ProjectorHeader? {
+        val cursor = Cursor(bytes)
+        val magic = cursor.u32() ?: return null
+        if (magic.toInt() != GGUF_MAGIC) return null
+        val version = cursor.u32() ?: return null
+        if (version < 2L || version > 3L) return null
+        cursor.u64() ?: return null
+        val kvCount = cursor.u64() ?: return null
+        if (kvCount < 0L || kvCount > MAX_KV) return null
+
+        var architecture: String? = null
+        var fileType: String? = null
+        var vision = false
+        var audio = false
+        var genAudio = false
+        var sawClipKey = false
+        for (i in 0 until kvCount) {
+            val key = cursor.string() ?: return null
+            val type = cursor.u32()?.toInt() ?: return null
+            when {
+                key == "general.architecture" && type == 8 -> architecture = cursor.string() ?: return null
+                key == "general.type" && type == 8 -> fileType = cursor.string() ?: return null
+                key == "clip.has_vision_encoder" && type == 7 -> {
+                    sawClipKey = true
+                    vision = cursor.u8() != 0
+                }
+                key == "clip.has_audio_encoder" && type == 7 -> {
+                    sawClipKey = true
+                    audio = cursor.u8() != 0
+                }
+                key == "clip.has_gen_audio_encoder" && type == 7 -> {
+                    sawClipKey = true
+                    genAudio = cursor.u8() != 0
+                }
+                else -> if (!cursor.skipValue(type)) return null
+            }
+        }
+        val clip = architecture?.contains("clip", ignoreCase = true) == true ||
+            fileType.equals("mmproj", ignoreCase = true) ||
+            sawClipKey
+        if (!clip) return null
+        return ProjectorHeader(vision, audio, genAudio)
+    }
+
+    fun isMmprojPath(path: String): Boolean {
+        val leaf = path.substringAfterLast('/').lowercase()
+        return "mmproj" in leaf && (leaf.endsWith(".gguf") || ".gguf.part" in leaf || ".gguf-split-" in leaf)
+    }
+
+    private fun ordered(tags: Collection<String>): List<String> =
+        tags.mapNotNull { ModalityTags.canonical(it) }.distinct().sortedBy { ModalityTags.ORDER.indexOf(it) }
+
+    private class Cursor(private val bytes: ByteArray) {
+        private var pos = 0
+
+        fun u8(): Int {
+            if (pos >= bytes.size) throw End()
+            return bytes[pos++].toInt() and 0xFF
+        }
+
+        fun u32(): Long? = try {
+            val b0 = u8().toLong()
+            val b1 = u8().toLong()
+            val b2 = u8().toLong()
+            val b3 = u8().toLong()
+            b0 or (b1 shl 8) or (b2 shl 16) or (b3 shl 24)
+        } catch (_: End) {
+            null
+        }
+
+        fun u64(): Long? {
+            val lo = u32() ?: return null
+            val hi = u32() ?: return null
+            return (hi shl 32) or lo
+        }
+
+        fun string(): String? {
+            val len = u64() ?: return null
+            if (len < 0L || len > MAX_STRING) return null
+            if (len == 0L) return ""
+            return take(len)?.decodeToString()
+        }
+
+        fun skipValue(type: Int): Boolean {
+            return try {
+                when (type) {
+                    0, 1, 7 -> skip(1)
+                    2, 3 -> skip(2)
+                    4, 5, 6 -> skip(4)
+                    10, 11, 12 -> skip(8)
+                    8 -> {
+                        val len = u64() ?: return false
+                        if (len < 0L || len > MAX_STRING) return false
+                        skip(len)
+                    }
+                    9 -> skipArray()
+                    else -> false
+                }
+            } catch (_: End) {
+                false
+            }
+        }
+
+        private fun skipArray(): Boolean {
+            val elem = u32()?.toInt() ?: return false
+            val count = u64() ?: return false
+            if (count < 0L || count > MAX_ARRAY) return false
+            val width = when (elem) {
+                0, 1, 7 -> 1
+                2, 3 -> 2
+                4, 5, 6 -> 4
+                10, 11, 12 -> 8
+                else -> 0
+            }
+            if (width > 0) return skip(width.toLong() * count)
+            var left = count
+            while (left > 0L) {
+                if (!skipValue(elem)) return false
+                left--
+            }
+            return true
+        }
+
+        private fun skip(n: Long): Boolean {
+            if (n < 0L || pos.toLong() + n > bytes.size) return false
+            pos += n.toInt()
+            return true
+        }
+
+        private fun take(n: Long): ByteArray? {
+            if (!skip(n)) return null
+            val start = pos - n.toInt()
+            return bytes.copyOfRange(start, pos)
+        }
+    }
+
+    private class End : Exception()
+}

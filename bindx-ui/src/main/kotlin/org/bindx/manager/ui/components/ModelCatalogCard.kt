@@ -1,5 +1,6 @@
 package org.bindx.manager.ui.components
 
+import android.app.ActivityManager
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -88,12 +89,19 @@ fun ModelCatalogCard(
     var showStopDownload by remember { mutableStateOf(false) }
     val isCompatible = remember(model.targetSoc, deviceSoc) { model.isCompatibleWith(deviceSoc) }
 
-    val variants = rememberSizedVariants(model)
-    var selectedVariant by remember(model.id) { mutableStateOf(model.activeVariant) }
+    val variants = rememberSizedVariants(model, deviceSoc)
+    var selectedVariant by remember(model.id) {
+        mutableStateOf(variants.firstOrNull { it.isDefault } ?: model.activeVariant)
+    }
     var userPickedQuant by remember(model.id) { mutableStateOf(false) }
     LaunchedEffect(variants) {
-        val match = variants.firstOrNull { it.quant == selectedVariant.quant && it.downloadUrl == selectedVariant.downloadUrl }
-        if (match != null && match != selectedVariant) selectedVariant = match
+        if (!userPickedQuant) {
+            val recommended = variants.firstOrNull { it.isDefault } ?: variants.firstOrNull()
+            if (recommended != null && recommended != selectedVariant) selectedVariant = recommended
+        } else {
+            val match = variants.firstOrNull { it.quant == selectedVariant.quant && it.downloadUrl == selectedVariant.downloadUrl }
+            if (match != null && match != selectedVariant) selectedVariant = match
+        }
     }
     var showQuantDialog by remember { mutableStateOf(false) }
     var showManifest by remember { mutableStateOf(false) }
@@ -155,10 +163,18 @@ fun ModelCatalogCard(
 
     var hfDetails by remember { mutableStateOf<HuggingFaceRepoDetails?>(null) }
     var isRemoteAvailable by remember { mutableStateOf(true) }
+    var detectedTags by remember(model.id, selectedVariant.downloadUrl, selectedVariant.packageFiles) {
+        mutableStateOf(HuggingFaceMarketplace.cachedModalities(repoId, selectedVariant))
+    }
+    val modalityTags = detectedTags ?: model.displayTags
     LaunchedEffect(repoId) {
         if (repoId.isNotBlank()) {
             hfDetails = HuggingFaceMarketplace.fetchRepoDetails(repoId)
         }
+    }
+    LaunchedEffect(repoId, selectedVariant.downloadUrl, selectedVariant.packageFiles) {
+        if (repoId.isBlank() && selectedVariant.downloadUrl.isBlank()) return@LaunchedEffect
+        detectedTags = HuggingFaceMarketplace.modalitiesFor(repoId, selectedVariant, model.displayTags)
     }
     LaunchedEffect(selectedVariant.downloadUrl, model.downloadUrl, isInstalled) {
         val checkUrl = selectedVariant.downloadUrl.ifBlank { model.downloadUrl }
@@ -213,10 +229,10 @@ fun ModelCatalogCard(
                         CommonSttModeBadge(sttMode = model.sttMode)
                     }
                     CommonModalityBadge(
-                        modalityCode = model.modalityCode,
-                        taskTag = model.taskTag,
+                        modalityCode = modalityTags.firstOrNull() ?: model.modalityCode,
+                        taskTag = if (detectedTags == null) model.taskTag else "",
                         taskColor = model.taskColor,
-                        modalitiesCsv = model.modalitiesCsv,
+                        modalitiesCsv = if (detectedTags == null) model.modalitiesCsv else modalityTags.drop(1).joinToString(","),
                     )
                 }
             }
@@ -488,6 +504,7 @@ fun ModelCatalogCard(
             confirmLabel = if (isFolderSelected) "Download" else "Continue",
             onConfirm = { edited ->
                 showManifest = false
+                selectedVariant = edited
                 onDownload(edited)
             },
             onDismiss = { showManifest = false },
@@ -559,9 +576,16 @@ private fun parseSizeToBytes(sizeText: String): Long {
     }
 }
 
-/** Fills blank variant sizes from that repository's file tree. Catalog rows that already have a size are left alone. */
+/** Fills blank variant sizes from that repository's file tree, then marks the quant that fits this phone. */
 @Composable
-fun rememberSizedVariants(model: CatalogModel): List<ModelVariant> {
+fun rememberSizedVariants(model: CatalogModel, deviceSoc: String): List<ModelVariant> {
+    val context = LocalContext.current
+    val ramBytes = remember {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val info = ActivityManager.MemoryInfo()
+        manager?.getMemoryInfo(info)
+        info.totalMem
+    }
     val repoId = remember(model.hfRepo, model.downloadUrl) {
         when {
             model.hfRepo.isNotBlank() -> model.hfRepo
@@ -573,13 +597,15 @@ fun rememberSizedVariants(model: CatalogModel): List<ModelVariant> {
             else -> ""
         }
     }
-    var variants by remember(model.id, model.variants) { mutableStateOf(model.variants) }
-    LaunchedEffect(repoId, model.id) {
+    var variants by remember(model.id, model.variants, deviceSoc, ramBytes) {
+        mutableStateOf(HubSearch.markRecommended(model.variants, deviceSoc, ramBytes))
+    }
+    LaunchedEffect(repoId, model.id, deviceSoc, ramBytes) {
         if (repoId.isBlank()) return@LaunchedEffect
         if (model.variants.none { it.sizeBytes <= 0L && it.sizeText.isBlank() }) return@LaunchedEffect
         val sizes = HuggingFaceMarketplace.fetchFileSizes(repoId)
         if (sizes.isEmpty()) return@LaunchedEffect
-        variants = HubSearch.applyFileSizes(model.variants, sizes)
+        variants = HubSearch.markRecommended(HubSearch.applyFileSizes(model.variants, sizes), deviceSoc, ramBytes)
     }
     return variants
 }

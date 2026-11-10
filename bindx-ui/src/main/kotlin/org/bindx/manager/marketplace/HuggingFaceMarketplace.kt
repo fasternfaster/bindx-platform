@@ -5,6 +5,7 @@ import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.bindx.manager.ui.model.ModelVariant
 import org.json.JSONObject
 
 data class HuggingFaceRepoDetails(
@@ -15,11 +16,17 @@ data class HuggingFaceRepoDetails(
     val pipelineTag: String = "",
     val license: String = "",
     val cardText: String = "",
+    /** `gguf.chat_template` from the model endpoint. Empty when the repository has none. */
+    val chatTemplate: String = "",
 )
 
 object HuggingFaceMarketplace {
     private val detailsCache = ConcurrentHashMap<String, HuggingFaceRepoDetails>()
     private val fileCache = ConcurrentHashMap<String, List<RepoFile>>()
+    private val headerCache = ConcurrentHashMap<String, ProjectorHeader>()
+    private val litertCache = ConcurrentHashMap<String, LitertSections>()
+    private val modalityCache = ConcurrentHashMap<String, List<String>>()
+    private const val GGUF_PREFIX_BYTES = 1024 * 1024
 
     /** Every file in one repository. The list page names siblings and omits byte sizes. */
     suspend fun fetchRepoFiles(repoId: String): List<RepoFile> = withContext(Dispatchers.IO) {
@@ -62,6 +69,7 @@ object HuggingFaceMarketplace {
         var pipelineTag = ""
         var license = ""
         var cardText = ""
+        var chatTemplate = ""
 
         try {
             val apiUrl = "https://huggingface.co/api/models/$cleanRepo"
@@ -80,6 +88,7 @@ object HuggingFaceMarketplace {
                 if (author.isBlank()) {
                     author = obj.optString("author", cleanRepo.substringBefore('/', ""))
                 }
+                chatTemplate = obj.optJSONObject("gguf")?.optString("chat_template").orEmpty()
                 val cardData = obj.optJSONObject("cardData")
                 license = cardData?.optString("license") ?: ""
                 if (license.isBlank()) {
@@ -127,6 +136,7 @@ object HuggingFaceMarketplace {
             pipelineTag = pipelineTag,
             license = license,
             cardText = cardText,
+            chatTemplate = chatTemplate,
         )
         detailsCache[cleanRepo] = result
         result
@@ -171,6 +181,124 @@ object HuggingFaceMarketplace {
             conn.disconnect()
         }
     }
+
+    /**
+     * The first [maxBytes] of a file. Redirects keep the Range header, and the read stops at
+     * [maxBytes] even when the server ignores it. Used for an mmproj GGUF header.
+     */
+    internal fun httpGetPrefix(url: String, maxBytes: Int): ByteArray {
+        var current = url
+        var hops = 0
+        while (hops < 5) {
+            hops++
+            val conn = URL(current).openConnection() as HttpURLConnection
+            conn.instanceFollowRedirects = false
+            conn.connectTimeout = 8000
+            conn.readTimeout = 8000
+            conn.setRequestProperty("User-Agent", "BindX-Android/1.0")
+            conn.setRequestProperty("Accept-Encoding", "identity")
+            conn.setRequestProperty("Range", "bytes=0-${maxBytes - 1}")
+            try {
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val loc = conn.getHeaderField("Location") ?: error("redirect")
+                    current = URL(URL(current), loc).toExternalForm()
+                    continue
+                }
+                if (code != 200 && code != 206) error("HTTP $code")
+                val buf = ByteArray(maxBytes)
+                var off = 0
+                conn.inputStream.use { input ->
+                    while (off < maxBytes) {
+                        val n = input.read(buf, off, maxBytes - off)
+                        if (n < 0) break
+                        off += n
+                    }
+                }
+                return buf.copyOf(off)
+            } finally {
+                conn.disconnect()
+            }
+        }
+        error("redirect")
+    }
+
+    /**
+     * The tag list already read for this file and quant. Model Details uses it instead of
+     * reading the header again. Size updates do not change the key.
+     */
+    internal fun cachedModalities(repoId: String, variant: ModelVariant): List<String>? =
+        modalityCache[modalityKey(repoId, variant)]
+
+    /**
+     * Modalities for the selected file. The result card and Model Details both use this.
+     * A GGUF reads the paired mmproj. A LiteRT file reads its own header. A failed read
+     * keeps [fallback], and a video chat template can still add VIDEO.
+     */
+    internal suspend fun modalitiesFor(
+        repoId: String,
+        variant: ModelVariant,
+        fallback: List<String>,
+    ): List<String> {
+        cachedModalities(repoId, variant)?.let { return it }
+        val template = if (repoId.isBlank()) "" else fetchRepoDetails(repoId).chatTemplate
+        val weightPath = HubSearch.repoPath(variant.downloadUrl).ifBlank { variant.downloadUrl }
+        val projector = HubSearch.projectorCompanion(variant)
+        val header = projector?.downloadUrl?.takeIf { it.isNotBlank() }?.let { readProjectorHeader(it) }
+        val litert = if (header == null && isLitert(variant, weightPath)) {
+            variant.downloadUrl.takeIf { it.isNotBlank() }?.let { readLitertHeader(it) }
+        } else {
+            null
+        }
+        val tags = GgufMetadata.fileModalities(weightPath, header, template, litert, fallback)
+        val readFailed = (projector != null && header == null) || (litert == null && isLitert(variant, weightPath))
+        if (!readFailed) modalityCache[modalityKey(repoId, variant)] = tags
+        return tags
+    }
+
+    /** Stores the tag list for this file and quant. A failed file read does not call this. */
+    internal fun cacheModalities(repoId: String, variant: ModelVariant, tags: List<String>) {
+        modalityCache[modalityKey(repoId, variant)] = tags
+    }
+
+    private fun modalityKey(repoId: String, variant: ModelVariant): String {
+        val files = variant.packageFiles.joinToString("\n") { file ->
+            file.path.ifBlank { HubSearch.repoPath(file.downloadUrl) }.ifBlank { file.downloadUrl }.trim()
+        }
+        return repoId.trim().trim('/') + "\n" + variant.downloadUrl.trim() + "\n" + files
+    }
+
+    /** Encoder flags from the mmproj at [url]. A failed or non-clip read is null and is not cached. */
+    internal suspend fun readProjectorHeader(url: String): ProjectorHeader? = withContext(Dispatchers.IO) {
+        val clean = url.trim()
+        if (clean.isBlank()) return@withContext null
+        headerCache[clean]?.let { return@withContext it }
+        val header = try {
+            GgufMetadata.parse(httpGetPrefix(clean, GGUF_PREFIX_BYTES))
+        } catch (_: Exception) {
+            null
+        }
+        if (header != null) headerCache[clean] = header
+        header
+    }
+
+    /** Section names from the `.litertlm` header at [url]. A failed read is null and is not cached. */
+    internal suspend fun readLitertHeader(url: String): LitertSections? = withContext(Dispatchers.IO) {
+        val clean = url.trim()
+        if (clean.isBlank()) return@withContext null
+        litertCache[clean]?.let { return@withContext it }
+        val sections = try {
+            LitertLmHeader.parse(httpGetPrefix(clean, GGUF_PREFIX_BYTES))
+        } catch (_: Exception) {
+            null
+        }
+        if (sections != null) litertCache[clean] = sections
+        sections
+    }
+
+    private fun isLitert(variant: ModelVariant, weightPath: String): Boolean =
+        variant.format.equals("LiteRT", ignoreCase = true) ||
+            weightPath.substringAfterLast('/').endsWith(".litertlm", ignoreCase = true)
 
     internal suspend fun httpGet(url: String): String {
         val conn = URL(url).openConnection() as HttpURLConnection

@@ -32,7 +32,7 @@ class PackageManifestTest {
                 RepoFile("mmproj-q8_0.gguf"),
             ),
         )
-        assertEquals(emptyList<String>(), packs.first { it.label == "Q4_K_M" }.companions)
+        assertEquals(listOf("mmproj-f16.gguf"), packs.first { it.label == "Q4_K_M" }.companions)
         assertEquals(listOf("mmproj-q8_0.gguf"), packs.first { it.label == "Q8_0" }.companions)
     }
 
@@ -181,6 +181,84 @@ class PackageManifestTest {
         )
         assertEquals(listOf("Q4_K_M", "adapter / Safetensors"), packs.map { it.label })
         assertEquals("adapter/adapter_model.safetensors", packs[1].primary)
+    }
+
+    @Test
+    fun omniProjectorsMatchTheSelectedQuant() {
+        val packs = PackageManifest.plan(
+            listOf(
+                RepoFile("LFM3-Omni-2B-Q4_K_M.gguf"),
+                RepoFile("LFM3-Omni-2B-Q8_0.gguf"),
+                RepoFile("mmproj-LFM3-Omni-2B-Q8_0.gguf"),
+                RepoFile("mmproj-LFM3-Omni-2B-Q4_K_M.gguf"),
+                RepoFile("mmproj-LFM3-Omni-2B-F16.gguf"),
+            ),
+        )
+        assertEquals("LFM3-Omni-2B-Q4_K_M.gguf", packs.first { it.label == "Q4_K_M" }.primary)
+        assertEquals(listOf("mmproj-LFM3-Omni-2B-Q4_K_M.gguf"), packs.first { it.label == "Q4_K_M" }.companions)
+        assertEquals(listOf("mmproj-LFM3-Omni-2B-Q8_0.gguf"), packs.first { it.label == "Q8_0" }.companions)
+    }
+
+    @Test
+    fun unmatchedQuantUsesTheProjectorWithoutAQuant() {
+        val packs = PackageManifest.plan(
+            listOf(
+                RepoFile("model-q4_k_m.gguf"),
+                RepoFile("mmproj-f16.gguf"),
+                RepoFile("mmproj-model.gguf"),
+            ),
+        )
+        assertEquals(listOf("mmproj-model.gguf"), packs.single().companions)
+    }
+
+    @Test
+    fun aQuantWithoutItsOwnProjectorUsesTheSharedF16File() {
+        val packs = PackageManifest.plan(
+            listOf(
+                RepoFile("gemma-4-12b-it-Q4_K_M.gguf"),
+                RepoFile("gemma-4-12b-it-Q8_0.gguf"),
+                RepoFile("mmproj-BF16.gguf"),
+                RepoFile("mmproj-F16.gguf"),
+                RepoFile("mmproj-F32.gguf"),
+            ),
+        )
+        assertEquals(listOf("mmproj-F16.gguf"), packs.first { it.label == "Q4_K_M" }.companions)
+        assertEquals(listOf("mmproj-F16.gguf"), packs.first { it.label == "Q8_0" }.companions)
+    }
+
+    @Test
+    fun aMatchingQuantBeatsTheSharedFullPrecisionProjector() {
+        val packs = PackageManifest.plan(
+            listOf(
+                RepoFile("model-Q8_0.gguf"),
+                RepoFile("mmproj-Q8_0.gguf"),
+                RepoFile("mmproj-BF16.gguf"),
+            ),
+        )
+        assertEquals(listOf("mmproj-Q8_0.gguf"), packs.single().companions)
+    }
+
+    @Test
+    fun anUnmatchedQuantDoesNotBorrowAnotherQuant() {
+        val packs = PackageManifest.plan(
+            listOf(
+                RepoFile("model-Q5_K_M.gguf"),
+                RepoFile("mmproj-Q4_K_M.gguf"),
+                RepoFile("mmproj-Q8_0.gguf"),
+            ),
+        )
+        assertTrue(packs.single().companions.isEmpty())
+    }
+
+    @Test
+    fun theOnlyProjectorIsUsedWhenNoQuantMatches() {
+        val packs = PackageManifest.plan(
+            listOf(
+                RepoFile("model-q4_k_m.gguf"),
+                RepoFile("mmproj-f16.gguf"),
+            ),
+        )
+        assertEquals(listOf("mmproj-f16.gguf"), packs.single().companions)
     }
 
     @Test

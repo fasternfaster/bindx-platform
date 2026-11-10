@@ -23,6 +23,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -39,6 +41,7 @@ import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.auth.HuggingFaceAccessChecker
 import org.bindx.manager.auth.HuggingFaceOAuthClient
 import org.bindx.manager.auth.ModelAccessStatus
+import org.bindx.manager.downloader.downloadFraction
 import org.bindx.manager.downloader.downloadStatusLine
 import org.bindx.manager.marketplace.HubSearch
 import org.bindx.manager.marketplace.HuggingFaceMarketplace
@@ -70,6 +73,7 @@ fun ModelDetailsScreen(
     downloadPaused: Boolean = false,
     downloadBytes: Long = 0L,
     downloadTotalBytes: Long = 0L,
+    downloadBytesPerSecond: Long = 0L,
     showAccessPreview: Boolean = false,
     modifier: Modifier = Modifier,
     onBack: () -> Unit,
@@ -93,12 +97,19 @@ fun ModelDetailsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val canonicalDeviceSoc = remember(deviceSoc) { HardwareAssetMatrix.canonicalSocModel(deviceSoc) }
-    val variants = rememberSizedVariants(model)
-    var selectedVariant by remember(model.id) { mutableStateOf(model.activeVariant) }
+    val variants = rememberSizedVariants(model, deviceSoc)
+    var selectedVariant by remember(model.id) {
+        mutableStateOf(variants.firstOrNull { it.isDefault } ?: model.activeVariant)
+    }
     var userPickedQuant by remember(model.id) { mutableStateOf(false) }
     LaunchedEffect(variants) {
-        val match = variants.firstOrNull { it.quant == selectedVariant.quant && it.downloadUrl == selectedVariant.downloadUrl }
-        if (match != null && match != selectedVariant) selectedVariant = match
+        if (!userPickedQuant) {
+            val recommended = variants.firstOrNull { it.isDefault } ?: variants.firstOrNull()
+            if (recommended != null && recommended != selectedVariant) selectedVariant = recommended
+        } else {
+            val match = variants.firstOrNull { it.quant == selectedVariant.quant && it.downloadUrl == selectedVariant.downloadUrl }
+            if (match != null && match != selectedVariant) selectedVariant = match
+        }
     }
     var showQuantDialog by remember { mutableStateOf(false) }
     var showManifest by remember { mutableStateOf(false) }
@@ -160,8 +171,14 @@ fun ModelDetailsScreen(
         }
     }
 
-    var hfDetails by remember { mutableStateOf<HuggingFaceRepoDetails?>(null) }
+    var hfDetails by remember(repoId) { mutableStateOf<HuggingFaceRepoDetails?>(null) }
     var isLoadingHf by remember { mutableStateOf(false) }
+    var detectedTags by remember(model.id, selectedVariant.downloadUrl, selectedVariant.packageFiles) {
+        mutableStateOf(HuggingFaceMarketplace.cachedModalities(repoId, selectedVariant))
+    }
+    val modalityTags = detectedTags ?: model.displayTags
+    val modalityCode = modalityTags.firstOrNull() ?: model.modalityCode
+    val modalitiesCsv = modalityTags.drop(1).joinToString(",")
     var accessStatus by remember { mutableStateOf(ModelAccessStatus.GRANTED) }
     val debuggable = remember(context) {
         (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -187,12 +204,13 @@ fun ModelDetailsScreen(
         }
     }
 
-    LaunchedEffect(repoId) {
-        if (repoId.isNotBlank()) {
-            isLoadingHf = true
-            hfDetails = HuggingFaceMarketplace.fetchRepoDetails(repoId)
-            isLoadingHf = false
-        }
+    LaunchedEffect(repoId, selectedVariant.downloadUrl, selectedVariant.packageFiles) {
+        if (repoId.isBlank()) return@LaunchedEffect
+        isLoadingHf = hfDetails == null
+        val details = hfDetails ?: HuggingFaceMarketplace.fetchRepoDetails(repoId)
+        hfDetails = details
+        isLoadingHf = false
+        detectedTags = HuggingFaceMarketplace.modalitiesFor(repoId, selectedVariant, model.displayTags)
     }
 
     Column(
@@ -216,52 +234,39 @@ fun ModelDetailsScreen(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = Color(0xFF80D8FF),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        "Model Details",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
+                IconButton(onClick = onBack, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = Color(0xFF80D8FF),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    "Model Details",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                )
 
-                // Top Right Action Cluster: Quant selector + Download Action
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Quant name uses the leftover width. Download keeps its own line.
+                Row(
+                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                ) {
                     if (variants.size > 1 && !isInstalled) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = Color(0xFF262626),
                             border = BorderStroke(1.dp, Color(0xFF3F4756)),
-                            modifier = Modifier.clickable { showQuantDialog = true },
+                            modifier = Modifier.weight(1f, fill = false).clickable { showQuantDialog = true },
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                            ) {
-                                Text(
-                                    selectedVariant.quant,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF00E676),
-                                )
-                                Icon(
-                                    Icons.Default.ArrowDropDown,
-                                    contentDescription = null,
-                                    tint = Color(0xFF00E676),
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
+                            QuantChipLabel(selectedVariant.quant)
                         }
                     }
 
@@ -277,7 +282,14 @@ fun ModelDetailsScreen(
                             ) {
                                 Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Installed", color = Color(0xFF00E676), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text(
+                                    "Installed",
+                                    color = Color(0xFF00E676),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
                             }
                         }
                     } else if (!downloadActive && accessStatus == ModelAccessStatus.AUTH_REQUIRED) {
@@ -287,7 +299,7 @@ fun ModelDetailsScreen(
                             shape = RoundedCornerShape(6.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Text("🤗 Connect HF", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("🤗 Connect HF", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                     } else if (!downloadActive && accessStatus == ModelAccessStatus.LICENSE_REQUIRED) {
                         Button(
@@ -298,7 +310,7 @@ fun ModelDetailsScreen(
                             shape = RoundedCornerShape(6.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Text("📜 Accept License", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("📜 Accept License", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                     } else if (!downloadActive) {
                         Button(
@@ -315,7 +327,13 @@ fun ModelDetailsScreen(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isFolderSelected) "Download" else "Set Folder", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text(
+                                if (isFolderSelected) "Download" else "Set Folder",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                     }
                 }
@@ -327,6 +345,7 @@ fun ModelDetailsScreen(
                     percent = downloadProgress ?: 0,
                     downloadedBytes = downloadBytes,
                     totalBytes = downloadTotalBytes,
+                    bytesPerSecond = downloadBytesPerSecond.toDouble(),
                     onResume = { onDownload(selectedVariant) },
                     onCancel = { showStopDownload = true },
                 )
@@ -382,10 +401,10 @@ fun ModelDetailsScreen(
                                 CommonSttModeBadge(sttMode = model.sttMode)
                             }
                             CommonModalityBadge(
-                                modalityCode = model.modalityCode,
-                                taskTag = model.taskTag,
+                                modalityCode = modalityCode,
+                                taskTag = if (detectedTags == null) model.taskTag else "",
                                 taskColor = model.taskColor,
-                                modalitiesCsv = model.modalitiesCsv,
+                                modalitiesCsv = modalitiesCsv,
                             )
                         }
                     }
@@ -497,7 +516,7 @@ fun ModelDetailsScreen(
 
             // Modality Flow Graphic
             CommonModalityFlowGraphic(
-                tags = model.displayTags,
+                tags = modalityTags,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -552,8 +571,9 @@ fun ModelDetailsScreen(
 
             // Collapsible Download Manifest Section
             val filesList = remember(selectedVariant, model) {
-                if (selectedVariant.packageFiles.isNotEmpty()) {
-                    selectedVariant.packageFiles
+                val listed = HubSearch.detailPackageFiles(selectedVariant)
+                if (listed.isNotEmpty()) {
+                    listed
                 } else if (model.packageFiles.isNotEmpty()) {
                     model.packageFiles
                 } else {
@@ -584,9 +604,14 @@ fun ModelDetailsScreen(
                         }
 
                         AnimatedVisibility(visible = manifestExpanded) {
-                            Column(modifier = Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(modifier = Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 filesList.forEach { f ->
-                                    Text("• ${f.path}", fontSize = 11.sp, color = Color(0xFFB0BEC5))
+                                    ManifestFileLabel(
+                                        path = f.path.ifBlank { f.downloadUrl },
+                                        nameColor = Color(0xFFB0BEC5),
+                                        nameSize = 11.sp,
+                                        bullet = true,
+                                    )
                                 }
                             }
                         }
@@ -664,6 +689,7 @@ fun ModelDetailsScreen(
             confirmLabel = if (isFolderSelected) "Download" else "Continue",
             onConfirm = { edited ->
                 showManifest = false
+                selectedVariant = edited
                 onDownload(edited)
             },
             onDismiss = { showManifest = false },
@@ -726,52 +752,88 @@ private fun DownloadActionRow(
     percent: Int,
     downloadedBytes: Long,
     totalBytes: Long,
+    bytesPerSecond: Double,
     onResume: () -> Unit,
     onCancel: () -> Unit,
 ) {
     val shown = percent.coerceIn(0, 100)
-    val status = downloadStatusLine(paused, shown, downloadedBytes, totalBytes)
+    val status = downloadStatusLine(paused, shown, downloadedBytes, totalBytes, bytesPerSecond)
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (paused) {
-            Button(
-                onClick = onResume,
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
-                shape = RoundedCornerShape(6.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-            ) {
-                Text("Resume", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
-            }
+            HeaderActionButton("Resume", Color(0xFF00E676), Color.Black, onResume)
         }
-        Button(
-            onClick = onCancel,
-            modifier = Modifier.weight(1f),
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252), contentColor = Color.White),
-            shape = RoundedCornerShape(6.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-        ) {
-            Text("Cancel", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
-        }
+        HeaderActionButton("Cancel", Color(0xFFFF5252), Color.White, onCancel)
     }
     Text(
         text = status,
         color = Color(0xFFECEFF1),
         fontSize = 12.sp,
         fontWeight = FontWeight.Medium,
-        maxLines = 1,
-        softWrap = false,
+        maxLines = 2,
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
     )
     LinearProgressIndicator(
-        progress = { if (shown > 0) shown / 100f else if (paused) 0f else 0.05f },
+        progress = { downloadFraction(downloadedBytes, totalBytes, shown, paused) },
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(3.dp),
         color = DownloadProgressGreen,
         trackColor = Color(0xFF333333),
     )
+}
+
+@Composable
+private fun QuantChipLabel(label: String) {
+    Layout(
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+        content = {
+            Text(
+                label,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF00E676),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
+            )
+            Icon(
+                Icons.Default.ArrowDropDown,
+                contentDescription = null,
+                tint = Color(0xFF00E676),
+                modifier = Modifier.size(16.dp),
+            )
+        },
+    ) { measurables, constraints ->
+        val icon = measurables[1].measure(Constraints(maxWidth = constraints.maxWidth, maxHeight = constraints.maxHeight))
+        val textMax = (constraints.maxWidth - icon.width).coerceAtLeast(0)
+        val text = measurables[0].measure(Constraints(maxWidth = textMax, maxHeight = constraints.maxHeight))
+        val width = (text.width + icon.width).coerceAtMost(constraints.maxWidth)
+        val height = maxOf(text.height, icon.height)
+        layout(width, height) {
+            text.placeRelative(0, (height - text.height) / 2)
+            icon.placeRelative(text.width, (height - icon.height) / 2)
+        }
+    }
+}
+
+@Composable
+private fun HeaderActionButton(
+    label: String,
+    container: Color,
+    content: Color,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        modifier = Modifier.height(28.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = content),
+        shape = RoundedCornerShape(6.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+    ) {
+        Text(label, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+    }
 }
 
 @Composable

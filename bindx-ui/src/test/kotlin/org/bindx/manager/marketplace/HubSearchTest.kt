@@ -261,6 +261,98 @@ class HubSearchTest {
     }
 
     @Test
+    fun recommendationSkipsAQuantLargerThanRam() {
+        val twelve = 12L * 1024 * 1024 * 1024
+        val marked = HubSearch.markRecommended(
+            listOf(
+                sizedVariant("Q4_K_M", "model-q4_k_m.gguf", 20L * 1024 * 1024 * 1024),
+                sizedVariant("Q5_K_M", "model-q5_k_m.gguf", 4L * 1024 * 1024 * 1024),
+            ),
+            soc,
+            twelve,
+        )
+        assertEquals("Q5_K_M", marked.first { it.isDefault }.quant)
+    }
+
+    @Test
+    fun whenEveryFileExceedsRamTheBestQuantRemains() {
+        val twelve = 12L * 1024 * 1024 * 1024
+        val marked = HubSearch.markRecommended(
+            listOf(
+                sizedVariant("Q8_0", "model-q8_0.gguf", 30L * 1024 * 1024 * 1024),
+                sizedVariant("Q4_K_M", "model-q4_k_m.gguf", 20L * 1024 * 1024 * 1024),
+            ),
+            soc,
+            twelve,
+        )
+        assertEquals("Q4_K_M", marked.first { it.isDefault }.quant)
+    }
+
+    @Test
+    fun litertRecommendationPrefersTheFileNamedForThisSoc() {
+        val marked = HubSearch.markRecommended(
+            listOf(
+                sizedVariant("Q4_K_M", "gemma-4-E4B-it-q4_k_m.litertlm", 2L * 1024 * 1024 * 1024, "LiteRT"),
+                sizedVariant("gemma-4-E4B-it.litertlm", "sm8750/gemma-4-E4B-it.litertlm", 3L * 1024 * 1024 * 1024, "LiteRT"),
+                sizedVariant("gemma-4-E4B-it.litertlm 2", "sm8650/gemma-4-E4B-it.litertlm", 3L * 1024 * 1024 * 1024, "other chip"),
+            ),
+            soc,
+            twelveGig,
+        )
+        assertTrue(marked.first { it.isDefault }.downloadUrl.contains("sm8750"))
+    }
+
+    @Test
+    fun binaryRecommendationPrefersTheFileNamedForThisSoc() {
+        val marked = HubSearch.markRecommended(
+            listOf(
+                sizedVariant("model-q4_k_m.bin", "model-q4_k_m.bin", 1_000_000_000L, "BIN"),
+                sizedVariant("model.serialized.bin", "sm8750/model.serialized.bin", 2_000_000_000L, "QNN"),
+                sizedVariant("model.serialized.bin 2", "sm8650/model.serialized.bin", 2_000_000_000L, "QNN"),
+            ),
+            soc,
+            twelveGig,
+        )
+        assertTrue(marked.first { it.isDefault }.downloadUrl.contains("/sm8750/"))
+    }
+
+    @Test
+    fun socFileLargerThanRamLosesToOneThatFits() {
+        val marked = HubSearch.markRecommended(
+            listOf(
+                sizedVariant("gemma.litertlm", "sm8750/gemma.litertlm", 20L * 1024 * 1024 * 1024, "LiteRT"),
+                sizedVariant("Q4_K_M", "gemma-q4_k_m.litertlm", 2L * 1024 * 1024 * 1024, "LiteRT"),
+            ),
+            soc,
+            twelveGig,
+        )
+        assertEquals("Q4_K_M", marked.first { it.isDefault }.quant)
+    }
+
+    @Test
+    fun aFittingGgufStaysAheadOfALitertFile() {
+        val marked = HubSearch.markRecommended(
+            listOf(
+                sizedVariant("gemma.litertlm", "sm8750/gemma.litertlm", 2L * 1024 * 1024 * 1024, "LiteRT"),
+                sizedVariant("Q4_K_M", "model-q4_k_m.gguf", 3L * 1024 * 1024 * 1024, "GGUF"),
+            ),
+            soc,
+            twelveGig,
+        )
+        assertEquals("Q4_K_M", marked.first { it.isDefault }.quant)
+    }
+
+    @Test
+    fun nestedManifestPathShowsTheFolderApartFromTheName() {
+        assertEquals("model.gguf" to null, HubSearch.fileNameAndFolder("model.gguf"))
+        assertEquals("model.gguf" to "sm8750/weights", HubSearch.fileNameAndFolder("sm8750/weights/model.gguf"))
+        assertEquals(
+            "model.gguf" to "sm8750",
+            HubSearch.fileNameAndFolder("https://huggingface.co/acme/m/resolve/main/sm8750/model.gguf"),
+        )
+    }
+
+    @Test
     fun litertWithoutAQuantUsesTheFilename() = runBlocking {
         val body = """
             [{
@@ -279,4 +371,108 @@ class HubSearchTest {
         )
         assertEquals(listOf("gemma-4-E2B-it.litertlm", "Q4_K_M"), page.models.single().variants.map { it.quant })
     }
+
+    @Test
+    fun detailsReusesTheListModalityResult() = runBlocking {
+        val variant = ModelVariant(
+            quant = "Q4_K_M",
+            format = "GGUF",
+            sizeText = "",
+            sizeBytes = 10L,
+            downloadUrl = "https://huggingface.co/acme/gemma/resolve/main/model-Q4_K_M.gguf",
+            packageFiles = listOf(
+                PackageFile("mmproj-F16.gguf", "https://huggingface.co/acme/gemma/resolve/main/mmproj-F16.gguf", 4L),
+            ),
+        )
+        val tags = listOf("TEXT_LLM", "VISION", "STT")
+        HuggingFaceMarketplace.cacheModalities("acme/gemma", variant, tags)
+        val sized = variant.copy(
+            sizeBytes = 99L,
+            packageFiles = listOf(variant.packageFiles.single().copy(sizeBytes = 80L)),
+        )
+        assertEquals(tags, HuggingFaceMarketplace.cachedModalities("acme/gemma", sized))
+        assertEquals(tags, HuggingFaceMarketplace.modalitiesFor("acme/gemma", sized, listOf("VISION")))
+        val otherQuant = variant.copy(
+            downloadUrl = "https://huggingface.co/acme/gemma/resolve/main/model-Q8_0.gguf",
+        )
+        assertEquals(null, HuggingFaceMarketplace.cachedModalities("acme/gemma", otherQuant))
+    }
+
+    @Test
+    fun imageTextToTextIncludesText() = runBlocking {
+        val body = """
+            [{
+              "id":"litert-community/Qwen2-VL-2B",
+              "pipeline_tag":"image-text-to-text",
+              "siblings":[{"rfilename":"Qwen2-VL-2B.litertlm"}]
+            }]
+        """.trimIndent()
+        val page = HuggingFaceMarketplace.fetchLivePage(
+            url = HubSearch.pageUrl(LiveQuery(modality = LiveModality.VISION, format = LiveFormat.LITERT)),
+            deviceSoc = soc,
+            fetchPage = { _ -> body to null },
+        )
+        assertEquals(listOf("TEXT_LLM", "VISION"), page.models.single().displayTags)
+    }
+
+    @Test
+    fun aGemmaQuantPairsTheSharedF16Projector() {
+        val variant = ModelVariant(
+            quant = "Q4_K_M",
+            format = "GGUF",
+            sizeText = "",
+            downloadUrl = "https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/main/gemma-4-12b-it-Q4_K_M.gguf",
+            packageFiles = listOf(
+                PackageFile("mmproj-BF16.gguf", "https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/main/mmproj-BF16.gguf"),
+                PackageFile("mmproj-F16.gguf", "https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/main/mmproj-F16.gguf"),
+                PackageFile("mmproj-F32.gguf", "https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/main/mmproj-F32.gguf"),
+            ),
+        )
+        assertEquals("mmproj-F16.gguf", HubSearch.projectorCompanion(variant)?.path)
+    }
+
+    @Test
+    fun detailsListsTheWeightThenTheMatchingProjector() {
+        val variant = ModelVariant(
+            quant = "Q4_K_M",
+            format = "GGUF",
+            sizeText = "",
+            downloadUrl = "https://huggingface.co/LiquidAI/LFM3-Omni-2B-GGUF/resolve/main/LFM3-Omni-2B-Q4_K_M.gguf",
+            packageFiles = listOf(
+                PackageFile(
+                    "mmproj-LFM3-Omni-2B-F16.gguf",
+                    "https://huggingface.co/LiquidAI/LFM3-Omni-2B-GGUF/resolve/main/mmproj-LFM3-Omni-2B-F16.gguf",
+                ),
+                PackageFile(
+                    "mmproj-LFM3-Omni-2B-Q4_K_M.gguf",
+                    "https://huggingface.co/LiquidAI/LFM3-Omni-2B-GGUF/resolve/main/mmproj-LFM3-Omni-2B-Q4_K_M.gguf",
+                ),
+            ),
+        )
+        assertEquals(
+            "mmproj-LFM3-Omni-2B-Q4_K_M.gguf",
+            HubSearch.projectorCompanion(variant)?.path,
+        )
+        assertEquals(
+            listOf(
+                "LFM3-Omni-2B-Q4_K_M.gguf",
+                "mmproj-LFM3-Omni-2B-F16.gguf",
+                "mmproj-LFM3-Omni-2B-Q4_K_M.gguf",
+            ),
+            HubSearch.detailPackageFiles(variant).map { it.path },
+        )
+    }
+
+    private fun sizedVariant(
+        quant: String,
+        path: String,
+        bytes: Long,
+        format: String = "GGUF",
+    ) = ModelVariant(
+        quant = quant,
+        format = format,
+        sizeText = "",
+        sizeBytes = bytes,
+        downloadUrl = "https://huggingface.co/acme/m/resolve/main/$path",
+    )
 }

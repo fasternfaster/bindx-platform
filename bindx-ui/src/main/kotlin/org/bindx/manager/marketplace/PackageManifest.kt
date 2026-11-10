@@ -103,17 +103,31 @@ internal object PackageManifest {
         }
         val projectorGroups = groupGguf(projectors)
         return groups.map { group ->
-            val paired = pairProjectors(group.label, projectorGroups)
+            val paired = pairedProjectorPaths(group.label, projectorGroups.flatMap { it.paths })
             packageOf(folderLabel(dir, group.label), "GGUF", group, paired)
         }
     }
 
-    private fun pairProjectors(quantLabel: String, projectors: List<ShardGroup>): List<String> {
-        if (projectors.isEmpty()) return emptyList()
-        if (projectors.size == 1) return projectors.single().paths
-        val token = quantToken(quantLabel)
-        if (token == null) return emptyList()
-        return projectors.filter { quantToken(it.label) == token }.flatMap { it.paths }
+    /**
+     * The projector files for one weight. A matching quant wins. Otherwise one projector with no
+     * quant token, otherwise the only projector. F16, then BF16, then F32, is the shared projector
+     * when every named quant belongs to a different weight.
+     */
+    fun pairedProjectorPaths(weightName: String, projectorPaths: List<String>): List<String> {
+        if (projectorPaths.isEmpty()) return emptyList()
+        val token = quantToken(weightName)
+        if (token != null) {
+            val matched = projectorPaths.filter { quantToken(it) == token }
+            if (matched.isNotEmpty()) return matched
+        }
+        val plain = projectorPaths.filter { quantToken(it) == null }
+        if (plain.size == 1) return plain
+        if (projectorPaths.size == 1) return projectorPaths
+        for (precision in FULL_PRECISION) {
+            val found = projectorPaths.filter { quantToken(it) == precision }
+            if (found.isNotEmpty()) return found
+        }
+        return emptyList()
     }
 
     private fun tensorPackage(
@@ -312,6 +326,8 @@ internal object PackageManifest {
     }
 
     private fun quantToken(label: String): String? = QUANT.find(label.lowercase())?.value?.uppercase()
+
+    private val FULL_PRECISION = listOf("F16", "BF16", "F32")
 
     private fun isIndex(name: String): Boolean =
         name == "model.safetensors.index.json" || name == "pytorch_model.bin.index.json"

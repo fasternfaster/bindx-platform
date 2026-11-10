@@ -4,6 +4,7 @@ import java.net.URLEncoder
 import org.bindx.manager.ui.model.CatalogModel
 import org.bindx.manager.ui.model.ModelVariant
 import org.bindx.manager.ui.model.PackageFile
+import org.bindx.runtime.engine.HardwareAssetMatrix
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -311,6 +312,62 @@ internal object HubSearch {
     fun overDeviceRam(packageBytes: Long, ramBytes: Long): Boolean =
         packageBytes > 0L && ramBytes > 0L && packageBytes > ramBytes
 
+    /**
+     * Marks one variant Recommended.
+     * A known size above [ramBytes] loses when any other file fits.
+     * When that pick is a LiteRT-LM file or a binary, a path that names this phone's SoC wins over one that does not.
+     */
+    fun markRecommended(
+        variants: List<ModelVariant>,
+        deviceSoc: String,
+        ramBytes: Long = Long.MAX_VALUE,
+    ): List<ModelVariant> {
+        if (variants.isEmpty()) return variants
+        val index = recommendIndex(variants, deviceSoc, ramBytes)
+        if (variants.indices.all { variants[it].isDefault == (it == index) }) return variants
+        return variants.mapIndexed { i, variant ->
+            if (variant.isDefault == (i == index)) variant else variant.copy(isDefault = i == index)
+        }
+    }
+
+    /** File name, and the folder when [path] is nested. A root file has no folder. */
+    /** The mmproj [PackageManifest.pairedProjectorPaths] selects for this quant. */
+    fun projectorCompanion(variant: ModelVariant): PackageFile? {
+        val files = variant.packageFiles.filter { file ->
+            GgufMetadata.isMmprojPath(file.path.ifBlank { repoPath(file.downloadUrl) })
+        }
+        if (files.isEmpty()) return null
+        val weight = repoPath(variant.downloadUrl).ifBlank { variant.quant }
+        val chosen = PackageManifest.pairedProjectorPaths(
+            weight,
+            files.map { it.path.ifBlank { repoPath(it.downloadUrl) } },
+        ).toSet()
+        return files.firstOrNull { (it.path.ifBlank { repoPath(it.downloadUrl) }) in chosen }
+    }
+
+    /** Weight first, then companions. A quant with no companion stays off the details list. */
+    fun detailPackageFiles(variant: ModelVariant): List<PackageFile> {
+        if (variant.packageFiles.isEmpty()) return emptyList()
+        val weightPath = repoPath(variant.downloadUrl)
+        val weight = if (weightPath.isNotEmpty() && !GgufMetadata.isMmprojPath(weightPath)) {
+            listOf(PackageFile(weightPath, variant.downloadUrl, variant.sizeBytes))
+        } else {
+            emptyList()
+        }
+        val rest = variant.packageFiles.filter { file ->
+            val path = file.path.ifBlank { repoPath(file.downloadUrl) }
+            weight.none { it.path == path }
+        }
+        return weight + rest
+    }
+
+    fun fileNameAndFolder(path: String): Pair<String, String?> {
+        val relative = if ("://" in path) repoPath(path).ifBlank { path.substringAfterLast('/') } else path
+        val slash = relative.lastIndexOf('/')
+        if (slash <= 0) return relative to null
+        return relative.substring(slash + 1) to relative.substring(0, slash)
+    }
+
     fun sizeText(bytes: Long): String {
         if (bytes <= 0L) return ""
         val gib = bytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
@@ -342,8 +399,7 @@ internal object HubSearch {
     }
 
     private fun modalityCode(pipelineTag: String): String = when (pipelineTag) {
-        "any-to-any" -> "MULTIMODAL"
-        "image-text-to-text" -> ModalityCompatibility.VISION
+        "any-to-any", "image-text-to-text" -> "MULTIMODAL"
         "automatic-speech-recognition" -> ModalityCompatibility.STT
         "text-to-speech" -> ModalityCompatibility.TTS
         else -> ModalityCompatibility.TEXT
@@ -388,8 +444,7 @@ internal object HubSearch {
         }
         addDirectoryPacks(repoId, files, variants)
         if (variants.isEmpty()) return variants
-        val defaultIndex = variants.indices.maxByOrNull { quantRank(variants[it]) } ?: 0
-        return variants.mapIndexed { index, variant -> variant.copy(isDefault = index == defaultIndex) }
+        return markRecommended(variants, deviceSoc)
     }
 
     private fun addDirectoryPacks(repoId: String, files: List<String>, variants: MutableList<ModelVariant>) {
@@ -469,15 +524,63 @@ internal object HubSearch {
         }
     }
 
-    private fun quantRank(variant: ModelVariant): Int {
-        if (variant.format == "other chip") return -1
-        val quant = variant.quant.lowercase()
+    private fun recommendIndex(variants: List<ModelVariant>, deviceSoc: String, ramBytes: Long): Int {
+        val soc = HardwareAssetMatrix.canonicalSocModel(deviceSoc).ifBlank { deviceSoc.trim() }
+        val fitting = variants.indices.filter { !overDeviceRam(weightBytes(variants[it]), ramBytes) }
+        val pool = if (fitting.isNotEmpty()) fitting else variants.indices.toList()
+        val winner = pool.maxByOrNull { recommendationRank(variants[it], soc) } ?: pool.first()
+        if (!isChipWeight(variants[winner])) return winner
+        val socMatches = pool.filter { index ->
+            val variant = variants[index]
+            val haystack = variantHaystack(variant)
+            isChipWeight(variant) &&
+                namesThisSoc(haystack, soc) &&
+                !ModalityCompatibility.namesOtherChip(haystack, soc)
+        }
+        if (socMatches.isEmpty()) return winner
+        return socMatches.maxByOrNull { recommendationRank(variants[it], soc) } ?: socMatches.first()
+    }
+
+    private fun recommendationRank(variant: ModelVariant, deviceSoc: String): Int {
+        if (variant.format == "other chip" || ModalityCompatibility.namesOtherChip(variantHaystack(variant), deviceSoc)) {
+            return -1
+        }
+        return quantNameRank(variant.quant)
+    }
+
+    /** LiteRT-LM and `.bin` weights are built per chip. GGUF is not. */
+    private fun isChipWeight(variant: ModelVariant): Boolean {
+        val format = variant.format.lowercase()
+        if (format == "litert" || format == "ggml" || format == "qnn" || format == "bin") return true
+        val primary = repoPath(variant.downloadUrl).ifBlank { variant.quant }.substringAfterLast('/').lowercase()
+        return primary.endsWith(".litertlm") || primary.endsWith(".tflite") || primary.endsWith(".bin")
+    }
+
+    private fun namesThisSoc(haystack: String, deviceSoc: String): Boolean {
+        val device = HardwareAssetMatrix.canonicalSocModel(deviceSoc).lowercase()
+        if (!SOC_ID.matches(device)) return false
+        return device in haystack
+    }
+
+    private fun variantHaystack(variant: ModelVariant): String = buildList {
+        add(variant.quant)
+        add(variant.downloadUrl)
+        val path = repoPath(variant.downloadUrl)
+        if (path.isNotEmpty()) add(path)
+        variant.packageFiles.forEach { file ->
+            add(file.path)
+            add(file.downloadUrl)
+        }
+    }.joinToString(" ").lowercase()
+
+    private fun quantNameRank(quant: String): Int {
+        val name = quant.lowercase()
         return when {
-            "q4_k_m" in quant -> 50
-            quant.startsWith("q4_k") -> 40
-            quant.startsWith("q5_k") -> 30
-            quant.startsWith("q4") -> 20
-            quant.startsWith("q") || quant.startsWith("iq") -> 10
+            "q4_k_m" in name -> 50
+            name.startsWith("q4_k") -> 40
+            name.startsWith("q5_k") -> 30
+            name.startsWith("q4") -> 20
+            name.startsWith("q") || name.startsWith("iq") -> 10
             else -> 0
         }
     }
@@ -526,4 +629,5 @@ internal object HubSearch {
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 
     private val QUANT = Regex("(iq[1-4]_[a-z0-9]+|q[2-8]_(?:k_[a-z0-9]+|[0-9k]+)|bf16|f16|f32)")
+    private val SOC_ID = Regex("sm\\d{4}")
 }
