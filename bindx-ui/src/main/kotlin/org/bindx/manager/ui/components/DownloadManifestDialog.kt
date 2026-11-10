@@ -246,6 +246,7 @@ internal fun ManifestFileLabel(
     nameColor: Color = Color.White,
     nameSize: TextUnit = 12.sp,
     bullet: Boolean = false,
+    nameMaxLines: Int = Int.MAX_VALUE,
 ) {
     val (name, folder) = HubSearch.fileNameAndFolder(path)
     Column(modifier = modifier) {
@@ -253,6 +254,8 @@ internal fun ManifestFileLabel(
             text = if (bullet) "• $name" else name,
             color = nameColor,
             fontSize = nameSize,
+            maxLines = nameMaxLines,
+            overflow = TextOverflow.Ellipsis,
         )
         if (folder != null) {
             Text(

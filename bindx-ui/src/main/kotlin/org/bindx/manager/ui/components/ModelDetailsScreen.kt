@@ -22,6 +22,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
@@ -570,15 +571,18 @@ fun ModelDetailsScreen(
             }
 
             // Collapsible Download Manifest Section
-            val filesList = remember(selectedVariant, model) {
-                val listed = HubSearch.detailPackageFiles(selectedVariant)
-                if (listed.isNotEmpty()) {
-                    listed
-                } else if (model.packageFiles.isNotEmpty()) {
+            var treeSizes by remember(repoId) { mutableStateOf<Map<String, Long>>(emptyMap()) }
+            LaunchedEffect(repoId) {
+                treeSizes = if (repoId.isBlank()) emptyMap() else HuggingFaceMarketplace.fetchFileSizes(repoId)
+            }
+            val filesList = remember(selectedVariant, model.packageFiles, treeSizes) {
+                val fromVariant = HubSearch.detailPackageFiles(selectedVariant)
+                val listed = if (selectedVariant.packageFiles.isEmpty() && model.packageFiles.isNotEmpty()) {
                     model.packageFiles
                 } else {
-                    emptyList()
+                    fromVariant
                 }
+                HubSearch.withFileSizes(listed, treeSizes)
             }
 
             if (filesList.isNotEmpty()) {
@@ -595,7 +599,12 @@ fun ModelDetailsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("Download Package Manifest (${filesList.size} files)", color = Color(0xFF90CAF9), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Download Package Manifest (${filesList.size} ${if (filesList.size == 1) "file" else "files"})",
+                                color = Color(0xFF90CAF9),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
                             Icon(
                                 if (manifestExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                                 contentDescription = null,
@@ -606,12 +615,30 @@ fun ModelDetailsScreen(
                         AnimatedVisibility(visible = manifestExpanded) {
                             Column(modifier = Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 filesList.forEach { f ->
-                                    ManifestFileLabel(
-                                        path = f.path.ifBlank { f.downloadUrl },
-                                        nameColor = Color(0xFFB0BEC5),
-                                        nameSize = 11.sp,
-                                        bullet = true,
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        ManifestFileLabel(
+                                            path = f.path.ifBlank { f.downloadUrl },
+                                            modifier = Modifier.weight(1f).clipToBounds(),
+                                            nameColor = Color(0xFFB0BEC5),
+                                            nameSize = 11.sp,
+                                            bullet = true,
+                                            nameMaxLines = 2,
+                                        )
+                                        val sizeLabel = HubSearch.sizeText(f.sizeBytes)
+                                        if (sizeLabel.isNotBlank()) {
+                                            Text(
+                                                sizeLabel,
+                                                color = Color(0xFFAAAAAA),
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(start = 8.dp),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

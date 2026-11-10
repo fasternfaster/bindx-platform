@@ -432,6 +432,86 @@ class HubSearchTest {
     }
 
     @Test
+    fun otherChipLitertKeepsItsOwnFileSize() {
+        val repo = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/"
+        val filled = HubSearch.applyFileSizes(
+            listOf(
+                ModelVariant(
+                    quant = "Qwen3-0.6B.litertlm",
+                    format = "LiteRT",
+                    sizeText = "",
+                    downloadUrl = repo + "Qwen3-0.6B.litertlm",
+                ),
+                ModelVariant(
+                    quant = "Qwen3-0.6B.mediatek.mt6993.litertlm",
+                    format = "other chip",
+                    sizeText = "",
+                    downloadUrl = repo + "Qwen3-0.6B.mediatek.mt6993.litertlm",
+                ),
+                ModelVariant(
+                    quant = "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm",
+                    format = "LiteRT",
+                    sizeText = "",
+                    downloadUrl = repo + "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm",
+                ),
+            ),
+            mapOf(
+                "Qwen3-0.6B.litertlm" to 613_722_264L,
+                "Qwen3-0.6B.mediatek.mt6993.litertlm" to 1_202_913_280L,
+                "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm" to 343_490_560L,
+            ),
+        )
+        assertEquals("585 MB", filled[0].sizeText)
+        assertEquals("1.1 GB", filled[1].sizeText)
+        assertEquals("328 MB", filled[2].sizeText)
+    }
+
+    @Test
+    fun otherChipGgufStillSumsShards() {
+        val filled = HubSearch.applyFileSizes(
+            listOf(
+                ModelVariant(
+                    quant = "Q4_K_M",
+                    format = "other chip",
+                    sizeText = "",
+                    downloadUrl = "https://huggingface.co/acme/m/resolve/main/sm8650/model-Q4_K_M-00001-of-00002.gguf",
+                    packageFiles = listOf(
+                        PackageFile(
+                            "sm8650/model-Q4_K_M-00002-of-00002.gguf",
+                            "https://huggingface.co/acme/m/resolve/main/sm8650/model-Q4_K_M-00002-of-00002.gguf",
+                        ),
+                    ),
+                ),
+            ),
+            mapOf(
+                "sm8650/model-Q4_K_M-00001-of-00002.gguf" to 1000L,
+                "sm8650/model-Q4_K_M-00002-of-00002.gguf" to 3000L,
+            ),
+        )
+        assertEquals(4000L, filled.single().sizeBytes)
+        assertEquals(3000L, filled.single().packageFiles.single().sizeBytes)
+    }
+
+    @Test
+    fun detailsListsASingleWeightWithItsSize() {
+        val variant = ModelVariant(
+            quant = "Qwen3-0.6B.litertlm",
+            format = "LiteRT",
+            sizeText = "585 MB",
+            sizeBytes = 613_722_264L,
+            downloadUrl = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm",
+        )
+        val files = HubSearch.detailPackageFiles(variant)
+        assertEquals(listOf("Qwen3-0.6B.litertlm"), files.map { it.path })
+        assertEquals(613_722_264L, files.single().sizeBytes)
+        val overlaid = HubSearch.withFileSizes(
+            listOf(files.single().copy(sizeBytes = 0L)),
+            mapOf("Qwen3-0.6B.litertlm" to 613_722_264L),
+        )
+        assertEquals(613_722_264L, overlaid.single().sizeBytes)
+    }
+
+    @Test
     fun detailsListsTheWeightThenTheMatchingProjector() {
         val variant = ModelVariant(
             quant = "Q4_K_M",

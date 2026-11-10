@@ -251,21 +251,26 @@ internal object HubSearch {
 
     /**
      * A GGUF quant shows the sum of its weight shards. An mmproj beside it is not added.
-     * LiteRT and GGML show that file. Any other pack shows the sum of its files.
-     * Paths the tree did not return stay blank.
+     * LiteRT and GGML show that file. A file marked other chip follows the same rule:
+     * a GGUF still sums its shards, and any other weight shows that file.
+     * Any other pack shows the sum of its files.
+     * Paths the tree did not return stay blank. Each companion keeps its own size.
      */
     fun applyFileSizes(variants: List<ModelVariant>, sizes: Map<String, Long>): List<ModelVariant> {
         if (sizes.isEmpty()) return variants
         return variants.map { variant ->
             val own = repoPath(variant.downloadUrl)
             val ownSize = sizes[own] ?: 0L
-            val total = when (variant.format) {
-                "GGUF", "other chip" -> weightShardBytes(own, variant, sizes)
-                "LiteRT", "GGML" -> ownSize
+            val stamped = withFileSizes(variant.packageFiles, sizes)
+            val sized = if (stamped == variant.packageFiles) variant else variant.copy(packageFiles = stamped)
+            val total = when {
+                sized.format == "GGUF" || (sized.format == "other chip" && isGgufLeaf(own.substringAfterLast('/').lowercase())) ->
+                    weightShardBytes(own, sized, sizes)
+                sized.format == "LiteRT" || sized.format == "GGML" || sized.format == "other chip" -> ownSize
                 else -> {
                     val paths = buildList {
                         if (own.isNotEmpty()) add(own)
-                        variant.packageFiles.forEach { file ->
+                        sized.packageFiles.forEach { file ->
                             val path = file.path.ifBlank { repoPath(file.downloadUrl) }
                             if (path.isNotEmpty()) add(path)
                         }
@@ -273,7 +278,7 @@ internal object HubSearch {
                     paths.sumOf { sizes[it] ?: 0L }
                 }
             }
-            if (total <= 0L) variant else variant.copy(sizeBytes = total, sizeText = sizeText(total))
+            if (total <= 0L) sized else sized.copy(sizeBytes = total, sizeText = sizeText(total))
         }
     }
 
@@ -345,20 +350,44 @@ internal object HubSearch {
         return files.firstOrNull { (it.path.ifBlank { repoPath(it.downloadUrl) }) in chosen }
     }
 
-    /** Weight first, then companions. A quant with no companion stays off the details list. */
+    /** Weight first, then companions. A quant with only the weight still lists that file. */
     fun detailPackageFiles(variant: ModelVariant): List<PackageFile> {
-        if (variant.packageFiles.isEmpty()) return emptyList()
         val weightPath = repoPath(variant.downloadUrl)
-        val weight = if (weightPath.isNotEmpty() && !GgufMetadata.isMmprojPath(weightPath)) {
-            listOf(PackageFile(weightPath, variant.downloadUrl, variant.sizeBytes))
-        } else {
-            emptyList()
+        val weight = when {
+            weightPath.isNotEmpty() && !GgufMetadata.isMmprojPath(weightPath) ->
+                listOf(PackageFile(weightPath, variant.downloadUrl, primaryWeightBytes(variant, weightPath)))
+            variant.packageFiles.isEmpty() && variant.downloadUrl.isNotBlank() -> {
+                val name = variant.downloadUrl.substringBefore('?').substringBefore('#').substringAfterLast('/')
+                if (name.isEmpty()) emptyList() else listOf(PackageFile(name, variant.downloadUrl, weightBytes(variant)))
+            }
+            else -> emptyList()
         }
         val rest = variant.packageFiles.filter { file ->
             val path = file.path.ifBlank { repoPath(file.downloadUrl) }
             weight.none { it.path == path }
         }
         return weight + rest
+    }
+
+    /** Tree sizes replace a blank or summed row. A path the tree did not return keeps its size. */
+    fun withFileSizes(files: List<PackageFile>, sizes: Map<String, Long>): List<PackageFile> {
+        if (sizes.isEmpty() || files.isEmpty()) return files
+        return files.map { file ->
+            val path = file.path.ifBlank { repoPath(file.downloadUrl) }
+            val bytes = sizes[path] ?: 0L
+            if (bytes > 0L && file.sizeBytes != bytes) file.copy(sizeBytes = bytes) else file
+        }
+    }
+
+    /** The weight file's own size. A lone file uses the quant total. A pack does not. */
+    private fun primaryWeightBytes(variant: ModelVariant, weightPath: String): Long {
+        val listed = variant.packageFiles.firstOrNull { file ->
+            val path = file.path.ifBlank { repoPath(file.downloadUrl) }
+            path == weightPath && file.sizeBytes > 0L
+        }
+        if (listed != null) return listed.sizeBytes
+        if (variant.packageFiles.isEmpty()) return weightBytes(variant)
+        return 0L
     }
 
     fun fileNameAndFolder(path: String): Pair<String, String?> {
