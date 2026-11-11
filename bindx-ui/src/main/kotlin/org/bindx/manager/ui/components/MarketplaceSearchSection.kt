@@ -116,6 +116,13 @@ fun MarketplaceSearchSection(
                     onClick = { onQueryChange(query.copy(format = format, search = draft.trim())) },
                 )
             }
+            BrowseChip(
+                label = "Compatible",
+                selected = query.compatibleOnly,
+                onClick = {
+                    onQueryChange(query.copy(compatibleOnly = !query.compatibleOnly, search = draft.trim()))
+                },
+            )
         }
         Spacer(modifier = Modifier.height(4.dp))
         ChipRow {

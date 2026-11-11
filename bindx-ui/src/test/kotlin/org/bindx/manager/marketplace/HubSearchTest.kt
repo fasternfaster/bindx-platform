@@ -25,6 +25,7 @@ class HubSearchTest {
         assertTrue(text.contains("direction=-1"))
         assertTrue(text.contains("limit=25"))
         assertTrue(text.contains("full=true"))
+        assertTrue(LiveQuery().compatibleOnly)
         assertFalse(text.contains("whisper.cpp"))
         assertFalse(text.contains("image-text-to-text"))
 
@@ -595,6 +596,60 @@ class HubSearchTest {
         )
         assertEquals(RamFit.OVER, HubSearch.ramFit(listOf(932_857_760L to WeightKind.OTHER), twelveGig))
         assertEquals(RamFit.UNKNOWN, HubSearch.ramFit(emptyList(), twelveGig))
+    }
+
+    @Test
+    fun anExcludedModelNamesTheArchitectureOrTheMemoryLimit() {
+        val raon = WeightClass(WeightKind.OTHER, architecture = "raon1nano", unsupportedArchitecture = true)
+        val mtp = WeightClass(WeightKind.OTHER, architecture = "raon1nano", unsupportedArchitecture = true)
+        assertEquals(
+            Exclusion(HubSearch.ARCHITECTURE_LABEL, "This runtime does not open architecture raon1nano."),
+            HubSearch.exclusionReason(listOf(2_080_000_000L to raon, 2_150_000_000L to mtp), twelveGig),
+        )
+        val two = listOf(
+            100L to WeightClass(WeightKind.OTHER, "raon1nano", unsupportedArchitecture = true),
+            200L to WeightClass(WeightKind.OTHER, "deepseek4-vision", unsupportedArchitecture = true),
+        )
+        assertEquals(
+            Exclusion(HubSearch.ARCHITECTURE_LABEL, "This runtime does not open architectures raon1nano, deepseek4-vision."),
+            HubSearch.exclusionReason(two, twelveGig),
+        )
+        assertEquals(
+            Exclusion(HubSearch.FILES_LABEL, HubSearch.NO_MODEL_EXCLUSION),
+            HubSearch.exclusionReason(listOf(100L to WeightClass(WeightKind.OTHER)), twelveGig),
+        )
+        assertEquals(
+            Exclusion(HubSearch.SIZE_LABEL, HubSearch.RAM_EXCLUSION),
+            HubSearch.exclusionReason(
+                listOf(40L * 1024 * 1024 * 1024 to WeightClass(WeightKind.TEXT_MODEL, "llama")),
+                twelveGig,
+            ),
+        )
+        assertNull(
+            HubSearch.exclusionReason(
+                listOf(4L * 1024 * 1024 * 1024 to WeightClass(WeightKind.TEXT_MODEL, "qwen2")),
+                twelveGig,
+            ),
+        )
+        assertNull(
+            HubSearch.exclusionReason(
+                listOf(
+                    100L to WeightClass(WeightKind.UNKNOWN),
+                    40L * 1024 * 1024 * 1024 to WeightClass(WeightKind.TEXT_MODEL, "llama"),
+                ),
+                twelveGig,
+            ),
+        )
+
+        val model = catalogModel(listOf(sizedVariant("Q4_K_M", "raon-1-nano-Q4_K_M.gguf", 0L)))
+        val sizes = mapOf("raon-1-nano-Q4_K_M.gguf" to 2_080_000_000L)
+        assertNull(HubSearch.retainFitting(model, sizes, soc, twelveGig) { WeightKind.OTHER })
+        val shown = HubSearch.retainClassified(model, sizes, soc, twelveGig, includeExcluded = true) {
+            WeightClass(WeightKind.OTHER, architecture = "raon1nano", unsupportedArchitecture = true)
+        }
+        assertEquals(HubSearch.ARCHITECTURE_LABEL, shown?.incompatibleLabel)
+        assertEquals("This runtime does not open architecture raon1nano.", shown?.incompatibleReason)
+        assertEquals("Q4_K_M", shown?.variants?.single()?.quant)
     }
 
     @Test

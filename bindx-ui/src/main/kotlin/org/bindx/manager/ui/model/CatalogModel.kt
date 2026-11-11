@@ -61,6 +61,13 @@ data class CatalogModel(
     val verified: Boolean = false,
     /** A live Hub model that is not in model_catalog.json. The download confirms the file list first. */
     val confirmDownload: Boolean = false,
+    /**
+     * Short cause on the live-search warning, such as Size or Architecture.
+     * Null when the card is a normal result. Set only while Compatible is off.
+     */
+    val incompatibleLabel: String? = null,
+    /** The explanation shown when that warning is tapped. */
+    val incompatibleReason: String? = null,
     /** Lowercase SHA-256 of the primary weight, the Hugging Face LFS oid. */
     val sha256: String = "",
     /** Weight filename for a file that is not in the catalog. Used to search Hugging Face. */

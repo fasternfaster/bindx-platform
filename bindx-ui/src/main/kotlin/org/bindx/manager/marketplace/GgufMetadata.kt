@@ -30,6 +30,17 @@ internal enum class WeightKind {
     UNKNOWN,
 }
 
+/**
+ * A decided GGUF header.
+ * [unsupportedArchitecture] is set when [architecture] is not one this runtime opens and the
+ * file is a model, or its type has not been read yet.
+ */
+internal data class WeightClass(
+    val kind: WeightKind,
+    val architecture: String = "",
+    val unsupportedArchitecture: Boolean = false,
+)
+
 internal object GgufMetadata {
     private const val GGUF_MAGIC = 0x46554747
     private const val MAX_KV = 4096
@@ -140,24 +151,27 @@ internal object GgufMetadata {
      * or once it is one, so a vocabulary array that does not fit in [bytes] is still decided.
      * A file with no tensors is [WeightKind.OTHER]. A short read that has not decided is [WeightKind.UNKNOWN].
      */
-    fun classifyWeight(bytes: ByteArray): WeightKind {
-        if (bytes.isEmpty()) return WeightKind.UNKNOWN
+    fun classifyWeight(bytes: ByteArray): WeightKind = inspectWeight(bytes).kind
+
+    /** Same read as [classifyWeight], keeping the architecture when the file is not a text model. */
+    fun inspectWeight(bytes: ByteArray): WeightClass {
+        if (bytes.isEmpty()) return WeightClass(WeightKind.UNKNOWN)
         val cursor = Cursor(bytes)
-        val magic = cursor.u32() ?: return WeightKind.UNKNOWN
-        if (magic.toInt() != GGUF_MAGIC) return WeightKind.UNKNOWN
-        val version = cursor.u32() ?: return WeightKind.UNKNOWN
-        if (version < 2L || version > 3L) return WeightKind.UNKNOWN
-        val tensorCount = cursor.u64() ?: return WeightKind.UNKNOWN
-        if (tensorCount < 0L) return WeightKind.UNKNOWN
-        if (tensorCount == 0L) return WeightKind.OTHER
-        val kvCount = cursor.u64() ?: return WeightKind.UNKNOWN
-        if (kvCount < 0L || kvCount > MAX_KV) return WeightKind.UNKNOWN
+        val magic = cursor.u32() ?: return WeightClass(WeightKind.UNKNOWN)
+        if (magic.toInt() != GGUF_MAGIC) return WeightClass(WeightKind.UNKNOWN)
+        val version = cursor.u32() ?: return WeightClass(WeightKind.UNKNOWN)
+        if (version < 2L || version > 3L) return WeightClass(WeightKind.UNKNOWN)
+        val tensorCount = cursor.u64() ?: return WeightClass(WeightKind.UNKNOWN)
+        if (tensorCount < 0L) return WeightClass(WeightKind.UNKNOWN)
+        if (tensorCount == 0L) return WeightClass(WeightKind.OTHER)
+        val kvCount = cursor.u64() ?: return WeightClass(WeightKind.UNKNOWN)
+        if (kvCount < 0L || kvCount > MAX_KV) return WeightClass(WeightKind.UNKNOWN)
 
         var architecture: String? = null
         var fileType: String? = null
         var finished = true
         for (i in 0 until kvCount) {
-            weightKind(architecture, fileType)?.let { return it }
+            weightKind(architecture, fileType)?.let { return weightClass(it, architecture, fileType) }
             val key = cursor.string()
             if (key == null) {
                 finished = false
@@ -191,8 +205,22 @@ internal object GgufMetadata {
                 }
             }
         }
-        weightKind(architecture, fileType)?.let { return it }
-        return if (finished) WeightKind.OTHER else WeightKind.UNKNOWN
+        weightKind(architecture, fileType)?.let { return weightClass(it, architecture, fileType) }
+        return if (finished) {
+            weightClass(WeightKind.OTHER, architecture, fileType)
+        } else {
+            WeightClass(WeightKind.UNKNOWN)
+        }
+    }
+
+    private fun weightClass(kind: WeightKind, architecture: String?, fileType: String?): WeightClass {
+        val name = architecture?.trim().orEmpty()
+        val modelFile = fileType == null || fileType.equals("model", ignoreCase = true)
+        val unsupported = kind == WeightKind.OTHER &&
+            name.isNotEmpty() &&
+            modelFile &&
+            !ModalityCompatibility.isTextArchitecture(name)
+        return WeightClass(kind, name, unsupported)
     }
 
     /** A decided class, or null while architecture or type is still unread. */

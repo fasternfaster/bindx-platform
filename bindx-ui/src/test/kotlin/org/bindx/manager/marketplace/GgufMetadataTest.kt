@@ -93,6 +93,15 @@ class GgufMetadataTest {
                 },
             ),
         )
+        val raon = GgufMetadata.inspectWeight(
+            gguf(2) {
+                kvString("general.architecture", "raon1nano")
+                kvString("general.type", "model")
+            },
+        )
+        assertEquals(WeightKind.OTHER, raon.kind)
+        assertEquals("raon1nano", raon.architecture)
+        assertTrue(raon.unsupportedArchitecture)
         assertEquals(
             WeightKind.OTHER,
             GgufMetadata.classifyWeight(

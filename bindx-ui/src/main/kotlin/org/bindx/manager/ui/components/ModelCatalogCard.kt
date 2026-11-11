@@ -119,6 +119,7 @@ fun ModelCatalogCard(
     var showQuantDialog by remember { mutableStateOf(false) }
     var showManifest by remember { mutableStateOf(false) }
     var showRamEstimator by remember { mutableStateOf(false) }
+    var showIncompatible by remember { mutableStateOf(false) }
 
     val formatLabel = remember(selectedVariant.format, model) {
         selectedVariant.format.ifBlank { model.detectFormat() }
@@ -208,18 +209,32 @@ fun ModelCatalogCard(
             .clickable(enabled = onOpenDetails != null) { onOpenDetails?.invoke() },
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            // Line 1: Header (repo author, then model name + modality badge)
+            // Line 1: author and compatibility badge, then the model name and modality badge
             val authorLabel = catalogRepoAuthor(model.author, repoId)
+            val incompatibleLabel = model.incompatibleLabel?.trim().orEmpty()
             Column(modifier = Modifier.fillMaxWidth()) {
-                if (authorLabel.isNotEmpty()) {
-                    Text(
-                        text = authorLabel,
-                        color = Color(0xFFB0BEC5),
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(bottom = 1.dp),
-                    )
+                if (authorLabel.isNotEmpty() || incompatibleLabel.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = authorLabel,
+                            color = Color(0xFFB0BEC5),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (incompatibleLabel.isNotEmpty()) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            IncompatibleBadge(
+                                label = incompatibleLabel,
+                                onClick = { showIncompatible = true },
+                            )
+                        }
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -581,6 +596,14 @@ fun ModelCatalogCard(
         )
     }
 
+    if (showIncompatible) {
+        InfoTooltipDialog(
+            title = "Not compatible: ${model.incompatibleLabel.orEmpty()}",
+            infoText = model.incompatibleReason.orEmpty(),
+            onDismiss = { showIncompatible = false },
+        )
+    }
+
     if (showHfAuthDialog) {
         HuggingFaceAuthDialog(
             modelName = model.name,
@@ -590,6 +613,35 @@ fun ModelCatalogCard(
                 hasHfToken = app?.vault?.hasHfToken() == true
             },
         )
+    }
+}
+
+@Composable
+private fun IncompatibleBadge(label: String, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = Color(0x33FFB74D),
+        border = BorderStroke(1.dp, Color(0xFFFFB74D)),
+        modifier = Modifier.clickable(onClick = onClick),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+        ) {
+            Icon(
+                Icons.Default.Warning,
+                contentDescription = "Not compatible: $label",
+                tint = Color(0xFFFFB74D),
+                modifier = Modifier.size(10.dp),
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+            Text(
+                text = label,
+                color = Color(0xFFFFB74D),
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.sp,
+            )
+        }
     }
 }
 

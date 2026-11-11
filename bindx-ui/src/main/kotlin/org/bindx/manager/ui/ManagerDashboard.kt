@@ -152,6 +152,7 @@ fun ManagerDashboard(
         liveJob?.cancel()
         val repos = catalog.mapNotNull { model -> model.hfRepo.ifBlank { null } }.toSet()
         val ramBytes = deviceRamBytes
+        val compatibleOnly = liveQuery.compatibleOnly
         val job = coroutineScope.launch {
             isSearchingLive = true
             liveModels = emptyList()
@@ -167,13 +168,18 @@ fun ManagerDashboard(
                     val page = HuggingFaceMarketplace.fetchLivePage(pageUrl, detectedSoc, repos)
                     if (!isActive || token != liveSearchToken[0]) return@launch
                     val slots = arrayOfNulls<CatalogModel>(page.models.size)
-                    val kept = HuggingFaceMarketplace.applyDeviceRam(page.models, detectedSoc, ramBytes) { index, model ->
+                    val kept = HuggingFaceMarketplace.applyDeviceRam(
+                        page.models,
+                        detectedSoc,
+                        ramBytes,
+                        compatibleOnly,
+                    ) { index, model ->
                         if (!isActive || token != liveSearchToken[0]) return@applyDeviceRam
                         liveModels = HubSearch.publishKept(slots, index, model)
                     }
                     if (!isActive || token != liveSearchToken[0]) return@launch
                     val hasNext = !page.nextUrl.isNullOrBlank()
-                    if (HubSearch.skipFilteredPage(page.models.size, kept.size, skips, hasNext)) {
+                    if (compatibleOnly && HubSearch.skipFilteredPage(page.models.size, kept.size, skips, hasNext)) {
                         skips++
                         pageUrl = page.nextUrl
                         liveModels = emptyList()
@@ -821,7 +827,7 @@ fun ManagerDashboard(
                                     item {
                                         Box(sideGutter) {
                                             androidx.compose.material3.Text(
-                                                "Nothing on this page fits this phone's RAM.",
+                                                "Nothing on this page can run on this phone. Turn Compatible off to see those models.",
                                                 color = Color(0xFFB0BEC5),
                                                 fontSize = 13.sp,
                                                 modifier = Modifier.padding(vertical = 8.dp),

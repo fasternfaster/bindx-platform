@@ -46,6 +46,8 @@ data class LiveQuery(
     val search: String = "",
     val sort: LiveSort = LiveSort.DOWNLOADS,
     val ascending: Boolean = false,
+    /** When true, a repository this runtime cannot open is left off the page. */
+    val compatibleOnly: Boolean = true,
 )
 
 internal data class HubListItem(
@@ -73,6 +75,12 @@ internal data class RamCandidate(
     val bytes: Long,
     val path: String,
     val gguf: Boolean,
+)
+
+/** Short badge and the sentence shown when that badge is tapped. */
+internal data class Exclusion(
+    val label: String,
+    val detail: String,
 )
 
 /** One-page Hub browse. The server sorts and pages. File names come back on the same response. */
@@ -376,6 +384,49 @@ internal object HubSearch {
         return if (blocked) RamFit.UNKNOWN else RamFit.OVER
     }
 
+    const val SIZE_LABEL = "Size"
+    const val ARCHITECTURE_LABEL = "Architecture"
+    const val FILES_LABEL = "Files"
+    const val RAM_EXCLUSION = "The smallest model quantization offered is too large for this device's memory."
+    const val NO_MODEL_EXCLUSION = "None of the files in this repository are a model this runtime opens."
+
+    /**
+     * Why a page row cannot run, using the same walk as [ramFit].
+     * Null when a text model fits, or when a smaller file was not read.
+     * [Exclusion.label] is the short badge text. [Exclusion.detail] is the dialog body.
+     */
+    fun exclusionReason(reads: List<Pair<Long, WeightClass>>, ramBytes: Long): Exclusion? {
+        val ordered = reads.filter { it.first > 0L }.sortedBy { it.first }
+        if (ordered.isEmpty()) return null
+        var blocked = false
+        val unsupported = linkedSetOf<String>()
+        for ((bytes, weight) in ordered) {
+            when (weight.kind) {
+                WeightKind.OTHER -> {
+                    if (weight.unsupportedArchitecture && weight.architecture.isNotBlank()) {
+                        unsupported += weight.architecture
+                    }
+                }
+
+                WeightKind.UNKNOWN -> blocked = true
+
+                WeightKind.TEXT_MODEL -> {
+                    if (blocked) return null
+                    return if (overDeviceRam(bytes, ramBytes)) Exclusion(SIZE_LABEL, RAM_EXCLUSION) else null
+                }
+            }
+        }
+        if (blocked) return null
+        if (unsupported.isEmpty()) return Exclusion(FILES_LABEL, NO_MODEL_EXCLUSION)
+        val names = unsupported.joinToString(", ")
+        val detail = if (unsupported.size == 1) {
+            "This runtime does not open architecture $names."
+        } else {
+            "This runtime does not open architectures $names."
+        }
+        return Exclusion(ARCHITECTURE_LABEL, detail)
+    }
+
     /** GGUF groups and non-GGUF packs, smallest first. A GGUF candidate's path is its first shard. */
     fun ramCandidates(repoId: String, sizes: Map<String, Long>, deviceSoc: String): List<RamCandidate> {
         if (repoId.isBlank() || sizes.isEmpty()) return emptyList()
@@ -408,6 +459,22 @@ internal object HubSearch {
         deviceSoc: String,
         ramBytes: Long,
         kindOf: (String) -> WeightKind = { WeightKind.UNKNOWN },
+    ): CatalogModel? = retainClassified(model, sizes, deviceSoc, ramBytes, includeExcluded = false) { path ->
+        WeightClass(kindOf(path))
+    }
+
+    /**
+     * [retainFitting], and when [includeExcluded] is true a repository that cannot run stays,
+     * with [CatalogModel.incompatibleReason] set. Its filename quants stay when every header
+     * was something other than a text model.
+     */
+    fun retainClassified(
+        model: CatalogModel,
+        sizes: Map<String, Long>,
+        deviceSoc: String,
+        ramBytes: Long,
+        includeExcluded: Boolean,
+        classOf: (String) -> WeightClass,
     ): CatalogModel? {
         if (sizes.isEmpty() || model.hfRepo.isBlank()) {
             return withSelection(model, markRecommended(model.variants, deviceSoc, ramBytes))
@@ -417,16 +484,26 @@ internal object HubSearch {
             return withSelection(model, markRecommended(model.variants, deviceSoc, ramBytes))
         }
         val walk = RamWalk(ramBytes)
+        val reads = mutableListOf<Pair<Long, WeightClass>>()
         val kinds = linkedMapOf<String, WeightKind>()
         for (candidate in candidates) {
-            val kind = if (candidate.gguf) kindOf(candidate.path) else WeightKind.TEXT_MODEL
-            kinds[candidate.path] = kind
-            if (walk.add(candidate.bytes, kind)) break
+            val weight = if (candidate.gguf) classOf(candidate.path) else WeightClass(WeightKind.TEXT_MODEL)
+            reads += candidate.bytes to weight
+            kinds[candidate.path] = weight.kind
+            if (walk.add(candidate.bytes, weight.kind)) break
         }
-        if (walk.fit() == RamFit.OVER) return null
+        val over = walk.fit() == RamFit.OVER
+        if (over && !includeExcluded) return null
         val shown = variantsFromHeaders(model.hfRepo, sizes, deviceSoc, kinds)
-        val marked = markRecommended(applyFileSizes(shown, sizes), deviceSoc, ramBytes)
-        return withSelection(model, marked)
+        val visible = applyFileSizes(if (shown.isNotEmpty()) shown else model.variants, sizes)
+        val marked = markRecommended(visible, deviceSoc, ramBytes)
+        val selected = withSelection(model, marked)
+        if (!over) return selected
+        val exclusion = exclusionReason(reads, ramBytes) ?: Exclusion(FILES_LABEL, NO_MODEL_EXCLUSION)
+        return selected.copy(
+            incompatibleLabel = exclusion.label,
+            incompatibleReason = exclusion.detail,
+        )
     }
 
     /** Asks for header classes until a confirmed text model is over RAM. */

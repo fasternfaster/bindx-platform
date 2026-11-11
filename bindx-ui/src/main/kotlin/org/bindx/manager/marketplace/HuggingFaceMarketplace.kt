@@ -34,7 +34,7 @@ object HuggingFaceMarketplace {
     private val fileCache = ConcurrentHashMap<String, List<RepoFile>>()
     private val headerCache = ConcurrentHashMap<String, ProjectorHeader>()
     private val modelHeaderCache = ConcurrentHashMap<String, ModelHeader>()
-    private val weightKindCache = ConcurrentHashMap<String, WeightKind>()
+    private val weightKindCache = ConcurrentHashMap<String, WeightClass>()
     private val litertCache = ConcurrentHashMap<String, LitertSections>()
     private val modalityCache = ConcurrentHashMap<String, List<String>>()
     private const val GGUF_PREFIX_BYTES = 1024 * 1024
@@ -178,15 +178,17 @@ object HuggingFaceMarketplace {
     }
 
     /**
-     * Drops a live row whose smallest text-model quant is larger than [ramBytes].
+     * Drops a live row this runtime cannot open when [compatibleOnly] is true.
      * The class comes from the GGUF header of the first shard. A header that cannot
      * be read keeps the row. A LiteRT, GGML, or ONNX file counts at its own size.
-     * [onKept] runs as soon as that row fits, before the other rows on the page finish.
+     * With [compatibleOnly] false, a dropped row stays and carries the reason.
+     * [onKept] runs as soon as that row is kept, before the other rows on the page finish.
      */
     suspend fun applyDeviceRam(
         models: List<CatalogModel>,
         deviceSoc: String,
         ramBytes: Long,
+        compatibleOnly: Boolean = true,
         onKept: (Int, CatalogModel) -> Unit = { _, _ -> },
     ): List<CatalogModel> = coroutineScope {
         val gate = Semaphore(6)
@@ -195,8 +197,14 @@ object HuggingFaceMarketplace {
                 val kept = gate.withPermit {
                     val sizes = if (model.hfRepo.isBlank()) emptyMap() else fetchFileSizes(model.hfRepo)
                     val kinds = readCandidateKinds(model.hfRepo, sizes, deviceSoc, ramBytes)
-                    HubSearch.retainFitting(model, sizes, deviceSoc, ramBytes) { path ->
-                        kinds[path] ?: WeightKind.UNKNOWN
+                    HubSearch.retainClassified(
+                        model,
+                        sizes,
+                        deviceSoc,
+                        ramBytes,
+                        includeExcluded = !compatibleOnly,
+                    ) { path ->
+                        kinds[path] ?: WeightClass(WeightKind.UNKNOWN)
                     }
                 }
                 if (kept != null) onKept(index, kept)
@@ -211,19 +219,19 @@ object HuggingFaceMarketplace {
         sizes: Map<String, Long>,
         deviceSoc: String,
         ramBytes: Long,
-    ): Map<String, WeightKind> {
+    ): Map<String, WeightClass> {
         if (repoId.isBlank() || sizes.isEmpty()) return emptyMap()
         val walk = HubSearch.RamWalk(ramBytes)
-        val kinds = linkedMapOf<String, WeightKind>()
+        val kinds = linkedMapOf<String, WeightClass>()
         for (candidate in HubSearch.ramCandidates(repoId, sizes, deviceSoc)) {
             coroutineContext.ensureActive()
-            val kind = if (candidate.gguf) {
-                readWeightKind(HubSearch.resolveUrl(repoId, candidate.path))
+            val weight = if (candidate.gguf) {
+                readWeightClass(HubSearch.resolveUrl(repoId, candidate.path))
             } else {
-                WeightKind.TEXT_MODEL
+                WeightClass(WeightKind.TEXT_MODEL)
             }
-            kinds[candidate.path] = kind
-            if (walk.add(candidate.bytes, kind)) break
+            kinds[candidate.path] = weight
+            if (walk.add(candidate.bytes, weight.kind)) break
         }
         return kinds
     }
@@ -232,19 +240,19 @@ object HuggingFaceMarketplace {
      * Header class of the GGUF at [url]. [WeightKind.UNKNOWN] is not cached.
      * A failed read is [WeightKind.UNKNOWN].
      */
-    internal suspend fun readWeightKind(url: String): WeightKind = withContext(Dispatchers.IO) {
+    internal suspend fun readWeightClass(url: String): WeightClass = withContext(Dispatchers.IO) {
         val clean = url.trim()
-        if (clean.isBlank()) return@withContext WeightKind.UNKNOWN
+        if (clean.isBlank()) return@withContext WeightClass(WeightKind.UNKNOWN)
         weightKindCache[clean]?.let { return@withContext it }
-        val kind = try {
-            GgufMetadata.classifyWeight(httpGetPrefix(clean, GGUF_PREFIX_BYTES))
+        val weight = try {
+            GgufMetadata.inspectWeight(httpGetPrefix(clean, GGUF_PREFIX_BYTES))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            WeightKind.UNKNOWN
+            WeightClass(WeightKind.UNKNOWN)
         }
-        if (kind != WeightKind.UNKNOWN) weightKindCache[clean] = kind
-        kind
+        if (weight.kind != WeightKind.UNKNOWN) weightKindCache[clean] = weight
+        weight
     }
 
     internal suspend fun httpGetWithLink(url: String): Pair<String, String?> {
