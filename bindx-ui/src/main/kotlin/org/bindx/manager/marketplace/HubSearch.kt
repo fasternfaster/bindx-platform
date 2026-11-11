@@ -579,6 +579,7 @@ internal object HubSearch {
 
     fun sizeText(bytes: Long): String {
         if (bytes <= 0L) return ""
+        if (bytes < 1024L) return "$bytes B"
         val gib = bytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
         if (gib >= 1.0) return String.format(java.util.Locale.US, "%.1f GB", gib)
         val mib = bytes.toDouble() / (1024.0 * 1024.0)

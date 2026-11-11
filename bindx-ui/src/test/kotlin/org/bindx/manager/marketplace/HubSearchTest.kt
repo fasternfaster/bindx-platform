@@ -741,6 +741,13 @@ class HubSearchTest {
     }
 
     @Test
+    fun aFileUnderOneKilobyteShowsBytes() {
+        assertEquals("", HubSearch.sizeText(0L))
+        assertEquals("337 B", HubSearch.sizeText(337L))
+        assertEquals("1 KB", HubSearch.sizeText(1024L))
+    }
+
+    @Test
     fun aFilteredPageAdvancesTwiceThenStops() {
         assertTrue(HubSearch.skipFilteredPage(rawCount = 25, fittedCount = 0, skipsUsed = 0, hasNext = true))
         assertTrue(HubSearch.skipFilteredPage(rawCount = 25, fittedCount = 0, skipsUsed = 1, hasNext = true))
