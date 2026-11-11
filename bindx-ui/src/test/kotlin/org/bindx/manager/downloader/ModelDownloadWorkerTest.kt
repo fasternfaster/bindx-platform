@@ -225,6 +225,83 @@ class ModelDownloadWorkerTest {
     }
 
     @Test
+    fun testExecutePackageDownload_addonKeepsExistingManifest(): Unit = runBlocking {
+        val targetDir = FakeDocumentFile("phonon", true)
+        val manifest = targetDir.createFile("application/json", ModelDownloadWorker.MANIFEST_FILE_NAME) as FakeDocumentFile
+        manifest.outputStream.write("""{"id":"phonon"}""".toByteArray())
+        val voices = targetDir.createDirectory("voices") as FakeDocumentFile
+        val existing = voices.createFile("application/octet-stream", "Zoey (US).bin") as FakeDocumentFile
+        existing.outputStream.write(ByteArray(8))
+
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body("alfie-voice".toByteArray().toResponseBody("application/octet-stream".toMediaType()))
+                .build()
+        }.build()
+
+        val success = ModelDownloadWorker.executePackageDownload(
+            httpClient = client,
+            targetDir = targetDir,
+            modelId = "phonon",
+            displayName = "Phonon",
+            entries = listOf(
+                ModelDownloadWorker.PackageFileEntry(
+                    "voices/Alfie (UK).safetensors",
+                    "https://example.com/alfie",
+                    11L,
+                ),
+            ),
+            manifestJson = """{"id":"replaced"}""",
+            sidecarJson = null,
+            createTargetFile = { parent, name -> parent.createFile("application/octet-stream", name) },
+            openOutputStream = { file -> (file as FakeDocumentFile).outputStream },
+            keepExistingManifest = true,
+        )
+
+        assertTrue(success)
+        val kept = targetDir.findFile(ModelDownloadWorker.MANIFEST_FILE_NAME) as FakeDocumentFile
+        assertEquals("""{"id":"phonon"}""", kept.outputStream.toString("UTF-8"))
+        assertEquals(1, targetDir.children.count { it.name == ModelDownloadWorker.MANIFEST_FILE_NAME && !it.isDeleted })
+        assertNotNull(voices.findFile("Alfie (UK).safetensors"))
+        assertNotNull(voices.findFile("Zoey (US).bin"))
+    }
+
+    @Test
+    fun testExecutePackageDownload_addonFailureKeepsExistingManifest(): Unit = runBlocking {
+        val targetDir = FakeDocumentFile("phonon", true)
+        val manifest = targetDir.createFile("application/json", ModelDownloadWorker.MANIFEST_FILE_NAME) as FakeDocumentFile
+        manifest.outputStream.write("""{"id":"phonon"}""".toByteArray())
+
+        val client = OkHttpClient.Builder().addInterceptor { _ ->
+            throw IOException("addon failed")
+        }.build()
+
+        val success = ModelDownloadWorker.executePackageDownload(
+            httpClient = client,
+            targetDir = targetDir,
+            modelId = "phonon",
+            displayName = "Phonon",
+            entries = listOf(
+                ModelDownloadWorker.PackageFileEntry("voices/Alfie (UK).safetensors", "https://example.com/alfie", 11L),
+            ),
+            manifestJson = """{"id":"replaced"}""",
+            sidecarJson = null,
+            createTargetFile = { parent, name -> parent.createFile("application/octet-stream", name) },
+            openOutputStream = { file -> (file as FakeDocumentFile).outputStream },
+            keepExistingManifest = true,
+        )
+
+        assertFalse(success)
+        val kept = targetDir.findFile(ModelDownloadWorker.MANIFEST_FILE_NAME) as FakeDocumentFile
+        assertEquals("""{"id":"phonon"}""", kept.outputStream.toString("UTF-8"))
+        assertNull(ModelDownloadWorker.findNestedDocumentFile(targetDir, "voices/Alfie (UK).safetensors"))
+    }
+
+    @Test
     fun testExecutePackageDownload_networkFailureDeletesPartialFileAndOmitsBindxJson(): Unit = runBlocking {
         val targetDir = FakeDocumentFile("failing-pkg", true)
 

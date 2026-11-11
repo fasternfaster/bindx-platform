@@ -277,28 +277,20 @@ class SafModelLoader(
             val raw = uri.path ?: uriString.removePrefix("file://")
             val dir = java.io.File(decodeUri(raw))
             if (!dir.isDirectory) return emptyList()
-            return dir.listFiles()?.map { stampFile(it, 0) }.orEmpty()
+            return dir.listFiles()?.map { stampFileTree(it, 0) }.orEmpty()
         }
         val root = DocumentFile.fromTreeUri(context, uri) ?: return emptyList()
         return root.listFiles().map { stampDocument(it, 0) }
     }
 
-    private fun stampFile(file: java.io.File, depth: Int): StampNode {
-        val children = if (file.isDirectory && depth < 1) {
-            file.listFiles()?.map { stampFile(it, depth + 1) }.orEmpty()
-        } else {
-            emptyList()
-        }
-        return StampNode(file.name, if (file.isDirectory) 0L else file.length(), children)
-    }
-
     private fun stampDocument(file: DocumentFile, depth: Int): StampNode {
-        val children = if (file.isDirectory && depth < 1) {
+        val name = file.name ?: ""
+        val children = if (stampIncludesChildren(name, file.isDirectory, depth)) {
             runCatching { file.listFiles().map { stampDocument(it, depth + 1) } }.getOrDefault(emptyList())
         } else {
             emptyList()
         }
-        return StampNode(file.name ?: "", if (file.isDirectory) 0L else file.length(), children)
+        return StampNode(name, if (file.isDirectory) 0L else file.length(), children)
     }
 
     fun getConfiguredFolderUris(): Set<String> {

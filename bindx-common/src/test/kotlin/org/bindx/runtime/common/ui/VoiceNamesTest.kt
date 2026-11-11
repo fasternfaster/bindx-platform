@@ -53,4 +53,31 @@ class VoiceNamesTest {
         assertTrue(ariaCandidates.contains("aria"))
         assertTrue(ariaCandidates.contains("Aria"))
     }
+
+    @Test
+    fun testMultiWordNamesKeepSpaces() {
+        val input = listOf(
+            "Morwenna of the Deep.safetensors",
+            "Captain Silas Blackwater.safetensors",
+            "Zoey (US).bin",
+            "Elodie-Rose (UK).bin",
+        )
+        val once = VoiceNames.normalizeAndGroup(input)
+        assertEquals(
+            listOf(
+                "Captain Silas Blackwater (US)",
+                "Morwenna of the Deep (US)",
+                "Zoey (US)",
+                "Elodie-Rose (UK)",
+            ),
+            once,
+        )
+        assertEquals(once, VoiceNames.normalizeAndGroup(once))
+
+        val spaced = VoiceNames.candidateFilenames("Morwenna of the Deep (US)")
+        assertTrue(spaced.contains("Morwenna of the Deep"))
+
+        val hyphenated = VoiceNames.candidateFilenames("Morwenna-Of-The-Deep (US)")
+        assertTrue(hyphenated.contains("Morwenna Of The Deep"))
+    }
 }

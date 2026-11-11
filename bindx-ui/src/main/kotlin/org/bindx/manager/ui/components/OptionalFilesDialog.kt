@@ -37,8 +37,9 @@ import org.bindx.manager.ui.model.OptionalFile
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 /**
- * Lets the user add catalog optional files to a package download, one at a time or all of them.
- * Leaving every box unchecked downloads the required files only.
+ * Lets the user add catalog optional files, one at a time or all of them.
+ * [installedPaths] are already in the model folder. They stay checked and are not downloaded again.
+ * Leaving every other box unchecked confirms nothing.
  */
 @Composable
 fun OptionalFilesDialog(
@@ -46,11 +47,12 @@ fun OptionalFilesDialog(
     description: String,
     files: List<OptionalFile>,
     confirmLabel: String,
+    installedPaths: Set<String> = emptySet(),
     onConfirm: (List<OptionalFile>) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var checked by remember(files) { mutableStateOf(emptySet<String>()) }
-    val chosen = files.filter { it.path in checked }
+    val chosen = files.filter { it.path in checked && it.path !in installedPaths }
     val bytes = chosen.sumOf { it.sizeBytes }
     val summary = if (chosen.isEmpty()) {
         "None selected"
@@ -115,12 +117,25 @@ fun OptionalFilesDialog(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = { checked = files.map { it.path }.toSet() }) {
+                    TextButton(onClick = {
+                        checked = files.map { it.path }.filter { it !in installedPaths }.toSet()
+                    }) {
                         Text("Select all", color = Color(0xFF00E676), fontSize = 12.sp)
                     }
                     TextButton(onClick = { checked = emptySet() }) {
                         Text("Clear", color = Color(0xFFAAAAAA), fontSize = 12.sp)
+                    }
+                    if (installedPaths.isNotEmpty()) {
+                        Text(
+                            "${installedPaths.size} already in this model",
+                            color = Color(0xFF00E676),
+                            fontSize = 11.sp,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
                 HorizontalDivider(color = Color(0xFF333333))
@@ -131,19 +146,24 @@ fun OptionalFilesDialog(
                         .padding(end = 8.dp),
                 ) {
                     files.forEach { file ->
+                        val installed = file.path in installedPaths
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Checkbox(
-                                checked = file.path in checked,
+                                checked = installed || file.path in checked,
                                 onCheckedChange = { on ->
+                                    if (installed) return@Checkbox
                                     checked = if (on) checked + file.path else checked - file.path
                                 },
+                                enabled = !installed,
                                 colors = CheckboxDefaults.colors(
                                     checkedColor = Color(0xFF00E676),
                                     uncheckedColor = Color(0xFF888888),
                                     checkmarkColor = Color.Black,
+                                    disabledCheckedColor = Color(0xFF00E676),
+                                    disabledIndeterminateColor = Color(0xFF00E676),
                                 ),
                             )
                             Text(

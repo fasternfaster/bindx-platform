@@ -112,6 +112,13 @@ object PlaygroundCatalog {
     }
 }
 
+/** Keeps the open playground model, and picks up a new voice list for that same id. */
+internal fun playgroundSelection(current: PlaygroundModel?, models: List<PlaygroundModel>): PlaygroundModel? {
+    if (current == null) return models.firstOrNull()
+    val fresh = models.firstOrNull { it.id == current.id } ?: return models.firstOrNull()
+    return if (fresh == current) current else fresh
+}
+
 object ModalityClassifier {
     fun detectModality(modelId: String, declaredModality: String? = null): String {
         if (!declaredModality.isNullOrBlank() && Modality.isUsable(declaredModality)) {

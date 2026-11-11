@@ -12,7 +12,9 @@ object VoiceNames {
      * Normalizes and groups a list of discovered voice names dynamically:
      * 1. Strips file extensions (.bin, .safetensors).
      * 2. Normalizes 'default' or 'default-voice' variants into "Default (US)".
-     * 3. Capitalizes voice names and attaches "(US)" to plain names lacking a locale tag.
+     * 3. Capitalizes the first character and attaches "(US)" to plain names lacking a locale tag.
+     *    A name of several words keeps its spaces. A later pass keeps those spaces so the
+     *    file lookup still matches the filename.
      * 4. Deduplicates.
      * 5. Groups:
      *    - "Default*" first
@@ -36,11 +38,13 @@ object VoiceNames {
                     clean.equals("default (us)", ignoreCase = true) -> "Default (US)"
 
                 clean.contains("(") && clean.contains(")") -> {
-                    // Already has locale suffix like "Delia (US)" or "Alfie (UK)"
+                    // Already has locale suffix like "Delia (US)" or "Morwenna of the Deep (US)".
+                    // Keep spaces. Replacing them with hyphens misses the file on disk.
                     val prefix = clean.substringBefore("(").trim()
                     val tag = clean.substringAfter("(").substringBefore(")").trim().uppercase(Locale.US)
-                    val capPrefix = prefix.split(Regex("[\\s-]+")).joinToString("-") { part ->
-                        part.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
+                    if (prefix.isBlank() || tag.isBlank()) return@mapNotNull null
+                    val capPrefix = prefix.replaceFirstChar {
+                        if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString()
                     }
                     "$capPrefix ($tag)"
                 }
@@ -68,6 +72,7 @@ object VoiceNames {
     /**
      * Given a requested voice label (e.g. "Delia (US)", "Default (US)", "aria"),
      * returns candidate base names for matching files on disk.
+     * A hyphenated label also tries the same words separated by spaces.
      */
     fun candidateFilenames(voiceLabel: String): List<String> {
         val clean = voiceLabel.trim()
@@ -91,6 +96,11 @@ object VoiceNames {
             val lowerBase = baseName.lowercase(Locale.US)
             candidates.add(baseName)
             candidates.add(lowerBase)
+            if (baseName.contains('-')) {
+                val spaced = baseName.replace('-', ' ')
+                candidates.add(spaced)
+                candidates.add(spaced.lowercase(Locale.US))
+            }
             val tag = clean.substringAfter("(").substringBefore(")").trim().lowercase(Locale.US)
             candidates.add("$baseName-$tag")
             candidates.add("$lowerBase-$tag")

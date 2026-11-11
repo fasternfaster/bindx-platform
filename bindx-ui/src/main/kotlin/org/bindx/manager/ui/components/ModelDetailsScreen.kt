@@ -36,18 +36,23 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.auth.HuggingFaceAccessChecker
 import org.bindx.manager.auth.HuggingFaceOAuthClient
 import org.bindx.manager.auth.ModelAccessStatus
 import org.bindx.manager.downloader.downloadFraction
 import org.bindx.manager.downloader.downloadStatusLine
+import org.bindx.manager.downloader.optionalAddLabel
+import org.bindx.manager.downloader.scanOptionalFolder
 import org.bindx.manager.marketplace.HubSearch
 import org.bindx.manager.marketplace.HuggingFaceMarketplace
 import org.bindx.manager.marketplace.HuggingFaceRepoDetails
 import org.bindx.manager.ui.model.CatalogModel
 import org.bindx.manager.ui.model.ModelVariant
+import org.bindx.manager.ui.model.OptionalFile
 import org.bindx.manager.ui.readme.ReadmeHtml
 import org.bindx.manager.ui.readme.ReadmeRemoteImage
 import org.bindx.runtime.common.ui.CommonFormatBadge
@@ -79,8 +84,10 @@ fun ModelDetailsScreen(
     downloadBytesPerSecond: Long = 0L,
     showAccessPreview: Boolean = false,
     modifier: Modifier = Modifier,
+    modelsTreeUri: Uri? = null,
     onBack: () -> Unit,
     onDownload: (ModelVariant) -> Unit,
+    onAddOptional: (List<OptionalFile>) -> Unit = {},
     onStopDownload: (pause: Boolean) -> Unit = {},
 ) {
     BackHandler(enabled = true, onBack = onBack)
@@ -117,7 +124,27 @@ fun ModelDetailsScreen(
     var showQuantDialog by remember { mutableStateOf(false) }
     var showManifest by remember { mutableStateOf(false) }
     var showOptional by remember { mutableStateOf(false) }
+    var addingOptional by remember { mutableStateOf(false) }
+    var optionalFolderFound by remember(model.id) { mutableStateOf(false) }
+    var presentOptional by remember(model.id) { mutableStateOf(emptySet<String>()) }
+    val downloadActive = downloadPaused || downloadProgress != null
+    LaunchedEffect(model.id, modelsTreeUri, isInstalled, downloadProgress, downloadPaused, resumeTick) {
+        val uri = modelsTreeUri
+        if (!isInstalled || uri == null || model.optionalFiles.isEmpty()) {
+            optionalFolderFound = false
+            presentOptional = emptySet()
+            return@LaunchedEffect
+        }
+        val scan = withContext(Dispatchers.IO) {
+            scanOptionalFolder(context, uri, model.id, model.optionalFiles)
+        }
+        optionalFolderFound = scan.folderFound
+        presentOptional = scan.present
+    }
+    val missingOptional = model.optionalFiles.any { it.path !in presentOptional }
+    val showAddOptional = optionalFolderFound && isInstalled && missingOptional && !downloadActive
     fun beginPackageDownload() {
+        addingOptional = false
         when {
             model.optionalFiles.isNotEmpty() -> showOptional = true
             model.confirmDownload -> showManifest = true
@@ -245,7 +272,6 @@ fun ModelDetailsScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                val downloadActive = downloadPaused || downloadProgress != null
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -348,6 +374,30 @@ fun ModelDetailsScreen(
                                     softWrap = false,
                                 )
                             }
+                        }
+                    }
+                }
+                if (showAddOptional) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        Button(
+                            onClick = {
+                                addingOptional = true
+                                showOptional = true
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
+                            shape = RoundedCornerShape(6.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                optionalAddLabel(model.optionalFiles.map { it.path }),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                     }
                 }
@@ -734,15 +784,24 @@ fun ModelDetailsScreen(
             description = model.optionalDescription,
             files = model.optionalFiles,
             confirmLabel = if (isFolderSelected) "Download" else "Continue",
+            installedPaths = if (addingOptional) presentOptional else emptySet(),
             onConfirm = { selected ->
                 showOptional = false
-                val merged = model.withOptional(selected, selectedVariant)
-                val bytes = merged.sizeBytes
-                onDownload(
-                    merged.copy(sizeText = if (bytes > 0L) HubSearch.sizeText(bytes) else merged.sizeText),
-                )
+                if (addingOptional) {
+                    addingOptional = false
+                    if (selected.isNotEmpty()) onAddOptional(selected)
+                } else {
+                    val merged = model.withOptional(selected, selectedVariant)
+                    val bytes = merged.sizeBytes
+                    onDownload(
+                        merged.copy(sizeText = if (bytes > 0L) HubSearch.sizeText(bytes) else merged.sizeText),
+                    )
+                }
             },
-            onDismiss = { showOptional = false },
+            onDismiss = {
+                showOptional = false
+                addingOptional = false
+            },
         )
     }
 

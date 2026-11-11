@@ -68,8 +68,10 @@ import org.bindx.manager.ui.data.CatalogCuratedSet
 import org.bindx.manager.ui.model.CatalogModel
 import org.bindx.manager.ui.model.ManagerTab
 import org.bindx.manager.ui.model.ModelVariant
+import org.bindx.manager.ui.model.OptionalFile
 import org.bindx.manager.ui.model.PlaygroundCatalog
 import org.bindx.manager.ui.model.PlaygroundModel
+import org.bindx.manager.ui.model.playgroundSelection
 import org.bindx.manager.ui.model.installedFileCard
 import org.bindx.manager.ui.model.playgroundSurface
 import org.bindx.runtime.common.ModelFileIdentity
@@ -450,6 +452,14 @@ fun ManagerDashboard(
         enqueueDownload(if (queued != null && active && sameFiles) queued else incoming)
     }
 
+    /** Missing optional files go into the installed folder. A running or paused download keeps its file list. */
+    fun enqueueOptional(model: CatalogModel, selected: List<OptionalFile>) {
+        if (selected.isEmpty()) return
+        val state = downloadState(model.id)
+        if (state.progress != null || state.paused) return
+        enqueueDownload(model.optionalDownload(selected))
+    }
+
     fun stopDownload(modelId: String, name: String, pause: Boolean) {
         if (pause) {
             val running = activeDownloads.firstOrNull { it.tags.contains(modelId) }
@@ -597,12 +607,7 @@ fun ManagerDashboard(
 
     var selectedPlaygroundModel by remember { mutableStateOf<PlaygroundModel?>(null) }
     LaunchedEffect(playgroundModels) {
-        val current = selectedPlaygroundModel
-        if (current == null && playgroundModels.isNotEmpty()) {
-            selectedPlaygroundModel = playgroundModels.first()
-        } else if (current != null && playgroundModels.none { it.id == current.id }) {
-            selectedPlaygroundModel = playgroundModels.firstOrNull()
-        }
+        selectedPlaygroundModel = playgroundSelection(selectedPlaygroundModel, playgroundModels)
     }
 
     var playgroundTelemetry by remember { mutableStateOf(PlaygroundTelemetry()) }
@@ -1102,9 +1107,11 @@ fun ManagerDashboard(
                         downloadTotalBytes = download.totalBytes,
                         downloadBytesPerSecond = download.bytesPerSecond,
                         showAccessPreview = showAccessPreview,
+                        modelsTreeUri = selectedTreeUri,
                         modifier = Modifier.fillMaxSize(),
                         onBack = { openDetailsModel = null },
                         onDownload = { variant -> enqueueVariant(detailsModel, variant) },
+                        onAddOptional = { selected -> enqueueOptional(detailsModel, selected) },
                         onStopDownload = { pause -> stopDownload(detailsModel.id, detailsModel.name, pause) },
                     )
                 }

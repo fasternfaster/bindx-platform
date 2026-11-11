@@ -40,10 +40,27 @@ internal object ManifestPackGrouper {
     val discoveredVoicesByModelId = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
 
     fun getOrResolveVoices(modelId: String, fileUriString: String?): List<String> {
-        val cached = discoveredVoicesByModelId[modelId]
-        if (!cached.isNullOrEmpty()) return cached
+        val fresh = voiceDirectory(fileUriString)?.let { voiceNamesIn(it) }.orEmpty()
+        if (fresh.isNotEmpty()) {
+            discoveredVoicesByModelId[modelId] = fresh
+            return fresh
+        }
+        return discoveredVoicesByModelId[modelId].orEmpty()
+    }
 
-        if (fileUriString.isNullOrBlank()) return emptyList()
+    /** Voice names in a `voices` directory. Empty when the directory is missing or has no voice files. */
+    internal fun voiceNamesIn(dir: java.io.File): List<String> {
+        if (!dir.isDirectory) return emptyList()
+        val found = dir.listFiles()?.filter {
+            (it.name.endsWith(".safetensors", ignoreCase = true) || it.name.endsWith(".bin", ignoreCase = true)) &&
+                !it.name.startsWith(".")
+        }?.map { it.name.substringBeforeLast('.') } ?: emptyList()
+        if (found.isEmpty()) return emptyList()
+        return org.bindx.runtime.common.ui.VoiceNames.normalizeAndGroup(found)
+    }
+
+    private fun voiceDirectory(fileUriString: String?): java.io.File? {
+        if (fileUriString.isNullOrBlank()) return null
 
         try {
             val rawPath = if (fileUriString.startsWith("file://")) {
@@ -82,21 +99,12 @@ internal object ManifestPackGrouper {
                     "voices"
                 }
                 val voicesDir = java.io.File(dir, voicesSubdir)
-                if (voicesDir.exists() && voicesDir.isDirectory) {
-                    val found = voicesDir.listFiles()?.filter {
-                        (it.name.endsWith(".safetensors", ignoreCase = true) || it.name.endsWith(".bin", ignoreCase = true)) && !it.name.startsWith(".")
-                    }?.map { it.name.substringBeforeLast('.') } ?: emptyList()
-                    if (found.isNotEmpty()) {
-                        val grouped = org.bindx.runtime.common.ui.VoiceNames.normalizeAndGroup(found)
-                        discoveredVoicesByModelId[modelId] = grouped
-                        return grouped
-                    }
-                }
+                if (voicesDir.isDirectory) return voicesDir
             }
         } catch (e: Exception) {
-            android.util.Log.w("ManifestPackGrouper", "Failed resolving voices for $modelId: ${e.message}")
+            android.util.Log.w("ManifestPackGrouper", "Failed resolving voices: ${e.message}")
         }
-        return emptyList()
+        return null
     }
 
     fun group(scannedFiles: List<ScannedFile>): Map<String, ManifestPackInfo> {

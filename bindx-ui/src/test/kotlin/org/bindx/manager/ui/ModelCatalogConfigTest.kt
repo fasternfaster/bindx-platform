@@ -188,6 +188,12 @@ class ModelCatalogConfigTest {
         val all = model.withOptional(voices)
         assertEquals(3, all.packageFiles.size)
         assertEquals(22L, all.sizeBytes)
+        val addon = model.optionalDownload(listOf(voices[0]))
+        assertEquals(listOf("voices/Delia (US).safetensors"), addon.packageFiles.map { it.path })
+        assertEquals(5L, addon.packageFiles.single().sizeBytes)
+        assertEquals("", addon.downloadUrl)
+        assertTrue(addon.keepExistingManifest)
+        assertFalse(model.keepExistingManifest)
     }
 
     @Test

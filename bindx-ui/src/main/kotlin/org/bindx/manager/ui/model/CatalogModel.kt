@@ -85,6 +85,8 @@ data class CatalogModel(
     val optionalFiles: List<OptionalFile> = emptyList(),
     /** Shown above the optional-file list. Blank when [optionalFiles] is empty. */
     val optionalDescription: String = "",
+    /** An add-on download writes into the existing model folder and leaves bindx.json in place. */
+    val keepExistingManifest: Boolean = false,
 ) {
     /** Every published file digest for this card: the primary weight, its package files, and its variants. */
     fun identityDigests(): Set<String> {
@@ -131,6 +133,30 @@ data class CatalogModel(
         return base.copy(
             packageFiles = merged,
             sizeBytes = if (bytes > 0L) bytes else base.sizeBytes,
+        )
+    }
+
+    /**
+     * Optional files to fetch into a model folder that is already installed.
+     * The job lists only [selected]. Required weights are left untouched.
+     */
+    fun optionalDownload(selected: List<OptionalFile>): CatalogModel {
+        val picked = selected.map { it.path }.toSet()
+        val extra = optionalFiles
+            .filter { it.path in picked && packageFiles.none { file -> file.path == it.path } }
+            .map { PackageFile(it.path, it.downloadUrl, it.sizeBytes, it.sha256) }
+        val bytes = extra.sumOf { it.sizeBytes }
+        return copy(
+            downloadUrl = "",
+            packageFiles = extra,
+            variants = listOf(
+                activeVariant.copy(
+                    packageFiles = extra,
+                    sizeBytes = bytes,
+                    downloadUrl = "",
+                ),
+            ),
+            keepExistingManifest = true,
         )
     }
 

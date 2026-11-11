@@ -55,6 +55,16 @@ class ModelDownloadWorker(
         const val KEY_EXPECTED_BYTES = "KEY_EXPECTED_BYTES"
         const val KEY_ERROR_MESSAGE = "KEY_ERROR_MESSAGE"
         const val KEY_AUTH_TOKEN = "KEY_AUTH_TOKEN"
+        const val KEY_KEEP_MANIFEST = "KEY_KEEP_MANIFEST"
+
+        fun storedBytes(context: Context, file: DocumentFile): Long {
+            val stat = try {
+                context.contentResolver.openFileDescriptor(file.uri, "r")?.use { it.statSize } ?: -1L
+            } catch (_: Exception) {
+                -1L
+            }
+            return storedByteCount(stat, file.length())
+        }
         const val CHANNEL_ID = "bindx_downloads"
         const val NOTIFICATION_ID = 2001
         const val MANIFEST_FILE_NAME = "bindx.json"
@@ -116,6 +126,7 @@ class ModelDownloadWorker(
             discardPartialOnStop: () -> Boolean = { true },
             openAppendStream: ((DocumentFile) -> OutputStream?)? = null,
             activeCall: ((Call) -> Unit)? = null,
+            keepExistingManifest: Boolean = false,
         ): Boolean {
             val existingManifest = targetDir.findFile(MANIFEST_FILE_NAME)
             if (existingManifest != null && existingManifest.length() > 0) {
@@ -132,8 +143,11 @@ class ModelDownloadWorker(
                 }
             }
 
-            // Stale or incomplete manifest is cleared before streaming begins
-            existingManifest?.delete()
+            // A first install replaces a stale manifest. An add-on leaves the installed model's manifest in place.
+            val preserveManifest = keepExistingManifest && existingManifest != null && existingManifest.length() > 0L
+            if (!preserveManifest) {
+                existingManifest?.delete()
+            }
 
             try {
                 val totalExpectedBytes = entries.sumOf { it.sizeBytes }
@@ -369,14 +383,16 @@ class ModelDownloadWorker(
                     }.toString()
                 }
 
-                val manifestFile = targetDir.createFile("application/json", MANIFEST_FILE_NAME) ?: return false
-                val manifestOut = openOutputStream(manifestFile) ?: run {
-                    manifestFile.delete()
-                    return false
-                }
-                manifestOut.use { os ->
-                    os.write(manifestContent.toByteArray(Charsets.UTF_8))
-                    os.flush()
+                if (!preserveManifest) {
+                    val manifestFile = targetDir.createFile("application/json", MANIFEST_FILE_NAME) ?: return false
+                    val manifestOut = openOutputStream(manifestFile) ?: run {
+                        manifestFile.delete()
+                        return false
+                    }
+                    manifestOut.use { os ->
+                        os.write(manifestContent.toByteArray(Charsets.UTF_8))
+                        os.flush()
+                    }
                 }
 
                 onProgress(100)
@@ -533,6 +549,7 @@ class ModelDownloadWorker(
             onProgress = { pct -> updateProgress(pct, displayName, downloadedBytes, totalBytes) },
             authToken = inputData.getString(KEY_AUTH_TOKEN),
             onError = { err -> lastError = err },
+            keepExistingManifest = inputData.getBoolean(KEY_KEEP_MANIFEST, false),
             shouldStop = {
                 if (!isStopped) {
                     false
@@ -880,14 +897,7 @@ class ModelDownloadWorker(
         } catch (_: Exception) {}
     }
 
-    private fun byteSize(file: DocumentFile): Long {
-        val stat = try {
-            applicationContext.contentResolver.openFileDescriptor(file.uri, "r")?.use { it.statSize } ?: -1L
-        } catch (_: Exception) {
-            -1L
-        }
-        return storedByteCount(stat, file.length())
-    }
+    private fun byteSize(file: DocumentFile): Long = storedBytes(applicationContext, file)
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

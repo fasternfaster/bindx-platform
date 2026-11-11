@@ -42,6 +42,9 @@ fun TtsVoiceSampler(
     var expanded by remember { mutableStateOf(false) }
     var platformEngine by remember(model.id) { mutableStateOf<TextToSpeech?>(null) }
     var voices by remember(model.id) { mutableStateOf(if (isPlatform) emptyList() else BenchmarkSpeech.voiceOptions(model.id, model.voices)) }
+    LaunchedEffect(model.voices) {
+        if (!isPlatform) voices = BenchmarkSpeech.voiceOptions(model.id, model.voices)
+    }
     var voiceError by remember(model.id) { mutableStateOf<String?>(null) }
     var query by remember(model.id) { mutableStateOf("") }
     var selected by remember(model.id) { mutableStateOf(emptySet<String>()) }

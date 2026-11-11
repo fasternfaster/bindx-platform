@@ -4,6 +4,8 @@ import org.bindx.client.DiscoveredModel
 import org.bindx.core.Modality
 import org.bindx.manager.ui.components.playgroundMenuHeightPx
 import org.bindx.manager.ui.model.PlaygroundCatalog
+import org.bindx.manager.ui.model.PlaygroundModel
+import org.bindx.manager.ui.model.playgroundSelection
 import org.bindx.manager.ui.model.playgroundSurface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,6 +51,16 @@ class PlaygroundCatalogTest {
         assertEquals("vision", playgroundSurface("VIDEO"))
         assertEquals("tts", playgroundSurface(Modality.TTS))
         assertEquals("text", playgroundSurface(rows[0].modality))
+    }
+
+    @Test
+    fun anOpenModelPicksUpVoicesAddedLater() {
+        val open = PlaygroundModel(id = "phonon-31m-en", displayName = "Phonon", modality = Modality.TTS, voices = listOf("Default (US)"))
+        val other = PlaygroundModel(id = "piper", displayName = "Piper", modality = Modality.TTS)
+        val refreshed = open.copy(voices = listOf("Default (US)", "Zoey (US)"))
+        assertEquals(refreshed, playgroundSelection(open, listOf(other, refreshed)))
+        assertEquals(open, playgroundSelection(open, listOf(other, open)))
+        assertEquals(other, playgroundSelection(open, listOf(other)))
     }
 
     @Test

@@ -228,6 +228,9 @@ class MainActivity : ComponentActivity() {
             if (!model.manifestJson.isNullOrBlank()) {
                 inputDataBuilder.putString(ModelDownloadWorker.KEY_MANIFEST_JSON, model.manifestJson)
             }
+            if (model.keepExistingManifest) {
+                inputDataBuilder.putBoolean(ModelDownloadWorker.KEY_KEEP_MANIFEST, true)
+            }
             if (model.downloadUrl.isNotBlank()) {
                 inputDataBuilder.putString(ModelDownloadWorker.KEY_MODEL_URL, model.downloadUrl)
             }

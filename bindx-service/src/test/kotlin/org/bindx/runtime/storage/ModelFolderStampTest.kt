@@ -34,4 +34,21 @@ class ModelFolderStampTest {
         assertEquals(folderListingStamp(before), folderListingStamp(same))
         assertNotEquals(folderListingStamp(before), folderListingStamp(withManifest))
     }
+
+    @Test
+    fun aNewVoiceFileChangesTheStamp() {
+        val root = java.io.File("build/tmp/voice-stamp").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val model = java.io.File(root, "phonon-31m-en").apply { mkdirs() }
+        java.io.File(model, "flow_lm.onnx").writeBytes(ByteArray(4))
+        val voices = java.io.File(model, "voices").apply { mkdirs() }
+        java.io.File(voices, "default-voice.safetensors").writeBytes(ByteArray(3))
+        val before = folderListingStamp(listOf(stampFileTree(model, 0)))
+        java.io.File(voices, "Zoey (US).safetensors").writeBytes(ByteArray(3))
+        val after = folderListingStamp(listOf(stampFileTree(model, 0)))
+        assertNotEquals(before, after)
+        root.deleteRecursively()
+    }
 }
