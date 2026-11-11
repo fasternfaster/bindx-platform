@@ -23,34 +23,34 @@
       "id": "curated_2",
       "title": "Balanced Productivity Suite",
       "badge": "⚖️ BALANCED SUITE",
-      "description": "Standard mobile suite providing balanced reasoning, streaming speech-to-text, and image generation.",
+      "description": "A 1B assistant, streaming speech-to-text, a Piper voice, and Whisper Small. Each file is a format BindX opens.",
       "model_ids": [
         "llama-3.2-1b-instruct",
         "sherpa-onnx-streaming-zipformer-en-20m-2023-02-17-mobile",
-        "phonon-31m-en",
-        "bk-sdm-tiny-lcm"
+        "en_US-amy-medium",
+        "whisper-small-stt"
       ],
       "highlights": [
-        "Recommended for everyday modern phones",
-        "Natural conversation & flow-matching voice",
-        "Real-time streaming speech recognition"
+        "Fits everyday phones",
+        "Piper voice with streaming speech recognition",
+        "Whisper Small for longer recordings"
       ]
     },
     {
       "id": "curated_3",
       "title": "Flagship Multimodal Studio",
       "badge": "🔥 FLAGSHIP SUITE",
-      "description": "High-throughput intelligence suite leveraging flagship SoC and NPU hardware.",
+      "description": "A 1.5B assistant, streaming speech recognition, Piper Joe, and Gemma 4 E4B. Each file is a format BindX opens.",
       "model_ids": [
         "qwen2.5-1.5b-instruct",
         "sherpa-onnx-streaming-zipformer-en-20m-2023-02-17-mobile",
-        "phonon-31m-en",
-        "bk-sdm-tiny-lcm-qnn-sm8750"
+        "piper-en-us-joe",
+        "gemma-4-E4B-it-gguf"
       ],
       "highlights": [
-        "Full NPU and multi-core acceleration",
-        "High-performance coding & reasoning",
-        "Fast 2-4 step mobile neural generation"
+        "Gemma 4 E4B for longer answers",
+        "Streaming speech recognition",
+        "Piper Joe"
       ]
     }
   ],
@@ -72,27 +72,6 @@
         }
       },
       "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
-    },
-    {
-      "id": "bk-sdm-tiny-lcm",
-      "name": "BK-SDM-Tiny LCM (Image Gen)",
-      "modality": "TEXT_TO_IMAGE",
-      "tier": "SMALL",
-      "size_text": "320 MB",
-      "description": "Pruned 323M parameter Stable Diffusion with LCM distillation. Generates 512x512 images directly on-device in 2-4 steps.",
-      "download_url": "https://huggingface.co/nota-ai/bk-sdm-tiny/resolve/main/unet/diffusion_pytorch_model.safetensors",
-      "curated_sets": [
-        "curated_2"
-      ],
-      "benchmarks": {
-        "SM8750": {
-          "latency_ms": 373.0,
-          "resolution": "512x512",
-          "device": "Galaxy S25 (SM8750 NPU)",
-          "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
-        }
-      },
-      "sha256": "ded7f8745ae51e6e41ac3fdd3354b9ec3cb4b18c2e5b02539635e7b28bafee5f"
     },
     {
       "id": "ggml-tiny.en",
@@ -203,7 +182,9 @@
       "size_text": "465 MB",
       "description": "Transcribes meetings and voice notes into written text with zero internet access.",
       "download_url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
-      "curated_sets": [],
+      "curated_sets": [
+        "curated_2"
+      ],
       "benchmarks": {},
       "stt_mode": "batch",
       "sha256": "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"
@@ -215,11 +196,9 @@
       "tier": "NANO",
       "size_text": "185 MB",
       "description": "Next-gen 31M flow-matching speech synthesis with expressive on-device voices and sub-40ms latency.",
-      "download_url": "https://huggingface.co/bindx-dev/tts/phonon-31m-en/resolve/main/flow_lm.onnx",
-      "curated_sets": [
-        "curated_2",
-        "curated_3"
-      ],
+      "download_url": "https://huggingface.co/bindx-dev/phonon-31m-en/resolve/main/flow_lm.onnx",
+      "hf_repo": "bindx-dev/phonon-31m-en",
+      "curated_sets": [],
       "benchmarks": {
         "SM8750": {
           "rtf": 0.36,
@@ -232,28 +211,28 @@
         "files": [
           {
             "path": "flow_lm.onnx",
-            "url": "https://huggingface.co/bindx-dev/tts/phonon-31m-en/resolve/main/flow_lm.onnx",
-            "size_bytes": 125000000
+            "url": "https://huggingface.co/bindx-dev/phonon-31m-en/resolve/main/flow_lm.onnx",
+            "size_bytes": 120089751
           },
           {
             "path": "mimi_decoder.onnx",
-            "url": "https://huggingface.co/bindx-dev/tts/phonon-31m-en/resolve/main/mimi_decoder.onnx",
-            "size_bytes": 45000000
+            "url": "https://huggingface.co/bindx-dev/phonon-31m-en/resolve/main/mimi_decoder.onnx",
+            "size_bytes": 41267821
           },
           {
             "path": "tokenizer.json",
-            "url": "https://huggingface.co/bindx-dev/tts/phonon-31m-en/resolve/main/tokenizer.json",
-            "size_bytes": 2500000
+            "url": "https://huggingface.co/bindx-dev/phonon-31m-en/resolve/main/tokenizer.json",
+            "size_bytes": 303009
           },
           {
             "path": "config.json",
-            "url": "https://huggingface.co/bindx-dev/tts/phonon-31m-en/resolve/main/config.json",
-            "size_bytes": 15000
+            "url": "https://huggingface.co/bindx-dev/phonon-31m-en/resolve/main/config.json",
+            "size_bytes": 4995
           },
           {
             "path": "voices/default-voice.safetensors",
-            "url": "https://huggingface.co/bindx-dev/tts/phonon-31m-en/resolve/main/voices/default-voice.safetensors",
-            "size_bytes": 12000000
+            "url": "https://huggingface.co/bindx-dev/phonon-31m-en/resolve/main/voices/default-voice.safetensors",
+            "size_bytes": 256123
           }
         ],
         "manifest": {
@@ -352,9 +331,7 @@
       "size_text": "450 MB",
       "description": "QNN NPU context binary package targeting Snapdragon 8 Elite (SM8750). Blazing 2-4 step 512x512 image generation in ~450ms.",
       "download_url": "https://huggingface.co/bindx-dev/image/bk-sdm-tiny-lcm-qnn-sm8750/resolve/main/text_encoder.bin",
-      "curated_sets": [
-        "curated_3"
-      ],
+      "curated_sets": [],
       "benchmarks": {
         "SM8750": {
           "latency_ms": 450.0,
@@ -505,9 +482,9 @@
       "name": "Liquid AI LFM3 Omni 2B",
       "modality": "MULTIMODAL",
       "tier": "MEDIUM",
-      "size_text": "1.4 GB",
-      "description": "Multimodal Foundation Model integrating visual reasoning and high throughput text responses on mobile.",
-      "download_url": "https://huggingface.co/LiquidAI/LFM3-Omni-2B-GGUF/resolve/main/LFM3-Omni-2B-Q4_K_M.gguf",
+      "size_text": "1.9 GB",
+      "description": "Multimodal Foundation Model integrating visual reasoning and high throughput text responses on mobile. The SM8750 speech-out depthformer is a BindX QAIRT file. The GGUF and mmproj stay on Liquid's repo.",
+      "download_url": "https://huggingface.co/LiquidAI/LFM3-Omni-2B-GGUF/resolve/d508b88f08a5b4286f2d2805a6a8d69a0ff44c72/LFM3-Omni-2B-Q4_K_M.gguf",
       "hf_repo": "LiquidAI/LFM3-Omni-2B-GGUF",
       "benchmarks": {
         "SM8750": {
@@ -517,20 +494,96 @@
         }
       },
       "modalities_csv": "TEXT_LLM,VISION,VIDEO,STT,TTS",
-      "sha256": "9f8d30e9d4fd7a9349d586e077988229b3ca0a0e4ad730897563d1eccc9893e2"
+      "sha256": "9f8d30e9d4fd7a9349d586e077988229b3ca0a0e4ad730897563d1eccc9893e2",
+      "package": {
+        "files": [
+          {
+            "path": "LFM3-Omni-2B-Q4_K_M.gguf",
+            "url": "https://huggingface.co/LiquidAI/LFM3-Omni-2B-GGUF/resolve/d508b88f08a5b4286f2d2805a6a8d69a0ff44c72/LFM3-Omni-2B-Q4_K_M.gguf",
+            "size_bytes": 1099630080
+          },
+          {
+            "path": "mmproj-LFM3-Omni-2B-Q8_0.gguf",
+            "url": "https://huggingface.co/LiquidAI/LFM3-Omni-2B-GGUF/resolve/d508b88f08a5b4286f2d2805a6a8d69a0ff44c72/mmproj-LFM3-Omni-2B-Q8_0.gguf",
+            "size_bytes": 540892768
+          },
+          {
+            "path": "tts-sm8750.onnx",
+            "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8750/resolve/main/tts-sm8750.onnx",
+            "size_bytes": 337
+          },
+          {
+            "path": "tts-sm8750.bin",
+            "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8750/resolve/main/tts-sm8750.bin",
+            "size_bytes": 218816120
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "LFM3-Omni-2B-Q4_K_M",
+          "display_name": "Liquid AI LFM3 Omni 2B",
+          "modality": "MULTIMODAL",
+          "engine": "LLAMA_CPP",
+          "tts_rules": ["numbers"],
+          "entry_points": {
+            "weights": "LFM3-Omni-2B-Q4_K_M.gguf",
+            "mmproj": "mmproj-LFM3-Omni-2B-Q8_0.gguf",
+            "tts_sm8750": "tts-sm8750.onnx",
+            "tts_sm8750_context": "tts-sm8750.bin"
+          }
+        }
+      }
     },
     {
       "id": "LFM3-Audio-2B-Q4_K_M",
       "name": "Liquid AI LFM3 Audio 2B",
       "modality": "MULTIMODAL",
       "tier": "MEDIUM",
-      "size_text": "1.4 GB",
-      "description": "Direct audio comprehension model processing acoustic tokens alongside textual conversation.",
-      "download_url": "https://huggingface.co/LiquidAI/LFM3-Audio-2B-GGUF/resolve/main/LFM3-Audio-2B-Q4_K_M.gguf",
+      "size_text": "1.9 GB",
+      "description": "Direct audio comprehension model processing acoustic tokens alongside textual conversation. The SM8750 speech-out depthformer is a BindX QAIRT file. The GGUF and mmproj stay on Liquid's repo.",
+      "download_url": "https://huggingface.co/LiquidAI/LFM3-Audio-2B-GGUF/resolve/39670cb5c42e9c4bfe046519ba7ffbe47f9552ad/LFM3-Audio-2B-Q4_K_M.gguf",
       "hf_repo": "LiquidAI/LFM3-Audio-2B-GGUF",
       "benchmarks": {},
       "modalities_csv": "TEXT_LLM,STT,TTS",
-      "sha256": "9a773289bd321ed879cd3a76545f6aca506e403851a45fb315420aee45625be2"
+      "sha256": "9a773289bd321ed879cd3a76545f6aca506e403851a45fb315420aee45625be2",
+      "package": {
+        "files": [
+          {
+            "path": "LFM3-Audio-2B-Q4_K_M.gguf",
+            "url": "https://huggingface.co/LiquidAI/LFM3-Audio-2B-GGUF/resolve/39670cb5c42e9c4bfe046519ba7ffbe47f9552ad/LFM3-Audio-2B-Q4_K_M.gguf",
+            "size_bytes": 1099626016
+          },
+          {
+            "path": "mmproj-LFM3-Audio-2B-F16.gguf",
+            "url": "https://huggingface.co/LiquidAI/LFM3-Audio-2B-GGUF/resolve/39670cb5c42e9c4bfe046519ba7ffbe47f9552ad/mmproj-LFM3-Audio-2B-F16.gguf",
+            "size_bytes": 570846400
+          },
+          {
+            "path": "tts-sm8750.onnx",
+            "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8750/resolve/main/tts-sm8750.onnx",
+            "size_bytes": 337
+          },
+          {
+            "path": "tts-sm8750.bin",
+            "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8750/resolve/main/tts-sm8750.bin",
+            "size_bytes": 218816120
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "LFM3-Audio-2B-Q4_K_M",
+          "display_name": "Liquid AI LFM3 Audio 2B",
+          "modality": "MULTIMODAL",
+          "engine": "LLAMA_CPP",
+          "tts_rules": ["numbers"],
+          "entry_points": {
+            "weights": "LFM3-Audio-2B-Q4_K_M.gguf",
+            "mmproj": "mmproj-LFM3-Audio-2B-F16.gguf",
+            "tts_sm8750": "tts-sm8750.onnx",
+            "tts_sm8750_context": "tts-sm8750.bin"
+          }
+        }
+      }
     },
     {
       "id": "LFM3-VL-2B-QAD-Q4_0",
@@ -617,6 +670,9 @@
       "description": "Gemma 4 E4B 4-bit quantized GGUF offering advanced reasoning on mobile multi-core CPU.",
       "download_url": "https://huggingface.co/lmstudio-community/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_K_M.gguf",
       "hf_repo": "lmstudio-community/gemma-4-E4B-it-GGUF",
+      "curated_sets": [
+        "curated_3"
+      ],
       "benchmarks": {
         "SM8750": {
           "tokens_per_sec": 18.2,
@@ -696,6 +752,9 @@
       "description": "Natural and clear en_US female voice for Piper neural speech synthesis running offline on ONNX.",
       "download_url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx",
       "hf_repo": "rhasspy/piper-voices",
+      "curated_sets": [
+        "curated_2"
+      ],
       "benchmarks": {
         "SM8750": {
           "rtf": 0.06,
@@ -707,194 +766,30 @@
       "sha256": "cf9ccdec59f05adee47173f6fb4d89e8b0c5f30c178748d2572fe4efd1d2724c"
     },
     {
-      "id": "piper-en-us-ryan",
-      "name": "Piper Voice Ryan (en_US)",
+      "id": "piper-en-us-joe",
+      "name": "Piper Voice Joe (en_US)",
       "modality": "TTS",
       "tier": "NANO",
       "size_text": "62 MB",
-      "description": "Warm and articulate en_US male voice for Piper neural speech synthesis running offline on ONNX.",
-      "download_url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/medium/en_US-ryan-medium.onnx",
+      "description": "en_US medium Piper voice. The training set is CC0. Runs offline on ONNX.",
+      "download_url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/joe/medium/en_US-joe-medium.onnx",
       "hf_repo": "rhasspy/piper-voices",
+      "curated_sets": [
+        "curated_3"
+      ],
       "benchmarks": {},
-      "sha256": "abf4c274862564ed647ba0d2c47f8ee7c9b717d27bdad9219100eb310db4047a"
-    },
-    {
-      "id": "sd-turbo",
-      "name": "Stable Diffusion Turbo (1-Step)",
-      "modality": "TEXT_TO_IMAGE",
-      "tier": "MEDIUM",
-      "size_text": "1.9 GB",
-      "description": "Real-time 1-step text-to-image synthesis using Adversarial Diffusion Distillation (ADD) running under stable-diffusion.cpp.",
-      "download_url": "https://huggingface.co/Green-Sky/SD-Turbo-GGUF/resolve/main/sd_turbo-f16-q8_0.gguf",
-      "hf_repo": "Green-Sky/SD-Turbo-GGUF",
-      "benchmarks": {},
-      "sha256": "d50be7655f0a554cf8041c145d88b210bd5f3c545423119dee62ae08cae51580"
-    },
-    {
-      "id": "sdxs-512-dreamshaper",
-      "name": "SDXS 512 DreamShaper (PyTorch/Diffusers)",
-      "modality": "TEXT_TO_IMAGE",
-      "tier": "SMALL",
-      "size_text": "463 MB",
-      "description": "PyTorch / Diffusers Safetensors bundle for SDXS 512 DreamShaper architecture with TAESD and mini-UNet.",
-      "download_url": "https://huggingface.co/IDKiro/sdxs-512-dreamshaper/resolve/main/unet/diffusion_pytorch_model.safetensors",
-      "hf_repo": "IDKiro/sdxs-512-dreamshaper",
-      "benchmarks": {
-        "SM8750": {
-          "latency_ms": 382.0,
-          "resolution": "512x512",
-          "device": "Galaxy S25 (SM8750 QNN NPU)",
-          "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
-        }
-      },
-      "sha256": "a9cb7932239b22d318f20d80c0062be5f06c9e96b620d3719db49b31f23927cf"
-    },
-    {
-      "id": "dreamshaper8-cast-npu-8elite",
-      "name": "DreamShaper 8 CAST (Snapdragon 8 Elite)",
-      "modality": "TEXT_TO_IMAGE",
-      "tier": "MEDIUM",
-      "size_text": "850 MB",
-      "target_soc": "SM8750",
-      "description": "QAIRT compiled context binaries for DreamShaper 8 CAST running on Snapdragon 8 Elite NPU.",
-      "download_url": "https://huggingface.co/latentdivergence/dreamshaper8-cast-npu-8elite/resolve/main/image_encoder_qairt_context.bin",
-      "hf_repo": "latentdivergence/dreamshaper8-cast-npu-8elite",
-      "benchmarks": {},
-      "package": {
-        "files": [
-          {
-            "path": "image_encoder_qairt_context.bin",
-            "url": "https://huggingface.co/latentdivergence/dreamshaper8-cast-npu-8elite/resolve/main/image_encoder_qairt_context.bin",
-            "size_bytes": 850000000,
-            "sha256": "6b4760a97da1e90bfbeb5e12ee1be3db29258c6b08696d47dc09870cf0809b64"
-          }
-        ],
-        "manifest": {
-          "manifest_version": 1,
-          "id": "dreamshaper8-cast-npu-8elite",
-          "display_name": "DreamShaper 8 CAST (Snapdragon 8 Elite)",
-          "modality": "TEXT_TO_IMAGE",
-          "tier": "MEDIUM",
-          "engine": "QNN",
-          "soc": "SM8750",
-          "entry_points": {
-            "image_encoder": "image_encoder_qairt_context.bin"
-          },
-          "hardware_target": "NPU_HTP"
-        }
-      },
-      "sha256": "6b4760a97da1e90bfbeb5e12ee1be3db29258c6b08696d47dc09870cf0809b64"
-    },
-    {
-      "id": "dreamshaper8_lcm",
-      "name": "DreamShaper 8 LCM (Snapdragon 8 Elite)",
-      "modality": "TEXT_TO_IMAGE",
-      "tier": "MEDIUM",
-      "size_text": "780 MB",
-      "target_soc": "SM8750",
-      "description": "Ahead-Of-Time QAIRT compiled Latent Consistency Model binaries for Snapdragon 8 Elite hardware.",
-      "download_url": "https://huggingface.co/latentdivergence/dreamshaper8-lcm-npu-8elite/resolve/main/unet_qairt_context.bin",
-      "hf_repo": "latentdivergence/dreamshaper8-lcm-npu-8elite",
-      "benchmarks": {
-        "SM8750": {
-          "latency_ms": 4896.0,
-          "resolution": "512x512",
-          "device": "Galaxy S25 (SM8750)",
-          "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
-        }
-      },
-      "package": {
-        "files": [
-          {
-            "path": "unet_qairt_context.bin",
-            "url": "https://huggingface.co/latentdivergence/dreamshaper8-lcm-npu-8elite/resolve/main/unet_qairt_context.bin",
-            "size_bytes": 780000000,
-            "sha256": "6a9af6ca182531646902961e9291bf91feb9722caf8788d92d32bfdd1191af41"
-          }
-        ],
-        "manifest": {
-          "manifest_version": 1,
-          "id": "dreamshaper8_lcm",
-          "display_name": "DreamShaper 8 LCM (Snapdragon 8 Elite)",
-          "modality": "TEXT_TO_IMAGE",
-          "tier": "MEDIUM",
-          "engine": "QNN",
-          "soc": "SM8750",
-          "entry_points": {
-            "unet": "unet_qairt_context.bin"
-          },
-          "hardware_target": "NPU_HTP"
-        }
-      },
-      "sha256": "6a9af6ca182531646902961e9291bf91feb9722caf8788d92d32bfdd1191af41"
-    },
-    {
-      "id": "realvis51-inpaint-npu-8elite",
-      "name": "RealVisXL 5.1 Inpaint (Snapdragon 8 Elite)",
-      "modality": "TEXT_TO_IMAGE",
-      "tier": "LARGE",
-      "size_text": "1.7 GB",
-      "target_soc": "SM8750",
-      "description": "Photorealistic inpainting model compiled for Snapdragon 8 Elite / Gen 3 NPU acceleration.",
-      "download_url": "https://huggingface.co/latentdivergence/realvis51-inpaint-npu-8gen3/resolve/main/unet/model.bin",
-      "hf_repo": "latentdivergence/realvis51-inpaint-npu-8gen3",
-      "benchmarks": {},
-      "sha256": "b0d32bb5bbaef060085a3716b55cd6a4d294517da689a58c4c665bf3ace706aa"
-    },
-    {
-      "id": "realvisxl-npu-8elite",
-      "name": "RealVisXL Lightning (Snapdragon 8 Elite)",
-      "modality": "TEXT_TO_IMAGE",
-      "tier": "LARGE",
-      "size_text": "1.9 GB",
-      "target_soc": "SM8750",
-      "description": "High-resolution photorealistic SDXL Lightning pipeline precompiled for Snapdragon 8 Elite.",
-      "download_url": "https://huggingface.co/latentdivergence/realvisxl-npu-8elite/resolve/main/unet/model.bin",
-      "hf_repo": "latentdivergence/realvisxl-npu-8elite",
-      "benchmarks": {},
-      "sha256": "7fd222a8ed0851b0bc57d7672b08165ddcd077456867ec186044c669a4c49536"
-    },
-    {
-      "id": "animagine-xl-npu-8elite",
-      "name": "Animagine XL Lightning (Snapdragon 8 Elite)",
-      "modality": "TEXT_TO_IMAGE",
-      "tier": "LARGE",
-      "size_text": "1.8 GB",
-      "target_soc": "SM8750",
-      "description": "Anime-focused high fidelity SDXL Lightning model precompiled for Snapdragon 8 Elite NPU.",
-      "download_url": "https://huggingface.co/latentdivergence/animagine-xl-npu-8elite/resolve/main/unet/model.bin",
-      "hf_repo": "latentdivergence/animagine-xl-npu-8elite",
-      "benchmarks": {},
-      "sha256": "39e580955d32ea6b36abc888a60bfe22fb0cbd894fdc85d6f0e05bc26eb5badd"
-    },
-    {
-      "id": "phonon-40m",
-      "name": "Phonon 40M (Multilingual Flow-Matching)",
-      "modality": "TTS",
-      "tier": "SMALL",
-      "size_text": "180 MB",
-      "description": "Flow-matching 40M neural voice synthesis engine supporting multilingual vocal style transfer and low latency output.",
-      "download_url": "https://huggingface.co/bindx-dev/tts/phonon-40m/resolve/main/flow_lm.onnx",
-      "hf_repo": "bindx-dev/tts/phonon-40m",
-      "benchmarks": {
-        "SM8750": {
-          "rtf": 0.3,
-          "latency_ms": 2599.0,
-          "device": "Galaxy S25 (SM8750 ONNX/VITS)",
-          "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
-        }
-      }
+      "sha256": "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2"
     },
     {
       "id": "sdxs_512_dreamshaper",
       "name": "SDXS 512 QNN Context",
       "modality": "TEXT_TO_IMAGE",
       "tier": "SMALL",
-      "size_text": "463 MB",
+      "size_text": "486 MB",
       "target_soc": "SM8750",
       "description": "On-device compiled 1-step distilled diffusion context binaries for Snapdragon 8 Elite (SM8750).",
-      "download_url": "https://huggingface.co/bindx-dev/image/sdxs_512-qnn-sm8750/resolve/main/text_encoder.bin",
-      "hf_repo": "bindx-dev/image/sdxs_512-qnn-sm8750",
+      "download_url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper/resolve/main/text_encoder.bin",
+      "hf_repo": "bindx-dev/sdxs_512_dreamshaper",
       "benchmarks": {
         "SM8750": {
           "latency_ms": 382.0,
@@ -907,18 +802,23 @@
         "files": [
           {
             "path": "text_encoder.bin",
-            "url": "https://huggingface.co/bindx-dev/image/sdxs_512-qnn-sm8750/resolve/main/text_encoder.bin",
-            "size_bytes": 120000000
+            "url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper/resolve/main/text_encoder.bin",
+            "size_bytes": 163072120
           },
           {
             "path": "unet.bin",
-            "url": "https://huggingface.co/bindx-dev/image/sdxs_512-qnn-sm8750/resolve/main/unet.bin",
-            "size_bytes": 280000000
+            "url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper/resolve/main/unet.bin",
+            "size_bytes": 320622488
           },
           {
             "path": "vae.bin",
-            "url": "https://huggingface.co/bindx-dev/image/sdxs_512-qnn-sm8750/resolve/main/vae.bin",
-            "size_bytes": 63000000
+            "url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper/resolve/main/vae.bin",
+            "size_bytes": 1815968
+          },
+          {
+            "path": "metadata.json",
+            "url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper/resolve/main/metadata.json",
+            "size_bytes": 4084
           }
         ],
         "manifest": {
@@ -944,11 +844,11 @@
       "name": "Stable Diffusion v2.1 QNN (Galaxy S25)",
       "modality": "TEXT_TO_IMAGE",
       "tier": "LARGE",
-      "size_text": "1.6 GB",
+      "size_text": "1.4 GB",
       "target_soc": "SM8750",
-      "description": "Full SD 2.1 pipeline compiled with QAIRT 2.50 targeting the Samsung Galaxy S25 Hexagon NPU.",
-      "download_url": "https://huggingface.co/bindx-dev/image/stable-diffusion-v2-1-qnn-sm8750/resolve/main/text_encoder.bin",
-      "hf_repo": "bindx-dev/image/stable-diffusion-v2-1-qnn-sm8750",
+      "description": "Full SD 2.1 pipeline compiled with QAIRT 2.50 targeting the Samsung Galaxy S25 Hexagon NPU. The loader still looks for the SD 1.5 text-encoder graph name, so this pack stays out of the curated suites.",
+      "download_url": "https://huggingface.co/bindx-dev/stable_diffusion_v2_1/resolve/main/text_encoder.bin",
+      "hf_repo": "bindx-dev/stable_diffusion_v2_1",
       "benchmarks": {
         "SM8750": {
           "latency_ms": 19106.0,
@@ -961,18 +861,23 @@
         "files": [
           {
             "path": "text_encoder.bin",
-            "url": "https://huggingface.co/bindx-dev/image/stable-diffusion-v2-1-qnn-sm8750/resolve/main/text_encoder.bin",
-            "size_bytes": 400000000
+            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v2_1/resolve/main/text_encoder.bin",
+            "size_bytes": 436792568
           },
           {
             "path": "unet.bin",
-            "url": "https://huggingface.co/bindx-dev/image/stable-diffusion-v2-1-qnn-sm8750/resolve/main/unet.bin",
-            "size_bytes": 1000000000
+            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v2_1/resolve/main/unet.bin",
+            "size_bytes": 881390240
           },
           {
             "path": "vae.bin",
-            "url": "https://huggingface.co/bindx-dev/image/stable-diffusion-v2-1-qnn-sm8750/resolve/main/vae.bin",
-            "size_bytes": 200000000
+            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v2_1/resolve/main/vae.bin",
+            "size_bytes": 62345576
+          },
+          {
+            "path": "metadata.json",
+            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v2_1/resolve/main/metadata.json",
+            "size_bytes": 4137
           }
         ],
         "manifest": {
@@ -1000,8 +905,8 @@
       "size_text": "1.1 GB",
       "target_soc": "SM8750",
       "description": "Standard SD 1.5 pipeline compiled Ahead-Of-Time for Snapdragon 8 Elite hardware.",
-      "download_url": "https://huggingface.co/bindx-dev/image/sd15-qnn-sm8750/resolve/main/text_encoder.bin",
-      "hf_repo": "bindx-dev/image/sd15-qnn-sm8750",
+      "download_url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5/resolve/main/text_encoder.bin",
+      "hf_repo": "bindx-dev/stable_diffusion_v1_5",
       "benchmarks": {
         "SM8750": {
           "latency_ms": 12677.0,
@@ -1014,18 +919,23 @@
         "files": [
           {
             "path": "text_encoder.bin",
-            "url": "https://huggingface.co/bindx-dev/image/sd15-qnn-sm8750/resolve/main/text_encoder.bin",
-            "size_bytes": 250000000
+            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5/resolve/main/text_encoder.bin",
+            "size_bytes": 163058576
           },
           {
             "path": "unet.bin",
-            "url": "https://huggingface.co/bindx-dev/image/sd15-qnn-sm8750/resolve/main/unet.bin",
-            "size_bytes": 750000000
+            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5/resolve/main/unet.bin",
+            "size_bytes": 880144176
           },
           {
             "path": "vae.bin",
-            "url": "https://huggingface.co/bindx-dev/image/sd15-qnn-sm8750/resolve/main/vae.bin",
-            "size_bytes": 100000000
+            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5/resolve/main/vae.bin",
+            "size_bytes": 60452704
+          },
+          {
+            "path": "metadata.json",
+            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5/resolve/main/metadata.json",
+            "size_bytes": 4134
           }
         ],
         "manifest": {
@@ -1050,10 +960,36 @@
       "name": "X-ASR 160ms Streaming Transducer (ZH/EN)",
       "modality": "STT",
       "tier": "MEDIUM",
-      "size_text": "110 MB",
-      "description": "Joint Chinese/English streaming speech recognition model with punctuation support and 160ms chunk delay.",
-      "download_url": "https://huggingface.co/bindx-dev/stt/sherpa-onnx-x-asr-160ms/resolve/main/encoder.int8.onnx",
-      "hf_repo": "bindx-dev/stt/sherpa-onnx-x-asr-160ms",
+      "size_text": "128 MB",
+      "description": "Joint Chinese/English streaming speech recognition with punctuation and 160 ms chunks. The download is the sherpa-onnx int8 archive, unpacked into the model folder.",
+      "download_url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05.tar.bz2",
+      "hf_repo": "GilgameshWind/X-ASR-zh-en",
+      "package": {
+        "files": [
+          {
+            "path": "sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05.tar.bz2",
+            "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05.tar.bz2",
+            "size_bytes": 133898007,
+            "sha256": "8a6fca056e1a342546edd78be4d50274e2c01898e7b8ae8fc336f6410319c399"
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05",
+          "display_name": "X-ASR 160ms Streaming Transducer (ZH/EN)",
+          "modality": "STT",
+          "tier": "MEDIUM",
+          "engine": "SHERPA_ONNX",
+          "entry_points": {
+            "encoder": "encoder.int8.onnx",
+            "decoder": "decoder.onnx",
+            "joiner": "joiner.int8.onnx",
+            "tokens": "tokens.txt"
+          },
+          "hardware_target": "CPU_NEON"
+        }
+      },
+      "stt_mode": "streaming",
       "benchmarks": {
         "SM8750": {
           "rtf": 0.2,
@@ -1062,7 +998,8 @@
           "device": "Galaxy S25 (SM8750 Sherpa-ONNX)",
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
-      }
+      },
+      "sha256": "8a6fca056e1a342546edd78be4d50274e2c01898e7b8ae8fc336f6410319c399"
     }
   ]
 }

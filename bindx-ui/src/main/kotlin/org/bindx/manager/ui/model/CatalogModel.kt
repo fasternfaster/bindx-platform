@@ -116,7 +116,7 @@ data class CatalogModel(
         return when {
             cleanUrl.endsWith(".gguf") -> "GGUF"
             cleanUrl.endsWith(".litertlm") || cleanUrl.endsWith(".tflite") -> "LiteRT"
-            cleanUrl.endsWith(".onnx") -> "ONNX"
+            cleanUrl.endsWith(".onnx") || cleanUrl.endsWith(".tar.bz2") -> "ONNX"
             cleanUrl.endsWith(".safetensors") -> "Safetensors"
             cleanUrl.endsWith(".serialized.bin") -> "QNN"
             cleanUrl.endsWith(".bin") -> if (modalityCode.equals("STT", ignoreCase = true)) "GGML" else "BIN"

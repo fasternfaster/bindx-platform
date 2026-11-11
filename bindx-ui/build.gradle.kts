@@ -66,8 +66,9 @@ dependencies {
     // Security & Keystore
     implementation(libs.androidx.security.crypto)
 
-    // Networking (OkHttp)
+    // Networking (OkHttp) and tar.bz2 packs (sherpa-onnx releases)
     implementation(libs.okhttp)
+    implementation(libs.commons.compress)
     implementation(libs.okhttp.logging)
 
     // Coroutines

@@ -432,7 +432,7 @@ Phonon in this runtime is `flow_lm.onnx` plus `mimi_decoder.onnx`. The public Ph
     *   *Atomic Bundle Provisioning:* Downloading any model bundles companion sidecar JSON, templates, and directory manifests into dedicated directories ([`AST-03.4`](#req-ast-03-4)) automatically.
     *   *Service Navigation Links:* Quick links ("My Models", "My Apps") take the user directly back to core BindX Service local management. Each app-to-app link shows the target app's launcher icon so the jump reads as an app, and both directions carry it: the BindX app links to BindX Manager and BindX Manager links to the BindX app.
     *   *Failures Are Manager Rows, Not WorkManager Rows:* A failed download is recorded in the Manager's own `download_failures` table when the worker fails (`DownloadFailure.record`, keyed by the work id), because WorkManager keeps finished work in its own database and exposes no per-row delete. The card lists those rows and Dismiss deletes exactly the dismissed row, so dismissing one never clears the others. The list is Dismiss-only (no retry row), because a failure is normally a bad catalog link or config.
-    *   *Catalog Entries Not Published Yet:* The `bindx-dev` catalog entries (`phonon-31m-en`, `bk-sdm-tiny-lcm-qnn-sm8750`) return 404 on purpose — those Hugging Face repos are not created yet — so they are the standing way to exercise the failure card.
+    *   *Failure-Card Fixture:* `bk-sdm-tiny-lcm-qnn-sm8750` is the catalog row that stays missing. Its QNN bins are not uploaded, so that download returns 404 and the row exercises the failure card.
 
 ---
 

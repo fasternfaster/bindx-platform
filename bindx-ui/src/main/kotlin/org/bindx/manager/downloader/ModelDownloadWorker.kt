@@ -13,6 +13,8 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
@@ -103,6 +105,7 @@ class ModelDownloadWorker(
             sidecarJson: String?,
             createTargetFile: (parentDir: DocumentFile, fileName: String) -> DocumentFile?,
             openOutputStream: (file: DocumentFile) -> OutputStream?,
+            openInputStream: ((file: DocumentFile) -> InputStream?)? = null,
             authToken: String? = null,
             onProgress: suspend (progressPercent: Int) -> Unit = {},
             onBytes: suspend (downloaded: Long, total: Long) -> Unit = { _, _ -> },
@@ -117,8 +120,12 @@ class ModelDownloadWorker(
             val existingManifest = targetDir.findFile(MANIFEST_FILE_NAME)
             if (existingManifest != null && existingManifest.length() > 0) {
                 val allPresent = entries.isNotEmpty() && entries.all { entry ->
-                    val doc = findNestedDocumentFile(targetDir, entry.path)
-                    doc != null && weightIsComplete(storedBytes(doc), entry.sizeBytes, hasManifest = true)
+                    if (TarBz2Extract.isArchiveName(entry.path)) {
+                        archivePackReady(targetDir, manifestJson, storedBytes)
+                    } else {
+                        val doc = findNestedDocumentFile(targetDir, entry.path)
+                        doc != null && weightIsComplete(storedBytes(doc), entry.sizeBytes, hasManifest = true)
+                    }
                 }
                 if (allPresent) {
                     return true
@@ -131,6 +138,32 @@ class ModelDownloadWorker(
             try {
                 val totalExpectedBytes = entries.sumOf { it.sizeBytes }
                 var totalBytesDownloadedAcrossFiles = 0L
+
+                fun finishArchive(archive: DocumentFile, entry: PackageFileEntry): Boolean {
+                    val opener = openInputStream
+                    if (opener == null) {
+                        onError?.invoke("Cannot extract ${entry.path}")
+                        return false
+                    }
+                    val written = try {
+                        unpackTarBz2(archive, targetDir, opener, createTargetFile, openOutputStream)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        onError?.invoke("Could not extract ${entry.path}: ${e.message ?: e.javaClass.simpleName}")
+                        return false
+                    }
+                    val missing = manifestEntryPointPaths(manifestJson).filter { path ->
+                        findNestedDocumentFile(targetDir, path) == null
+                    }
+                    if (written.isEmpty() || missing.isNotEmpty()) {
+                        val detail = if (missing.isNotEmpty()) missing.joinToString() else "no files"
+                        onError?.invoke("Archive ${entry.path} did not contain $detail")
+                        return false
+                    }
+                    archive.delete()
+                    return true
+                }
 
                 for ((index, entry) in entries.withIndex()) {
                     val hasDir = entry.path.contains('/') || entry.path.contains('\\')
@@ -146,9 +179,14 @@ class ModelDownloadWorker(
                     }
                     val fileName = entry.path.substringAfterLast('/').substringAfterLast('\\')
 
+                    if (TarBz2Extract.isArchiveName(fileName) && archivePackReady(targetDir, manifestJson, storedBytes)) {
+                        totalBytesDownloadedAcrossFiles += entry.sizeBytes
+                        continue
+                    }
                     val existing = parentDir.findFile(fileName)
                     val have = if (existing != null) storedBytes(existing) else 0L
                     if (existing != null && entry.sizeBytes > 0 && have >= entry.sizeBytes) {
+                        if (TarBz2Extract.isArchiveName(fileName) && !finishArchive(existing, entry)) return false
                         totalBytesDownloadedAcrossFiles += entry.sizeBytes
                         continue
                     }
@@ -253,7 +291,9 @@ class ModelDownloadWorker(
                                             }
                                             os.flush()
                                         }
-                                        if (halted || shouldStop()) "stopped" else if (skipLeft > 0L) {
+                                        if (halted || shouldStop()) {
+                                            "stopped"
+                                        } else if (skipLeft > 0L) {
                                             "keep"
                                         } else {
                                             totalBytesDownloadedAcrossFiles += if (entry.sizeBytes > 0) entry.sizeBytes else from + currentFileRead
@@ -266,23 +306,29 @@ class ModelDownloadWorker(
                             if (discardPartialOnStop()) targetFile.delete()
                             throw e
                         } catch (e: Exception) {
-                            if (shouldStop()) "stopped" else {
+                            if (shouldStop()) {
+                                "stopped"
+                            } else {
                                 onError?.invoke("Download error for ${entry.path}: ${e.message ?: e.javaClass.simpleName}")
                                 "fail"
                             }
                         }
                         when (outcome) {
                             "ok" -> success = true
+
                             "restart" -> {
                                 targetFile.delete()
                                 from = 0L
                                 targetFile = createTargetFile(parentDir, fileName) ?: return false
                             }
+
                             "stopped" -> {
                                 if (discardPartialOnStop()) targetFile.delete()
                                 return false
                             }
+
                             "keep" -> return false
+
                             else -> {
                                 targetFile.delete()
                                 return false
@@ -290,6 +336,7 @@ class ModelDownloadWorker(
                         }
                     }
                     if (!success) return false
+                    if (TarBz2Extract.isArchiveName(fileName) && !finishArchive(targetFile, entry)) return false
                 }
 
                 // Atomically serialize manifest to target_dir/bindx.json
@@ -468,6 +515,7 @@ class ModelDownloadWorker(
             sidecarJson = inputData.getString(KEY_SIDECAR_JSON),
             createTargetFile = { parent, name -> parent.createFile("application/octet-stream", name) },
             openOutputStream = { file -> applicationContext.contentResolver.openOutputStream(file.uri, "wt") },
+            openInputStream = { file -> applicationContext.contentResolver.openInputStream(file.uri) },
             onBytes = { downloaded, total ->
                 downloadedBytes = downloaded
                 totalBytes = total
@@ -601,64 +649,70 @@ class ModelDownloadWorker(
                 activeCall = call
                 val outcome = try {
                     call.execute().use { response ->
-                    val peekedLength = response.body?.contentLength() ?: -1L
-                    if (from > 0 && response.code == 200 && !rangeWasIgnored(from, response.code, peekedLength)) {
-                        "restart"
-                    } else if (stopping()) {
-                        "stopped"
-                    } else if (!response.isSuccessful) {
-                        val reason = "Download failed HTTP ${response.code} for $displayName"
-                        showFailureNotification(displayName, reason)
-                        "fail:$reason"
-                    } else {
-                        val body = response.body ?: run {
-                            val reason = "Empty response body for $displayName"
+                        val peekedLength = response.body?.contentLength() ?: -1L
+                        if (from > 0 && response.code == 200 && !rangeWasIgnored(from, response.code, peekedLength)) {
+                            "restart"
+                        } else if (stopping()) {
+                            "stopped"
+                        } else if (!response.isSuccessful) {
+                            val reason = "Download failed HTTP ${response.code} for $displayName"
                             showFailureNotification(displayName, reason)
-                            return@use "fail:$reason"
-                        }
-                        val remaining = body.contentLength()
-                        val httpTotal = httpDownloadTotal(from, response.code, remaining, response.header("Content-Range"))
-                        val totalBytes = resolvedDownloadTotal(bestObservedTotal(httpTotal, capture.best()), expectedTotal)
-                        val mode = if (from > 0) "wa" else "wt"
-                        val outputStream = applicationContext.contentResolver.openOutputStream(weightFile.uri, mode)
-                            ?: return@use "fail:stream"
-                        val inputStream = body.byteStream()
-                        val buffer = ByteArray(128 * 1024)
-                        var bytesRead: Int
-                        var added = 0L
-                        var skipLeft = if (rangeWasIgnored(from, response.code, remaining)) from else 0L
-                        var halted = false
-                        outputStream.use { os ->
-                            while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                                if (stopping()) {
-                                    halted = true
-                                    break
-                                }
-                                var offset = 0
-                                var count = bytesRead
-                                if (skipLeft > 0L) {
-                                    val drop = minOf(skipLeft, count.toLong()).toInt()
-                                    skipLeft -= drop
-                                    offset += drop
-                                    count -= drop
-                                }
-                                if (count <= 0) continue
-                                os.write(buffer, offset, count)
-                                added += count
-                                if (totalBytes > 0L || added > 0L) {
-                                    val progressPercent = if (totalBytes > 0L) {
-                                        (((from + added) * 100) / totalBytes).toInt().coerceIn(0, 99)
-                                    } else {
-                                        0
-                                    }
-                                    updateProgress(progressPercent, displayName, from + added, totalBytes)
-                                }
+                            "fail:$reason"
+                        } else {
+                            val body = response.body ?: run {
+                                val reason = "Empty response body for $displayName"
+                                showFailureNotification(displayName, reason)
+                                return@use "fail:$reason"
                             }
-                            os.flush()
+                            val remaining = body.contentLength()
+                            val httpTotal = httpDownloadTotal(from, response.code, remaining, response.header("Content-Range"))
+                            val totalBytes = resolvedDownloadTotal(bestObservedTotal(httpTotal, capture.best()), expectedTotal)
+                            val mode = if (from > 0) "wa" else "wt"
+                            val outputStream = applicationContext.contentResolver.openOutputStream(weightFile.uri, mode)
+                                ?: return@use "fail:stream"
+                            val inputStream = body.byteStream()
+                            val buffer = ByteArray(128 * 1024)
+                            var bytesRead: Int
+                            var added = 0L
+                            var skipLeft = if (rangeWasIgnored(from, response.code, remaining)) from else 0L
+                            var halted = false
+                            outputStream.use { os ->
+                                while (inputStream.read(buffer).also { bytesRead = it } != -1) {
+                                    if (stopping()) {
+                                        halted = true
+                                        break
+                                    }
+                                    var offset = 0
+                                    var count = bytesRead
+                                    if (skipLeft > 0L) {
+                                        val drop = minOf(skipLeft, count.toLong()).toInt()
+                                        skipLeft -= drop
+                                        offset += drop
+                                        count -= drop
+                                    }
+                                    if (count <= 0) continue
+                                    os.write(buffer, offset, count)
+                                    added += count
+                                    if (totalBytes > 0L || added > 0L) {
+                                        val progressPercent = if (totalBytes > 0L) {
+                                            (((from + added) * 100) / totalBytes).toInt().coerceIn(0, 99)
+                                        } else {
+                                            0
+                                        }
+                                        updateProgress(progressPercent, displayName, from + added, totalBytes)
+                                    }
+                                }
+                                os.flush()
+                            }
+                            if (halted || stopping()) {
+                                "stopped"
+                            } else if (skipLeft > 0L) {
+                                "keep"
+                            } else {
+                                "ok"
+                            }
                         }
-                        if (halted || stopping()) "stopped" else if (skipLeft > 0L) "keep" else "ok"
                     }
-                }
                 } catch (e: CancellationException) {
                     if (dropPartial()) weightFile.delete()
                     DownloadControl.clear(modelId)
@@ -668,18 +722,22 @@ class ModelDownloadWorker(
                 }
                 when (outcome) {
                     "ok" -> finished = true
+
                     "restart" -> {
                         weightFile.delete()
                         from = 0L
                         weightFile = targetDir.createFile("application/octet-stream", partialName)
                             ?: return Result.failure()
                     }
+
                     "keep" -> return Result.failure(workDataOf(KEY_ERROR_MESSAGE to "The download closed before the saved bytes could be continued"))
+
                     "stopped" -> {
                         if (dropPartial()) weightFile.delete()
                         DownloadControl.clear(modelId)
                         return Result.success()
                     }
+
                     else -> {
                         weightFile.delete()
                         val reason = outcome.removePrefix("fail:").ifBlank { "Download failed for $displayName" }
@@ -722,26 +780,24 @@ class ModelDownloadWorker(
         modelId: String,
         displayName: String,
         weightFileName: String,
-    ): String {
-        return try {
-            val obj = JSONObject(sidecarJson)
-            if (!obj.has("manifest_version")) obj.put("manifest_version", 1)
-            if (!obj.has("id")) obj.put("id", modelId)
-            if (!obj.has("display_name")) obj.put("display_name", displayName)
-            if (!obj.has("entry_points")) {
-                val ep = JSONObject()
-                ep.put("model", weightFileName)
-                obj.put("entry_points", ep)
-            }
-            obj.toString()
-        } catch (_: Exception) {
-            JSONObject().apply {
-                put("manifest_version", 1)
-                put("id", modelId)
-                put("display_name", displayName)
-                put("entry_points", JSONObject().apply { put("model", weightFileName) })
-            }.toString()
+    ): String = try {
+        val obj = JSONObject(sidecarJson)
+        if (!obj.has("manifest_version")) obj.put("manifest_version", 1)
+        if (!obj.has("id")) obj.put("id", modelId)
+        if (!obj.has("display_name")) obj.put("display_name", displayName)
+        if (!obj.has("entry_points")) {
+            val ep = JSONObject()
+            ep.put("model", weightFileName)
+            obj.put("entry_points", ep)
         }
+        obj.toString()
+    } catch (_: Exception) {
+        JSONObject().apply {
+            put("manifest_version", 1)
+            put("id", modelId)
+            put("display_name", displayName)
+            put("entry_points", JSONObject().apply { put("model", weightFileName) })
+        }.toString()
     }
 
     private fun createForegroundInfo(
@@ -827,6 +883,59 @@ class ModelDownloadWorker(
     }
 }
 
+internal fun manifestEntryPointPaths(manifestJson: String?): List<String> {
+    if (manifestJson.isNullOrBlank()) return emptyList()
+    val points = runCatching { JSONObject(manifestJson).optJSONObject("entry_points") }.getOrNull() ?: return emptyList()
+    val paths = mutableListOf<String>()
+    val keys = points.keys()
+    while (keys.hasNext()) {
+        val value = points.optString(keys.next())
+        if (value.isNotBlank() && !value.startsWith("https://") && !value.startsWith("http://")) {
+            paths += value
+        }
+    }
+    return paths
+}
+
+internal fun archivePackReady(
+    targetDir: DocumentFile,
+    manifestJson: String?,
+    storedBytes: (DocumentFile) -> Long,
+): Boolean {
+    val paths = manifestEntryPointPaths(manifestJson)
+    if (paths.isEmpty()) return false
+    return paths.all { path ->
+        val doc = ModelDownloadWorker.findNestedDocumentFile(targetDir, path)
+        doc != null && storedBytes(doc) > 0L
+    }
+}
+
+internal fun unpackTarBz2(
+    archive: DocumentFile,
+    targetDir: DocumentFile,
+    openInputStream: (DocumentFile) -> InputStream?,
+    createTargetFile: (DocumentFile, String) -> DocumentFile?,
+    openOutputStream: (DocumentFile) -> OutputStream?,
+): List<String> = TarBz2Extract.extract(
+    open = {
+        openInputStream(archive) ?: throw IOException("Could not read ${archive.name}")
+    },
+    write = { relativePath, source ->
+        val slash = relativePath.lastIndexOf('/')
+        val parent = if (slash >= 0) {
+            ModelDownloadWorker.getOrCreateSubdirectory(targetDir, relativePath.substring(0, slash))
+                ?: throw IOException("Could not create a folder for $relativePath")
+        } else {
+            targetDir
+        }
+        val name = if (slash >= 0) relativePath.substring(slash + 1) else relativePath
+        parent.findFile(name)?.delete()
+        val file = createTargetFile(parent, name) ?: throw IOException("Could not create $relativePath")
+        val out = openOutputStream(file) ?: throw IOException("Could not write $relativePath")
+        out.use { source.copyTo(it) }
+    },
+)
+
 internal fun storedByteCount(statSize: Long, reportedLength: Long): Long {
     if (statSize > 0L) return statSize
     if (reportedLength > 0L) return reportedLength
@@ -862,6 +971,7 @@ internal fun contentRangeTotal(header: String?): Long {
 /** Sees each redirect hop, including Hugging Face `X-Linked-Size` on the 302. */
 internal class DownloadSizeCapture : okhttp3.Interceptor {
     @Volatile var linkedBytes: Long = -1L
+
     @Volatile var contentBytes: Long = -1L
 
     override fun intercept(chain: okhttp3.Interceptor.Chain): okhttp3.Response {

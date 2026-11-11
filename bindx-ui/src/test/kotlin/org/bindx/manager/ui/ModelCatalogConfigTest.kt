@@ -264,7 +264,7 @@ class ModelCatalogConfigTest {
         assertTrue(phonon.isPackage)
         assertEquals(5, phonon.packageFiles.size)
         assertTrue(phonon.packageFiles.any { it.path == "voices/default-voice.safetensors" })
-        assertTrue(phonon.downloadUrl.contains("bindx-dev/tts/phonon-31m-en"))
+        assertTrue(phonon.downloadUrl.contains("bindx-dev/phonon-31m-en"))
         assertNotNull(phonon.manifestJson)
         val phononManifest = JSONObject(phonon.manifestJson!!)
         assertEquals("PHONON_ONNX", phononManifest.getString("engine"))
@@ -396,6 +396,6 @@ class ModelCatalogConfigTest {
         val gguf = c.models.first { it.downloadUrl.endsWith(".gguf") }
         assertEquals("https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF", huggingFaceModelPage(gguf.downloadUrl))
         val phonon = c.models.first { it.downloadUrl.contains("phonon-31m-en") }
-        assertEquals("https://huggingface.co/bindx-dev/tts/phonon-31m-en", huggingFaceModelPage(phonon.downloadUrl))
+        assertEquals("https://huggingface.co/bindx-dev/phonon-31m-en", huggingFaceModelPage(phonon.downloadUrl))
     }
 }

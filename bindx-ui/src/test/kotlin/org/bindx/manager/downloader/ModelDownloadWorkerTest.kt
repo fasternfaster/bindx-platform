@@ -1,6 +1,7 @@
 package org.bindx.manager.downloader
 
 import androidx.documentfile.provider.FakeDocumentFile
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
@@ -8,6 +9,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -408,5 +412,101 @@ class ModelDownloadWorkerTest {
         assertTrue(success)
         assertFalse(existing.isDeleted)
         assertEquals("56789", existing.outputStream.toString("UTF-8"))
+    }
+
+    @Test
+    fun testExecutePackageDownload_unpacksTarBz2AndDeletesTheArchive(): Unit = runBlocking {
+        val archive = sampleTarBz2()
+        val targetDir = FakeDocumentFile("x-asr", true)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(archive.toResponseBody("application/octet-stream".toMediaType()))
+                .build()
+        }.build()
+        val manifestJson = JSONObject().apply {
+            put("manifest_version", 1)
+            put("id", "x-asr")
+            put("engine", "SHERPA_ONNX")
+            put(
+                "entry_points",
+                JSONObject().apply {
+                    put("encoder", "encoder.int8.onnx")
+                    put("decoder", "decoder.onnx")
+                    put("joiner", "joiner.int8.onnx")
+                    put("tokens", "tokens.txt")
+                },
+            )
+        }.toString()
+        val archiveName = "model.tar.bz2"
+
+        val success = ModelDownloadWorker.executePackageDownload(
+            httpClient = client,
+            targetDir = targetDir,
+            modelId = "x-asr",
+            displayName = "X-ASR",
+            entries = listOf(ModelDownloadWorker.PackageFileEntry(archiveName, "https://example.com/$archiveName", archive.size.toLong())),
+            manifestJson = manifestJson,
+            sidecarJson = null,
+            createTargetFile = { parent, name -> parent.createFile("application/octet-stream", name) },
+            openOutputStream = { file -> (file as FakeDocumentFile).outputStream },
+            openInputStream = { file -> (file as FakeDocumentFile).outputStream.toByteArray().inputStream() },
+        )
+
+        assertTrue(success)
+        assertNull(targetDir.findFile(archiveName))
+        assertEquals("enc", (targetDir.findFile("encoder.int8.onnx") as FakeDocumentFile).outputStream.toString("UTF-8"))
+        assertEquals("dec", (targetDir.findFile("decoder.onnx") as FakeDocumentFile).outputStream.toString("UTF-8"))
+        assertEquals("joi", (targetDir.findFile("joiner.int8.onnx") as FakeDocumentFile).outputStream.toString("UTF-8"))
+        assertEquals("tok", (targetDir.findFile("tokens.txt") as FakeDocumentFile).outputStream.toString("UTF-8"))
+        val wavDir = targetDir.findFile("test_wavs")
+        assertEquals("wav", (wavDir!!.findFile("0.wav") as FakeDocumentFile).outputStream.toString("UTF-8"))
+        val manifest = JSONObject((targetDir.findFile("bindx.json") as FakeDocumentFile).outputStream.toString("UTF-8"))
+        assertEquals("SHERPA_ONNX", manifest.getString("engine"))
+
+        var networkCalls = 0
+        val again = OkHttpClient.Builder().addInterceptor { chain ->
+            networkCalls++
+            chain.proceed(chain.request())
+        }.build()
+        val second = ModelDownloadWorker.executePackageDownload(
+            httpClient = again,
+            targetDir = targetDir,
+            modelId = "x-asr",
+            displayName = "X-ASR",
+            entries = listOf(ModelDownloadWorker.PackageFileEntry(archiveName, "https://example.com/$archiveName", archive.size.toLong())),
+            manifestJson = manifestJson,
+            sidecarJson = null,
+            createTargetFile = { parent, name -> parent.createFile("application/octet-stream", name) },
+            openOutputStream = { file -> (file as FakeDocumentFile).outputStream },
+            openInputStream = { file -> (file as FakeDocumentFile).outputStream.toByteArray().inputStream() },
+        )
+        assertTrue(second)
+        assertEquals(0, networkCalls)
+    }
+
+    private fun sampleTarBz2(): ByteArray {
+        val bos = ByteArrayOutputStream()
+        BZip2CompressorOutputStream(bos).use { bz ->
+            TarArchiveOutputStream(bz).use { tar ->
+                fun add(path: String, text: String) {
+                    val bytes = text.toByteArray()
+                    val entry = TarArchiveEntry(path)
+                    entry.size = bytes.size.toLong()
+                    tar.putArchiveEntry(entry)
+                    tar.write(bytes)
+                    tar.closeArchiveEntry()
+                }
+                add("sherpa-pack/encoder.int8.onnx", "enc")
+                add("sherpa-pack/decoder.onnx", "dec")
+                add("sherpa-pack/joiner.int8.onnx", "joi")
+                add("sherpa-pack/tokens.txt", "tok")
+                add("sherpa-pack/test_wavs/0.wav", "wav")
+            }
+        }
+        return bos.toByteArray()
     }
 }
