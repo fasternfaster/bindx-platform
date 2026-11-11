@@ -136,7 +136,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   [`STT-01`](SPEC_STT.md#req-stt-01) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-stt-01): Acoustic Tokenization Standards & Linguistic Normalization (Vocabulary mapping, blank token decoding, Inverse Text Normalization, OOV subword decomposition).
 *   [`STT-02`](SPEC_STT.md#req-stt-02) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-02): Streaming Speech-to-Text (Sherpa-ONNX Zipformer / RNN-T, <250ms partial latency; batch Whisper deprecated for live voice)[cite: [1](#cite-1), [10](#cite-10)].
 *   [`STT-03`](SPEC_STT.md#req-stt-03) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-03): Speech Input UX.
-*   [`STT-04`](SPEC_STT.md#req-stt-04) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-04): LFM3 streaming speech-in spike. A written finding on partial transcripts from LFM3-Audio and LFM3-Omni. Sherpa stays the live path.
+*   [`STT-04`](SPEC_STT.md#req-stt-04) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-04): LFM3 streaming speech-in spike. A written finding on partial transcripts from LFM3-Audio and LFM3-Omni. Sherpa stays the live path.
 
 ### Domain: Neural Speech Synthesis (`TTS`)
 *   [`TTS-01`](SPEC_TTS.md#req-tts-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-01): Out-of-Vocabulary (OOV) Non-Dictionary Token Invariants & Safeguards (Hardcoded deterministic engine invariants for linguistic integrity).

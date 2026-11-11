@@ -167,7 +167,7 @@ Dictation workflows inside client applications require deliberate user staging p
 
 ## STT-04 LFM3 Streaming Speech-In Spike
 ###### req-stt-04
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-04) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-04) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** Manual
 **Notes:** Investigation only (Lev, 2026-11-11). A written finding. No engine change, no picker change, and no phone run is part of this requirement.
 **Summary:** Written finding on partial transcripts from LFM3-Audio and LFM3-Omni
