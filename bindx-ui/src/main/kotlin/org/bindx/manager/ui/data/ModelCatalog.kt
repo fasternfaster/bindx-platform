@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.ui.graphics.Color
 import org.bindx.manager.ui.model.CatalogModel
 import org.bindx.manager.ui.model.ModelBenchmark
+import org.bindx.manager.ui.model.OptionalFile
 import org.bindx.manager.ui.model.PackageFile
 import org.bindx.runtime.common.catalog.catalogModelsRoot
 import org.json.JSONArray
@@ -149,6 +150,8 @@ object ModelCatalog {
             }
         }
 
+        val (optionalFiles, optionalDescription) = readOptional(packageObj, packageFiles, at)
+
         val manifestObj = packageObj?.optJSONObject("manifest") ?: o.optJSONObject("manifest")
         if (manifestObj != null) {
             manifestJson = manifestObj.toString()
@@ -264,7 +267,39 @@ object ModelCatalog {
             sttMode = o.optString("stt_mode", ""),
             modalitiesCsv = o.optString("modalities_csv", ""),
             sha256 = o.optString("sha256"),
+            optionalFiles = optionalFiles,
+            optionalDescription = optionalDescription,
         )
+    }
+
+    private fun readOptional(
+        packageObj: JSONObject?,
+        required: List<PackageFile>,
+        at: String,
+    ): Pair<List<OptionalFile>, String> {
+        if (packageObj == null || !packageObj.has("optional")) return emptyList<OptionalFile>() to ""
+        val optional = packageObj.optJSONObject("optional") ?: fail("$at.package.optional must be an object")
+        val description = optional.str("description", "$at.package.optional")
+        val files = optional.optJSONArray("files") ?: fail("$at.package.optional.files must be an array")
+        check(files.length() > 0) { "$ASSET: $at.package.optional.files is empty" }
+        val seen = required.map { it.path }.toMutableSet()
+        val parsed = List(files.length()) { i ->
+            val where = "$at.package.optional.files[$i]"
+            val f = files.optJSONObject(i) ?: fail("$where must be an object")
+            val name = f.optString("name")
+            if (name.isBlank()) fail("$where.name must be a non-blank string")
+            val path = f.optString("path").ifBlank { f.optString("relative_path") }
+            if (path.isBlank()) fail("$where.path must be a non-blank string")
+            if (path in seen) fail("$where.path '$path' duplicates another package file")
+            seen += path
+            val url = f.optString("url").ifBlank { f.optString("download_url") }
+            if (url.isBlank()) fail("$where.url must be a non-blank string")
+            check(url.startsWith("https://")) { "$ASSET: $where.url must be https" }
+            val sizeBytes = f.optLong("size_bytes", f.optLong("size", -1L))
+            check(sizeBytes > 0L) { "$ASSET: $where.size_bytes must be a positive number" }
+            OptionalFile(name, path, url, sizeBytes, f.optString("sha256"))
+        }
+        return parsed to description
     }
 
     /** "#RRGGBB" -> opaque color. */

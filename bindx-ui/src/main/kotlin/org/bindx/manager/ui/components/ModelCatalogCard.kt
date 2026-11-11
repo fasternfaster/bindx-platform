@@ -118,6 +118,14 @@ fun ModelCatalogCard(
     }
     var showQuantDialog by remember { mutableStateOf(false) }
     var showManifest by remember { mutableStateOf(false) }
+    var showOptional by remember { mutableStateOf(false) }
+    fun beginPackageDownload() {
+        when {
+            model.optionalFiles.isNotEmpty() -> showOptional = true
+            model.confirmDownload -> showManifest = true
+            else -> onDownload(selectedVariant)
+        }
+    }
     var showRamEstimator by remember { mutableStateOf(false) }
     var showIncompatible by remember { mutableStateOf(false) }
 
@@ -524,9 +532,7 @@ fun ModelCatalogCard(
                         }
                     } else {
                         IconButton(
-                            onClick = {
-                                if (model.confirmDownload) showManifest = true else onDownload(selectedVariant)
-                            },
+                            onClick = { beginPackageDownload() },
                             enabled = isCompatible,
                             modifier = Modifier.size(26.dp),
                         ) {
@@ -541,6 +547,24 @@ fun ModelCatalogCard(
                 }
             }
         }
+    }
+
+    if (showOptional && model.optionalFiles.isNotEmpty()) {
+        OptionalFilesDialog(
+            modelName = model.name,
+            description = model.optionalDescription,
+            files = model.optionalFiles,
+            confirmLabel = if (isFolderSelected) "Download" else "Continue",
+            onConfirm = { selected ->
+                showOptional = false
+                val merged = model.withOptional(selected, selectedVariant)
+                val bytes = merged.sizeBytes
+                onDownload(
+                    merged.copy(sizeText = if (bytes > 0L) HubSearch.sizeText(bytes) else merged.sizeText),
+                )
+            },
+            onDismiss = { showOptional = false },
+        )
     }
 
     if (showManifest && model.confirmDownload) {

@@ -11,6 +11,15 @@ data class PackageFile(
     val sha256: String = "",
 )
 
+/** A file the user can add to a package download, or leave out. */
+data class OptionalFile(
+    val name: String,
+    val path: String,
+    val downloadUrl: String,
+    val sizeBytes: Long = 0L,
+    val sha256: String = "",
+)
+
 data class ModelBenchmark(
     val tokensPerSec: Double? = null,
     val latencyMs: Double? = null,
@@ -72,6 +81,10 @@ data class CatalogModel(
     val sha256: String = "",
     /** Weight filename for a file that is not in the catalog. Used to search Hugging Face. */
     val sourceFileName: String = "",
+    /** Files the user can add when downloading this package. Empty means the download stays one tap. */
+    val optionalFiles: List<OptionalFile> = emptyList(),
+    /** Shown above the optional-file list. Blank when [optionalFiles] is empty. */
+    val optionalDescription: String = "",
 ) {
     /** Every published file digest for this card: the primary weight, its package files, and its variants. */
     fun identityDigests(): Set<String> {
@@ -102,6 +115,24 @@ data class CatalogModel(
             packageFiles = packageFiles,
             isDefault = true,
         )
+
+    /**
+     * Required package files plus the optional files the user checked.
+     * [base] keeps the quant the user picked. Unchecked optional files are left out.
+     */
+    fun withOptional(selected: List<OptionalFile>, base: ModelVariant = activeVariant): ModelVariant {
+        val required = base.packageFiles.ifEmpty { packageFiles }
+        val picked = selected.map { it.path }.toSet()
+        val extra = optionalFiles
+            .filter { it.path in picked && required.none { file -> file.path == it.path } }
+            .map { PackageFile(it.path, it.downloadUrl, it.sizeBytes, it.sha256) }
+        val merged = required + extra
+        val bytes = merged.sumOf { it.sizeBytes }
+        return base.copy(
+            packageFiles = merged,
+            sizeBytes = if (bytes > 0L) bytes else base.sizeBytes,
+        )
+    }
 
     /** Keeps the quant the user picked, including its byte size, on the model that is enqueued. */
     fun forDownload(variant: ModelVariant): CatalogModel {

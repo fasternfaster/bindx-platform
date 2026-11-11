@@ -32,11 +32,16 @@ class SafModelLoader(
         private set
 
     fun persistUriPermission(treeUri: Uri) {
+        val resolver = context.contentResolver
+        val readWrite = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         try {
-            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
-            context.contentResolver.takePersistableUriPermission(treeUri, flags)
+            resolver.takePersistableUriPermission(treeUri, readWrite)
         } catch (_: Exception) {
-            // Might already be persisted or not granted
+            try {
+                resolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) {
+                // Might already be persisted or not granted
+            }
         }
     }
 
@@ -250,6 +255,50 @@ class SafModelLoader(
             if (out.classificationError != null) out = out.copy(isAvailable = false)
             out
         }
+    }
+
+    /**
+     * Names and lengths under each configured model folder, one directory deep.
+     * A new download changes this without reading weight bytes.
+     */
+    fun modelFolderStamp(): Long {
+        var stamp = 17L
+        for (uriString in getConfiguredFolderUris().sorted()) {
+            stamp = stamp * 31 + uriString.hashCode()
+            val children = runCatching { stampChildren(uriString) }.getOrDefault(emptyList())
+            stamp = stamp * 31 + folderListingStamp(children)
+        }
+        return stamp
+    }
+
+    private fun stampChildren(uriString: String): List<StampNode> {
+        val uri = Uri.parse(uriString)
+        if (uri.scheme == "file" || uri.scheme == null) {
+            val raw = uri.path ?: uriString.removePrefix("file://")
+            val dir = java.io.File(decodeUri(raw))
+            if (!dir.isDirectory) return emptyList()
+            return dir.listFiles()?.map { stampFile(it, 0) }.orEmpty()
+        }
+        val root = DocumentFile.fromTreeUri(context, uri) ?: return emptyList()
+        return root.listFiles().map { stampDocument(it, 0) }
+    }
+
+    private fun stampFile(file: java.io.File, depth: Int): StampNode {
+        val children = if (file.isDirectory && depth < 1) {
+            file.listFiles()?.map { stampFile(it, depth + 1) }.orEmpty()
+        } else {
+            emptyList()
+        }
+        return StampNode(file.name, if (file.isDirectory) 0L else file.length(), children)
+    }
+
+    private fun stampDocument(file: DocumentFile, depth: Int): StampNode {
+        val children = if (file.isDirectory && depth < 1) {
+            runCatching { file.listFiles().map { stampDocument(it, depth + 1) } }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        return StampNode(file.name ?: "", if (file.isDirectory) 0L else file.length(), children)
     }
 
     fun getConfiguredFolderUris(): Set<String> {

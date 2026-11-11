@@ -1,14 +1,15 @@
 package org.bindx.manager.ui
 
 import android.Manifest
+import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
-import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.documentfile.provider.DocumentFile
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import kotlin.math.round
@@ -42,11 +44,15 @@ import kotlinx.coroutines.withContext
 import org.bindx.client.BindXClient
 import org.bindx.client.DiscoveredModel
 import org.bindx.core.Modality
+import org.bindx.runtime.common.folder.FolderOffer
+import org.bindx.runtime.common.folder.ModelFolderShare
+import org.bindx.runtime.common.folder.SharedFolderDialog
 import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.data.db.DownloadFailureDatabase
 import org.bindx.manager.downloader.DownloadControl
 import org.bindx.manager.downloader.DownloadStatusNotifier
 import org.bindx.manager.downloader.RepoSidecar
+import org.bindx.manager.downloader.finishedCatalogDownloadIds
 import org.bindx.manager.marketplace.HubFileIdentity
 import org.bindx.manager.marketplace.HubSearch
 import org.bindx.manager.marketplace.HuggingFaceMarketplace
@@ -61,6 +67,7 @@ import org.bindx.manager.ui.data.CatalogConfig
 import org.bindx.manager.ui.data.CatalogCuratedSet
 import org.bindx.manager.ui.model.CatalogModel
 import org.bindx.manager.ui.model.ManagerTab
+import org.bindx.manager.ui.model.ModelVariant
 import org.bindx.manager.ui.model.PlaygroundCatalog
 import org.bindx.manager.ui.model.PlaygroundModel
 import org.bindx.manager.ui.model.installedFileCard
@@ -206,9 +213,25 @@ fun ManagerDashboard(
     var serviceConnection by remember { mutableStateOf<ServiceConnection?>(null) }
     var daemonModels by remember { mutableStateOf<List<DiscoveredModel>>(emptyList()) }
 
-    val installedModelIds = remember(daemonModels, catalog) {
+    var folderInstalledIds by remember { mutableStateOf(emptySet<String>()) }
+    val catalogIds = remember(catalog) { catalog.map { it.id } }
+
+    suspend fun readFolderInstalled(uri: Uri?): Set<String> {
+        if (uri == null || catalogIds.isEmpty()) return emptySet()
+        return withContext(Dispatchers.IO) {
+            val root = DocumentFile.fromTreeUri(context, uri) ?: return@withContext emptySet()
+            finishedCatalogDownloadIds(root, catalogIds)
+        }
+    }
+
+    LaunchedEffect(selectedTreeUri, catalogIds) {
+        folderInstalledIds = readFolderInstalled(selectedTreeUri)
+    }
+
+    val installedModelIds = remember(daemonModels, catalog, folderInstalledIds) {
         buildSet {
             addAll(daemonModels.map { it.id })
+            addAll(folderInstalledIds)
             addAll(
                 ModelFileIdentity.matchingCatalogIds(
                     daemonModels.flatMap { it.fileSha256s },
@@ -277,21 +300,66 @@ fun ManagerDashboard(
         loadLivePage(HubSearch.pageUrl(liveQuery))
     }
 
+    var folderOffer by remember { mutableStateOf<FolderOffer?>(null) }
+    var handoffUri by remember { mutableStateOf<String?>(null) }
+
+    fun saveTree(uri: Uri) {
+        ModelFolderShare.takeGrantedFolder(context, uri, needWrite = true)
+        prefs.edit().putString("selected_tree_uri", uri.toString()).apply()
+        selectedTreeUri = uri
+        pendingDownload?.invoke(uri)
+        pendingDownload = null
+    }
+
     val folderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
-        if (uri != null) {
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                )
-            } catch (_: Exception) {}
-            prefs.edit().putString("selected_tree_uri", uri.toString()).apply()
-            selectedTreeUri = uri
-            pendingDownload?.invoke(uri)
-            pendingDownload = null
+        if (uri != null) saveTree(uri)
+    }
+
+    val handoffLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val granted = result.data?.data
+        val wanted = handoffUri
+        if (result.resultCode == Activity.RESULT_OK && granted != null &&
+            ModelFolderShare.takeGrantedFolder(context, granted, needWrite = true)
+        ) {
+            saveTree(granted)
+        } else if (wanted != null) {
+            Toast.makeText(context, "Select that folder to allow access", Toast.LENGTH_LONG).show()
+            folderLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(wanted)))
         }
+    }
+
+    LaunchedEffect(Unit) {
+        val remote = withContext(Dispatchers.IO) { ModelFolderShare.readRemoteFolder(context) }
+        folderOffer = ModelFolderShare.offer(
+            listOfNotNull(selectedTreeUri?.toString()),
+            remote,
+            addAlongside = false,
+        )
+    }
+
+    fun useSharedFolder(offer: FolderOffer) {
+        folderOffer = null
+        when (offer) {
+            is FolderOffer.Adopt -> {
+                handoffUri = offer.uri
+                val sibling = ModelFolderShare.siblingPackage(context.packageName)
+                if (sibling == null) {
+                    folderLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(offer.uri)))
+                } else {
+                    val launched = runCatching { handoffLauncher.launch(ModelFolderShare.handoffIntent(sibling)) }.isSuccess
+                    if (!launched) folderLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(offer.uri)))
+                }
+            }
+            is FolderOffer.Pick -> folderLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(offer.uri)))
+        }
+    }
+
+    fun dismissSharedFolder() {
+        folderOffer = null
     }
 
     val queuedDownloads = remember { mutableStateMapOf<String, CatalogModel>() }
@@ -361,6 +429,25 @@ fun ManagerDashboard(
             paused.downloadedBytes,
             withKnownTotal(paused.totalBytes, modelId),
         )
+    }
+
+    /** A paused resume keeps the file list already confirmed. A new pick replaces it. */
+    fun enqueueVariant(model: CatalogModel, variant: ModelVariant) {
+        val selected = model.forDownload(variant)
+        val queued = queuedDownloads[model.id]
+        val state = downloadState(model.id)
+        val active = state.progress != null || state.paused
+        val sameFiles = selected.packageFiles.map { it.path }.toSet() == model.packageFiles.map { it.path }.toSet()
+        enqueueDownload(if (queued != null && active && sameFiles) queued else selected)
+    }
+
+    fun enqueueIncoming(incoming: CatalogModel) {
+        val original = catalog.firstOrNull { it.id == incoming.id } ?: incoming
+        val queued = queuedDownloads[incoming.id]
+        val state = downloadState(incoming.id)
+        val active = state.progress != null || state.paused
+        val sameFiles = incoming.packageFiles.map { it.path }.toSet() == original.packageFiles.map { it.path }.toSet()
+        enqueueDownload(if (queued != null && active && sameFiles) queued else incoming)
     }
 
     fun stopDownload(modelId: String, name: String, pause: Boolean) {
@@ -502,6 +589,7 @@ fun ManagerDashboard(
         val infos = workInfos ?: return@LaunchedEffect
         if (infos.any { it.state == WorkInfo.State.SUCCEEDED }) {
             bindxClient?.let { refreshDaemonModels(it) }
+            folderInstalledIds = readFolderInstalled(selectedTreeUri)
         }
     }
 
@@ -727,7 +815,7 @@ fun ManagerDashboard(
                                                                 pending.forEach { model -> onDownload(model, uri) }
                                                             }
                                                         },
-                                                        onDownloadModel = { model -> enqueueDownload(model) },
+                                                        onDownloadModel = { model -> enqueueIncoming(model) },
                                                     )
                                                 }
                                                 Spacer(modifier = Modifier.width(spacer))
@@ -800,7 +888,7 @@ fun ManagerDashboard(
                                                 downloadProgress = dlProgress,
                                                 downloadPaused = dlPaused,
                                                 onOpenDetails = { openDetailsModel = model },
-                                                onDownload = { variant -> enqueueDownload(model.forDownload(variant)) },
+                                                onDownload = { variant -> enqueueVariant(model, variant) },
                                                 onStopDownload = { pause -> stopDownload(model.id, model.name, pause) },
                                             )
                                         }
@@ -847,7 +935,7 @@ fun ManagerDashboard(
                                                 downloadProgress = dlProgress,
                                                 downloadPaused = dlPaused,
                                                 onOpenDetails = { openDetailsModel = model },
-                                                onDownload = { variant -> enqueueDownload(model.forDownload(variant)) },
+                                                onDownload = { variant -> enqueueVariant(model, variant) },
                                                 onStopDownload = { pause -> stopDownload(model.id, model.name, pause) },
                                             )
                                         }
@@ -1016,7 +1104,7 @@ fun ManagerDashboard(
                         showAccessPreview = showAccessPreview,
                         modifier = Modifier.fillMaxSize(),
                         onBack = { openDetailsModel = null },
-                        onDownload = { variant -> enqueueDownload(detailsModel.forDownload(variant)) },
+                        onDownload = { variant -> enqueueVariant(detailsModel, variant) },
                         onStopDownload = { pause -> stopDownload(detailsModel.id, detailsModel.name, pause) },
                     )
                 }
@@ -1040,10 +1128,21 @@ fun ManagerDashboard(
                                 pending.forEach { model -> onDownload(model, uri) }
                             }
                         },
-                        onDownloadModel = { model -> enqueueDownload(model) },
+                        onDownloadModel = { model -> enqueueIncoming(model) },
                     )
                 }
             }
         }
+    }
+
+    val offer = folderOffer
+    if (offer != null) {
+        SharedFolderDialog(
+            otherApp = ModelFolderShare.siblingName(context.packageName),
+            label = offer.label,
+            adding = offer.adding,
+            onUse = { useSharedFolder(offer) },
+            onDismiss = { dismissSharedFolder() },
+        )
     }
 }

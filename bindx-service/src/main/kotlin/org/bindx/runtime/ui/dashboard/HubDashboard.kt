@@ -1,10 +1,12 @@
 package org.bindx.runtime.ui.dashboard
 
+import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -23,6 +25,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.common.folder.FolderOffer
+import org.bindx.runtime.common.folder.ModelFolderShare
+import org.bindx.runtime.common.folder.SharedFolderDialog
 import org.bindx.runtime.common.ui.ChromeTab
 import org.bindx.runtime.common.ui.ScrollAwareTopBar
 import org.bindx.runtime.common.ui.rememberScrollCollapseState
@@ -308,20 +313,81 @@ fun HubDashboard(
         )
     }
 
+    var folderOffer by remember { mutableStateOf<FolderOffer?>(null) }
+    var handoffUri by remember { mutableStateOf<String?>(null) }
+
+    fun saveRuntimeFolder(uri: Uri) {
+        app.safModelLoader.persistUriPermission(uri)
+        val current = app.safModelLoader.getConfiguredFolderUris()
+        val updated = app.safModelLoader.dedupeFolderUris(current + uri.toString())
+        configuredFolderUris = updated
+        prefs.edit()
+            .putString("selected_folder_uri", uri.toString())
+            .putStringSet("configured_folder_uris", updated.toHashSet())
+            .apply()
+        rescanModels(updated)
+    }
+
     val folderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
-        if (uri != null) {
-            app.safModelLoader.persistUriPermission(uri)
-            val current = app.safModelLoader.getConfiguredFolderUris()
-            val updated = app.safModelLoader.dedupeFolderUris(current + uri.toString())
-            configuredFolderUris = updated
-            prefs.edit()
-                .putString("selected_folder_uri", uri.toString())
-                .putStringSet("configured_folder_uris", updated.toHashSet())
-                .apply()
-            rescanModels(updated)
+        if (uri != null) saveRuntimeFolder(uri)
+    }
+
+    val handoffLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val granted = result.data?.data
+        val wanted = handoffUri
+        if (result.resultCode == Activity.RESULT_OK && granted != null &&
+            ModelFolderShare.takeGrantedFolder(app, granted, needWrite = false)
+        ) {
+            saveRuntimeFolder(granted)
+        } else if (wanted != null) {
+            Toast.makeText(app, "Select that folder to allow access", Toast.LENGTH_LONG).show()
+            folderPickerLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(wanted)))
         }
+    }
+
+    LaunchedEffect(Unit) {
+        val remote = withContext(Dispatchers.IO) { ModelFolderShare.readRemoteFolder(app) }
+        val persisted = buildList {
+            addAll(prefs.getStringSet("configured_folder_uris", emptySet()).orEmpty())
+            prefs.getString("selected_folder_uri", null)?.let { add(it) }
+        }
+        folderOffer = ModelFolderShare.offer(persisted, remote, addAlongside = true)
+    }
+
+    fun useSharedFolder(offer: FolderOffer) {
+        folderOffer = null
+        when (offer) {
+            is FolderOffer.Adopt -> {
+                handoffUri = offer.uri
+                val sibling = ModelFolderShare.siblingPackage(app.packageName)
+                if (sibling == null) {
+                    folderPickerLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(offer.uri)))
+                } else {
+                    val launched = runCatching { handoffLauncher.launch(ModelFolderShare.handoffIntent(sibling)) }.isSuccess
+                    if (!launched) folderPickerLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(offer.uri)))
+                }
+            }
+            is FolderOffer.Pick -> folderPickerLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(offer.uri)))
+        }
+    }
+
+    fun dismissSharedFolder() {
+        folderOffer = null
+    }
+
+    val sharedOffer = folderOffer
+    if (sharedOffer != null) {
+        SharedFolderDialog(
+            otherApp = ModelFolderShare.siblingName(app.packageName),
+            label = sharedOffer.label,
+            adding = sharedOffer.adding,
+            onUse = { useSharedFolder(sharedOffer) },
+            onDismiss = { dismissSharedFolder() },
+        )
     }
 
     val onRemoveFolder: (String) -> Unit = { folderUriStr ->

@@ -35,6 +35,9 @@ class BindXApplication : Application() {
     }
 
     val database by lazy { AppDatabase.getInstance(this) }
+
+    /** Last model-folder listing applied by [syncIndexedModels]. Null until the first scan. */
+    @Volatile private var lastIndexedFolderStamp: Long? = null
     val workerResidency by lazy { WorkerResidencyMirror() }
     val workerProcessManager by lazy {
         WorkerProcessManager(
@@ -104,17 +107,21 @@ class BindXApplication : Application() {
     }
 
     /**
-     * Usable (classified) models for inference. Re-scans when the catalog is empty or
-     * the classification schema is older than the current rules.
+     * Usable (classified) models for inference. Re-scans when the catalog is empty,
+     * the classification schema is older than the current rules, or a model folder
+     * gained or lost a file since the last scan.
      */
     suspend fun syncIndexedModels(): List<LocalModelEntity> {
         val dao = database.localModelDao()
         val prefs = getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
         val schema = prefs.getInt(PREFS_CLASSIFICATION_SCHEMA, 0)
         val indexed = dao.getAllIndexedModels()
-        if (indexed.isEmpty() || schema < ModelModalityClassifier.CLASSIFICATION_SCHEMA) {
+        val stamp = runCatching { safModelLoader.modelFolderStamp() }.getOrNull()
+        val folderChanged = stamp == null || stamp != lastIndexedFolderStamp
+        if (indexed.isEmpty() || schema < ModelModalityClassifier.CLASSIFICATION_SCHEMA || folderChanged) {
             val discovered = safModelLoader.scanAllAvailableModels()
             commitIndexedModels(discovered)
+            if (stamp != null) lastIndexedFolderStamp = stamp
         }
         return dao.getAllModels()
     }

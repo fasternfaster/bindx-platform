@@ -325,6 +325,18 @@ internal object HubSearch {
         return parseSizeLabel(variant.sizeText)
     }
 
+    /**
+     * Byte length the downloader may treat as exact. A label such as "62 MB" is not exact:
+     * it rounds, and a finished file smaller than that rounding must not be resumed.
+     */
+    fun exactDownloadBytes(model: CatalogModel): Long {
+        val matched = model.variants.firstOrNull { it.downloadUrl.isNotBlank() && it.downloadUrl == model.downloadUrl }
+        if (matched != null && matched.sizeBytes > 0L) return matched.sizeBytes
+        val files = model.packageFiles.sumOf { it.sizeBytes }
+        if (files > 0L) return files
+        return 0L
+    }
+
     /** Bytes to show as the download total. Prefers the selected file, then the label such as "5.4 GB". */
     fun catalogBytes(model: CatalogModel): Long {
         val matched = model.variants.firstOrNull { it.downloadUrl.isNotBlank() && it.downloadUrl == model.downloadUrl }

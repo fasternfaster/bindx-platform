@@ -216,7 +216,7 @@ class MainActivity : ComponentActivity() {
         if (!hfToken.isNullOrBlank()) {
             inputDataBuilder.putString(ModelDownloadWorker.KEY_AUTH_TOKEN, hfToken)
         }
-        val expectedBytes = HubSearch.catalogBytes(model)
+        val expectedBytes = HubSearch.exactDownloadBytes(model)
         if (expectedBytes > 0L) {
             inputDataBuilder.putLong(ModelDownloadWorker.KEY_EXPECTED_BYTES, expectedBytes)
         }

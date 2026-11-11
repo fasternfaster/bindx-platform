@@ -235,6 +235,233 @@
             "size_bytes": 256123
           }
         ],
+        "optional": {
+          "description": "Extra English voices for this model. The download already includes a default voice, so you can skip these. Each file is one voice. Check the ones you want, or select all.",
+          "files": [
+            {
+              "name": "Zoey (US)",
+              "path": "voices/Zoey (US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/NbpkqMVS3CJeq2j8.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Juniper (US)",
+              "path": "voices/Juniper (US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/NIWIOv5vTi5eRMj8.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Everly (US)",
+              "path": "voices/Everly (US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/vjFyp2BcCyTlUmYb.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Harper (US)",
+              "path": "voices/Harper (US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/4SZHfMpw-p46Ywgs.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Hadley (US)",
+              "path": "voices/Hadley (US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/bXwrkHhURL1VFJdG.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Delia (US)",
+              "path": "voices/Delia (US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/nGzMHMPAWGaJFHOo.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Easton (US)",
+              "path": "voices/Easton (US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/LMDIYE0Oa377Qh6Z.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Micah (US)",
+              "path": "voices/Micah (US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/40QrMVgAxFiUnP9f.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Trevor (US)",
+              "path": "voices/Trevor (US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/0zLApsZfVLLNaEGl.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Russell (US)",
+              "path": "voices/Russell (US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/_6Aslh2DxfmnRLmP.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Preston (US)",
+              "path": "voices/Preston (US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/qIxlZ7Ei8KvWlyQH.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Miles (US)",
+              "path": "voices/Miles (US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/d9XCyhjo4JhkHF1d.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Maeve (UK)",
+              "path": "voices/Maeve (UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/6PWnV0Nq4wu7RVBT.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Freya (UK)",
+              "path": "voices/Freya (UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/GgfEkEJtxZR7gnpy.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Pippa (UK)",
+              "path": "voices/Pippa (UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/uem82D50GRv2Dwma.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Elodie-Rose (UK)",
+              "path": "voices/Elodie-Rose (UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/y9bQqIDnyxwqK01t.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Imogen (UK)",
+              "path": "voices/Imogen (UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/gDT1nz7Ie36ZhL-C.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Lottie (UK)",
+              "path": "voices/Lottie (UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/m9MxpY6IUGXtWp76.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Bryony (UK)",
+              "path": "voices/Bryony (UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/gfP44RlHwr2kEwk7.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Alfie (UK)",
+              "path": "voices/Alfie (UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/X6NceqF285Gr04gb.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Hugh (UK)",
+              "path": "voices/Hugh (UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/YyKcxPG7iIgS3jsK.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Edwin (UK)",
+              "path": "voices/Edwin (UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/zUCxzrOrugTSis03.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Spencer (UK)",
+              "path": "voices/Spencer (UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/JOW0vchyswkQUMDS.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Toby (UK)",
+              "path": "voices/Toby (UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/dME3IWyZBvmh1n1q.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Teddy (UK)",
+              "path": "voices/Teddy (UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/Zn7g6NxLqXlJb7Qi.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Captain Silas Blackwater",
+              "path": "voices/Captain Silas Blackwater.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/xPDpsV3F592srkjA.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Morwenna of the Deep",
+              "path": "voices/Morwenna of the Deep.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/nOykTmcH9ydsGGIc.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Old Mortlake",
+              "path": "voices/Old Mortlake.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/lX3LavMNdlIbgEHH.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Azgorath",
+              "path": "voices/Azgorath.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/dGyGDKo2osj7h3s7.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Fennick the Young Elf",
+              "path": "voices/Fennick the Young Elf.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/cXoIXJ2llS8S0WOW.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "The Thing Under the Stairs",
+              "path": "voices/The Thing Under the Stairs.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/GXaSqMEmOg12OIYb.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Vyrmathrax the Ancient",
+              "path": "voices/Vyrmathrax the Ancient.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/xO8xQo3BrB8FuI6J.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Grub the Ogre",
+              "path": "voices/Grub the Ogre.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/cYtsRSxV5q9IMehn.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Master Aldric",
+              "path": "voices/Master Aldric.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/gSgG5Tor0GPEnqzC.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "The Snow Queen",
+              "path": "voices/The Snow Queen.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/NIWoEurJHMJjyUTe.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Sir Bramwell",
+              "path": "voices/Sir Bramwell.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/y2eiKxtQo2B67deU.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Fairy Godmother",
+              "path": "voices/Fairy Godmother.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/QXNr0SvkukLB4wPq.safetensors",
+              "size_bytes": 256136
+            }
+          ]
+        },
         "manifest": {
           "manifest_version": 1,
           "id": "phonon-31m-en",

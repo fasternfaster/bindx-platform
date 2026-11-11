@@ -116,6 +116,14 @@ fun ModelDetailsScreen(
     }
     var showQuantDialog by remember { mutableStateOf(false) }
     var showManifest by remember { mutableStateOf(false) }
+    var showOptional by remember { mutableStateOf(false) }
+    fun beginPackageDownload() {
+        when {
+            model.optionalFiles.isNotEmpty() -> showOptional = true
+            model.confirmDownload -> showManifest = true
+            else -> onDownload(selectedVariant)
+        }
+    }
     var showRamEstimator by remember { mutableStateOf(false) }
     var manifestExpanded by remember { mutableStateOf(false) }
     var benchmarksExpanded by remember { mutableStateOf(false) }
@@ -321,9 +329,7 @@ fun ModelDetailsScreen(
                             }
                         } else if (!downloadActive) {
                             Button(
-                                onClick = {
-                                    if (model.confirmDownload) showManifest = true else onDownload(selectedVariant)
-                                },
+                                onClick = { beginPackageDownload() },
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
                                 shape = RoundedCornerShape(6.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -720,6 +726,24 @@ fun ModelDetailsScreen(
                 }
             }
         }
+    }
+
+    if (showOptional && model.optionalFiles.isNotEmpty()) {
+        OptionalFilesDialog(
+            modelName = model.name,
+            description = model.optionalDescription,
+            files = model.optionalFiles,
+            confirmLabel = if (isFolderSelected) "Download" else "Continue",
+            onConfirm = { selected ->
+                showOptional = false
+                val merged = model.withOptional(selected, selectedVariant)
+                val bytes = merged.sizeBytes
+                onDownload(
+                    merged.copy(sizeText = if (bytes > 0L) HubSearch.sizeText(bytes) else merged.sizeText),
+                )
+            },
+            onDismiss = { showOptional = false },
+        )
     }
 
     if (showManifest && model.confirmDownload) {

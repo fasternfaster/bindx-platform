@@ -339,6 +339,48 @@ class ModelDownloadWorkerTest {
         assertTrue(rangeWasIgnored(5L, 200, 16L))
         assertFalse(rangeWasIgnored(5L, 200, 3L))
         assertFalse(rangeWasIgnored(5L, 206, 11L))
+        assertTrue(rangeUnsatisfiedMeansComplete(63_221_984L, "bytes */63221984"))
+        assertFalse(rangeUnsatisfiedMeansComplete(63_221_984L, "bytes */65011712"))
+        assertTrue(rangeUnsatisfiedMeansComplete(63_221_984L, null))
+        assertFalse(rangeUnsatisfiedMeansComplete(0L, null))
+    }
+
+    @Test
+    fun testExecutePackageDownload_rangePastEndKeepsTheFinishedFile(): Unit = runBlocking {
+        val targetDir = FakeDocumentFile("piper-en-us-joe", true)
+        val existing = FakeDocumentFile("en_US-joe-medium.onnx", false, lengthBytes = 10L)
+        targetDir.children.add(existing)
+        val ranges = mutableListOf<String?>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            ranges += chain.request().header("Range")
+            val body = "nope".toByteArray().toResponseBody("text/plain".toMediaType())
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(416)
+                .message("Range Not Satisfiable")
+                .header("Content-Range", "bytes */10")
+                .body(body)
+                .build()
+        }.build()
+
+        val success = ModelDownloadWorker.executePackageDownload(
+            httpClient = client,
+            targetDir = targetDir,
+            modelId = "piper-en-us-joe",
+            displayName = "Piper Voice Joe",
+            entries = listOf(ModelDownloadWorker.PackageFileEntry("en_US-joe-medium.onnx", "https://example.com/joe.onnx", 13L)),
+            manifestJson = """{"manifest_version":1,"id":"piper-en-us-joe"}""",
+            sidecarJson = null,
+            createTargetFile = { parent, name -> parent.createFile("application/octet-stream", name) },
+            openOutputStream = { file -> (file as FakeDocumentFile).outputStream },
+            openAppendStream = { file -> (file as FakeDocumentFile).outputStream },
+        )
+
+        assertTrue(success)
+        assertFalse(existing.isDeleted)
+        assertEquals(listOf("bytes=10-"), ranges)
+        assertNotNull(targetDir.findFile(ModelDownloadWorker.MANIFEST_FILE_NAME))
     }
 
     @Test

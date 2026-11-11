@@ -6,6 +6,9 @@ import org.bindx.manager.ui.components.curatedSetTotalText
 import org.bindx.manager.ui.components.huggingFaceModelPage
 import org.bindx.manager.ui.components.resolveCuratedSetColors
 import org.bindx.manager.ui.data.ModelCatalog
+import org.bindx.manager.ui.model.CatalogModel
+import org.bindx.manager.ui.model.OptionalFile
+import org.bindx.manager.ui.model.PackageFile
 import org.bindx.manager.ui.model.installedFileCard
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -161,6 +164,95 @@ class ModelCatalogConfigTest {
     }
 
     @Test
+    fun optionalSelectionAddsOnlyCheckedFiles() {
+        val required = listOf(PackageFile("flow_lm.onnx", "https://example.com/flow", 10))
+        val voices = listOf(
+            OptionalFile("Delia (US)", "voices/Delia (US).safetensors", "https://example.com/delia", 5),
+            OptionalFile("Alfie (UK)", "voices/Alfie (UK).safetensors", "https://example.com/alfie", 7),
+        )
+        val model = CatalogModel(
+            id = "phonon",
+            name = "Phonon",
+            modalityCode = "TTS",
+            tier = "NANO",
+            sizeText = "1 MB",
+            description = "Speech",
+            packageFiles = required,
+            optionalFiles = voices,
+            optionalDescription = "Pick voices",
+        )
+        assertEquals(listOf("flow_lm.onnx"), model.withOptional(emptyList()).packageFiles.map { it.path })
+        val one = model.withOptional(listOf(voices[0]))
+        assertEquals(listOf("flow_lm.onnx", "voices/Delia (US).safetensors"), one.packageFiles.map { it.path })
+        assertEquals(15L, one.sizeBytes)
+        val all = model.withOptional(voices)
+        assertEquals(3, all.packageFiles.size)
+        assertEquals(22L, all.sizeBytes)
+    }
+
+    @Test
+    fun malformedOptionalFilesFailVerification() {
+        fun pack(optional: JSONObject): String = err { root ->
+            val pkg = JSONObject().apply {
+                put("id", "optional-pkg")
+                put("name", "Optional")
+                put("modality", "TTS")
+                put("tier", "NANO")
+                put("size_text", "10 MB")
+                put("description", "Desc")
+                put(
+                    "package",
+                    JSONObject().apply {
+                        put(
+                            "files",
+                            org.json.JSONArray().apply {
+                                put(
+                                    JSONObject().apply {
+                                        put("path", "flow_lm.onnx")
+                                        put("url", "https://example.com/flow_lm.onnx")
+                                        put("size_bytes", 10)
+                                    },
+                                )
+                            },
+                        )
+                        put("optional", optional)
+                    },
+                )
+            }
+            root.getJSONArray("models").put(pkg)
+        }
+        assertTrue(pack(JSONObject()).contains("description"))
+        assertTrue(
+            pack(
+                JSONObject().apply {
+                    put("description", "Voices")
+                    put("files", org.json.JSONArray())
+                },
+            ).contains("optional.files is empty"),
+        )
+        assertTrue(
+            pack(
+                JSONObject().apply {
+                    put("description", "Voices")
+                    put(
+                        "files",
+                        org.json.JSONArray().apply {
+                            put(
+                                JSONObject().apply {
+                                    put("name", "Delia (US)")
+                                    put("path", "voices/Delia (US).safetensors")
+                                    put("url", "http://example.com/delia.safetensors")
+                                    put("size_bytes", 5)
+                                },
+                            )
+                        },
+                    )
+                },
+            ).contains("https"),
+        )
+    }
+
+    @Test
     fun malformedPackageFilesFailVerification() {
         val nonHttpsErr = err { root ->
             val pkg = JSONObject().apply {
@@ -270,6 +362,14 @@ class ModelCatalogConfigTest {
         assertEquals("PHONON_ONNX", phononManifest.getString("engine"))
         assertEquals("voices", phononManifest.getString("voices_dir"))
         assertEquals(0.36, phonon.benchmarks["SM8750"]?.rtf!!, 0.05)
+        assertTrue(phonon.optionalDescription.contains("default voice"))
+        assertEquals(37, phonon.optionalFiles.size)
+        assertEquals("Zoey (US)", phonon.optionalFiles.first().name)
+        assertEquals("voices/Zoey (US).safetensors", phonon.optionalFiles.first().path)
+        assertEquals(256136L, phonon.optionalFiles.first().sizeBytes)
+        assertTrue(phonon.optionalFiles.all { it.downloadUrl.startsWith("https://huggingface.co/gradium/phonon-voices/resolve/main/voices/") })
+        assertTrue(phonon.optionalFiles.none { it.path == "voices/default-voice.safetensors" })
+        assertEquals("Fairy Godmother", phonon.optionalFiles.last().name)
 
         val sherpa = c.models.first { it.id == "sherpa-onnx-streaming-zipformer-en-20m-2023-02-17-mobile" }
         assertTrue(sherpa.isPackage)

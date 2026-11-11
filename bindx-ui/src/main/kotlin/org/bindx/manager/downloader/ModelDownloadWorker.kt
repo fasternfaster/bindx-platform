@@ -228,6 +228,14 @@ class ModelDownloadWorker(
                                     "restart"
                                 } else if (shouldStop()) {
                                     "stopped"
+                                } else if (response.code == 416 && from > 0) {
+                                    if (rangeUnsatisfiedMeansComplete(from, response.header("Content-Range"))) {
+                                        totalBytesDownloadedAcrossFiles += if (entry.sizeBytes > 0) entry.sizeBytes else from
+                                        "ok"
+                                    } else {
+                                        onError?.invoke("Download failed HTTP 416 for ${entry.path}")
+                                        "keep"
+                                    }
                                 } else if (!response.isSuccessful) {
                                     onError?.invoke("Download failed HTTP ${response.code} for ${entry.path}")
                                     "fail"
@@ -654,6 +662,12 @@ class ModelDownloadWorker(
                             "restart"
                         } else if (stopping()) {
                             "stopped"
+                        } else if (response.code == 416 && from > 0) {
+                            if (rangeUnsatisfiedMeansComplete(from, response.header("Content-Range"))) {
+                                "ok"
+                            } else {
+                                "unsatisfied"
+                            }
                         } else if (!response.isSuccessful) {
                             val reason = "Download failed HTTP ${response.code} for $displayName"
                             showFailureNotification(displayName, reason)
@@ -731,6 +745,12 @@ class ModelDownloadWorker(
                     }
 
                     "keep" -> return Result.failure(workDataOf(KEY_ERROR_MESSAGE to "The download closed before the saved bytes could be continued"))
+
+                    "unsatisfied" -> {
+                        val reason = "Download failed HTTP 416 for $displayName"
+                        showFailureNotification(displayName, reason)
+                        return Result.failure(workDataOf(KEY_ERROR_MESSAGE to reason))
+                    }
 
                     "stopped" -> {
                         if (dropPartial()) weightFile.delete()
@@ -1033,6 +1053,19 @@ internal fun resolvedDownloadTotal(httpTotal: Long, expectedTotal: Long): Long {
     if (httpTotal > 0L) return httpTotal
     if (expectedTotal > 0L) return expectedTotal
     return 0L
+}
+
+/**
+ * A 416 on a resume that starts at [from] means the server has no byte there.
+ * The saved prefix is the whole object when [from] is already at the end
+ * named by Content-Range. A 416 that omits the length still means nothing
+ * remains after the byte the request started at.
+ */
+internal fun rangeUnsatisfiedMeansComplete(from: Long, contentRange: String?): Boolean {
+    if (from <= 0L) return false
+    val total = contentRangeTotal(contentRange)
+    if (total > 0L) return from >= total
+    return true
 }
 
 /** A 200 answer to a Range request is the whole file, so the saved prefix can be skipped instead of deleted. */

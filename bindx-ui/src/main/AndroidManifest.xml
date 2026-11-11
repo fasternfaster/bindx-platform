@@ -7,13 +7,20 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="org.bindx.runtime.permission.BIND_AI_SERVICE" />
+    <uses-permission android:name="org.bindx.permission.READ_MODEL_FOLDER" />
 
     <queries>
         <package android:name="org.bindx.runtime" />
+        <provider android:authorities="org.bindx.runtime.modelfolder" />
         <intent>
             <action android:name="org.bindx.runtime.service.BIND" />
         </intent>
     </queries>
+
+    <!-- Same definition as bindx-service. Both apps are signed together, so either may be installed first. -->
+    <permission
+        android:name="org.bindx.permission.READ_MODEL_FOLDER"
+        android:protectionLevel="signature" />
 
     <!-- Signature-level permission ensuring ONLY BindX can bind to the cloud gateway -->
     <permission
@@ -65,6 +72,20 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <activity
+            android:name="org.bindx.runtime.common.folder.ModelFolderHandoffActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:permission="org.bindx.permission.READ_MODEL_FOLDER"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <provider
+            android:name="org.bindx.runtime.common.folder.ModelFolderProvider"
+            android:authorities="${applicationId}.modelfolder"
+            android:exported="true"
+            android:permission="org.bindx.permission.READ_MODEL_FOLDER" />
 
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
