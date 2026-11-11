@@ -129,6 +129,54 @@ Inference engines are decoupled from the daemon: model weights are mapped direct
     *   *Throughput Bottleneck at Scale & Engine Limitation:* Scaling evaluation to 9B parameters (`Ternary-Bonsai-2-9B-Q2_0` at 2.55 GB and `PTQ1_0` at 1.99 GB) drops generation throughput to 2.5–3.5 tok/s on Snapdragon 8 Elite CPU. This limitation arises from three architectural factors: (1) ARM KleidiAI provides no optimized microkernels for ternary tensor types (`Q2_0`, `PTQ1_0`), falling back to basic NEON loops; (2) per-layer online Fast Walsh-Hadamard Transform (FWHT) activation rotations across all 32 transformer layers impose compute overhead on every token; and (3) `llama.cpp` lacks GPU compute shaders for `PTQ1_0` (while `Q2_0` Vulkan is unverified on Adreno 830).
     *   *Exclusion from Curated Starter Suite:* Although `bindx_llama` fully supports loading, discovering, and executing ternary models, ternary checkpoints are classified as experimental research assets and explicitly excluded from the curated starter suite in [`MODEL_GUIDE.md`](../MODEL_GUIDE.md) until hardware-accelerated (NPU/GPU) or KleidiAI ternary kernels are developed upstream.
 
+### ENG-01.6 Gemma 4 MTP Speculative Decoding
+###### req-eng-01-6
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-01-6) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Paired `mtp-*.gguf` is already scanned and hidden. The draft shares the target KV. KV stays in RAM. The tuning switch chooses whether the draft loads.
+**Summary:** Gemma 4 draft-mtp speculative decoding
+*   **Gemma 4 MTP speculative decoding ([`ENG-01.6`](#req-eng-01-6)):** A Gemma 4 GGUF with a paired MTP draft loads that draft for plain text when the tuning switch is on, and decodes through llama.cpp `draft-mtp`. With no saved switch, a GPU load leaves the draft off and a CPU or Auto load turns it on. A saved switch wins over that default. The draft context uses the target KV, so the draft adds weights and not a second cache. The cache stays in RAM. A paired draft whose model architecture is not `gemma4`, or a draft that cannot be loaded, fails the model load. Ordinary decoding is not used in place of a failed draft. Image, audio, and mixed-audio turns keep the existing decode loop.
+
+#### ENG-01.6.1 Load the draft and decode through draft-mtp
+###### req-eng-01-6-1
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-6-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+**Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Galaxy S25, Gemma 4 E2B Q4_0, 2026-11-10. CPU logged `TEST_ENG_01_6_DRAFT gpu=0`, prefill held 31, drafted 2334, accepted 930, generated 1707, 26.54 tok/s, finish STOP. GPU logged `gpu=1`, `nextn=4`, `n_embd_out=1536`, drafted 1557, accepted 591, generated 1109, 5.80 tok/s, finish STOP.
+**Summary:** Load the paired MTP draft and decode text with draft-mtp
+*   **Load the draft and decode through `draft-mtp` ([`ENG-01.6.1`](#req-eng-01-6-1)):** When the tuning switch is on, the text load opens the paired draft and builds an MTP context with `ctx_other` set to the target context. A plain text turn prefills every prompt token except the last, then drafts and verifies through `common_speculative`. Accepted tokens use the same sampler chain as a turn with no draft. The last emitted token is written into the KV cache before the turn returns.
+
+#### ENG-01.6.2 Adreno OpenCL MTP heads
+###### req-eng-01-6-2
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-6-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+**Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Galaxy S25 Adreno 830 OpenCL, 2026-11-10. The draft load logged `heads_gpu=46 heads_cpu=0`, with the target offloaded 36/36 and the draft 5/5. The refuse line was not logged because every head was on the GPU.
+**Summary:** Fail the load when MTP heads cannot run on Adreno OpenCL
+*   **Adreno OpenCL MTP heads ([`ENG-01.6.2`](#req-eng-01-6-2)):** When the text model is loaded on Adreno OpenCL, the MTP heads must run on that same device. An unsupported head fails the model load and logs the reason. The load does not continue on CPU.
+
+#### ENG-01.6.3 Device tok/s and peak RAM
+###### req-eng-01-6-3
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-6-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Same prompt, with the draft and without it.
+**Summary:** Measure tok/s and peak RAM with and without MTP
+*   **Device tok/s and peak RAM ([`ENG-01.6.3`](#req-eng-01-6-3)):** On the Galaxy S25, one prompt is timed with the paired draft loaded and once without it. The log records tok/s and peak RAM for both runs.
+
+#### ENG-01.6.4 Keep-warm and speech-in KV with a draft
+###### req-eng-01-6-4
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-6-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** The throwaway speech-in cache stays in RAM.
+**Summary:** Warm follow-up and speech-in KV restore with a draft attached
+*   **Keep-warm and speech-in KV with a draft ([`ENG-01.6.4`](#req-eng-01-6-4)):** A warm follow-up continues the same KV with the draft still attached. The speech-in throwaway save and restore stays in RAM and does not write a cache file. A restored turn still drafts.
+
+#### ENG-01.6.5 Settings toggle
+###### req-eng-01-6-5
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-6-5) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+**Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Galaxy S25, Gemma 4 E2B Q4_0, 2026-11-11, no saved switch. CPU_ONLY loaded the draft (`gpu=0`, `heads_cpu=46`) and finished STOP at 36.40 tok/s over 215 tokens. PREFER_GPU logged `TEST_ENG_01_6_DRAFT skipped` and finished STOP at 24.34 tok/s over 10 tokens, with no MTP line. The switch was visible on the tuning sheet. A saved override and Reset were not exercised.
+**Summary:** Tuning switch for the paired MTP draft
+*   **Settings toggle ([`ENG-01.6.5`](#req-eng-01-6-5)):** The model tuning sheet shows an MTP draft switch when a GGUF has a paired mtp file. On loads that draft for plain text. Off leaves it unloaded. With no saved value, GPU is off and CPU or Auto is on. Saving the switch keeps that choice when the accelerator changes. Reset clears the saved choice so the accelerator default applies again. The next turn reloads when the draft choice changes.
+
 ---
 
 ## ENG-02 Hardware Acceleration Backends
@@ -435,6 +483,7 @@ Vector embeddings runtime (`all-MiniLM-L6-v2`, `bge-micro`) for local semantic s
 **Notes:** In progress. Three collapsible sections. Core Generation and Hardware & Memory start open. Sampling Parameters starts closed.
 **Summary:** Collapsible sections (Core Generation, Sampling Parameters, Hardware & Memory)
 *   **UI Hierarchy & Progressive Disclosure ([`ENG-16.3.1`](#req-eng-16-3-1)):** The tuning sheet groups its controls into collapsible sections named Core Generation, Sampling Parameters, and Hardware & Memory. Core Generation and Hardware & Memory start open. Sampling Parameters starts closed. The context slider, its numeric entry, and the context-budget warning stay as they are inside Hardware & Memory.
+*   **Model Details:** On the tuning sheet's enable row, between the enable switch and the rename button, the sheet shows the BindX Model Manager icon and the label "Model Details". Tapping it opens the catalog card whose file SHA-256 is the SHA-256 of this file. The catalog digest is the Hugging Face LFS oid (`sha256` on the catalog model and on each package file). The phone hashes each weight once, caches the digest against the file length, and reports `fileSha256s` with the model. A catalog id match still counts as installed. A digest match counts as installed even when the names differ. When the digest is not in the catalog, the sheet still opens a details card for that installed file. A Model Manager download saves `hf_repo` and `download_url` in the sidecar, and the card opens that Hugging Face repo. When the sidecar has no repo, Model Manager searches Hugging Face by the weight filename and keeps a repo whose LFS oid equals this file. The most-downloaded match is the one shown, and that repo and download URL are written into the sidecar beside the weight so the next open does not search again. When none match, the card uses the file's name, modality, size, and format. When Model Manager is not installed, the control opens the install page.
 *   **Modality-Aware Context Window:** Text and vision `n_ctx` is a linear slider from 512 with step 512 (recommended 4096 or the sidecar value). The top step is the largest multiple of 512, at most the model's own context length and at most 262144, where weights + KV cache + scratch leave 2 GB of the phone's RAM free. A model that declares nothing above 32768 keeps that top. KV geometry is read from the GGUF header (`attention.head_count_kv`, `attention.key_length`, `attention.sliding_window_pattern`, `shortconv.l_cache`) or from `llm` in `bindx.json`. A layer with no KV heads keeps a fixed conv state. A sliding-window layer caches only its window. The other layers grow with context at FP16. When neither file has those keys, the dense per-token estimate is used. The model name is not used. Unread RAM keeps the top at 32768. The slider does not snap to powers of two. TTS/STT stay on 512 to 2048 (recommended 512). A precise value uses [`ENG-16.3.3`](#req-eng-16-3-3).
 *   **CPU Threads:** Default is calculated as `cores / 2` clamped to `[2, 8]`, labeled `Default: N (device)`.
 

@@ -18,6 +18,18 @@ internal data class ModelHeader(
     val type: String,
 )
 
+/**
+ * What a GGUF header says about the live-list RAM bound.
+ * [TEXT_MODEL] is `general.type` = `model` and a text architecture this runtime opens.
+ * [OTHER] is a header that finished, or that already cannot be that file.
+ * [UNKNOWN] is a file that was not read far enough to decide.
+ */
+internal enum class WeightKind {
+    TEXT_MODEL,
+    OTHER,
+    UNKNOWN,
+}
+
 internal object GgufMetadata {
     private const val GGUF_MAGIC = 0x46554747
     private const val MAX_KV = 4096
@@ -121,6 +133,79 @@ internal object GgufMetadata {
         parseModelHeader(bytes)
     } catch (_: End) {
         null
+    }
+
+    /**
+     * Class for the live-list RAM bound. Stops once the header cannot be a text model,
+     * or once it is one, so a vocabulary array that does not fit in [bytes] is still decided.
+     * A file with no tensors is [WeightKind.OTHER]. A short read that has not decided is [WeightKind.UNKNOWN].
+     */
+    fun classifyWeight(bytes: ByteArray): WeightKind {
+        if (bytes.isEmpty()) return WeightKind.UNKNOWN
+        val cursor = Cursor(bytes)
+        val magic = cursor.u32() ?: return WeightKind.UNKNOWN
+        if (magic.toInt() != GGUF_MAGIC) return WeightKind.UNKNOWN
+        val version = cursor.u32() ?: return WeightKind.UNKNOWN
+        if (version < 2L || version > 3L) return WeightKind.UNKNOWN
+        val tensorCount = cursor.u64() ?: return WeightKind.UNKNOWN
+        if (tensorCount < 0L) return WeightKind.UNKNOWN
+        if (tensorCount == 0L) return WeightKind.OTHER
+        val kvCount = cursor.u64() ?: return WeightKind.UNKNOWN
+        if (kvCount < 0L || kvCount > MAX_KV) return WeightKind.UNKNOWN
+
+        var architecture: String? = null
+        var fileType: String? = null
+        var finished = true
+        for (i in 0 until kvCount) {
+            weightKind(architecture, fileType)?.let { return it }
+            val key = cursor.string()
+            if (key == null) {
+                finished = false
+                break
+            }
+            val valueType = cursor.u32()?.toInt()
+            if (valueType == null) {
+                finished = false
+                break
+            }
+            when {
+                key == "general.architecture" && valueType == 8 -> {
+                    architecture = cursor.string()
+                    if (architecture == null) {
+                        finished = false
+                        break
+                    }
+                }
+                key == "general.type" && valueType == 8 -> {
+                    fileType = cursor.string()
+                    if (fileType == null) {
+                        finished = false
+                        break
+                    }
+                }
+                else -> if (!cursor.skipValue(valueType)) {
+                    finished = false
+                    break
+                }
+            }
+        }
+        weightKind(architecture, fileType)?.let { return it }
+        return if (finished) WeightKind.OTHER else WeightKind.UNKNOWN
+    }
+
+    /** A decided class, or null while architecture or type is still unread. */
+    private fun weightKind(architecture: String?, fileType: String?): WeightKind? {
+        if (fileType != null && !fileType.equals("model", ignoreCase = true)) return WeightKind.OTHER
+        if (!architecture.isNullOrBlank() && !ModalityCompatibility.isTextArchitecture(architecture)) {
+            return WeightKind.OTHER
+        }
+        if (fileType != null && !architecture.isNullOrBlank() &&
+            fileType.equals("model", ignoreCase = true) &&
+            ModalityCompatibility.isTextArchitecture(architecture)
+        ) {
+            return WeightKind.TEXT_MODEL
+        }
+        return null
     }
 
     private fun parseHeader(bytes: ByteArray): ProjectorHeader? {

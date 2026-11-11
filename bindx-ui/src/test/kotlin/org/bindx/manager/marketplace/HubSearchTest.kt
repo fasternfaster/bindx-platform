@@ -1,10 +1,13 @@
 package org.bindx.manager.marketplace
 
 import kotlinx.coroutines.runBlocking
+import org.bindx.manager.ui.model.CatalogModel
 import org.bindx.manager.ui.model.ModelVariant
 import org.bindx.manager.ui.model.PackageFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -542,6 +545,225 @@ class HubSearchTest {
             HubSearch.detailPackageFiles(variant).map { it.path },
         )
     }
+
+    @Test
+    fun sidecarFilesDoNotSetTheSmallestQuant() {
+        assertTrue(HubSearch.isSidecarGguf("vision/GLM-5.3-Flash-vocab.gguf"))
+        assertTrue(HubSearch.isSidecarGguf("vision/mmproj-GLM-5.3-Flash-F16.gguf"))
+        assertTrue(HubSearch.isSidecarGguf("vision/GLM-5.3-Flash-Vision-Encoder.gguf"))
+        assertTrue(HubSearch.isSidecarGguf("mtp/model-q4_k_m.gguf"))
+        assertTrue(HubSearch.isSidecarGguf("model-mtp-q4_k_m.gguf"))
+        assertTrue(HubSearch.isSidecarGguf("model.imatrix.gguf"))
+        assertTrue(HubSearch.isSidecarGguf("dspark-DeepSeek-V4.1-Flash-1017-Q8_0.gguf"))
+        assertTrue(HubSearch.isSidecarGguf("dspark/dspark-DeepSeek-V4.1-Flash-1017-BF16.gguf"))
+        assertTrue(HubSearch.isSidecarGguf("engram/DeepSeek-V4.1-Flash-1017-engram-Q6_K.gguf"))
+        assertTrue(HubSearch.isSidecarGguf("DeepSeek-V4-Flash-Vision-Encoder.gguf"))
+        assertTrue(HubSearch.isSidecarGguf("DeepSeek-V4.1-Flash-Vision.gguf"))
+        assertTrue(HubSearch.isSidecarGguf("DeepSeek-V4.1-Flash-1017.vision.gguf"))
+        assertTrue(HubSearch.isSidecarGguf("DeepSeek-V4.1-Flash-1017-vision-BF16.gguf"))
+        assertFalse(
+            HubSearch.isSidecarGguf(
+                "UD-IQ1_S/DeepSeek-V4-Flash-Vision-Exp-UD-IQ1_S-00001-of-00003.gguf",
+            ),
+        )
+        assertFalse(HubSearch.isSidecarGguf("Maya-XS/model-iq1_s.gguf"))
+        assertFalse(HubSearch.isSidecarGguf("model-q4_k_m.gguf"))
+        assertFalse(HubSearch.isSidecarGguf("vocabulary-model-q4_k_m.gguf"))
+        assertFalse(HubSearch.isSidecarGguf("model.litertlm"))
+    }
+
+    @Test
+    fun aModelStaysWhenItsSmallestRealQuantFits() {
+        val variants = listOf(
+            sizedVariant("Q8_0", "model-q8_0.gguf", 20L * 1024 * 1024 * 1024),
+            sizedVariant("Q4_K_M", "model-q4_k_m.gguf", 4L * 1024 * 1024 * 1024),
+        )
+        assertTrue(HubSearch.fitsOnDevice(variants, twelveGig))
+        assertEquals(4L * 1024 * 1024 * 1024, HubSearch.smallestModelBytes(variants))
+        assertTrue(HubSearch.fitsOnDevice(listOf(sizedVariant("Q4_K_M", "model-q4_k_m.gguf", twelveGig)), twelveGig))
+        assertEquals(
+            RamFit.FITS,
+            HubSearch.ramFit(listOf(4L * 1024 * 1024 * 1024 to WeightKind.TEXT_MODEL), twelveGig),
+        )
+        assertEquals(
+            RamFit.FITS,
+            HubSearch.ramFit(listOf(twelveGig to WeightKind.TEXT_MODEL), twelveGig),
+        )
+        assertEquals(
+            RamFit.UNKNOWN,
+            HubSearch.ramFit(listOf(9_426_880L to WeightKind.UNKNOWN, twelveGig to WeightKind.TEXT_MODEL), twelveGig),
+        )
+        assertEquals(RamFit.OVER, HubSearch.ramFit(listOf(932_857_760L to WeightKind.OTHER), twelveGig))
+        assertEquals(RamFit.UNKNOWN, HubSearch.ramFit(emptyList(), twelveGig))
+    }
+
+    @Test
+    fun retainFittingDropsARepoWhoseModelExceedsRam() {
+        val huge = 73L * 1024 * 1024 * 1024
+        val model = catalogModel(
+            listOf(
+                sizedVariant("vocab", "vision/GLM-5.3-Flash-vocab.gguf", 0L),
+            ),
+        )
+        val sizes = mapOf(
+            "vision/GLM-5.3-Flash-vocab.gguf" to 9_426_880L,
+            "vision/mmproj-GLM-5.3-Flash-F16.gguf" to 1_128_046_944L,
+            "mtp/model-q4_k_m.gguf" to 400_000_000L,
+            "Maya-XS/GLM-5.3-Flash-Maya-XS-IQ1_S-00001-of-00002.gguf" to huge / 2,
+            "Maya-XS/GLM-5.3-Flash-Maya-XS-IQ1_S-00002-of-00002.gguf" to huge - huge / 2,
+        )
+        assertNull(HubSearch.retainFitting(model, sizes, soc, twelveGig, ::textUnlessSidecar))
+        assertNotNull(HubSearch.retainFitting(model, sizes, soc, twelveGig) { WeightKind.UNKNOWN })
+
+        val fitting = mapOf(
+            "vision/GLM-5.3-Flash-vocab.gguf" to 9_426_880L,
+            "model-q4_k_m.gguf" to 4L * 1024 * 1024 * 1024,
+            "model-q8_0.gguf" to 20L * 1024 * 1024 * 1024,
+        )
+        val kept = HubSearch.retainFitting(model, fitting, soc, twelveGig, ::textUnlessSidecar)
+        assertNotNull(kept)
+        assertEquals(4L * 1024 * 1024 * 1024, HubSearch.smallestModelBytes(kept!!.variants))
+        assertEquals("4.0 GB – 20.0 GB", HubSearch.sizeRangeLabel(kept.variants))
+        assertTrue(kept.variants.none { "vocab" in it.downloadUrl })
+        assertNotNull(HubSearch.retainFitting(model, emptyMap(), soc, twelveGig))
+        assertNotNull(
+            HubSearch.retainFitting(model, mapOf("model-q4_k_m.gguf" to twelveGig), soc, twelveGig) {
+                WeightKind.TEXT_MODEL
+            },
+        )
+    }
+
+    @Test
+    fun aDsparkFileDoesNotKeepAModelThatExceedsRam() {
+        val model = catalogModel(emptyList())
+        val sizes = mapOf(
+            "dspark-DeepSeek-V4.1-Flash-1017-Q8_0.gguf" to 7_976_914_240L,
+            "mmproj-F16.gguf" to 971_004_064L,
+            "UD-IQ1_S/model-00001-of-00003.gguf" to 40L * 1024 * 1024 * 1024,
+            "UD-IQ1_S/model-00002-of-00003.gguf" to 40L * 1024 * 1024 * 1024,
+            "UD-IQ1_S/model-00003-of-00003.gguf" to 40L * 1024 * 1024 * 1024,
+        )
+        assertNull(HubSearch.retainFitting(model, sizes, soc, twelveGig, ::textUnlessSidecar))
+        assertNotNull(HubSearch.retainFitting(model, sizes, soc, twelveGig) { WeightKind.UNKNOWN })
+    }
+
+    @Test
+    fun aVisionEncoderDoesNotKeepAModelThatExceedsRam() {
+        val model = catalogModel(emptyList())
+        val sizes = mapOf(
+            "DeepSeek-V4-Flash-Vision-Encoder.gguf" to 932_857_760L,
+            "DeepSeek-V4-Flash-DSpark-support.gguf" to 5_989_114_272L,
+            "DeepSeek-V4-Flash-MTP-Q4K-Q8_0-F32.gguf" to 3_807_602_400L,
+            "DeepSeek-V4-Flash-Vision-Exp-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8.gguf" to 86_720_111_776L,
+        )
+        assertNull(HubSearch.retainFitting(model, sizes, soc, twelveGig, ::textUnlessSidecar))
+        assertNotNull(HubSearch.retainFitting(model, sizes, soc, twelveGig) { WeightKind.UNKNOWN })
+    }
+
+    @Test
+    fun aHeaderDecidesEvenWhenTheNameDisagrees() {
+        val model = catalogModel(emptyList())
+        val namedLikeAModel = mapOf(
+            "model-q4_k_m.gguf" to 500_000_000L,
+            "real-iq1_s.gguf" to 80L * 1024 * 1024 * 1024,
+        )
+        assertNull(
+            HubSearch.retainFitting(model, namedLikeAModel, soc, twelveGig) { path ->
+                if (path.endsWith("model-q4_k_m.gguf")) WeightKind.OTHER else WeightKind.TEXT_MODEL
+            },
+        )
+        val namedLikeAnEncoder = mapOf(
+            "DeepSeek-V4-Flash-Vision-Encoder.gguf" to 500_000_000L,
+        )
+        val kept = HubSearch.retainFitting(model, namedLikeAnEncoder, soc, twelveGig) { WeightKind.TEXT_MODEL }
+        assertNotNull(kept)
+        assertTrue(kept!!.variants.any { "Vision-Encoder" in it.downloadUrl })
+        assertEquals(500_000_000L, HubSearch.smallestModelBytes(kept.variants))
+        assertEquals("477 MB", HubSearch.sizeRangeLabel(kept.variants))
+    }
+
+    @Test
+    fun aSmallerUnreadFileKeepsTheRowAndALitertFileCounts() {
+        val model = catalogModel(emptyList())
+        val unread = mapOf(
+            "DeepSeek-V4-Flash-Vision-Encoder.gguf" to 932_857_760L,
+            "DeepSeek-V4-Flash-Vision-Exp-IQ2XXS.gguf" to 86_720_111_776L,
+            "mmproj-F16.gguf" to 90L * 1024 * 1024 * 1024,
+        )
+        val calls = mutableListOf<String>()
+        val unreadKept = HubSearch.retainFitting(model, unread, soc, twelveGig) { path ->
+            calls += path
+            when {
+                path.contains("Vision-Encoder") -> WeightKind.UNKNOWN
+                path.contains("mmproj") -> WeightKind.OTHER
+                else -> WeightKind.TEXT_MODEL
+            }
+        }
+        assertNotNull(unreadKept)
+        assertTrue(calls.any { it.contains("mmproj") })
+        assertTrue(unreadKept!!.variants.none { "mmproj" in it.downloadUrl })
+        val litert = mapOf(
+            "model.litertlm" to 500_000_000L,
+            "model-q8_0.gguf" to 40L * 1024 * 1024 * 1024,
+        )
+        val kept = HubSearch.retainFitting(model, litert, soc, twelveGig) { WeightKind.TEXT_MODEL }
+        assertNotNull(kept)
+        assertTrue(kept!!.variants.any { it.downloadUrl.endsWith("model.litertlm") })
+        assertEquals(500_000_000L, HubSearch.smallestModelBytes(kept.variants))
+    }
+
+    @Test
+    fun aLargerQuantIsNotClassifiedOnceTheSmallestTextModelIsOverRam() {
+        val model = catalogModel(emptyList())
+        val huge = 40L * 1024 * 1024 * 1024
+        val sizes = mapOf(
+            "encoder.gguf" to 900_000_000L,
+            "model-q2.gguf" to huge,
+            "model-q8.gguf" to huge * 2,
+        )
+        val calls = mutableListOf<String>()
+        assertNull(
+            HubSearch.retainFitting(model, sizes, soc, twelveGig) { path ->
+                calls += path
+                if (path.endsWith("encoder.gguf")) WeightKind.OTHER else WeightKind.TEXT_MODEL
+            },
+        )
+        assertEquals(listOf("encoder.gguf", "model-q2.gguf"), calls)
+    }
+
+    @Test
+    fun aFinishedRowAppearsBeforeTheRowsAheadOfIt() {
+        val slots = arrayOfNulls<CatalogModel>(3)
+        val early = catalogModel(emptyList()).copy(id = "early")
+        val late = catalogModel(emptyList()).copy(id = "late")
+        assertEquals(listOf("late"), HubSearch.publishKept(slots, 2, late).map { it.id })
+        assertEquals(listOf("early", "late"), HubSearch.publishKept(slots, 0, early).map { it.id })
+    }
+
+    @Test
+    fun aFilteredPageAdvancesTwiceThenStops() {
+        assertTrue(HubSearch.skipFilteredPage(rawCount = 25, fittedCount = 0, skipsUsed = 0, hasNext = true))
+        assertTrue(HubSearch.skipFilteredPage(rawCount = 25, fittedCount = 0, skipsUsed = 1, hasNext = true))
+        assertFalse(HubSearch.skipFilteredPage(rawCount = 25, fittedCount = 0, skipsUsed = 2, hasNext = true))
+        assertFalse(HubSearch.skipFilteredPage(rawCount = 25, fittedCount = 1, skipsUsed = 0, hasNext = true))
+        assertFalse(HubSearch.skipFilteredPage(rawCount = 0, fittedCount = 0, skipsUsed = 0, hasNext = true))
+        assertFalse(HubSearch.skipFilteredPage(rawCount = 25, fittedCount = 0, skipsUsed = 0, hasNext = false))
+    }
+
+    /** The header class these filename fixtures stand in for. The bound itself does not read the name. */
+    private fun textUnlessSidecar(path: String): WeightKind =
+        if (HubSearch.isSidecarGguf(path)) WeightKind.OTHER else WeightKind.TEXT_MODEL
+
+    private fun catalogModel(variants: List<ModelVariant>) = CatalogModel(
+        id = "acme-maya",
+        name = "maya",
+        modalityCode = "TEXT_LLM",
+        tier = "",
+        sizeText = "",
+        description = "",
+        hfRepo = "acme/maya",
+        variants = variants,
+    )
 
     private fun sizedVariant(
         quant: String,

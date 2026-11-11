@@ -13,8 +13,13 @@ struct ModelInstance {
     int mmproj_fd = -1;
     std::string mmproj_path;
     int n_threads = 4;
+    int n_batch = 0;
     size_t size = 0;
     bool use_gpu = false;
+    // Paired Gemma 4 MTP draft. The draft context's ctx_other is the target context, so its KV is the target KV.
+    llama_model* draft_model = nullptr;
+    llama_context* draft_ctx = nullptr;
+    common_speculative* spec = nullptr;
     common_chat_templates_ptr templates;
     bool template_can_think = false;
 };
@@ -234,6 +239,19 @@ static void unload_locked() {
         g_active.mmproj_fd = -1;
     }
     g_active.mmproj_path.clear();
+    // The draft context points at the target context. Free the speculator and the draft first.
+    if (g_active.spec != nullptr) {
+        common_speculative_free(g_active.spec);
+        g_active.spec = nullptr;
+    }
+    if (g_active.draft_ctx != nullptr) {
+        llama_free(g_active.draft_ctx);
+        g_active.draft_ctx = nullptr;
+    }
+    if (g_active.draft_model != nullptr) {
+        llama_model_free(g_active.draft_model);
+        g_active.draft_model = nullptr;
+    }
     if (g_speech_ctx != nullptr) {
         llama_free(g_speech_ctx);
         g_speech_ctx = nullptr;
@@ -254,6 +272,7 @@ static void unload_locked() {
         g_active.fd = -1;
     }
     g_active.n_threads = 4;
+    g_active.n_batch = 0;
     g_active.size = 0;
     g_active.use_gpu = false;
     __android_log_print(ANDROID_LOG_INFO, TAG, "Active llama model unloaded.");

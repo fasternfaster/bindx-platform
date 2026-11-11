@@ -91,10 +91,58 @@ class PackageManifestTest {
         val packs = PackageManifest.plan(
             listOf(
                 RepoFile("model-q4_k_m.gguf"),
+                RepoFile("extra/model-q4_k_m.gguf"),
+            ),
+        )
+        assertEquals(listOf("Q4_K_M", "extra / Q4_K_M"), packs.map { it.label })
+    }
+
+    @Test
+    fun vocabMmprojAndMtpAreNotModelPacks() {
+        val packs = PackageManifest.plan(
+            listOf(
+                RepoFile("Maya-XS/GLM-5.3-Flash-Maya-XS-IQ1_S-00001-of-00002.gguf"),
+                RepoFile("Maya-XS/GLM-5.3-Flash-Maya-XS-IQ1_S-00002-of-00002.gguf"),
+                RepoFile("vision/GLM-5.3-Flash-vocab.gguf"),
+                RepoFile("vision/mmproj-GLM-5.3-Flash-F16.gguf"),
                 RepoFile("mtp/model-q4_k_m.gguf"),
             ),
         )
-        assertEquals(listOf("Q4_K_M", "mtp / Q4_K_M"), packs.map { it.label })
+        val pack = packs.single()
+        assertEquals("Maya-XS / IQ1_S", pack.label)
+        assertTrue(pack.paths.any { it.endsWith("00001-of-00002.gguf") })
+        assertTrue(pack.paths.any { it.endsWith("00002-of-00002.gguf") })
+        assertTrue(pack.paths.none { "vocab" in it })
+        assertTrue(pack.paths.none { it.startsWith("mtp/") })
+    }
+
+    @Test
+    fun ggufGroupsKeepSidecarsForTheHeaderRead() {
+        val groups = PackageManifest.ggufGroups(
+            listOf(
+                RepoFile("DeepSeek-V4-Flash-Vision-Encoder.gguf"),
+                RepoFile("DeepSeek-V4-Flash-Vision-Exp-IQ2XXS.gguf"),
+                RepoFile("Maya-XS/model-00001-of-00002.gguf"),
+                RepoFile("Maya-XS/model-00002-of-00002.gguf"),
+            ),
+        )
+        assertEquals(3, groups.size)
+        assertTrue(groups.any { it == listOf("DeepSeek-V4-Flash-Vision-Encoder.gguf") })
+        assertTrue(groups.any { it.size == 2 && it.all { path -> path.startsWith("Maya-XS/") } })
+    }
+
+    @Test
+    fun aVisionEncoderIsNotAModelPack() {
+        val packs = PackageManifest.plan(
+            listOf(
+                RepoFile("DeepSeek-V4-Flash-Vision-Encoder.gguf"),
+                RepoFile("DeepSeek-V4-Flash-Vision-Exp-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8.gguf"),
+                RepoFile("DeepSeek-V4.1-Flash-Vision.gguf"),
+            ),
+        )
+        val pack = packs.single()
+        assertTrue(pack.paths.none { it.contains("Vision-Encoder") || it.endsWith("-Vision.gguf") })
+        assertTrue(pack.paths.single().contains("Vision-Exp"))
     }
 
     @Test

@@ -49,6 +49,8 @@ data class EngineConfig(
     /** Sibling mmproj GGUF. Null leaves the text load unchanged. */
     val projectorUri: String? = null,
     val maxThoughtTokens: Int = -1,
+    /** Paired Gemma 4 MTP draft GGUF. Null leaves the text load unchanged. */
+    val draftUri: String? = null,
 )
 
 fun interface TokenListener {

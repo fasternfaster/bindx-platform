@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -52,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,6 +61,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.bindx.client.BindXClient
+import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import org.bindx.core.Modality
 import org.bindx.runtime.BindXApplication
@@ -74,6 +79,8 @@ import org.bindx.runtime.engine.OptimizationTier
 import org.bindx.runtime.storage.Lfm3DepthManifest
 import org.bindx.runtime.storage.LiteRtModelCache
 import org.bindx.runtime.storage.LiteRtPeakCache
+import org.bindx.runtime.storage.ModelFileDigest
+import org.bindx.runtime.storage.ModelOrigin
 import org.bindx.runtime.storage.ModelWeightHeader
 import org.bindx.runtime.storage.SafModelLoader
 
@@ -88,6 +95,10 @@ fun ModelTuningSheet(
     onDelete: ((LocalModelEntity) -> Unit)? = null,
     onToggleEnabled: ((LocalModelEntity, Boolean) -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    LaunchedEffect(model.modelId) {
+        ModelFileDigest.schedule(app, listOf(model))
+    }
     val prefs = ModelTuningPrefs.prefs(app)
     val deviceDefaultThreads = remember { defaultCpuThreads() }
     val maxThreads = remember { Runtime.getRuntime().availableProcessors().coerceAtLeast(1) }
@@ -268,6 +279,19 @@ fun ModelTuningSheet(
     var selectedAccel by remember(model.modelId, modelFormat) {
         mutableStateOf(clampAccelerationForFormat(savedAccel, modelFormat, ggufGpuAvailable))
     }
+    val hasPairedMtp = !model.pairedDraftModelUriString.isNullOrBlank() &&
+        modelFormat.equals("GGUF", ignoreCase = true)
+    var mtpDraftFollowsAccel by remember(model.modelId) {
+        mutableStateOf(!prefs.contains(ModelTuningPrefs.mtpDraftKey(model.modelId)))
+    }
+    var mtpDraft by remember(model.modelId) {
+        mutableStateOf(ModelTuningPrefs.resolveMtpDraft(prefs, model.modelId, selectedAccel))
+    }
+    LaunchedEffect(selectedAccel, mtpDraftFollowsAccel) {
+        if (mtpDraftFollowsAccel) {
+            mtpDraft = ModelTuningPrefs.mtpDraftDefault(selectedAccel)
+        }
+    }
     val socModel = remember { HardwareAssetMatrix.getSocModel() }
     val ttsDefault = remember(model.fileUriString, socModel) {
         Lfm3DepthManifest.peek(model.fileUriString, socModel)
@@ -390,6 +414,33 @@ fun ModelTuningSheet(
                         {
                             onDismiss()
                             delete(model)
+                        }
+                    },
+                    onOpenDetails = {
+                        scope.launch {
+                            val digests = ModelFileDigest.digestsFor(app, model)
+                            if (!ModelFileDigest.isSettled(app, model)) {
+                                ModelFileDigest.schedule(app, listOf(model))
+                            }
+                            val origin = withContext(Dispatchers.IO) {
+                                ModelOrigin.read(app, model.fileUriString)
+                            }
+                            val opened = BindXClient.openModelDetails(
+                                context,
+                                model.modelId,
+                                digests,
+                                displayName = model.displayName,
+                                modality = model.modality,
+                                tier = model.tier,
+                                sizeBytes = model.sizeBytes,
+                                format = detectModelFormat(model.fileUriString, model.modality),
+                                contextWindow = model.contextWindow,
+                                modalitiesCsv = model.modalitiesCsv,
+                                hfRepo = origin.hfRepo,
+                                downloadUrl = origin.downloadUrl,
+                                fileName = origin.fileName.ifBlank { ModelOrigin.leafName(model.fileUriString) },
+                            )
+                            if (!opened) BindXClient.openManagerInstallPage(context)
                         }
                     },
                 )
@@ -622,6 +673,15 @@ fun ModelTuningSheet(
                                         modelFormat = modelFormat,
                                         ggufGpuAvailable = ggufGpuAvailable,
                                     )
+                                    if (hasPairedMtp) {
+                                        MtpDraftSwitchRow(
+                                            checked = mtpDraft,
+                                            onCheckedChange = {
+                                                mtpDraftFollowsAccel = false
+                                                mtpDraft = it
+                                            },
+                                        )
+                                    }
                                     ModelUnusedAccelerationCacheSection(
                                         unusedBytes = unusedCacheBytes,
                                         activeAccelerator = accelerator,
@@ -811,6 +871,8 @@ fun ModelTuningSheet(
                             contextSize = initialContextSelection(linearContext, recommendedContext, contextSteps)
                             threadCount = deviceDefaultThreads.coerceIn(1, maxThreads).toFloat()
                             selectedAccel = clampAccelerationForFormat(AccelerationPreference.AUTO, modelFormat, ggufGpuAvailable)
+                            mtpDraftFollowsAccel = true
+                            mtpDraft = ModelTuningPrefs.mtpDraftDefault(selectedAccel)
                             if (ttsDefault != null) selectedTts = ttsDefault
 
                             if (isTextLikeSampling) {
@@ -910,6 +972,10 @@ fun ModelTuningSheet(
                             if (isTts) {
                                 TtsOptionsPrefs.save(app, model.modelId, ttsOptions)
                             }
+                            if (hasPairedMtp) {
+                                val key = ModelTuningPrefs.mtpDraftKey(model.modelId)
+                                if (mtpDraftFollowsAccel) editor.remove(key) else editor.putBoolean(key, mtpDraft)
+                            }
                             editor.apply()
 
                             app.getSharedPreferences(SafModelLoader.PREFS_DISABLED_MODELS, Context.MODE_PRIVATE)
@@ -954,6 +1020,32 @@ fun ModelTuningSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MtpDraftSwitchRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                "MTP draft",
+                fontSize = 14.sp,
+                color = Color(0xFFCCCCCC),
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                "Uses the paired mtp file. Stays off on GPU until you change it.",
+                fontSize = 11.sp,
+                color = Color(0xFF9E9E9E),
+            )
+        }
+        CompactSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

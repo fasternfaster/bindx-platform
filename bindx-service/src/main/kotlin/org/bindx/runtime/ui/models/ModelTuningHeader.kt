@@ -1,7 +1,9 @@
 package org.bindx.runtime.ui.models
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,10 +11,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -24,6 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.client.BindXClient
+import org.bindx.runtime.common.ui.AppIconImage
 import org.bindx.runtime.common.ui.CompactSwitch
 
 /** Model name, path, enable switch, and optional rename/delete actions. */
@@ -35,6 +41,7 @@ internal fun ModelTuningHeader(
     onEnabledChange: (Boolean) -> Unit,
     onRename: (() -> Unit)?,
     onDelete: (() -> Unit)?,
+    onOpenDetails: () -> Unit,
 ) {
     Row(
         modifier = Modifier.padding(end = 20.dp),
@@ -79,7 +86,16 @@ internal fun ModelTuningHeader(
                 fontSize = 13.sp,
                 color = if (enabled) Color(0xFF81C784) else Color(0xFF9E9E9E),
                 fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
             )
+        }
+
+        Box(
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            ModelDetailsLink(onOpenDetails = onOpenDetails)
         }
 
         Row(
@@ -113,5 +129,25 @@ internal fun ModelTuningHeader(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ModelDetailsLink(onOpenDetails: () -> Unit) {
+    FilledTonalButton(
+        onClick = onOpenDetails,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        modifier = Modifier.widthIn(max = 148.dp),
+    ) {
+        AppIconImage(packageName = BindXClient.BINDX_MANAGER_PACKAGE, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            "Model Details",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

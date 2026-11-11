@@ -114,6 +114,27 @@ object ModelTuningPrefs {
     const val DEFAULT_VISION_MAX_EDGE = 1024
     val VISION_EDGE_PRESETS = listOf(512, 1024, 2048, 4096)
 
+    fun mtpDraftKey(modelId: String) = "mtp_draft_$modelId"
+
+    /** Unset switch: the draft stays off for a GPU load and on for CPU or Auto. */
+    fun mtpDraftDefault(acceleration: org.bindx.runtime.engine.AccelerationPreference): Boolean =
+        acceleration != org.bindx.runtime.engine.AccelerationPreference.PREFER_GPU
+
+    /**
+     * Whether a paired Gemma 4 MTP draft is loaded with this text model.
+     * A saved switch wins. With no saved value, [mtpDraftDefault] follows the accelerator.
+     */
+    fun resolveMtpDraft(
+        prefs: SharedPreferences,
+        modelId: String?,
+        acceleration: org.bindx.runtime.engine.AccelerationPreference,
+    ): Boolean {
+        if (modelId != null && prefs.contains(mtpDraftKey(modelId))) {
+            return prefs.getBoolean(mtpDraftKey(modelId), mtpDraftDefault(acceleration))
+        }
+        return mtpDraftDefault(acceleration)
+    }
+
     fun visionMaxEdgeKey(modelId: String) = "vision_max_edge_$modelId"
 
     fun visionMaxEdgeImportantKey(modelId: String) = "vision_max_edge_important_$modelId"

@@ -1,6 +1,7 @@
 package org.bindx.manager.ui
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
@@ -16,6 +17,7 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
@@ -32,14 +34,20 @@ import kotlin.math.round
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.bindx.client.BindXClient
 import org.bindx.client.DiscoveredModel
 import org.bindx.core.Modality
 import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.data.db.DownloadFailureDatabase
 import org.bindx.manager.downloader.DownloadControl
+import org.bindx.manager.downloader.RepoSidecar
 import org.bindx.manager.downloader.DownloadStatusNotifier
+import org.bindx.manager.marketplace.HubFileIdentity
 import org.bindx.manager.marketplace.HubSearch
 import org.bindx.manager.marketplace.HuggingFaceMarketplace
 import org.bindx.manager.marketplace.LiveQuery
@@ -52,10 +60,12 @@ import org.bindx.manager.ui.components.playground.VisionPlaygroundHarness
 import org.bindx.manager.ui.data.CatalogConfig
 import org.bindx.manager.ui.data.CatalogCuratedSet
 import org.bindx.manager.ui.model.CatalogModel
+import org.bindx.manager.ui.model.installedFileCard
 import org.bindx.manager.ui.model.ManagerTab
 import org.bindx.manager.ui.model.PlaygroundCatalog
 import org.bindx.manager.ui.model.PlaygroundModel
 import org.bindx.manager.ui.model.playgroundSurface
+import org.bindx.runtime.common.ModelFileIdentity
 import org.bindx.runtime.common.ui.ChromeTab
 import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.ModalityTags
@@ -97,10 +107,18 @@ fun ManagerDashboard(
     onDismissDownload: () -> Unit = onFulfillComplete,
     onDownload: (CatalogModel, Uri) -> Unit,
     pendingModelId: String? = null,
+    pendingModelSha: String? = null,
+    pendingModelFile: String? = null,
     onPendingModelHandled: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val deviceRamBytes = remember {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val info = ActivityManager.MemoryInfo()
+        manager?.getMemoryInfo(info)
+        info.totalMem
+    }
 
     var currentTab by remember { mutableStateOf(ManagerTab.CATALOG) }
     val chrome = rememberScrollCollapseState()
@@ -124,17 +142,57 @@ fun ManagerDashboard(
     var liveDraft by remember { mutableStateOf("") }
     var liveModels by remember { mutableStateOf<List<CatalogModel>>(emptyList()) }
     var liveNextUrl by remember { mutableStateOf<String?>(null) }
+    var liveOmittedForRam by remember { mutableIntStateOf(0) }
     var isSearchingLive by remember { mutableStateOf(false) }
+    var liveJob by remember { mutableStateOf<Job?>(null) }
+    val liveSearchToken = remember { intArrayOf(0) }
 
     fun loadLivePage(url: String) {
+        val token = ++liveSearchToken[0]
+        liveJob?.cancel()
         val repos = catalog.mapNotNull { model -> model.hfRepo.ifBlank { null } }.toSet()
-        coroutineScope.launch {
+        val ramBytes = deviceRamBytes
+        val job = coroutineScope.launch {
             isSearchingLive = true
-            val page = HuggingFaceMarketplace.fetchLivePage(url, detectedSoc, repos)
-            liveModels = page.models
-            liveNextUrl = page.nextUrl
-            isSearchingLive = false
+            liveModels = emptyList()
+            liveNextUrl = null
+            liveOmittedForRam = 0
+            try {
+                var pageUrl: String? = url
+                var skips = 0
+                var fitted = emptyList<CatalogModel>()
+                var nextUrl: String? = null
+                var omitted = 0
+                while (pageUrl != null && isActive && token == liveSearchToken[0]) {
+                    val page = HuggingFaceMarketplace.fetchLivePage(pageUrl, detectedSoc, repos)
+                    if (!isActive || token != liveSearchToken[0]) return@launch
+                    val slots = arrayOfNulls<CatalogModel>(page.models.size)
+                    val kept = HuggingFaceMarketplace.applyDeviceRam(page.models, detectedSoc, ramBytes) { index, model ->
+                        if (!isActive || token != liveSearchToken[0]) return@applyDeviceRam
+                        liveModels = HubSearch.publishKept(slots, index, model)
+                    }
+                    if (!isActive || token != liveSearchToken[0]) return@launch
+                    val hasNext = !page.nextUrl.isNullOrBlank()
+                    if (HubSearch.skipFilteredPage(page.models.size, kept.size, skips, hasNext)) {
+                        skips++
+                        pageUrl = page.nextUrl
+                        liveModels = emptyList()
+                        continue
+                    }
+                    fitted = kept
+                    nextUrl = page.nextUrl
+                    omitted = page.models.size - kept.size
+                    break
+                }
+                if (!isActive || token != liveSearchToken[0]) return@launch
+                liveOmittedForRam = omitted
+                liveModels = fitted
+                liveNextUrl = nextUrl
+            } finally {
+                if (isActive && token == liveSearchToken[0]) isSearchingLive = false
+            }
         }
+        liveJob = job
     }
 
     // BindX Client connection & Daemon models
@@ -142,7 +200,17 @@ fun ManagerDashboard(
     var serviceConnection by remember { mutableStateOf<ServiceConnection?>(null) }
     var daemonModels by remember { mutableStateOf<List<DiscoveredModel>>(emptyList()) }
 
-    val installedModelIds = remember(daemonModels) { daemonModels.map { it.id }.toSet() }
+    val installedModelIds = remember(daemonModels, catalog) {
+        buildSet {
+            addAll(daemonModels.map { it.id })
+            addAll(
+                ModelFileIdentity.matchingCatalogIds(
+                    daemonModels.flatMap { it.fileSha256s },
+                    catalog.map { it.id to it.identityDigests() },
+                ),
+            )
+        }
+    }
 
     fun refreshDaemonModels(client: BindXClient) {
         coroutineScope.launch(Dispatchers.IO) {
@@ -163,6 +231,15 @@ fun ManagerDashboard(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val digestPending = daemonModels.any { !it.digestSettled }
+    LaunchedEffect(digestPending) {
+        if (!digestPending) return@LaunchedEffect
+        while (true) {
+            delay(3_000)
+            bindxClient?.let { refreshDaemonModels(it) }
         }
     }
 
@@ -355,17 +432,66 @@ fun ManagerDashboard(
         openDetailsModel = model
     }
 
-    var appliedPendingId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(pendingModelId, catalog, liveModels) {
-        val id = pendingModelId ?: return@LaunchedEffect
-        if (appliedPendingId != id) {
-            appliedPendingId = id
+    fun modelByIdentity(id: String?, sha: String?): CatalogModel? {
+        val want = ModelFileIdentity.normalizeAll(sha)
+        if (want.isNotEmpty()) {
+            val found = catalog.firstOrNull { model -> model.identityDigests().any { it in want } }
+                ?: liveModels.firstOrNull { model -> model.identityDigests().any { it in want } }
+            if (found == null) return null
+            val match = found.variants.firstOrNull { variant ->
+                ModelFileIdentity.normalizeSha256(variant.sha256) in want ||
+                    variant.packageFiles.any { ModelFileIdentity.normalizeSha256(it.sha256) in want }
+            }
+            return if (match == null) found else found.forDownload(match)
+        }
+        if (!id.isNullOrBlank()) return modelForDownload(id)
+        return null
+    }
+
+    var localInstalledIds by remember { mutableStateOf(setOf<String>()) }
+    var appliedPending by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingModelId, pendingModelSha, pendingModelFile, catalog, liveModels) {
+        if (pendingModelId.isNullOrBlank() && pendingModelSha.isNullOrBlank() && pendingModelFile.isNullOrBlank()) return@LaunchedEffect
+        val token = "${pendingModelId.orEmpty()}|${pendingModelSha.orEmpty()}|${pendingModelFile.orEmpty()}"
+        if (appliedPending != token) {
+            appliedPending = token
             currentTab = ManagerTab.CATALOG
         }
-        val model = modelForDownload(id) ?: return@LaunchedEffect
+        val catalogMatch = modelByIdentity(pendingModelId, pendingModelSha)
+        val model = catalogMatch ?: installedFileCard(pendingModelId, pendingModelFile, pendingModelSha)
+        if (model == null) {
+            onPendingModelHandled()
+            return@LaunchedEffect
+        }
+        if (catalogMatch == null) localInstalledIds = localInstalledIds + model.id
         openCuratedSet = null
         openDetailsModel = model
         onPendingModelHandled()
+    }
+
+    LaunchedEffect(openDetailsModel?.id, openDetailsModel?.hfRepo, openDetailsModel?.sourceFileName) {
+        val model = openDetailsModel ?: return@LaunchedEffect
+        if (model.hfRepo.isNotBlank() || model.downloadUrl.contains("huggingface.co/")) return@LaunchedEffect
+        if (model.sourceFileName.isBlank() || model.sha256.isBlank()) return@LaunchedEffect
+        val token = app.vault.getHfToken()
+        val tree = selectedTreeUri
+        val match = withContext(Dispatchers.IO) {
+            val found = runCatching { HubFileIdentity.findRepo(model.sourceFileName, model.sha256, token) }.getOrNull()
+            if (found != null && tree != null) {
+                runCatching {
+                    RepoSidecar.save(context, tree, model.id, model.sourceFileName, found.repoId, found.downloadUrl)
+                }
+            }
+            found
+        }
+        val current = openDetailsModel
+        if (match != null && current?.id == model.id && current.hfRepo.isBlank()) {
+            openDetailsModel = current.copy(
+                hfRepo = match.repoId,
+                downloadUrl = match.downloadUrl,
+                author = match.repoId.substringBefore('/', ""),
+            )
+        }
     }
 
     val failureDao = remember { DownloadFailureDatabase.getInstance(context).downloadFailureDao() }
@@ -676,12 +802,26 @@ fun ManagerDashboard(
                                     draft = liveDraft,
                                     onDraftChange = { liveDraft = it },
                                     onQueryChange = { liveQuery = it },
-                                    isSearching = isSearchingLive,
                                 )
                             }
                         }
-                        if (catalogBrowse != CatalogBrowse.BINDX) items(liveModels.size) { idx ->
-                            val model = liveModels[idx]
+                        if (catalogBrowse != CatalogBrowse.BINDX &&
+                            liveModels.isEmpty() &&
+                            liveOmittedForRam > 0 &&
+                            !isSearchingLive
+                        ) {
+                            item {
+                                Box(sideGutter) {
+                                    androidx.compose.material3.Text(
+                                        "Nothing on this page fits this phone's RAM.",
+                                        color = Color(0xFFB0BEC5),
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.padding(vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (catalogBrowse != CatalogBrowse.BINDX) items(liveModels, key = { model -> model.id }) { model ->
                             val (dlProgress, dlPaused) = downloadState(model.id)
                             Box(sideGutter) {
                                 ModelCatalogCard(
@@ -697,15 +837,16 @@ fun ManagerDashboard(
                                 )
                             }
                         }
-                        if (catalogBrowse != CatalogBrowse.BINDX && !liveNextUrl.isNullOrBlank()) {
+                        if (catalogBrowse != CatalogBrowse.BINDX &&
+                            (isSearchingLive || !liveNextUrl.isNullOrBlank())
+                        ) {
                             item {
                                 Box(sideGutter) {
-                                    androidx.compose.material3.TextButton(
-                                        onClick = { liveNextUrl?.let { loadLivePage(it) } },
-                                        enabled = !isSearchingLive,
-                                    ) {
-                                        androidx.compose.material3.Text("Next page", color = Color(0xFF80D8FF))
-                                    }
+                                    LiveListFooter(
+                                        isSearching = isSearchingLive,
+                                        hasMore = !liveNextUrl.isNullOrBlank(),
+                                        onLoadMore = { liveNextUrl?.let { loadLivePage(it) } },
+                                    )
                                 }
                             }
                         }
@@ -850,7 +991,7 @@ fun ManagerDashboard(
                     model = detailsModel,
                     isFolderSelected = selectedTreeUri != null,
                     deviceSoc = detectedSoc,
-                    isInstalled = detailsModel.id in installedModelIds,
+                    isInstalled = detailsModel.id in installedModelIds || detailsModel.id in localInstalledIds,
                     downloadProgress = download.progress,
                     downloadPaused = download.paused,
                     downloadBytes = download.downloadedBytes,

@@ -66,6 +66,9 @@ fun HubDashboard(
     val coroutineScope = rememberCoroutineScope()
     val apps by app.database.authorizedAppDao().getAllAppsFlow().collectAsState(initial = emptyList())
     val models by app.database.localModelDao().getAllModelsFlow().collectAsState(initial = emptyList())
+    LaunchedEffect(models) {
+        if (models.isNotEmpty()) org.bindx.runtime.storage.ModelFileDigest.schedule(app, models)
+    }
     val auditLogs by app.database.inferenceAuditDao().getRecentLogsFlow().collectAsState(initial = emptyList())
     var auditControlsReady by remember { mutableStateOf(AuditCapture.isSeeded(app)) }
     var auditEnabledPackages by remember {

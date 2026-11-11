@@ -205,4 +205,11 @@ class WorkerTextTurnCharacterizationTest {
         assertEquals(listOf(BindXError.ERROR_INTERNAL to "no vocoder"), events.errors)
         assertEquals(0, events.finished)
     }
+
+    @Test
+    fun workerLoadSpec_roundTripsDraftUri() {
+        val raw = spec().copy(draftUri = "content://models/mtp-gemma.gguf").toJson()
+        assertEquals("content://models/mtp-gemma.gguf", WorkerLoadSpec.fromJson(raw).draftUri)
+        assertEquals(null, WorkerLoadSpec.fromJson(spec().toJson()).draftUri)
+    }
 }

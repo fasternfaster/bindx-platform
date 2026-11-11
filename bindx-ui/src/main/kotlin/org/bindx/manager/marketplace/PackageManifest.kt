@@ -65,6 +65,14 @@ internal object PackageManifest {
         return disambiguate(packs)
     }
 
+    /** Every GGUF, including sidecars, as one file or one split. The RAM bound reads the first shard. */
+    fun ggufGroups(files: List<RepoFile>): List<List<String>> {
+        return files.groupBy { parent(it.path) }.values.flatMap { dirFiles ->
+            val gguf = dirFiles.filter { isGgufName(leaf(it.path)) }
+            groupGguf(gguf).map { it.paths }
+        }
+    }
+
     /** Files from a Hub tree response, including files whose size is zero. */
     fun parseTree(json: String): List<RepoFile> {
         val array = JSONArray(json)
@@ -94,13 +102,9 @@ internal object PackageManifest {
     private fun ggufPackages(dir: String, dirFiles: List<RepoFile>): List<PlannedPackage> {
         val gguf = dirFiles.filter { isGgufName(leaf(it.path)) }
         val projectors = gguf.filter { "mmproj" in leaf(it.path) }
-        val weights = gguf.filter { "mmproj" !in leaf(it.path) }
+        val weights = gguf.filter { !HubSearch.isSidecarGguf(it.path) }
         val groups = groupGguf(weights)
-        if (groups.isEmpty()) {
-            return groupGguf(projectors).map { group ->
-                packageOf(folderLabel(dir, group.label), "GGUF", group)
-            }
-        }
+        if (groups.isEmpty()) return emptyList()
         val projectorGroups = groupGguf(projectors)
         return groups.map { group ->
             val paired = pairedProjectorPaths(group.label, projectorGroups.flatMap { it.paths })

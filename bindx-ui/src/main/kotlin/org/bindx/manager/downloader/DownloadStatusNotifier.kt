@@ -8,10 +8,11 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import org.bindx.client.BindXClient
 
 /** The one shade entry for a model download. A running download uses the same id from the worker. */
 object DownloadStatusNotifier {
-    const val EXTRA_OPEN_MODEL_ID = "org.bindx.manager.OPEN_MODEL_ID"
+    const val EXTRA_OPEN_MODEL_ID = BindXClient.EXTRA_OPEN_MODEL_ID
 
     fun openModelPendingIntent(context: Context, modelId: String): PendingIntent? {
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null

@@ -94,7 +94,7 @@ object ModelCatalog {
                 val url = f.optString("url").ifBlank { f.optString("download_url") }
                 if (path.isNotBlank() && url.isNotBlank()) {
                     val sizeBytes = f.optLong("size_bytes", f.optLong("size", 0L))
-                    packageFiles.add(PackageFile(path, url, sizeBytes))
+                    packageFiles.add(PackageFile(path, url, sizeBytes, f.optString("sha256")))
                 }
             }
         }
@@ -122,6 +122,7 @@ object ModelCatalog {
             manifestJson = manifestJson,
             targetSoc = targetSoc,
             modalitiesCsv = o.optString("modalities_csv", ""),
+            sha256 = o.optString("sha256"),
         )
     }.getOrNull()
 
@@ -144,7 +145,7 @@ object ModelCatalog {
                 if (url.isBlank()) fail("$at.package.files[$i].url must be a non-blank string")
                 check(url.startsWith("https://")) { "$ASSET: $at.package.files[$i].url must be https" }
                 val sizeBytes = f.optLong("size_bytes", f.optLong("size", 0L))
-                packageFiles.add(PackageFile(path, url, sizeBytes))
+                packageFiles.add(PackageFile(path, url, sizeBytes, f.optString("sha256")))
             }
         }
 
@@ -235,6 +236,7 @@ object ModelCatalog {
                         sizeBytes = vSizeBytes,
                         downloadUrl = vUrl,
                         isDefault = vDefault,
+                        sha256 = vObj.optString("sha256"),
                     )
                 )
             }
@@ -261,6 +263,7 @@ object ModelCatalog {
             isGated = o.optBoolean("is_gated", false),
             sttMode = o.optString("stt_mode", ""),
             modalitiesCsv = o.optString("modalities_csv", ""),
+            sha256 = o.optString("sha256"),
         )
     }
 

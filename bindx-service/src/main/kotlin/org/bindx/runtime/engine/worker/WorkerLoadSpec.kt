@@ -34,6 +34,8 @@ internal data class WorkerLoadSpec(
     val requiredTier: String = "",
     val mixedAudio: Boolean = false,
     val mixedVoice: String? = null,
+    /** Paired Gemma 4 MTP draft GGUF. Null leaves the text load unchanged. */
+    val draftUri: String? = null,
 ) {
     fun toJson(): String = JSONObject()
         .put("modelUri", modelUri)
@@ -64,6 +66,7 @@ internal data class WorkerLoadSpec(
         .put("requiredTier", requiredTier)
         .put("mixedAudio", mixedAudio)
         .put("mixedVoice", mixedVoice ?: JSONObject.NULL)
+        .put("draftUri", draftUri ?: JSONObject.NULL)
         .toString()
 
     companion object {
@@ -104,6 +107,7 @@ internal data class WorkerLoadSpec(
                 requiredTier = o.optString("requiredTier", ""),
                 mixedAudio = o.optBoolean("mixedAudio", false),
                 mixedVoice = if (o.isNull("mixedVoice")) null else o.optString("mixedVoice").ifBlank { null },
+                draftUri = if (o.isNull("draftUri")) null else o.optString("draftUri").ifBlank { null },
             )
         }
     }

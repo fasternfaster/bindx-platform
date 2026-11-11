@@ -7,6 +7,8 @@ data class PackageFile(
     val path: String,
     val downloadUrl: String,
     val sizeBytes: Long = 0L,
+    /** Lowercase SHA-256 of this file, the Hugging Face LFS oid. */
+    val sha256: String = "",
 )
 
 data class ModelBenchmark(
@@ -29,6 +31,8 @@ data class ModelVariant(
     val downloadUrl: String = "",
     val packageFiles: List<PackageFile> = emptyList(),
     val isDefault: Boolean = false,
+    /** Lowercase SHA-256 of this variant's weight, the Hugging Face LFS oid. */
+    val sha256: String = "",
 ) {
     val isPackage: Boolean get() = packageFiles.isNotEmpty()
 }
@@ -57,7 +61,22 @@ data class CatalogModel(
     val verified: Boolean = false,
     /** A live Hub model that is not in model_catalog.json. The download confirms the file list first. */
     val confirmDownload: Boolean = false,
+    /** Lowercase SHA-256 of the primary weight, the Hugging Face LFS oid. */
+    val sha256: String = "",
+    /** Weight filename for a file that is not in the catalog. Used to search Hugging Face. */
+    val sourceFileName: String = "",
 ) {
+    /** Every published file digest for this card: the primary weight, its package files, and its variants. */
+    fun identityDigests(): Set<String> {
+        val raw = mutableListOf(sha256)
+        raw += packageFiles.map { it.sha256 }
+        for (variant in variants) {
+            raw += variant.sha256
+            raw += variant.packageFiles.map { it.sha256 }
+        }
+        return raw.mapNotNull { org.bindx.runtime.common.ModelFileIdentity.normalizeSha256(it) }.toSet()
+    }
+
     val displayTags: List<String> get() = org.bindx.runtime.common.ui.ModalityTags.of(modalityCode, modalitiesCsv)
     val isMultimodal: Boolean get() = org.bindx.runtime.common.ui.ModalityTags.isMultimodal(modalityCode, modalitiesCsv)
     val taskTag: String get() = if (isMultimodal) "Multimodal" else org.bindx.runtime.common.ui.commonModalityFace(modalityCode).first
@@ -106,4 +125,58 @@ data class CatalogModel(
     }
 
     fun isCompatibleWith(deviceSoc: String = HardwareAssetMatrix.getSocModel()): Boolean = HardwareAssetMatrix.isSocCompatible(targetSoc, deviceSoc)
+}
+
+/**
+ * Details card for a weight that is on the phone and not in model_catalog.json.
+ * [fileJson] is the `MODEL_FILE` extra: name, modality, tier, sizeBytes, format, contextWindow, modalitiesCsv.
+ * Returns null when there is no id and no name to show.
+ */
+fun installedFileCard(id: String?, fileJson: String?, sha: String?): CatalogModel? {
+    val o = fileJson?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+    val name = o?.optString("name").orEmpty().trim()
+    val resolvedId = id?.trim().orEmpty().ifBlank { name }
+    if (resolvedId.isBlank() && name.isBlank()) return null
+    val sizeBytes = o?.optLong("sizeBytes") ?: 0L
+    val sizeText = installedSizeText(sizeBytes)
+    val digest = org.bindx.runtime.common.ModelFileIdentity.normalizeAll(sha).firstOrNull().orEmpty()
+    val contextWindow = o?.optInt("contextWindow") ?: 0
+    val downloadUrl = o?.optString("downloadUrl").orEmpty().trim()
+    val hfRepo = o?.optString("hfRepo").orEmpty().trim().trim('/').ifBlank {
+        org.bindx.runtime.common.ModelFileIdentity.repoFromDownloadUrl(downloadUrl)
+    }
+    val sourceFileName = o?.optString("fileName").orEmpty().substringAfterLast('/').trim()
+    val variant = ModelVariant(
+        quant = "Installed",
+        format = o?.optString("format").orEmpty().trim(),
+        sizeText = sizeText,
+        sizeBytes = sizeBytes,
+        isDefault = true,
+        sha256 = digest,
+    )
+    return CatalogModel(
+        id = resolvedId.ifBlank { name },
+        name = name.ifBlank { resolvedId },
+        modalityCode = o?.optString("modality").orEmpty().trim(),
+        tier = o?.optString("tier").orEmpty().trim(),
+        sizeText = sizeText.ifBlank { "N/A" },
+        description = "Installed on this phone.",
+        downloadUrl = downloadUrl,
+        verifiedContext = contextWindow.takeIf { it > 0 } ?: 2048,
+        author = hfRepo.substringBefore('/', ""),
+        hfRepo = hfRepo,
+        modalitiesCsv = o?.optString("modalitiesCsv").orEmpty().trim(),
+        variants = listOf(variant),
+        sha256 = digest,
+        sourceFileName = sourceFileName,
+    )
+}
+
+private fun installedSizeText(bytes: Long): String {
+    if (bytes <= 0L) return ""
+    val gib = bytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
+    if (gib >= 1.0) return String.format(java.util.Locale.US, "%.1f GB", gib)
+    val mib = bytes.toDouble() / (1024.0 * 1024.0)
+    if (mib >= 1.0) return String.format(java.util.Locale.US, "%.0f MB", mib)
+    return String.format(java.util.Locale.US, "%.0f KB", bytes.toDouble() / 1024.0)
 }

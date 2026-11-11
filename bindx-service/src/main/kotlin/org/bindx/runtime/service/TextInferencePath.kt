@@ -261,6 +261,23 @@ internal class TextInferencePath(
         return accel.name
     }
 
+    /**
+     * Paired Gemma 4 MTP draft, or null when this GGUF has no draft or the tuning switch leaves it off.
+     * An unset switch is off for GPU and on for CPU or Auto.
+     */
+    private fun pairedDraftUri(
+        prefs: SharedPreferences,
+        selectedModel: LocalModelEntity,
+        format: ModelFormat,
+        accelPref: org.bindx.runtime.engine.AccelerationPreference,
+    ): String? {
+        if (format != ModelFormat.GGUF) return null
+        val paired = selectedModel.pairedDraftModelUriString?.takeIf { it.isNotBlank() } ?: return null
+        if (ModelTuningPrefs.resolveMtpDraft(prefs, selectedModel.modelId, accelPref)) return paired
+        Log.i(tag, "TEST_ENG_01_6_DRAFT skipped model=${selectedModel.modelId} accel=${accelPref.name}")
+        return null
+    }
+
     private suspend fun executeInternal(
         request: InferenceRequest,
         selectedModel: LocalModelEntity?,
@@ -589,6 +606,7 @@ internal class TextInferencePath(
             topK = topK,
             maxTokens = maxTokens,
             projectorUri = if (format == ModelFormat.GGUF) selectedModel.pairedProjectorUriString else null,
+            draftUri = pairedDraftUri(prefs, selectedModel, format, accelPref),
             acceleration = accelPref.name,
             applyChatTemplate = applyChatTemplate,
             expectShaderCompile = expectShaders,

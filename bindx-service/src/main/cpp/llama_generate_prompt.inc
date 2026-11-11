@@ -85,6 +85,11 @@
     if (source.empty()) return JNI_TRUE;
 
     const bool warm = jwarm_suffix == JNI_TRUE && frame_bitmaps.empty();
+    // Set only for a plain-text turn whose draft-mtp speculator is resident. Media stays on llama_decode.
+    bool mtp_active = false;
+    llama_token mtp_id_last = LLAMA_TOKEN_NULL;
+    int mtp_n_past = 0;
+    llama_tokens mtp_prompt;
     const bool incoming_known = g_thought_span_known;
     const llama_pos incoming_lo = g_thought_lo;
     const llama_pos incoming_hi = g_thought_hi;
@@ -236,6 +241,13 @@
         if (mem) {
             llama_memory_clear(mem, true);
         }
+        // Gemma 4 MTP shares the target KV, so the clear above covers it. A separate draft cache is cleared too.
+        if (g_active.draft_ctx != nullptr) {
+            llama_memory_t draft_mem = llama_get_memory(g_active.draft_ctx);
+            if (draft_mem != nullptr && draft_mem != mem) {
+                llama_memory_clear(draft_mem, true);
+            }
+        }
         __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_PREFILL");
     } else {
         llama_memory_t mem = llama_get_memory(g_active.ctx);
@@ -245,23 +257,53 @@
         }
     }
 
-    // Process prompt in batches
+    // Process prompt in batches. draft-mtp holds the last prompt token out of the KV until the first verify.
     auto t_prefill_start = std::chrono::steady_clock::now();
-    int n_batch = 512;
-    for (int i = 0; i < n_tokens; i += n_batch) {
-        int chunk_size = std::min(n_batch, n_tokens - i);
-        llama_batch batch = llama_batch_get_one(prompt_tokens.data() + i, chunk_size);
-        if (llama_decode(g_active.ctx, batch) != 0) {
-            __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_decode failed on prompt chunk");
-            return JNI_FALSE;
+    const bool use_mtp = g_active.spec != nullptr && jmixed_audio != JNI_TRUE && n_tokens > 0;
+    int evaluated = n_tokens;
+    if (use_mtp) {
+        mtp_id_last = prompt_tokens.back();
+        mtp_prompt.assign(prompt_tokens.begin(), prompt_tokens.end() - 1);
+        mtp_n_past = context_base + n_tokens - 1;
+        evaluated = static_cast<int>(mtp_prompt.size());
+        common_batch prefill(g_active.ctx);
+        const int n_batch = g_active.n_batch > 0 ? g_active.n_batch : 512;
+        for (int i = 0; i < evaluated; i += n_batch) {
+            const int chunk_size = std::min(n_batch, evaluated - i);
+            prefill.clear();
+            for (int j = 0; j < chunk_size; ++j) {
+                prefill.add(mtp_prompt[i + j], context_base + i + j, 0, false);
+            }
+            if (llama_process(g_active.ctx, LLAMA_PROCESS_TYPE_DECODE, prefill.get()) != 0) {
+                __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP prefill llama_process failed");
+                return JNI_FALSE;
+            }
+            if (!common_speculative_process(g_active.spec, prefill)) {
+                __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP prefill common_speculative_process failed");
+                return JNI_FALSE;
+            }
+            call_turn_beat(env, thiz, beatMethod, context_base + i + chunk_size);
         }
-        call_turn_beat(env, thiz, beatMethod, context_base + i + chunk_size);
+        common_speculative_begin(g_active.spec, 0, mtp_prompt);
+        mtp_active = true;
+        __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_ENG_01_6_MTP prefill held=%d n_past=%d", evaluated, mtp_n_past);
+    } else {
+        int n_batch = 512;
+        for (int i = 0; i < n_tokens; i += n_batch) {
+            int chunk_size = std::min(n_batch, n_tokens - i);
+            llama_batch batch = llama_batch_get_one(prompt_tokens.data() + i, chunk_size);
+            if (llama_decode(g_active.ctx, batch) != 0) {
+                __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_decode failed on prompt chunk");
+                return JNI_FALSE;
+            }
+            call_turn_beat(env, thiz, beatMethod, context_base + i + chunk_size);
+        }
     }
     auto t_prefill_end = std::chrono::steady_clock::now();
     prefill_ms = std::chrono::duration<double, std::milli>(t_prefill_end - t_prefill_start).count();
-    double prefill_tps = prefill_ms > 0 ? (n_tokens / (prefill_ms / 1000.0)) : 0.0;
+    double prefill_tps = prefill_ms > 0 ? (evaluated / (prefill_ms / 1000.0)) : 0.0;
     __android_log_print(ANDROID_LOG_INFO, TAG, "Prompt prefill: %d tokens evaluated in %.1f ms (%.1f tok/s)",
-                        n_tokens, prefill_ms, prefill_tps);
+                        evaluated, prefill_ms, prefill_tps);
     }
 
     const jlong published_prefill_ms = static_cast<jlong>(std::llround(prefill_ms));

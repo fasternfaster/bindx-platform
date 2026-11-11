@@ -61,9 +61,26 @@ data class LivePage(
     val nextUrl: String?,
 )
 
+/** Whether the smallest readable text model fits this phone. */
+internal enum class RamFit {
+    FITS,
+    OVER,
+    UNKNOWN,
+}
+
+/** One file the RAM bound compares. [gguf] is false for LiteRT, GGML, and ONNX. */
+internal data class RamCandidate(
+    val bytes: Long,
+    val path: String,
+    val gguf: Boolean,
+)
+
 /** One-page Hub browse. The server sorts and pages. File names come back on the same response. */
 internal object HubSearch {
     const val PAGE_SIZE = 25
+
+    /** Extra Hub pages to open when every model on the page is larger than the phone's RAM. */
+    const val EMPTY_PAGE_SKIPS = 2
 
     fun formatsFor(modality: LiveModality): List<LiveFormat> = when (modality) {
         LiveModality.TEXT -> listOf(LiveFormat.GGUF, LiveFormat.LITERT, LiveFormat.ALL)
@@ -297,9 +314,9 @@ internal object HubSearch {
         return weightBytes(ModelVariant(quant = "", format = "", sizeText = model.sizeText))
     }
 
-    /** Low and high file sizes. One size returns that size. None returns an empty string. */
+    /** Low and high file sizes of actual model quants. One size returns that size. None returns an empty string. */
     fun sizeRangeLabel(variants: List<ModelVariant>): String {
-        val weights = variants.map { weightBytes(it) }.filter { it > 0L }.distinct().sorted()
+        val weights = modelQuantBytes(variants).distinct().sorted()
         return when (weights.size) {
             0 -> ""
             1 -> sizeText(weights.first())
@@ -307,10 +324,158 @@ internal object HubSearch {
         }
     }
 
-    /** The card shows [sizeRangeLabel]. RAM uses the smaller file until the user picks a quant. */
+    /** The card shows [sizeRangeLabel]. RAM uses the smaller model file until the user picks a quant. */
     fun cardWeightBytes(variants: List<ModelVariant>, selected: ModelVariant, userPicked: Boolean): Long {
         if (userPicked) return weightBytes(selected)
-        return variants.map { weightBytes(it) }.filter { it > 0L }.minOrNull() ?: weightBytes(selected)
+        return modelQuantBytes(variants).minOrNull() ?: weightBytes(selected)
+    }
+
+    /** Bytes of the smallest listed quant. Zero means no size is known yet. */
+    fun smallestModelBytes(variants: List<ModelVariant>): Long = modelQuantBytes(variants).minOrNull() ?: 0L
+
+    /** True when [ramBytes] can hold the smallest listed quant. Unknown and equal sizes stay. */
+    fun fitsOnDevice(variants: List<ModelVariant>, ramBytes: Long): Boolean {
+        val smallest = smallestModelBytes(variants)
+        return smallest <= 0L || !overDeviceRam(smallest, ramBytes)
+    }
+
+    /**
+     * Keep, drop, or leave unknown from sizes already paired with a header class.
+     * The smallest text model decides. A smaller file that was not read keeps the row.
+     * A header that is not a text model does not set the bound.
+     */
+    fun ramFit(bytesAndKind: List<Pair<Long, WeightKind>>, ramBytes: Long): RamFit {
+        val ordered = bytesAndKind.filter { it.first > 0L }.sortedBy { it.first }
+        if (ordered.isEmpty()) return RamFit.UNKNOWN
+        var blocked = false
+        for ((bytes, kind) in ordered) {
+            when (kind) {
+                WeightKind.OTHER -> Unit
+                WeightKind.UNKNOWN -> blocked = true
+                WeightKind.TEXT_MODEL -> {
+                    if (blocked) return RamFit.UNKNOWN
+                    return if (overDeviceRam(bytes, ramBytes)) RamFit.OVER else RamFit.FITS
+                }
+            }
+        }
+        return if (blocked) RamFit.UNKNOWN else RamFit.OVER
+    }
+
+    /** GGUF groups and non-GGUF packs, smallest first. A GGUF candidate's path is its first shard. */
+    fun ramCandidates(repoId: String, sizes: Map<String, Long>, deviceSoc: String): List<RamCandidate> {
+        if (repoId.isBlank() || sizes.isEmpty()) return emptyList()
+        val files = sizes.keys.toList()
+        val groups = PackageManifest.ggufGroups(files.map { path -> RepoFile(path, sizes[path] ?: 0L) })
+        val tree = liveVariants(repoId, files, deviceSoc)
+        val candidates = mutableListOf<RamCandidate>()
+        for (group in groups) {
+            val bytes = group.sumOf { sizes[it] ?: 0L }
+            if (bytes > 0L) candidates += RamCandidate(bytes, group.first(), true)
+        }
+        for (variant in tree) {
+            val path = repoPath(variant.downloadUrl)
+            if (path.isEmpty() || isGgufPath(path)) continue
+            val bytes = weightBytes(applyFileSizes(listOf(variant), sizes).single())
+            if (bytes > 0L) candidates += RamCandidate(bytes, path, false)
+        }
+        return candidates.sortedBy { it.bytes }
+    }
+
+    /**
+     * Sized variants, or null when the smallest confirmed text model is larger than this phone's RAM.
+     * [kindOf] is asked in size order for each GGUF group and is not asked again once that model is over RAM.
+     * A path it has not classified stays on the page. LiteRT, GGML, and ONNX count at their own size.
+     * An empty tree keeps the row.
+     */
+    fun retainFitting(
+        model: CatalogModel,
+        sizes: Map<String, Long>,
+        deviceSoc: String,
+        ramBytes: Long,
+        kindOf: (String) -> WeightKind = { WeightKind.UNKNOWN },
+    ): CatalogModel? {
+        if (sizes.isEmpty() || model.hfRepo.isBlank()) {
+            return withSelection(model, markRecommended(model.variants, deviceSoc, ramBytes))
+        }
+        val candidates = ramCandidates(model.hfRepo, sizes, deviceSoc)
+        if (candidates.isEmpty()) {
+            return withSelection(model, markRecommended(model.variants, deviceSoc, ramBytes))
+        }
+        val walk = RamWalk(ramBytes)
+        val kinds = linkedMapOf<String, WeightKind>()
+        for (candidate in candidates) {
+            val kind = if (candidate.gguf) kindOf(candidate.path) else WeightKind.TEXT_MODEL
+            kinds[candidate.path] = kind
+            if (walk.add(candidate.bytes, kind)) break
+        }
+        if (walk.fit() == RamFit.OVER) return null
+        val shown = variantsFromHeaders(model.hfRepo, sizes, deviceSoc, kinds)
+        val marked = markRecommended(applyFileSizes(shown, sizes), deviceSoc, ramBytes)
+        return withSelection(model, marked)
+    }
+
+    /** Asks for header classes until a confirmed text model is over RAM. */
+    internal class RamWalk(private val ramBytes: Long) {
+        private var blocked = false
+        private val pairs = mutableListOf<Pair<Long, WeightKind>>()
+
+        /** True when a larger file cannot change the result. */
+        fun add(bytes: Long, kind: WeightKind): Boolean {
+            pairs += bytes to kind
+            when (kind) {
+                WeightKind.OTHER -> Unit
+                WeightKind.UNKNOWN -> blocked = true
+                WeightKind.TEXT_MODEL -> if (!blocked && overDeviceRam(bytes, ramBytes)) return true
+            }
+            return false
+        }
+
+        fun fit(): RamFit = ramFit(pairs, ramBytes)
+    }
+
+    /**
+     * A GGUF the download pack does not treat as the weight.
+     * The live RAM bound reads the GGUF header instead of this name check.
+     * Non-GGUF weights (LiteRT, GGML, ONNX) are model files.
+     * A vision encoder is named `vision-encoder`, ends in `-vision` or `.vision`, or is only a
+     * full-precision encoder such as `vision-BF16`. A quant whose name contains Vision, such as
+     * `DeepSeek-V4-Flash-Vision-Exp`, stays a model file for the pack.
+     */
+    fun isSidecarGguf(path: String): Boolean {
+        val leaf = path.substringAfterLast('/').lowercase()
+        if (!isGgufLeaf(leaf)) return false
+        if ("mmproj" in leaf || "imatrix" in leaf) return true
+        if (TOKEN_VOCAB.containsMatchIn(leaf) ||
+            TOKEN_TOKENIZER.containsMatchIn(leaf) ||
+            TOKEN_MTP.containsMatchIn(leaf) ||
+            TOKEN_DSPARK.containsMatchIn(leaf) ||
+            TOKEN_ENGRAM.containsMatchIn(leaf) ||
+            isVisionEncoderLeaf(leaf)
+        ) {
+            return true
+        }
+        val parents = path.lowercase().split('/').dropLast(1)
+        return parents.any { it == "mtp" || it == "vision" || it == "dspark" || it == "engram" }
+    }
+
+    /** A GGUF that is only the vision tower, not a quant of a vision-capable model. */
+    private fun isVisionEncoderLeaf(leaf: String): Boolean =
+        TOKEN_VISION_ENCODER.containsMatchIn(leaf) || DEDICATED_VISION_FILE.containsMatchIn(leaf)
+
+    /**
+     * A page whose models were all larger than RAM. Follow the next cursor while this is true,
+     * at most [EMPTY_PAGE_SKIPS] times.
+     */
+    fun skipFilteredPage(rawCount: Int, fittedCount: Int, skipsUsed: Int, hasNext: Boolean): Boolean =
+        hasNext && rawCount > 0 && fittedCount == 0 && skipsUsed < EMPTY_PAGE_SKIPS
+
+    /**
+     * Puts [model] in Hub page slot [index] and returns the rows already kept, in page order.
+     * A later row can be published before an earlier one has finished.
+     */
+    fun publishKept(slots: Array<CatalogModel?>, index: Int, model: CatalogModel): List<CatalogModel> {
+        slots[index] = model
+        return slots.filterNotNull()
     }
 
     /** True when the selected package is larger than this phone's RAM. Equal sizes are not over. */
@@ -647,9 +812,71 @@ internal object HubSearch {
         return paths.sumOf { sizes[it] ?: 0L }
     }
 
+    private fun modelQuantBytes(variants: List<ModelVariant>): List<Long> =
+        variants.map { weightBytes(it) }.filter { it > 0L }
+
+    private fun withSelection(model: CatalogModel, marked: List<ModelVariant>): CatalogModel {
+        val selected = marked.firstOrNull { it.isDefault } ?: marked.firstOrNull()
+        return model.copy(
+            variants = marked,
+            sizeText = selected?.sizeText?.takeIf { it.isNotBlank() } ?: model.sizeText,
+            downloadUrl = selected?.downloadUrl?.takeIf { it.isNotBlank() } ?: model.downloadUrl,
+            packageFiles = selected?.packageFiles?.takeIf { it.isNotEmpty() } ?: model.packageFiles,
+        )
+    }
+
+    /** Quants whose header is a text model or was not read, plus LiteRT, GGML, and ONNX. */
+    private fun variantsFromHeaders(
+        repoId: String,
+        sizes: Map<String, Long>,
+        deviceSoc: String,
+        kinds: Map<String, WeightKind>,
+    ): List<ModelVariant> {
+        val tree = liveVariants(repoId, sizes.keys.toList(), deviceSoc)
+        val groups = PackageManifest.ggufGroups(sizes.map { (path, bytes) -> RepoFile(path, bytes) })
+        val shown = mutableListOf<ModelVariant>()
+        val covered = mutableSetOf<String>()
+        for (variant in tree) {
+            val path = repoPath(variant.downloadUrl)
+            val group = groups.firstOrNull { path in it }
+            if (group == null) {
+                shown += variant
+                continue
+            }
+            val kind = kinds[group.first()] ?: WeightKind.UNKNOWN
+            if (kind == WeightKind.OTHER) continue
+            shown += variant
+            covered.addAll(group)
+        }
+        for (group in groups) {
+            if (group.any { it in covered }) continue
+            val kind = kinds[group.first()] ?: WeightKind.UNKNOWN
+            if (kind == WeightKind.OTHER) continue
+            shown += variantFromGroup(repoId, group, sizes)
+        }
+        return shown
+    }
+
+    private fun variantFromGroup(repoId: String, paths: List<String>, sizes: Map<String, Long>): ModelVariant {
+        val bytes = paths.sumOf { sizes[it] ?: 0L }
+        val primary = paths.first()
+        return ModelVariant(
+            quant = quantLabel(primary),
+            format = "GGUF",
+            sizeText = sizeText(bytes),
+            sizeBytes = bytes,
+            downloadUrl = resolveUrl(repoId, primary),
+            packageFiles = paths.drop(1).map { path ->
+                PackageFile(path, resolveUrl(repoId, path), sizes[path] ?: 0L)
+            },
+        )
+    }
+
+    private fun isGgufPath(path: String): Boolean = isGgufLeaf(path.substringAfterLast('/').lowercase())
+
     private fun isWeightShard(path: String): Boolean {
         val leaf = path.substringAfterLast('/').lowercase()
-        return isGgufLeaf(leaf) && "mmproj" !in leaf
+        return isGgufLeaf(leaf) && !isSidecarGguf(path)
     }
 
     private fun isGgufLeaf(leaf: String): Boolean =
@@ -659,4 +886,13 @@ internal object HubSearch {
 
     private val QUANT = Regex("(iq[1-4]_[a-z0-9]+|q[2-8]_(?:k_[a-z0-9]+|[0-9k]+)|bf16|f16|f32)")
     private val SOC_ID = Regex("sm\\d{4}")
+    private val TOKEN_MTP = Regex("(^|[^a-z0-9])mtp([^a-z0-9]|$)")
+    private val TOKEN_VOCAB = Regex("(^|[^a-z0-9])vocab([^a-z0-9]|$)")
+    private val TOKEN_TOKENIZER = Regex("(^|[^a-z0-9])tokenizer([^a-z0-9]|$)")
+    private val TOKEN_DSPARK = Regex("(^|[^a-z0-9])dspark([^a-z0-9]|$)")
+    private val TOKEN_ENGRAM = Regex("(^|[^a-z0-9])engram([^a-z0-9]|$)")
+    private val TOKEN_VISION_ENCODER = Regex("(^|[^a-z0-9])vision[-_]?encoder([^a-z0-9]|$)")
+    private val DEDICATED_VISION_FILE = Regex(
+        "(?:^|[^a-z0-9])vision\\.gguf$|(?:^|[^a-z0-9])vision[-_](?:bf16|f16|f32|fp16|fp32)\\.gguf$",
+    )
 }

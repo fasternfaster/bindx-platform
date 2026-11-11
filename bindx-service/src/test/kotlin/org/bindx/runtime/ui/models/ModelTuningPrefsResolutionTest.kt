@@ -3,6 +3,7 @@ package org.bindx.runtime.ui.models
 import android.content.SharedPreferences
 import io.mockk.every
 import io.mockk.mockk
+import org.bindx.runtime.engine.AccelerationPreference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -251,5 +252,28 @@ class ModelTuningPrefsResolutionTest {
         assertEquals(ThinkingBudget.effective(ThinkingTier.HIGH, 32_768, 0), blocked.value)
         assertTrue(blocked.important)
         assertTrue(blocked.importantOverride)
+    }
+
+    @Test
+    fun mtpDraft_unsetFollowsAccelerator() {
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        every { prefs.contains(any()) } returns false
+
+        assertFalse(ModelTuningPrefs.resolveMtpDraft(prefs, "gemma", AccelerationPreference.PREFER_GPU))
+        assertTrue(ModelTuningPrefs.resolveMtpDraft(prefs, "gemma", AccelerationPreference.CPU_ONLY))
+        assertTrue(ModelTuningPrefs.resolveMtpDraft(prefs, "gemma", AccelerationPreference.AUTO))
+        assertFalse(ModelTuningPrefs.resolveMtpDraft(prefs, null, AccelerationPreference.PREFER_GPU))
+    }
+
+    @Test
+    fun mtpDraft_savedValueWinsOverAccelerator() {
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        val key = ModelTuningPrefs.mtpDraftKey("gemma")
+        every { prefs.contains(key) } returns true
+        every { prefs.getBoolean(key, any()) } returns false
+        assertFalse(ModelTuningPrefs.resolveMtpDraft(prefs, "gemma", AccelerationPreference.CPU_ONLY))
+
+        every { prefs.getBoolean(key, any()) } returns true
+        assertTrue(ModelTuningPrefs.resolveMtpDraft(prefs, "gemma", AccelerationPreference.PREFER_GPU))
     }
 }

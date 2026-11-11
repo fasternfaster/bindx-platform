@@ -257,7 +257,10 @@
     bool hit_cap = true;
     bool thought_cut_by_max_tokens = false;
     const bool render_special = standardizer.active();
-    for (int step = 0; step < max_steps; ++step) {
+    // Plain text with a resident draft. Image, audio, and mixed-audio turns keep the loop below.
+    if (mtp_active) {
+#include "llama_generate_mtp.inc"
+    } else for (int step = 0; step < max_steps; ++step) {
         llama_token new_token_id = LLAMA_TOKEN_NULL;
         const bool sampling_text = !mixed_audio_active || in_thinking || mixed_gen.next_is_text();
 

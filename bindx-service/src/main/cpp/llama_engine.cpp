@@ -27,6 +27,7 @@
 #include "mtmd-helper.h"
 #include "pipe_signal.h"
 #include "warm_frame.h"
+#include "speculative.h"
 
 #ifndef HWCAP_ASIMDDP
 #define HWCAP_ASIMDDP (1 << 20)

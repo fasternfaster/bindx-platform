@@ -178,6 +178,7 @@ class BindXService : Service() {
             }
             // IPC-01.5: expose Hub-tuned n_ctx (ModelTuningPrefs) so Spoke gauge/default matches Manager.
             val tuningPrefs = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(this@BindXService)
+            org.bindx.runtime.storage.ModelFileDigest.schedule(this@BindXService, models)
             for (m in models) {
                 array.put(
                     JSONObject().apply {
@@ -206,6 +207,8 @@ class BindXService : Service() {
                             ).name,
                         )
                         put("modalitiesCsv", m.modalitiesCsv)
+                        put("fileSha256s", JSONArray(org.bindx.runtime.storage.ModelFileDigest.digestsFor(this@BindXService, m)))
+                        put("digestSettled", org.bindx.runtime.storage.ModelFileDigest.isSettled(this@BindXService, m))
                         put("ttsRules", org.bindx.runtime.storage.Lfm3DepthManifest.ttsRules(m.fileUriString))
                         put("pairedProjectorUriString", m.pairedProjectorUriString.orEmpty())
                         put("pairedDraftModelUriString", m.pairedDraftModelUriString.orEmpty())

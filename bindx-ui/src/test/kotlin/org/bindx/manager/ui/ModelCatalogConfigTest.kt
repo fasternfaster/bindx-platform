@@ -6,6 +6,7 @@ import org.bindx.manager.ui.components.curatedSetTotalText
 import org.bindx.manager.ui.components.huggingFaceModelPage
 import org.bindx.manager.ui.components.resolveCuratedSetColors
 import org.bindx.manager.ui.data.ModelCatalog
+import org.bindx.manager.ui.model.installedFileCard
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,6 +51,40 @@ class ModelCatalogConfigTest {
                 m.put(JSONObject(m.getJSONObject(0).toString()))
             }.contains("duplicate model id"),
         )
+    }
+
+    @Test
+    fun installedFileCardOpensADownloadThatIsNotInTheCatalog() {
+        val digest = "ab".repeat(32)
+        val file = org.json.JSONObject()
+            .put("name", "Gemma 4 E4B")
+            .put("modality", "TEXT_LLM")
+            .put("tier", "MEDIUM")
+            .put("sizeBytes", 3_000_000_000L)
+            .put("format", "GGUF")
+            .put("contextWindow", 8192)
+            .put("hfRepo", "lmstudio-community/gemma-4-E4B-it-GGUF")
+            .put("fileName", "gemma-4-E4B-it-Q4_K_M.gguf")
+            .toString()
+        val card = installedFileCard("gemma-4-E4B-it-Q4_K_M", file, "sha256:$digest")
+        assertNotNull(card)
+        assertEquals("Gemma 4 E4B", card!!.name)
+        assertEquals("GGUF", card.activeVariant.format)
+        assertEquals(8192, card.verifiedContext)
+        assertEquals("lmstudio-community/gemma-4-E4B-it-GGUF", card.hfRepo)
+        assertEquals("gemma-4-E4B-it-Q4_K_M.gguf", card.sourceFileName)
+        assertEquals(setOf(digest), card.identityDigests())
+        assertNull(installedFileCard(" ", null, null))
+    }
+
+    @Test
+    fun sha256OnACatalogFileIsItsIdentity() {
+        val o = JSONObject(assetText)
+        val model = o.getJSONArray("models").getJSONObject(0)
+        val digest = "ab".repeat(32)
+        model.put("sha256", "SHA256:$digest")
+        val parsed = ModelCatalog.parse(o.toString()).models.first { it.id == model.getString("id") }
+        assertEquals(setOf(digest), parsed.identityDigests())
     }
 
     @Test

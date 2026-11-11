@@ -183,6 +183,13 @@ class LlamaEngine(
             if (useGpu) lastLoadError = "GPU load failed. See logcat tag BindXLlama (GPU_OFFLOAD, ggml_opencl)."
             return false
         }
+        val draft = params.draftUri
+        if (!draft.isNullOrBlank()) {
+            if (!registerDraft(draft)) {
+                lastLoadError = "MTP draft failed to load. See logcat tag BindXLlama."
+                return false
+            }
+        }
         val projector = params.projectorUri
         if (projector.isNullOrBlank()) return true
         val projectorOk = registerProjector(projector)
@@ -281,6 +288,48 @@ class LlamaEngine(
     }
 
     private fun finishProjectorLoad(ok: Boolean): Boolean {
+        if (!ok) unload()
+        return ok
+    }
+
+    /**
+     * Loads the paired MTP draft after the text model. A failure unloads the text model.
+     * A readable file path is passed through. A content URI is a detached fd.
+     */
+    private fun registerDraft(uriString: String): Boolean {
+        val uri = Uri.parse(uriString)
+        val filePath = if (uri.scheme == "file" || uri.scheme == null) uri.path else null
+        if (filePath != null && File(filePath).canRead()) {
+            return finishDraftLoad(registerDraftFile(filePath, -1))
+        }
+        val loaderContext = context
+        if (loaderContext == null) {
+            Log.e(TAG, "Cannot open MTP draft without a context: $uriString")
+            unload()
+            return false
+        }
+        val fd =
+            try {
+                SafModelLoader(loaderContext).openNativeFd(uri)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to open MTP draft URI $uriString: ${e.message}")
+                unload()
+                return false
+            }
+        return finishDraftLoad(registerDraftFile(null, fd))
+    }
+
+    private fun registerDraftFile(
+        path: String?,
+        fd: Int,
+    ): Boolean = try {
+        registerDraftNative(path, fd)
+    } catch (_: UnsatisfiedLinkError) {
+        if (fd >= 0) closeFd(fd)
+        false
+    }
+
+    private fun finishDraftLoad(ok: Boolean): Boolean {
         if (!ok) unload()
         return ok
     }
@@ -603,6 +652,11 @@ class LlamaEngine(
     private external fun speechOutTimingsNative(): LongArray?
 
     private external fun registerMmprojNative(
+        path: String?,
+        fileDescriptor: Int,
+    ): Boolean
+
+    private external fun registerDraftNative(
         path: String?,
         fileDescriptor: Int,
     ): Boolean

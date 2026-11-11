@@ -74,6 +74,55 @@ class GgufMetadataTest {
     }
 
     @Test
+    fun theHeaderClassifiesAWeightWithoutItsName() {
+        assertEquals(WeightKind.TEXT_MODEL, GgufMetadata.classifyWeight(gguf(2) {
+            kvString("general.architecture", "deepseek4")
+            kvString("general.type", "model")
+        }))
+        assertEquals(WeightKind.OTHER, GgufMetadata.classifyWeight(gguf(2) {
+            kvString("general.architecture", "dflash")
+            kvString("general.type", "model")
+        }))
+        assertEquals(WeightKind.OTHER, GgufMetadata.classifyWeight(gguf(1) {
+            kvString("general.architecture", "deepseek4-vision")
+        }))
+        assertEquals(WeightKind.OTHER, GgufMetadata.classifyWeight(gguf(4) {
+            kvString("general.architecture", "deepseek4-vision")
+        }))
+        assertEquals(WeightKind.OTHER, GgufMetadata.classifyWeight(gguf(1) {
+            kvString("general.architecture", "deepseek4-dspark")
+        }))
+        assertEquals(WeightKind.OTHER, GgufMetadata.classifyWeight(gguf(1) {
+            kvString("general.architecture", "deepseek4_mtp_support")
+        }))
+        assertEquals(WeightKind.OTHER, GgufMetadata.classifyWeight(gguf(1) {
+            kvString("general.architecture", "llama")
+        }))
+        assertEquals(WeightKind.UNKNOWN, GgufMetadata.classifyWeight(gguf(3) {
+            kvString("general.architecture", "llama")
+        }))
+        assertEquals(WeightKind.OTHER, GgufMetadata.classifyWeight(gguf(2) {
+            kvString("general.architecture", "lfm3")
+            kvString("general.type", "imatrix")
+        }))
+        assertEquals(WeightKind.OTHER, GgufMetadata.classifyWeight(gguf(1) {
+            kvString("general.type", "mmproj")
+        }))
+        assertEquals(WeightKind.OTHER, GgufMetadata.classifyWeight(gguf(0, tensors = 0)))
+        assertEquals(WeightKind.UNKNOWN, GgufMetadata.classifyWeight(ByteArray(0)))
+        assertEquals(WeightKind.UNKNOWN, GgufMetadata.classifyWeight(ByteArray(16)))
+        val stopped = gguf(3) {
+            kvString("general.architecture", "deepseek4")
+            kvString("general.type", "model")
+            kvOpenArray("tokenizer.ggml.tokens")
+        }
+        assertEquals(WeightKind.TEXT_MODEL, GgufMetadata.classifyWeight(stopped))
+        assertNull(GgufMetadata.parseModel(gguf(1) {
+            kvString("general.architecture", "deepseek4-vision")
+        }))
+    }
+
+    @Test
     fun aTextWeightAddsTextWithoutAnMmproj() {
         assertEquals(
             listOf("TEXT_LLM", "VIDEO", "TTS"),
@@ -297,6 +346,14 @@ class GgufMetadataTest {
             u64(values.size.toLong())
             values.forEach { str(it) }
         }
+
+        /** An array whose elements are not in the buffer. Skipping it cannot succeed. */
+        fun kvOpenArray(key: String) {
+            str(key)
+            u32(9)
+            u32(8)
+            u64(100_000)
+        }
     }
 
     private fun litertHeader(body: String, extra: String = ""): ByteArray {
@@ -324,11 +381,11 @@ class GgufMetadataTest {
         return out.toByteArray()
     }
 
-    private fun gguf(kvCount: Int, fill: Writer.() -> Unit): ByteArray {
+    private fun gguf(kvCount: Int, tensors: Long = 1, fill: Writer.() -> Unit = {}): ByteArray {
         val writer = Writer()
         writer.u32(0x46554747)
         writer.u32(3)
-        writer.u64(1)
+        writer.u64(tensors)
         writer.u64(kvCount.toLong())
         writer.fill()
         return writer.out.toByteArray()

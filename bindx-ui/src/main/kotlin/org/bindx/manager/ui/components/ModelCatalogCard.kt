@@ -67,6 +67,19 @@ fun formatStatsCount(count: Int): String = when {
     else -> ""
 }
 
+/**
+ * Publisher shown above a catalog model name. A named author wins. Otherwise the owner is the
+ * repository id before the first slash, so two cards with the same name stay distinct.
+ */
+fun catalogRepoAuthor(author: String, repoId: String): String {
+    val named = author.trim()
+    if (named.isNotEmpty()) return named
+    val repo = repoId.trim().trim('/')
+    val slash = repo.indexOf('/')
+    if (slash <= 0) return ""
+    return repo.substring(0, slash).trim()
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ModelCatalogCard(
@@ -191,49 +204,62 @@ fun ModelCatalogCard(
             .clickable(enabled = onOpenDetails != null) { onOpenDetails?.invoke() },
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            // Line 1: Header (Model Name + Modality Badge)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = model.name,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (model.verified) {
-                        Text(
-                            "Verified",
-                            color = Color(0xFF80D8FF),
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.sp,
-                        )
-                    }
-                    if (model.isGated) {
-                        CommonGatedBadge(
-                            hasToken = hasHfToken,
-                            onClick = { showHfAuthDialog = true },
-                        )
-                    }
-                    if (model.sttMode.isNotBlank()) {
-                        CommonSttModeBadge(sttMode = model.sttMode)
-                    }
-                    CommonModalityBadge(
-                        modalityCode = modalityTags.firstOrNull() ?: model.modalityCode,
-                        taskTag = if (detectedTags == null) model.taskTag else "",
-                        taskColor = model.taskColor,
-                        modalitiesCsv = if (detectedTags == null) model.modalitiesCsv else modalityTags.drop(1).joinToString(","),
+            // Line 1: Header (repo author, then model name + modality badge)
+            val authorLabel = catalogRepoAuthor(model.author, repoId)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (authorLabel.isNotEmpty()) {
+                    Text(
+                        text = authorLabel,
+                        color = Color(0xFFB0BEC5),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(bottom = 1.dp),
                     )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = model.name,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (model.verified) {
+                            Text(
+                                "Verified",
+                                color = Color(0xFF80D8FF),
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.sp,
+                            )
+                        }
+                        if (model.isGated) {
+                            CommonGatedBadge(
+                                hasToken = hasHfToken,
+                                onClick = { showHfAuthDialog = true },
+                            )
+                        }
+                        if (model.sttMode.isNotBlank()) {
+                            CommonSttModeBadge(sttMode = model.sttMode)
+                        }
+                        CommonModalityBadge(
+                            modalityCode = modalityTags.firstOrNull() ?: model.modalityCode,
+                            taskTag = if (detectedTags == null) model.taskTag else "",
+                            taskColor = model.taskColor,
+                            modalitiesCsv = if (detectedTags == null) model.modalitiesCsv else modalityTags.drop(1).joinToString(","),
+                        )
+                    }
                 }
             }
 

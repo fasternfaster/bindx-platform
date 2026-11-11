@@ -231,6 +231,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     g_active.vocab = vocab;
     g_active.fd = -1;
     g_active.n_threads = threads;
+    g_active.n_batch = batch;
     g_active.use_gpu = gpu_dev != nullptr;
     g_active.size = file_size > 0 ? static_cast<size_t>(file_size) : static_cast<size_t>(llama_model_size(model));
     try {
@@ -454,4 +455,218 @@ static bool ensure_media_locked(bool need_audio) {
                         mtmd_support_audio(mtmd) ? 1 : 0,
                         params.use_gpu ? 1 : 0);
     return true;
+}
+
+static bool model_arch_is(const llama_model* model, const char* arch) {
+    if (model == nullptr || arch == nullptr) return false;
+    char buf[64] = {0};
+    if (llama_model_meta_val_str(model, "general.architecture", buf, sizeof(buf)) <= 0) return false;
+    return std::strcmp(buf, arch) == 0;
+}
+
+// Declared for the llama.cpp test hook. The GPU buffer list ends with the CPU buffer, so an
+// unsupported MTP op is stored there instead of failing the load.
+extern const std::vector<std::pair<std::string, ggml_tensor*>>& llama_internal_get_tensor_map(const llama_model* model);
+
+// Trunk blocks stay out. Gemma 4 assistant heads are blk.0..nextn and the nextn.* projections.
+static bool mtp_head_tensor_name(const std::string& name, int trunk) {
+    if (name.find("nextn") != std::string::npos) return true;
+    if (name.rfind("blk.", 0) != 0) return false;
+    char* end = nullptr;
+    const long il = std::strtol(name.c_str() + 4, &end, 10);
+    return end != name.c_str() + 4 && end != nullptr && *end == '.' && il >= trunk;
+}
+
+struct MtpHeadPlace {
+    int gpu = 0;
+    int cpu = 0;
+    std::string first_cpu_name;
+    std::string first_cpu_buf;
+};
+
+static MtpHeadPlace mtp_head_place(const llama_model* model, ggml_backend_dev_t gpu_dev) {
+    MtpHeadPlace place;
+    const int trunk = llama_model_n_layer(model);
+    for (const auto& entry : llama_internal_get_tensor_map(model)) {
+        if (!mtp_head_tensor_name(entry.first, trunk)) continue;
+        const ggml_tensor* tensor = entry.second;
+        const ggml_backend_buffer_t buffer = tensor != nullptr ? tensor->buffer : nullptr;
+        const ggml_backend_buffer_type_t buft = buffer != nullptr ? ggml_backend_buffer_get_type(buffer) : nullptr;
+        const ggml_backend_dev_t dev = buft != nullptr ? ggml_backend_buft_get_device(buft) : nullptr;
+        const bool on_gpu = gpu_dev != nullptr && dev == gpu_dev && buffer != nullptr && !ggml_backend_buffer_is_host(buffer);
+        if (on_gpu) {
+            place.gpu++;
+            continue;
+        }
+        place.cpu++;
+        if (place.first_cpu_name.empty()) {
+            place.first_cpu_name = entry.first;
+            place.first_cpu_buf = buffer != nullptr ? ggml_backend_buffer_name(buffer) : "none";
+        }
+    }
+    return place;
+}
+
+// Loads the paired MTP GGUF and builds a draft context that shares the target KV (ctx_other).
+// Pointers land on g_active only after the speculator exists, so a failure can free the locals
+// and unload the text model without a double free. A non-gemma4 trunk, or a draft that cannot
+// be used, fails the whole load. There is no silent fallback to ordinary decoding.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_registerDraftNative(
+    JNIEnv* env,
+    jobject /* this */,
+    jstring jpath,
+    jint fd
+) {
+    std::lock_guard<std::mutex> lock(g_active_mutex);
+
+    std::string path_str;
+    if (jpath != nullptr) {
+        const char* p = env->GetStringUTFChars(jpath, nullptr);
+        if (p) {
+            path_str = p;
+            env->ReleaseStringUTFChars(jpath, p);
+        }
+    }
+
+    auto close_fd = [&]() {
+        if (fd >= 0) {
+            close(fd);
+            fd = -1;
+        }
+    };
+
+    if (g_active.model == nullptr || g_active.ctx == nullptr) {
+        close_fd();
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP draft register skipped: text model is not resident");
+        return JNI_FALSE;
+    }
+
+    if (!model_arch_is(g_active.model, "gemma4")) {
+        char buf[64] = {0};
+        llama_model_meta_val_str(g_active.model, "general.architecture", buf, sizeof(buf));
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP draft refused: architecture='%s' is not gemma4", buf);
+        close_fd();
+        unload_locked();
+        return JNI_FALSE;
+    }
+
+    ggml_backend_dev_t gpu_dev = nullptr;
+    if (g_active.use_gpu) {
+        gpu_dev = find_gpu_device();
+        if (gpu_dev == nullptr) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG,
+                                "MTP draft refused: text model is on GPU but ggml registered no GPU device");
+            close_fd();
+            unload_locked();
+            return JNI_FALSE;
+        }
+    }
+    ggml_backend_dev_t devices[2] = { gpu_dev, nullptr };
+
+    llama_model_params mparams = llama_model_default_params();
+    mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
+    mparams.devices = devices;
+    mparams.n_gpu_layers = gpu_dev != nullptr ? -1 : 0;
+    // The paired file is MTP-only. The default leaves load_mtp false and skips the nextn tensors.
+    mparams.load_mtp = true;
+
+    llama_model* draft_model = nullptr;
+    const bool path_readable = !path_str.empty() && access(path_str.c_str(), R_OK) == 0;
+    if (path_readable) {
+        __android_log_print(ANDROID_LOG_INFO, TAG, "Loading MTP draft from path: %s", path_str.c_str());
+        draft_model = llama_model_load_from_file(path_str.c_str(), mparams);
+    }
+    if (draft_model == nullptr && fd >= 0) {
+        int dup_fd = dup(fd);
+        if (dup_fd >= 0) {
+            FILE* fp = fdopen(dup_fd, "rb");
+            if (fp) {
+                __android_log_print(ANDROID_LOG_INFO, TAG, "Loading MTP draft via detached FD (orig_fd=%d)", fd);
+                draft_model = llama_model_load_from_file_ptr(fp, mparams);
+                std::fclose(fp);
+            } else {
+                __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP draft fdopen failed on dup_fd=%d: %s", dup_fd, strerror(errno));
+                close(dup_fd);
+            }
+        } else {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP draft dup(fd=%d) failed: %s", fd, strerror(errno));
+        }
+    }
+    close_fd();
+
+    llama_context* draft_ctx = nullptr;
+    common_speculative* spec = nullptr;
+    auto fail = [&](const char* why) -> jboolean {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP draft load failed: %s", why);
+        if (spec != nullptr) {
+            common_speculative_free(spec);
+            spec = nullptr;
+        }
+        if (draft_ctx != nullptr) {
+            llama_free(draft_ctx);
+            draft_ctx = nullptr;
+        }
+        if (draft_model != nullptr) {
+            llama_model_free(draft_model);
+            draft_model = nullptr;
+        }
+        unload_locked();
+        return JNI_FALSE;
+    };
+
+    if (draft_model == nullptr) return fail("model file did not load");
+
+    const int32_t nextn = llama_model_n_layer_nextn(draft_model);
+    const int32_t embd_draft = llama_model_n_embd_out(draft_model);
+    const int32_t embd_tgt = llama_model_n_embd_out(g_active.model);
+    if (nextn <= 0) return fail("draft has no nextn layers");
+    if (embd_draft <= 0 || embd_tgt <= 0 || embd_draft != embd_tgt) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP n_embd_out draft=%d target=%d", embd_draft, embd_tgt);
+        return fail("n_embd_out mismatch");
+    }
+    if (!common_speculative_are_compatible(g_active.model, draft_model)) {
+        return fail("draft vocab is not compatible with the target");
+    }
+
+    const MtpHeadPlace heads = mtp_head_place(draft_model, gpu_dev);
+    if (gpu_dev != nullptr && (heads.cpu > 0 || heads.gpu == 0)) {
+        const std::string reason = heads.gpu == 0 && heads.cpu == 0
+            ? "no MTP head tensor was found to place on the GPU"
+            : "MTP head stayed on CPU: " + std::to_string(heads.cpu) +
+                  " tensor(s), first " + heads.first_cpu_name + " buffer=" + heads.first_cpu_buf;
+        __android_log_print(ANDROID_LOG_ERROR, TAG,
+                            "TEST_ENG_01_6_DRAFT refused device=%s (%s) heads_gpu=%d heads_cpu=%d %s",
+                            ggml_backend_dev_name(gpu_dev), ggml_backend_dev_description(gpu_dev),
+                            heads.gpu, heads.cpu, reason.c_str());
+        return fail(reason.c_str());
+    }
+
+    llama_context_params cparams = llama_context_default_params();
+    cparams.n_ctx = llama_n_ctx(g_active.ctx);
+    cparams.n_batch = g_active.n_batch > 0 ? static_cast<uint32_t>(g_active.n_batch) : 512;
+    cparams.n_threads = g_active.n_threads;
+    cparams.n_threads_batch = g_active.n_threads;
+    cparams.ctx_type = LLAMA_CONTEXT_TYPE_MTP;
+    cparams.ctx_other = g_active.ctx;
+
+    draft_ctx = llama_init_from_model(draft_model, cparams);
+    if (draft_ctx == nullptr) return fail("MTP context was not created");
+
+    common_params_speculative spec_params;
+    spec_params.types = { COMMON_SPECULATIVE_TYPE_DRAFT_MTP };
+    spec_params.draft.n_max = 3;
+    spec_params.draft.ctx_tgt = g_active.ctx;
+    spec_params.draft.ctx_dft = draft_ctx;
+    spec_params.draft.n_gpu_layers = gpu_dev != nullptr ? -1 : 0;
+    spec = common_speculative_init(spec_params, 1);
+    if (spec == nullptr) return fail("common_speculative_init returned null");
+
+    g_active.draft_model = draft_model;
+    g_active.draft_ctx = draft_ctx;
+    g_active.spec = spec;
+    __android_log_print(ANDROID_LOG_INFO, TAG,
+                        "TEST_ENG_01_6_DRAFT nextn=%d n_embd_out=%d gpu=%d heads_gpu=%d heads_cpu=%d",
+                        nextn, embd_draft, gpu_dev != nullptr ? 1 : 0, heads.gpu, heads.cpu);
+    return JNI_TRUE;
 }

@@ -28,6 +28,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import org.bindx.client.BindXClient
 import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.downloader.DownloadControl
 import org.bindx.manager.downloader.DownloadStatusNotifier
@@ -49,6 +50,8 @@ class MainActivity : ComponentActivity() {
     private val modalityState = mutableStateOf("TEXT_LLM")
     private val packagePayloadState = mutableStateOf<String?>(null)
     private val openModelIdState = mutableStateOf<String?>(null)
+    private val openModelShaState = mutableStateOf<String?>(null)
+    private val openModelFileState = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -110,9 +113,15 @@ class MainActivity : ComponentActivity() {
                             startDownload(model, treeUri)
                         },
                         pendingModelId = openModelIdState.value,
+                        pendingModelSha = openModelShaState.value,
+                        pendingModelFile = openModelFileState.value,
                         onPendingModelHandled = {
                             openModelIdState.value = null
+                            openModelShaState.value = null
+                            openModelFileState.value = null
                             intent?.removeExtra(DownloadStatusNotifier.EXTRA_OPEN_MODEL_ID)
+                            intent?.removeExtra(BindXClient.EXTRA_MODEL_SHA256)
+                            intent?.removeExtra(BindXClient.EXTRA_MODEL_FILE)
                         },
                     )
                 }
@@ -134,8 +143,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun readOpenModel(intent: Intent?) {
-        val id = intent?.getStringExtra(DownloadStatusNotifier.EXTRA_OPEN_MODEL_ID)
-        if (!id.isNullOrBlank()) openModelIdState.value = id
+        if (intent == null) return
+        val hasId = intent.hasExtra(DownloadStatusNotifier.EXTRA_OPEN_MODEL_ID)
+        val hasSha = intent.hasExtra(BindXClient.EXTRA_MODEL_SHA256)
+        val hasFile = intent.hasExtra(BindXClient.EXTRA_MODEL_FILE)
+        if (!hasId && !hasSha && !hasFile) return
+        openModelIdState.value = intent.getStringExtra(DownloadStatusNotifier.EXTRA_OPEN_MODEL_ID)?.takeIf { it.isNotBlank() }
+        openModelShaState.value = intent.getStringExtra(BindXClient.EXTRA_MODEL_SHA256)?.takeIf { it.isNotBlank() }
+        openModelFileState.value = intent.getStringExtra(BindXClient.EXTRA_MODEL_FILE)?.takeIf { it.isNotBlank() }
     }
 
 
@@ -189,24 +204,7 @@ class MainActivity : ComponentActivity() {
         model: CatalogModel,
         treeUri: Uri,
     ) {
-        val sidecarJson =
-            JSONObject()
-                .apply {
-                    put("id", model.id)
-                    put("display_name", model.name)
-                    put("modality", model.modalityCode)
-                    put("tier", model.tier)
-                    put("context_window", if (model.modalityCode == "TEXT_TO_IMAGE") 77 else 2048)
-                    put(
-                        "engine",
-                        when (model.modalityCode) {
-                            "TEXT_TO_IMAGE" -> "STABLE_DIFFUSION_CPP"
-                            "STT" -> "WHISPER_CPP"
-                            "TTS" -> if (model.isPackage) "PHONON_ONNX" else "PIPER"
-                            else -> "LLAMA_CPP"
-                        },
-                    )
-                }.toString()
+        val sidecarJson = org.bindx.manager.downloader.downloadSidecarJson(model)
 
         val app = application as ModelManagerApp
         val hfToken = app.vault.getHfToken()

@@ -3,8 +3,17 @@ package org.bindx.manager.marketplace
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import org.bindx.manager.ui.model.CatalogModel
 import org.bindx.manager.ui.model.ModelVariant
 import org.json.JSONObject
 
@@ -25,6 +34,7 @@ object HuggingFaceMarketplace {
     private val fileCache = ConcurrentHashMap<String, List<RepoFile>>()
     private val headerCache = ConcurrentHashMap<String, ProjectorHeader>()
     private val modelHeaderCache = ConcurrentHashMap<String, ModelHeader>()
+    private val weightKindCache = ConcurrentHashMap<String, WeightKind>()
     private val litertCache = ConcurrentHashMap<String, LitertSections>()
     private val modalityCache = ConcurrentHashMap<String, List<String>>()
     private const val GGUF_PREFIX_BYTES = 1024 * 1024
@@ -166,6 +176,76 @@ object HuggingFaceMarketplace {
             emptyList()
         }
         LivePage(models, HubSearch.nextUrl(link))
+    }
+
+    /**
+     * Drops a live row whose smallest text-model quant is larger than [ramBytes].
+     * The class comes from the GGUF header of the first shard. A header that cannot
+     * be read keeps the row. A LiteRT, GGML, or ONNX file counts at its own size.
+     * [onKept] runs as soon as that row fits, before the other rows on the page finish.
+     */
+    suspend fun applyDeviceRam(
+        models: List<CatalogModel>,
+        deviceSoc: String,
+        ramBytes: Long,
+        onKept: (Int, CatalogModel) -> Unit = { _, _ -> },
+    ): List<CatalogModel> = coroutineScope {
+        val gate = Semaphore(6)
+        models.mapIndexed { index, model ->
+            async {
+                val kept = gate.withPermit {
+                    val sizes = if (model.hfRepo.isBlank()) emptyMap() else fetchFileSizes(model.hfRepo)
+                    val kinds = readCandidateKinds(model.hfRepo, sizes, deviceSoc, ramBytes)
+                    HubSearch.retainFitting(model, sizes, deviceSoc, ramBytes) { path ->
+                        kinds[path] ?: WeightKind.UNKNOWN
+                    }
+                }
+                if (kept != null) onKept(index, kept)
+                kept
+            }
+        }.awaitAll().filterNotNull()
+    }
+
+    /** Header class of each GGUF candidate, smallest first. Stops once the row is over RAM. */
+    private suspend fun readCandidateKinds(
+        repoId: String,
+        sizes: Map<String, Long>,
+        deviceSoc: String,
+        ramBytes: Long,
+    ): Map<String, WeightKind> {
+        if (repoId.isBlank() || sizes.isEmpty()) return emptyMap()
+        val walk = HubSearch.RamWalk(ramBytes)
+        val kinds = linkedMapOf<String, WeightKind>()
+        for (candidate in HubSearch.ramCandidates(repoId, sizes, deviceSoc)) {
+            coroutineContext.ensureActive()
+            val kind = if (candidate.gguf) {
+                readWeightKind(HubSearch.resolveUrl(repoId, candidate.path))
+            } else {
+                WeightKind.TEXT_MODEL
+            }
+            kinds[candidate.path] = kind
+            if (walk.add(candidate.bytes, kind)) break
+        }
+        return kinds
+    }
+
+    /**
+     * Header class of the GGUF at [url]. [WeightKind.UNKNOWN] is not cached.
+     * A failed read is [WeightKind.UNKNOWN].
+     */
+    internal suspend fun readWeightKind(url: String): WeightKind = withContext(Dispatchers.IO) {
+        val clean = url.trim()
+        if (clean.isBlank()) return@withContext WeightKind.UNKNOWN
+        weightKindCache[clean]?.let { return@withContext it }
+        val kind = try {
+            GgufMetadata.classifyWeight(httpGetPrefix(clean, GGUF_PREFIX_BYTES))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            WeightKind.UNKNOWN
+        }
+        if (kind != WeightKind.UNKNOWN) weightKindCache[clean] = kind
+        kind
     }
 
     internal suspend fun httpGetWithLink(url: String): Pair<String, String?> {

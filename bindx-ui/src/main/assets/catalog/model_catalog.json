@@ -70,7 +70,8 @@
           "device": "Galaxy S25 (SM8750 CPU/KleidiAI)",
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
-      }
+      },
+      "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
     },
     {
       "id": "bk-sdm-tiny-lcm",
@@ -90,7 +91,8 @@
           "device": "Galaxy S25 (SM8750 NPU)",
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
-      }
+      },
+      "sha256": "ded7f8745ae51e6e41ac3fdd3354b9ec3cb4b18c2e5b02539635e7b28bafee5f"
     },
     {
       "id": "ggml-tiny.en",
@@ -110,7 +112,8 @@
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
       },
-      "stt_mode": "batch"
+      "stt_mode": "batch",
+      "sha256": "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f"
     },
     {
       "id": "piper-en-us-lessac",
@@ -129,7 +132,8 @@
           "device": "Galaxy S25",
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
-      }
+      },
+      "sha256": "5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f"
     },
     {
       "id": "smollm2-360m-instruct",
@@ -148,7 +152,8 @@
           "device": "Galaxy S25 (SM8750 CPU/KleidiAI)",
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
-      }
+      },
+      "sha256": "4a2b9e58ba594d221b67aefd98b360c567d8850c7824e287e4bcec4c37fb2015"
     },
     {
       "id": "llama-3.2-1b-instruct",
@@ -167,7 +172,8 @@
           "device": "Galaxy S25 (SM8750 CPU)",
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
-      }
+      },
+      "sha256": "6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83"
     },
     {
       "id": "qwen2.5-1.5b-instruct",
@@ -186,7 +192,8 @@
           "device": "Galaxy S25 (SM8750 CPU)",
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
-      }
+      },
+      "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
     },
     {
       "id": "whisper-small-stt",
@@ -198,7 +205,8 @@
       "download_url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
       "curated_sets": [],
       "benchmarks": {},
-      "stt_mode": "batch"
+      "stt_mode": "batch",
+      "sha256": "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"
     },
     {
       "id": "phonon-31m-en",
@@ -294,17 +302,20 @@
           {
             "path": "encoder-epoch-99-avg-1.int8.onnx",
             "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/main/encoder-epoch-99-avg-1.int8.onnx",
-            "size_bytes": 32809961
+            "size_bytes": 32809961,
+            "sha256": "3810755ce7c3ab26b42a8bcf39d191308fa27fb0f53358823ba46141d03b7eb3"
           },
           {
             "path": "decoder-epoch-99-avg-1.onnx",
             "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/main/decoder-epoch-99-avg-1.onnx",
-            "size_bytes": 2092272
+            "size_bytes": 2092272,
+            "sha256": "45a7f940ecfb53d89fa270ad11b88b961e53a317203eb24b1c8e95ed208b0f30"
           },
           {
             "path": "joiner-epoch-99-avg-1.int8.onnx",
             "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/main/joiner-epoch-99-avg-1.int8.onnx",
-            "size_bytes": 259572
+            "size_bytes": 259572,
+            "sha256": "e085d73b593cf9b0707f370dbd656d58327d3fe36d80d849202ef81df02cb01e"
           },
           {
             "path": "tokens.txt",
@@ -329,7 +340,8 @@
           "hardware_target": "CPU_NEON"
         }
       },
-      "stt_mode": "streaming"
+      "stt_mode": "streaming",
+      "sha256": "3810755ce7c3ab26b42a8bcf39d191308fa27fb0f53358823ba46141d03b7eb3"
     },
     {
       "id": "bk-sdm-tiny-lcm-qnn-sm8750",
@@ -395,7 +407,8 @@
       "description": "Alpie Seed GRPO reinforcement reasoning model quantized to Q2_K for fast mobile execution.",
       "download_url": "https://huggingface.co/169Pi/Alpie_Seed_GGUF/resolve/main/alpie_seed-grpo-Q2_K.gguf",
       "hf_repo": "169Pi/Alpie_Seed_GGUF",
-      "benchmarks": {}
+      "benchmarks": {},
+      "sha256": "bf531b2ec9c6c36e3a79969663279267415777e1c8d821b590ccf9ec401e8d32"
     },
     {
       "id": "Bonsai-1.7B-Q1_0",
@@ -412,7 +425,8 @@
           "device": "Galaxy S25 (SM8750 CPU)",
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
-      }
+      },
+      "sha256": "3d7c6c90dd98717a203adb22d5eacd2581850e40aa5327e144b97766cae5f7e3"
     },
     {
       "id": "Ternary-Bonsai-2-2B-PTQ1_0",
@@ -429,7 +443,8 @@
           "device": "Galaxy S25 (SM8750 CPU/KleidiAI)",
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
-      }
+      },
+      "sha256": "36061ad406df8a4903a6db005be350c50fabfaf717f9ef0acf4b76adcd9929fa"
     },
     {
       "id": "Ternary-Bonsai-2-2B-Q2_0",
@@ -446,7 +461,8 @@
           "device": "Galaxy S25 (SM8750 CPU/KleidiAI)",
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
-      }
+      },
+      "sha256": "c2893fa6f951daee8b7263d5f49b455e57989ef56417a22125b03566dc560650"
     },
     {
       "id": "Ternary-Bonsai-2-9B-PTQ1_0",
@@ -463,7 +479,8 @@
           "device": "Galaxy S25 (SM8750 CPU/KleidiAI)",
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
-      }
+      },
+      "sha256": "3561df7ac7d26a71ffa991ac2db740b10841c3a350aa2676ccd3ff5d428b4e8b"
     },
     {
       "id": "LFM3-1.7B-QAD-Q4_0",
@@ -480,7 +497,8 @@
           "device": "Galaxy S25 (SM8750 CPU/KleidiAI)",
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
-      }
+      },
+      "sha256": "43a7d09a0e9cba91b63eb7052488b9564569bddfd65754d2e426465e572a7452"
     },
     {
       "id": "LFM3-Omni-2B-Q4_K_M",
@@ -498,7 +516,8 @@
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
       },
-      "modalities_csv": "TEXT_LLM,VISION,VIDEO,STT,TTS"
+      "modalities_csv": "TEXT_LLM,VISION,VIDEO,STT,TTS",
+      "sha256": "9f8d30e9d4fd7a9349d586e077988229b3ca0a0e4ad730897563d1eccc9893e2"
     },
     {
       "id": "LFM3-Audio-2B-Q4_K_M",
@@ -510,7 +529,8 @@
       "download_url": "https://huggingface.co/LiquidAI/LFM3-Audio-2B-GGUF/resolve/main/LFM3-Audio-2B-Q4_K_M.gguf",
       "hf_repo": "LiquidAI/LFM3-Audio-2B-GGUF",
       "benchmarks": {},
-      "modalities_csv": "TEXT_LLM,STT,TTS"
+      "modalities_csv": "TEXT_LLM,STT,TTS",
+      "sha256": "9a773289bd321ed879cd3a76545f6aca506e403851a45fb315420aee45625be2"
     },
     {
       "id": "LFM3-VL-2B-QAD-Q4_0",
@@ -528,7 +548,8 @@
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
       },
-      "modalities_csv": "TEXT_LLM,VISION,VIDEO"
+      "modalities_csv": "TEXT_LLM,VISION,VIDEO",
+      "sha256": "621c455376cb96a20891697deb9975c6fb47dd5ea98ed3ad1f3b7e8f24f0b1e6"
     },
     {
       "id": "gemma-4-E2B-it",
@@ -546,7 +567,8 @@
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
       },
-      "modalities_csv": "TEXT_LLM,VISION,VIDEO,STT"
+      "modalities_csv": "TEXT_LLM,VISION,VIDEO,STT",
+      "sha256": "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c"
     },
     {
       "id": "gemma-4-E4B-it",
@@ -564,7 +586,8 @@
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
       },
-      "modalities_csv": "TEXT_LLM,VISION,VIDEO,STT"
+      "modalities_csv": "TEXT_LLM,VISION,VIDEO,STT",
+      "sha256": "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0"
     },
     {
       "id": "gemma-4-E2B-it-gguf",
@@ -582,7 +605,8 @@
           "source": "TESTING.md § Performance Verification (gemma-4-E2B_q4_0-it)"
         }
       },
-      "modalities_csv": "TEXT_LLM,VISION,VIDEO,STT"
+      "modalities_csv": "TEXT_LLM,VISION,VIDEO,STT",
+      "sha256": "71e6e8cb64a76da1a734fb8f6ba389d2784950d9902f5e87244fca0a15190c94"
     },
     {
       "id": "gemma-4-E4B-it-gguf",
@@ -600,7 +624,8 @@
           "source": "TESTING.md § Performance Verification"
         }
       },
-      "modalities_csv": "TEXT_LLM,VISION,VIDEO,STT"
+      "modalities_csv": "TEXT_LLM,VISION,VIDEO,STT",
+      "sha256": "0ffb122c8b6921f13cbc34186e052524d0b5803b17f4867b7197a561400b3770"
     },
     {
       "id": "sherpa-onnx-streaming-zipformer-en-2023-06-26-mobile",
@@ -619,7 +644,8 @@
           "device": "Galaxy S25 (SM8750 Sherpa-ONNX)",
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
-      }
+      },
+      "sha256": "563fde436d16cf7607cf408cd6b30909819d03162652ef389c2450ced3f45ac1"
     },
     {
       "id": "sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06",
@@ -638,7 +664,8 @@
           "device": "Galaxy S25 (SM8750 Sherpa-ONNX)",
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
-      }
+      },
+      "sha256": "d4881c57449d581e0770fd53fa66c2fdc6cd167d92ece7c715e603defc96d9d4"
     },
     {
       "id": "sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8",
@@ -657,7 +684,8 @@
           "device": "Galaxy S25 (SM8750 Sherpa-ONNX)",
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
-      }
+      },
+      "sha256": "8b982c67b45e3b735d3fee49a4fea525b3149b450ba437f4c8a933f4aa6744c0"
     },
     {
       "id": "en_US-amy-medium",
@@ -675,7 +703,8 @@
           "device": "Galaxy S25 (SM8750 ONNX/VITS)",
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
-      }
+      },
+      "sha256": "cf9ccdec59f05adee47173f6fb4d89e8b0c5f30c178748d2572fe4efd1d2724c"
     },
     {
       "id": "piper-en-us-ryan",
@@ -686,7 +715,8 @@
       "description": "Warm and articulate en_US male voice for Piper neural speech synthesis running offline on ONNX.",
       "download_url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/medium/en_US-ryan-medium.onnx",
       "hf_repo": "rhasspy/piper-voices",
-      "benchmarks": {}
+      "benchmarks": {},
+      "sha256": "abf4c274862564ed647ba0d2c47f8ee7c9b717d27bdad9219100eb310db4047a"
     },
     {
       "id": "sd-turbo",
@@ -697,7 +727,8 @@
       "description": "Real-time 1-step text-to-image synthesis using Adversarial Diffusion Distillation (ADD) running under stable-diffusion.cpp.",
       "download_url": "https://huggingface.co/Green-Sky/SD-Turbo-GGUF/resolve/main/sd_turbo-f16-q8_0.gguf",
       "hf_repo": "Green-Sky/SD-Turbo-GGUF",
-      "benchmarks": {}
+      "benchmarks": {},
+      "sha256": "d50be7655f0a554cf8041c145d88b210bd5f3c545423119dee62ae08cae51580"
     },
     {
       "id": "sdxs-512-dreamshaper",
@@ -715,7 +746,8 @@
           "device": "Galaxy S25 (SM8750 QNN NPU)",
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
-      }
+      },
+      "sha256": "a9cb7932239b22d318f20d80c0062be5f06c9e96b620d3719db49b31f23927cf"
     },
     {
       "id": "dreamshaper8-cast-npu-8elite",
@@ -733,7 +765,8 @@
           {
             "path": "image_encoder_qairt_context.bin",
             "url": "https://huggingface.co/latentdivergence/dreamshaper8-cast-npu-8elite/resolve/main/image_encoder_qairt_context.bin",
-            "size_bytes": 850000000
+            "size_bytes": 850000000,
+            "sha256": "6b4760a97da1e90bfbeb5e12ee1be3db29258c6b08696d47dc09870cf0809b64"
           }
         ],
         "manifest": {
@@ -749,7 +782,8 @@
           },
           "hardware_target": "NPU_HTP"
         }
-      }
+      },
+      "sha256": "6b4760a97da1e90bfbeb5e12ee1be3db29258c6b08696d47dc09870cf0809b64"
     },
     {
       "id": "dreamshaper8_lcm",
@@ -774,7 +808,8 @@
           {
             "path": "unet_qairt_context.bin",
             "url": "https://huggingface.co/latentdivergence/dreamshaper8-lcm-npu-8elite/resolve/main/unet_qairt_context.bin",
-            "size_bytes": 780000000
+            "size_bytes": 780000000,
+            "sha256": "6a9af6ca182531646902961e9291bf91feb9722caf8788d92d32bfdd1191af41"
           }
         ],
         "manifest": {
@@ -790,7 +825,8 @@
           },
           "hardware_target": "NPU_HTP"
         }
-      }
+      },
+      "sha256": "6a9af6ca182531646902961e9291bf91feb9722caf8788d92d32bfdd1191af41"
     },
     {
       "id": "realvis51-inpaint-npu-8elite",
@@ -802,7 +838,8 @@
       "description": "Photorealistic inpainting model compiled for Snapdragon 8 Elite / Gen 3 NPU acceleration.",
       "download_url": "https://huggingface.co/latentdivergence/realvis51-inpaint-npu-8gen3/resolve/main/unet/model.bin",
       "hf_repo": "latentdivergence/realvis51-inpaint-npu-8gen3",
-      "benchmarks": {}
+      "benchmarks": {},
+      "sha256": "b0d32bb5bbaef060085a3716b55cd6a4d294517da689a58c4c665bf3ace706aa"
     },
     {
       "id": "realvisxl-npu-8elite",
@@ -814,7 +851,8 @@
       "description": "High-resolution photorealistic SDXL Lightning pipeline precompiled for Snapdragon 8 Elite.",
       "download_url": "https://huggingface.co/latentdivergence/realvisxl-npu-8elite/resolve/main/unet/model.bin",
       "hf_repo": "latentdivergence/realvisxl-npu-8elite",
-      "benchmarks": {}
+      "benchmarks": {},
+      "sha256": "7fd222a8ed0851b0bc57d7672b08165ddcd077456867ec186044c669a4c49536"
     },
     {
       "id": "animagine-xl-npu-8elite",
@@ -826,7 +864,8 @@
       "description": "Anime-focused high fidelity SDXL Lightning model precompiled for Snapdragon 8 Elite NPU.",
       "download_url": "https://huggingface.co/latentdivergence/animagine-xl-npu-8elite/resolve/main/unet/model.bin",
       "hf_repo": "latentdivergence/animagine-xl-npu-8elite",
-      "benchmarks": {}
+      "benchmarks": {},
+      "sha256": "39e580955d32ea6b36abc888a60bfe22fb0cbd894fdc85d6f0e05bc26eb5badd"
     },
     {
       "id": "phonon-40m",

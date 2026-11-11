@@ -96,6 +96,7 @@ internal class WorkerTextTurn(
     // synchronize with the holder, so these reads have to be volatile.
     @Volatile private var residentUri: String? = null
     @Volatile private var residentAccel: String? = null
+    @Volatile private var residentDraft: String? = null
     private var opened = false
     internal val slots = SessionSlotMemory()
 
@@ -160,6 +161,7 @@ internal class WorkerTextTurn(
         slots.discardAll()
         residentUri = null
         residentAccel = null
+        residentDraft = null
         if (!opened) return
         try {
             engines().unload()
@@ -241,6 +243,7 @@ internal class WorkerTextTurn(
             val engine = engines()
             val cold = residentUri != spec.modelUri ||
                 residentAccel != spec.acceleration ||
+                residentDraft != spec.draftUri.orEmpty() ||
                 !engine.isReady()
             var loadDurationMs = 0L
             if (cold) {
@@ -258,6 +261,7 @@ internal class WorkerTextTurn(
                 loadDurationMs = System.currentTimeMillis() - loadStarted
                 residentUri = spec.modelUri
                 residentAccel = spec.acceleration
+                residentDraft = spec.draftUri.orEmpty()
             }
             slots.bindModel(spec.modelId)
             if (!engine.isReady()) {
@@ -622,6 +626,7 @@ internal class WorkerTextTurn(
             accelerationPreference = accel,
             projectorUri = if (format == ModelFormat.GGUF) spec.projectorUri else null,
             maxThoughtTokens = spec.maxThoughtTokens,
+            draftUri = if (format == ModelFormat.GGUF) spec.draftUri else null,
         )
         return engine.loadModel(fd, spec.sizeBytes, config)
     }
