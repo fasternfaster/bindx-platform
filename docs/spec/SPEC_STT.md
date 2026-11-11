@@ -165,6 +165,18 @@ Dictation workflows inside client applications require deliberate user staging p
 
 ---
 
+## STT-04 LFM3 Streaming Speech-In Spike
+###### req-stt-04
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-stt-04) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** Manual
+**Notes:** Investigation only (Lev, 2026-11-11). A written finding. No engine change, no picker change, and no phone run is part of this requirement.
+**Summary:** Written finding on partial transcripts from LFM3-Audio and LFM3-Omni
+A written finding says whether LFM3-Audio and LFM3-Omni can emit partial transcripts from a growing PCM buffer, and what that would take. Shipped speech behavior stays as it is.
+
+*   **LFM3 streaming speech-in spike ([`STT-04`](#req-stt-04)):** The finding covers LFM3-Audio and LFM3-Omni only. It records whether the vendored llama.cpp audio path can encode a growing buffer and emit a partial transcript before the utterance ends, the encoder chunk geometry, the time to a first partial against the [`STT-02.2`](#req-stt-02-2) budget, where PCM would enter, how mic-stop would cancel, and how a live recognizer would share the llama slot with chat and speech-out. Interactive live voice stays on a selected Sherpa pack ([`STT-02.1`](#req-stt-02-1), [`STT-02.3`](#req-stt-02-3)). A multimodal text model stays off the Speech-In picker ([`STT-03.14`](#req-stt-03-14)). Today's LFM3 transcription stays a silent whole-clip turn. A later requirement that moves live voice onto LFM3, or that lists LFM3 as a streaming STT row, is a separate decision.
+
+---
+
 ## Cross-Domain References
 
 ### Asset Packaging & Directory Manifest Contracts ([`AST-01.5`](SPEC_AST.md#req-ast-01-5))

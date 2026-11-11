@@ -177,6 +177,46 @@ Inference engines are decoupled from the daemon: model weights are mapped direct
 **Summary:** Tuning switch for the paired MTP draft
 *   **Settings toggle ([`ENG-01.6.5`](#req-eng-01-6-5)):** The model tuning sheet shows an MTP draft switch when a GGUF has a paired mtp file. On loads that draft for plain text. Off leaves it unloaded. With no saved value, GPU is off and CPU or Auto is on. Saving the switch keeps that choice when the accelerator changes. Reset clears the saved choice so the accelerator default applies again. The next turn reloads when the draft choice changes.
 
+### ENG-01.7 Raon-1 nano
+###### req-eng-01-7
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-7) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Hub already reads `general.architecture` `raon1nano` and marks the file unsupported. The graph ships on the KRAFTON llama.cpp branch `raon-1-nano-preview`. The port lands on the llama.cpp tree BindX already builds. Context, the thinking budget, RAM fit, and the Gemma 4 MTP loader stay on their current requirements. The published LiteRT-LM bundle is a 4096-token file that answers without thinking.
+**Summary:** Load a Raon-1 nano text GGUF
+*   **Raon-1 nano ([`ENG-01.7`](#req-eng-01-7)):** A text GGUF whose `general.architecture` is `raon1nano` loads in the existing llama.cpp engine and completes a plain-text turn. The graph is KRAFTON Raon-1 nano: 24 layers, 18 Raon Delta Attention and 6 gated MLA, Raon-mHC with 4 residual streams, a 256-wide per-layer embedding, tied embeddings, vocabulary 259840, SwiGLU, and no positional encoding. The weights are Apache-2.0. Context stays on the existing slider and RAM fit ([`ENG-16.3.1`](#req-eng-16-3-1), [`ENG-07.5.2`](#req-eng-07-5-2)). The model's 262144-token length uses that same ceiling. Thinking stays on the existing budget ([`ENG-01.3.6`](#req-eng-01-3-6)). Sampling stays on the existing sheet. The Gemma 4 MTP loader ([`ENG-01.6`](#req-eng-01-6)) does not open this file. Context shift for architectures that already shift stays as it is. When this hybrid graph cannot shift, only this model fails that operation.
+
+#### ENG-01.7.1 Port the graph onto the current llama.cpp pin
+###### req-eng-01-7-1
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-7-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Source commits are on `krafton-ai/llama.cpp` branch `raon-1-nano-preview` (graph `13c1206`, 2026-11-10, plus the FFN F32 accumulator and the Raon tokenizer). Upstream llama.cpp PR 31107 is Raon-1 mini, a different checkpoint. The phone OpenCL backend, LFM3 speech-out, and Gemma 4 MTP stay in the tree this port edits.
+**Summary:** CPU plain-text turn on a published Q4_K_M
+*   **Port the graph onto the current llama.cpp pin ([`ENG-01.7.1`](#req-eng-01-7-1)):** The `raon1nano` graph, its GGUF keys, and the tokenizer that file needs compile into the llama.cpp tree BindX already builds. `:bindx-service:buildCMakeDebug[arm64-v8a]` succeeds. On the Galaxy S25, one published `Q4_K_M` from `KRAFTON/Raon-1-nano-gguf` loads on CPU and finishes STOP on a short English prompt and a short Korean prompt. The turn uses the chat template stored in the GGUF. The Adreno X1-85 prefill patch and the Raon nextn MTP head stay out of this slice.
+
+#### ENG-01.7.2 Adreno OpenCL turn
+###### req-eng-01-7-2
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-7-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** KRAFTON's OpenCL commit targets Adreno X1-85 prefill tiles. The phone check is Adreno 830 on the Galaxy S25.
+**Summary:** One GPU plain-text turn on the phone Adreno
+*   **Adreno OpenCL turn ([`ENG-01.7.2`](#req-eng-01-7-2)):** The same published `Q4_K_M` completes one plain-text turn on the phone Adreno OpenCL backend and finishes STOP. A GPU load failure leaves the CPU load from [`ENG-01.7.1`](#req-eng-01-7-1) working. A thrown GPU initialize still recycles the worker ([`RT-04.4`](SPEC_RUNTIME.md#req-rt-04-4)).
+
+#### ENG-01.7.3 Published LiteRT-LM bundle
+###### req-eng-01-7-3
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-7-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** `KRAFTON/Raon-1-nano-litert-lm` is 4-bit weights with fp16 activations, a 4096-token context, and answers without thinking. KRAFTON checked it with Python `litert-lm` 0.18.1 on Apple silicon. This runtime links `litertlm-android` 0.12.0. The check records whether that file opens. It does not change the LiteRT-LM version and does not convert the safetensors.
+**Summary:** Probe the published LiteRT-LM bundle on the current runtime
+*   **Published LiteRT-LM bundle ([`ENG-01.7.3`](#req-eng-01-7-3)):** One file from `KRAFTON/Raon-1-nano-litert-lm` is loaded by the current `:engine-litert` on the Galaxy S25. The result is recorded: the file completes a plain-text turn, or the load fails and the failure is the record. The LiteRT-LM version stays 0.12.0. Gemma 4 `.litertlm` loads stay on their current path. This check does not gate [`ENG-01.7.1`](#req-eng-01-7-1).
+
+#### ENG-01.7.4 Hub text classification
+###### req-eng-01-7-4
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-7-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Until the graph loads, a `raon1nano` header stays `WeightKind.OTHER` with the unsupported-architecture mark. The text row of [`AST-03.3.1`](SPEC_AST.md#req-ast-03-3-1) already queries llama.cpp text GGUF. This requirement adds no Hub filter.
+**Summary:** Classify raon1nano as text after the runtime opens it
+*   **Hub text classification ([`ENG-01.7.4`](#req-eng-01-7-4)):** After [`ENG-01.7.1`](#req-eng-01-7-1) loads the graph, a weight header with `general.architecture` `raon1nano` and `general.type` `model` is a text model. The text-architecture set used by the Hub header check includes `raon1nano`. A file that still fails to load keeps the unsupported-architecture mark.
+
 ---
 
 ## ENG-02 Hardware Acceleration Backends
