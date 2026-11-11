@@ -8,10 +8,13 @@ import kotlinx.coroutines.withContext
 enum class ModelAccessStatus {
     /** 200 or 302: Model can be downloaded directly (public or token valid + license accepted). */
     GRANTED,
+
     /** 401: Token missing or invalid. Needs Sign in with Hugging Face. */
     AUTH_REQUIRED,
+
     /** 403: Authenticated, but user hasn't accepted the author's license agreement on HF web. */
     LICENSE_REQUIRED,
+
     /** Other network error or server unreachable. */
     ERROR,
 }

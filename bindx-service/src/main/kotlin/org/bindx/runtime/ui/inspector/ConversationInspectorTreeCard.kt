@@ -368,5 +368,3 @@ internal fun inspectorNavBackStep(nav: InspectorNav): InspectorNav? = when (nav)
     is InspectorNav.Sessions -> InspectorNav.Apps
     is InspectorNav.Apps -> null
 }
-
-

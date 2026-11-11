@@ -144,6 +144,7 @@ internal class TtsPlayback(
     internal var isTtsPaused = false
     internal var lastSpeakText: String? = null
     internal var lastPreferredVoice: String? = null
+
     /** lastSpeakText is already the key speak() looks up, so finish must not sanitize it again. */
     private var liveCacheKeyReady = false
     internal var lastOnDone: (() -> Unit)? = null

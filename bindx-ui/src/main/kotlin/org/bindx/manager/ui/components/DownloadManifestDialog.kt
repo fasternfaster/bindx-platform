@@ -114,130 +114,130 @@ fun DownloadManifestDialog(
                 modifier = Modifier.fillMaxSize().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "Download Package Manifest",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                        )
-                        TextButton(onClick = onDismiss) {
-                            Text("Cancel", color = Color(0xFFAAAAAA), fontSize = 13.sp)
-                        }
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        modelName,
-                        color = Color(0xFF90CAF9),
+                        "Download Package Manifest",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                    )
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel", color = Color(0xFFAAAAAA), fontSize = 13.sp)
+                    }
+                }
+                Text(
+                    modelName,
+                    color = Color(0xFF90CAF9),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF2A2315),
+                    border = BorderStroke(1.dp, Color(0xFFFFB74D).copy(alpha = 0.5f)),
+                ) {
+                    Text(
+                        "This model is unverified and may not work in BindX.",
+                        color = Color(0xFFFFCC80),
                         fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        lineHeight = 16.sp,
+                        modifier = Modifier.padding(10.dp),
                     )
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFF2A2315),
-                        border = BorderStroke(1.dp, Color(0xFFFFB74D).copy(alpha = 0.5f)),
-                    ) {
-                        Text(
-                            "This model is unverified and may not work in BindX.",
-                            color = Color(0xFFFFCC80),
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            modifier = Modifier.padding(10.dp),
-                        )
-                    }
-                    if (overRam) {
-                        Text(
-                            "These files are ${HubSearch.sizeText(bytes)}, larger than this phone's ${HubSearch.sizeText(ramBytes)} of RAM. That can still be all right in some cases.",
-                            color = Color(0xFFFFB74D),
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                        )
-                    }
+                }
+                if (overRam) {
                     Text(
-                        "These are the files for ${variant.quant}. Uncheck a file to leave it out, or check another file from the repository.",
-                        color = Color(0xFFB0BEC5),
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
+                        "These files are ${HubSearch.sizeText(bytes)}, larger than this phone's ${HubSearch.sizeText(ramBytes)} of RAM. That can still be all right in some cases.",
+                        color = Color(0xFFFFB74D),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
                     )
-                    if (!confident && !loading) {
-                        Text(
-                            "Some parts of this quant look missing.",
-                            color = Color(0xFFFFB74D),
-                            fontSize = 11.sp,
-                        )
-                    }
-                    if (loading) {
-                        Text("Reading the repository…", color = Color(0xFFAAAAAA), fontSize = 11.sp)
-                    }
-                    HorizontalDivider(color = Color(0xFF333333))
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .verticalScrollWithIndicator(rememberScrollState())
-                            .padding(end = 8.dp),
-                    ) {
-                        rows.forEach { row ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(
-                                    checked = row.checked,
-                                    onCheckedChange = { checked ->
-                                        userEdited.value = true
-                                        rows = rows.map { item ->
-                                            if (item.path == row.path) item.copy(checked = checked) else item
-                                        }
-                                    },
-                                    colors = CheckboxDefaults.colors(
-                                        checkedColor = Color(0xFF00E676),
-                                        uncheckedColor = Color(0xFF888888),
-                                        checkmarkColor = Color.Black,
-                                    ),
+                }
+                Text(
+                    "These are the files for ${variant.quant}. Uncheck a file to leave it out, or check another file from the repository.",
+                    color = Color(0xFFB0BEC5),
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                )
+                if (!confident && !loading) {
+                    Text(
+                        "Some parts of this quant look missing.",
+                        color = Color(0xFFFFB74D),
+                        fontSize = 11.sp,
+                    )
+                }
+                if (loading) {
+                    Text("Reading the repository…", color = Color(0xFFAAAAAA), fontSize = 11.sp)
+                }
+                HorizontalDivider(color = Color(0xFF333333))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScrollWithIndicator(rememberScrollState())
+                        .padding(end = 8.dp),
+                ) {
+                    rows.forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = row.checked,
+                                onCheckedChange = { checked ->
+                                    userEdited.value = true
+                                    rows = rows.map { item ->
+                                        if (item.path == row.path) item.copy(checked = checked) else item
+                                    }
+                                },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = Color(0xFF00E676),
+                                    uncheckedColor = Color(0xFF888888),
+                                    checkmarkColor = Color.Black,
+                                ),
+                            )
+                            ManifestFileLabel(
+                                path = row.path,
+                                modifier = Modifier.weight(1f),
+                                nameColor = Color.White,
+                                nameSize = 12.sp,
+                            )
+                            if (row.sizeBytes > 0L) {
+                                Text(
+                                    HubSearch.sizeText(row.sizeBytes),
+                                    color = Color(0xFFAAAAAA),
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(start = 8.dp),
                                 )
-                                ManifestFileLabel(
-                                    path = row.path,
-                                    modifier = Modifier.weight(1f),
-                                    nameColor = Color.White,
-                                    nameSize = 12.sp,
-                                )
-                                if (row.sizeBytes > 0L) {
-                                    Text(
-                                        HubSearch.sizeText(row.sizeBytes),
-                                        color = Color(0xFFAAAAAA),
-                                        fontSize = 11.sp,
-                                        modifier = Modifier.padding(start = 8.dp),
-                                    )
-                                }
                             }
                         }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(summary, color = Color(0xFFAAAAAA), fontSize = 11.sp)
+                    Button(
+                        onClick = { onConfirm(HubSearch.applyManifest(variant, repoId, rows)) },
+                        enabled = chosen.isNotEmpty(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF00E676),
+                            contentColor = Color.Black,
+                        ),
+                        shape = RoundedCornerShape(8.dp),
                     ) {
-                        Text(summary, color = Color(0xFFAAAAAA), fontSize = 11.sp)
-                        Button(
-                            onClick = { onConfirm(HubSearch.applyManifest(variant, repoId, rows)) },
-                            enabled = chosen.isNotEmpty(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF00E676),
-                                contentColor = Color.Black,
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                        ) {
-                            Text(confirmLabel, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
+                        Text(confirmLabel, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                 }
             }
         }
     }
+}
 
 @Composable
 internal fun ManifestFileLabel(

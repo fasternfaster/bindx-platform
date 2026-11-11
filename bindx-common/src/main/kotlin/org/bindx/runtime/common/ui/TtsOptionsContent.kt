@@ -71,6 +71,7 @@ data class TtsRuleOptions(
 ) {
     val isMixedAudio: Boolean
         get() = autoSpeak == AUTO_SPEAK_NATIVE_MIXED || mixedAudio
+
     /** A preset other than None with at least one rule class turned on. */
     fun hasActiveRules(): Boolean = preset != "None" && (
         codeBlocks || acronyms || mathSymbols || currencies || units || numbersDates ||
@@ -81,6 +82,7 @@ data class TtsRuleOptions(
         const val AUTO_SPEAK_OFF = "Off"
         const val AUTO_SPEAK_ANSWER_ONLY = "Answer Only"
         const val AUTO_SPEAK_THINKING_ANSWER = "Thinking + Answer"
+
         // Hidden from TTS Options. Native Mixed spoke inside the text sequence. It was
         // buggy and did not work well with the selected voice and the system prompt together.
         const val AUTO_SPEAK_NATIVE_MIXED = "Native Mixed (Answer)"
@@ -543,8 +545,6 @@ fun TtsOptionsContent(
                 }
             }
         }
-
-
 
         Spacer(modifier = Modifier.height(14.dp))
 

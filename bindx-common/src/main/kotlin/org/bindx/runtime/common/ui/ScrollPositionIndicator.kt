@@ -87,7 +87,9 @@ object ScrollPosition {
         val maxScroll = (content - viewportPx).coerceAtLeast(1f)
         val scrolled = when {
             !canScrollBackward -> 0f
+
             !canScrollForward -> maxScroll
+
             else -> {
                 val start = firstIndex.coerceIn(0, totalItems)
                 var before = 0f

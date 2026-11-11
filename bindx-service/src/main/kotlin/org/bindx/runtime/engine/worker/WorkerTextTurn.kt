@@ -92,10 +92,13 @@ internal class WorkerTextTurn(
     private val openModelFd: (Uri) -> Int = { uri -> SafModelLoader(context).openNativeFd(uri) },
 ) {
     internal val tag = "InferenceWorker"
+
     // Published to a TTS turn that failed to take textTurnMutex. A failed tryLock does not
     // synchronize with the holder, so these reads have to be volatile.
     @Volatile private var residentUri: String? = null
+
     @Volatile private var residentAccel: String? = null
+
     @Volatile private var residentDraft: String? = null
     private var opened = false
     internal val slots = SessionSlotMemory()

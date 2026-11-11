@@ -53,11 +53,13 @@ fun ReadmeRemoteImage(alt: String, url: String) {
                 contentScale = ContentScale.FillWidth,
             )
         }
+
         failed -> {
             if (alt.isNotBlank() && alt != "image") {
                 Text(text = alt, color = Color(0xFFAAAAAA), fontSize = 12.sp)
             }
         }
+
         else -> {
             Box(
                 modifier = Modifier
