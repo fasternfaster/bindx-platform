@@ -41,6 +41,17 @@ internal object Lfm3Family {
         }
     }
 
+    /** The `tokenizer.chat_templates` entry a live speech-in session needs (SPEC STT-05.2). */
+    const val LIVE_ASR_TEMPLATE = "asr"
+
+    /**
+     * True when the pack recognises speech while it arrives: [variant] hears (its mmproj carries the audio
+     * encoder) and its weights ship the live mode in [chatTemplates]. LFM3-Audio does, LFM3-Omni ships no `asr`
+     * template and stays the silent whole-clip turn.
+     */
+    fun hearsLive(variant: Variant?, chatTemplates: List<String>): Boolean =
+        variant != null && variant.needsAudio && LIVE_ASR_TEMPLATE in chatTemplates
+
     /** Why [variant] cannot run with the paired mmproj ([projectorName] null = none in the folder), or null. */
     fun projectorProblem(
         variant: Variant,

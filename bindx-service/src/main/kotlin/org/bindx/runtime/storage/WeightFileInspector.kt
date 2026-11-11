@@ -329,6 +329,36 @@ internal object WeightFileInspector {
     }
 
     /**
+     * The chat templates a weights GGUF ships: `tokenizer.chat_templates`, lowercased (e.g. `["tts", "asr"]`).
+     * A second pass on purpose. The key sits after `tokenizer.ggml.model`, where [inspectGguf] stops so a folder
+     * scan never walks a 128k vocabulary, and nothing else local reads it: the live Hub card takes the template
+     * from the repository's API record instead. Every other value is skipped, so the vocabulary costs a seek per
+     * string rather than a parse. Empty when the key is absent or the header cannot be read (SPEC STT-05.2).
+     */
+    fun chatTemplates(input: InputStream, fileName: String): List<String> {
+        if (!fileName.endsWith(".gguf", ignoreCase = true)) return emptyList()
+        return try {
+            val reader = LittleEndianReader(input)
+            if (reader.readU32().toInt() != GGUF_MAGIC) return emptyList()
+            reader.readU32() // version
+            reader.readU64() // tensor count
+            val kvCount = reader.readU64()
+            if (kvCount < 0 || kvCount > MAX_KV) return emptyList()
+            for (i in 0 until kvCount.toInt()) {
+                val key = reader.readString() ?: return emptyList()
+                val type = reader.readU32().toInt()
+                if (key == "tokenizer.chat_templates" && type == GGUF_TYPE_ARRAY) {
+                    return reader.readStringArray()?.map { it.lowercase() } ?: emptyList()
+                }
+                if (!reader.skipValue(type)) return emptyList()
+            }
+            emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
      * Reads the whisper.cpp GGML header (magic + 11 int32 hparams, 48 bytes). Returns null when the
      * magic differs (GGUF, QNN context binaries, random bytes), the file is truncated, or the hparams
      * are not Whisper-shaped ([WhisperGgmlHeader.isWhisperShaped]).
