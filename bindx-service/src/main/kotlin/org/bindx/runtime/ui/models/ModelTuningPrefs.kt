@@ -117,8 +117,7 @@ object ModelTuningPrefs {
     fun mtpDraftKey(modelId: String) = "mtp_draft_$modelId"
 
     /** Unset switch: the draft stays off for a GPU load and on for CPU or Auto. */
-    fun mtpDraftDefault(acceleration: org.bindx.runtime.engine.AccelerationPreference): Boolean =
-        acceleration != org.bindx.runtime.engine.AccelerationPreference.PREFER_GPU
+    fun mtpDraftDefault(acceleration: org.bindx.runtime.engine.AccelerationPreference): Boolean = acceleration != org.bindx.runtime.engine.AccelerationPreference.PREFER_GPU
 
     /**
      * Whether a paired Gemma 4 MTP draft is loaded with this text model.

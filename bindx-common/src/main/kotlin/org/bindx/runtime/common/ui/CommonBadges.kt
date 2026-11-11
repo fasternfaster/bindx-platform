@@ -32,29 +32,36 @@ import androidx.compose.ui.unit.sp
 /**
  * Explainer for modalities (Text LLM, Vision, STT, TTS, Image Gen, etc.)
  */
-fun modalityExplainer(modalityCode: String, taskTag: String = ""): Pair<String, String> =
-    when (modalityCode.trim().uppercase().replace('-', '_').replace(' ', '_')) {
-        "TEXT_LLM", "TEXT", "LLM", "TEXT_GENERATION" ->
-            "Text Generation (LLM)" to "Generates text responses, conversational reasoning, and summaries using local on-device autoregressive generation."
-        "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" ->
-            "Vision & Multimodal Understanding" to "Processes images and visual frames alongside text to understand visual scenes, answer questions, and extract context."
-        "VIDEO" ->
-            "Video Understanding" to "Processes multi-frame video clips and visual sequences alongside text on-device for temporal scene comprehension."
-        "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" ->
-            "Speech-to-Text (STT)" to "Transcribes spoken voice audio into text on-device for live dictation, commands, and real-time conversation."
-        "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO" ->
-            "Text-to-Speech (TTS)" to "Synthesizes natural-sounding speech audio from text tokens in real time without network connectivity."
-        "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE" ->
-            "Text-to-Image Generation" to "Generates high-resolution images from descriptive text prompts directly on your device GPU/NPU."
-        "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" ->
-            "Image Editing & Inpainting" to "Modifies or regenerates image regions and masks using local diffusion models."
-        "EMBEDDINGS", "FEATURE_EXTRACTION" ->
-            "Embeddings" to "Generates dense vector embeddings for semantic search and retrieval."
-        else -> {
-            val label = if (taskTag.isNotBlank()) taskTag else modalityCode
-            "$label Modality" to "Executes specialized on-device machine learning inference for $label tasks."
-        }
+fun modalityExplainer(modalityCode: String, taskTag: String = ""): Pair<String, String> = when (modalityCode.trim().uppercase().replace('-', '_').replace(' ', '_')) {
+    "TEXT_LLM", "TEXT", "LLM", "TEXT_GENERATION" ->
+        "Text Generation (LLM)" to "Generates text responses, conversational reasoning, and summaries using local on-device autoregressive generation."
+
+    "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" ->
+        "Vision & Multimodal Understanding" to "Processes images and visual frames alongside text to understand visual scenes, answer questions, and extract context."
+
+    "VIDEO" ->
+        "Video Understanding" to "Processes multi-frame video clips and visual sequences alongside text on-device for temporal scene comprehension."
+
+    "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" ->
+        "Speech-to-Text (STT)" to "Transcribes spoken voice audio into text on-device for live dictation, commands, and real-time conversation."
+
+    "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO" ->
+        "Text-to-Speech (TTS)" to "Synthesizes natural-sounding speech audio from text tokens in real time without network connectivity."
+
+    "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE" ->
+        "Text-to-Image Generation" to "Generates high-resolution images from descriptive text prompts directly on your device GPU/NPU."
+
+    "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" ->
+        "Image Editing & Inpainting" to "Modifies or regenerates image regions and masks using local diffusion models."
+
+    "EMBEDDINGS", "FEATURE_EXTRACTION" ->
+        "Embeddings" to "Generates dense vector embeddings for semantic search and retrieval."
+
+    else -> {
+        val label = if (taskTag.isNotBlank()) taskTag else modalityCode
+        "$label Modality" to "Executes specialized on-device machine learning inference for $label tasks."
     }
+}
 
 /**
  * Explainer for STT operational modes (Streaming vs Batch).

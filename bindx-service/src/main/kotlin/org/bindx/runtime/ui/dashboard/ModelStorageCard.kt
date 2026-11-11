@@ -9,7 +9,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
@@ -41,6 +40,7 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.storage.DuplicateModelGroup
 import org.bindx.runtime.storage.ModelStorageDeleter

@@ -32,8 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import org.bindx.runtime.common.ui.rememberMultiLineEntry
-import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.ui.components.*
@@ -42,7 +40,9 @@ import org.bindx.chat.viewmodel.ChatViewModel
 import org.bindx.client.BindXClient
 import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.TtsOptionsDialog
+import org.bindx.runtime.common.ui.rememberMultiLineEntry
 import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

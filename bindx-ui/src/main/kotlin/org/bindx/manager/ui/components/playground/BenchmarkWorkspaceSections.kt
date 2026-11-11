@@ -8,8 +8,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import org.bindx.runtime.common.ui.rememberMultiLineEntry
-import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -34,7 +32,9 @@ import org.bindx.runtime.common.hardware.HardwareThermalMonitor
 import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.chat.DraftImageAttachmentStrip
 import org.bindx.runtime.common.ui.chat.VideoAttachmentCard
+import org.bindx.runtime.common.ui.rememberMultiLineEntry
 import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 // Benchmark setup column (split from BenchmarkWorkspaceView.kt, Sprint 26).
 

@@ -10,7 +10,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -44,6 +43,7 @@ import org.bindx.runtime.common.ui.chat.UserMessageBubble
 import org.bindx.runtime.common.ui.chat.pinFollowGrowth
 import org.bindx.runtime.common.ui.chat.rememberFollowStreamConnection
 import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 /**
  * Dedicated Full-Screen Execution & Results View.

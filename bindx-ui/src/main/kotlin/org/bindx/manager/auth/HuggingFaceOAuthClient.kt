@@ -30,6 +30,7 @@ object HuggingFaceOAuthClient {
     const val REDIRECT_URI = "bindx://oauth/huggingface"
     const val AUTH_URL = "https://huggingface.co/oauth/authorize"
     const val TOKEN_URL = "https://huggingface.co/oauth/token"
+
     // read-repos: the user's private repos. gated-repos: public gated repos they can access.
     // The token is only sent as Bearer on a download. No profile, write, or org scopes.
     const val SCOPES = "read-repos gated-repos"
@@ -107,7 +108,7 @@ object HuggingFaceOAuthClient {
         clientId: String = CLIENT_ID,
     ): Result<String> = withContext(Dispatchers.IO) {
         val verifier = currentCodeVerifier ?: return@withContext Result.failure(
-            IllegalStateException("No pending OAuth PKCE code verifier found")
+            IllegalStateException("No pending OAuth PKCE code verifier found"),
         )
 
         try {
@@ -129,7 +130,7 @@ object HuggingFaceOAuthClient {
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
                 return@withContext Result.failure(
-                    Exception("OAuth token exchange failed (HTTP ${resp.code}): $body")
+                    Exception("OAuth token exchange failed (HTTP ${resp.code}): $body"),
                 )
             }
 

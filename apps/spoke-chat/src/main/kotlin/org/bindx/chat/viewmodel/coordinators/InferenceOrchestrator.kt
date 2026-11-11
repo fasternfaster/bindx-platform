@@ -10,8 +10,6 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import org.bindx.chat.audio.GemmaAudioChunker
 import org.bindx.chat.audio.LiveReplySpeak
-import org.bindx.runtime.common.ui.TtsOptionsPrefs
-import org.bindx.runtime.common.ui.TtsRuleOptions
 import org.bindx.chat.audio.StreamingSentenceBuffer
 import org.bindx.chat.audio.StreamingTtsBudget
 import org.bindx.chat.audio.StreamingTtsMode
@@ -29,6 +27,8 @@ import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.viewmodel.InferenceCoordinator
 import org.bindx.chat.viewmodel.VoiceCoordinator
 import org.bindx.client.BindXClient
+import org.bindx.runtime.common.ui.TtsOptionsPrefs
+import org.bindx.runtime.common.ui.TtsRuleOptions
 
 class InferenceOrchestrator(
     private val context: Context,

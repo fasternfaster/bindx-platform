@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
@@ -59,6 +58,7 @@ import org.bindx.runtime.common.ui.chat.ContextSpeedometerGauge
 import org.bindx.runtime.common.ui.filterAndSortModels
 import org.bindx.runtime.common.ui.modalityOutlineColor
 import org.bindx.runtime.common.ui.rememberModalityListState
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 data class PlaygroundTelemetry(
     val ttftMs: Long = 0L,

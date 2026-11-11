@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.*
@@ -22,6 +21,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import org.bindx.runtime.common.ui.AppIconImage
 import org.bindx.runtime.common.ui.CompactSwitch
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.ui.components.ModalityChip
 
@@ -286,8 +286,7 @@ fun AppPermissionsDialog(
     }
 }
 
-private fun modalityAllowed(csv: String, key: String): Boolean =
-    csv.split(",").map { it.trim() }.contains(key)
+private fun modalityAllowed(csv: String, key: String): Boolean = csv.split(",").map { it.trim() }.contains(key)
 
 private fun toggleModality(csv: String, key: String, checked: Boolean): String {
     val current = csv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()

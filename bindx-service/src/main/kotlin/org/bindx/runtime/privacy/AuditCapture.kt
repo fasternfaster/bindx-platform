@@ -114,8 +114,7 @@ object AuditCapture {
         app.database.inferenceAuditDao().insertLog(row)
     }
 
-    private fun prefs(context: Context): SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(context: Context): SharedPreferences = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private fun readEnabled(prefs: SharedPreferences): Set<String> {
         if (!prefs.getBoolean(KEY_SEEDED, false)) return emptySet()

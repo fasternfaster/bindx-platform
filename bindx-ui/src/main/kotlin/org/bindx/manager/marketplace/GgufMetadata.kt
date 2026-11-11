@@ -176,6 +176,7 @@ internal object GgufMetadata {
                         break
                     }
                 }
+
                 key == "general.type" && valueType == 8 -> {
                     fileType = cursor.string()
                     if (fileType == null) {
@@ -183,6 +184,7 @@ internal object GgufMetadata {
                         break
                     }
                 }
+
                 else -> if (!cursor.skipValue(valueType)) {
                     finished = false
                     break
@@ -229,19 +231,24 @@ internal object GgufMetadata {
             val type = cursor.u32()?.toInt() ?: return null
             when {
                 key == "general.architecture" && type == 8 -> architecture = cursor.string() ?: return null
+
                 key == "general.type" && type == 8 -> fileType = cursor.string() ?: return null
+
                 key == "clip.has_vision_encoder" && type == 7 -> {
                     sawClipKey = true
                     vision = cursor.u8() != 0
                 }
+
                 key == "clip.has_audio_encoder" && type == 7 -> {
                     sawClipKey = true
                     audio = cursor.u8() != 0
                 }
+
                 key == "clip.has_gen_audio_encoder" && type == 7 -> {
                     sawClipKey = true
                     genAudio = cursor.u8() != 0
                 }
+
                 else -> if (!cursor.skipValue(type)) return null
             }
         }
@@ -287,8 +294,7 @@ internal object GgufMetadata {
         return "mmproj" in leaf && (leaf.endsWith(".gguf") || ".gguf.part" in leaf || ".gguf-split-" in leaf)
     }
 
-    private fun ordered(tags: Collection<String>): List<String> =
-        tags.mapNotNull { ModalityTags.canonical(it) }.distinct().sortedBy { ModalityTags.ORDER.indexOf(it) }
+    private fun ordered(tags: Collection<String>): List<String> = tags.mapNotNull { ModalityTags.canonical(it) }.distinct().sortedBy { ModalityTags.ORDER.indexOf(it) }
 
     private class Cursor(private val bytes: ByteArray) {
         private var pos = 0
@@ -325,15 +331,21 @@ internal object GgufMetadata {
             return try {
                 when (type) {
                     0, 1, 7 -> skip(1)
+
                     2, 3 -> skip(2)
+
                     4, 5, 6 -> skip(4)
+
                     10, 11, 12 -> skip(8)
+
                     8 -> {
                         val len = u64() ?: return false
                         if (len < 0L || len > MAX_STRING) return false
                         skip(len)
                     }
+
                     9 -> skipArray()
+
                     else -> false
                 }
             } catch (_: End) {

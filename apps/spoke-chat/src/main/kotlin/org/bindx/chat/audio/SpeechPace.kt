@@ -15,6 +15,5 @@ internal object SpeechPace {
      * The first chunk is sent immediately. A later coupled-LFM chunk waits while playback is
      * already ahead, so the text reply can keep the GPU. Phonon and Piper do not wait.
      */
-    fun holdNextChunk(queuedAudioMs: Int, alreadySentAChunk: Boolean, coupledSpeech: Boolean): Boolean =
-        coupledSpeech && alreadySentAChunk && queuedAudioMs >= SPEECH_YIELDS_ABOVE_MS
+    fun holdNextChunk(queuedAudioMs: Int, alreadySentAChunk: Boolean, coupledSpeech: Boolean): Boolean = coupledSpeech && alreadySentAChunk && queuedAudioMs >= SPEECH_YIELDS_ABOVE_MS
 }

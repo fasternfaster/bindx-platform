@@ -1,11 +1,5 @@
 package org.bindx.manager.ui
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -16,7 +10,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.lifecycle.lifecycleScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -24,10 +17,16 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.lifecycleScope
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.bindx.client.BindXClient
 import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.downloader.DownloadControl
@@ -152,7 +151,6 @@ class MainActivity : ComponentActivity() {
         openModelShaState.value = intent.getStringExtra(BindXClient.EXTRA_MODEL_SHA256)?.takeIf { it.isNotBlank() }
         openModelFileState.value = intent.getStringExtra(BindXClient.EXTRA_MODEL_FILE)?.takeIf { it.isNotBlank() }
     }
-
 
     private fun handleOAuthRedirect(intent: Intent?) {
         val uri = intent?.data ?: return

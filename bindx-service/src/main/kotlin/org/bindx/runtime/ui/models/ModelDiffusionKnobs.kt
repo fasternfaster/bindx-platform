@@ -28,9 +28,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import org.bindx.runtime.common.ui.rememberMultiLineEntry
 import androidx.compose.ui.unit.sp
 import kotlin.random.Random
+import org.bindx.runtime.common.ui.rememberMultiLineEntry
 
 /**
  * Diffusion tuning controls for TEXT_TO_IMAGE models in BindX Manager (IMG-01.2.2).

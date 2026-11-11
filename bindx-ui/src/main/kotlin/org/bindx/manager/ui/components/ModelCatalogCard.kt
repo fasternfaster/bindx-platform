@@ -134,15 +134,19 @@ fun ModelCatalogCard(
     val metricText = remember(matchingBenchmark, model.modalityCode) {
         when {
             matchingBenchmark?.tokensPerSec != null -> "⚡ ${matchingBenchmark.tokensPerSec} t/s"
+
             matchingBenchmark?.rtf != null -> {
                 val streamTag = if (matchingBenchmark.isStreaming) " • Stream" else ""
                 "⚡ RTF ${matchingBenchmark.rtf}x$streamTag"
             }
+
             matchingBenchmark?.secondsPerImage != null -> {
                 val resTag = if (matchingBenchmark.resolution.isNotBlank()) " (${matchingBenchmark.resolution})" else ""
                 "⚡ ${matchingBenchmark.secondsPerImage}s/img$resTag"
             }
+
             matchingBenchmark?.latencyMs != null -> "⚡ ${matchingBenchmark.latencyMs.toInt()} ms"
+
             else -> when (model.modalityCode.uppercase()) {
                 "STT", "TTS" -> "- RTF"
                 "TEXT_TO_IMAGE" -> "- s/img"
@@ -284,34 +288,36 @@ fun ModelCatalogCard(
                         )
                     }
 
-                    if (weightBytes > 0L) Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = when {
-                            ramEst.isHighPressure -> Color(0xFF3B1818)
-                            ramEst.isMildPressure -> Color(0xFF332A15)
-                            else -> Color(0xFF1E2822)
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            when {
-                                ramEst.isHighPressure -> Color(0xFFFF5252).copy(alpha = 0.6f)
-                                ramEst.isMildPressure -> Color(0xFFFFB74D).copy(alpha = 0.6f)
-                                else -> Color(0xFF00E676).copy(alpha = 0.4f)
-                            },
-                        ),
-                        modifier = Modifier.clickable { showRamEstimator = true },
-                    ) {
-                        Text(
-                            text = "RAM ~${ramEst.totalEstimatedMb}M",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
+                    if (weightBytes > 0L) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
                             color = when {
-                                ramEst.isHighPressure -> Color(0xFFFF8A80)
-                                ramEst.isMildPressure -> Color(0xFFFFB74D)
-                                else -> Color(0xFF81C784)
+                                ramEst.isHighPressure -> Color(0xFF3B1818)
+                                ramEst.isMildPressure -> Color(0xFF332A15)
+                                else -> Color(0xFF1E2822)
                             },
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                        )
+                            border = BorderStroke(
+                                1.dp,
+                                when {
+                                    ramEst.isHighPressure -> Color(0xFFFF5252).copy(alpha = 0.6f)
+                                    ramEst.isMildPressure -> Color(0xFFFFB74D).copy(alpha = 0.6f)
+                                    else -> Color(0xFF00E676).copy(alpha = 0.4f)
+                                },
+                            ),
+                            modifier = Modifier.clickable { showRamEstimator = true },
+                        ) {
+                            Text(
+                                text = "RAM ~${ramEst.totalEstimatedMb}M",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = when {
+                                    ramEst.isHighPressure -> Color(0xFFFF8A80)
+                                    ramEst.isMildPressure -> Color(0xFFFFB74D)
+                                    else -> Color(0xFF81C784)
+                                },
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                            )
+                        }
                     }
 
                     if (model.verifiedContext > 0 && model.modalityCode.contains("LLM", ignoreCase = true)) {
@@ -594,10 +600,12 @@ private fun parseSizeToBytes(sizeText: String): Long {
             val num = clean.removeSuffix("GB").trim().toDoubleOrNull() ?: return 0L
             (num * 1024.0 * 1024.0 * 1024.0).toLong()
         }
+
         clean.endsWith("MB") -> {
             val num = clean.removeSuffix("MB").trim().toDoubleOrNull() ?: return 0L
             (num * 1024.0 * 1024.0).toLong()
         }
+
         else -> 0L
     }
 }
@@ -615,11 +623,14 @@ fun rememberSizedVariants(model: CatalogModel, deviceSoc: String): List<ModelVar
     val repoId = remember(model.hfRepo, model.downloadUrl) {
         when {
             model.hfRepo.isNotBlank() -> model.hfRepo
-            model.downloadUrl.contains("huggingface.co/") -> model.downloadUrl
-                .substringAfter("huggingface.co/")
-                .substringBefore("/resolve")
-                .substringBefore("/blob")
-                .trimEnd('/')
+
+            model.downloadUrl.contains("huggingface.co/") ->
+                model.downloadUrl
+                    .substringAfter("huggingface.co/")
+                    .substringBefore("/resolve")
+                    .substringBefore("/blob")
+                    .trimEnd('/')
+
             else -> ""
         }
     }

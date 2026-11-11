@@ -237,7 +237,7 @@ object ModelCatalog {
                         downloadUrl = vUrl,
                         isDefault = vDefault,
                         sha256 = vObj.optString("sha256"),
-                    )
+                    ),
                 )
             }
         }

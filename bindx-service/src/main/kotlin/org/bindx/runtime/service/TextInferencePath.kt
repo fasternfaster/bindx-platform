@@ -19,7 +19,6 @@ import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.AuditReplayRow
-import org.bindx.runtime.privacy.AuditCapture
 import org.bindx.runtime.engine.HardwareAssetMatrix
 import org.bindx.runtime.engine.ModelFormat
 import org.bindx.runtime.engine.ModelPerfLog
@@ -28,6 +27,7 @@ import org.bindx.runtime.engine.WorkerTurnListener
 import org.bindx.runtime.engine.worker.WorkerLoadSpec
 import org.bindx.runtime.internal.IInferenceWorker
 import org.bindx.runtime.internal.IInferenceWorkerCallback
+import org.bindx.runtime.privacy.AuditCapture
 import org.bindx.runtime.storage.LiteRtModelCache
 import org.bindx.runtime.storage.LiteRtPeakCache
 import org.bindx.runtime.ui.models.ModelTuningPrefs
@@ -102,6 +102,7 @@ internal class TextInferencePath(
         while (true) {
             when (coupledSpeechAdmit(residentSpeechOverlap(request, selectedModel), executionMutex.isLocked)) {
                 CoupledSpeechAdmit.OVERLAP -> if (runSpeechOverlap(request, selectedModel, appInfo, callback, startTime, tokenWriteEnd)) return
+
                 CoupledSpeechAdmit.EXCLUSIVE -> {
                     // tryLock, not lock: a cold text turn can take the mutex between the check and
                     // the acquire, and a blocking lock would then wait until that reply returns.
@@ -119,6 +120,7 @@ internal class TextInferencePath(
                     }
                     awaitSpeechOpening(request, selectedModel)
                 }
+
                 CoupledSpeechAdmit.WAIT -> {
                     if (!loggedWait) {
                         loggedWait = true
@@ -195,15 +197,14 @@ internal class TextInferencePath(
         }
     }
 
-    private suspend fun beginSpeechOverlap(request: InferenceRequest, selectedModel: LocalModelEntity?): Boolean =
-        overlapGate.withLock {
-            if (!residentSpeechOverlap(request, selectedModel) || !executionMutex.isLocked) {
-                false
-            } else {
-                speechOverlaps++
-                true
-            }
+    private suspend fun beginSpeechOverlap(request: InferenceRequest, selectedModel: LocalModelEntity?): Boolean = overlapGate.withLock {
+        if (!residentSpeechOverlap(request, selectedModel) || !executionMutex.isLocked) {
+            false
+        } else {
+            speechOverlaps++
+            true
         }
+    }
 
     private suspend fun endSpeechOverlap() {
         val waiters = overlapGate.withLock {
@@ -246,10 +247,9 @@ internal class TextInferencePath(
         )
     }
 
-    private fun usesSpeechLane(request: InferenceRequest, selectedModel: LocalModelEntity?): Boolean =
-        selectedModel != null &&
-            request.modality.equals(org.bindx.core.Modality.TTS, ignoreCase = true) &&
-            SpeechOutGate.speaksThroughLlama(selectedModel)
+    private fun usesSpeechLane(request: InferenceRequest, selectedModel: LocalModelEntity?): Boolean = selectedModel != null &&
+        request.modality.equals(org.bindx.core.Modality.TTS, ignoreCase = true) &&
+        SpeechOutGate.speaksThroughLlama(selectedModel)
 
     /** Same accel the text turn stores, so speech overlaps only when it would not reload. */
     private fun accelerationName(request: InferenceRequest, selectedModel: LocalModelEntity): String {
@@ -1172,6 +1172,7 @@ internal fun killsWorkerOnModelSwap(residentModelId: String?, nextModelId: Strin
  * The model and accel must already be the resident llama speech model, so the turn
  * does not plan a load or kill the worker.
  */
+
 /** How a llama TTS request enters while a text turn may already hold [executionMutex]. */
 internal enum class CoupledSpeechAdmit { OVERLAP, EXCLUSIVE, WAIT }
 

@@ -751,8 +751,7 @@ class HubSearchTest {
     }
 
     /** The header class these filename fixtures stand in for. The bound itself does not read the name. */
-    private fun textUnlessSidecar(path: String): WeightKind =
-        if (HubSearch.isSidecarGguf(path)) WeightKind.OTHER else WeightKind.TEXT_MODEL
+    private fun textUnlessSidecar(path: String): WeightKind = if (HubSearch.isSidecarGguf(path)) WeightKind.OTHER else WeightKind.TEXT_MODEL
 
     private fun catalogModel(variants: List<ModelVariant>) = CatalogModel(
         id = "acme-maya",

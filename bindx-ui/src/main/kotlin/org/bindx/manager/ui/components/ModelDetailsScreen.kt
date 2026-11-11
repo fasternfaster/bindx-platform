@@ -3,6 +3,7 @@ package org.bindx.manager.ui.components
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -25,19 +26,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.activity.compose.BackHandler
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
-import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.auth.HuggingFaceAccessChecker
 import org.bindx.manager.auth.HuggingFaceOAuthClient
@@ -47,10 +46,10 @@ import org.bindx.manager.downloader.downloadStatusLine
 import org.bindx.manager.marketplace.HubSearch
 import org.bindx.manager.marketplace.HuggingFaceMarketplace
 import org.bindx.manager.marketplace.HuggingFaceRepoDetails
-import org.bindx.manager.ui.readme.ReadmeHtml
-import org.bindx.manager.ui.readme.ReadmeRemoteImage
 import org.bindx.manager.ui.model.CatalogModel
 import org.bindx.manager.ui.model.ModelVariant
+import org.bindx.manager.ui.readme.ReadmeHtml
+import org.bindx.manager.ui.readme.ReadmeRemoteImage
 import org.bindx.runtime.common.ui.CommonFormatBadge
 import org.bindx.runtime.common.ui.CommonGatedBadge
 import org.bindx.runtime.common.ui.CommonModalityBadge
@@ -63,6 +62,7 @@ import org.bindx.runtime.common.ui.commonFormatIcon
 import org.bindx.runtime.common.ui.commonModalityIcon
 import org.bindx.runtime.common.ui.estimateCommonModelRam
 import org.bindx.runtime.common.ui.markdown.CommonMarkdownRenderer
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import org.bindx.runtime.engine.HardwareAssetMatrix
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -134,15 +134,19 @@ fun ModelDetailsScreen(
     val metricText = remember(matchingBenchmark, model.modalityCode) {
         when {
             matchingBenchmark?.tokensPerSec != null -> "⚡ ${matchingBenchmark.tokensPerSec} t/s"
+
             matchingBenchmark?.rtf != null -> {
                 val streamTag = if (matchingBenchmark.isStreaming) " • Stream" else ""
                 "⚡ RTF ${matchingBenchmark.rtf}x$streamTag"
             }
+
             matchingBenchmark?.secondsPerImage != null -> {
                 val resTag = if (matchingBenchmark.resolution.isNotBlank()) " (${matchingBenchmark.resolution})" else ""
                 "⚡ ${matchingBenchmark.secondsPerImage}s/img$resTag"
             }
+
             matchingBenchmark?.latencyMs != null -> "⚡ ${matchingBenchmark.latencyMs.toInt()} ms"
+
             else -> when (model.modalityCode.uppercase()) {
                 "STT", "TTS" -> "- RTF"
                 "TEXT_TO_IMAGE" -> "- s/img"
@@ -233,61 +237,105 @@ fun ModelDetailsScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
-            val downloadActive = downloadPaused || downloadProgress != null
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = Color(0xFF80D8FF),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    "Model Details",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-
-                // Quant name uses the leftover width. Download keeps its own line.
+                val downloadActive = downloadPaused || downloadProgress != null
                 Row(
-                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
-                    if (variants.size > 1 && !isInstalled) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color(0xFF262626),
-                            border = BorderStroke(1.dp, Color(0xFF3F4756)),
-                            modifier = Modifier.weight(1f, fill = false).clickable { showQuantDialog = true },
-                        ) {
-                            QuantChipLabel(selectedVariant.quant)
-                        }
+                    IconButton(onClick = onBack, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = Color(0xFF80D8FF),
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        "Model Details",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
 
-                    if (isInstalled) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color(0x2200E676),
-                            border = BorderStroke(1.dp, Color(0xFF00E676)),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    // Quant name uses the leftover width. Download keeps its own line.
+                    Row(
+                        modifier = Modifier.weight(1f).padding(start = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    ) {
+                        if (variants.size > 1 && !isInstalled) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xFF262626),
+                                border = BorderStroke(1.dp, Color(0xFF3F4756)),
+                                modifier = Modifier.weight(1f, fill = false).clickable { showQuantDialog = true },
                             ) {
-                                Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
+                                QuantChipLabel(selectedVariant.quant)
+                            }
+                        }
+
+                        if (isInstalled) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0x2200E676),
+                                border = BorderStroke(1.dp, Color(0xFF00E676)),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        "Installed",
+                                        color = Color(0xFF00E676),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        } else if (!downloadActive && accessStatus == ModelAccessStatus.AUTH_REQUIRED) {
+                            Button(
+                                onClick = { showHfAuthDialog = true },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD21E), contentColor = Color.Black),
+                                shape = RoundedCornerShape(6.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text("🤗 Connect HF", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                            }
+                        } else if (!downloadActive && accessStatus == ModelAccessStatus.LICENSE_REQUIRED) {
+                            Button(
+                                onClick = {
+                                    HuggingFaceOAuthClient.openLicenseAgreement(context, repoId)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB74D), contentColor = Color.Black),
+                                shape = RoundedCornerShape(6.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text("📜 Accept License", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                            }
+                        } else if (!downloadActive) {
+                            Button(
+                                onClick = {
+                                    if (model.confirmDownload) showManifest = true else onDownload(selectedVariant)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
+                                shape = RoundedCornerShape(6.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Icon(
+                                    if (isFolderSelected) Icons.Default.Download else Icons.Default.Folder,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    "Installed",
-                                    color = Color(0xFF00E676),
+                                    if (isFolderSelected) "Download" else "Set Folder",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
                                     maxLines = 1,
@@ -295,64 +343,20 @@ fun ModelDetailsScreen(
                                 )
                             }
                         }
-                    } else if (!downloadActive && accessStatus == ModelAccessStatus.AUTH_REQUIRED) {
-                        Button(
-                            onClick = { showHfAuthDialog = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD21E), contentColor = Color.Black),
-                            shape = RoundedCornerShape(6.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text("🤗 Connect HF", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
-                        }
-                    } else if (!downloadActive && accessStatus == ModelAccessStatus.LICENSE_REQUIRED) {
-                        Button(
-                            onClick = {
-                                HuggingFaceOAuthClient.openLicenseAgreement(context, repoId)
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB74D), contentColor = Color.Black),
-                            shape = RoundedCornerShape(6.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text("📜 Accept License", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
-                        }
-                    } else if (!downloadActive) {
-                        Button(
-                            onClick = {
-                                if (model.confirmDownload) showManifest = true else onDownload(selectedVariant)
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
-                            shape = RoundedCornerShape(6.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Icon(
-                                if (isFolderSelected) Icons.Default.Download else Icons.Default.Folder,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                if (isFolderSelected) "Download" else "Set Folder",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
                     }
                 }
-            }
-            if (downloadActive) {
-                Spacer(modifier = Modifier.height(8.dp))
-                DownloadActionRow(
-                    paused = downloadPaused,
-                    percent = downloadProgress ?: 0,
-                    downloadedBytes = downloadBytes,
-                    totalBytes = downloadTotalBytes,
-                    bytesPerSecond = downloadBytesPerSecond.toDouble(),
-                    onResume = { onDownload(selectedVariant) },
-                    onCancel = { showStopDownload = true },
-                )
-            }
+                if (downloadActive) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    DownloadActionRow(
+                        paused = downloadPaused,
+                        percent = downloadProgress ?: 0,
+                        downloadedBytes = downloadBytes,
+                        totalBytes = downloadTotalBytes,
+                        bytesPerSecond = downloadBytesPerSecond.toDouble(),
+                        onResume = { onDownload(selectedVariant) },
+                        onCancel = { showStopDownload = true },
+                    )
+                }
             }
         }
 
@@ -427,34 +431,36 @@ fun ModelDetailsScreen(
                                 Text(text = "• $displaySize", fontSize = 11.sp, color = Color(0xFFAAAAAA))
                             }
 
-                            if (weightBytes > 0L) Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = when {
-                                    ramEst.isHighPressure -> Color(0xFF3B1818)
-                                    ramEst.isMildPressure -> Color(0xFF332A15)
-                                    else -> Color(0xFF1E2822)
-                                },
-                                border = BorderStroke(
-                                    1.dp,
-                                    when {
-                                        ramEst.isHighPressure -> Color(0xFFFF5252).copy(alpha = 0.6f)
-                                        ramEst.isMildPressure -> Color(0xFFFFB74D).copy(alpha = 0.6f)
-                                        else -> Color(0xFF00E676).copy(alpha = 0.4f)
-                                    },
-                                ),
-                                modifier = Modifier.clickable { showRamEstimator = true },
-                            ) {
-                                Text(
-                                    text = "RAM ~${ramEst.totalEstimatedMb}M",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                            if (weightBytes > 0L) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
                                     color = when {
-                                        ramEst.isHighPressure -> Color(0xFFFF8A80)
-                                        ramEst.isMildPressure -> Color(0xFFFFB74D)
-                                        else -> Color(0xFF81C784)
+                                        ramEst.isHighPressure -> Color(0xFF3B1818)
+                                        ramEst.isMildPressure -> Color(0xFF332A15)
+                                        else -> Color(0xFF1E2822)
                                     },
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                                )
+                                    border = BorderStroke(
+                                        1.dp,
+                                        when {
+                                            ramEst.isHighPressure -> Color(0xFFFF5252).copy(alpha = 0.6f)
+                                            ramEst.isMildPressure -> Color(0xFFFFB74D).copy(alpha = 0.6f)
+                                            else -> Color(0xFF00E676).copy(alpha = 0.4f)
+                                        },
+                                    ),
+                                    modifier = Modifier.clickable { showRamEstimator = true },
+                                ) {
+                                    Text(
+                                        text = "RAM ~${ramEst.totalEstimatedMb}M",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = when {
+                                            ramEst.isHighPressure -> Color(0xFFFF8A80)
+                                            ramEst.isMildPressure -> Color(0xFFFFB74D)
+                                            else -> Color(0xFF81C784)
+                                        },
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                    )
+                                }
                             }
 
                             if (model.verifiedContext > 0 && model.modalityCode.contains("LLM", ignoreCase = true)) {
@@ -910,10 +916,12 @@ private fun parseSize(sizeText: String): Long {
             val num = clean.removeSuffix("GB").trim().toDoubleOrNull() ?: return 0L
             (num * 1024.0 * 1024.0 * 1024.0).toLong()
         }
+
         clean.endsWith("MB") -> {
             val num = clean.removeSuffix("MB").trim().toDoubleOrNull() ?: return 0L
             (num * 1024.0 * 1024.0).toLong()
         }
+
         else -> 0L
     }
 }

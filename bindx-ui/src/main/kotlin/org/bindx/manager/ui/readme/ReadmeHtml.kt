@@ -68,19 +68,17 @@ object ReadmeHtml {
         return fetch
     }
 
-    private fun convertPres(text: String): String {
-        return PRE_BLOCK.replace(text) { match ->
-            val preAttrs = match.groupValues[1]
-            val codeAttrs = match.groupValues[2]
-            val body = match.groupValues[3]
-                .replace(Regex("""</code>\s*$""", RegexOption.IGNORE_CASE), "")
-            val decoded = decodeEntities(body).trim('\n')
-            if (decoded.isBlank()) {
-                ""
-            } else {
-                val lang = languageOf(codeAttrs).ifBlank { languageOf(preAttrs) }
-                "\n```$lang\n$decoded\n```\n"
-            }
+    private fun convertPres(text: String): String = PRE_BLOCK.replace(text) { match ->
+        val preAttrs = match.groupValues[1]
+        val codeAttrs = match.groupValues[2]
+        val body = match.groupValues[3]
+            .replace(Regex("""</code>\s*$""", RegexOption.IGNORE_CASE), "")
+        val decoded = decodeEntities(body).trim('\n')
+        if (decoded.isBlank()) {
+            ""
+        } else {
+            val lang = languageOf(codeAttrs).ifBlank { languageOf(preAttrs) }
+            "\n```$lang\n$decoded\n```\n"
         }
     }
 
@@ -104,11 +102,9 @@ object ReadmeHtml {
                 return@replace if (caption.isBlank()) "" else "\n${inlineBits(caption, repoId)}\n"
             }
             val width = rows.maxOf { it.size }
-            fun line(cells: List<String>): String {
-                return "| " + (0 until width).joinToString(" | ") { index ->
-                    cells.getOrElse(index) { "" }
-                } + " |"
-            }
+            fun line(cells: List<String>): String = "| " + (0 until width).joinToString(" | ") { index ->
+                cells.getOrElse(index) { "" }
+            } + " |"
             val header = line(rows.first())
             val separator = "| " + (0 until width).joinToString(" | ") { "---" } + " |"
             val rest = rows.drop(1).joinToString("\n") { line(it) }
@@ -118,12 +114,10 @@ object ReadmeHtml {
         }
     }
 
-    private fun cellText(raw: String, repoId: String): String {
-        return inlineBits(raw, repoId)
-            .replace("|", "\\|")
-            .replace(Regex("""\s+"""), " ")
-            .trim()
-    }
+    private fun cellText(raw: String, repoId: String): String = inlineBits(raw, repoId)
+        .replace("|", "\\|")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
 
     /** Inline tags inside a table cell or caption. Images become links so the row stays one line. */
     private fun inlineBits(raw: String, repoId: String): String {
@@ -177,15 +171,13 @@ object ReadmeHtml {
         return pattern.replace(text) { match -> format(match.groupValues[2]) }
     }
 
-    private fun convertDetails(text: String): String {
-        return DETAILS.replace(text) { match ->
-            val body = match.groupValues[1]
-            val summary = SUMMARY.find(body)
-            val title = summary?.groupValues?.get(1)?.trim().orEmpty()
-            val rest = if (summary == null) body else body.removeRange(summary.range)
-            val head = if (title.isBlank()) "" else "**${title.replace("*", "")}**\n\n"
-            "\n$head${rest.trim()}\n"
-        }
+    private fun convertDetails(text: String): String = DETAILS.replace(text) { match ->
+        val body = match.groupValues[1]
+        val summary = SUMMARY.find(body)
+        val title = summary?.groupValues?.get(1)?.trim().orEmpty()
+        val rest = if (summary == null) body else body.removeRange(summary.range)
+        val head = if (title.isBlank()) "" else "**${title.replace("*", "")}**\n\n"
+        "\n$head${rest.trim()}\n"
     }
 
     private fun convertLists(text: String): String {
@@ -235,28 +227,24 @@ object ReadmeHtml {
         }
     }
 
-    private fun convertBreaks(text: String): String {
-        return text.lines().joinToString("\n") { line ->
-            val broken = if (line.trimStart().startsWith("|")) {
-                BR.replace(line, " ")
-            } else {
-                BR.replace(line, "\n")
-            }
-            HR.replace(broken, "\n---\n")
+    private fun convertBreaks(text: String): String = text.lines().joinToString("\n") { line ->
+        val broken = if (line.trimStart().startsWith("|")) {
+            BR.replace(line, " ")
+        } else {
+            BR.replace(line, "\n")
         }
+        HR.replace(broken, "\n---\n")
     }
 
-    private fun hoistImages(text: String, repoId: String): String {
-        return text.lines().joinToString("\n") { line ->
-            if (line.trimStart().startsWith("|")) {
-                IMAGE_TOKEN.replace(line) { match ->
-                    val src = match.groupValues[2]
-                    val alt = altText(match.groupValues[1], src)
-                    "[$alt](${resolve(src, repoId, forImage = true)})"
-                }
-            } else {
-                hoistLineImages(line, repoId)
+    private fun hoistImages(text: String, repoId: String): String = text.lines().joinToString("\n") { line ->
+        if (line.trimStart().startsWith("|")) {
+            IMAGE_TOKEN.replace(line) { match ->
+                val src = match.groupValues[2]
+                val alt = altText(match.groupValues[1], src)
+                "[$alt](${resolve(src, repoId, forImage = true)})"
             }
+        } else {
+            hoistLineImages(line, repoId)
         }
     }
 
@@ -270,7 +258,7 @@ object ReadmeHtml {
             if (before.isNotEmpty()) parts += before
             val src = match.groupValues[2]
             val alt = altText(match.groupValues[1], src)
-            parts += "![${alt}](${resolve(src, repoId, forImage = true)})"
+            parts += "![$alt](${resolve(src, repoId, forImage = true)})"
             last = match.range.last + 1
         }
         val after = line.substring(last).trim()
@@ -278,12 +266,10 @@ object ReadmeHtml {
         return parts.joinToString("\n")
     }
 
-    private fun rewriteLinks(text: String, repoId: String): String {
-        return MD_LINK.replace(text) { match ->
-            val label = match.groupValues[1]
-            val href = resolve(match.groupValues[2], repoId, forImage = false)
-            "[$label]($href)"
-        }
+    private fun rewriteLinks(text: String, repoId: String): String = MD_LINK.replace(text) { match ->
+        val label = match.groupValues[1]
+        val href = resolve(match.groupValues[2], repoId, forImage = false)
+        "[$label]($href)"
     }
 
     private fun resolve(url: String, repoId: String, forImage: Boolean): String {
@@ -301,9 +287,7 @@ object ReadmeHtml {
         return markdownUrl("https://huggingface.co/$repo/$kind/main/$path")
     }
 
-    private fun markdownUrl(url: String): String {
-        return url.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
-    }
+    private fun markdownUrl(url: String): String = url.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
 
     private fun altText(raw: String?, src: String): String {
         val cleaned = raw.orEmpty()
@@ -341,13 +325,11 @@ object ReadmeHtml {
         }
     }
 
-    private fun tidy(text: String): String {
-        return text
-            .replace("\r\n", "\n")
-            .replace(Regex("""[ \t]+\n"""), "\n")
-            .replace(Regex("""\n{3,}"""), "\n\n")
-            .trim()
-    }
+    private fun tidy(text: String): String = text
+        .replace("\r\n", "\n")
+        .replace(Regex("""[ \t]+\n"""), "\n")
+        .replace(Regex("""\n{3,}"""), "\n\n")
+        .trim()
 
     private class CodeMask {
         private val slots = mutableListOf<String>()

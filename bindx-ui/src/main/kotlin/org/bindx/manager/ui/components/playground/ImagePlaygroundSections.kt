@@ -10,8 +10,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import org.bindx.runtime.common.ui.rememberMultiLineEntry
-import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -32,6 +30,8 @@ import java.util.Locale
 import kotlin.math.round
 import org.bindx.runtime.common.ui.BitmapGalleryActions
 import org.bindx.runtime.common.ui.FullscreenImageViewer
+import org.bindx.runtime.common.ui.rememberMultiLineEntry
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 // Image playground sections (split from ImagePlaygroundHarness.kt, Sprint 26).
 

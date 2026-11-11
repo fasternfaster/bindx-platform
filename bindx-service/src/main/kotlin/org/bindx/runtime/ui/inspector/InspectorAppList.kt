@@ -43,8 +43,7 @@ fun inspectorAppEntries(
 }
 
 /** Select all is on only when the list is non-empty and every app is monitored. */
-fun inspectorAuditAllSelected(entries: List<InspectorAppEntry>): Boolean =
-    entries.isNotEmpty() && entries.all { it.auditEnabled }
+fun inspectorAuditAllSelected(entries: List<InspectorAppEntry>): Boolean = entries.isNotEmpty() && entries.all { it.auditEnabled }
 
 internal fun sortAppRollups(
     rollups: List<AppAuditRollup>,

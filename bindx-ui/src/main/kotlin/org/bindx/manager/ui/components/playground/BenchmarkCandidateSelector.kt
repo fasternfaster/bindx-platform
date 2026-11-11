@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Assessment
@@ -48,6 +47,7 @@ import org.bindx.manager.ui.components.playgroundDetail
 import org.bindx.manager.ui.components.playgroundMenuHeightPx
 import org.bindx.manager.ui.model.PlaygroundModel
 import org.bindx.runtime.common.ui.*
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 /**
  * Candidate item for comparative benchmark selection.

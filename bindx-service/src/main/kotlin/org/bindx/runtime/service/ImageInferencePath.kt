@@ -21,11 +21,11 @@ import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.ModalityEvictAction
-import org.bindx.runtime.privacy.AuditCapture
 import org.bindx.runtime.engine.ModalityResidencyPolicy
 import org.bindx.runtime.engine.worker.WorkerLoadSpec
 import org.bindx.runtime.internal.IInferenceWorker
 import org.bindx.runtime.internal.IInferenceWorkerCallback
+import org.bindx.runtime.privacy.AuditCapture
 import org.bindx.runtime.ui.models.ModelTuningPrefs
 import org.json.JSONObject
 

@@ -15,9 +15,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.manager.ModelManagerApp
 import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
-import org.bindx.manager.ModelManagerApp
 
 const val SHOW_ACCESS_PREVIEW_PREF = "show_access_preview"
 

@@ -119,11 +119,9 @@ object ModelFileDigest {
     private val queue = ConcurrentLinkedQueue<LocalModelEntity>()
     private val running = AtomicBoolean(false)
 
-    fun digestsFor(context: Context, model: LocalModelEntity): List<String> =
-        store(context).modelDigests(model.fileUriString)
+    fun digestsFor(context: Context, model: LocalModelEntity): List<String> = store(context).modelDigests(model.fileUriString)
 
-    fun isSettled(context: Context, model: LocalModelEntity): Boolean =
-        store(context).isSettled(model.fileUriString)
+    fun isSettled(context: Context, model: LocalModelEntity): Boolean = store(context).isSettled(model.fileUriString)
 
     fun schedule(context: Context, models: List<LocalModelEntity>) {
         if (models.isEmpty()) return
@@ -165,8 +163,11 @@ object ModelFileDigest {
             val existing = cache.reusable(uri, length)
             if (existing != null) continue
             val sha = runCatching { hashUri(context, uri) }.getOrNull()
-            if (sha == null) cache.putFile(uri, length, "", failed = true)
-            else cache.putFile(uri, length, sha, failed = false)
+            if (sha == null) {
+                cache.putFile(uri, length, "", failed = true)
+            } else {
+                cache.putFile(uri, length, sha, failed = false)
+            }
         }
         cache.putModel(model.fileUriString, uris, settled = true)
         cache.save()
@@ -196,8 +197,11 @@ object ModelFileDigest {
         if (depth > 4) return
         val children = runCatching { dir.listFiles() }.getOrNull() ?: return
         for (child in children) {
-            if (child.isDirectory) walk(child, depth + 1, out)
-            else if (ModelFileIdentity.isWeightName(child.name.orEmpty())) out.add(child.uri.toString())
+            if (child.isDirectory) {
+                walk(child, depth + 1, out)
+            } else if (ModelFileIdentity.isWeightName(child.name.orEmpty())) {
+                out.add(child.uri.toString())
+            }
         }
     }
 

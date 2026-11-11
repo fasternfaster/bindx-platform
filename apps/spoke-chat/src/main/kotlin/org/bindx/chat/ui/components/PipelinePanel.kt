@@ -42,13 +42,13 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.ui.statuschrome.ParkingModality
 import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.BindXModelCard
 import org.bindx.runtime.common.ui.CompactSwitch
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 enum class PipelineSlot { TEXT, VISION, STT, TTS, IMAGE_GEN }
 

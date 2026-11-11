@@ -71,26 +71,29 @@ object ModalityCompatibility {
             HubQuery(pipelineTag = "text-generation", filters = listOf("gguf")),
             HubQuery(filters = listOf("litertlm")),
         )
+
         VISION -> listOf(
             HubQuery(pipelineTag = "image-text-to-text", filters = listOf("gguf")),
             HubQuery(pipelineTag = "image-text-to-text", filters = listOf("litertlm")),
         )
+
         STT -> listOf(
             HubQuery(pipelineTag = "automatic-speech-recognition", filters = listOf("whisper.cpp")),
             HubQuery(pipelineTag = "automatic-speech-recognition", filters = listOf("sherpa-onnx")),
         )
+
         TTS -> listOf(
             HubQuery(pipelineTag = "text-to-speech", filters = listOf("piper")),
             HubQuery(search = "LFM3", filters = listOf("gguf")),
         )
+
         else -> emptyList()
     }
 
     fun isQueried(modality: String): Boolean = queries(modality).isNotEmpty()
 
     /** True when [architecture] is a graph this runtime opens as a text model. */
-    internal fun isTextArchitecture(architecture: String): Boolean =
-        architecture.trim().lowercase() in TEXT_ARCH
+    internal fun isTextArchitecture(architecture: String): Boolean = architecture.trim().lowercase() in TEXT_ARCH
 
     /**
      * Why [record] is a file this runtime can load for [modality] on [deviceSoc],
@@ -341,8 +344,7 @@ object ModalityCompatibility {
         return known.any { it > ramBudgetBytes } || known.sum() > ramBudgetBytes
     }
 
-    private fun sumSizes(paths: List<String>, sizes: Map<String, Long>): Long =
-        paths.sumOf { sizes[it] ?: 0L }
+    private fun sumSizes(paths: List<String>, sizes: Map<String, Long>): Long = paths.sumOf { sizes[it] ?: 0L }
 
     private fun parentDir(file: String): String {
         val slash = file.lastIndexOf('/')
@@ -424,8 +426,7 @@ object ModalityCompatibility {
         return record.tags.any { it.equals("image-text-to-text", ignoreCase = true) }
     }
 
-    private fun usableLitert(files: List<String>, deviceSoc: String): Boolean =
-        files.any { base(it).endsWith(".litertlm") && !foreignChip(base(it), deviceSoc) }
+    private fun usableLitert(files: List<String>, deviceSoc: String): Boolean = files.any { base(it).endsWith(".litertlm") && !foreignChip(base(it), deviceSoc) }
 
     private fun serializedBin(record: HubModelRecord, deviceSoc: String): Boolean {
         val soc = deviceSoc.uppercase()
@@ -462,8 +463,7 @@ object ModalityCompatibility {
         return enc && dec && joi && tok
     }
 
-    private fun isTokens(name: String): Boolean =
-        name == "tokens.txt" || (name.startsWith("tokens") && !name.endsWith(".onnx") && !name.endsWith(".json"))
+    private fun isTokens(name: String): Boolean = name == "tokens.txt" || (name.startsWith("tokens") && !name.endsWith(".onnx") && !name.endsWith(".json"))
 
     private fun piperPair(names: List<String>): Boolean {
         val weights = names.filter { it.endsWith(".onnx") && !it.endsWith(".onnx.json") }.map { it.removeSuffix(".onnx") }

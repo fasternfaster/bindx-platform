@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
@@ -18,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.manager.ui.data.CatalogCuratedSet
 import org.bindx.manager.ui.model.CatalogModel
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 /**
  * Full-screen suite view for one curated set: badge heading, description, highlights, and every model as a catalog card
@@ -113,7 +113,11 @@ fun CuratedSetDetailPanel(
                 isFolderSelected = isFolderSelected,
                 deviceSoc = deviceSoc,
                 isInstalled = model.id in installedModelIds,
-                onOpenDetails = if (onOpenModelDetails != null) { { onOpenModelDetails(model) } } else null,
+                onOpenDetails = if (onOpenModelDetails != null) {
+                    { onOpenModelDetails(model) }
+                } else {
+                    null
+                },
                 onDownload = { variant -> onDownloadModel(model.forDownload(variant)) },
             )
         }

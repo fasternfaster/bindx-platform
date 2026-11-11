@@ -75,39 +75,89 @@ class GgufMetadataTest {
 
     @Test
     fun theHeaderClassifiesAWeightWithoutItsName() {
-        assertEquals(WeightKind.TEXT_MODEL, GgufMetadata.classifyWeight(gguf(2) {
-            kvString("general.architecture", "deepseek4")
-            kvString("general.type", "model")
-        }))
-        assertEquals(WeightKind.OTHER, GgufMetadata.classifyWeight(gguf(2) {
-            kvString("general.architecture", "dflash")
-            kvString("general.type", "model")
-        }))
-        assertEquals(WeightKind.OTHER, GgufMetadata.classifyWeight(gguf(1) {
-            kvString("general.architecture", "deepseek4-vision")
-        }))
-        assertEquals(WeightKind.OTHER, GgufMetadata.classifyWeight(gguf(4) {
-            kvString("general.architecture", "deepseek4-vision")
-        }))
-        assertEquals(WeightKind.OTHER, GgufMetadata.classifyWeight(gguf(1) {
-            kvString("general.architecture", "deepseek4-dspark")
-        }))
-        assertEquals(WeightKind.OTHER, GgufMetadata.classifyWeight(gguf(1) {
-            kvString("general.architecture", "deepseek4_mtp_support")
-        }))
-        assertEquals(WeightKind.OTHER, GgufMetadata.classifyWeight(gguf(1) {
-            kvString("general.architecture", "llama")
-        }))
-        assertEquals(WeightKind.UNKNOWN, GgufMetadata.classifyWeight(gguf(3) {
-            kvString("general.architecture", "llama")
-        }))
-        assertEquals(WeightKind.OTHER, GgufMetadata.classifyWeight(gguf(2) {
-            kvString("general.architecture", "lfm3")
-            kvString("general.type", "imatrix")
-        }))
-        assertEquals(WeightKind.OTHER, GgufMetadata.classifyWeight(gguf(1) {
-            kvString("general.type", "mmproj")
-        }))
+        assertEquals(
+            WeightKind.TEXT_MODEL,
+            GgufMetadata.classifyWeight(
+                gguf(2) {
+                    kvString("general.architecture", "deepseek4")
+                    kvString("general.type", "model")
+                },
+            ),
+        )
+        assertEquals(
+            WeightKind.OTHER,
+            GgufMetadata.classifyWeight(
+                gguf(2) {
+                    kvString("general.architecture", "dflash")
+                    kvString("general.type", "model")
+                },
+            ),
+        )
+        assertEquals(
+            WeightKind.OTHER,
+            GgufMetadata.classifyWeight(
+                gguf(1) {
+                    kvString("general.architecture", "deepseek4-vision")
+                },
+            ),
+        )
+        assertEquals(
+            WeightKind.OTHER,
+            GgufMetadata.classifyWeight(
+                gguf(4) {
+                    kvString("general.architecture", "deepseek4-vision")
+                },
+            ),
+        )
+        assertEquals(
+            WeightKind.OTHER,
+            GgufMetadata.classifyWeight(
+                gguf(1) {
+                    kvString("general.architecture", "deepseek4-dspark")
+                },
+            ),
+        )
+        assertEquals(
+            WeightKind.OTHER,
+            GgufMetadata.classifyWeight(
+                gguf(1) {
+                    kvString("general.architecture", "deepseek4_mtp_support")
+                },
+            ),
+        )
+        assertEquals(
+            WeightKind.OTHER,
+            GgufMetadata.classifyWeight(
+                gguf(1) {
+                    kvString("general.architecture", "llama")
+                },
+            ),
+        )
+        assertEquals(
+            WeightKind.UNKNOWN,
+            GgufMetadata.classifyWeight(
+                gguf(3) {
+                    kvString("general.architecture", "llama")
+                },
+            ),
+        )
+        assertEquals(
+            WeightKind.OTHER,
+            GgufMetadata.classifyWeight(
+                gguf(2) {
+                    kvString("general.architecture", "lfm3")
+                    kvString("general.type", "imatrix")
+                },
+            ),
+        )
+        assertEquals(
+            WeightKind.OTHER,
+            GgufMetadata.classifyWeight(
+                gguf(1) {
+                    kvString("general.type", "mmproj")
+                },
+            ),
+        )
         assertEquals(WeightKind.OTHER, GgufMetadata.classifyWeight(gguf(0, tensors = 0)))
         assertEquals(WeightKind.UNKNOWN, GgufMetadata.classifyWeight(ByteArray(0)))
         assertEquals(WeightKind.UNKNOWN, GgufMetadata.classifyWeight(ByteArray(16)))
@@ -117,9 +167,13 @@ class GgufMetadataTest {
             kvOpenArray("tokenizer.ggml.tokens")
         }
         assertEquals(WeightKind.TEXT_MODEL, GgufMetadata.classifyWeight(stopped))
-        assertNull(GgufMetadata.parseModel(gguf(1) {
-            kvString("general.architecture", "deepseek4-vision")
-        }))
+        assertNull(
+            GgufMetadata.parseModel(
+                gguf(1) {
+                    kvString("general.architecture", "deepseek4-vision")
+                },
+            ),
+        )
     }
 
     @Test

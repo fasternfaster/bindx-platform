@@ -226,5 +226,4 @@ private fun StatusActionButton(
 
 internal val DownloadProgressGreen = Color(0xFF00E676)
 
-private fun modelIdOf(work: WorkInfo): String? =
-    work.tags.firstOrNull { it != "model_download" && !it.startsWith("com.") && !it.contains(":") }
+private fun modelIdOf(work: WorkInfo): String? = work.tags.firstOrNull { it != "model_download" && !it.startsWith("com.") && !it.contains(":") }

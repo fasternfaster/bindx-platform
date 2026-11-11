@@ -54,10 +54,9 @@ object HuggingFaceMarketplace {
     }
 
     /** Byte size of each file in one repository. The list page does not include sizes. */
-    suspend fun fetchFileSizes(repoId: String): Map<String, Long> =
-        fetchRepoFiles(repoId).mapNotNull { file ->
-            if (file.sizeBytes > 0L) file.path to file.sizeBytes else null
-        }.toMap()
+    suspend fun fetchFileSizes(repoId: String): Map<String, Long> = fetchRepoFiles(repoId).mapNotNull { file ->
+        if (file.sizeBytes > 0L) file.path to file.sizeBytes else null
+    }.toMap()
 
     /** Filenames from a `weight_map`, or an empty list when the index cannot be read. */
     suspend fun fetchWeightMap(repoId: String, indexPath: String): List<String> = withContext(Dispatchers.IO) {
@@ -308,8 +307,7 @@ object HuggingFaceMarketplace {
      * The tag list already read for this file and quant. Model Details uses it instead of
      * reading the header again. Size updates do not change the key.
      */
-    internal fun cachedModalities(repoId: String, variant: ModelVariant): List<String>? =
-        modalityCache[modalityKey(repoId, variant)]
+    internal fun cachedModalities(repoId: String, variant: ModelVariant): List<String>? = modalityCache[modalityKey(repoId, variant)]
 
     /**
      * Modalities for the selected file. The result card and Model Details both use this.
@@ -396,9 +394,8 @@ object HuggingFaceMarketplace {
         sections
     }
 
-    private fun isLitert(variant: ModelVariant, weightPath: String): Boolean =
-        variant.format.equals("LiteRT", ignoreCase = true) ||
-            weightPath.substringAfterLast('/').endsWith(".litertlm", ignoreCase = true)
+    private fun isLitert(variant: ModelVariant, weightPath: String): Boolean = variant.format.equals("LiteRT", ignoreCase = true) ||
+        weightPath.substringAfterLast('/').endsWith(".litertlm", ignoreCase = true)
 
     private fun isGgufWeight(variant: ModelVariant, weightPath: String): Boolean {
         val leaf = weightPath.substringAfterLast('/').substringBefore('?').lowercase()

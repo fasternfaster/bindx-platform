@@ -25,8 +25,7 @@ import org.bindx.runtime.common.ui.sizeTextToBytes
 import org.bindx.runtime.engine.HardwareAssetMatrix
 
 /** True when every model in the set is already installed, so the card shows `Suite Downloaded` instead of a download button. */
-fun curatedSetIsComplete(models: List<CatalogModel>, installedModelIds: Set<String>): Boolean =
-    models.all { it.id in installedModelIds }
+fun curatedSetIsComplete(models: List<CatalogModel>, installedModelIds: Set<String>): Boolean = models.all { it.id in installedModelIds }
 
 /**
  * Suite action: the queued download button, or `Suite Downloaded` once every model in the set is installed.

@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShortText
 import androidx.compose.material.icons.filled.AutoMode
@@ -60,6 +59,7 @@ import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.audio.AudioWaveformVisualizer
 import org.bindx.runtime.common.ui.chat.SnippetCapture
 import org.bindx.runtime.common.ui.chat.SnippetCaptureText
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 // STT playground UI (split from SttPlaygroundHarness.kt, Sprint 26).
 

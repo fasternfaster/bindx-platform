@@ -241,16 +241,27 @@ internal object HubSearch {
         val same = picked.map { it.path }.toSet() == variantPaths(variant).toSet()
         return variant.copy(
             downloadUrl = urlFor(repoId, primary.path, variant),
-            sizeBytes = if (bytes > 0L) bytes else if (same) variant.sizeBytes else 0L,
-            sizeText = if (bytes > 0L) sizeText(bytes) else if (same) variant.sizeText else "",
+            sizeBytes = if (bytes > 0L) {
+                bytes
+            } else if (same) {
+                variant.sizeBytes
+            } else {
+                0L
+            },
+            sizeText = if (bytes > 0L) {
+                sizeText(bytes)
+            } else if (same) {
+                variant.sizeText
+            } else {
+                ""
+            },
             packageFiles = picked.map { file ->
                 PackageFile(file.path, urlFor(repoId, file.path, variant), file.sizeBytes)
             },
         )
     }
 
-    fun treeUrl(repoId: String): String =
-        "https://huggingface.co/api/models/${repoId.trim().trim('/')}/tree/main?recursive=1"
+    fun treeUrl(repoId: String): String = "https://huggingface.co/api/models/${repoId.trim().trim('/')}/tree/main?recursive=1"
 
     /** File sizes from a Hub tree response. The list endpoint's siblings have names and no byte size. */
     fun parseTreeSizes(json: String): Map<String, Long> {
@@ -283,7 +294,9 @@ internal object HubSearch {
             val total = when {
                 sized.format == "GGUF" || (sized.format == "other chip" && isGgufLeaf(own.substringAfterLast('/').lowercase())) ->
                     weightShardBytes(own, sized, sizes)
+
                 sized.format == "LiteRT" || sized.format == "GGML" || sized.format == "other chip" -> ownSize
+
                 else -> {
                     val paths = buildList {
                         if (own.isNotEmpty()) add(own)
@@ -351,7 +364,9 @@ internal object HubSearch {
         for ((bytes, kind) in ordered) {
             when (kind) {
                 WeightKind.OTHER -> Unit
+
                 WeightKind.UNKNOWN -> blocked = true
+
                 WeightKind.TEXT_MODEL -> {
                     if (blocked) return RamFit.UNKNOWN
                     return if (overDeviceRam(bytes, ramBytes)) RamFit.OVER else RamFit.FITS
@@ -459,15 +474,13 @@ internal object HubSearch {
     }
 
     /** A GGUF that is only the vision tower, not a quant of a vision-capable model. */
-    private fun isVisionEncoderLeaf(leaf: String): Boolean =
-        TOKEN_VISION_ENCODER.containsMatchIn(leaf) || DEDICATED_VISION_FILE.containsMatchIn(leaf)
+    private fun isVisionEncoderLeaf(leaf: String): Boolean = TOKEN_VISION_ENCODER.containsMatchIn(leaf) || DEDICATED_VISION_FILE.containsMatchIn(leaf)
 
     /**
      * A page whose models were all larger than RAM. Follow the next cursor while this is true,
      * at most [EMPTY_PAGE_SKIPS] times.
      */
-    fun skipFilteredPage(rawCount: Int, fittedCount: Int, skipsUsed: Int, hasNext: Boolean): Boolean =
-        hasNext && rawCount > 0 && fittedCount == 0 && skipsUsed < EMPTY_PAGE_SKIPS
+    fun skipFilteredPage(rawCount: Int, fittedCount: Int, skipsUsed: Int, hasNext: Boolean): Boolean = hasNext && rawCount > 0 && fittedCount == 0 && skipsUsed < EMPTY_PAGE_SKIPS
 
     /**
      * Puts [model] in Hub page slot [index] and returns the rows already kept, in page order.
@@ -479,8 +492,7 @@ internal object HubSearch {
     }
 
     /** True when the selected package is larger than this phone's RAM. Equal sizes are not over. */
-    fun overDeviceRam(packageBytes: Long, ramBytes: Long): Boolean =
-        packageBytes > 0L && ramBytes > 0L && packageBytes > ramBytes
+    fun overDeviceRam(packageBytes: Long, ramBytes: Long): Boolean = packageBytes > 0L && ramBytes > 0L && packageBytes > ramBytes
 
     /**
      * Marks one variant Recommended.
@@ -501,6 +513,7 @@ internal object HubSearch {
     }
 
     /** File name, and the folder when [path] is nested. A root file has no folder. */
+
     /** The mmproj [PackageManifest.pairedProjectorPaths] selects for this quant. */
     fun projectorCompanion(variant: ModelVariant): PackageFile? {
         val files = variant.packageFiles.filter { file ->
@@ -521,10 +534,12 @@ internal object HubSearch {
         val weight = when {
             weightPath.isNotEmpty() && !GgufMetadata.isMmprojPath(weightPath) ->
                 listOf(PackageFile(weightPath, variant.downloadUrl, primaryWeightBytes(variant, weightPath)))
+
             variant.packageFiles.isEmpty() && variant.downloadUrl.isNotBlank() -> {
                 val name = variant.downloadUrl.substringBefore('?').substringBefore('#').substringAfterLast('/')
                 if (name.isEmpty()) emptyList() else listOf(PackageFile(name, variant.downloadUrl, weightBytes(variant)))
             }
+
             else -> emptyList()
         }
         val rest = variant.packageFiles.filter { file ->
@@ -706,14 +721,17 @@ internal object HubSearch {
                 val num = clean.removeSuffix("GB").trim().toDoubleOrNull() ?: return 0L
                 (num * 1024.0 * 1024.0 * 1024.0).toLong()
             }
+
             clean.endsWith("MB") -> {
                 val num = clean.removeSuffix("MB").trim().toDoubleOrNull() ?: return 0L
                 (num * 1024.0 * 1024.0).toLong()
             }
+
             clean.endsWith("KB") -> {
                 val num = clean.removeSuffix("KB").trim().toDoubleOrNull() ?: return 0L
                 (num * 1024.0).toLong()
             }
+
             else -> 0L
         }
     }
@@ -812,8 +830,7 @@ internal object HubSearch {
         return paths.sumOf { sizes[it] ?: 0L }
     }
 
-    private fun modelQuantBytes(variants: List<ModelVariant>): List<Long> =
-        variants.map { weightBytes(it) }.filter { it > 0L }
+    private fun modelQuantBytes(variants: List<ModelVariant>): List<Long> = variants.map { weightBytes(it) }.filter { it > 0L }
 
     private fun withSelection(model: CatalogModel, marked: List<ModelVariant>): CatalogModel {
         val selected = marked.firstOrNull { it.isDefault } ?: marked.firstOrNull()
@@ -879,8 +896,7 @@ internal object HubSearch {
         return isGgufLeaf(leaf) && !isSidecarGguf(path)
     }
 
-    private fun isGgufLeaf(leaf: String): Boolean =
-        leaf.endsWith(".gguf") || ".gguf.part" in leaf || ".gguf-split-" in leaf
+    private fun isGgufLeaf(leaf: String): Boolean = leaf.endsWith(".gguf") || ".gguf.part" in leaf || ".gguf-split-" in leaf
 
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 
