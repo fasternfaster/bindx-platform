@@ -41,16 +41,19 @@ internal object Lfm3Family {
         }
     }
 
-    /** The `tokenizer.chat_templates` entry a live speech-in session needs (SPEC STT-05.2). */
-    const val LIVE_ASR_TEMPLATE = "asr"
+    /**
+     * The live system prompt. A pack whose weights ship a named `asr` chat template carries its own
+     * (`tokenizer.chat_template.asr`); LFM3-Omni does not, and Liquid's Omni modeling code still
+     * implements `transcribe_live` with the same chunked layout, so the prompt is this literal.
+     */
+    const val LIVE_ASR_PROMPT = "Perform live ASR."
 
     /**
-     * True when the pack recognises speech while it arrives: [variant] hears (its mmproj carries the audio
-     * encoder) and its weights ship the live mode in [chatTemplates]. LFM3-Audio does, LFM3-Omni ships no `asr`
-     * template and stays the silent whole-clip turn.
+     * True when the pack can recognise speech while it arrives. The encoder is the question, not the
+     * chat template: every LFM3 variant that hears (`AUDIO`, `OMNI`) carries the same causal audio
+     * encoder, so all of them stream. A pack without an audio encoder does not.
      */
-    fun hearsLive(variant: Variant?, chatTemplates: List<String>): Boolean =
-        variant != null && variant.needsAudio && LIVE_ASR_TEMPLATE in chatTemplates
+    fun hearsLive(variant: Variant?): Boolean = variant != null && variant.needsAudio
 
     /** Why [variant] cannot run with the paired mmproj ([projectorName] null = none in the folder), or null. */
     fun projectorProblem(

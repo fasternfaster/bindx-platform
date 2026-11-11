@@ -85,14 +85,14 @@ class LiveAsrCapabilityTest {
     }
 
     @Test
-    fun audioHearsLiveAndOmniDoesNot() {
-        val audio = listOf("tts", "asr")
-        val omni = listOf("tts")
-        assertTrue(Lfm3Family.hearsLive(Variant.AUDIO, audio))
-        assertTrue(Lfm3Family.hearsLive(Variant.OMNI, audio))
-        assertFalse("Omni ships no asr template today", Lfm3Family.hearsLive(Variant.OMNI, omni))
-        assertFalse(Lfm3Family.hearsLive(Variant.TEXT, audio))
-        assertFalse(Lfm3Family.hearsLive(Variant.VL, audio))
-        assertFalse(Lfm3Family.hearsLive(null, audio))
+    fun everyVariantThatHearsStreamsAndTheRestDoNot() {
+        // Capability is the encoder. Liquid's Omni modeling code implements transcribe_live with the same
+        // [A x 12] text<|text_end|> layout as LFM3-Audio; only the named asr template is missing there.
+        assertTrue(Lfm3Family.hearsLive(Variant.AUDIO))
+        assertTrue(Lfm3Family.hearsLive(Variant.OMNI))
+        assertFalse(Lfm3Family.hearsLive(Variant.TEXT))
+        assertFalse(Lfm3Family.hearsLive(Variant.VL))
+        assertFalse(Lfm3Family.hearsLive(null))
+        assertEquals("Perform live ASR.", Lfm3Family.LIVE_ASR_PROMPT)
     }
 }
