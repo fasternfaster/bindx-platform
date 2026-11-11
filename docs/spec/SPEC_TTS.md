@@ -60,7 +60,7 @@ Raw Response Tokens (TEXT_LLM / Markdown)
 
 ## TTS-01 Deterministic Engine Invariants & Hardcoded Safeguards
 ###### req-tts-01
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-01) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Deterministic engine safeguards preventing nonsensical pronunciation bugs; hardcoded into tokenization & preprocessing with zero user toggle.
 **Summary:** Out-of-Vocabulary (OOV) Non-Dictionary Token Invariants & Safeguards

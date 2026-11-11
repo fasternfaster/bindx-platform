@@ -96,15 +96,15 @@ graph TD
 
 ### SPOKE-01.7 Follow-the-stream scroll
 ###### req-spoke-01-7
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-7) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-7) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Lev 2026-10-08: while tokens stream, keep the bottom in view if the user is already following it. A manual scroll-up holds position. 2026-10-09: while following, the live timer stays put as lines are added; the growth is taken in the same layout pass. JVM: `FollowStreamTest`. Phone check is still open.
+**Notes:** Lev 2026-10-08: while tokens stream, keep the bottom in view if the user is already following it. A manual scroll-up holds position. 2026-10-09: while following, the live timer stays put as lines are added; the growth is taken in the same layout pass. JVM: `FollowStreamTest`. Phone check 2026-11-11.
 **Summary:** Follow-the-stream transcript scroll
 *   **Follow-the-stream scroll ([`SPOKE-01.7`](#req-spoke-01-7)):** While an assistant turn is streaming, the transcript keeps the newest text in view. Each token, thinking delta, or growth of that bubble scrolls to the bottom when the user is already following the bottom. A manual scroll upward leaves the position alone until the user returns to the bottom. While that follow is on, the live in-bubble timer stays in one place as lines are added. The new height is added to the scroll offset in that same layout pass, so the timer does not jump down and then back up.
 
 ### SPOKE-01.8 Liveness-gated turn watchdog
 ###### req-spoke-01-8
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-8) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-8) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Override Lev 2026-10-08: a live load, think, or reply outruns the 300s text, 120s vision, and 60s image walls. Cancel only after the silence window with no heartbeat, token, partial, thinking, or diffusion progress. Do not tear down the worker. Phone: long paste died before the first token; some long replies were cut off.
 *   **Liveness-gated turn watchdog ([`SPOKE-01.8`](#req-spoke-01-8)):** While the inference worker is alive, Spoke does not abort the turn and does not tear the worker down. Alive means a fresh worker heartbeat ([`IPC-01.2.1`](SPEC_IPC.md#req-ipc-01-2-1)), token, partial, thinking output, or diffusion progress. A long prompt that has not produced a first token yet, and a long reply that is still generating, both run to completion. That outruns the text 300s wall, the vision-describe 120s wall, and the image 60s wall. Spoke cancels only after silence: no heartbeat, token, partial, thinking, or diffusion progress for the existing idle window (35s on text and vision describe; the image idle value already in `InferenceCoordinator`). The 5s client-stall pipe write timeout and the 60s idle eviction between requests stay. Phone 2026-10-08: a long pasted query was cut off before the first token, and some long replies were cut off mid-answer.
@@ -118,9 +118,9 @@ graph TD
 
 ### SPOKE-01.10 User stop keeps the partial reply
 ###### req-spoke-01-10
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-10) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-10) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Lev 2026-10-15: Stop must not replace a partial answer with the stop line. JVM: `StoppedGenerationTest`. Phone check is still open.
+**Notes:** Lev 2026-10-15: Stop must not replace a partial answer with the stop line. JVM: `StoppedGenerationTest`. Phone check 2026-11-11.
 **Summary:** User Stop Keeps the Partial Reply
 *   **User stop keeps the partial reply ([`SPOKE-01.10`](#req-spoke-01-10)):** When the user stops a text or vision turn, Spoke keeps the answer tokens and the thinking text already on that bubble. It appends `(Generation stopped)` after the partial answer. A turn with no answer yet is that line alone, and its thinking block stays open. The bubble is not an error. A stopped image turn that has no saved file drops the preview link and shows the stop line, because those preview files are deleted. Calling stop again does not stack the line.
 
@@ -341,7 +341,7 @@ flowchart TD
 
 ## SPOKE-12 Scroll Position Indicator
 ###### req-spoke-12
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-12) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-12) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Display only. The mark sits in the trailing gutter. A lazy list uses each row's measured height. Scrolling stays on the content, and follow-the-stream ([`SPOKE-01.7`](#req-spoke-01-7)) is unchanged.
 **Summary:** Thin Scroll Position Indicator
@@ -352,7 +352,7 @@ A thin indicator on the trailing edge of a vertical scroll pane or a multi-line 
 
 ## SPOKE-13 Compact Switch
 ###### req-spoke-13
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-13) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-13) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Visual only. Each switch keeps the behavior already specified for that control.
 **Summary:** Compact Themed Switch

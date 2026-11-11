@@ -109,7 +109,7 @@ Cloud fallback inference is completely physically isolated from the runtime daem
 
 ## SEC-05 Hub Modality Permission Defaults & Master Kill Switches
 ###### req-sec-05
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-05) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-05) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SEC-005`](../TESTING.md#1-security--authentication-test-cases-sec)
 **Notes:** Settings toggle: grant-all vs ask-each[cite: [5](../TRACE.md#cite-5)]
 **Cites:** [cite: [5](../TRACE.md#cite-5)]

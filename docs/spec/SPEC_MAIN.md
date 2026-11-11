@@ -106,7 +106,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   [`SEC-02`](SPEC_SEC.md#req-sec-02) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-02): Cryptographic Calling App Verification (`Binder.getCallingUid()` and SHA-256 certificate validation)[cite: [3](#cite-3)].
 *   [`SEC-03`](SPEC_SEC.md#req-sec-03) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-03): Dynamic Modality Consent Escalation (full-width bottom-sheet dialog; Session, 24h, or Always grants; per-app revocation)[cite: [2](#cite-2), [10](#cite-10)].
 *   [`SEC-04`](SPEC_SEC.md#req-sec-04) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-04): Signature Cloud Gateway Bridge (`org.bindx.manager.permission.BIND_CLOUD`, privacy badging). Web adapters (`SEC-04.1` Gemini, `SEC-04.2` OpenAI-compatible, including a LAN base URL) run in the manager. The daemon still has no `INTERNET` permission[cite: [3](#cite-3), [10](#cite-10)].
-*   [`SEC-05`](SPEC_SEC.md#req-sec-05) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-05): Hub Modality Permission Defaults (Settings toggle for grant-all vs ask-each modality)[cite: [5](#cite-5)].
+*   [`SEC-05`](SPEC_SEC.md#req-sec-05) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-05): Hub Modality Permission Defaults (Settings toggle for grant-all vs ask-each modality)[cite: [5](#cite-5)].
 *   [`SEC-06`](SPEC_SEC.md#req-sec-06) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-06): Install-Time Opt-In Anonymous Telemetry & Hardened Model Manager Bridge (anonymized device/model performance metrics and crash logs; zero prompt/response leakage; strictly sent via Model Manager; zero internet in daemon).
 *   [`SEC-07`](SPEC_SEC.md#req-sec-07) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07): SDK-Owned Permission Revoke & Re-Ask Across Modalities (SDK detects had-granted-then-revoked, re-ask popup, fail-stop so never stuck Transcribing/Generating; apps degrade via regular SDK callback only; first-launch onboarding not SDK-owned)[cite: [5](#cite-5)].
 
@@ -122,7 +122,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   [`ENG-07`](SPEC_ENG.md#req-eng-07) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07): Additive Model Residency & 60s Idle Eviction (warm LLM + Piper co-residency; 60s idle timeout clamped 30-120s; fail-loud OrtSession invalidation on OOM; no mid-generation LLM eviction)[cite: [6](#cite-6), [8](#cite-8)].
 *   [`ENG-08`](SPEC_ENG.md#req-eng-08) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-08): Android 15+ 16 KB Page Alignment (`-Wl,-z,max-page-size=16384` for `0x4000` LOAD align, `useLegacyPackaging = false`, CMake `GGML_OPENMP OFF` avoiding 4KB `libomp.so`)[cite: [6](#cite-6)].
 *   [`ENG-10`](SPEC_ENG.md#req-eng-10) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-10): Vector Embeddings Axis (`all-MiniLM-L6-v2`, `bge-micro` for local semantic search)[cite: [10](#cite-10)].
-*   [`ENG-13`](SPEC_ENG.md#req-eng-13) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-13): Multi-Model Benchmark Harness (Manager comparative testing for tok/s, TTFT, series load/unload, blind tests)[cite: [10](#cite-10)].
+*   [`ENG-13`](SPEC_ENG.md#req-eng-13) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-13): Multi-Model Benchmark Harness (Manager comparative testing for tok/s, TTFT, series load/unload, blind tests)[cite: [10](#cite-10)].
 *   [`ENG-14`](SPEC_ENG.md#req-eng-14) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-14): System 1 Decision Runtime. Local Apache-2.0 Laya encoder. Modality `SYSTEM_1` returns a choice, a score, or a calibrated yes/no, not chat tokens.
 *   [`ENG-16`](SPEC_ENG.md#req-eng-16) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-16): Model Tuning: Acceleration Cards & Sampling Controls.
 
@@ -134,11 +134,11 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 
 ### Domain: Speech-to-Text Recognition (`STT`)
 *   [`STT-01`](SPEC_STT.md#req-stt-01) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-stt-01): Acoustic Tokenization Standards & Linguistic Normalization (Vocabulary mapping, blank token decoding, Inverse Text Normalization, OOV subword decomposition).
-*   [`STT-02`](SPEC_STT.md#req-stt-02) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-02): Streaming Speech-to-Text (Sherpa-ONNX Zipformer / RNN-T, <250ms partial latency; batch Whisper deprecated for live voice)[cite: [1](#cite-1), [10](#cite-10)].
+*   [`STT-02`](SPEC_STT.md#req-stt-02) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-02): Streaming Speech-to-Text (Sherpa-ONNX Zipformer / RNN-T, <250ms partial latency; batch Whisper deprecated for live voice)[cite: [1](#cite-1), [10](#cite-10)].
 *   [`STT-03`](SPEC_STT.md#req-stt-03) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-03): Speech Input UX.
 
 ### Domain: Neural Speech Synthesis (`TTS`)
-*   [`TTS-01`](SPEC_TTS.md#req-tts-01) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01): Out-of-Vocabulary (OOV) Non-Dictionary Token Invariants & Safeguards (Hardcoded deterministic engine invariants for linguistic integrity).
+*   [`TTS-01`](SPEC_TTS.md#req-tts-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-01): Out-of-Vocabulary (OOV) Non-Dictionary Token Invariants & Safeguards (Hardcoded deterministic engine invariants for linguistic integrity).
 *   [`TTS-02`](SPEC_TTS.md#req-tts-02) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-tts-02): Contextual Pronunciation User Preferences & Presets (Configurable settings flags and preset profiles for Casual, Developer, and Accessibility listeners).
 *   [`TTS-03`](SPEC_TTS.md#req-tts-03) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-03): Offline Neural Speech Synthesis (Piper ONNX runtime, raw G2P prosody, warm OrtSession, sentence streaming)[cite: [6](#cite-6), [7](#cite-7), [10](#cite-10)].
 *   [`TTS-04`](SPEC_TTS.md#req-tts-04) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-04): Mid-Gen Streaming TTS Budget (`OVERLAP`/`SERIAL`/`DEGRADED`).
@@ -152,7 +152,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 
 ### Domain: Vision Understanding (`VIS`)
 *   [`VIS-01`](SPEC_VISION.md#req-vis-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-01): Multimodal Vision Projector Runtimes.
-*   [`VIS-03`](SPEC_VISION.md#req-vis-03) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-vis-03): Modality Pipeline Routing: Linked vs. Decoupled Tool Delegation.
+*   [`VIS-03`](SPEC_VISION.md#req-vis-03) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-03): Modality Pipeline Routing: Linked vs. Decoupled Tool Delegation.
 *   [`VIS-04`](SPEC_VISION.md#req-vis-04) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-vis-04): Session Image Memory & KV-Cache Prefill.
 *   [`VIS-05`](SPEC_VISION.md#req-vis-05) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-05): Client Media Ingestion, Previews & Storage Invariants.
 
@@ -181,8 +181,8 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   [`SPOKE-07`](SPEC_SPOKE.md#req-spoke-07) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07): Multimodal Voice HUD Action Hooks (camera capture and SAF document attachment directly from live voice overlay)[cite: [10](#cite-10)].
 *   [`SPOKE-09`](SPEC_SPOKE.md#req-spoke-09) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-09): Automatic Crash Logging (uncaught Java/Kotlin + native crashes for Runtime and Spoke Chat; local retain + optional export)[cite: [10](#cite-10)].
 *   [`SPOKE-11`](SPEC_SPOKE.md#req-spoke-11) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-11): Context Window Management: Inference-Driven Compaction.
-*   [`SPOKE-12`](SPEC_SPOKE.md#req-spoke-12) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-12): Thin scroll position indicator on vertical scroll panes and multi-line text fields. Display only. It sits in the trailing gutter and does not take touch.
-*   [`SPOKE-13`](SPEC_SPOKE.md#req-spoke-13) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-13): Compact switch. One short track for every on/off control. Off is slate. On is the Inspector session-badge cyan. Visual only.
+*   [`SPOKE-12`](SPEC_SPOKE.md#req-spoke-12) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-12): Thin scroll position indicator on vertical scroll panes and multi-line text fields. Display only. It sits in the trailing gutter and does not take touch.
+*   [`SPOKE-13`](SPEC_SPOKE.md#req-spoke-13) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-13): Compact switch. One short track for every on/off control. Off is slate. On is the Inspector session-badge cyan. Visual only.
 
 ### Domain: Multi-Level Conversation Inspector & Observability (`INSP`)
 *   [`INSP-01`](SPEC_INSPECTOR.md#req-insp-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-01): 3-Level Conversation Inspector (App Rollup -> Session Browser -> Turn Audit, `<think>` toggle, tokens/sec metrics, audio hint parsing skipping whitespace after `file:`, `recordSpokeAudit`). Audit capture is per app and off for an app authorized after [`INSP-01.4`](SPEC_INSPECTOR.md#req-insp-01-4)[cite: [6](#cite-6), [10](#cite-10)].

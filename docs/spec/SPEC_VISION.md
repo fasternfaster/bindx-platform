@@ -126,9 +126,9 @@ Vision-language models run through paired projector (`mmproj`) loading, the nati
 
 ## VIS-03 Modality Pipeline Routing: Linked vs. Decoupled Tool Delegation
 ###### req-vis-03
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-vis-03) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-03) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Status from evidence: linked vs. decoupled routing is in progress. / Pipeline panel: linked multimodal evaluation vs. decoupled two-pass vision tool delegation.
+**Notes:** Manual test 2026-11-11. Linked multimodal evaluation versus decoupled two-pass vision tool delegation.
 BindX provides dual routing architectures for processing visual information:
 
 ```mermaid

@@ -351,14 +351,14 @@ Verified for devices with 2.5 GB to 4 GB RAM and $<1\text{ GB}$ total storage fo
 
 ### AST-03.3 In-App Manager (`bindx-ui`)
 ###### req-ast-03-3
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-03-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** In-app marketplace browser with background download service.
 **Summary:** Manager In-App 1-Tap Downloader & Notifications
 
 #### AST-03.3.1 Modality Compatibility Filter Table
 ###### req-ast-03-3-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-3-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-03-3-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** The compatible search applies a row only after that row's filters have been tried against the Hub and the hits are files BindX can load. Tried 2026-11-09. Text, vision, speech-to-text, and text-to-speech kept loadable files. Text-to-image and image edit stayed unset.
 **Summary:** Modality Compatibility Filter Table
@@ -379,7 +379,7 @@ Phonon in this runtime is `flow_lm.onnx` plus `mimi_decoder.onnx`. The public Ph
 
 #### AST-03.3.2 Compatible Hub Search
 ###### req-ast-03-3-2
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-3-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03-3-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** The catalog stays a local list on the BindX tab. Each modality tab sends one Hub request.
 **Summary:** Compatible Hugging Face Search
@@ -387,7 +387,7 @@ Phonon in this runtime is `flow_lm.onnx` plus `mimi_decoder.onnx`. The public Ph
 
 #### AST-03.3.3 Hub Pagination and Sort
 ###### req-ast-03-3-3
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-3-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03-3-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** The installed Models tab sort in [`AST-05.3.1`](#req-ast-05-3-1) is a different list and keeps its keys.
 **Summary:** Hugging Face Pagination and Sort
@@ -395,7 +395,7 @@ Phonon in this runtime is `flow_lm.onnx` plus `mimi_decoder.onnx`. The public Ph
 
 #### AST-03.3.4 Live Result Cards
 ###### req-ast-03-3-4
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-3-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03-3-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** List siblings have filenames and no byte size. A visible card reads that repository's file tree for the quant sizes. The RAM figure stays off until a size is known. The result card and Model Details read the weight GGUF header for text, the paired mmproj for vision, speech-in, and speech-out, and the `.litertlm` header for its sections. Video comes from the chat template. Model Details reuses the card's result for the same file and quant.
 **Summary:** Live Hugging Face Cards from Model Info
@@ -403,7 +403,7 @@ Phonon in this runtime is `flow_lm.onnx` plus `mimi_decoder.onnx`. The public Ph
 
 #### AST-03.3.5 Download Package Manifest
 ###### req-ast-03-3-5
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-03-3-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03-3-5) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** A model in model_catalog.json, including a starter model, stays one tap. A live model that is not in that catalog confirms the file list first. The companion mmproj is the quant match, else one unquantized projector, else the only projector, else F16, then BF16, then F32.
 **Summary:** Editable Download Package Manifest
@@ -411,7 +411,7 @@ Phonon in this runtime is `flow_lm.onnx` plus `mimi_decoder.onnx`. The public Ph
 
 ### AST-03.4 Automated ADB Starter Ingestion (`install-and-run.bat`)
 ###### req-ast-03-4
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Isolates models with companion artifacts (projectors, configs) into dedicated folders.
 **Summary:** Folder-Organized Model Acquisition & Companion Isolation

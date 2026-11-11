@@ -370,7 +370,7 @@ Vector embeddings runtime (`all-MiniLM-L6-v2`, `bge-micro`) for local semantic s
 
 ## ENG-13 Multi-Model Benchmark Harness
 ###### req-eng-13
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-13) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-13) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-013`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** BindX Manager comparative evaluator[cite: [10](../TRACE.md#cite-10)]
 **Cites:** [cite: [10](../TRACE.md#cite-10)]
@@ -378,14 +378,14 @@ Vector embeddings runtime (`all-MiniLM-L6-v2`, `bge-micro`) for local semantic s
 
 ### ENG-13.1 Model Manager Test & Benchmark Workspace
 ###### req-eng-13-1
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-13-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-13-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-013`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** [Sprint 22](../sprints/SPRINT_22.md): Model Manager Test workspace and navigation.
 *   **Model Manager Test & Benchmark Workspace ([`ENG-13.1`](#req-eng-13-1)):** A dedicated top-level navigation section ("Test" or "Benchmark") within BindX Model Manager (`bindx-ui`) providing integrated access to single-model validation (Playground) and multi-model comparative benchmarking across installed models.
 
 ### ENG-13.2 Standalone Single-Model Testing (Playground)
 ###### req-eng-13-2
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-13-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-13-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-013`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** [Sprint 22](../sprints/SPRINT_22.md): Modality-specific playground with live metrics, multi-turn text, and no spoke pipeline.
 *   **Standalone Single-Model Testing Playground ([`ENG-13.2`](#req-eng-13-2)):** Interactive test interface for individual models displaying real-time execution metrics (TTFT, tok/s, total tokens, duration, peak RSS) similar to Spoke Chat, adapted to five distinct modality workflows:
@@ -471,16 +471,16 @@ Vector embeddings runtime (`all-MiniLM-L6-v2`, `bge-micro`) for local semantic s
 
 ### ENG-16.3 Model Tuning & Sampling Controls
 ###### req-eng-16-3
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-16-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-16-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Collapsible sections are in progress under ENG-16.3.1. Sampling steps, numeric entry, and the context-budget warning are shipped.
+**Notes:** Manual test 2026-11-11. Collapsible sections, sampling steps, numeric entry, and the context-budget warning.
 **Summary:** Model Tuning & Sampling Controls UI Redesign
 
 #### ENG-16.3.1 UI Hierarchy & Progressive Disclosure
 ###### req-eng-16-3-1
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-16-3-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-16-3-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** In progress. Three collapsible sections. Core Generation and Hardware & Memory start open. Sampling Parameters starts closed.
+**Notes:** Manual test 2026-11-11. Three collapsible sections. Core Generation and Hardware & Memory start open. Sampling Parameters starts closed.
 **Summary:** Collapsible sections (Core Generation, Sampling Parameters, Hardware & Memory)
 *   **UI Hierarchy & Progressive Disclosure ([`ENG-16.3.1`](#req-eng-16-3-1)):** The tuning sheet groups its controls into collapsible sections named Core Generation, Sampling Parameters, and Hardware & Memory. Core Generation and Hardware & Memory start open. Sampling Parameters starts closed. The context slider, its numeric entry, and the context-budget warning stay as they are inside Hardware & Memory.
 *   **Model Details:** On the tuning sheet's enable row, between the enable switch and the rename button, the sheet shows the BindX Model Manager icon and the label "Model Details". Tapping it opens the catalog card whose file SHA-256 is the SHA-256 of this file. The catalog digest is the Hugging Face LFS oid (`sha256` on the catalog model and on each package file). The phone hashes each weight once, caches the digest against the file length, and reports `fileSha256s` with the model. A catalog id match still counts as installed. A digest match counts as installed even when the names differ. When the digest is not in the catalog, the sheet still opens a details card for that installed file. A Model Manager download saves `hf_repo` and `download_url` in the sidecar, and the card opens that Hugging Face repo. When the sidecar has no repo, Model Manager searches Hugging Face by the weight filename and keeps a repo whose LFS oid equals this file. The most-downloaded match is the one shown, and that repo and download URL are written into the sidecar beside the weight so the next open does not search again. When none match, the card uses the file's name, modality, size, and format. When Model Manager is not installed, the control opens the install page.

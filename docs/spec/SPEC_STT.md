@@ -82,7 +82,7 @@ Sherpa-ONNX streaming Zipformer / RNN-T models combine three distinct neural com
 
 ## STT-02 Streaming Speech-to-Text Core Runtime
 ###### req-stt-02
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-02) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-02) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-003`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Sprint 2 focus; replaces batch Whisper[cite: [1](../TRACE.md#cite-1)]
 **Cites:** [cite: [1](../TRACE.md#cite-1), [10](../TRACE.md#cite-10)]
@@ -99,7 +99,7 @@ The core interactive speech recognition pipeline in BindX operates as a real-tim
 
 ### STT-02.2 Latency Budget & Streaming Endpointing
 ###### req-stt-02-2
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-02-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-02-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-003`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Real-time partials emitted to voice HUD
 **Summary:** Sub-250ms Partial Word Transcription Streaming
@@ -115,7 +115,7 @@ The core interactive speech recognition pipeline in BindX operates as a real-tim
 
 ### STT-02.4 Sherpa Bundle Directory Load Contract
 ###### req-stt-02-4
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-02-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-02-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-003`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Catalog URI = pack root for loadFromDir
 *   **Sherpa Bundle Directory Load Contract ([`STT-02.4`](#req-stt-02-4)):** Catalog entities produced by [`AST-01.5`](SPEC_AST.md#req-ast-01-5) expose a **directory URI** (pack root) so `SherpaSttEngine.loadFromDir` / `loadExplicit` resolve encoder, decoder, joiner, and tokens together. Never pass a lone component `.onnx` URI as the model identity for streaming STT.
@@ -124,14 +124,14 @@ The core interactive speech recognition pipeline in BindX operates as a real-tim
 
 ## STT-03 Speech Input UX
 ###### req-stt-03
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-03) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-03) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Parent for the speech-input UX children moved from `SPOKE-07` (Sprint 10). State derived from children (all Shipped, Unverified).
+**Notes:** Parent for the speech-input UX children moved from `SPOKE-07` (Sprint 10). Manual test 2026-11-11. [`STT-03.14.1`](#req-stt-03-14-1) stays Unverified.
 Parent for the Spoke speech-input UX requirements shipped in Sprint 10: batch transcription vs. live voice with the audio scrubber ([`STT-03.14`](#req-stt-03-14), [`STT-03.14.1`](#req-stt-03-14-1)) and dictation hold-for-review with platform speech cards ([`STT-03.15`](#req-stt-03-15)).
 
 ### STT-03.14 Batch Transcription vs. Live Voice & Audio Scrubber
 ###### req-stt-03-14
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-03-14) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-03-14) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Sprint 10 (promoted from Sprint 18; Lev scope lock 2026-10-06 keeps platform rows, audio toggle, Gemma chunking): Separates Streaming STT from Batch STT scrubber; Gboard-style hold/stage-for-review (composer+clip, no auto-send); BindX STT when model selected, platform STT fallback if none.
 **Summary:** Speech-In Transcription Tool Separation
@@ -151,7 +151,7 @@ BindX enforces strict architectural separation between real-time streaming speec
 
 ### STT-03.15 Spoke Dictation Hold-for-Review & Composer Staging
 ###### req-stt-03-15
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-03-15) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-03-15) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Sprint 10 (in-scope, not deferred): Always offers platform STT/TTS rows beside BindX models with privacy notices; platform STT is the fallback when no BindX STT model is selected.
 **Summary:** Platform Speech Cards with Privacy Notices
