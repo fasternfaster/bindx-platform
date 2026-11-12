@@ -39,6 +39,7 @@ class LlamaLiveSttEngine(private val llama: LlamaEngine) : StreamingSttEngine {
         }
         when (llama.ensureResident(weights, projector)) {
             LlamaEngine.ResidentOutcome.RESIDENT, LlamaEngine.ResidentOutcome.LOADED_NOW -> Unit
+
             LlamaEngine.ResidentOutcome.FAILED -> {
                 reason = llama.lastLoadError ?: "${dir.name} did not load"
                 return false

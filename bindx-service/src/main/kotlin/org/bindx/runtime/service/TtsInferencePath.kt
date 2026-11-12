@@ -11,6 +11,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.bindx.core.BindXError
+import org.bindx.core.ExecutionMode
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.runtime.BindXApplication
@@ -205,6 +206,9 @@ internal class TtsInferencePath(
                         val ttftMs = audit?.optLong("ttftMs") ?: 0L
                         val coldLoad = audit?.optBoolean("coldLoad") ?: false
                         ttsWarm.modelId = audit?.optString("modelId").orEmpty().ifBlank { modelId }
+                        if (request.executionMode != ExecutionMode.PRELOAD) {
+                            recordTurnTokens(app, recordAppTokens, appInfo, (promptTokens + completionTokens).toLong(), tag)
+                        }
                         writeAudit(
                             request,
                             appInfo,
@@ -215,7 +219,6 @@ internal class TtsInferencePath(
                             route,
                             end.durationMs,
                         )
-                        recordTurnTokens(app, recordAppTokens, appInfo, (promptTokens + completionTokens).toLong(), tag)
                         activeJobs.remove(request.requestId)
                         callback.onComplete(
                             finishReason = "STOP",
@@ -276,6 +279,7 @@ internal class TtsInferencePath(
         route: String,
         durationMs: Long,
     ) {
+        if (!request.writesInspectorRow()) return
         val canonicalSessionId = CanonicalSessionId.canonicalize(
             callingUid = android.os.Binder.getCallingUid(),
             packageName = appInfo.packageName,

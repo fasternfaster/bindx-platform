@@ -59,6 +59,8 @@ internal object GgufMetadata {
      * A parsed mmproj wins for vision, speech-in, and speech-out. A parsed weight header sets text.
      * Otherwise a parsed `.litertlm` header replaces [fallback].
      * When neither file can be read, [fallback] stays and a video template adds VIDEO.
+     * A read mmproj adds VIDEO only when it has a vision encoder. LFM3-Audio shares the
+     * family template, which names video, and its projector does not.
      */
     fun fileModalities(
         weightPath: String,
@@ -95,6 +97,8 @@ internal object GgufMetadata {
      * Modalities from an mmproj header. [header] null keeps [fallback], and a video template adds VIDEO.
      * A parsed mmproj replaces the fallback for the encoder bools. Text comes from [model].
      * When [model] was not read, a parsed mmproj still treats a non-projector weight as text.
+     * Video frames use the vision encoder, so a parsed projector without one does not gain VIDEO
+     * from a shared chat template.
      */
     fun detailModalities(
         weightPath: String,
@@ -103,18 +107,18 @@ internal object GgufMetadata {
         fallback: List<String>,
         model: ModelHeader? = null,
     ): List<String> {
-        val video = !chatTemplate.isNullOrEmpty() && seesVideo(chatTemplate)
+        val templateSaysVideo = !chatTemplate.isNullOrEmpty() && seesVideo(chatTemplate)
         val text = weightIsText(weightPath, header, model)
         if (header == null) {
             val tags = fallback.toMutableList()
-            if (video) tags += "VIDEO"
+            if (templateSaysVideo) tags += "VIDEO"
             if (text) tags += "TEXT_LLM"
             return ordered(tags)
         }
         val tags = mutableListOf<String>()
         if (text) tags += "TEXT_LLM"
         if (header.vision) tags += "VISION"
-        if (video) tags += "VIDEO"
+        if (header.vision && templateSaysVideo) tags += "VIDEO"
         if (header.audio) tags += "STT"
         if (header.genAudio) tags += "TTS"
         return ordered(tags)

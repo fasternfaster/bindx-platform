@@ -654,7 +654,10 @@ fun ChatScreen(
                         },
                         isPhononModel = isPhonon,
                         supportsMixedAudio = isMixedCapable,
-                        onDismiss = { ttsOptionsModel = null },
+                        onDismiss = {
+                            ttsOptionsModel = null
+                            viewModel.scheduleModelPreload(force = true)
+                        },
                     )
                 }
 

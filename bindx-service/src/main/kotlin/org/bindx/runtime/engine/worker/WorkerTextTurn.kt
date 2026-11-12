@@ -11,12 +11,14 @@ import org.bindx.core.AudioMemoryHelper
 import org.bindx.core.BindXError
 import org.bindx.core.DiffusionPreview
 import org.bindx.core.DiffusionProgress
+import org.bindx.core.ExecutionMode
 import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.GeneratedImage
 import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Lane2WriteTimeoutException
+import org.bindx.core.Modality
 import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
 import org.bindx.runtime.common.NonThinkingStream
@@ -38,6 +40,7 @@ import org.bindx.runtime.engine.VisionImage
 import org.bindx.runtime.service.AdaptiveTokenMicroBatcher
 import org.bindx.runtime.service.LargePromptFrame
 import org.bindx.runtime.service.VideoInGate
+import org.bindx.runtime.storage.Lfm3Family
 import org.bindx.runtime.storage.SafModelLoader
 import org.json.JSONObject
 
@@ -302,6 +305,10 @@ internal class WorkerTextTurn(
                     )
                     return
                 }
+            }
+            if (request.executionMode == ExecutionMode.PRELOAD) {
+                finishPreload(request, writer, events, spec, activeLlama, started, cold, loadDurationMs, actualBackend, isCancelled)
+                return
             }
             if (images.isNotEmpty()) {
                 val canSee = activeLiteRt != null || (activeLlama != null && activeLlama.hasVisionProjector())
@@ -619,6 +626,74 @@ internal class WorkerTextTurn(
             } catch (_: Exception) {
             }
         }
+    }
+
+    /**
+     * The weights are resident. A speech-in preload also builds the audio encoder and drops the
+     * session it opened so the microphone can start one of its own. A speech-out preload speaks
+     * one short phrase and discards it, which is what builds the speech graph.
+     */
+    private fun finishPreload(
+        request: InferenceRequest,
+        pipe: TokenPipeWriter?,
+        events: WorkerTurnEvents,
+        spec: WorkerLoadSpec,
+        llama: LlamaEngine?,
+        started: Long,
+        cold: Boolean,
+        loadDurationMs: Long,
+        backend: String,
+        isCancelled: () -> Boolean,
+    ) {
+        if (pipe == null) {
+            fail(null, events, BindXError.ERROR_INTERNAL, "Token pipe was not handed to the worker.")
+            return
+        }
+        if (isCancelled()) throw CancellationException("Preload stopped")
+        if (request.modality.equals(Modality.STT, ignoreCase = true) && llama != null) {
+            val startedAsr = llama.startLiveAsr(Lfm3Family.LIVE_ASR_PROMPT)
+            val asrError = if (startedAsr) "" else llama.liveAsrError()
+            if (startedAsr) llama.cancelLiveAsr()
+            if (!LiveAsrPreload.warmed(startedAsr, asrError)) {
+                fail(pipe, events, BindXError.ERROR_INTERNAL, asrError.ifBlank { "Speech-in did not warm up." })
+                return
+            }
+            Log.i(tag, "TEST_PRELOAD_STT model=${spec.modelId} streaming=$startedAsr")
+        }
+        if (isCancelled()) throw CancellationException("Preload stopped")
+        if (request.modality.equals(Modality.TTS, ignoreCase = true) && llama != null) {
+            Log.i(tag, "TEST_PRELOAD_TTS model=${spec.modelId} cold=$cold")
+            speakOut(
+                request,
+                llama,
+                request.prompt.ifBlank { "Hi." },
+                request.systemPrompt,
+                spec,
+                pipe,
+                events,
+                started,
+                cold,
+                loadDurationMs,
+                isCancelled,
+            )
+            return
+        }
+        Log.i(tag, "TEST_PRELOAD_DONE modality=${request.modality} model=${spec.modelId} cold=$cold loadMs=$loadDurationMs")
+        emit(events, InferenceStatus.IDLE, spec, "", "", started)
+        pipe.close()
+        val audit = JSONObject()
+            .put("responseText", "")
+            .put("completionTokens", 0)
+            .put("contextTokens", 0)
+            .put("finishReason", EngineTurnCounts.FINISH_STOP)
+            .put("prefillMs", 0)
+            .put("loadDurationMs", loadDurationMs)
+            .put("ttftMs", 0)
+            .put("coldLoad", cold)
+            .put("generationMs", 0)
+            .put("backend", backend)
+            .toString()
+        events.onFinished(0, 0, 1L, audit)
     }
 
     private fun load(engine: CompositeInferenceEngine, spec: WorkerLoadSpec): Boolean {

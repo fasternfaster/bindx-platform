@@ -7,6 +7,7 @@ import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
 import org.bindx.core.BindXError
+import org.bindx.core.ExecutionMode
 import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
@@ -102,6 +103,11 @@ internal class WorkerTtsTurn(
             emit(events, InferenceStatus.WARMING_UP, spec, "", "", started)
             val modelUri = spec.modelUri.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
             val isPhonon = PhononTtsEngine.isPhononModel(modelId, modelUri)
+            if (request.executionMode == ExecutionMode.PRELOAD) {
+                finishPreload(writer, outboundTokenPipe, events, spec, isPhonon, modelUri, modelId, coldVoice, started)
+                writer = null
+                return
+            }
             emit(events, InferenceStatus.GENERATING, spec, "", "", started)
 
             val audioDir = File(phonon().context.cacheDir, "tts_audio").apply { mkdirs() }
@@ -230,6 +236,78 @@ internal class WorkerTtsTurn(
                 android.os.Process.setThreadPriority(originalPriority)
             } catch (_: Exception) {
             }
+        }
+    }
+
+    /**
+     * Resident ONNX session only. A preload must not synthesize, so the parking strip can show the
+     * voice loaded without playing the warmup phrase Piper and Phonon would otherwise speak.
+     */
+    private fun finishPreload(
+        writer: TokenPipeWriter,
+        outboundTokenPipe: ParcelFileDescriptor?,
+        events: WorkerTurnEvents,
+        spec: WorkerLoadSpec,
+        isPhonon: Boolean,
+        modelUri: Uri?,
+        modelId: String,
+        coldVoice: Boolean,
+        started: Long,
+    ) {
+        val loadBefore = onnx().loadNanosTotal()
+        try {
+            warmVoiceSession(isPhonon, modelUri, modelId)
+        } catch (e: PiperTtsEngine.MissingConfigException) {
+            fail(writer, events, BindXError.ERROR_NOT_FOUND, e.message ?: "Piper voice JSON sidecar is missing.")
+            return
+        } catch (e: IllegalStateException) {
+            onnx().invalidate(modelId, e.message ?: "IllegalStateException")
+            warmModelId = null
+            fail(writer, events, BindXError.ERROR_INTERNAL, e.message ?: "TTS failed")
+            return
+        } catch (e: OutOfMemoryError) {
+            onnx().invalidate(modelId, "OOM")
+            warmModelId = null
+            fail(writer, events, BindXError.ERROR_INTERNAL, "TTS ran out of memory for '$modelId'.")
+            return
+        }
+        warmModelId = modelId
+        val loadMs = (onnx().loadNanosTotal() - loadBefore) / 1_000_000L
+        Log.i(tag, "TEST_PRELOAD_TTS model=$modelId cold=$coldVoice loadMs=$loadMs")
+        emit(events, InferenceStatus.IDLE, spec, "", "", started)
+        writer.close()
+        try {
+            TokenPipeHelper.closePipe(outboundTokenPipe)
+        } catch (_: Exception) {
+        }
+        val audit = JSONObject()
+            .put("promptTokens", 0)
+            .put("completionTokens", 0)
+            .put("modelId", modelId)
+            .put("route", spec.displayName)
+            .put("loadDurationMs", loadMs)
+            .put("coldLoad", coldVoice)
+            .put("generationMs", 0)
+            .toString()
+        events.onFinished(0, 0, 1L, audit)
+    }
+
+    private fun warmVoiceSession(isPhonon: Boolean, modelUri: Uri?, modelId: String) {
+        if (isPhonon) {
+            phonon().warmSessions(modelUri, modelId)
+            return
+        }
+        piper().getOrLoadConfig(modelUri, modelId)
+        val session = if (modelUri != null) {
+            onnx().getSession(modelId) ?: onnx().loadSessionFromUri(modelId, modelUri)
+        } else {
+            onnx().getSession(modelId)
+        }
+        if (session == null) {
+            val cause = onnx().lastLoadError(modelId) ?: "session was not created"
+            throw PiperTtsEngine.MissingConfigException(
+                "Piper ONNX session not loaded for '$modelId': $cause (uri=$modelUri).",
+            )
         }
     }
 

@@ -20,14 +20,14 @@ import kotlinx.coroutines.sync.withLock
 import org.bindx.core.BindXError
 import org.bindx.core.DiffusionPreview
 import org.bindx.core.DiffusionProgress
+import org.bindx.core.ExecutionMode
 import org.bindx.core.GeneratedImage
 import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
 import org.bindx.runtime.engine.CompositeInferenceEngine
-import org.bindx.runtime.engine.LlamaLiveSttEngine
-import org.bindx.runtime.storage.LiveSpeechIn
 import org.bindx.runtime.engine.EpContextUNetResidency
+import org.bindx.runtime.engine.LlamaLiveSttEngine
 import org.bindx.runtime.engine.OnnxEngine
 import org.bindx.runtime.engine.PhononTtsEngine
 import org.bindx.runtime.engine.PiperTtsEngine
@@ -36,6 +36,7 @@ import org.bindx.runtime.engine.StableDiffusionEngine
 import org.bindx.runtime.engine.WhisperEngine
 import org.bindx.runtime.internal.IInferenceWorker
 import org.bindx.runtime.internal.IInferenceWorkerCallback
+import org.bindx.runtime.storage.LiveSpeechIn
 
 /**
  * Native execution for `:inference_worker`.
@@ -110,13 +111,13 @@ class InferenceWorkerService : Service() {
 
     @Synchronized
     private fun audio(): WorkerAudioHub = audioHub ?: WorkerAudioHub(
-            applicationContext,
-            scope,
-            engines = { dir ->
-                // The pack decides the engine (SPEC STT-05.2); the ring, the queue and the phases do not change.
-                if (LiveSpeechIn.isLive(dir)) LlamaLiveSttEngine(sharedEngines().llamaEngine) else sherpa()
-            },
-        ).also { audioHub = it }
+        applicationContext,
+        scope,
+        engines = { dir ->
+            // The pack decides the engine (SPEC STT-05.2); the ring, the queue and the phases do not change.
+            if (LiveSpeechIn.isLive(dir)) LlamaLiveSttEngine(sharedEngines().llamaEngine) else sherpa()
+        },
+    ).also { audioHub = it }
 
     @Synchronized
     private fun probes(): WorkerDiagnostics = diagnostics ?: WorkerDiagnostics(
@@ -331,6 +332,19 @@ class InferenceWorkerService : Service() {
                         modality.equals(Modality.TTS, ignoreCase = true) -> {
                             peak.begin()
                             tts().run(request, outboundTokenPipe, spec, events, isCancelled = { !isActive })
+                        }
+
+                        modality.equals(Modality.STT, ignoreCase = true) &&
+                            request.executionMode == ExecutionMode.PRELOAD -> textTurnMutex.withLock {
+                            peak.begin()
+                            turn().run(
+                                request,
+                                outboundTokenPipe,
+                                largePromptPipe,
+                                spec,
+                                events,
+                                isCancelled = { !isActive },
+                            )
                         }
 
                         modality.equals(Modality.STT, ignoreCase = true) -> {

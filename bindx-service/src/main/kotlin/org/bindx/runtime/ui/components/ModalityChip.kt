@@ -123,10 +123,11 @@ fun resolveDisplayModalities(
         if (normalized.isNotBlank()) seen.add(normalized)
     }
 
-    // Every modality is kept (Sprint 23, Lev): a bare "MULTIMODAL" tag means text + vision.
+    // A bare "MULTIMODAL" tag means text + vision. Beside real modalities it does not add vision.
+    val bareMultimodal = seen.size == 1 && seen.contains("MULTIMODAL")
     if (seen.remove("MULTIMODAL")) {
         seen.add("TEXT_LLM")
-        seen.add("VISION")
+        if (bareMultimodal) seen.add("VISION")
     }
     val ordered = seen.sortedBy { MODALITY_ORDER.indexOf(it).let { i -> if (i < 0) MODALITY_ORDER.size else i } }
 

@@ -59,7 +59,10 @@ class SttEngineResolverTest {
     private fun kv(key: String, type: Int, value: ByteArray): ByteArray {
         val kb = key.toByteArray(Charsets.UTF_8)
         val out = java.io.ByteArrayOutputStream()
-        out.write(le8(kb.size.toLong())); out.write(kb); out.write(le4(type)); out.write(value)
+        out.write(le8(kb.size.toLong()))
+        out.write(kb)
+        out.write(le4(type))
+        out.write(value)
         return out.toByteArray()
     }
 
@@ -75,7 +78,9 @@ class SttEngineResolverTest {
     private fun gguf(vararg entries: Pair<String, Pair<Int, ByteArray>>): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         out.write(byteArrayOf(0x47, 0x47, 0x55, 0x46))
-        out.write(le4(3)); out.write(le8(0)); out.write(le8(entries.size.toLong()))
+        out.write(le4(3))
+        out.write(le8(0))
+        out.write(le8(entries.size.toLong()))
         entries.forEach { (k, tv) -> out.write(kv(k, tv.first, tv.second)) }
         return out.toByteArray()
     }
@@ -84,7 +89,9 @@ class SttEngineResolverTest {
         val dir = java.io.File(java.nio.file.Files.createTempDirectory("resolver-omni-").toFile(), "pack")
         dir.mkdirs()
         val tags = java.io.ByteArrayOutputStream().apply {
-            write(le4(8)); write(le8(1)); write(str("lfm3-omni"))
+            write(le4(8))
+            write(le8(1))
+            write(str("lfm3-omni"))
         }.toByteArray()
         java.io.File(dir, "LFM3-Omni-2B-Q4_K_M.gguf").writeBytes(
             gguf(

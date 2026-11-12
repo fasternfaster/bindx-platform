@@ -17,6 +17,7 @@ class ModalityFlowTest {
     fun lfm3AudioIsMultimodalAndBareMultimodalMeansTextPlusVision() {
         assertTrue(isMultimodal(resolveDisplayModalities("TEXT_LLM", "TEXT_LLM,STT,TTS")))
         assertEquals(listOf("TEXT_LLM", "VISION"), resolveDisplayModalities("MULTIMODAL", null))
+        assertEquals(listOf("TEXT_LLM", "STT", "TTS"), resolveDisplayModalities("MULTIMODAL", "TEXT_LLM,STT,TTS"))
         assertFalse(isMultimodal(resolveDisplayModalities("TEXT_LLM", "TEXT_LLM")))
     }
 

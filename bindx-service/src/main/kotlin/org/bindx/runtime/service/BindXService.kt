@@ -258,6 +258,22 @@ class BindXService : Service() {
             return readEnd
         }
 
+        override fun loadModel(
+            requestId: String,
+            modelId: String,
+            modality: String,
+            voice: String?,
+            callback: IInferenceCallback,
+        ): ParcelFileDescriptor {
+            val callingUid = Binder.getCallingUid()
+            val pipe = TokenPipeHelper.createPipe()
+            val request = modelLoadRequest(requestId, modelId, modality, voice)
+            serviceScope.launch {
+                handleInference(callingUid, request, callback, pipe[1])
+            }
+            return pipe[0]
+        }
+
         override fun cancelInference(requestId: String) {
             inferencePipeline.cancelInference(requestId)
             audioStreamHandler.cancelAudioStream(requestId)

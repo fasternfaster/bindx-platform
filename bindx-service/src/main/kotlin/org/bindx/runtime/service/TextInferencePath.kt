@@ -939,7 +939,14 @@ internal class TextInferencePath(
                             org.bindx.runtime.privacy.RetainedAudio(uri = "file://$path", bytes = audit?.optLong("audioBytes") ?: 0L)
                         },
                     )
-                    recordTurnTokens(app, recordAppTokens, appInfo, (outcome.promptTokens + completionTokens).toLong(), tag)
+                    if (request.executionMode == org.bindx.core.ExecutionMode.PRELOAD) {
+                        // The warmup phrase is not a user turn. Silent skips the audit row, so drop the file too.
+                        audit?.optString("audioFile")?.takeIf { it.isNotBlank() }?.let { path ->
+                            runCatching { java.io.File(path).delete() }
+                        }
+                    } else {
+                        recordTurnTokens(app, recordAppTokens, appInfo, (outcome.promptTokens + completionTokens).toLong(), tag)
+                    }
                     app.lifecycleManager.setModelLoaded(
                         selectedModel.modelId,
                         selectedModel.modality,
@@ -1038,7 +1045,7 @@ internal class TextInferencePath(
         speechIn: org.bindx.runtime.privacy.SttAuditAudio? = null,
         speechOut: org.bindx.runtime.privacy.RetainedAudio? = null,
     ) {
-        if (request.silent) return
+        if (!request.writesInspectorRow()) return
         val withAttachments = org.bindx.runtime.privacy.AuditRetention.promptWithAttachments(prompt, attachmentUris)
         val finalPrompt = if (speechIn == null) {
             withAttachments

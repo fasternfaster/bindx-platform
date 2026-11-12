@@ -268,6 +268,7 @@ internal class SttInferencePath(
         route: String,
         durationMs: Long,
     ) {
+        if (!request.writesInspectorRow()) return
         val canonicalSessionId = CanonicalSessionId.canonicalize(
             callingUid = android.os.Binder.getCallingUid(),
             packageName = appInfo.packageName,

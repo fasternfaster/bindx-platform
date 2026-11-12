@@ -41,7 +41,9 @@ class SherpaSttEngine : StreamingSttEngine {
 
     @Synchronized
     /** The Lane 4 entry point (SPEC STT-05.1): this engine loads a folder of ONNX files. */
-    override fun load(modelDir: String): Boolean = loadFromDir(modelDir)
+    override fun load(
+        modelDir: String,
+    ): Boolean = loadFromDir(modelDir)
 
     fun loadFromDir(
         modelDir: String,

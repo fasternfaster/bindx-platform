@@ -371,6 +371,7 @@ fun HubDashboard(
                     if (!launched) folderPickerLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(offer.uri)))
                 }
             }
+
             is FolderOffer.Pick -> folderPickerLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(offer.uri)))
         }
     }

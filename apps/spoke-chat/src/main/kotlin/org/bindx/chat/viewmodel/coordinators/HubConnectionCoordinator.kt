@@ -28,6 +28,8 @@ class HubConnectionCoordinator(
     private val onHubClientReady: (BindXClient) -> Unit,
     private val onHubClientError: () -> Unit,
 ) {
+    /** Main thread, after a model list has been applied and the text selection is settled. */
+    var onModelsReady: (() -> Unit)? = null
     var hubClient: BindXClient? by mutableStateOf<BindXClient?>(null)
         private set
     var isHubInstalled: Boolean by mutableStateOf(false)
@@ -317,6 +319,7 @@ class HubConnectionCoordinator(
                 if (chosenChatModel?.let { ConversationEngine.canLinkSpeechIn(it) } != true) sttLinked = false
 
                 isLoadingModels = false
+                onModelsReady?.invoke()
             }
         }
     }

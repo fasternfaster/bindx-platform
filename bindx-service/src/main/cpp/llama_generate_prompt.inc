@@ -164,8 +164,12 @@
     }
 
     // Templates that ignore enable_thinking still need the spec skip, in the template's own markers.
-    // A template that already wrote its own end tag gets nothing.
-    if (!warm && max_thought_tokens == 0 && !template_closed_thinking) {
+    // A template that already wrote its own end tag gets nothing. A template whose
+    // enable_thinking=false render differs from enable_thinking=true (Gemma 4 E2B/E4B stop
+    // at <|turn>model) owns that render: an empty <|channel>thought block makes E2B write
+    // the chain of thought as the answer (phone 2026-11-12).
+    if (!warm && max_thought_tokens == 0 &&
+        bindx::prefill_thought_skip(template_closed_thinking, g_active.template_owns_thinking_off)) {
         const std::string skip = thought_skip_suffix(thought_session.get(), formatted_prompt);
         formatted_prompt.append(skip);
         std::string shown = skip;
@@ -175,6 +179,8 @@
         __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_THOUGHT_SKIP max_thought_tokens == 0: prefilled '%s' (template markers)", shown.c_str());
     } else if (!warm && max_thought_tokens == 0 && template_closed_thinking) {
         __android_log_print(ANDROID_LOG_INFO, TAG, "max_thought_tokens == 0: template already closed thinking");
+    } else if (!warm && max_thought_tokens == 0 && g_active.template_owns_thinking_off) {
+        __android_log_print(ANDROID_LOG_INFO, TAG, "max_thought_tokens == 0: template owns thinking-off, no channel prefill");
     }
 
     int n_tokens = 0;

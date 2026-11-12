@@ -14,8 +14,7 @@ import org.junit.Test
  * not, and an unreadable header is not live.
  */
 class LiveSpeechInTest {
-    private fun le(size: Int, fill: ByteBuffer.() -> Unit): ByteArray =
-        ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).apply(fill).array()
+    private fun le(size: Int, fill: ByteBuffer.() -> Unit): ByteArray = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).apply(fill).array()
 
     private fun str(s: String): ByteArray {
         val b = s.toByteArray(Charsets.UTF_8)
@@ -32,7 +31,9 @@ class LiveSpeechInTest {
         out.write(le(8) { putLong(0) })
         out.write(le(8) { putLong(kv.size.toLong()) })
         kv.forEach {
-            out.write(str(it.key)); out.write(le(4) { putInt(it.type) }); out.write(it.value)
+            out.write(str(it.key))
+            out.write(le(4) { putInt(it.type) })
+            out.write(it.value)
         }
         return out.toByteArray()
     }

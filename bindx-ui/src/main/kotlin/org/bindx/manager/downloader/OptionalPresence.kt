@@ -30,8 +30,7 @@ internal fun optionalFilePresent(path: String, sizeBytes: Long, storedBytes: (St
     return storedBytes(alt) > 0L
 }
 
-internal fun presentOptionalPaths(files: List<OptionalFile>, storedBytes: (String) -> Long): Set<String> =
-    files.filter { optionalFilePresent(it.path, it.sizeBytes, storedBytes) }.map { it.path }.toSet()
+internal fun presentOptionalPaths(files: List<OptionalFile>, storedBytes: (String) -> Long): Set<String> = files.filter { optionalFilePresent(it.path, it.sizeBytes, storedBytes) }.map { it.path }.toSet()
 
 /** Add voices when every optional file lives under voices/. Otherwise Add files. */
 internal fun optionalAddLabel(paths: Collection<String>): String {

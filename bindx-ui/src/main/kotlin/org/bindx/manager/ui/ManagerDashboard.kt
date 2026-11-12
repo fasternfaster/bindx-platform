@@ -44,9 +44,6 @@ import kotlinx.coroutines.withContext
 import org.bindx.client.BindXClient
 import org.bindx.client.DiscoveredModel
 import org.bindx.core.Modality
-import org.bindx.runtime.common.folder.FolderOffer
-import org.bindx.runtime.common.folder.ModelFolderShare
-import org.bindx.runtime.common.folder.SharedFolderDialog
 import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.data.db.DownloadFailureDatabase
 import org.bindx.manager.downloader.DownloadControl
@@ -71,10 +68,13 @@ import org.bindx.manager.ui.model.ModelVariant
 import org.bindx.manager.ui.model.OptionalFile
 import org.bindx.manager.ui.model.PlaygroundCatalog
 import org.bindx.manager.ui.model.PlaygroundModel
-import org.bindx.manager.ui.model.playgroundSelection
 import org.bindx.manager.ui.model.installedFileCard
+import org.bindx.manager.ui.model.playgroundSelection
 import org.bindx.manager.ui.model.playgroundSurface
 import org.bindx.runtime.common.ModelFileIdentity
+import org.bindx.runtime.common.folder.FolderOffer
+import org.bindx.runtime.common.folder.ModelFolderShare
+import org.bindx.runtime.common.folder.SharedFolderDialog
 import org.bindx.runtime.common.ui.ChromeTab
 import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.ModalityTags
@@ -356,6 +356,7 @@ fun ManagerDashboard(
                     if (!launched) folderLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(offer.uri)))
                 }
             }
+
             is FolderOffer.Pick -> folderLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(offer.uri)))
         }
     }

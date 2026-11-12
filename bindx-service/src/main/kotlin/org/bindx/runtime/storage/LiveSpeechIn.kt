@@ -46,8 +46,7 @@ internal object LiveSpeechIn {
     }
 
     /** [decodeUriToPath] plus the honesty check: null unless that path is actually there. */
-    fun resolveExistingUriPath(uriString: String): String? =
-        decodeUriToPath(uriString)?.let { if (File(it).isFile || File(it).isDirectory) it else null }
+    fun resolveExistingUriPath(uriString: String): String? = decodeUriToPath(uriString)?.let { if (File(it).isFile || File(it).isDirectory) it else null }
 
     /** Percent-decoding without `Uri`, which is not available to a JVM unit test. */
     private fun percentDecode(value: String): String {
@@ -75,14 +74,12 @@ internal object LiveSpeechIn {
     }
 
     /** The weights GGUF of a folder: a `.gguf` that is not a projector. Null when the folder has none. */
-    fun weightsFile(folder: File): File? =
-        folder.listFiles { f -> f.isFile && f.name.endsWith(".gguf", ignoreCase = true) && !isProjector(f.name) }
-            ?.firstOrNull()
+    fun weightsFile(folder: File): File? = folder.listFiles { f -> f.isFile && f.name.endsWith(".gguf", ignoreCase = true) && !isProjector(f.name) }
+        ?.firstOrNull()
 
     /** The projector GGUF of a folder (the one llama.cpp pairs with the weights). */
-    fun projectorFile(folder: File): File? =
-        folder.listFiles { f -> f.isFile && f.name.endsWith(".gguf", ignoreCase = true) && isProjector(f.name) }
-            ?.firstOrNull()
+    fun projectorFile(folder: File): File? = folder.listFiles { f -> f.isFile && f.name.endsWith(".gguf", ignoreCase = true) && isProjector(f.name) }
+        ?.firstOrNull()
 
     private fun isProjector(name: String) = name.contains("mmproj", ignoreCase = true)
 

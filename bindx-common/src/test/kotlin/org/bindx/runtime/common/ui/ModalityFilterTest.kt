@@ -40,6 +40,7 @@ class ModalityFilterTest {
     fun tagsAreCanonicalOrderedAndExpandMultimodal() {
         assertEquals(listOf("TEXT_LLM", "VISION", "VIDEO", "STT", "TTS"), ModalityTags.of("TEXT_LLM", "TTS,STT,VIDEO,VISION"))
         assertEquals(listOf("TEXT_LLM", "VISION"), ModalityTags.of("MULTIMODAL"))
+        assertEquals(listOf("TEXT_LLM", "STT", "TTS"), ModalityTags.of("MULTIMODAL", "TEXT_LLM,STT,TTS"))
         assertTrue(ModalityTags.isMultimodal("TEXT_LLM", "TEXT_LLM,STT,TTS"))
         assertFalse(ModalityTags.isMultimodal("TTS"))
     }

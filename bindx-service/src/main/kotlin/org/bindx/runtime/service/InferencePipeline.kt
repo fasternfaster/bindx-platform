@@ -297,6 +297,18 @@ class InferencePipeline(
                     return@launch
                 }
 
+                if (request.modality == Modality.STT &&
+                    request.executionMode == ExecutionMode.PRELOAD &&
+                    speechSelection?.llmAsr == true &&
+                    selectedModel != null
+                ) {
+                    // Load the text weights if needed, then build the audio encoder. No clip, no transcript.
+                    Log.i(TAG, "TEST_PRELOAD_STT model=${selectedModel.modelId}")
+                    textPath.execute(request, selectedModel, appInfo, piped, startTime, tokenPipe)
+                    completedNormally = true
+                    return@launch
+                }
+
                 if (request.modality == Modality.STT && speechSelection?.llmAsr == true && selectedModel != null) {
                     // A text model that hears: STT runs as the shared speech-in transcription on that model.
                     val asr = try {
@@ -334,7 +346,7 @@ class InferencePipeline(
                 if (!completedNormally) {
                     // Top-level abort logging safety net - ensures Inspector sees aborted prompt + partial tokens
                     Log.i(TAG, "Inference job cancelled requestId=${request.requestId} session=${request.sessionId} - logging with NonCancellable")
-                    if (!request.silent) {
+                    if (request.writesInspectorRow()) {
                         try {
                             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                                 if (!AuditCapture.allows(app, appInfo.packageName)) {
@@ -413,7 +425,7 @@ class InferencePipeline(
         completionTokens: Int,
         timestampMs: Long,
     ) {
-        if (request.silent) return
+        if (!request.writesInspectorRow()) return
         if (!AuditCapture.allows(app, appInfo.packageName)) {
             Log.i(TAG, "recordClientAudit skipped ${appInfo.packageName}: audit capture off")
             return

@@ -289,6 +289,35 @@ class GgufMetadataTest {
     }
 
     @Test
+    fun lfm3AudioKeepsTextAndSpeechWhenTheSharedTemplateNamesVideo() {
+        val shared = """
+            {%- elif item is mapping and item.get("type") == "video" -%}
+            {%- set _ns.result = _ns.result + "<|vision_start|><|video|><|vision_end|>" -%}
+        """.trimIndent()
+        assertTrue(GgufMetadata.seesVideo(shared))
+        assertEquals(
+            listOf("TEXT_LLM", "STT", "TTS"),
+            GgufMetadata.detailModalities(
+                weightPath = "LFM3-Audio-2B-Q4_K_M.gguf",
+                header = ProjectorHeader(vision = false, audio = true, genAudio = true),
+                chatTemplate = shared,
+                fallback = listOf("TEXT_LLM", "VISION", "VIDEO"),
+                model = ModelHeader("lfm3", "model"),
+            ),
+        )
+        assertEquals(
+            listOf("TEXT_LLM", "VISION", "VIDEO", "STT", "TTS"),
+            GgufMetadata.detailModalities(
+                weightPath = "LFM3-Omni-2B-Q4_K_M.gguf",
+                header = ProjectorHeader(vision = true, audio = true, genAudio = true),
+                chatTemplate = shared,
+                fallback = listOf("TEXT_LLM"),
+                model = ModelHeader("lfm3", "model"),
+            ),
+        )
+    }
+
+    @Test
     fun gemmaProjectorAddsTextVisionAndSpeechIn() {
         assertEquals(
             listOf("TEXT_LLM", "VISION", "VIDEO", "STT"),

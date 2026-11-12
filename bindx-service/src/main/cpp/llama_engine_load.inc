@@ -73,6 +73,37 @@ static bool cpu_has_required_isa() {
     return true;
 #endif
 }
+
+// True when the GGUF template changes its render with enable_thinking. The false
+// render is then the thinking-off prompt and must not gain an empty thought block.
+// A template that renders the same either way ignores the flag.
+static bool template_owns_thinking_off(const common_chat_templates* tmpls) {
+    if (tmpls == nullptr) return false;
+    try {
+        const auto now = std::chrono::system_clock::now();
+        auto render = [&](bool on) {
+            common_chat_templates_inputs inputs;
+            common_chat_msg msg;
+            msg.role = "user";
+            msg.content = "test";
+            inputs.messages.push_back(std::move(msg));
+            inputs.add_generation_prompt = true;
+            inputs.use_jinja = true;
+            inputs.enable_thinking = on;
+            inputs.reasoning_format = COMMON_REASONING_FORMAT_AUTO;
+            inputs.now = now;
+            return common_chat_templates_apply(tmpls, inputs).prompt.str();
+        };
+        const std::string off = render(false);
+        const std::string on = render(true);
+        if (off.empty() || on.empty()) return false;
+        return off != on;
+    } catch (const std::exception& e) {
+        __android_log_print(ANDROID_LOG_WARN, TAG, "thinking-off probe failed: %s", e.what());
+        return false;
+    }
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     JNIEnv* env,
@@ -238,11 +269,14 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     try {
         g_active.templates = common_chat_templates_init(model, "");
         g_active.template_can_think = common_chat_templates_support_enable_thinking(g_active.templates.get());
-        __android_log_print(ANDROID_LOG_INFO, TAG, "Chat template ready. enable_thinking=%d",
-                            g_active.template_can_think ? 1 : 0);
+        g_active.template_owns_thinking_off = template_owns_thinking_off(g_active.templates.get());
+        __android_log_print(ANDROID_LOG_INFO, TAG, "Chat template ready. enable_thinking=%d owns_thinking_off=%d",
+                            g_active.template_can_think ? 1 : 0,
+                            g_active.template_owns_thinking_off ? 1 : 0);
     } catch (const std::exception& e) {
         g_active.templates.reset();
         g_active.template_can_think = false;
+        g_active.template_owns_thinking_off = false;
         __android_log_print(ANDROID_LOG_WARN, TAG, "Chat template init failed: %s", e.what());
     }
 

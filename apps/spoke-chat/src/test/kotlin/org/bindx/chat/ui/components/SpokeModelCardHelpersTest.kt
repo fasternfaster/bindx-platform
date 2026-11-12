@@ -26,6 +26,8 @@ class SpokeModelCardHelpersTest {
         org.junit.Assert.assertEquals(listOf("TEXT_LLM", "VISION", "VIDEO", "STT", "TTS"), spokeModalityTags(omni))
         val audio = ModelOption(id = "m", name = "m", tier = "T1", sizeText = "1 GB", modality = "TEXT_LLM", modalitiesCsv = "TEXT_LLM,STT,TTS")
         org.junit.Assert.assertEquals("Multimodal", resolveSpokeModalityBadge(audio).first)
+        val catalogAudio = ModelOption(id = "m", name = "m", tier = "T1", sizeText = "1 GB", modality = "MULTIMODAL", modalitiesCsv = "TEXT_LLM,STT,TTS")
+        org.junit.Assert.assertEquals(listOf("TEXT_LLM", "STT", "TTS"), spokeModalityTags(catalogAudio))
         val text = ModelOption(id = "m", name = "m", tier = "T1", sizeText = "1 GB", modality = "TEXT_LLM", modalitiesCsv = "TEXT_LLM")
         org.junit.Assert.assertEquals("Text Gen", resolveSpokeModalityBadge(text).first)
     }

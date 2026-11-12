@@ -156,6 +156,28 @@ class PhononTtsEngine(
     }
 
     /**
+     * Opens the flow LM and Mimi decoder sessions so the first spoken reply does not pay that cost.
+     * Does not synthesize.
+     */
+    fun warmSessions(modelDirUri: Uri?, modelId: String) {
+        val config = getOrLoadManifest(modelDirUri, modelId)
+        val flowLmFile = File(config.modelDir, config.flowLmRelPath)
+        val mimiDecoderFile = File(config.modelDir, config.mimiDecoderRelPath)
+        val flowSessionKey = "${config.id}_flow_lm"
+        val mimiSessionKey = "${config.id}_mimi_decoder"
+        if (!flowLmFile.exists() || !mimiDecoderFile.exists()) {
+            throw IllegalStateException("Phonon weights are missing for '$modelId'.")
+        }
+        val flow = onnxEngine.getSession(flowSessionKey)
+            ?: onnxEngine.loadSessionFromPath(flowSessionKey, flowLmFile.absolutePath)
+        val mimi = onnxEngine.getSession(mimiSessionKey)
+            ?: onnxEngine.loadSessionFromPath(mimiSessionKey, mimiDecoderFile.absolutePath)
+        if (flow == null || mimi == null) {
+            throw IllegalStateException("Phonon session did not load for '$modelId'.")
+        }
+    }
+
+    /**
      * Lists available voice prompts for a Phonon model.
      */
     fun listAvailableVoices(modelDirUri: Uri?, modelId: String): List<String> {

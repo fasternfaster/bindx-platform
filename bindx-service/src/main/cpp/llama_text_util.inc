@@ -388,11 +388,13 @@ static FormattedPrompt format_with_template(const std::string& source, int max_t
     return out;
 }
 
-// The empty thought block that skips reasoning when the thought budget is 0, written in the template's
-// own markers (Gemma 4: <|channel>thought ... <channel|>; Qwen/DeepSeek: <think> ... </think>). A template
-// without thought markers gets nothing: a foreign <think></think> is plain text to such a model, and the
-// model echoed its tail ("</think>") into the reply (Sprint 22 Task 15, phone 2026-10-27 19:25).
-// Null session = the legacy llama_chat_apply_template path, which only knows <think>.
+// The empty thought block for a template that ignores enable_thinking, written in that
+// template's own markers (Gemma 4 31B: <|channel>thought ... <channel|>; Qwen/DeepSeek:
+// <think> ... </think>). A template without thought markers gets nothing: a foreign
+// <think></think> is plain text to such a model, and the model echoed its tail ("</think>")
+// into the reply (Sprint 22 Task 15, phone 2026-10-27 19:25). Gemma 4 E2B/E4B honor the
+// flag and stop at <|turn>model; they never reach this. Null session = the legacy
+// llama_chat_apply_template path, which only knows <think>.
 // Returns "" when the prompt already closed (or never needs) the thought.
 static std::string thought_skip_suffix(const common_chat_session* session, const std::string& prompt) {
     std::string start = "<think>";
@@ -457,7 +459,9 @@ static bool build_warm_turn(const std::string& user_text, int max_thought_tokens
                     break;
                 }
             }
-            if (!closed) out.append(thought_skip_suffix(&session, out));
+            if (bindx::prefill_thought_skip(closed, g_active.template_owns_thinking_off)) {
+                out.append(thought_skip_suffix(&session, out));
+            }
         }
         __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_FRAME before=%zu after=%zu", frame.before.size(), frame.after.size());
         return true;

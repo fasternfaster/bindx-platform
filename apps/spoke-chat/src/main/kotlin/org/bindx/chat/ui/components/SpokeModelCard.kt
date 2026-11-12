@@ -291,10 +291,15 @@ private val SPOKE_TAG_ORDER = listOf(Modality.TEXT_LLM, Modality.VISION, "VIDEO"
 
 /** Every modality the model serves, in badge order; a bare MULTIMODAL tag means text + vision. */
 internal fun spokeModalityTags(model: ModelOption): List<String> {
-    val raw = (listOf(model.modality) + model.modalitiesCsv.split(',', ';', '|'))
+    val parts = (listOf(model.modality) + model.modalitiesCsv.split(',', ';', '|'))
         .map { it.trim().uppercase() }
         .filter { it.isNotBlank() }
-        .flatMap { if (it == "MULTIMODAL") listOf(Modality.TEXT_LLM, Modality.VISION) else listOf(it) }
+    val expanded = if (parts.isNotEmpty() && parts.all { it == "MULTIMODAL" }) {
+        listOf(Modality.TEXT_LLM, Modality.VISION)
+    } else {
+        parts.filterNot { it == "MULTIMODAL" }
+    }
+    val raw = expanded
         .map { if (it == "TEXT" || it == "LLM") Modality.TEXT_LLM else it }
         .distinct()
     return raw.sortedBy { SPOKE_TAG_ORDER.indexOf(it).let { i -> if (i < 0) SPOKE_TAG_ORDER.size else i } }

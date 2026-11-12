@@ -19,6 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.bindx.chat.audio.Lfm3Voices
 import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ChatSessionManager
@@ -37,6 +38,8 @@ import org.bindx.chat.viewmodel.coordinators.*
 import org.bindx.client.BindXClient
 import org.bindx.client.HubSttMode
 import org.bindx.core.Modality
+import org.bindx.runtime.common.ui.TtsOptionsPrefs
+import org.bindx.runtime.common.ui.TtsRuleOptions
 
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -244,6 +247,34 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         hubParkingPhases = phases
     }
 
+    private val modelPreload = ModelPreloadRunner(
+        scope = { viewModelScope },
+        client = { hubCoordinator.hubClient },
+        busy = { isGenerating },
+        onStatus = { code, detail ->
+            hubParkingPhases = applyVoiceHubStatus(
+                hubParkingPhases,
+                code,
+                detail,
+                ttsPaused = voiceCoordinator.ttsPlaybackState == TtsPlaybackState.PAUSED,
+            )
+        },
+    )
+
+    /**
+     * Loads the selected text model, then its coupled speech-in, then an auto-speak voice.
+     * [force] reruns a plan that already finished. Open, resume, and a model change pass true,
+     * because keep-warm may have dropped the weights. The end of a chat turn passes false.
+     */
+    fun scheduleModelPreload(force: Boolean = false) {
+        val text = selectedTextModel ?: return
+        val ttsId = preferredTtsVoice
+        val opts = ttsId?.let { TtsOptionsPrefs.load(getApplication(), it) }
+        val auto = opts?.autoSpeak ?: TtsRuleOptions.AUTO_SPEAK_OFF
+        val voice = Lfm3Voices.promptFor(ttsId, opts?.voicePrompt)
+        modelPreload.start(ModelPreload.plan(text, auto, ttsId), voice, auto, force)
+    }
+
     /** Modalities with an engine loaded in a live Hub inference worker (parking strip). */
     var residentModalities: Set<ParkingModality> by mutableStateOf(emptySet())
         private set
@@ -405,6 +436,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             ttsPlayingNodeId = null
             stopGeneration()
         }
+        hubCoordinator.onModelsReady = { scheduleModelPreload(force = true) }
         checkHubInstallationAndConnect()
     }
 
@@ -473,6 +505,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectTextModel(model: ModelOption) {
         showSplitNotice(hubCoordinator.selectTextModel(model, prefs))
+        scheduleModelPreload(force = true)
     }
 
     fun selectVisionModel(model: ModelOption) {
@@ -485,10 +518,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSttLinked(linked: Boolean) {
         hubCoordinator.setSttLinked(linked, prefs)
+        scheduleModelPreload(force = false)
     }
 
     fun setTtsLinked(linked: Boolean) {
         hubCoordinator.setTtsLinked(linked, prefs)
+        scheduleModelPreload(force = true)
     }
 
     private fun showSplitNotice(notice: String?) {
@@ -498,6 +533,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectSttModel(model: ModelOption) {
         hubCoordinator.selectSttModel(model, prefs)
+        scheduleModelPreload(force = false)
     }
 
     fun selectImageGenModel(model: ModelOption) {
@@ -546,6 +582,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (!generating) {
             activeInferenceModality = null
             applyStreamParking(null)
+            scheduleModelPreload(force = false)
         }
     }
 
@@ -837,7 +874,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun setTtsVoice(voiceId: String?) {
         hubCoordinator.setTtsVoice(voiceId, prefs)
-        // preferredTtsVoice is getter
+        scheduleModelPreload(force = true)
     }
     fun speak(text: String, voice: String? = null, onDone: (() -> Unit)? = null) = voicePlaybackCoordinator.speak(text, voice, onDone)
     fun toggleSpeakMessage(nodeId: String, text: String) {
@@ -957,6 +994,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun sendMessage(rawPrompt: String) {
+        modelPreload.yieldToChat()
         voiceCoordinator.audioAssistant?.stopPlayback()
         voicePlaybackCoordinator.stop()
         ttsPlayingNodeId = null
@@ -983,6 +1021,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         newText: String,
         attachments: List<AttachmentItem>? = null,
     ) {
+        modelPreload.yieldToChat()
         voiceCoordinator.audioAssistant?.stopPlayback()
         voicePlaybackCoordinator.stop()
         ttsPlayingNodeId = null

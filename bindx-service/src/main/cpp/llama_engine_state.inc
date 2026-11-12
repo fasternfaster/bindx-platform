@@ -22,6 +22,9 @@ struct ModelInstance {
     common_speculative* spec = nullptr;
     common_chat_templates_ptr templates;
     bool template_can_think = false;
+    // True when enable_thinking=false renders differently from enable_thinking=true.
+    // That render is the thinking-off prompt. Gemma 4 E2B/E4B stop at <|turn>model.
+    bool template_owns_thinking_off = false;
 };
 
 static ModelInstance g_active;
@@ -289,6 +292,7 @@ static void unload_locked() {
     g_active.vocab = nullptr;
     g_active.templates.reset();
     g_active.template_can_think = false;
+    g_active.template_owns_thinking_off = false;
     if (g_active.fd >= 0) {
         close(g_active.fd);
         g_active.fd = -1;

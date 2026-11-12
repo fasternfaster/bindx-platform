@@ -7,6 +7,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SharedMemory
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
+import org.bindx.core.BindXError
 import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
 import org.bindx.core.IInferenceCallback
@@ -49,6 +50,22 @@ class CloudGatewayService : Service() {
                 callback.onRoutingDecided("CLOUD_GATEWAY")
                 val pipe = TokenPipeHelper.createPipe()
                 streamer.streamGemini(request.prompt, callback, pipe[1])
+                return pipe[0]
+            }
+
+            override fun loadModel(
+                requestId: String,
+                modelId: String,
+                modality: String,
+                voice: String?,
+                callback: IInferenceCallback,
+            ): ParcelFileDescriptor {
+                callback.onError(BindXError.ERROR_NOT_FOUND, "Cloud gateway cannot load an on-device model.")
+                val pipe = TokenPipeHelper.createPipe()
+                try {
+                    pipe[1].close()
+                } catch (_: Exception) {
+                }
                 return pipe[0]
             }
 

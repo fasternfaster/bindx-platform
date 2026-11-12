@@ -18,8 +18,7 @@ import org.junit.Test
 class LiveAsrCapabilityTest {
     private class Kv(val key: String, val type: Int, val value: ByteArray)
 
-    private fun le(size: Int, fill: ByteBuffer.() -> Unit): ByteArray =
-        ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).apply(fill).array()
+    private fun le(size: Int, fill: ByteBuffer.() -> Unit): ByteArray = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).apply(fill).array()
 
     private fun str(s: String): ByteArray {
         val b = s.toByteArray(Charsets.UTF_8)
@@ -50,8 +49,7 @@ class LiveAsrCapabilityTest {
         return Kv(key, 9, out.toByteArray()).let { it.value }
     }
 
-    private fun templates(vararg kvs: Kv): List<String> =
-        WeightFileInspector.chatTemplates(ByteArrayInputStream(gguf(*kvs)), "LFM3-Audio-2B-Q4_K_M.gguf")
+    private fun templates(vararg kvs: Kv): List<String> = WeightFileInspector.chatTemplates(ByteArrayInputStream(gguf(*kvs)), "LFM3-Audio-2B-Q4_K_M.gguf")
 
     @Test
     fun readsChatTemplatesPastTheFirstTokenizerKey() {

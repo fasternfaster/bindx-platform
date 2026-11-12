@@ -60,12 +60,21 @@ object ModalityTags {
         else -> null
     }
 
-    /** Every modality of a model, in [ORDER]. A bare MULTIMODAL tag means text + vision. */
-    fun of(primary: String, modalitiesCsv: String = ""): List<String> = (listOf(primary) + modalitiesCsv.split(',', ';', '|'))
-        .flatMap { if (it.trim().equals("MULTIMODAL", ignoreCase = true)) listOf("TEXT_LLM", "VISION") else listOf(it) }
-        .mapNotNull { canonical(it) }
-        .distinct()
-        .sortedBy { ORDER.indexOf(it) }
+    /**
+     * Every modality of a model, in [ORDER].
+     * A bare MULTIMODAL tag means text + vision. Beside real modalities it does not add vision.
+     */
+    fun of(primary: String, modalitiesCsv: String = ""): List<String> {
+        val parts = (listOf(primary) + modalitiesCsv.split(',', ';', '|'))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        val expanded = if (parts.isNotEmpty() && parts.all { it.equals("MULTIMODAL", ignoreCase = true) }) {
+            listOf("TEXT_LLM", "VISION")
+        } else {
+            parts.filterNot { it.equals("MULTIMODAL", ignoreCase = true) }
+        }
+        return expanded.mapNotNull { canonical(it) }.distinct().sortedBy { ORDER.indexOf(it) }
+    }
 
     fun isMultimodal(primary: String, modalitiesCsv: String = ""): Boolean = of(primary, modalitiesCsv).size > 1
 }

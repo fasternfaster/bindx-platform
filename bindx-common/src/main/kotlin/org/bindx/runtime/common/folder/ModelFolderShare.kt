@@ -107,7 +107,9 @@ object ModelFolderShare {
                 val doc = treeDocumentId(uri)
                 if (doc.contains(":")) doc.substringAfter(":") else doc.substringAfterLast("/")
             }
+
             decoded.startsWith("file://") -> decoded.removePrefix("file://")
+
             else -> decoded
         }
         val clean = relative
@@ -132,8 +134,10 @@ object ModelFolderShare {
         val uri = when (context.packageName) {
             MANAGER_PACKAGE -> context.getSharedPreferences(MANAGER_PREFS, Context.MODE_PRIVATE)
                 .getString(MANAGER_URI_KEY, null)
+
             RUNTIME_PACKAGE -> context.getSharedPreferences(RUNTIME_PREFS, Context.MODE_PRIVATE)
                 .getString(RUNTIME_URI_KEY, null)
+
             else -> null
         }?.takeIf { it.isNotBlank() } ?: return null
         return RemoteFolder(uri, folderLabel(uri))
@@ -200,7 +204,9 @@ object ModelFolderShare {
                 val doc = treeDocumentId(uri)
                 if (doc.contains(":")) doc.substringAfter(":") else doc.substringAfterLast("/")
             }
+
             decoded.startsWith("file://") -> decoded.removePrefix("file://")
+
             else -> decoded
         }
         return raw
