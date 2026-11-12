@@ -172,6 +172,12 @@ class SherpaSttEngine : StreamingSttEngine {
         }
     }
 
+    /** Sherpa has no session thread of its own. Resetting drops the utterance the same way a live cancel does. */
+    @Synchronized
+    override fun cancel() {
+        reset()
+    }
+
     @Synchronized
     fun unload() {
         unloadLocked()

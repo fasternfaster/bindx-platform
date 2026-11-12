@@ -84,6 +84,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     jint n_threads,
     jboolean use_gpu
 ) {
+    live_asr_join_worker();
     std::lock_guard<std::mutex> lock(g_active_mutex);
     unload_locked();
 
@@ -330,6 +331,8 @@ Java_org_bindx_runtime_engine_LlamaEngine_registerMmprojNative(
     jstring jpath,
     jint fd
 ) {
+    // Replacing the projector frees mtmd out from under a live session.
+    live_asr_join_worker();
     std::lock_guard<std::mutex> lock(g_active_mutex);
     const auto t_register_start = phase_clock::now();
 
@@ -518,6 +521,8 @@ Java_org_bindx_runtime_engine_LlamaEngine_registerDraftNative(
     jstring jpath,
     jint fd
 ) {
+    // A failed draft unloads the text model, which the live session is still decoding on.
+    live_asr_join_worker();
     std::lock_guard<std::mutex> lock(g_active_mutex);
 
     std::string path_str;

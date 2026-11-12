@@ -72,18 +72,7 @@ internal class WorkerAudioHub(
         val session = Session(request, callback, audioBuffer, mapped, channel, System.currentTimeMillis())
         sessions[id] = session
         session.job = scope.launch {
-            try {
-                runSession(session)
-            } catch (_: CancellationException) {
-                cleanup(session)
-            } catch (e: Exception) {
-                Log.e(tag, "audio session failed: ${e.message}", e)
-                try {
-                    callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "STT streaming error")
-                } catch (_: Exception) {
-                }
-                cleanup(session)
-            }
+            runSession(session)
         }
     }
 
@@ -129,17 +118,46 @@ internal class WorkerAudioHub(
     private suspend fun runSession(session: Session) {
         val request = session.request
         val callback = session.callback
+        var engine: StreamingSttEngine? = null
+        try {
+            runSessionBody(session, request, callback) { engine = it }
+        } catch (_: CancellationException) {
+            // The microphone closed. finally joins the native session before this coroutine ends.
+        } catch (e: Exception) {
+            Log.e(tag, "audio session failed: ${e.message}", e)
+            try {
+                callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "STT streaming error")
+            } catch (_: Exception) {
+            }
+        } finally {
+            // Cancel joins the live thread. Dropping the engine without that leaves g_live.running set,
+            // and the next microphone tap is refused until the process restarts.
+            try {
+                engine?.cancel()
+            } catch (e: Exception) {
+                Log.w(tag, "audio session cancel failed: ${e.message}")
+            }
+            cleanup(session)
+        }
+    }
+
+    private suspend fun runSessionBody(
+        session: Session,
+        request: InferenceRequest,
+        callback: IInferenceWorkerCallback,
+        onEngine: (StreamingSttEngine) -> Unit,
+    ) {
         val dir = resolveDir(request.preferredModelId)
         if (dir == null) {
             callback.onError(
                 BindXError.ERROR_NOT_FOUND,
                 "No valid Sherpa-ONNX streaming STT model found or model failed to load.",
             )
-            cleanup(session)
             return
         }
         status(callback, InferenceStatus.LOADING_WEIGHTS, request, System.currentTimeMillis() - session.startedMs)
         val engine = engines(dir)
+        onEngine(engine)
         val loaded = engine.load(dir.absolutePath)
         if (!loaded) {
             callback.onError(
@@ -147,7 +165,6 @@ internal class WorkerAudioHub(
                 engine.failureReason()
                     ?: "No valid Sherpa-ONNX streaming STT model found or model failed to load.",
             )
-            cleanup(session)
             return
         }
         engine.reset()
@@ -157,73 +174,69 @@ internal class WorkerAudioHub(
         var bytes = 0L
         var lastPartial = ""
         var sawPartial = false
-        try {
-            for (bytesWritten in session.pointerChannel) {
-                var available = (bytesWritten - session.workerReadOffset).toInt()
-                if (available <= 0) continue
-                if (available > AudioRingMemoryHelper.BUFFER_SIZE) {
-                    val skipped = available - AudioRingMemoryHelper.BUFFER_SIZE
-                    Log.w(
-                        tag,
-                        "Audio ring buffer overrun: skipping $skipped bytes " +
-                            "(readOffset=${session.workerReadOffset} write=$bytesWritten capacity=${AudioRingMemoryHelper.BUFFER_SIZE})",
-                    )
-                    // Advance past overwritten samples; only the last BUFFER_SIZE bytes remain valid.
-                    session.workerReadOffset = bytesWritten - AudioRingMemoryHelper.BUFFER_SIZE
-                    available = AudioRingMemoryHelper.BUFFER_SIZE
-                }
-                // Samples must be 16-bit aligned
-                val alignedBytes = available - (available % 2)
-                if (alignedBytes <= 0) continue
-
-                val (floats, newReadOffset) = AudioRingMemoryHelper.readCircularToFloats(
-                    buffer = session.mapped.byteBuffer,
-                    readOffset = session.workerReadOffset,
-                    length = alignedBytes,
+        for (bytesWritten in session.pointerChannel) {
+            var available = (bytesWritten - session.workerReadOffset).toInt()
+            if (available <= 0) continue
+            if (available > AudioRingMemoryHelper.BUFFER_SIZE) {
+                val skipped = available - AudioRingMemoryHelper.BUFFER_SIZE
+                Log.w(
+                    tag,
+                    "Audio ring buffer overrun: skipping $skipped bytes " +
+                        "(readOffset=${session.workerReadOffset} write=$bytesWritten capacity=${AudioRingMemoryHelper.BUFFER_SIZE})",
                 )
-                session.workerReadOffset = newReadOffset
-                bytes += alignedBytes
-                engine.feedPcm(floats)
-                val partial = engine.getPartial().trim()
-                if (partial.isNotEmpty() && partial != lastPartial) {
-                    lastPartial = partial
-                    if (!sawPartial) {
-                        sawPartial = true
-                        status(callback, InferenceStatus.GENERATING, request, System.currentTimeMillis() - session.startedMs)
-                    }
-                    try {
-                        callback.onPartialTranscript(request.requestId, partial)
-                    } catch (e: Exception) {
-                        Log.w(tag, "partial transcript failed: ${e.message}")
-                    }
+                // Advance past overwritten samples; only the last BUFFER_SIZE bytes remain valid.
+                session.workerReadOffset = bytesWritten - AudioRingMemoryHelper.BUFFER_SIZE
+                available = AudioRingMemoryHelper.BUFFER_SIZE
+            }
+            // Samples must be 16-bit aligned
+            val alignedBytes = available - (available % 2)
+            if (alignedBytes <= 0) continue
+
+            val (floats, newReadOffset) = AudioRingMemoryHelper.readCircularToFloats(
+                buffer = session.mapped.byteBuffer,
+                readOffset = session.workerReadOffset,
+                length = alignedBytes,
+            )
+            session.workerReadOffset = newReadOffset
+            bytes += alignedBytes
+            engine.feedPcm(floats)
+            val partial = engine.getPartial().trim()
+            if (partial.isNotEmpty() && partial != lastPartial) {
+                lastPartial = partial
+                if (!sawPartial) {
+                    sawPartial = true
+                    status(callback, InferenceStatus.GENERATING, request, System.currentTimeMillis() - session.startedMs)
+                }
+                try {
+                    callback.onPartialTranscript(request.requestId, partial)
+                } catch (e: Exception) {
+                    Log.w(tag, "partial transcript failed: ${e.message}")
                 }
             }
-            engine.inputFinished()
-            val transcript = engine.getPartial().trim()
-            val durationMs = (System.currentTimeMillis() - session.startedMs).coerceAtLeast(1L)
-            val promptTokens = (bytes / 32000L).toInt().coerceAtLeast(1)
-            val completionTokens = (transcript.length / 4).coerceAtLeast(1)
-            val barge = request.systemPrompt?.contains("barge_confirm", ignoreCase = true) == true ||
-                request.sessionId?.contains("barge_confirm", ignoreCase = true) == true
-            val modelTag = dir.name.takeIf { it.isNotBlank() } ?: "sherpa"
-            val route = if (barge) {
-                "Sherpa-ONNX Streaming STT · $modelTag [barge-confirm]"
-            } else {
-                "Sherpa-ONNX Streaming STT · $modelTag"
-            }
-            status(callback, InferenceStatus.IDLE, request, durationMs)
-            val audit = JSONObject()
-                .put("responseText", transcript)
-                .put("promptTokens", promptTokens)
-                .put("completionTokens", completionTokens)
-                .put("route", route)
-                .toString()
-            try {
-                callback.onExecutionFinished(0, promptTokens, durationMs, audit)
-            } catch (_: Exception) {
-            }
-        } finally {
-            cleanup(session)
+        }
+        engine.inputFinished()
+        val transcript = engine.getPartial().trim()
+        val durationMs = (System.currentTimeMillis() - session.startedMs).coerceAtLeast(1L)
+        val promptTokens = (bytes / 32000L).toInt().coerceAtLeast(1)
+        val completionTokens = (transcript.length / 4).coerceAtLeast(1)
+        val barge = request.systemPrompt?.contains("barge_confirm", ignoreCase = true) == true ||
+            request.sessionId?.contains("barge_confirm", ignoreCase = true) == true
+        val modelTag = dir.name.takeIf { it.isNotBlank() } ?: "sherpa"
+        val route = if (barge) {
+            "Sherpa-ONNX Streaming STT · $modelTag [barge-confirm]"
+        } else {
+            "Sherpa-ONNX Streaming STT · $modelTag"
+        }
+        status(callback, InferenceStatus.IDLE, request, durationMs)
+        val audit = JSONObject()
+            .put("responseText", transcript)
+            .put("promptTokens", promptTokens)
+            .put("completionTokens", completionTokens)
+            .put("route", route)
+            .toString()
+        try {
+            callback.onExecutionFinished(0, promptTokens, durationMs, audit)
+        } catch (_: Exception) {
         }
     }
 

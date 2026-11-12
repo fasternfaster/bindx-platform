@@ -90,6 +90,16 @@ class LlamaLiveSttEngine(private val llama: LlamaEngine) : StreamingSttEngine {
         started = llama.startLiveAsr(Lfm3Family.LIVE_ASR_PROMPT)
     }
 
+    /**
+     * Join the native session even when this object never saw it start. The thread is process-global, so a
+     * previous owner that was dropped on cancel still has to be joined before the next [load].
+     */
+    override fun cancel() {
+        llama.cancelLiveAsr()
+        started = false
+        closedText = null
+    }
+
     private companion object {
         const val TAG = "BindXLlama"
     }

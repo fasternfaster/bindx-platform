@@ -235,6 +235,10 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* /* vm */, void* /* reserved */) {
     return JNI_VERSION_1_6;
 }
 
+// Joins the Lane 4 live worker. Defined in llama_live_asr.inc. Caller must not hold g_active_mutex:
+// the worker takes that lock per window, and joining while holding it deadlocks.
+static void live_asr_join_worker();
+
 static void unload_locked() {
     if (g_active.mtmd != nullptr) {
         mtmd_free(g_active.mtmd);
@@ -261,9 +265,19 @@ static void unload_locked() {
     }
     if (g_speech_ctx != nullptr) {
         llama_free(g_speech_ctx);
-        llama_free(g_live_ctx); // the ASR context goes with the weights it was made on
         g_speech_ctx = nullptr;
     }
+    // The live context is not speech-out's. A dictation that never opened speech-out still owns one,
+    // and freeing it without clearing the pointer makes the next session decode on a dangling context.
+    if (g_live_ctx != nullptr) {
+        llama_free(g_live_ctx);
+        g_live_ctx = nullptr;
+    }
+    // The chat KV is gone with the weights. A warm suffix into this slot would decode only the new
+    // turn into an empty cache; refuse that until a turn establishes the span again.
+    g_thought_span_known = false;
+    g_thought_lo = -1;
+    g_thought_hi = -1;
     if (g_active.ctx != nullptr) {
         llama_free(g_active.ctx);
         g_active.ctx = nullptr;
@@ -291,6 +305,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_unloadModel(
     JNIEnv* /* env */,
     jobject /* this */
 ) {
+    live_asr_join_worker();
     std::lock_guard<std::mutex> lock(g_active_mutex);
     unload_locked();
 }

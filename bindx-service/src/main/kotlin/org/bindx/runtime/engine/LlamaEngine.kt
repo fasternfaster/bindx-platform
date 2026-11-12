@@ -6,6 +6,7 @@ import android.util.Log
 import java.io.File
 import java.nio.ByteBuffer
 import org.bindx.runtime.storage.Lfm3DepthManifest
+import org.bindx.runtime.storage.LiveSpeechIn
 import org.bindx.runtime.storage.SafModelLoader
 
 class LlamaEngine(
@@ -183,6 +184,9 @@ class LlamaEngine(
             if (useGpu) lastLoadError = "GPU load failed. See logcat tag BindXLlama (GPU_OFFLOAD, ggml_opencl)."
             return false
         }
+        // loadModel(null) cannot name the pack, so a later dictation of the same file looks like a switch
+        // and reloads it. Remember the file the URI names.
+        residentWeightsPath = weightsPathOf(params.modelUri)
         val draft = params.draftUri
         if (!draft.isNullOrBlank()) {
             if (!registerDraft(draft)) {
@@ -213,6 +217,14 @@ class LlamaEngine(
     private var residentWeightsPath: String? = null
 
     /**
+     * Bumps on every successful weight load. A text turn that did not perform the load treats a newer value
+     * as an empty cache: the dictation lane replaced the weights, so the warm suffix must not run.
+     */
+    @Volatile
+    internal var weightsEpoch: Long = 0
+        private set
+
+    /**
      * Make [weights] (with its paired [projector]) the resident pack, or report why it will not be.
      *
      * This is the only door a non-text lane uses to reach the weights, and it is deliberately blunt: either the
@@ -222,7 +234,7 @@ class LlamaEngine(
      */
     fun ensureResident(weights: File, projector: File): ResidentOutcome {
         val path = weights.absolutePath
-        if (isResident() && residentWeightsPath == path) return ResidentOutcome.RESIDENT
+        if (isResident() && sameWeights(residentWeightsPath, path)) return ResidentOutcome.RESIDENT
         // Anything else is the ordinary switch: another pack, or none, or a pack whose owner we cannot name.
         // loadModelNative finishes what was resident first, so one weight set is the invariant, not a hope.
         if (isResident()) {
@@ -284,12 +296,26 @@ class LlamaEngine(
         speechDepth = Lfm3DepthManifest.gguf()
         residentProjectorUri = null
         residentWeightsPath = null // the slot is empty; the next lane may fill it
+        weightsEpoch++
         try {
             unloadModel()
         } catch (_: UnsatisfiedLinkError) {
             mockLoaded = false
             mockSize = 0L
         }
+    }
+
+    /** File path of the weights [modelUri] names, or null when the URI does not decode to one. */
+    internal fun weightsPathOf(modelUri: String?): String? {
+        val decoded = modelUri?.let { LiveSpeechIn.decodeUriToPath(it) } ?: return null
+        val file = File(decoded)
+        if (file.isDirectory) return LiveSpeechIn.weightsFile(file)?.absolutePath
+        return file.absolutePath
+    }
+
+    private fun sameWeights(resident: String?, asked: String): Boolean {
+        if (resident == null) return false
+        return File(resident).absolutePath == File(asked).absolutePath
     }
 
     /**
@@ -406,12 +432,16 @@ class LlamaEngine(
         useGpu: Boolean = false,
     ): Boolean = try {
         val ok = loadModelNative(path, fd, fileSize, nCtx, nThreads, useGpu)
-        if (ok) residentWeightsPath = path
+        if (ok) {
+            residentWeightsPath = path
+            weightsEpoch++
+        }
         ok
     } catch (_: UnsatisfiedLinkError) {
         mockLoaded = true
         mockSize = fileSize
         residentWeightsPath = path
+        weightsEpoch++
         true
     }
 

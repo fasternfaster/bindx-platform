@@ -85,25 +85,18 @@ llama_context* ensure_live_ctx_locked() {
     return g_live_ctx;
 }
 
-// The tokens that open the stream.
+// The tokens that open the stream. Caller holds g_active_mutex.
 //
-// A pack with a named asr template (LFM3-Audio) already spells the whole turn there, and upstream renders it
-// and never thinks again. A pack without one (LFM3-Omni, which ships only `tts`) still carries the encoder and
-// still transcribes - measured on host on a 334 s fixture - so the turn is supplied from the same shape. The
-// measured difference is not small: the bare line "Perform live ASR." degenerates into a repeating token, the
-// rendered turn does not (SPEC STT-04 finding, "Measured on host").
-std::vector<llama_token> live_asr_open_prompt() {
+// A named asr template is source, not a prompt. It is used only when it already spells the chat turn
+// (the markers, and no Jinja). Otherwise [system_line] is wrapped the way that template would render.
+std::vector<llama_token> live_asr_open_prompt(const std::string& system_line) {
     const char* named = g_active.model ? llama_model_chat_template(g_active.model, "asr") : nullptr;
-    // A named asr template is template *source*, not a rendered turn. LFM3-Audio's is Jinja: handed to the
-    // model as a prompt it completes its own template, and the "transcript" comes back as ' -}}{%- endif -%}'.
-    // So the pack's own text is used only when it already spells the chat turn; otherwise the turn is written
-    // the way that template would render it. Both shapes are measured (Sprint 32, "Measured on host"): this
-    // turn transcribes on both LFM3 packs, while the bare system line degenerates into a repeating token.
     const std::string tpl = named != nullptr ? named : "";
     const bool already_rendered = tpl.find("<|im_start|>") != std::string::npos && tpl.find("{%") == std::string::npos;
+    const std::string line = system_line.empty() ? std::string(k_live_asr_system_line) : system_line;
     const std::string turn = already_rendered
                                  ? tpl
-                                 : std::string("<|im_start|>system\n") + k_live_asr_system_line +
+                                 : std::string("<|im_start|>system\n") + line +
                                        "<|im_end|>\n<|im_start|>assistant\n";
     __android_log_print(ANDROID_LOG_INFO, TAG, "LIVE_ASR_PROMPT source=%s chars=%zu",
                         already_rendered ? "pack-template" : "runtime-turn", turn.size());
@@ -168,45 +161,58 @@ void live_asr_append(llama_token id, std::string& utf8) {
     }
 }
 
+// Record a session-ending failure. Never call this while holding g_active_mutex: the API threads take
+// g_live.m and then the engine lock, and the opposite order deadlocks an unload against this worker.
+void live_asr_fail(const char* why) {
+    std::lock_guard<std::mutex> lk(g_live.m);
+    if (g_live.error.empty()) {
+        g_live.error = why;
+    }
+    g_live.running = false;
+    g_live.cv.notify_all();
+}
+
 // The session thread: audio in, rows out, text into g_live.text. Holds g_active_mutex only while it touches
-// the context, never while it waits for the microphone.
+// the context, never while it waits for the microphone, and never while it holds g_live.m.
 void live_asr_worker(std::vector<llama_token> open_prompt) {
     std::string utf8;
     bool eos = false;
     bool flushed = false;
+    bool failed = false;
 
-    std::unique_lock<std::mutex> lk(g_live.m);
+    mtmd::audio_stream_ptr stream;
+    size_t n_embd = 0;
+    const char* init_error = nullptr;
     {
-        // Scoped: the engine mutex is taken per window below, never for the life of the session.
+        // The projector and the context are freed by unload once this thread has been joined. Building the
+        // stream under the same lock is what keeps that free from landing between init and the first window.
         std::lock_guard<std::mutex> engine_init(g_active_mutex);
         if (ensure_live_ctx_locked() == nullptr) {
-            g_live.error = "no context for the live session";
-            g_live.running = false;
-            g_live.cv.notify_all();
-            return;
-        }
-        if (llama_memory_t fresh = llama_get_memory(g_live_ctx)) {
-            llama_memory_clear(fresh, false); // the previous utterance is not this utterance's context
+            init_error = "no context for the live session";
+        } else {
+            if (llama_memory_t fresh = llama_get_memory(g_live_ctx)) {
+                llama_memory_clear(fresh, false); // the previous utterance is not this utterance's context
+            }
+            mtmd_audio_stream_params params = mtmd_audio_stream_params_default();
+            params.prompt = open_prompt.data();
+            params.n_prompt = open_prompt.size();
+            stream.reset(mtmd_audio_stream_init(g_active.mtmd, params));
+            if (!stream) {
+                init_error = "mtmd_audio_stream_init failed";
+            } else if (g_active.model == nullptr) {
+                init_error = "no model is loaded on this slot";
+            } else {
+                n_embd = (size_t) llama_model_n_embd_inp(g_active.model);
+                g_live_sampler = llama_sampler_init_greedy();
+            }
         }
     }
-    mtmd_audio_stream_params params = mtmd_audio_stream_params_default();
-    params.prompt = open_prompt.data();
-    params.n_prompt = open_prompt.size();
-    mtmd::audio_stream_ptr stream(mtmd_audio_stream_init(g_active.mtmd, params));
-    if (!stream) {
-        g_live.error = "mtmd_audio_stream_init failed";
-        g_live.running = false;
-        g_live.cv.notify_all();
+    if (init_error != nullptr) {
+        live_asr_fail(init_error);
         return;
     }
 
-    const size_t n_embd = (size_t) llama_model_n_embd_inp(g_active.model);
-    g_live_sampler = llama_sampler_init_greedy();
-    // Everything the loop below needs is local now. The session mutex is taken in short critical sections:
-    // holding it across the loop deadlocks this thread against itself, because the loop locks it too.
-    lk.unlock();
-
-    while (!g_live.cancel && !eos) {
+    while (!eos) {
         // Wait for the next slice. The timeout is how a cancelled or finished session notices without a
         // second signal path.
         std::vector<float> pcm;
@@ -223,16 +229,20 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
             ending = g_live.finish;
         }
 
+        const char* push_error = nullptr;
         {
             std::lock_guard<std::mutex> engine(g_active_mutex);
             if (!pcm.empty() && mtmd_audio_stream_push(stream.get(), pcm.data(), pcm.size()) != 0) {
-                g_live.error = "audio stream rejected the PCM";
-                break;
-            }
-            if (ending && !flushed) {
+                push_error = "audio stream rejected the PCM";
+            } else if (ending && !flushed) {
                 mtmd_audio_stream_flush(stream.get(), /* end */ true);
                 flushed = true;
             }
+        }
+        if (push_error != nullptr) {
+            live_asr_fail(push_error);
+            failed = true;
+            break;
         }
 
         // From here the session has work the GPU must take; text yields until the window is decoded.
@@ -242,9 +252,18 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
         // compute, which generation absorbs between tokens; several queued windows under one lock would shut
         // text out for hundreds of ms and overrun the 2 s ring.
         bool stop = false;
-        while (!stop && !g_live.cancel) {
+        while (!stop) {
+            bool cancelled = false;
+            {
+                std::lock_guard<std::mutex> lk(g_live.m);
+                cancelled = g_live.cancel;
+            }
+            if (cancelled) {
+                break;
+            }
             llama_token sampled = LLAMA_TOKEN_NULL;
-            int32_t n_rows;
+            int32_t n_rows = 0;
+            const char* step_error = nullptr;
             {
                 std::lock_guard<std::mutex> engine(g_active_mutex);
                 n_rows = mtmd_audio_stream_step(stream.get(), g_live_sampled);
@@ -259,14 +278,20 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
                 if (n_rows > 0) {
                     if (!live_asr_decode_rows(mtmd_audio_stream_get_output_embd(stream.get()), n_rows, n_embd,
                                               &sampled)) {
-                        g_live.error = "row decode failed";
-                        stop = true;
+                        step_error = "row decode failed";
                     } else {
                         g_live_sampled = sampled;
                     }
+                } else if (n_rows == -2) {
+                    step_error = "audio stream error";
                 }
             }
-            if (g_live.error.empty() && n_rows > 0 && sampled != LLAMA_TOKEN_NULL) {
+            if (step_error != nullptr) {
+                live_asr_fail(step_error);
+                failed = true;
+                break;
+            }
+            if (n_rows > 0 && sampled != LLAMA_TOKEN_NULL) {
                 live_asr_append(sampled, utf8);
                 std::lock_guard<std::mutex> lk(g_live.m);
                 g_live.n_chunks++;
@@ -288,32 +313,59 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
                 g_live_window_waiting.store(queued, std::memory_order_release);
                 break; // needs more audio
             }
-            if (n_rows == -2) {
-                g_live.error = "audio stream error";
-            }
             eos = true; // -1: end of stream
             stop = true;
         }
-        if (!g_live.error.empty() || (flushed && eos)) {
+        if (failed || (flushed && eos)) {
             break;
         }
     }
 
     // Anything held back as a partial glyph goes out at the end, and the sampler goes with it.
+    // running/cancel are published under the session mutex: finish and cancel join this thread, and a write
+    // they cannot see leaves the thread joinable for the next start, which terminates the process.
     if (!utf8.empty()) {
         std::lock_guard<std::mutex> text_lk(g_live.m);
         g_live.text.append(utf8);
     }
     g_live_window_waiting.store(false, std::memory_order_release);
-    llama_sampler_free(g_live_sampler);
-    g_live_sampler = nullptr;
+    if (g_live_sampler != nullptr) {
+        llama_sampler_free(g_live_sampler);
+        g_live_sampler = nullptr;
+    }
     g_live_sampled = LLAMA_TOKEN_NULL;
-    g_live.running = false;
-    g_live.cancel = false;
+    {
+        std::lock_guard<std::mutex> lk(g_live.m);
+        g_live.running = false;
+        g_live.cancel = false;
+    }
     g_live.cv.notify_all();
 }
 
+// Serializes start, finish, cancel, and unload's join. The worker never takes it, so holding it across
+// a join cannot deadlock the session thread. It is not held across a window of decode.
+std::mutex g_live_api;
+
 } // namespace
+
+// Caller must not hold g_live_api. Joining while g_active_mutex is held deadlocks: the worker takes that
+// lock for each window.
+static void live_asr_signal_and_join() {
+    {
+        std::lock_guard<std::mutex> lk(g_live.m);
+        g_live.cancel = true;
+        g_live.pcm.clear();
+    }
+    g_live.cv.notify_all();
+    if (g_live.worker.joinable()) {
+        g_live.worker.join();
+    }
+}
+
+static void live_asr_join_worker() {
+    std::lock_guard<std::mutex> api(g_live_api);
+    live_asr_signal_and_join();
+}
 
 // Lane 4 entry points for the live engine (SPEC STT-05.1). The runtime owns the ring and the admission; this
 // side owns the stream. Exactly one session at a time - a live microphone that queues behind another one is
@@ -324,61 +376,69 @@ Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrStart(
     JNIEnv * env, jclass clazz, jstring j_system_line) {
 
     const char* line = j_system_line ? env->GetStringUTFChars(j_system_line, nullptr) : nullptr;
-    std::string system_line = line ? line : k_live_asr_system_line;
-
-    std::lock_guard<std::mutex> lk(g_live.m);
-    g_live.pcm.clear();
-    g_live.text.clear();
-    g_live.error.clear();
-    g_live.n_chunks = 0;
-    g_live.finish = false;
-    g_live.cancel = false;
-    if (g_live.running) {
-        if (line) {
-            env->ReleaseStringUTFChars(j_system_line, line);
-        }
-        return JNI_FALSE; // Lane 4 admits one session; a second start is refused, not queued
-    }
-    {
-        std::lock_guard<std::mutex> engine(g_active_mutex);
-        if (g_active.ctx == nullptr) {
-            g_live.error = "no model is loaded on this slot";
-        } else if (g_active.mmproj_path.empty()) {
-            g_live.error = "the pack has no paired projector";
-        } else if (!ensure_media_locked(true)) {
-            // Builds the audio encoder now, during warm-up rather than inside the first window, so the first
-            // partial does not pay for it on top of the model's own 960 ms floor (SPEC STT-05.1).
-            g_live.error = "the audio encoder would not build from this projector";
-        } else if (!mtmd_support_audio_stream(g_active.mtmd)) {
-            g_live.error = "this projector has a hearing encoder but not a streaming one";
-        } else {
-            const int rate = mtmd_get_audio_sample_rate(g_active.mtmd);
-            if (rate != 16000) {
-                g_live.error = "the pack wants " + std::to_string(rate) + " Hz and the lane delivers 16000 Hz";
-            }
-        }
-        if (!g_live.error.empty()) {
-            __android_log_print(ANDROID_LOG_ERROR, TAG, "LIVE_ASR_REFUSED %s", g_live.error.c_str());
-        }
-    }
-    const bool refused = !g_live.error.empty();
+    const std::string system_line = (line != nullptr && line[0] != '\0') ? std::string(line) : std::string(k_live_asr_system_line);
     if (line) {
         env->ReleaseStringUTFChars(j_system_line, line);
     }
-    if (refused) {
-        g_live.running = false;
-        return JNI_FALSE;
-    }
 
-    const std::vector<llama_token> open_prompt = live_asr_open_prompt();
-    if (open_prompt.empty()) {
-        return JNI_FALSE;
+    std::lock_guard<std::mutex> api(g_live_api);
+    bool busy = false;
+    {
+        std::lock_guard<std::mutex> lk(g_live.m);
+        busy = g_live.running;
     }
+    if (busy) {
+        return JNI_FALSE; // Lane 4 admits one session; a second start is refused, not queued
+    }
+    // A session that already ended is still a joinable std::thread. Assigning over it terminates.
+    live_asr_signal_and_join();
 
-    g_live.running = true;
+    std::string refuse;
+    std::vector<llama_token> open_prompt;
+    {
+        std::lock_guard<std::mutex> engine(g_active_mutex);
+        if (g_active.ctx == nullptr) {
+            refuse = "no model is loaded on this slot";
+        } else if (g_active.mmproj_path.empty()) {
+            refuse = "the pack has no paired projector";
+        } else if (!ensure_media_locked(true)) {
+            // Builds the audio encoder now, during warm-up rather than inside the first window, so the first
+            // partial does not pay for it on top of the model's own 960 ms floor (SPEC STT-05.1).
+            refuse = "the audio encoder would not build from this projector";
+        } else if (!mtmd_support_audio_stream(g_active.mtmd)) {
+            refuse = "this projector has a hearing encoder but not a streaming one";
+        } else {
+            const int rate = mtmd_get_audio_sample_rate(g_active.mtmd);
+            if (rate != 16000) {
+                refuse = "the pack wants " + std::to_string(rate) + " Hz and the lane delivers 16000 Hz";
+            }
+        }
+        if (refuse.empty()) {
+            open_prompt = live_asr_open_prompt(system_line);
+            if (open_prompt.empty()) {
+                refuse = "the live prompt did not tokenize";
+            }
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lk(g_live.m);
+        g_live.pcm.clear();
+        g_live.text.clear();
+        g_live.n_chunks = 0;
+        g_live.finish = false;
+        g_live.cancel = false;
+        g_live.error = refuse;
+        if (!refuse.empty()) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "LIVE_ASR_REFUSED %s", refuse.c_str());
+            g_live.running = false;
+            return JNI_FALSE;
+        }
+        g_live.running = true;
+    }
+    const size_t prompt_tokens = open_prompt.size();
     g_live_sampled = LLAMA_TOKEN_NULL;
-    g_live.worker = std::thread(live_asr_worker, open_prompt);
-    __android_log_print(ANDROID_LOG_INFO, TAG, "LIVE_ASR_START prompt_tokens=%zu", open_prompt.size());
+    g_live.worker = std::thread(live_asr_worker, std::move(open_prompt));
+    __android_log_print(ANDROID_LOG_INFO, TAG, "LIVE_ASR_START prompt_tokens=%zu", prompt_tokens);
     return JNI_TRUE;
 }
 
@@ -436,30 +496,28 @@ Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrError(JNIEnv * env, j
 // wait is what lets the runtime read one final transcript the same way it reads Sherpa's.
 extern "C" JNIEXPORT jstring JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrFinish(JNIEnv * env, jclass clazz) {
+    std::lock_guard<std::mutex> api(g_live_api);
+    bool running = false;
     {
         std::lock_guard<std::mutex> lk(g_live.m);
-        if (!g_live.running) {
-            return env->NewStringUTF(g_live.text.c_str());
+        running = g_live.running;
+        if (running) {
+            g_live.finish = true;
         }
-        g_live.finish = true;
     }
-    g_live.cv.notify_all();
-
-    std::unique_lock<std::mutex> lk(g_live.m);
-    g_live.cv.wait_for(lk, std::chrono::seconds(30), [] { return !g_live.running; });
-    bool hung = g_live.running;
-    lk.unlock();
-    if (hung) {
-        {
-            std::lock_guard<std::mutex> force(g_live.m);
-            g_live.cancel = true;
-        }
+    if (running) {
         g_live.cv.notify_all();
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "LIVE_ASR_FINISH_TIMEOUT 30s");
+        std::unique_lock<std::mutex> lk(g_live.m);
+        g_live.cv.wait_for(lk, std::chrono::seconds(30), [] { return !g_live.running; });
+        const bool hung = g_live.running;
+        lk.unlock();
+        if (hung) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "LIVE_ASR_FINISH_TIMEOUT 30s");
+        }
     }
-    if (g_live.worker.joinable()) {
-        g_live.worker.join();
-    }
+    // An already-stopped worker is still joinable. Returning here used to skip the join, and the next
+    // start assigned over that thread.
+    live_asr_signal_and_join();
     std::lock_guard<std::mutex> done(g_live.m);
     __android_log_print(ANDROID_LOG_INFO, TAG, "LIVE_ASR_DONE chars=%zu chunks=%d error=%s",
                         g_live.text.size(), g_live.n_chunks, g_live.error.c_str());
@@ -471,18 +529,10 @@ Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrFinish(JNIEnv * env, 
 // transcript or the next session's context.
 extern "C" JNIEXPORT void JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrCancel(JNIEnv * env, jclass clazz) {
-    {
-        std::lock_guard<std::mutex> lk(g_live.m);
-        if (!g_live.running) {
-            return;
-        }
-        g_live.cancel = true;
-        g_live.pcm.clear();
-    }
-    g_live.cv.notify_all();
-    if (g_live.worker.joinable()) {
-        g_live.worker.join();
-    }
+    std::lock_guard<std::mutex> api(g_live_api);
+    // Join even when the worker has already published running=false. That publication is not the join,
+    // and the next start assigns over a still-joinable thread.
+    live_asr_signal_and_join();
     {
         std::lock_guard<std::mutex> engine(g_active_mutex);
         llama_memory_t mem = g_live_ctx ? llama_get_memory(g_live_ctx) : nullptr;

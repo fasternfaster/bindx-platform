@@ -1,5 +1,7 @@
 package org.bindx.runtime.engine
 
+import io.mockk.mockk
+import io.mockk.verify
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,6 +46,14 @@ class LlamaLiveSttEngineTest {
         val pair = dir("pair", "LFM3-Omni-2B-Q4_K_M.gguf", "mmproj-LFM3-Omni-2B-Q8_0.gguf")
         assertFalse(engine.load(pair.absolutePath))
         assertFalse(engine.failureReason().isNullOrBlank())
+    }
+
+    @Test
+    fun cancelJoinsTheNativeSessionEvenWhenThisOwnerNeverStarted() {
+        val llama = mockk<LlamaEngine>(relaxed = true)
+        val engine = LlamaLiveSttEngine(llama)
+        engine.cancel()
+        verify(exactly = 1) { llama.cancelLiveAsr() }
     }
 
     @Test

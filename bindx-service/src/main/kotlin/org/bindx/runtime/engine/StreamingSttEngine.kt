@@ -29,6 +29,12 @@ interface StreamingSttEngine {
     fun inputFinished()
 
     /**
+     * Drop the utterance and do not return until the engine's own thread has stopped.
+     * The next session starts only after this returns: a live thread left running refuses the next start.
+     */
+    fun cancel()
+
+    /**
      * Why this engine will not run, for the refusal before the first partial (SPEC STT-05.2). Null when the
      * engine has nothing to report, which leaves the lane's generic message in place.
      */

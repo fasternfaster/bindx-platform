@@ -100,6 +100,9 @@ internal class WorkerTextTurn(
     @Volatile private var residentAccel: String? = null
 
     @Volatile private var residentDraft: String? = null
+
+    /** [LlamaEngine.weightsEpoch] observed when this lane last loaded. A newer epoch means another lane replaced the weights. */
+    @Volatile private var residentWeightsEpoch: Long = 0
     private var opened = false
     internal val slots = SessionSlotMemory()
 
@@ -165,6 +168,7 @@ internal class WorkerTextTurn(
         residentUri = null
         residentAccel = null
         residentDraft = null
+        residentWeightsEpoch = 0
         if (!opened) return
         try {
             engines().unload()
@@ -244,7 +248,11 @@ internal class WorkerTextTurn(
             }
             opened = true
             val engine = engines()
-            val cold = residentUri != spec.modelUri ||
+            val weightsEpoch = engine.llamaEngine.weightsEpoch
+            // A dictation load of a different pack leaves this lane's URI in place and the KV empty.
+            val weightsReplaced = residentUri != null && weightsEpoch != residentWeightsEpoch
+            val cold = weightsReplaced ||
+                residentUri != spec.modelUri ||
                 residentAccel != spec.acceleration ||
                 residentDraft != spec.draftUri.orEmpty() ||
                 !engine.isReady()
@@ -265,6 +273,7 @@ internal class WorkerTextTurn(
                 residentUri = spec.modelUri
                 residentAccel = spec.acceleration
                 residentDraft = spec.draftUri.orEmpty()
+                residentWeightsEpoch = engine.llamaEngine.weightsEpoch
             }
             slots.bindModel(spec.modelId)
             if (!engine.isReady()) {

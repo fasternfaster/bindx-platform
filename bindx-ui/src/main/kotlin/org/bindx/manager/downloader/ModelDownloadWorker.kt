@@ -243,7 +243,7 @@ class ModelDownloadWorker(
                                 } else if (shouldStop()) {
                                     "stopped"
                                 } else if (response.code == 416 && from > 0) {
-                                    if (rangeUnsatisfiedMeansComplete(from, response.header("Content-Range"))) {
+                                    if (rangeUnsatisfiedMeansComplete(from, response.header("Content-Range"), entry.sizeBytes)) {
                                         totalBytesDownloadedAcrossFiles += if (entry.sizeBytes > 0) entry.sizeBytes else from
                                         "ok"
                                     } else {
@@ -680,7 +680,7 @@ class ModelDownloadWorker(
                         } else if (stopping()) {
                             "stopped"
                         } else if (response.code == 416 && from > 0) {
-                            if (rangeUnsatisfiedMeansComplete(from, response.header("Content-Range"))) {
+                            if (rangeUnsatisfiedMeansComplete(from, response.header("Content-Range"), expectedTotal)) {
                                 "ok"
                             } else {
                                 "unsatisfied"
@@ -1066,16 +1066,15 @@ internal fun resolvedDownloadTotal(httpTotal: Long, expectedTotal: Long): Long {
 }
 
 /**
- * A 416 on a resume that starts at [from] means the server has no byte there.
- * The saved prefix is the whole object when [from] is already at the end
- * named by Content-Range. A 416 that omits the length still means nothing
- * remains after the byte the request started at.
+ * A 416 on a resume that starts at [from] is the end of the object only when that can be proved.
+ * The stored prefix already covers a known [expectedSize], or Content-Range names a total equal to the
+ * bytes on disk and the catalog size is unknown. A 416 with no length is not proof: the partial stays.
  */
-internal fun rangeUnsatisfiedMeansComplete(from: Long, contentRange: String?): Boolean {
+internal fun rangeUnsatisfiedMeansComplete(from: Long, contentRange: String?, expectedSize: Long = 0L): Boolean {
     if (from <= 0L) return false
+    if (expectedSize > 0L && from >= expectedSize) return true
     val total = contentRangeTotal(contentRange)
-    if (total > 0L) return from >= total
-    return true
+    return expectedSize <= 0L && total > 0L && from >= total
 }
 
 /** A 200 answer to a Range request is the whole file, so the saved prefix can be skipped instead of deleted. */
