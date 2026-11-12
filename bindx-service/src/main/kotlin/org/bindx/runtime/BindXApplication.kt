@@ -27,6 +27,12 @@ import org.bindx.runtime.telemetry.BatteryLifecycleTelemetryLogger
 
 class BindXApplication : Application() {
     companion object {
+        // Stamping the model folder costs about 2.2s on a phone - it is an IInstalld getAppSize query, not a
+        // directory listing - and a client polling capabilities every few seconds pays it on every poll while
+        // its own main thread waits on the binder call. In-app writes invalidate the answer through
+        // commitIndexedModels(), so this window only delays files copied onto the device by hand.
+        // The stamp itself should stop being a storage query; until then it is a once-a-minute event.
+        private const val INDEX_RESCAN_TTL_MS = 60_000L
         const val INFERENCE_CHANNEL_ID = "bindx_inference_channel"
         const val AUTH_CHANNEL_ID = "bindx_auth_channel"
         const val PREFS_CLASSIFICATION_SCHEMA = "model_classification_schema"
@@ -86,6 +92,9 @@ class BindXApplication : Application() {
      * Writes a freshly scanned catalog, applying user display-name and modality overrides.
      */
     suspend fun commitIndexedModels(discovered: List<LocalModelEntity>): List<LocalModelEntity> {
+        // The library just changed; nobody may reuse a stale answer, and writers do not have to remember
+        // to say so.
+        lastIndexScanAtMs = 0L
         val finalized = safModelLoader.applyUserOverrides(discovered)
         android.util.Log.i(
             "BindXApp",
@@ -111,7 +120,16 @@ class BindXApplication : Application() {
      * the classification schema is older than the current rules, or a model folder
      * gained or lost a file since the last scan.
      */
-    suspend fun syncIndexedModels(): List<LocalModelEntity> {
+    suspend fun syncIndexedModels(force: Boolean = false): List<LocalModelEntity> {
+        // Stamping the model folder is a storage query and a rescan is seconds, so this cannot run per
+        // question: opening one panel asks for four modalities, each awaited by the caller on its main thread,
+        // and that was 1.2-2.1s per transaction and 445-602 dropped frames. Hold the answer briefly; a caller
+        // that genuinely changed the library (an import, a delete) passes force.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && now - lastIndexScanAtMs < INDEX_RESCAN_TTL_MS) {
+            return database.localModelDao().getAllModels()
+        }
+        lastIndexScanAtMs = now
         val dao = database.localModelDao()
         val prefs = getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
         val schema = prefs.getInt(PREFS_CLASSIFICATION_SCHEMA, 0)
@@ -124,6 +142,13 @@ class BindXApplication : Application() {
             if (stamp != null) lastIndexedFolderStamp = stamp
         }
         return dao.getAllModels()
+    }
+
+    private var lastIndexScanAtMs = 0L
+
+    /** The library changed: the next question must stamp the folder, not reuse the answer. */
+    fun invalidateModelIndex() {
+        lastIndexScanAtMs = 0L
     }
 
     private val appScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
