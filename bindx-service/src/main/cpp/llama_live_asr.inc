@@ -94,9 +94,19 @@ llama_context* ensure_live_ctx_locked() {
 // rendered turn does not (SPEC STT-04 finding, "Measured on host").
 std::vector<llama_token> live_asr_open_prompt() {
     const char* named = g_active.model ? llama_model_chat_template(g_active.model, "asr") : nullptr;
-    std::string turn = (named != nullptr && named[0] != '\0')
-                           ? std::string(named)
-                           : std::string("<|im_start|>system\n") + k_live_asr_system_line + "<|im_end|>\n<|im_start|>assistant\n";
+    // A named asr template is template *source*, not a rendered turn. LFM3-Audio's is Jinja: handed to the
+    // model as a prompt it completes its own template, and the "transcript" comes back as ' -}}{%- endif -%}'.
+    // So the pack's own text is used only when it already spells the chat turn; otherwise the turn is written
+    // the way that template would render it. Both shapes are measured (Sprint 32, "Measured on host"): this
+    // turn transcribes on both LFM3 packs, while the bare system line degenerates into a repeating token.
+    const std::string tpl = named != nullptr ? named : "";
+    const bool already_rendered = tpl.find("<|im_start|>") != std::string::npos && tpl.find("{%") == std::string::npos;
+    const std::string turn = already_rendered
+                                 ? tpl
+                                 : std::string("<|im_start|>system\n") + k_live_asr_system_line +
+                                       "<|im_end|>\n<|im_start|>assistant\n";
+    __android_log_print(ANDROID_LOG_INFO, TAG, "LIVE_ASR_PROMPT source=%s chars=%zu",
+                        already_rendered ? "pack-template" : "runtime-turn", turn.size());
 
     std::vector<llama_token> tokens(turn.size() + 64);
     const int32_t n = llama_tokenize(g_active.vocab, turn.c_str(), (int32_t) turn.size(), tokens.data(),
