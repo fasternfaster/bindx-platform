@@ -3,11 +3,20 @@ package org.bindx.runtime.service
 import android.content.Context
 import java.io.File
 import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.storage.LiveSpeechIn
 
 /** [sttMode] is how BindX runs the engine (same values as HubSttMode.json): Sherpa streams on Lane 4, Whisper is batch. */
 internal enum class SttEngineType(val sttMode: String) {
     WHISPER("batch"),
     SHERPA("streaming"),
+
+    /**
+     * A multimodal pack whose projector recognises while audio arrives (SPEC STT-05.2). Same `sttMode` as
+     * Sherpa, because the lane, the ring and the callbacks are the same; only the engine behind the slot
+     * differs, and nothing above the lane is allowed to care. When the pack is also the text model, the same
+     * weights stay resident and recognition runs in its own key-value slot, as speech-out does.
+     */
+    LLAMA_LIVE("streaming"),
 }
 
 internal object SttEngineResolver {
@@ -24,11 +33,33 @@ internal object SttEngineResolver {
         return detect(model, context) ?: throw IllegalStateException(unclassifiedMessage(model.modelId))
     }
 
+    /** The folder this model names, when the model is a folder. Nothing beside it is considered. */
+    private fun modelFolder(model: LocalModelEntity, context: Context?): File? {
+        val raw = if (model.fileUriString.startsWith("file://", ignoreCase = true)) {
+            model.fileUriString.substring(7)
+        } else {
+            model.fileUriString
+        }
+        if (raw.isNotBlank() && File(raw).isDirectory) return File(raw)
+        if (model.modelId.isNotBlank()) {
+            for (dir in listOf(
+                File("/sdcard/Documents/LLM Models/${model.modelId}"),
+                runCatching { context?.filesDir }.getOrNull()?.let { File(it, "models/${model.modelId}") },
+                runCatching { context?.getExternalFilesDir(null) }.getOrNull()
+                    ?.let { File(it, "models/${model.modelId}") },
+            )) {
+                if (dir != null && dir.isDirectory) return dir
+            }
+        }
+        return null
+    }
+
     /**
      * The engine from the model's files only (weight file extension, or a Sherpa pack's tokens.txt), or null when
      * the files do not say. No model names. Used for the catalog's sttMode, which is omitted when null.
      */
     fun detect(model: LocalModelEntity, context: Context? = null): SttEngineType? {
+        // (live packs are read last - see below)
         // 1. File extension check: Whisper models are standalone binary weight files (.bin, .ggml, .pt, .gguf)
         val cleanUri = model.fileUriString.lowercase()
         val leaf = cleanUri.substringAfterLast('/').substringAfterLast('\\')
@@ -75,7 +106,13 @@ internal object SttEngineResolver {
             }
         }
 
-        // 4. DocumentFile check if content:// tree URI
+        // 4. A pack that declares a streaming audio encoder in its own headers (SPEC STT-05.2). Last on
+        //    purpose: it may only ever turn an "the files do not say" into an answer, never re-classify a
+        //    folder Whisper or Sherpa already claimed, and it never looks beside the model - a Whisper .bin
+        //    stored in a folder that also holds a GGUF pair is not that GGUF's pack.
+        modelFolder(model, context)?.let { if (LiveSpeechIn.isLive(it)) return SttEngineType.LLAMA_LIVE }
+
+        // 5. DocumentFile check if content:// tree URI
         if (context != null && model.fileUriString.startsWith("content://", ignoreCase = true)) {
             try {
                 val uri = android.net.Uri.parse(model.fileUriString)
