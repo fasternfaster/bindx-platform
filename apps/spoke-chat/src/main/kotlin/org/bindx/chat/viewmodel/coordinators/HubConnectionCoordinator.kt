@@ -187,7 +187,7 @@ class HubConnectionCoordinator(
                             format = m.format,
                             modalitiesCsv = m.modalitiesCsv,
                             maxImageEdge = m.maxImageEdge,
-                            sttMode = resolvedStt.json,
+                            sttMode = m.sttMode, // every row: an all-in-one TEXT_LLM row must be able to say it streams (STT-05.2)
                             voices = m.voices,
                             acceleration = m.acceleration,
                         ),
