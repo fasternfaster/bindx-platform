@@ -53,6 +53,8 @@ fun ChatInputDock(
     onStopClick: () -> Unit,
     hasLocalVision: Boolean = true,
     isDictating: Boolean = false,
+    /** The lane is hearing nothing yet: show Initializing where the waveform would run. */
+    sttInitializing: Boolean = false,
     isTranscribing: Boolean = false,
     /** Elapsed recording time in ms. */
     dictationElapsedMs: Long? = null,
@@ -200,10 +202,11 @@ fun ChatInputDock(
             onStop = onStopClick,
             mic = ComposerMic(
                 onToggle = onMicClick,
-                rmsLevel = rmsLevel,
-                elapsedMs = dictationElapsedMs ?: 0L,
+                rmsLevel = if (sttInitializing) 0f else rmsLevel,
+                elapsedMs = if (sttInitializing) 0L else dictationElapsedMs ?: 0L,
                 capSec = recordingCapSec,
                 capLabel = "Batch capture",
+                initializing = sttInitializing,
             ),
             leading = {
                 Box {

@@ -132,6 +132,13 @@ data class ComposerMic(
     val capSec: Int = 0,
     val enabled: Boolean = true,
     val capLabel: String = "Recording",
+    /**
+     * True while the session is open but the engine cannot hear yet. The [initializingLabel] takes the graph's
+     * space, so a person waiting for a model to load can see they are not being recorded - speaking into that
+     * gap loses the words, which is the thing worth warning about.
+     */
+    val initializing: Boolean = false,
+    val initializingLabel: String = "Initializing",
 )
 
 /**
@@ -167,7 +174,17 @@ fun ChatComposer(
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
         }
-        if (mic != null && state.showsWaveform) {
+        if (mic != null && state.showsWaveform && mic.initializing) {
+            Text(
+                mic.initializingLabel,
+                fontSize = 11.sp,
+                color = Color(0xFF90A4AE),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+        if (mic != null && state.showsWaveform && !mic.initializing) {
             val left = ComposerState.remainingLabel(mic.elapsedMs, mic.capSec)
             if (left != null) {
                 Row(

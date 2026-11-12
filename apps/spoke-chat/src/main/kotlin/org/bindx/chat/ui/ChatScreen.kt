@@ -182,6 +182,7 @@ fun ChatScreen(
                     bottomBar = {
                         ChatInputDock(
                             inputField = viewModel.composerField,
+                            sttInitializing = viewModel.sttInitializing,
                             onInputFieldChange = { viewModel.updateComposerField(it) },
                             rmsLevel = viewModel.rmsLevel,
                             attachments = viewModel.pendingAttachments,

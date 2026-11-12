@@ -36,6 +36,15 @@ class VoiceCoordinator(private val context: Context) {
     /** Gboard-style composer dictation (stage-for-review). Not Live Voice overlay. */
     var isDictating by mutableStateOf(false)
         private set
+
+    /**
+     * True between the lane's LOADING_WEIGHTS / WARMING_UP status and its onReady, so the composer can say
+     * Initializing instead of drawing a waveform that cannot hear anything yet. `&& isDictating` keeps a
+     * missed onReady - a cancel, a crash, a worker death - from leaving that label up after the session ended.
+     */
+    var sttWarming by mutableStateOf(false)
+        private set
+    val sttInitializing: Boolean get() = sttWarming && isDictating
     var isTranscribingDictation by mutableStateOf(false)
         private set
 
@@ -207,6 +216,7 @@ class VoiceCoordinator(private val context: Context) {
         }
         audioAssistant?.onSttGettingReady = {
             isListening = false
+            sttWarming = true
             if (showVoiceOverlay) {
                 voiceState = LiveVoiceState.GETTING_READY
                 workingHint = "Getting ready..."
@@ -214,6 +224,7 @@ class VoiceCoordinator(private val context: Context) {
         }
         audioAssistant?.onSttReady = {
             isListening = true
+            sttWarming = false
             if (isDictating) {
                 startDictationTicker()
             }

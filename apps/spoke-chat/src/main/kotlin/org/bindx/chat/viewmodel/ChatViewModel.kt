@@ -324,6 +324,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val voiceWorkingHint: String get() = voiceCoordinator.workingHint
     val isListening: Boolean get() = voiceCoordinator.isListening
     val isDictating: Boolean get() = voiceCoordinator.isDictating
+    val sttInitializing: Boolean get() = voiceCoordinator.sttInitializing
     val isTranscribingDictation: Boolean get() = voiceCoordinator.isTranscribingDictation
     val dictationElapsedMs: Long get() = voiceCoordinator.dictationElapsedMs
     val audioAssistant get() = voiceCoordinator.audioAssistant
