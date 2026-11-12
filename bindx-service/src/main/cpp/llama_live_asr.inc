@@ -218,6 +218,9 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
             }
         }
 
+        // From here the session has work the GPU must take; text yields until the window is decoded.
+        g_live_window_waiting.store(true, std::memory_order_release);
+
         // Drain one window at a time, releasing the engine mutex between windows. A step costs about 200 ms of
         // compute, which generation absorbs between tokens; several queued windows under one lock would shut
         // text out for hundreds of ms and overrun the 2 s ring.
@@ -258,6 +261,14 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
                 continue;
             }
             if (n_rows == 0) {
+                // Nothing left to decode and nothing queued: text may take the lock. Reading g_live.pcm under
+                // its own lock keeps the signal from clearing while the runtime is mid-push.
+                bool queued;
+                {
+                    std::lock_guard<std::mutex> lk(g_live.m);
+                    queued = !g_live.pcm.empty() || g_live.finish;
+                }
+                g_live_window_waiting.store(queued, std::memory_order_release);
                 break; // needs more audio
             }
             if (n_rows == -2) {
@@ -276,6 +287,7 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
         std::lock_guard<std::mutex> text_lk(g_live.m);
         g_live.text.append(utf8);
     }
+    g_live_window_waiting.store(false, std::memory_order_release);
     llama_sampler_free(g_live_sampler);
     g_live_sampler = nullptr;
     g_live_sampled = LLAMA_TOKEN_NULL;

@@ -27,4 +27,10 @@ interface StreamingSttEngine {
 
     /** No more audio for this utterance; after this, [getPartial] returns the final transcript. */
     fun inputFinished()
+
+    /**
+     * Why this engine will not run, for the refusal before the first partial (SPEC STT-05.2). Null when the
+     * engine has nothing to report, which leaves the lane's generic message in place.
+     */
+    fun failureReason(): String? = null
 }

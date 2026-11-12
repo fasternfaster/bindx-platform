@@ -25,6 +25,8 @@ import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
 import org.bindx.runtime.engine.CompositeInferenceEngine
+import org.bindx.runtime.engine.LlamaLiveSttEngine
+import org.bindx.runtime.storage.LiveSpeechIn
 import org.bindx.runtime.engine.EpContextUNetResidency
 import org.bindx.runtime.engine.OnnxEngine
 import org.bindx.runtime.engine.PhononTtsEngine
@@ -107,7 +109,14 @@ class InferenceWorkerService : Service() {
     ).also { imageTurn = it }
 
     @Synchronized
-    private fun audio(): WorkerAudioHub = audioHub ?: WorkerAudioHub(applicationContext, scope, engines = { _ -> sherpa() }).also { audioHub = it }
+    private fun audio(): WorkerAudioHub = audioHub ?: WorkerAudioHub(
+            applicationContext,
+            scope,
+            engines = { dir ->
+                // The pack decides the engine (SPEC STT-05.2); the ring, the queue and the phases do not change.
+                if (LiveSpeechIn.isLive(dir)) LlamaLiveSttEngine(sharedEngines().llamaEngine) else sherpa()
+            },
+        ).also { audioHub = it }
 
     @Synchronized
     private fun probes(): WorkerDiagnostics = diagnostics ?: WorkerDiagnostics(

@@ -426,6 +426,9 @@ static bool pace_fresh(int * queued, int * unsent) {
 // Speech waiting on the mutex yields immediately. A fresh thin buffer yields now so playback
 // does not underrun. A full buffer keeps the GPU on text. Unknown pace stays on a sentence boundary.
 static bool text_should_yield(const std::string & text) {
+    // A live recognizer with a window waiting yields text immediately, ahead of the speech-out pace test: the
+    // Lane 4 ring holds about 2 s and a skipped slice is a hole in the transcript with no resync.
+    if (g_live_window_waiting.load(std::memory_order_acquire)) return true;
     if (!g_speech_pending.load(std::memory_order_acquire)) return false;
     if (g_speech_blocked.load(std::memory_order_acquire)) return true;
     int queued = -1, unsent = -1;

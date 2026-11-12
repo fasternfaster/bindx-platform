@@ -50,6 +50,10 @@ static std::atomic<long long> g_pace_at_ms{0};
 // True from the moment speech wants the GPU until speechOutNative holds g_active_mutex.
 // Text yields on the next piece while this is set, then only at a sentence boundary.
 static std::atomic<bool> g_speech_blocked{false};
+// True while the live speech-in session has a 960 ms window to decode. Text yields on it the way it yields to
+// speech waiting on the mutex, with one difference: a recognizer has no playback buffer to absorb a stall, so
+// it yields now rather than at a sentence boundary (SPEC STT-05.1).
+static std::atomic<bool> g_live_window_waiting{false};
 static int g_text_grant = 0;
 static int g_speech_consumed = 0;
 static bool g_thought_span_known = true;

@@ -197,6 +197,61 @@ class LlamaEngine(
         return projectorOk
     }
 
+    /**
+     * What the one owner of the weights answered when a lane asked for a pack (SPEC STT-05.1).
+     *
+     * A lane may fill an empty slot - that is the same load a first text turn performs - and may never replace
+     * a resident pack: a swap drops the chat conversation, and an in-process unload does not give the GPU its
+     * allocations back, so the difference between the two is a worker kill.
+     */
+    enum class ResidentOutcome { RESIDENT, LOADED_NOW, OTHER_RESIDENT, FAILED }
+
+    /** The weights currently in the single native slot. Null when something loaded without a path: then the
+     *  owner of those weights is unknown, and unknown is treated as someone else's pack. */
+    private var residentWeightsPath: String? = null
+
+    /**
+     * Make [weights] (with its paired [projector]) the resident pack, or report why it will not be.
+     *
+     * This is the only door a non-text lane uses to reach the weights, and it is deliberately blunt: either the
+     * asked-for pack is in the slot when we finish, or the caller is told which of the three other things is
+     * true. Loading runs on the CPU with the defaults a first turn would use; the text path keeps its own
+     * tuning, including GPU offload, for the turn that follows.
+     */
+    fun ensureResident(weights: File, projector: File): ResidentOutcome {
+        val path = weights.absolutePath
+        if (isResident()) {
+            return if (residentWeightsPath == path) ResidentOutcome.RESIDENT else ResidentOutcome.OTHER_RESIDENT
+        }
+        val app = context ?: run {
+            lastLoadError = "no context to open the dictation pack"
+            return ResidentOutcome.FAILED
+        }
+        if (!weights.canRead() || !projector.canRead()) {
+            lastLoadError = "pack files are not readable: $path"
+            return ResidentOutcome.FAILED
+        }
+        val fd =
+            try {
+                SafModelLoader(app).openNativeFd(Uri.fromFile(weights))
+            } catch (e: Exception) {
+                lastLoadError = "could not open ${weights.name}: ${e.message}"
+                return ResidentOutcome.FAILED
+            }
+        if (!loadModel(path, fd, weights.length(), 4096, 4, false)) {
+            lastLoadError = lastLoadError ?: "the dictation pack did not load"
+            return ResidentOutcome.FAILED
+        }
+        val projectorUri = Uri.fromFile(projector).toString()
+        if (!registerProjector(projectorUri)) {
+            lastLoadError = lastLoadError ?: "the paired mmproj did not register"
+            return ResidentOutcome.FAILED
+        }
+        residentProjectorUri = projectorUri
+        Log.i(TAG, "LIVE_ASR_RESIDENT path=$path")
+        return ResidentOutcome.LOADED_NOW
+    }
+
     fun loadedProjectorUri(): String? = residentProjectorUri
 
     /** True when a paired mmproj is registered. Its vision encoder is built on the first image turn. */
@@ -223,6 +278,7 @@ class LlamaEngine(
     override fun unload() {
         speechDepth = Lfm3DepthManifest.gguf()
         residentProjectorUri = null
+        residentWeightsPath = null // the slot is empty; the next lane may fill it
         try {
             unloadModel()
         } catch (_: UnsatisfiedLinkError) {
@@ -344,10 +400,13 @@ class LlamaEngine(
         nThreads: Int = 4,
         useGpu: Boolean = false,
     ): Boolean = try {
-        loadModelNative(path, fd, fileSize, nCtx, nThreads, useGpu)
+        val ok = loadModelNative(path, fd, fileSize, nCtx, nThreads, useGpu)
+        if (ok) residentWeightsPath = path
+        ok
     } catch (_: UnsatisfiedLinkError) {
         mockLoaded = true
         mockSize = fileSize
+        residentWeightsPath = path
         true
     }
 
@@ -697,6 +756,65 @@ class LlamaEngine(
     private external fun unloadModel()
 
     private external fun nativeCountTokens(text: String): Int
+
+    /**
+     * Live speech-in on the Lane 4 slot (SPEC STT-05.1). One session at a time; the recognizer runs on its own
+     * context on these weights, so nothing here touches the chat conversation. [startLiveAsr] refuses while a
+     * session runs or when the projector has no streaming audio encoder. [finishLiveAsr] flushes, waits for the
+     * tail and returns the whole utterance; [liveAsrError] carries the reason it stopped, kept apart from the
+     * text so a lost tail never erases words the user already saw.
+     */
+    fun startLiveAsr(systemLine: String): Boolean = try {
+        nativeLfm3LiveAsrStart(systemLine)
+    } catch (_: UnsatisfiedLinkError) {
+        false
+    }
+
+    fun pushLiveAsr(pcm: FloatArray) {
+        try {
+            nativeLfm3LiveAsrPush(pcm)
+        } catch (_: UnsatisfiedLinkError) {
+            // Host/mock mode: no stream to feed.
+        }
+    }
+
+    fun pollLiveAsr(): String = try {
+        nativeLfm3LiveAsrPoll()
+    } catch (_: UnsatisfiedLinkError) {
+        ""
+    }
+
+    fun liveAsrError(): String = try {
+        nativeLfm3LiveAsrError()
+    } catch (_: UnsatisfiedLinkError) {
+        ""
+    }
+
+    fun finishLiveAsr(): String = try {
+        nativeLfm3LiveAsrFinish()
+    } catch (_: UnsatisfiedLinkError) {
+        ""
+    }
+
+    fun cancelLiveAsr() {
+        try {
+            nativeLfm3LiveAsrCancel()
+        } catch (_: UnsatisfiedLinkError) {
+            // Host/mock mode: no stream to drop.
+        }
+    }
+
+    private external fun nativeLfm3LiveAsrStart(systemLine: String): Boolean
+
+    private external fun nativeLfm3LiveAsrPush(pcm: FloatArray)
+
+    private external fun nativeLfm3LiveAsrPoll(): String
+
+    private external fun nativeLfm3LiveAsrError(): String
+
+    private external fun nativeLfm3LiveAsrFinish(): String
+
+    private external fun nativeLfm3LiveAsrCancel()
 
     private external fun isModelResident(): Boolean
 

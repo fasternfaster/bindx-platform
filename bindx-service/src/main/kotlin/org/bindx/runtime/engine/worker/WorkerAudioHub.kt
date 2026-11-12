@@ -140,7 +140,8 @@ internal class WorkerAudioHub(
         if (!loaded) {
             callback.onError(
                 BindXError.ERROR_NOT_FOUND,
-                "No valid Sherpa-ONNX streaming STT model found or model failed to load.",
+                engine.failureReason()
+                    ?: "No valid Sherpa-ONNX streaming STT model found or model failed to load.",
             )
             cleanup(session)
             return
