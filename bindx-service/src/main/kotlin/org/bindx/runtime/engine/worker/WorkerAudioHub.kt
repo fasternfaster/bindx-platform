@@ -31,6 +31,9 @@ internal class WorkerAudioHub(
 ) {
     private val tag = "InferenceWorker"
 
+    /** Where the model library lives; the same root the picker and the catalog use. */
+    private companion object { const val MODEL_ROOT = "/sdcard/Documents/LLM Models" }
+
     private class Session(
         val request: InferenceRequest,
         val callback: IInferenceWorkerCallback,
@@ -225,25 +228,42 @@ internal class WorkerAudioHub(
     }
 
     private fun resolveDir(preferredModelId: String?): File? {
-        val candidates = mutableListOf<File>()
+        val root = File(MODEL_ROOT)
         if (!preferredModelId.isNullOrBlank()) {
-            // Clients name a pack the way the catalog stores it: a folder name, a path, or a file:// URI.
-            val named = preferredModelId.removePrefix("file://")
-            candidates.add(File(named))
-            candidates.add(File("/sdcard/Documents/LLM Models/$named"))
+            // A request that names a pack gets that pack or a refusal - it never quietly falls back to a
+            // default, which is how "the model is named on the request, so it is not the daemon's guess"
+            // (SPEC STT-05.1) used to break: an installed Sherpa folder won against the pack you asked for.
+            // A client may name it four ways: catalog id (the weights file's base name), a folder name, a
+            // path, or the catalog's own content:// or file:// URI.
+            val named = LiveSpeechIn.decodeUriToPath(preferredModelId) ?: preferredModelId.removePrefix("file://")
+            val direct = listOf(File(named), File(root, named))
+            direct.firstOrNull { isStreamingSttFolder(it) }?.let { return it }
+            direct.mapNotNull { it.parentFile }.firstOrNull { isStreamingSttFolder(it) }?.let { return it }
+            return findPackFolderNamed("$named.gguf", root)
         }
-        candidates.addAll(
+        // Nothing named: the historical Sherpa defaults, in the order they have always been tried.
+        return (
             listOf(
                 File("/sdcard/Documents/LLM Models/sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8"),
                 File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
                 File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-2023-06-26-mobile"),
                 File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06"),
                 File("/sdcard/Documents/LLM Models/sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05"),
+            ) + listOf(
                 File(context.filesDir, "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
                 File(context.getExternalFilesDir(null), "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-            ),
-        )
-        return candidates.firstOrNull { isStreamingSttFolder(it) }
+            )
+            ).firstOrNull { isStreamingSttFolder(it) }
+    }
+
+    /** The folder holding [wanted], searched to a depth that covers <root>/<vendor>/<pack>/ and <root>/<pack>/. */
+    private fun findPackFolderNamed(wanted: String, root: File): File? {
+        if (!root.isDirectory) return null
+        val top = root.listFiles()?.toList() ?: emptyList()
+        for (dir in listOf(root) + top + top.flatMap { it.listFiles()?.toList() ?: emptyList() }) {
+            if (dir.isDirectory && File(dir, wanted).isFile) return dir
+        }
+        return null
     }
 
     /**

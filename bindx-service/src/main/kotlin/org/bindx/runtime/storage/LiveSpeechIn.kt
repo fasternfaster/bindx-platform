@@ -11,6 +11,69 @@ import java.io.File
  * the silent whole-clip turn, and a folder whose headers cannot be read is not live.
  */
 internal object LiveSpeechIn {
+
+    /** Where the model library lives on device; matches the folders the worker and the picker use. */
+    private const val EXTERNAL_ROOT = "/sdcard"
+
+    /**
+     * The real path a catalog URI names, or null. A row imported through the storage framework stores
+     * `content://…externalstorage.documents/…/primary%3ADocuments%2F…` - percent-encoded, with the volume baked
+     * into the document id - while a row imported as a plain file stores `file:///sdcard/…`. Room keeps both
+     * verbatim, so every consumer that wants the folder a pack lives in has to decode them the same way
+     * (SPEC STT-05.2 reads the pack's own files, and cannot do that without finding them).
+     */
+    fun decodeUriToPath(uriString: String): String? {
+        val trimmed = uriString.trim()
+        if (trimmed.isEmpty()) return null
+        // A document URI is volume-relative ("primary:Documents/…") and needs the external root put back; a
+        // file URI is already absolute and must not be re-rooted, or "/sdcard" ends up twice.
+        val isDocument = trimmed.contains("/document/") || trimmed.contains("/tree/")
+        val raw = when {
+            trimmed.contains("/document/") -> trimmed.substringAfterLast("/document/")
+            trimmed.contains("/tree/") -> trimmed.substringAfterLast("/tree/")
+            trimmed.startsWith("file://") -> trimmed.removePrefix("file://")
+            trimmed.startsWith("content://") -> null
+            trimmed.startsWith("/") -> trimmed
+            else -> null
+        } ?: return null
+        val decoded = percentDecode(raw)
+        val path = if (isDocument) {
+            File(EXTERNAL_ROOT, decoded.substringAfter(':', decoded).trimStart('/')).path
+        } else {
+            decoded
+        }
+        return path.takeIf { it.isNotBlank() && it != File(EXTERNAL_ROOT).path }
+    }
+
+    /** [decodeUriToPath] plus the honesty check: null unless that path is actually there. */
+    fun resolveExistingUriPath(uriString: String): String? =
+        decodeUriToPath(uriString)?.let { if (File(it).isFile || File(it).isDirectory) it else null }
+
+    /** Percent-decoding without `Uri`, which is not available to a JVM unit test. */
+    private fun percentDecode(value: String): String {
+        if (!value.contains('%')) return value.replace('/', File.separatorChar)
+        val out = StringBuilder(value.length)
+        var i = 0
+        while (i < value.length) {
+            val c = value[i]
+            if (c == '%' && i + 2 < value.length) {
+                val hex = value.substring(i + 1, i + 3)
+                val code = hex.toIntOrNull(16)
+                if (code == null) {
+                    out.append(c)
+                    i++
+                } else {
+                    out.append(code.toInt().toChar())
+                    i += 3
+                }
+            } else {
+                out.append(if (c == '/') File.separatorChar else c)
+                i++
+            }
+        }
+        return out.toString()
+    }
+
     /** The weights GGUF of a folder: a `.gguf` that is not a projector. Null when the folder has none. */
     fun weightsFile(folder: File): File? =
         folder.listFiles { f -> f.isFile && f.name.endsWith(".gguf", ignoreCase = true) && !isProjector(f.name) }

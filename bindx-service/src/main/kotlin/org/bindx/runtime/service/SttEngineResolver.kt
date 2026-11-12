@@ -40,7 +40,17 @@ internal object SttEngineResolver {
         } else {
             model.fileUriString
         }
-        if (raw.isNotBlank() && File(raw).isDirectory) return File(raw)
+        if (raw.isNotBlank()) {
+            val file = File(raw)
+            if (file.isDirectory) return file
+            // A row is usually the weights file inside a pack folder, addressed through the storage framework
+            // as a percent-encoded content URI. Its parent is the pack, and that is where the projector is.
+            val decoded = LiveSpeechIn.resolveExistingUriPath(model.fileUriString)?.let { File(it) }
+            decoded?.parentFile?.takeIf { it.isDirectory }?.let { return it }
+            if (decoded?.isDirectory == true) return decoded
+            file.parentFile?.takeIf { file.isFile && file.extension.equals("gguf", true) && !file.name.contains("mmproj") }
+                ?.let { return it }
+        }
         if (model.modelId.isNotBlank()) {
             for (dir in listOf(
                 File("/sdcard/Documents/LLM Models/${model.modelId}"),

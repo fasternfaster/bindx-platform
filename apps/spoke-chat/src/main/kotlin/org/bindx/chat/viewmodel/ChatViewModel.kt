@@ -337,8 +337,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val hubSttMode: HubSttMode
         get() {
             if (privacyCoordinator.forcePlatformStt) return HubSttMode.NONE
-            // Linked multimodal speech-in uses the center model as audio tensor ingestion, not Hub STT.
-            if (hubCoordinator.sttLinked) return HubSttMode.NONE
+            // Linked used to mean one thing: the center model ingests audio tensors as a whole clip, the 30s
+            // batch turn. A linked pack whose own files declare a streaming encoder recognises on Lane 4
+            // instead, with nothing unloaded and its own key-value slot (SPEC STT-05.1); Gemma publishes no
+            // mode, so it keeps the batch turn it has always had.
+            if (hubCoordinator.sttLinked) {
+                return if (SpeechInCatalog.streamsFromCatalog(selectedTextModel)) {
+                    HubSttMode.STREAMING
+                } else {
+                    HubSttMode.NONE
+                }
+            }
             return SpeechInCatalog.hubModeForSelection(selectedSttModel)
         }
     val usesHubStt: Boolean get() = hubSttMode != HubSttMode.NONE
@@ -349,7 +358,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** True when speech-in is a batch job (Whisper or Linked center model throwaway turn) capped at 30s. */
     val isBatchStt: Boolean
-        get() = (hubSttMode == HubSttMode.BATCH) || hubCoordinator.sttLinked
+        get() = (hubSttMode == HubSttMode.BATCH) ||
+            (hubCoordinator.sttLinked && hubSttMode != HubSttMode.STREAMING)
 
     /** Local speech-in: Hub STT pack OR linked multimodal (Gemma) audio tensor path — not Sys/platform. */
     val hasLocalStt: Boolean get() = usesHubStt || hubCoordinator.sttLinked

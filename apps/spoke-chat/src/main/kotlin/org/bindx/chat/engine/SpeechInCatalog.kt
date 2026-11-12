@@ -66,12 +66,22 @@ object SpeechInCatalog {
         }
     }
 
+    /**
+     * True when this row's own files say it streams, whichever row it is. An all-in-one pack is a `TEXT_LLM`
+     * row, and the service publishes `sttMode` for it from its headers (SPEC STT-05.2) - which is the only
+     * thing that separates a pack that can run the lane from one that only hears, like Gemma, and stays on the
+     * whole-clip audio-tensor turn.
+     */
+    fun streamsFromCatalog(model: ModelOption?): Boolean = catalogMode(model?.sttMode.orEmpty()) == HubSttMode.STREAMING
+
     /** Catalog mode for a BindX STT row. Gemma and the platform row are not Hub STT. */
     fun resolveSttMode(model: ModelOption): HubSttMode {
         if (model.id == PLATFORM_STT_ID) return HubSttMode.NONE
+        // An all-in-one pack that streams is chosen through the linked slot, not this row list; a declared
+        // mode still wins so a row never gets a second opinion about its own files.
+        catalogMode(model.sttMode)?.let { return it }
         if (model.modality != Modality.STT) return HubSttMode.NONE
-        return catalogMode(model.sttMode)
-            ?: throw IllegalArgumentException("STT model ${model.id} has no catalog sttMode.")
+        throw IllegalArgumentException("STT model ${model.id} has no catalog sttMode.")
     }
 
     fun noteForMode(mode: HubSttMode): String = when (mode) {
