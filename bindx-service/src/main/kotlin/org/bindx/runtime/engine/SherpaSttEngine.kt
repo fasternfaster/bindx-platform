@@ -7,7 +7,7 @@ import android.util.Log
  * Provides low-latency streaming Speech-to-Text inference (<50ms chunk processing latency)
  * and partial token emissions for on-device live voice loops.
  */
-class SherpaSttEngine {
+class SherpaSttEngine : StreamingSttEngine {
     companion object {
         private const val TAG = "SherpaSttEngine"
 
@@ -40,6 +40,9 @@ class SherpaSttEngine {
     fun isResident(): Boolean = ctx != 0L
 
     @Synchronized
+    /** The Lane 4 entry point (SPEC STT-05.1): this engine loads a folder of ONNX files. */
+    override fun load(modelDir: String): Boolean = loadFromDir(modelDir)
+
     fun loadFromDir(
         modelDir: String,
         numThreads: Int = 2,
@@ -103,7 +106,7 @@ class SherpaSttEngine {
      * Returns processing latency in milliseconds, or -1 on error.
      */
     @Synchronized
-    fun feedPcm(samples: FloatArray): Long {
+    override fun feedPcm(samples: FloatArray): Long {
         if (ctx == 0L || samples.isEmpty()) return 0L
         return try {
             nativeFeedPcm(ctx, samples)
@@ -120,7 +123,7 @@ class SherpaSttEngine {
      * Retrieves current intermediate or final transcript text tokens from the stream.
      */
     @Synchronized
-    fun getPartial(): String {
+    override fun getPartial(): String {
         if (ctx == 0L) return ""
         return try {
             nativeGetPartial(ctx)?.trim() ?: ""
@@ -147,7 +150,7 @@ class SherpaSttEngine {
      * Signals that the audio input has finished and drains remaining recognition frames.
      */
     @Synchronized
-    fun inputFinished() {
+    override fun inputFinished() {
         if (ctx == 0L) return
         try {
             nativeInputFinished(ctx)
@@ -160,7 +163,7 @@ class SherpaSttEngine {
      * Resets the active stream state for the next speech turn without unloading model weights.
      */
     @Synchronized
-    fun reset() {
+    override fun reset() {
         if (ctx == 0L) return
         try {
             nativeReset(ctx)

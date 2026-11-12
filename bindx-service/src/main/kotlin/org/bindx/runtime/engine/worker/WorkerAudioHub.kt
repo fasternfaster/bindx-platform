@@ -14,18 +14,19 @@ import org.bindx.core.BindXError
 import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
-import org.bindx.runtime.engine.SherpaSttEngine
+import org.bindx.runtime.engine.StreamingSttEngine
 import org.bindx.runtime.internal.IInferenceWorkerCallback
 import org.json.JSONObject
 
 /**
- * Lane 4 Sherpa sessions. A failed load calls [IInferenceWorkerCallback.onError]
+ * Lane 4 speech-in sessions. The hub admits one session, owns the ring, and drives whichever
+ * [StreamingSttEngine] the named folder runs on; a failed load calls [IInferenceWorkerCallback.onError]
  * and does not transcribe the utterance with Whisper.
  */
 internal class WorkerAudioHub(
     private val context: android.content.Context,
     private val scope: CoroutineScope,
-    private val sherpa: () -> SherpaSttEngine,
+    private val engines: (java.io.File) -> StreamingSttEngine,
 ) {
     private val tag = "InferenceWorker"
 
@@ -134,7 +135,8 @@ internal class WorkerAudioHub(
             return
         }
         status(callback, InferenceStatus.LOADING_WEIGHTS, request, System.currentTimeMillis() - session.startedMs)
-        val loaded = sherpa().loadFromDir(dir.absolutePath)
+        val engine = engines(dir)
+        val loaded = engine.load(dir.absolutePath)
         if (!loaded) {
             callback.onError(
                 BindXError.ERROR_NOT_FOUND,
@@ -143,7 +145,7 @@ internal class WorkerAudioHub(
             cleanup(session)
             return
         }
-        sherpa().reset()
+        engine.reset()
         // WARMING_UP fans out as IAudioStreamCallback.onReady — clients must wait before pushing PCM.
         status(callback, InferenceStatus.WARMING_UP, request, System.currentTimeMillis() - session.startedMs)
         Log.i(tag, "TEST_AUDIO_STREAM_READY: requestId=${request.requestId} modelDir=${dir.absolutePath}")
@@ -176,8 +178,8 @@ internal class WorkerAudioHub(
                 )
                 session.workerReadOffset = newReadOffset
                 bytes += alignedBytes
-                sherpa().feedPcm(floats)
-                val partial = sherpa().getPartial().trim()
+                engine.feedPcm(floats)
+                val partial = engine.getPartial().trim()
                 if (partial.isNotEmpty() && partial != lastPartial) {
                     lastPartial = partial
                     if (!sawPartial) {
@@ -191,8 +193,8 @@ internal class WorkerAudioHub(
                     }
                 }
             }
-            sherpa().inputFinished()
-            val transcript = sherpa().getPartial().trim()
+            engine.inputFinished()
+            val transcript = engine.getPartial().trim()
             val durationMs = (System.currentTimeMillis() - session.startedMs).coerceAtLeast(1L)
             val promptTokens = (bytes / 32000L).toInt().coerceAtLeast(1)
             val completionTokens = (transcript.length / 4).coerceAtLeast(1)

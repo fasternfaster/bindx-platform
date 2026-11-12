@@ -107,7 +107,7 @@ class InferenceWorkerService : Service() {
     ).also { imageTurn = it }
 
     @Synchronized
-    private fun audio(): WorkerAudioHub = audioHub ?: WorkerAudioHub(applicationContext, scope, sherpa = { sherpa() }).also { audioHub = it }
+    private fun audio(): WorkerAudioHub = audioHub ?: WorkerAudioHub(applicationContext, scope, engines = { _ -> sherpa() }).also { audioHub = it }
 
     @Synchronized
     private fun probes(): WorkerDiagnostics = diagnostics ?: WorkerDiagnostics(
