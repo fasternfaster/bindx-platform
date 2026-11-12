@@ -40,7 +40,10 @@ class LlamaLiveSttEngine(private val llama: LlamaEngine) : StreamingSttEngine {
         when (llama.ensureResident(weights, projector)) {
             LlamaEngine.ResidentOutcome.RESIDENT, LlamaEngine.ResidentOutcome.LOADED_NOW -> Unit
             LlamaEngine.ResidentOutcome.OTHER_RESIDENT -> {
-                reason = "${dir.name} is not the pack this session has loaded; live speech-in never swaps it"
+                // Say what to do about it: this is the ordinary case right after switching text models,
+                // because a lane may fill an empty slot but never replace a resident pack (SPEC STT-05.1).
+                reason = "${dir.name} is not the model that is loaded right now. Send it one chat message to " +
+                    "load it, or pick it in Speech-In - dictation never swaps the loaded model away."
                 return false
             }
             LlamaEngine.ResidentOutcome.FAILED -> {

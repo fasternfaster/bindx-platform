@@ -339,7 +339,14 @@ class VoiceCoordinator(private val context: Context) {
         mainHandler.post(tick)
     }
 
+    /**
+     * Every way a dictation can end runs through here - finished, cancelled, refused, worker death - which is
+     * why the initializing flag clears here and not beside onReady alone: a session that never became ready
+     * (a pack that is not the resident one, a load that failed) would otherwise leave the composer saying
+     * Initializing with a dead lane underneath it.
+     */
     private fun stopDictationTicker() {
+        sttWarming = false
         dictationTicker?.let { mainHandler.removeCallbacks(it) }
         dictationTicker = null
     }
