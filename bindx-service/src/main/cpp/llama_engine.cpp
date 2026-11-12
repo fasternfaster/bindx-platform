@@ -44,6 +44,8 @@
 #include "llama_speech_out.inc"
 #include "llama_media.inc"
 #include "llama_text_util.inc"
+// Needs the text helpers above: it trims a partial glyph out of the live transcript.
+#include "llama_live_asr.inc"
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
