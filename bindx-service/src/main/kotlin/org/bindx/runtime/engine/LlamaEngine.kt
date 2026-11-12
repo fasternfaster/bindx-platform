@@ -200,11 +200,13 @@ class LlamaEngine(
     /**
      * What the one owner of the weights answered when a lane asked for a pack (SPEC STT-05.1).
      *
-     * A lane may fill an empty slot - that is the same load a first text turn performs - and may never replace
-     * a resident pack: a swap drops the chat conversation, and an in-process unload does not give the GPU its
-     * allocations back, so the difference between the two is a worker kill.
+     * One weight set at a time, always. A lane asking for a pack that is not the resident one gets it - the
+     * same switch a text turn performs, since loading finishes what was there before - and the cost is charged
+     * where it belongs: the pipeline shows the integrated or Serial Engine Exclusivity badge before the user
+     * ever taps, because a switch costs the conversation and a reload. It is never a second resident pack, and
+     * never a silent refusal the user has to discover by tapping.
      */
-    enum class ResidentOutcome { RESIDENT, LOADED_NOW, OTHER_RESIDENT, FAILED }
+    enum class ResidentOutcome { RESIDENT, LOADED_NOW, FAILED }
 
     /** The weights currently in the single native slot. Null when something loaded without a path: then the
      *  owner of those weights is unknown, and unknown is treated as someone else's pack. */
@@ -220,8 +222,11 @@ class LlamaEngine(
      */
     fun ensureResident(weights: File, projector: File): ResidentOutcome {
         val path = weights.absolutePath
+        if (isResident() && residentWeightsPath == path) return ResidentOutcome.RESIDENT
+        // Anything else is the ordinary switch: another pack, or none, or a pack whose owner we cannot name.
+        // loadModelNative finishes what was resident first, so one weight set is the invariant, not a hope.
         if (isResident()) {
-            return if (residentWeightsPath == path) ResidentOutcome.RESIDENT else ResidentOutcome.OTHER_RESIDENT
+            Log.i(TAG, "LIVE_ASR_ADOPT replacing ${residentWeightsPath ?: "an unnamed pack"} with $path")
         }
         val app = context ?: run {
             lastLoadError = "no context to open the dictation pack"
