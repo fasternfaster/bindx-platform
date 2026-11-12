@@ -179,6 +179,13 @@ class BindXService : Service() {
             // IPC-01.5: expose Hub-tuned n_ctx (ModelTuningPrefs) so Spoke gauge/default matches Manager.
             val tuningPrefs = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(this@BindXService)
             org.bindx.runtime.storage.ModelFileDigest.schedule(this@BindXService, models)
+            // One line per catalog build. The pipeline panel polls this and the client awaits it on its main
+            // thread, so a two-second build is six hundred dropped frames; the stages are timed so the next
+            // report names the cost instead of guessing at it.
+            val tCatalog = android.os.SystemClock.elapsedRealtime()
+            var digestMs = 0L
+            var probeMs = 0L
+            var voicesMs = 0L
             for (m in models) {
                 array.put(
                     JSONObject().apply {
@@ -207,22 +214,36 @@ class BindXService : Service() {
                             ).name,
                         )
                         put("modalitiesCsv", m.modalitiesCsv)
+                        var stageMs = android.os.SystemClock.elapsedRealtime()
                         put("fileSha256s", JSONArray(org.bindx.runtime.storage.ModelFileDigest.digestsFor(this@BindXService, m)))
                         put("digestSettled", org.bindx.runtime.storage.ModelFileDigest.isSettled(this@BindXService, m))
+                        digestMs += android.os.SystemClock.elapsedRealtime() - stageMs
                         put("ttsRules", org.bindx.runtime.storage.Lfm3DepthManifest.ttsRules(m.fileUriString))
                         put("pairedProjectorUriString", m.pairedProjectorUriString.orEmpty())
                         put("pairedDraftModelUriString", m.pairedDraftModelUriString.orEmpty())
-                        if (m.modality == Modality.STT) {
-                            // From the model's files (engine BindX runs); omitted when they do not say.
-                            SttEngineResolver.detect(m, app)?.let { put("sttMode", it.sttMode) }
+                        stageMs = android.os.SystemClock.elapsedRealtime()
+                        val sttEngine = SttEngineResolver.detect(m, app)
+                        probeMs += android.os.SystemClock.elapsedRealtime() - stageMs
+                        // Also for a text row: an all-in-one pack that streams still needs to say so, or the
+                        // picker cannot offer it for the microphone no matter what its files declare
+                        // (SPEC STT-05.2). STT rows keep asking, and a row whose files do not say is omitted.
+                        if (m.modality == Modality.STT || sttEngine != null) {
+                            sttEngine?.let { put("sttMode", it.sttMode) }
                         }
                         if (m.modality == Modality.TTS || m.modalitiesCsv.split(',', ';', '|').any { it.trim().equals(Modality.TTS, ignoreCase = true) }) {
+                            stageMs = android.os.SystemClock.elapsedRealtime()
                             val voices = org.bindx.runtime.storage.ManifestPackGrouper.getOrResolveVoices(m.modelId, m.fileUriString)
                             put("voices", JSONArray(org.bindx.runtime.common.ui.VoiceNames.normalizeAndGroup(voices)))
+                            voicesMs += android.os.SystemClock.elapsedRealtime() - stageMs
                         }
                     },
                 )
             }
+            android.util.Log.i(
+                "BindXService",
+                "CATALOG_TIMING models=${models.size} digest_ms=$digestMs probe_ms=$probeMs voices_ms=$voicesMs " +
+                    "total_ms=${android.os.SystemClock.elapsedRealtime() - tCatalog}",
+            )
             return array.toString()
         }
 
