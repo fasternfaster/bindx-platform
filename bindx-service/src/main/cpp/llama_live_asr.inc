@@ -57,6 +57,10 @@ llama_token g_live_sampled = LLAMA_TOKEN_NULL;
 // window. Kept between sessions and cleared, as g_speech_ctx is; freed in unload_locked with the weights.
 constexpr int k_live_asr_n_ctx = 1024;
 
+// About 4 s of 16 kHz audio may sit undecoded. Past that the session is not catching up and the ring
+// behind it has overrun anyway; the failure is reported rather than absorbed (SPEC STT-05.1).
+constexpr size_t k_live_asr_max_backlog = 16000 * 4;
+
 llama_context* ensure_live_ctx_locked() {
     if (g_live_ctx != nullptr) {
         return g_live_ctx;
@@ -188,6 +192,9 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
 
     const size_t n_embd = (size_t) llama_model_n_embd_inp(g_active.model);
     g_live_sampler = llama_sampler_init_greedy();
+    // Everything the loop below needs is local now. The session mutex is taken in short critical sections:
+    // holding it across the loop deadlocks this thread against itself, because the loop locks it too.
+    lk.unlock();
 
     while (!g_live.cancel && !eos) {
         // Wait for the next slice. The timeout is how a cancelled or finished session notices without a
@@ -294,7 +301,6 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
     g_live.running = false;
     g_live.cancel = false;
     g_live.cv.notify_all();
-    lk.unlock();
 }
 
 } // namespace
@@ -311,6 +317,12 @@ Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrStart(
     std::string system_line = line ? line : k_live_asr_system_line;
 
     std::lock_guard<std::mutex> lk(g_live.m);
+    g_live.pcm.clear();
+    g_live.text.clear();
+    g_live.error.clear();
+    g_live.n_chunks = 0;
+    g_live.finish = false;
+    g_live.cancel = false;
     if (g_live.running) {
         if (line) {
             env->ReleaseStringUTFChars(j_system_line, line);
@@ -319,29 +331,33 @@ Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrStart(
     }
     {
         std::lock_guard<std::mutex> engine(g_active_mutex);
-        if (g_active.ctx == nullptr || g_active.mtmd == nullptr) {
-            if (line) {
-                env->ReleaseStringUTFChars(j_system_line, line);
+        if (g_active.ctx == nullptr) {
+            g_live.error = "no model is loaded on this slot";
+        } else if (g_active.mmproj_path.empty()) {
+            g_live.error = "the pack has no paired projector";
+        } else if (!ensure_media_locked(true)) {
+            // Builds the audio encoder now, during warm-up rather than inside the first window, so the first
+            // partial does not pay for it on top of the model's own 960 ms floor (SPEC STT-05.1).
+            g_live.error = "the audio encoder would not build from this projector";
+        } else if (!mtmd_support_audio_stream(g_active.mtmd)) {
+            g_live.error = "this projector has a hearing encoder but not a streaming one";
+        } else {
+            const int rate = mtmd_get_audio_sample_rate(g_active.mtmd);
+            if (rate != 16000) {
+                g_live.error = "the pack wants " + std::to_string(rate) + " Hz and the lane delivers 16000 Hz";
             }
-            return JNI_FALSE; // no weights with a projector on this slot
         }
-        if (!mtmd_support_audio_stream(g_active.mtmd)) {
-            if (line) {
-                env->ReleaseStringUTFChars(j_system_line, line);
-            }
-            return JNI_FALSE; // the projector hears but cannot stream (SPEC STT-05.2)
-        }
-        const int rate = mtmd_get_audio_sample_rate(g_active.mtmd);
-        if (rate != 16000) {
-            __android_log_print(ANDROID_LOG_ERROR, TAG, "LIVE_ASR_RATE pack wants %d Hz, Lane 4 delivers 16000 Hz", rate);
-            if (line) {
-                env->ReleaseStringUTFChars(j_system_line, line);
-            }
-            return JNI_FALSE;
+        if (!g_live.error.empty()) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "LIVE_ASR_REFUSED %s", g_live.error.c_str());
         }
     }
+    const bool refused = !g_live.error.empty();
     if (line) {
         env->ReleaseStringUTFChars(j_system_line, line);
+    }
+    if (refused) {
+        g_live.running = false;
+        return JNI_FALSE;
     }
 
     const std::vector<llama_token> open_prompt = live_asr_open_prompt();
@@ -349,12 +365,6 @@ Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrStart(
         return JNI_FALSE;
     }
 
-    g_live.pcm.clear();
-    g_live.text.clear();
-    g_live.error.clear();
-    g_live.n_chunks = 0;
-    g_live.finish = false;
-    g_live.cancel = false;
     g_live.running = true;
     g_live_sampled = LLAMA_TOKEN_NULL;
     g_live.worker = std::thread(live_asr_worker, open_prompt);
@@ -375,9 +385,16 @@ Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrPush(JNIEnv * env, jc
             env->ReleaseFloatArrayElements(pcm, data, JNI_ABORT);
             return;
         }
-        // A live session must not fall behind the microphone and must not grow without bound: if the worker
-        // has not consumed the last slice, this one waits, and the runtime caps how long it may (STT-05.1).
-        g_live.pcm.assign(data, data + n);
+        // Append, never overwrite. The worker may still be holding the previous slice, and a skipped 100 ms
+        // is a hole in the encoder's audio: the transcript goes wrong rather than merely late, and
+        // mtmd_audio_stream has no resync (SPEC STT-05.1).
+        g_live.pcm.insert(g_live.pcm.end(), data, data + n);
+        if (g_live.pcm.size() > k_live_asr_max_backlog) {
+            // Recognition is losing to the microphone. Say so instead of drifting: the words already delivered
+            // stay, and this session ends with a reason.
+            g_live.error = "the recognizer fell behind the microphone";
+            g_live.pcm.clear();
+        }
     }
     env->ReleaseFloatArrayElements(pcm, data, JNI_ABORT);
     g_live.cv.notify_all();

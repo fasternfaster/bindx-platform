@@ -15,6 +15,7 @@ import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
 import org.bindx.runtime.engine.StreamingSttEngine
+import org.bindx.runtime.storage.LiveSpeechIn
 import org.bindx.runtime.internal.IInferenceWorkerCallback
 import org.json.JSONObject
 
@@ -240,8 +241,16 @@ internal class WorkerAudioHub(
                 File(context.getExternalFilesDir(null), "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
             ),
         )
-        return candidates.firstOrNull { it.isDirectory && File(it, "tokens.txt").exists() }
+        return candidates.firstOrNull { isStreamingSttFolder(it) }
     }
+
+    /**
+     * A folder this lane can run speech in from: a Sherpa-ONNX bundle, or a pack whose own headers declare a
+     * streaming audio encoder (SPEC STT-05.2). The lane used to ask for `tokens.txt`, a Sherpa file, which is
+     * the same "is Sherpa" test in another place - and it meant a live pack could never be named.
+     */
+    private fun isStreamingSttFolder(folder: File): Boolean =
+        folder.isDirectory && (File(folder, "tokens.txt").exists() || LiveSpeechIn.isLive(folder))
 
     private fun status(callback: IInferenceWorkerCallback, code: Int, request: InferenceRequest, elapsed: Long) {
         val detail = InferenceStatusDetail.encode(

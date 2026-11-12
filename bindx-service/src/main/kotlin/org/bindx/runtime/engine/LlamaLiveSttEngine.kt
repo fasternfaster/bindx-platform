@@ -20,12 +20,17 @@ class LlamaLiveSttEngine(private val llama: LlamaEngine) : StreamingSttEngine {
     private var started = false
     private var reason: String? = null
 
+    /** The utterance once the stream is closed. [getPartial] keeps serving it, because Lane 4 reads the final
+     *  transcript off the same call it read partials from and the session is already over by then. */
+    private var closedText: String? = null
+
     /** Why the engine refused, or why it stopped. Null when nothing went wrong. */
     override fun failureReason(): String? = reason
 
     override fun load(modelDir: String): Boolean {
         reason = null
         val dir = File(modelDir)
+        closedText = null
         val weights = LiveSpeechIn.weightsFile(dir)
         val projector = LiveSpeechIn.projectorFile(dir)
         if (weights == null || projector == null) {
@@ -60,12 +65,13 @@ class LlamaLiveSttEngine(private val llama: LlamaEngine) : StreamingSttEngine {
         return samples.size.toLong()
     }
 
-    override fun getPartial(): String = if (started) llama.pollLiveAsr() else ""
+    override fun getPartial(): String = if (started) llama.pollLiveAsr() else closedText.orEmpty()
 
     override fun inputFinished() {
         if (!started) return
         // Finish keeps whatever it recognised even when the tail failed; the reason stays in liveAsrError.
         val finalText = llama.finishLiveAsr()
+        closedText = finalText
         val stopped = llama.liveAsrError()
         if (stopped.isNotBlank()) {
             reason = stopped
@@ -74,10 +80,18 @@ class LlamaLiveSttEngine(private val llama: LlamaEngine) : StreamingSttEngine {
         started = false
     }
 
+    /**
+     * A new utterance: drop whatever is in flight and open the stream again.
+     *
+     * Lane 4 calls this right after a successful load as well, which is why it restarts rather than only
+     * cancels - cancelling here and leaving nothing running would strand the session the hub just started.
+     */
     override fun reset() {
-        if (started) llama.cancelLiveAsr()
-        started = false
         reason = null
+        closedText = null
+        if (!started) return
+        llama.cancelLiveAsr()
+        started = llama.startLiveAsr(Lfm3Family.LIVE_ASR_PROMPT)
     }
 
     private companion object {
