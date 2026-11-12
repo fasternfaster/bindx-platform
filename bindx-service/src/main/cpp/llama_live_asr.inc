@@ -48,6 +48,39 @@ LiveAsrSession g_live;
 llama_sampler* g_live_sampler = nullptr;
 llama_token g_live_sampled = LLAMA_TOKEN_NULL;
 
+// A context of its own on the resident weights, beside speech-out's. Not the chat context, and not a sequence
+// inside it: that context is built with n_seq_max 1, is cleared by every new prompt and every media turn, and
+// its position bookkeeping assumes it owns sequence 0 - so a recognizer that restarts its own sequence every
+// 15 s of audio would erase the conversation it lives next to. Same lesson speech-out already learned, and
+// g_speech_ctx is not reusable either: it clears per sentence, which would cut an utterance in half. Sized for
+// one restart of the stream (12 rows per 960 ms, a 15 s window) plus the opening prompt rows, not for the chat
+// window. Kept between sessions and cleared, as g_speech_ctx is; freed in unload_locked with the weights.
+constexpr int k_live_asr_n_ctx = 1024;
+
+llama_context* ensure_live_ctx_locked() {
+    if (g_live_ctx != nullptr) {
+        return g_live_ctx;
+    }
+    if (g_active.model == nullptr) {
+        return nullptr;
+    }
+    llama_context_params cparams = llama_context_default_params();
+    cparams.n_ctx = k_live_asr_n_ctx;
+    cparams.n_batch = k_live_asr_n_ctx;
+    cparams.n_ubatch = k_live_asr_n_ctx;
+    cparams.n_threads = g_active.n_threads;
+    cparams.n_threads_batch = g_active.n_threads;
+    cparams.embeddings = true;
+    g_live_ctx = llama_init_from_model(g_active.model, cparams);
+    if (g_live_ctx == nullptr) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "LIVE_ASR_CTX alloc failed n_ctx=%d", k_live_asr_n_ctx);
+    } else {
+        __android_log_print(ANDROID_LOG_INFO, TAG, "LIVE_ASR_CTX n_ctx=%d threads=%d", k_live_asr_n_ctx,
+                            g_active.n_threads);
+    }
+    return g_live_ctx;
+}
+
 // The tokens that open the stream.
 //
 // A pack with a named asr template (LFM3-Audio) already spells the whole turn there, and upstream renders it
@@ -77,11 +110,11 @@ std::vector<llama_token> live_asr_open_prompt() {
 // them, and the interleaving is the stream's business, so asking the KV cache where it got to is the only
 // answer that cannot drift from it. Logits come from the last row, which is the one that predicts.
 bool live_asr_decode_rows(const float* rows, int32_t n_rows, size_t n_embd, llama_token* out) {
-    llama_memory_t mem = llama_get_memory(g_active.ctx);
+    llama_memory_t mem = llama_get_memory(g_live_ctx);
     llama_pos next = mem ? llama_memory_seq_pos_max(mem, 0) : -1;
     next = next < 0 ? 0 : next + 1;
 
-    common_batch batch(g_active.ctx);
+    common_batch batch(g_live_ctx);
     for (int32_t i = 0; i < n_rows; i++) {
         llama_embd embd{ rows + (size_t) i * n_embd, 1, n_embd };
         llama_pos pos = next + i;
@@ -89,10 +122,10 @@ bool live_asr_decode_rows(const float* rows, int32_t n_rows, size_t n_embd, llam
             return false;
         }
     }
-    if (llama_process(g_active.ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
+    if (llama_process(g_live_ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
         return false;
     }
-    *out = llama_sampler_sample(g_live_sampler, g_active.ctx, batch.size() - 1);
+    *out = llama_sampler_sample(g_live_sampler, g_live_ctx, batch.size() - 1);
     return true;
 }
 
@@ -126,8 +159,22 @@ void live_asr_append(llama_token id, std::string& utf8) {
 void live_asr_worker(std::vector<llama_token> open_prompt) {
     std::string utf8;
     bool eos = false;
+    bool flushed = false;
 
     std::unique_lock<std::mutex> lk(g_live.m);
+    {
+        // Scoped: the engine mutex is taken per window below, never for the life of the session.
+        std::lock_guard<std::mutex> engine_init(g_active_mutex);
+        if (ensure_live_ctx_locked() == nullptr) {
+            g_live.error = "no context for the live session";
+            g_live.running = false;
+            g_live.cv.notify_all();
+            return;
+        }
+        if (llama_memory_t fresh = llama_get_memory(g_live_ctx)) {
+            llama_memory_clear(fresh, false); // the previous utterance is not this utterance's context
+        }
+    }
     mtmd_audio_stream_params params = mtmd_audio_stream_params_default();
     params.prompt = open_prompt.data();
     params.n_prompt = open_prompt.size();
@@ -145,80 +192,83 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
     while (!g_live.cancel && !eos) {
         // Wait for the next slice. The timeout is how a cancelled or finished session notices without a
         // second signal path.
-        g_live.cv.wait_for(lk, std::chrono::milliseconds(40), [] {
-            return !g_live.pcm.empty() || g_live.finish || g_live.cancel;
-        });
-        if (g_live.cancel) {
-            break;
-        }
         std::vector<float> pcm;
-        pcm.swap(g_live.pcm);
-        const bool ending = g_live.finish;
-        lk.unlock();
+        bool ending = false;
+        {
+            std::unique_lock<std::mutex> lk(g_live.m);
+            g_live.cv.wait_for(lk, std::chrono::milliseconds(40), [] {
+                return !g_live.pcm.empty() || g_live.finish || g_live.cancel;
+            });
+            if (g_live.cancel) {
+                break;
+            }
+            pcm.swap(g_live.pcm);
+            ending = g_live.finish;
+        }
 
         {
             std::lock_guard<std::mutex> engine(g_active_mutex);
             if (!pcm.empty() && mtmd_audio_stream_push(stream.get(), pcm.data(), pcm.size()) != 0) {
                 g_live.error = "audio stream rejected the PCM";
-                lk.lock();
-                g_live.finish = false;
                 break;
             }
-            if (ending) {
+            if (ending && !flushed) {
                 mtmd_audio_stream_flush(stream.get(), /* end */ true);
+                flushed = true;
             }
+        }
 
-            // Drain every step that has enough audio; a step with no rows is the stream asking for more.
-            bool more = true;
-            while (more && !g_live.cancel) {
-                llama_token sampled = LLAMA_TOKEN_NULL;
-                const int32_t n_rows = mtmd_audio_stream_step(stream.get(), g_live_sampled);
-                if (n_rows > 0) {
-                    // A new sequence is the stream's own context restart (it keeps ~15 s of audio and ~30 s of
-                    // conversation): drop the KV, keep talking, and let the runtime see a fresh sentence.
-                    if (mtmd_audio_stream_is_seq_start(stream.get())) {
-                        llama_memory_t mem = llama_get_memory(g_active.ctx);
-                        if (mem) {
-                            llama_memory_seq_rm(mem, 0, 0, -1);
-                        }
-                        live_asr_append(g_live_sampled, utf8);
+        // Drain one window at a time, releasing the engine mutex between windows. A step costs about 200 ms of
+        // compute, which generation absorbs between tokens; several queued windows under one lock would shut
+        // text out for hundreds of ms and overrun the 2 s ring.
+        bool stop = false;
+        while (!stop && !g_live.cancel) {
+            llama_token sampled = LLAMA_TOKEN_NULL;
+            int32_t n_rows;
+            {
+                std::lock_guard<std::mutex> engine(g_active_mutex);
+                n_rows = mtmd_audio_stream_step(stream.get(), g_live_sampled);
+                if (n_rows > 0 && mtmd_audio_stream_is_seq_start(stream.get())) {
+                    // The stream's own restart (about 15 s of audio, 30 s of conversation). Legal here because
+                    // this context has one tenant.
+                    llama_memory_t mem = llama_get_memory(g_live_ctx);
+                    if (mem) {
+                        llama_memory_seq_rm(mem, 0, 0, -1);
                     }
+                }
+                if (n_rows > 0) {
                     if (!live_asr_decode_rows(mtmd_audio_stream_get_output_embd(stream.get()), n_rows, n_embd,
                                               &sampled)) {
                         g_live.error = "row decode failed";
-                        break;
+                        stop = true;
+                    } else {
+                        g_live_sampled = sampled;
                     }
-                    g_live_sampled = sampled;
-                    live_asr_append(sampled, utf8);
-                    lk.lock();
-                    g_live.n_chunks++;
-                    lk.unlock();
-                    if (llama_vocab_is_eog(g_active.vocab, sampled)) {
-                        eos = true;
-                    }
-                } else if (n_rows == 0) {
-                    more = false; // needs audio
-                } else if (n_rows == -2) {
-                    g_live.error = "audio stream error";
-                    break;
-                } else {
-                    eos = true; // end of stream
-                }
-                if (ending || eos) {
-                    // After a flush, one more step is what proves the tail is out; keep stepping until asked.
-                    more = n_rows > 0;
                 }
             }
-            lk.lock();
-            if (ending) {
-                g_live.finish = false;
-                if (!more && g_live.error.empty()) {
-                    eos = g_live.cancel; // flushed and drained: the utterance is over
-                }
+            if (g_live.error.empty() && n_rows > 0 && sampled != LLAMA_TOKEN_NULL) {
+                live_asr_append(sampled, utf8);
+                std::lock_guard<std::mutex> lk(g_live.m);
+                g_live.n_chunks++;
             }
-            lk.unlock();
+            if (n_rows > 0) {
+                if (llama_vocab_is_eog(g_active.vocab, sampled)) {
+                    eos = true;
+                }
+                continue;
+            }
+            if (n_rows == 0) {
+                break; // needs more audio
+            }
+            if (n_rows == -2) {
+                g_live.error = "audio stream error";
+            }
+            eos = true; // -1: end of stream
+            stop = true;
         }
-        lk.lock();
+        if (!g_live.error.empty() || (flushed && eos)) {
+            break;
+        }
     }
 
     // Anything held back as a partial glyph goes out at the end, and the sampler goes with it.
@@ -323,15 +373,12 @@ Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrPush(JNIEnv * env, jc
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrPoll(JNIEnv * env, jclass clazz) {
+    // The error never clears the text. Once a partial has reached the composer it is the user's draft, and a
+    // failure that loses only the tail must not take the words with it.
     std::string text;
-    std::string error;
     {
         std::lock_guard<std::mutex> lk(g_live.m);
         text = g_live.text;
-        error = g_live.error;
-    }
-    if (!error.empty()) {
-        text.clear();
     }
     return env->NewStringUTF(text.c_str());
 }
@@ -377,7 +424,8 @@ Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrFinish(JNIEnv * env, 
     std::lock_guard<std::mutex> done(g_live.m);
     __android_log_print(ANDROID_LOG_INFO, TAG, "LIVE_ASR_DONE chars=%zu chunks=%d error=%s",
                         g_live.text.size(), g_live.n_chunks, g_live.error.c_str());
-    return env->NewStringUTF(g_live.error.empty() ? g_live.text.c_str() : "");
+    // Whatever was recognised is returned even when the tail failed; nativeLfm3LiveAsrError carries the reason.
+    return env->NewStringUTF(g_live.text.c_str());
 }
 
 // Drop the utterance: the microphone closed or the caller went away, and nothing about it should reach the
@@ -398,7 +446,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrCancel(JNIEnv * env, 
     }
     {
         std::lock_guard<std::mutex> engine(g_active_mutex);
-        llama_memory_t mem = g_active.ctx ? llama_get_memory(g_active.ctx) : nullptr;
+        llama_memory_t mem = g_live_ctx ? llama_get_memory(g_live_ctx) : nullptr;
         if (mem) {
             llama_memory_seq_rm(mem, 0, 0, -1);
         }

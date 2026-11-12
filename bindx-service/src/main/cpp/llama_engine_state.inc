@@ -29,6 +29,9 @@ static std::mutex g_active_mutex;
 // Second context on the same weights. Speech-out uses it so a TTS turn does not clear the chat KV.
 // Text and speech take turns on this mutex: one GPU, one sentence at a time.
 static llama_context * g_speech_ctx = nullptr;
+// Third context on the same weights: the live speech-in session (SPEC STT-05.1). Declared beside the
+// speech context so unload frees it with the weights it was made on.
+static llama_context * g_live_ctx = nullptr;
 // One sentence: system line, the text, and about four audio rows per text token.
 // 512 fits that. 1024 only doubled the KV. The chat context is unchanged.
 static constexpr int k_speech_n_ctx = 512;
@@ -254,6 +257,7 @@ static void unload_locked() {
     }
     if (g_speech_ctx != nullptr) {
         llama_free(g_speech_ctx);
+        llama_free(g_live_ctx); // the ASR context goes with the weights it was made on
         g_speech_ctx = nullptr;
     }
     if (g_active.ctx != nullptr) {
