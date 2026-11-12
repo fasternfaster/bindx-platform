@@ -50,6 +50,12 @@ internal class HubStreamingStt(
         fun hubSttAvailable(): Boolean
         fun startBatchListening()
         fun startPlatformListening()
+
+        /**
+         * The pack this utterance runs on (SPEC STT-05.2). The batch path has asked for years; the streaming
+         * path assumed the lane's default, which is how a live pack could only ever be named by a test script.
+         */
+        fun preferredSttModelId(): String? = null
     }
 
     private val TAG = "SpokeAudioAssistant"
@@ -61,7 +67,7 @@ internal class HubStreamingStt(
     @Volatile internal var lastPartial: String? = null
 
     /**
-     * Step 2.6 streaming path: VoIP post-AEC PCM → Silero gate → BindXClient.streamAudioEvents (Sherpa).
+     * Step 2.6 streaming path: VoIP post-AEC PCM → Silero gate → BindXClient.streamAudioEvents (whichever engine the slot names).
      * Whisper batch [startHubSttListening] remains for HubSttMode.BATCH.
      */
 
@@ -344,6 +350,9 @@ internal class HubStreamingStt(
                     prompt = "",
                     modality = Modality.STT,
                     executionMode = ExecutionMode.INTERACTIVE,
+                    // Lane 4 resolves this itself, so the mic follows whatever the STT slot names - including
+                    // the linked case, where that is the text model and nothing has to unload (STT-05.1).
+                    preferredModelId = host.preferredSttModelId(),
                 )
                 client.streamAudioEvents(chunkFlow, request).collect { event ->
                     when (event) {

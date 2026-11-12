@@ -347,6 +347,8 @@ class AudioAssistant(
 
     private val hubSttShared = HubSttHostSharedImpl()
     private val streamHost: HubStreamingStt.Host = object : HubStreamingStt.Host, HubSttHostShared by hubSttShared {
+        override fun preferredSttModelId(): String? = this@AudioAssistant.preferredSttModelId()
+
         override var bargeConfirmText: String?
             get() = barge.lastBargeConfirmText
             set(value) {

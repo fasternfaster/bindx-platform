@@ -227,8 +227,10 @@ internal class WorkerAudioHub(
     private fun resolveDir(preferredModelId: String?): File? {
         val candidates = mutableListOf<File>()
         if (!preferredModelId.isNullOrBlank()) {
-            candidates.add(File(preferredModelId))
-            candidates.add(File("/sdcard/Documents/LLM Models/$preferredModelId"))
+            // Clients name a pack the way the catalog stores it: a folder name, a path, or a file:// URI.
+            val named = preferredModelId.removePrefix("file://")
+            candidates.add(File(named))
+            candidates.add(File("/sdcard/Documents/LLM Models/$named"))
         }
         candidates.addAll(
             listOf(
