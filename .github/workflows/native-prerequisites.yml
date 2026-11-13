@@ -1,0 +1,123 @@
+name: Native Prerequisite Gate
+
+# TC-INF-005, run where the licensed Qualcomm SDK cannot be. The whole contract of that case
+# is that a missing prerequisite names itself, so the Gradle steps here assert the failure
+# message rather than pretending the SDK is downloadable. What this job cannot do without a
+# licensed runner is build an APK: docs/spec/SPEC_GAP.md#gap-infra-02 keeps that half open.
+
+on:
+  push:
+    branches: [ master, main ]
+    paths:
+      - '.github/workflows/native-prerequisites.yml'
+      - 'bindx-service/build.gradle.kts'
+      - 'bindx-service/src/main/cpp/**'
+      - 'gradle.properties'
+      - 'gradle/libs.versions.toml'
+      - 'scripts/fetch_native_prerequisites.py'
+  pull_request:
+    branches: [ master, main ]
+    paths:
+      - '.github/workflows/native-prerequisites.yml'
+      - 'bindx-service/build.gradle.kts'
+      - 'bindx-service/src/main/cpp/**'
+      - 'gradle.properties'
+      - 'gradle/libs.versions.toml'
+      - 'scripts/fetch_native_prerequisites.py'
+  workflow_dispatch:
+
+jobs:
+  prerequisites:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # TC-INF-005 (e): class 2 pinned by version + digest, class 1 with no download URL.
+      - name: Lint the prerequisite manifest
+        run: python3 scripts/fetch_native_prerequisites.py --lint
+
+      # TC-INF-005 (c), first half: class 2 is fetched, never committed.
+      - name: Install the redistributable prebuilts from their pinned URLs
+        run: python3 scripts/fetch_native_prerequisites.py --skip-licensed
+
+      - name: Verify the installed set
+        run: python3 scripts/fetch_native_prerequisites.py --check --skip-licensed
+
+      # TC-INF-005 (d): the directory the build reads holds nothing undeclared.
+      - name: No undeclared file in jniLibs
+        run: python3 scripts/fetch_native_prerequisites.py --lint
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Checkout bindx-open
+        env:
+          BINDX_OPEN_TOKEN: ${{ secrets.BINDX_OPEN_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BINDX_OPEN_TOKEN}" ]; then
+            echo "Missing Actions secret BINDX_OPEN_TOKEN. It needs read access to fasternfaster/bindx-open."
+            exit 1
+          fi
+          git clone --depth 1 --branch master \
+            "https://x-access-token:${BINDX_OPEN_TOKEN}@github.com/fasternfaster/bindx-open.git" \
+            "${GITHUB_WORKSPACE}/../bindx-open"
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK
+        run: sdkmanager --install "ndk;26.1.10909125" "cmake;3.22.1"
+
+      - name: Grant execute permission to Gradle wrapper
+        run: chmod +x gradlew
+
+      # TC-INF-005 (a): the licensed SDK is absent here, by license, so configure must fail
+      # with the prerequisite message and never with a template error inside llama.cpp.
+      - name: A missing licensed prerequisite names itself
+        run: |
+          # A fresh CMake state is the point: an up-to-date configure task never runs the
+          # gate, and an assertion that never ran is how this job would pass vacuously.
+          rm -rf bindx-service/.cxx bindx-service/build/intermediates/cxx
+          set +e
+          ./gradlew :bindx-service:configureCMakeDebug[arm64-v8a] --stacktrace > /tmp/cfg.log 2>&1
+          code=$?
+          set -e
+          cat /tmp/cfg.log
+          if [ "$code" -eq 0 ]; then
+            echo "configure succeeded without the QAIRT SDK; the prerequisite gate is not running"; exit 1
+          fi
+          grep -q "MISSING  \[class 1\] qairt-headers" /tmp/cfg.log || {
+            echo "configure failed without naming class 1 (TC-INF-005 (a))"; exit 1; }
+          grep -q "ninja: error" /tmp/cfg.log && {
+            echo "the failure reached ninja instead of the prerequisite check"; exit 1; } || true
+
+      # TC-INF-005 (b): with the class-1 message proven, remove a class-2 prerequisite and
+      # require the same check to name the file and the command that supplies it.
+      - name: A missing redistributable prebuilt names the helper
+        run: |
+          rm -rf bindx-service/.cxx bindx-service/build/intermediates/cxx
+          set +e
+          rm -f bindx-service/src/main/jniLibs/arm64-v8a/libsherpa-onnx-c-api.so
+          ./gradlew :bindx-service:configureCMakeDebug[arm64-v8a] --stacktrace > /tmp/cfg2.log 2>&1
+          code=$?
+          set -e
+          cat /tmp/cfg2.log
+          if [ "$code" -eq 0 ]; then
+            echo "configure succeeded with no Sherpa prebuilt; the gate is not running"; exit 1
+          fi
+          grep -q "MISSING  \[class 2\] sherpa-onnx-c-api-arm64-v8a" /tmp/cfg2.log || {
+            echo "configure failed without naming the class-2 entry (TC-INF-005 (b))"; exit 1; }
+          grep -q "fetch_native_prerequisites.py" /tmp/cfg2.log || {
+            echo "the class-2 failure did not name the command that supplies it"; exit 1; }
+          ! grep -q "no known rule to make it" /tmp/cfg2.log || {
+            echo "the failure reached ninja instead of the prerequisite check"; exit 1; }

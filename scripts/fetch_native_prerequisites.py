@@ -138,7 +138,8 @@ def install_class_two(manifest_entry: dict, cache: Path, force: bool) -> tuple[s
     tmp = target.with_suffix(target.suffix + ".part")
     tmp.write_bytes(built)
     tmp.replace(target)
-    return OK, f"{describe(manifest_entry)}: installed {target} from {manifest_entry['source'].rsplit('/', 2)[-2]}/{manifest_entry['source_member'].split('/')[-1]} v{manifest_entry.get('version')}"
+    how = "byte-identical to upstream" if not manifest_entry.get("patch") else f"{len(manifest_entry['patch'])}-byte patch applied"
+    return OK, f"{describe(manifest_entry)}: installed v{manifest_entry.get('version')} ({how}) from {manifest_entry['source_member']} -> {target}"
 
 
 def verify_only(entry: dict) -> tuple[str, str]:
@@ -155,11 +156,62 @@ def verify_only(entry: dict) -> tuple[str, str]:
     return OK, f"{describe(entry)}: {target.name} verified{'' if want else ' (presence only, no digest pinned)'}"
 
 
+def lint(doc: dict) -> int:
+    """TC-INF-005 (d) and (e): the manifest is self-consistent, and jniLibs/ holds nothing it does not name."""
+    problems: list[str] = []
+    roles = {"prerequisite", "packaged", "output"}
+    seen: set[Path] = set()
+
+    for entry in doc["entries"]:
+        where = f"{entry.get('id', '?')}"
+        if entry.get("role") not in roles:
+            problems.append(f"{where}: unknown role {entry.get('role')!r}")
+        if entry.get("class") not in (1, 2, 3):
+            problems.append(f"{where}: provenance class must be 1, 2 or 3 (docs/spec/SPEC_INFRA.md#req-infra-12)")
+        if "path" not in entry and "path_from_var" not in entry:
+            problems.append(f"{where}: neither path nor path_from_var")
+        if entry.get("class") == 1:
+            blob = " ".join(str(v) for v in entry.values())
+            if "http://" in blob or "https://" in blob:
+                problems.append(f"{where}: class 1 names a download URL; the licensed SDK is never pointed at for download")
+        if entry.get("class") == 2 and "path" in entry and entry.get("in_repo") is not True:
+            if not entry.get("version") or not entry.get("sha256"):
+                problems.append(f"{where}: an installed class-2 entry needs both version and sha256")
+            if not entry.get("source", "").startswith("https://"):
+                problems.append(f"{where}: an installed class-2 entry needs an https source")
+        if entry.get("in_repo") is True and not entry.get("sha256"):
+            problems.append(f"{where}: a file in git still needs a digest, so an edit is a commit and not a surprise")
+        if "path" in entry:
+            target = resolve_path(entry)
+            if target in seen:
+                problems.append(f"{where}: declares {target} twice")
+            seen.add(target)
+
+    jni = MANIFEST.parent.parent / "jniLibs"
+    if jni.is_dir():
+        for f in sorted(jni.rglob("*")):
+            if f.is_file() and f.resolve() not in seen:
+                problems.append(f"undeclared file in src/main/jniLibs: {f.relative_to(jni)} — the build reads this directory, so nothing belongs in it that the manifest does not name")
+
+    print(f"lint: {len(doc['entries'])} manifest entries, {len(seen)} declared paths, jniLibs {'present' if jni.is_dir() else 'absent'}")
+    if problems:
+        for x in problems:
+            print(f"  - {x}")
+        print(f"lint: {len(problems)} problem(s) in {MANIFEST.relative_to(REPO)}")
+        return 1
+    print("lint: the manifest is self-consistent and jniLibs/ declares everything it holds.")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog="See docs/spec/SPEC_INFRA.md#req-infra-12.")
     ap.add_argument("--check", action="store_true", help="verify everything, write nothing")
     ap.add_argument("--force", action="store_true", help="replace a class-2 file whose digest does not match")
+    ap.add_argument("--skip-licensed", action="store_true",
+                    help="class 1 is licensed and never distributed, so its absence is expected (CI). A class-1 file that IS present is still digest-verified.")
+    ap.add_argument("--lint", action="store_true",
+                    help="check the manifest itself (TC-INF-005 (d) and (e)) and exit; installs and verifies nothing")
     ap.add_argument("--abi", action="append", default=[], help="limit to this ABI (repeatable); default: every ABI in the manifest")
     ap.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE, help=f"download cache (default {DEFAULT_CACHE})")
     args = ap.parse_args()
@@ -167,6 +219,9 @@ def main() -> int:
     doc = json.loads(MANIFEST.read_text(encoding="utf-8"))
     if doc.get("schema_version") != 1:
         raise SystemExit(f"{BAD}: unsupported manifest schema {doc.get('schema_version')} in {MANIFEST}")
+
+    if args.lint:
+        return lint(doc)
 
     results: list[tuple[str, str]] = []
     for entry in doc["entries"]:
@@ -183,6 +238,9 @@ def main() -> int:
             continue
         if entry["role"] == "packaged":
             results.append(verify_only(entry) if entry.get("sha256") else (OK, f"{describe(entry)}: no digest pinned"))
+            continue
+        if args.skip_licensed and entry["class"] == 1 and not resolve_path(entry).exists():
+            results.append((OK, f"{describe(entry)}: licensed and absent, expected in this environment"))
             continue
         if entry["class"] == 2 and not entry.get("in_repo") and not args.check:
             results.append(install_class_two(entry, args.cache_dir, args.force))
