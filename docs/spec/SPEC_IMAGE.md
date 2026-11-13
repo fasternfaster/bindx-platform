@@ -271,11 +271,11 @@ Diffusion models exceed 1 GB and are excluded from the curated starter suite ([`
 ###### req-img-01-7-2
 [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-img-01-7-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-005`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** SDXS-512-DreamShaper shipped (`IMG-01.7.5`). SnapFusion, BK-SDM, AI Hub SD 1.5 and W8A16 SD-Turbo are open.
+**Notes:** SDXS-512-DreamShaper shipped (`IMG-01.7.5`). SnapFusion, BK-SDM, AI Hub SD 1.5 and W8A16 SD-Turbo are open. BK-SDM deferred 2026-11-13 with Sprint 31 task 4.
 **Summary:** Phase 2 Checkpoints (SDXS, SnapFusion, BK-SDM, AI Hub SD 1.5)
 *   **Phase 2 Checkpoints ([`IMG-01.7.2`](#req-img-01-7-2)):**
     *   **SDXS-512-DreamShaper (IRM-15):** Pruned graph, 1 step, ~1.1 GB RSS, TAESD decoder.
-    *   **SnapFusion / BK-SDM-v1.5 (IRM-16):** 8–20 steps, ~0.9–1.2 GB RSS.
+    *   **SnapFusion / BK-SDM-v1.5 (IRM-16):** 8–20 steps, ~0.9–1.2 GB RSS. `bk-sdm-tiny-lcm-qnn-sm8750` stays unbuilt, deferred with Sprint 31 task 4 on 2026-11-13. Two things make it more than a compile: **no BK-SDM-Tiny LCM checkpoint is published anywhere**, so the pack needs [nota-ai/bk-sdm-tiny](https://huggingface.co/nota-ai/bk-sdm-tiny) with an SD 1.5 LCM LoRA fused by us, or the row renamed to plain BK-SDM-Tiny at 8–20 steps; and that catalog row is the [`AST-03.5`](SPEC_AST.md#req-ast-03-5) failure-card fixture, so shipping weights there must move the fixture first.
     *   **Qualcomm AI Hub SD 1.5 (IRM-17):** HTP context binary, 20 steps (or 4 with LCM), ~1.6 GB RSS.
     *   **Qualcomm AI Hub SD 2.1 W8A16:** Device-specific HTP context binaries, metadata-driven graph and text-embedding compatibility ([`IMG-01.1.1`](#req-img-01-1-1)); validate on Snapdragon 8 Elite for Galaxy.
     *   **W8A16 SD-Turbo (IRM-18):** Pruned NPU context binary, ~1.3 GB RSS.
