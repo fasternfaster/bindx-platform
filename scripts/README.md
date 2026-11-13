@@ -4,8 +4,11 @@ These scripts are operational helpers for BindX development, testing, and docume
 
 - `benchmark_stt_models.ps1` - Benchmarks candidate Sherpa-ONNX streaming speech-to-text models on an Android device or emulator.
 - `bundle_docs.py` - Bundles repository Markdown documentation and generates stable document identifiers/links.
+- `check_ipc_pairing.py` - Fails when a `*.Stub` implementation does not override exactly what the AIDL declares, and prints the `bindx-platform` ↔ `bindx-open` pair. The composite build has no gitlink, so this is what catches a one-sided push (`INFRA-04`, `TC-INF-004`); run from a checkout with `../bindx-open` beside it.
+- `check_native_pins.py` - `TC-INF-004` reachability: for every `.gitmodules` entry, `git ls-remote <url> refs/heads/<branch>` must return the commit `git ls-tree HEAD <path>` records, with no uninitialized or drifted submodule. `--allow-uninitialized` is for a checkout that cannot fetch the pin.
 - `deploy_16kb_apk.ps1` - Builds, verifies, and optionally installs APKs with Android 16 KB page/alignment checks.
 - `find_large_files.ps1` - Reports oversized first-party Kotlin, Java, and native source files for refactor hygiene; use `-Threshold` and optional `-OutFile`.
+- `fetch_native_prerequisites.py` - Installs the class-2 native prebuilts listed in `bindx-service/src/main/cpp/native_prerequisites.json` from their pinned URLs (verifying archive, member, and final digests) and verifies the licensed class-1 files without ever downloading them. `--check` writes nothing and exits non-zero on drift.
 - `migrate_manifest_to_bindx.ps1` - Inspects `/sdcard/Documents/LLM Models/` on connected ADB devices and renames existing `manifest.json` files to `bindx.json`. Default dry-run mode; requires `-Execute` or interactive prompt to rename.
 - **Spotless + ktlint (INFRA-06):** not a `scripts/` helper — from repo root: `./gradlew spotlessCheck` / `./gradlew spotlessApply` (Windows: `gradlew.bat …`). First-party `*.kt` / `*.gradle.kts` only; same submodule/vendored excludes as CPD (see AGENTS.md Code hygiene).
 - **CPD (Copy-Paste Detector, INFRA-11):** not a `scripts/` helper — run from repo root via Gradle:
