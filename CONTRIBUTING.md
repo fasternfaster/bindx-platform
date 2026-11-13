@@ -9,15 +9,29 @@ Thank you for your interest in contributing to the on-device AI ecosystem!
    - JDK 17
    - Android SDK API 35 + NDK 26.1+
    - CMake 3.22.1+
+   - Windows only, once: `git config --global core.longpaths true`. Without it the `llama.cpp` checkout silently skips four long `tools/ui` paths at `MAX_PATH` (260) and the submodule then reports those files as deleted.
 
 2. **Clone & Build:**
    ```bash
    git clone https://github.com/fasternfaster/bindx-platform.git
    git clone https://github.com/fasternfaster/bindx-open.git
    cd bindx-platform
+   git submodule update --init --recursive
    ./gradlew assembleDebug
    ```
    Clone both repositories into the same parent directory. The platform build includes `../bindx-open`.
+
+   **Native engine submodules.** The native engines are Git submodules under `bindx-service/src/main/cpp/` and the CMake configure step fails without them (`add_subdirectory(llama.cpp)`), so the `submodule update` line in the block above is not optional. All three trees are pinned to **BindX forks**, not upstream, and `.gitmodules` names those forks (including the nested one inside `stable-diffusion.cpp`), so `git submodule update --init --recursive` needs no manual remote:
+
+   | Submodule | Fork | Branch | Based on |
+   | :--- | :--- | :--- | :--- |
+   | `bindx-service/src/main/cpp/llama.cpp` | `fasternfaster/llama.cpp` | `bindx/lfm3` | upstream `b11962` |
+   | `bindx-service/src/main/cpp/stable-diffusion.cpp` | `fasternfaster/stable-diffusion.cpp` | `bindx/sd-core-logging` | upstream `3f8527a` |
+   | `…/stable-diffusion.cpp/ggml` (nested) | `fasternfaster/ggml` | `bindx/vulkan-qualcomm-android` | `89c4413f` |
+
+   The llama.cpp base is a floor: the LFM3-Audio / LFM3-Omni speech and vision path needs `b11960` (`v0.8.0`) or newer, so do not rebase that pin below it. Some of the first-party deltas over upstream are mirrored as `.patch` files in `bindx-service/src/main/cpp/patches/`; the fork branch is the authoritative record and the patches are a convenience. `docs/spec/SPEC_INFRA.md` ([`INFRA-04`](docs/spec/SPEC_INFRA.md#req-infra-04)) records every native pin and where it comes from.
+
+   `--recursive` also pulls `stable-diffusion.cpp`'s optional server frontend and `libwebp` / `libwebm`. The phone build never opens them; a plain `git submodule update --init` plus `--init` on the `ggml` path is enough to compile BindX.
 
    The native QNN target needs the Qualcomm AI Runtime SDK on this machine. Those files are gitignored. Follow `bindx-service/src/main/cpp/qnn/README.md`.
 

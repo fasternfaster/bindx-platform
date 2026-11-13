@@ -439,7 +439,7 @@ adb logcat -d -s VadBargeIn:I | Select-String "TEST_VAD_BARGE_IN"
 | **`TC-INF-001`** | CI Distribution | Rolling Alpha and versioned Stable releases. | Trigger GitHub Actions release workflow; verify Alpha cuts `bindx-service` and `sample-spoke-chat` with shared keystore. |
 | **`TC-INF-002`** | Identifier Scrub | Purge legacy `ai_hub` keys and packages. | Grep codebase for `ai_hub`; assert legacy SharedPreferences keys and package names are migrated to `bindx`. |
 | **`TC-INF-003`** | Large-File Split | Ensure extracted modules preserve behavior and compile cleanly. | See [Detailed Specification](#tc-inf-003-large-file-split-verification-gate) below. |
-| **`TC-INF-004`** | Submodule Upstream Sync | Native submodules compile and pass verification tests before advancing pointer. | `./gradlew :bindx-service:assembleDebug` + smoke inference test on emulator before committing submodule pointer bump. |
+| **`TC-INF-004`** | Submodule Upstream Sync | Native submodules compile and pass verification tests before advancing pointer, and every pin is fetchable from the URL `.gitmodules` declares. | First **reachability**: `git submodule status --recursive` shows no `+` or `-` on a pin this build needs (`stable-diffusion.cpp`'s server frontend and `libwebp` / `libwebm` are not opened by the phone build and may stay uninitialized), and for each submodule `git ls-remote <url> <branch>` — both read from `.gitmodules` — returns exactly the commit in `git ls-tree HEAD <path>`. Then `./gradlew :bindx-service:assembleDebug` + smoke inference test on emulator before committing submodule pointer bump. |
 
 #### TC-INF-003: Large-File Split Verification Gate
 * **Target Requirements:** `INFRA-03.2`
