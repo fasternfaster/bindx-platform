@@ -68,10 +68,21 @@ def generate_bundled_markdown(base_dir, output_path, sync=True):
         if not sync:
             raise StopIteration
         sys.path.insert(0, os.path.dirname(__file__))
+        # SPEC -> TRACE first. Everything below reads TRACE, and link_requirement_ids()
+        # writes what it reads back into the spec files: running it before the TRACE table
+        # is regenerated silently reverts a status edit made in a SPEC.
+        from sync_trace_badges import (
+            generate_trace_from_spec,
+            parse_trace,
+            update_trace_file,
+            update_spec_files,
+            update_sprints_file,
+        )
+        generate_trace_from_spec()
+
         from generate_sprints_index import generate_sprints_index
         generate_sprints_index()
 
-        from sync_trace_badges import parse_trace, update_trace_file, update_spec_files, update_sprints_file
         req_data = parse_trace()
         update_trace_file(req_data)
         update_spec_files(req_data)
