@@ -244,8 +244,8 @@ private val openSourceNotices =
             "Copyright (c) 2023-2026 The ggml authors. MIT License.",
         "whisper.cpp" to
             "Copyright (c) 2023-2024 The ggml authors. MIT License.",
-        "stable-diffusion.cpp" to
-            "Copyright (c) 2023 leejet. MIT License.",
+        "stable-diffusion.cpp (vendored header)" to
+            "Copyright (c) 2023 leejet. MIT License. Only the generated CLIP merges table ships, at qnn/clip_merges.hpp.",
         "sherpa-onnx" to
             "Apache License 2.0. Xiaomi Corporation and the k2-fsa sherpa-onnx authors. " +
             "The C header is vendored. The upstream LICENSE file is not stored beside it.",

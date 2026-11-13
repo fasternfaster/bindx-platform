@@ -2,7 +2,3 @@
 	path = bindx-service/src/main/cpp/llama.cpp
 	url = https://github.com/fasternfaster/llama.cpp.git
 	branch = bindx/lfm3
-[submodule "bindx-service/src/main/cpp/stable-diffusion.cpp"]
-	path = bindx-service/src/main/cpp/stable-diffusion.cpp
-	url = https://github.com/fasternfaster/stable-diffusion.cpp.git
-	branch = bindx/sd-core-logging

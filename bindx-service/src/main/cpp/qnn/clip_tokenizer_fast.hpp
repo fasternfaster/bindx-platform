@@ -9,8 +9,8 @@
 #include <cstring>
 #include <cctype>
 
-// Include embedded CLIP merges from stable-diffusion.cpp
-#include "../stable-diffusion.cpp/src/tokenizers/vocab/clip_merges.hpp"
+// Embedded CLIP merges table, vendored from stable-diffusion.cpp (MIT); see clip_merges.hpp
+#include "clip_merges.hpp"
 
 /**
  * Lightweight CLIP BPE for the QNN SD path.

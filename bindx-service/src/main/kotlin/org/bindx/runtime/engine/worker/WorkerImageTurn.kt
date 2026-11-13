@@ -29,7 +29,6 @@ import org.bindx.runtime.engine.InpaintConditioning
 import org.bindx.runtime.engine.ModelPerfLog
 import org.bindx.runtime.engine.QnnEngine
 import org.bindx.runtime.engine.RawImageDecoder
-import org.bindx.runtime.engine.StableDiffusionEngine
 import org.bindx.runtime.engine.StageTimer
 import org.bindx.runtime.storage.EpContextFolderGrouper
 import org.json.JSONObject
@@ -45,7 +44,6 @@ import org.json.JSONObject
 internal class WorkerImageTurn(
     private val context: Context,
     private val qnn: () -> QnnEngine,
-    private val sd: () -> StableDiffusionEngine,
 ) {
     private val tag = "InferenceWorker"
 
@@ -251,46 +249,16 @@ internal class WorkerImageTurn(
                 }
                 generated
             } else {
-                if (!StableDiffusionEngine.isNativeAvailable) {
-                    fail(
-                        writer,
-                        events,
-                        BindXError.ERROR_INTERNAL,
-                        "Vulkan Stable Diffusion native is paused (bindx.buildSd=false). Use a QNN image model, or set bindx.buildSd=true and rebuild.",
-                    )
-                    writer = null
-                    return
-                }
-                val engine = sd()
-                if (!engine.isResident()) {
-                    lastCode = emit(events, InferenceStatus.LOADING_WEIGHTS, spec, spec.swapFrom, spec.swapTo, started, lastCode)
-                }
-                val loaded = try {
-                    engine.load(resolvedPath, spec.nThreads.coerceIn(1, 8))
-                } catch (e: Exception) {
-                    Log.e(tag, "Failed loading Stable Diffusion model: ${e.message}", e)
-                    false
-                }
-                if (!loaded) {
-                    fail(writer, events, BindXError.ERROR_INTERNAL, "Failed initializing Stable Diffusion context for $resolvedPath")
-                    writer = null
-                    return
-                }
-                lastCode = emit(events, InferenceStatus.WARMING_UP, spec, "", "", started, lastCode)
-                val generated = try {
-                    engine.txt2img(
-                        prompt = request.prompt,
-                        negativePrompt = negativePrompt,
-                        steps = steps,
-                        width = 512,
-                        height = 512,
-                        seed = seed,
-                    )
-                } catch (e: Exception) {
-                    Log.e(tag, "Error generating image: ${e.message}", e)
-                    null
-                }
-                generated
+                // The Vulkan stable-diffusion.cpp engine was retired 2026-11-13. Image turns run
+                // on the QNN context-binary engine or the EPContext inpaint pipeline only.
+                fail(
+                    writer,
+                    events,
+                    BindXError.ERROR_INTERNAL,
+                    "This image model needs a QNN context-binary pack. The Vulkan stable-diffusion.cpp engine was retired; install a QNN image model instead.",
+                )
+                writer = null
+                return
             }
             val image = bitmap
             if (image == null) {

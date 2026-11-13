@@ -30,11 +30,9 @@ flowchart TD
     subgraph WorkerEngines["Inference Worker (:inference_worker)"]
         Router["Image Engine Router (IRM-10 / IMG-01.4)"]
         QNN["Hexagon NPU QNN Pipeline (IMG-01)<br/>libbindx_qnn.so / FastRPC HTP v79<br/>• text_encoder.bin (CLIP)<br/>• unet.bin (DDIM Latent Denoising)<br/>• vae.bin (Latent Decoder)"]
-        SDCPP["stable-diffusion.cpp (IMG-01.4.2)<br/>Adreno OpenCL Fallback (libbindx_sd.so)"]
         ORTQNN["ORT-QNN EP (IMG-01.4.1)<br/>Pruned Graphs (W8A16)"]
         
         Router -->|"Context Binaries"| QNN
-        Router -->|"Unpruned .safetensors/.gguf"| SDCPP
         Router -->|"Pruned W8A16 ONNX"| ORTQNN
     end
 
@@ -195,11 +193,11 @@ Shipped and verified on physical hardware (SM-S938U, 2026-09-28). Root quality r
 ###### req-img-01-4
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-img-01-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-ENG-005`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Standard SD to sd.cpp (IRM-10). Pruned and QNN bins to ORT-QNN (IRM-19).
+**Notes:** Standard SD to sd.cpp (IRM-10) — that engine is retired 2026-11-13, so the router has one image path: QNN context binaries. Pruned and QNN bins to ORT-QNN (IRM-19).
 ```mermaid
 flowchart TD
     Incoming["Incoming Image Generation Request"] --> Inspect{"Model Artifact Format & Architecture"}
-    Inspect -->|"Unpruned SD 1.x / 2.x / SDXL<br/>(.safetensors or .gguf)"| SDCPP["Phase 1: stable-diffusion.cpp<br/>(Adreno OpenCL / GPU)"]
+    Inspect -->|"Unpruned SD 1.x / 2.x / SDXL<br/>(.safetensors or .gguf)"| Reject["Rejected: needs a QNN context pack<br/>(stable-diffusion.cpp retired 2026-11-13)"]
     Inspect -->|"Pruned UNet / QNN Context Binaries<br/>(SDXS, SnapFusion, W8A16 .bin)"| QNNEngine["Phase 2: ORT-QNN / QnnEngine<br/>(Hexagon HTP v79 NPU)"]
     Inspect -->|"torch.export Checkpoint"| ExecuTorch["Phase 3: ExecuTorch Qualcomm<br/>(Future Spike)"]
 ```
@@ -216,7 +214,7 @@ flowchart TD
 ###### req-img-01-4-2
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-01-4-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-005`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** IRM-02. Cross-compiled with OpenCL & 16 KB alignment. Verified on device generating Stable Diffusion 1.5 image. Vulkan backend bypassed on Adreno 830 (driver compiler bugs); see also INFRA-10 default buildSd=false.
+**Notes:** IRM-02. Cross-compiled with OpenCL & 16 KB alignment. Verified on device generating Stable Diffusion 1.5 image. Vulkan backend bypassed on Adreno 830 (driver compiler bugs), the engine paused behind a default-off flag, and the whole library **retired 2026-11-13** — submodule, JNI source, flag, and packaged `.so` are gone; the row stays as the record of what was verified and where the forks are. Its generated CLIP merges table is vendored at `bindx-service/src/main/cpp/qnn/clip_merges.hpp`, because the QNN tokenizer still reads it. Boundary now: [`INFRA-10`](SPEC_INFRA.md#req-infra-10).
 **Summary:** Phase 1: stable-diffusion.cpp (Adreno OpenCL)
 *   **Adreno OpenCL Hardware Acceleration:** Cross-compiled for `arm64-v8a` with Android NDK, OpenCL enabled (`SD_OPENCL=ON`), and strict 16 KB page alignment ([`ENG-08`](SPEC_ENG.md#req-eng-08)).
 

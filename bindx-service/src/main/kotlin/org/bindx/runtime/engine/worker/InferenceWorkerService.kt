@@ -32,7 +32,6 @@ import org.bindx.runtime.engine.OnnxEngine
 import org.bindx.runtime.engine.PhononTtsEngine
 import org.bindx.runtime.engine.PiperTtsEngine
 import org.bindx.runtime.engine.SherpaSttEngine
-import org.bindx.runtime.engine.StableDiffusionEngine
 import org.bindx.runtime.engine.WhisperEngine
 import org.bindx.runtime.internal.IInferenceWorker
 import org.bindx.runtime.internal.IInferenceWorkerCallback
@@ -55,7 +54,6 @@ class InferenceWorkerService : Service() {
     private var onnxEngine: OnnxEngine? = null
     private var piperEngine: PiperTtsEngine? = null
     private var phononEngine: PhononTtsEngine? = null
-    private var sdEngine: StableDiffusionEngine? = null
     private var ttsTurn: WorkerTtsTurn? = null
     private var batchStt: WorkerBatchSttTurn? = null
     private var imageTurn: WorkerImageTurn? = null
@@ -94,9 +92,6 @@ class InferenceWorkerService : Service() {
     private fun phonon(): PhononTtsEngine = phononEngine ?: PhononTtsEngine(applicationContext, onnx()).also { phononEngine = it }
 
     @Synchronized
-    private fun sd(): StableDiffusionEngine = sdEngine ?: StableDiffusionEngine().also { sdEngine = it }
-
-    @Synchronized
     private fun tts(): WorkerTtsTurn = ttsTurn ?: WorkerTtsTurn(piper = { piper() }, phonon = { phonon() }, onnx = { onnx() }).also { ttsTurn = it }
 
     @Synchronized
@@ -106,7 +101,6 @@ class InferenceWorkerService : Service() {
     private fun image(): WorkerImageTurn = imageTurn ?: WorkerImageTurn(
         applicationContext,
         qnn = { sharedEngines().qnnEngine },
-        sd = { sd() },
     ).also { imageTurn = it }
 
     @Synchronized
@@ -230,11 +224,6 @@ class InferenceWorkerService : Service() {
             engines?.qnnEngine?.unloadDiffusionModel()
         } catch (e: Exception) {
             Log.w(tag, "diffusion unload skipped: ${e.message}")
-        }
-        try {
-            sdEngine?.unload()
-        } catch (e: Exception) {
-            Log.w(tag, "sd unload skipped: ${e.message}")
         }
     }
 
