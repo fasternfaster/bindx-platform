@@ -212,6 +212,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   [`INFRA-09`](SPEC_INFRA.md#req-infra-09) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-09): Start tracking code coverage.
 *   [`INFRA-10`](SPEC_INFRA.md#req-infra-10) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-10): Pause Vulkan stable-diffusion.cpp / libbindx_sd native build.
 *   [`INFRA-11`](SPEC_INFRA.md#req-infra-11) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-11): PMD CPD.
+*   [`INFRA-12`](SPEC_INFRA.md#req-infra-12): Native binary provenance, prerequisite manifest, and clean-clone native build.
 
 ### Domain: Distributed Remote Runtime (`REMOTE`)
 ###### req-remote-01
