@@ -1,0 +1,221 @@
+{
+  "schema_version": 1,
+  "about": "Every path the BindX native build reads that is not in git, plus the two in-repo native files whose provenance has to travel with them. CMake reads this file before add_subdirectory(llama.cpp), so a missing or drifted prerequisite fails naming its class and the command that supplies it. Paths are relative to bindx-service/src/main/cpp/. Roles: prerequisite = CMake checks it; packaged = not read at build time but shipped, checked by the helper; output = produced by the build. Provenance classes are defined in docs/spec/SPEC_INFRA.md#req-infra-12.",
+  "documented_by": [
+    "bindx-service/src/main/cpp/qnn/README.md",
+    "CONTRIBUTING.md",
+    "docs/spec/SPEC_INFRA.md#req-infra-12"
+  ],
+  "entries": [
+    {
+      "id": "qairt-headers",
+      "role": "prerequisite",
+      "class": 1,
+      "abi": "any",
+      "path": "qnn/include/QnnInterface.h",
+      "version": "2.50.0.260828",
+      "source": "Qualcomm AI Runtime SDK (Community) 2.50.0.260828, obtained by hand from the Qualcomm software catalog per bindx-service/src/main/cpp/qnn/README.md. Licensed: may be copied onto a build machine and shipped as object code, may not be published. No download URL is recorded here on purpose.",
+      "sha256": "d95bdfbbf9d12e9b8781e0d592f5ee066dd8d0ffdeb63cd27b711f34dbeb3c8e",
+      "remedy": "Copy include/QNN/ from the QAIRT SDK to bindx-service/src/main/cpp/qnn/include/ per bindx-service/src/main/cpp/qnn/README.md. There is no download script for this and there never will be."
+    },
+    {
+      "id": "sherpa-onnx-c-api-arm64-v8a",
+      "role": "prerequisite",
+      "class": 2,
+      "abi": "arm64-v8a",
+      "path": "../jniLibs/arm64-v8a/libsherpa-onnx-c-api.so",
+      "version": "1.13.8",
+      "source": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-android.tar.bz2",
+      "source_member": "jniLibs/arm64-v8a/libsherpa-onnx-c-api.so",
+      "source_archive_sha256": "2ff63469a71cb6009aa2e3ed5f4a670f8abdcbe4bb9ffd23776afc792a6b4f44",
+      "source_sha256": "c85e2382e2ca12b0513826be926eaccfea896b4cbf568182e287671ba526f80d",
+      "sha256": "fe8bc7170fb126a4febf31e4eccf4e5e5e854402a68dc8fa78746737014d57a8",
+      "patch": [
+        {
+          "offset": 22331,
+          "hex": "0x573b",
+          "section": ".dynstr",
+          "from": "0x32",
+          "to": "0x30",
+          "why": "Version-needed string for libonnxruntime.so reads VERS_1.28.0 instead of VERS_1.28.2, because BindX links and ships ONNX Runtime 1.28.0 from the AAR (gradle/libs.versions.toml), and upstream v1.13.8 was built against 1.28.2."
+        },
+        {
+          "offset": 9820,
+          "hex": "0x265c",
+          "section": ".gnu.version_r",
+          "from": "0x82",
+          "to": "0x80",
+          "why": "The high byte of Vernaux.vna_hash for that entry, recomputed for the renamed version string. Without it the loader rejects the library with a version not found."
+        }
+      ],
+      "remedy": "python scripts/fetch_native_prerequisites.py --abi arm64-v8a"
+    },
+    {
+      "id": "sherpa-onnx-c-api-x86_64",
+      "role": "prerequisite",
+      "class": 2,
+      "abi": "x86_64",
+      "path": "../jniLibs/x86_64/libsherpa-onnx-c-api.so",
+      "version": "1.13.8",
+      "source": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-android.tar.bz2",
+      "source_member": "jniLibs/x86_64/libsherpa-onnx-c-api.so",
+      "source_archive_sha256": "2ff63469a71cb6009aa2e3ed5f4a670f8abdcbe4bb9ffd23776afc792a6b4f44",
+      "source_sha256": "631ca2828e47b61d8afe4b3c75a157423cbafaba6f8c0db89c27d21f1b173d9a",
+      "sha256": "6f309b0cc4efd3b90827f77322edbcaa806b12dddf8bb2ebf679819389593049",
+      "patch": [
+        {
+          "offset": 22227,
+          "hex": "0x56d3",
+          "section": ".dynstr",
+          "from": "0x32",
+          "to": "0x30",
+          "why": "Version-needed string for libonnxruntime.so reads VERS_1.28.0 instead of VERS_1.28.2, because BindX links and ships ONNX Runtime 1.28.0 from the AAR (gradle/libs.versions.toml), and upstream v1.13.8 was built against 1.28.2."
+        },
+        {
+          "offset": 9768,
+          "hex": "0x2628",
+          "section": ".gnu.version_r",
+          "from": "0x82",
+          "to": "0x80",
+          "why": "The high byte of Vernaux.vna_hash for that entry, recomputed for the renamed version string. Without it the loader rejects the library with a version not found."
+        }
+      ],
+      "remedy": "python scripts/fetch_native_prerequisites.py --abi x86_64"
+    },
+    {
+      "id": "sherpa-onnx-c-api-header",
+      "role": "prerequisite",
+      "class": 2,
+      "in_repo": true,
+      "abi": "any",
+      "path": "sherpa-onnx/include/c-api.h",
+      "version": "not recorded at import (added by 07280f4d). Upstream v1.13.8 publishes a different header (167657 bytes, sha256 2a1b9508...), and v1.13.8 is the newest upstream tag, so this file matches no published release. It is pinned by digest so an edit is a deliberate commit, never a silent one.",
+      "source": "https://github.com/k2-fsa/sherpa-onnx",
+      "sha256": "6c38a454413e8cf4d0d96b203d52d77b578551bd5aa7433e4f58993738853181",
+      "remedy": "If bindx_stt genuinely needs a different declaration, replace the file in a commit that says which sherpa-onnx revision it came from, then update this digest."
+    },
+    {
+      "id": "onnxruntime-arm64-v8a",
+      "role": "prerequisite",
+      "class": 2,
+      "abi": "arm64-v8a",
+      "path_from_var": "BINDX_ORT_JNI_DIR",
+      "path_suffix": "/arm64-v8a/libonnxruntime.so",
+      "version": "1.28.0",
+      "source": "com.microsoft.onnxruntime:onnxruntime-android-qnn:1.28.0@aar (gradle/libs.versions.toml), Apache-2.0",
+      "sha256": null,
+      "remedy": "Build through Gradle. bindx-service/build.gradle.kts extracts it from the resolved AAR (extractOnnxRuntime) and passes -DBINDX_ORT_JNI_DIR."
+    },
+    {
+      "id": "onnxruntime-x86_64",
+      "role": "prerequisite",
+      "class": 2,
+      "abi": "x86_64",
+      "path_from_var": "BINDX_ORT_JNI_DIR",
+      "path_suffix": "/x86_64/libonnxruntime.so",
+      "version": "1.28.0",
+      "source": "com.microsoft.onnxruntime:onnxruntime-android:1.28.0@aar (gradle/libs.versions.toml), Apache-2.0",
+      "sha256": null,
+      "remedy": "Build through Gradle. bindx-service/build.gradle.kts extracts it from the resolved AAR (extractOnnxRuntime) and passes -DBINDX_ORT_JNI_DIR."
+    },
+    {
+      "id": "bindx-whisper-arm64-v8a",
+      "role": "output",
+      "class": 3,
+      "abi": "arm64-v8a",
+      "path": "../jniLibs/arm64-v8a/libbindx_whisper.so",
+      "version": null,
+      "source": "Built by CMake: whisper_jni, copied into jniLibs/ so AGP packages it (CMakeLists.txt). Never hand-place this file.",
+      "sha256": null,
+      "remedy": "Build it. A stale copy here is a known hazard tracked in SPEC_GAP.md#gap-infra-02."
+    },
+    {
+      "id": "bindx-whisper-x86_64",
+      "role": "output",
+      "class": 3,
+      "abi": "x86_64",
+      "path": "../jniLibs/x86_64/libbindx_whisper.so",
+      "version": null,
+      "source": "Built by CMake: whisper_jni, copied into jniLibs/ so AGP packages it (CMakeLists.txt). Never hand-place this file.",
+      "sha256": null,
+      "remedy": "Build it. A stale copy here is a known hazard tracked in SPEC_GAP.md#gap-infra-02."
+    },
+    {
+      "id": "qairt-htp-runtime-arm64-v8a",
+      "role": "packaged",
+      "class": 1,
+      "abi": "arm64-v8a",
+      "path": "../jniLibs/arm64-v8a/libQnnHtp.so",
+      "version": "2.50.0.260828",
+      "source": "QAIRT 2.50.0.260828, so-libs/android-arm64-ubuntu-gcc9.4/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
+      "sha256": "09e930b6af975bae23bcf6965ac2ce60f6b999aff37cb7eabe9b4d7c1bc3f264",
+      "remedy": "Copy from the same QAIRT version as the headers: the HTP stub/skel and the LiteRT-LM models are built for one SDK version. bindx-service/src/main/cpp/qnn/README.md."
+    },
+    {
+      "id": "qairt-htp-prepare-arm64-v8a",
+      "role": "packaged",
+      "class": 1,
+      "abi": "arm64-v8a",
+      "path": "../jniLibs/arm64-v8a/libQnnHtpPrepare.so",
+      "version": "2.50.0.260828",
+      "source": "QAIRT 2.50.0.260828, so-libs/android-arm64-ubuntu-gcc9.4/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
+      "sha256": "fb2580518a1072b2d32324727c187b8c8fc77a385ded839666eb5bc66cd0ad94",
+      "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
+    },
+    {
+      "id": "qairt-htp-v73-stub-arm64-v8a",
+      "role": "packaged",
+      "class": 1,
+      "abi": "arm64-v8a",
+      "path": "../jniLibs/arm64-v8a/libQnnHtpV73Stub.so",
+      "version": "2.50.0.260828",
+      "source": "QAIRT 2.50.0.260828, so-libs/android-arm64-ubuntu-gcc9.4/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
+      "sha256": "d4749b598dad6f57db495da1b9d6490d9b02dd88032b3bcfd9015728dd8bcc0a",
+      "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
+    },
+    {
+      "id": "qairt-htp-v75-stub-arm64-v8a",
+      "role": "packaged",
+      "class": 1,
+      "abi": "arm64-v8a",
+      "path": "../jniLibs/arm64-v8a/libQnnHtpV75Stub.so",
+      "version": "2.50.0.260828",
+      "source": "QAIRT 2.50.0.260828, so-libs/android-arm64-ubuntu-gcc9.4/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
+      "sha256": "8be2bf0b0c6839d3e3bf9d8435e9b92d3fde0ccdea343d89960d75285ad28dab",
+      "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
+    },
+    {
+      "id": "qairt-htp-v79-stub-arm64-v8a",
+      "role": "packaged",
+      "class": 1,
+      "abi": "arm64-v8a",
+      "path": "../jniLibs/arm64-v8a/libQnnHtpV79Stub.so",
+      "version": "2.50.0.260828",
+      "source": "QAIRT 2.50.0.260828, so-libs/android-arm64-ubuntu-gcc9.4/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
+      "sha256": "42c2e49965c66e4924fe509ba9547c4d04ad9e618c950dd8b1eaa84fab0d0ca9",
+      "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
+    },
+    {
+      "id": "qairt-htp-v79-skel-arm64-v8a",
+      "role": "packaged",
+      "class": 1,
+      "abi": "arm64-v8a",
+      "path": "../jniLibs/arm64-v8a/libQnnHtpV79Skel.so",
+      "version": "2.50.0.260828",
+      "source": "QAIRT 2.50.0.260828, lib/aarch64-android/ of the hand-installed SDK, the Hexagon skel for SM8750 (v79). No download URL on purpose.",
+      "sha256": "238675526b2932efe83a66784937e310ce238e76577e16e9c4358e81711e5333",
+      "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
+    },
+    {
+      "id": "qairt-system-arm64-v8a",
+      "role": "packaged",
+      "class": 1,
+      "abi": "arm64-v8a",
+      "path": "../jniLibs/arm64-v8a/libQnnSystem.so",
+      "version": "2.50.0.260828",
+      "source": "QAIRT 2.50.0.260828, so-libs/android-arm64-ubuntu-gcc9.4/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
+      "sha256": "b30bd9880dc48f6c5349185a7d45b326f8a064b10072e60094354fa23d9a2027",
+      "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
+    }
+  ]
+}

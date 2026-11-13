@@ -2,10 +2,11 @@ cmake_minimum_required(VERSION 3.22.1)
 
 project("bindx_native")
 
-# libonnxruntime.so comes from the ONNX Runtime AARs via the Gradle extractOnnxRuntime task.
-if(NOT BINDX_ORT_JNI_DIR OR NOT EXISTS "${BINDX_ORT_JNI_DIR}/${ANDROID_ABI}/libonnxruntime.so")
-    message(FATAL_ERROR "libonnxruntime.so missing under BINDX_ORT_JNI_DIR=${BINDX_ORT_JNI_DIR}; build through Gradle (extractOnnxRuntime).")
-endif()
+# Every path this build reads that is not in git is declared in native_prerequisites.json
+# and verified before any dependency is configured, so a missing or stale prerequisite
+# names itself, its provenance class, and the command that supplies it.
+include(cmake/BindxNativePrerequisites.cmake)
+bindx_check_native_prerequisites()
 
 set(LLAMA_STANDALONE OFF CACHE BOOL "llama standalone" FORCE)
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "llama tests" FORCE)
@@ -121,11 +122,6 @@ if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
 endif()
 
 # Target 2: bindx_qnn (libbindx_qnn.so)
-if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/qnn/include/QnnInterface.h")
-    message(FATAL_ERROR
-        "Qualcomm QNN headers are missing at qnn/include/QnnInterface.h. "
-        "Copy them from the QAIRT SDK. See qnn/README.md.")
-endif()
 add_library(
     bindx_qnn
     SHARED
