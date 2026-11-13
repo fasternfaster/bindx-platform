@@ -33,7 +33,7 @@ Thank you for your interest in contributing to the on-device AI ecosystem!
 
    `--recursive` also pulls `stable-diffusion.cpp`'s optional server frontend and `libwebp` / `libwebm`. The phone build never opens them; a plain `git submodule update --init` plus `--init` on the `ggml` path is enough to compile BindX.
 
-   The native QNN target needs the Qualcomm AI Runtime SDK on this machine. Those files are gitignored **by design: the SDK is licensed and is never published with this repository**, so a clean clone that stops at `CMakeLists.txt:124` is behaving correctly. Follow `bindx-service/src/main/cpp/qnn/README.md` to supply it.
+   The native QNN target needs the Qualcomm AI Runtime SDK on this machine. Those files are gitignored **by design: the SDK is licensed and is never published with this repository**, so a clean clone that stops at `CMakeLists.txt:124` is behaving correctly. Follow `bindx-service/src/main/cpp/qnn/README.md` to supply it. Two gitignored trees are needed before any native target builds: `bindx-service/src/main/cpp/qnn/include/` (QAIRT headers) and `bindx-service/src/main/jniLibs/` (prebuilt runtime libraries, including `libsherpa-onnx-c-api.so`, which `libbindx_stt.so` links against). A clone with the headers but not `jniLibs/` configures cleanly and then fails inside ninja with `error: '...libsherpa-onnx-c-api.so', missing and no known rule to make it` — that is a missing prerequisite, not a broken build.
 
 3. **Running Tests:**
    ```bash
