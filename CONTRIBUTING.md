@@ -33,7 +33,7 @@ Thank you for your interest in contributing to the on-device AI ecosystem!
 
    `--recursive` also pulls `stable-diffusion.cpp`'s optional server frontend and `libwebp` / `libwebm`. The phone build never opens them; a plain `git submodule update --init` plus `--init` on the `ggml` path is enough to compile BindX.
 
-   The native QNN target needs the Qualcomm AI Runtime SDK on this machine. Those files are gitignored. Follow `bindx-service/src/main/cpp/qnn/README.md`.
+   The native QNN target needs the Qualcomm AI Runtime SDK on this machine. Those files are gitignored **by design: the SDK is licensed and is never published with this repository**, so a clean clone that stops at `CMakeLists.txt:124` is behaving correctly. Follow `bindx-service/src/main/cpp/qnn/README.md` to supply it.
 
 3. **Running Tests:**
    ```bash
