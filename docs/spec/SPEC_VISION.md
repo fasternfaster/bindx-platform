@@ -151,7 +151,7 @@ flowchart TD
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** 120s ceiling and 35s token inactivity watchdog in InferenceCoordinator.runDescribe. A live worker outruns the 120s ceiling (`SPOKE-01.8`).
 **Summary:** Vision GPU Affordance & Timeout Resilience
-*   **Two-Pass Execution Timeout Resilience ([`VIS-03.1`](#req-vis-03-1)):** In two-pass decoupled tool delegation (where an attached photo is first described by a vision model and then answered by a text model), execution timeouts are scaled to 120s with a 35s token inactivity watchdog (`timeoutAfterIdle`) in `InferenceCoordinator.runDescribe`, preventing false 30s timeout cancellations during heavy multimodal turns. Override (Lev 2026-10-08, [`SPOKE-01.8`](SPEC_SPOKE.md#req-spoke-01-8)): a live worker that is loading, thinking, or replying outruns the 120s ceiling. The 35s window remains the hang check, and a fresh heartbeat, token, partial, or thinking update resets it.
+*   **Two-Pass Execution Timeout Resilience ([`VIS-03.1`](#req-vis-03-1)):** In two-pass decoupled tool delegation (where an attached photo is first described by a vision model and then answered by a text model), execution timeouts are scaled to 120s with a 35s token inactivity watchdog (`timeoutAfterIdle`) in `InferenceCoordinator.runDescribe`, preventing false 30s timeout cancellations during heavy multimodal turns. Override (2026-10-08, [`SPOKE-01.8`](SPEC_SPOKE.md#req-spoke-01-8)): a live worker that is loading, thinking, or replying outruns the 120s ceiling. The 35s window remains the hang check, and a fresh heartbeat, token, partial, or thinking update resets it.
 *GPU memory margin calibration ([`ENG-01.3.4`](SPEC_ENG.md#req-eng-01-3-4)) is specified in [`SPEC_ENG.md`](SPEC_ENG.md#req-eng-01-3-4).*
 
 #### Linked Multimodal Reasoning ([`VIS-03`](#req-vis-03))
@@ -255,7 +255,7 @@ Parent for the Spoke vision UX requirements moved from [`SPOKE-07`](SPEC_SPOKE.m
 ###### req-vis-05-1
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-vis-05-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Override & Supersede (Lev 2026-10-06): Gemma 4 uses soft-token budgets (70/140/280 default/560/1120), not fixed 1024px square. Patches 16x16 + 3x3 pool = 48x48 per soft token; H/W divisible by 48; aspect preserved. Max ~2.6M px. Larger images auto-downscale into chosen budget.
+**Notes:** Override & Supersede (2026-10-06): Gemma 4 uses soft-token budgets (70/140/280 default/560/1120), not fixed 1024px square. Patches 16x16 + 3x3 pool = 48x48 per soft token; H/W divisible by 48; aspect preserved. Max ~2.6M px. Larger images auto-downscale into chosen budget.
 **Summary:** Gemma Soft-Token Visual Budgets (Configurable)
 *   **Gemma Soft-Token Visual Budgets ([`VIS-05.1`](#req-vis-05-1)):** Gemma 4 uses configurable **soft visual tokens**, not a fixed square. Patch geometry: $16 \times 16$ patches with $3 \times 3$ pooling yields $48 \times 48$ pixels per soft token. Height and width of the ingested frame must be divisible by 48; aspect ratio is preserved. Soft-token budgets and approximate square-equivalent sizes:
     *   **70** soft tokens (~$400 \times 400$)
@@ -269,8 +269,8 @@ Parent for the Spoke vision UX requirements moved from [`SPOKE-07`](SPEC_SPOKE.m
 ###### req-vis-05-2
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-vis-05-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Future (Lev Gemini notes 2026-10-06): hierarchical tiling, crop-zoom, or OCR/vision-model handoff so 24MP fine text is not lost. Prefer decision engine and/or tool-call (tile, smart zoom, single-pass, or alternate OCR model); avoid heuristics unless content is very structured.
-*   **Hierarchical Tiling / Crop-Zoom for High-Res OCR ([`VIS-05.2`](#req-vis-05-2)):** Future follow-on (Lev Gemini notes): hierarchical tiling, crop-zoom, or routing to a specialized OCR / vision model so 24MP captures retain fine detail that would otherwise be destroyed when downscaled into a soft-token budget. Prefer a later decision engine and/or tool-call capability to choose among tile, smart zoom, single-pass budget, or alternate vision/OCR model. Avoid heuristics in general unless the content is very structured.
+**Notes:** Future (Gemini notes 2026-10-06): hierarchical tiling, crop-zoom, or OCR/vision-model handoff so 24MP fine text is not lost. Prefer decision engine and/or tool-call (tile, smart zoom, single-pass, or alternate OCR model); avoid heuristics unless content is very structured.
+*   **Hierarchical Tiling / Crop-Zoom for High-Res OCR ([`VIS-05.2`](#req-vis-05-2)):** Future follow-on (Gemini notes): hierarchical tiling, crop-zoom, or routing to a specialized OCR / vision model so 24MP captures retain fine detail that would otherwise be destroyed when downscaled into a soft-token budget. Prefer a later decision engine and/or tool-call capability to choose among tile, smart zoom, single-pass budget, or alternate vision/OCR model. Avoid heuristics in general unless the content is very structured.
 *   **Compressed Byte Stream Transport (`BXF3` / Direct Descriptors):** For high-resolution inputs, Lane 3 supports passing compressed image bytes (JPEG/WebP) via a read-only POSIX pipe, compressed ashmem (`BXF3`), or `ParcelFileDescriptor`. Compressed transport reduces payload sizes to ~1.5–2 MB per frame (slashing memory bandwidth by $>90\%$), allowing the native worker vision pipeline (`libmtmd`, `stb_image`) to decode directly into model tensor dimensions ($224 \times 224$ / $384 \times 384$) without intermediate high-resolution heap bitmap allocations.
 *   **Multi-Turn Overflow ([`RT-04.6`](SPEC_RUNTIME.md#req-rt-04-6)):** Not built. A request over the 10-image or 42 MiB limit is refused with `ERROR_BAD_REQUEST`; Spoke and the Playground check the limit before sending and tell the user to remove pictures.
 
@@ -278,7 +278,7 @@ Parent for the Spoke vision UX requirements moved from [`SPOKE-07`](SPEC_SPOKE.m
 ###### req-vis-05-3
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-05-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Inline thumbnail previews in message bubbles persisted in attachments storage. Phone verified persistence & branching (Lev 2026-10-04); defects remediated (Sprint 8 Task 17): EXIF orientation rotation, display name fallback/cleanup, and pre-send draft thumbnail chip; awaiting phone re-verification.
+**Notes:** Inline thumbnail previews in message bubbles persisted in attachments storage. Phone verified persistence & branching (2026-10-04); defects remediated (Sprint 8 Task 17): EXIF orientation rotation, display name fallback/cleanup, and pre-send draft thumbnail chip; awaiting phone re-verification.
 **Summary:** Attached Photo Thumbnails in Spoke Chat
 
 #### Attached Photo Thumbnails & Composer Draft Chip ([`VIS-05.3`](#req-vis-05-3))

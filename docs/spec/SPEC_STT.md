@@ -133,7 +133,7 @@ Parent for the Spoke speech-input UX requirements shipped in Sprint 10: batch tr
 ###### req-stt-03-14
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-03-14) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Sprint 10 (promoted from Sprint 18; Lev scope lock 2026-10-06 keeps platform rows, audio toggle, Gemma chunking): Separates Streaming STT from Batch STT scrubber; Gboard-style hold/stage-for-review (composer+clip, no auto-send); BindX STT when model selected, platform STT fallback if none.
+**Notes:** Sprint 10 (promoted from Sprint 18; Scope lock 2026-10-06 keeps platform rows, audio toggle, Gemma chunking): Separates Streaming STT from Batch STT scrubber; Gboard-style hold/stage-for-review (composer+clip, no auto-send); BindX STT when model selected, platform STT fallback if none.
 **Summary:** Speech-In Transcription Tool Separation
 
 #### STT-03.14.1 Sequential Long Audio Chunking
@@ -169,7 +169,7 @@ Dictation workflows inside client applications require deliberate user staging p
 ###### req-stt-04
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-04) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** Manual
-**Notes:** Investigation only (Lev, 2026-11-11). A written finding. No engine change, no picker change, and no phone run is part of this requirement.
+**Notes:** Investigation only (2026-11-11). A written finding. No engine change, no picker change, and no phone run is part of this requirement.
 **Summary:** Written finding on partial transcripts from LFM3-Audio and LFM3-Omni
 A written finding says whether LFM3-Audio and LFM3-Omni can emit partial transcripts from a growing PCM buffer, and what that would take. Shipped speech behavior stays as it is.
 
@@ -181,7 +181,7 @@ A written finding says whether LFM3-Audio and LFM3-Omni can emit partial transcr
 ###### req-stt-05
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-05) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-003`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Sprint 32. Lev decision 2026-11-11: one model covering text, speech-in and speech-out is worth more than a separate streaming STT pack per install. Interactive voice loop is switched off in Spoke and stays off ([`VOICE-01`](SPEC_VOICE.md#req-voice-01)). Debt: [`GAP-STT-01`](SPEC_GAP.md#gap-stt-01).
+**Notes:** Sprint 32. Decision 2026-11-11: one model covering text, speech-in and speech-out is worth more than a separate streaming STT pack per install. Interactive voice loop is switched off in Spoke and stays off ([`VOICE-01`](SPEC_VOICE.md#req-voice-01)). Debt: [`GAP-STT-01`](SPEC_GAP.md#gap-stt-01).
 **Summary:** Live partial transcripts from a multimodal model, on the streaming lane
 A speech-in source that can stream does it through the Lane 4 ring and emits partials, whichever engine runs behind the lane ([`STT-02.1`](#req-stt-02-1)). Sherpa-ONNX is the first engine on that slot; a model whose own files declare a live speech-in mode is the second. The reason is an install argument, not a latency argument: dictation should not require a second pack when the loaded model already hears, reads, and speaks. Any latency judgement is measured against [`STT-02.2`](#req-stt-02-2) separately and does not change this contract.
 
@@ -193,7 +193,7 @@ A speech-in source that can stream does it through the Lane 4 ring and emits par
 **Summary:** PCM in, partial transcripts out, engine behind a slot
 `WorkerAudioHub` keeps the ring read, the read offset, the overrun policy and the status phases, and drives one streaming engine through a slot: load, reset, feed PCM, ask for the partial, finish, cancel. Adding an engine must not require editing the ring loop ([`IPC-04.1`](SPEC_IPC.md#req-ipc-04-1), [`RT-04.7`](SPEC_RUNTIME.md#req-rt-04-7)). The live engine keeps encoder state between calls, so audio is recognised as it arrives instead of re-encoded from the start of the clip, and the decoder sequence restarts on the model's own terms: at 15 s without text in a chunk and always at 30 s, each restart opening a new transcript line. Mic-stop finalizes the audio already spoken and does not wait for audio that was never recorded; a cancel releases the stream without a final pass. Partials leave on the same callback and status codes Sherpa uses ([`IPC-04.1`](SPEC_IPC.md#req-ipc-04-1)), so no client can tell which engine produced them.
 
-**One process, one weight set, one owner of the weights.** Lane 4 and the text engine share `:inference_worker` ([`RT-04.7`](SPEC_RUNTIME.md#req-rt-04-7)); Sherpa sits beside the llama runtime only because it carries its own ONNX files. So the lane never holds a second weight set: it asks the loader, which answers already resident, loaded now, or failed ([`AST-01.5`](SPEC_AST.md#req-ast-01-5)). A pack that is not the resident one is **adopted** rather than refused - that is the same switch a text turn performs, and loading finishes what was resident before it. What stays forbidden is two weight sets resident at once, a lane guessing which pack was meant, and a refusal the user only discovers by tapping the microphone (adopted over the Sprint 32 ruling by Lev, 2026-11-11).
+**One process, one weight set, one owner of the weights.** Lane 4 and the text engine share `:inference_worker` ([`RT-04.7`](SPEC_RUNTIME.md#req-rt-04-7)); Sherpa sits beside the llama runtime only because it carries its own ONNX files. So the lane never holds a second weight set: it asks the loader, which answers already resident, loaded now, or failed ([`AST-01.5`](SPEC_AST.md#req-ast-01-5)). A pack that is not the resident one is **adopted** rather than refused - that is the same switch a text turn performs, and loading finishes what was resident before it. What stays forbidden is two weight sets resident at once, a lane guessing which pack was meant, and a refusal the user only discovers by tapping the microphone (adopted over the Sprint 32 ruling, 2026-11-11).
 
 **The cost of switching is shown before the tap, not after it.** A pipeline whose speech-in pack and text engine are the same pack is integrated and costs nothing. A pipeline whose speech-in pack is a second large model shares one primary engine, so it is declared **serial** and badged that way - the rule and the badge speech-out already uses, saying each turn will unload and reload. Warning in advance is the mechanism; the engine does not get to say no at the moment of the microphone.
 

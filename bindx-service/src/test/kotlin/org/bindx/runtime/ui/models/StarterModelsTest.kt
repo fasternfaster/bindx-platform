@@ -15,7 +15,7 @@ class StarterModelsTest {
     @Test
     fun shippedStarterPackParsesAndMatchesInstalledByKey() {
         val pack = StarterModels.parse(text)
-        assertEquals(4, pack.models.size)
+        assertEquals(3, pack.models.size)
         val first = pack.models[0]
         assertEquals("qwen2.5-0.5b-instruct-q4_k_m", first.id)
         assertTrue(StarterModels.isInstalled(first, listOf("x-" + first.matchKey.uppercase() + "-y" to "Some name")))

@@ -146,7 +146,7 @@ Cloud fallback inference is completely physically isolated from the runtime daem
 **Summary:** SDK-Owned Permission Revoke & Re-Ask (All Modalities)
 Permission revoke handling for **every modality** lives in the BindX client SDK (`:hub-client-sdk` / `BindXClient`). Spoke apps must not reimplement revoke detection, re-ask popups, or `hadGrantedThenRevoked` tracking.
 
-> **Lev (2026-10-06):** First-launch onboarding stays smooth and is **not** SDK-owned. After a prior grant is revoked, the SDK owns revoke detection and the re-ask popup. Apps handle degraded capability only via the regular SDK callback (for example switching to platform STT/TTS while BindX access is unavailable).
+> **Decision (2026-10-06):** First-launch onboarding stays smooth and is **not** SDK-owned. After a prior grant is revoked, the SDK owns revoke detection and the re-ask popup. Apps handle degraded capability only via the regular SDK callback (for example switching to platform STT/TTS while BindX access is unavailable).
 
 ### Ownership Boundary
 

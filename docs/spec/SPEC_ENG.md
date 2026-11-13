@@ -491,7 +491,7 @@ Vector embeddings runtime (`all-MiniLM-L6-v2`, `bge-micro`) for local semantic s
 ###### req-eng-16
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-16) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Persisted in `ModelTuningPrefs`. Honesty child `ENG-16.2` Broken (Lev 2026-10-06); `ENG-16.1` Shipped.|Persisted in ModelTuningPrefs. Children ENG-16.1 and ENG-16.2 Shipped.
+**Notes:** Persisted in `ModelTuningPrefs`. Honesty child `ENG-16.2` Broken (2026-10-06); `ENG-16.1` Shipped.|Persisted in ModelTuningPrefs. Children ENG-16.1 and ENG-16.2 Shipped.
 **Summary:** Hardware Acceleration Tuning Cards (`AUTO`/`GPU`/`NPU`/`CPU`)
 *   **Hardware Acceleration Tuning Cards ([`ENG-16`](#req-eng-16)):** User-facing selection cards (`AUTO`, `PREFER_GPU`, `PREFER_NPU`, `CPU_ONLY`) persisted in `ModelTuningPrefs`. `LifecycleManager` dynamically reloads models on preference changes without waiting for idle timeouts.
 
@@ -531,7 +531,7 @@ Vector embeddings runtime (`all-MiniLM-L6-v2`, `bge-micro`) for local semantic s
 ###### req-eng-16-3-2
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-16-3-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Shipped 2026-10-15. Text and vision `n_ctx` is a linear slider from 512 to 32768 with step 512 and no power-of-two snap. Lev confirmed the sheet on the Galaxy S25 the same day for `gemma-4-E4B-it`: 12288 tokens shown, and the slider moved by 512. JVM-tested.
+**Notes:** Shipped 2026-10-15. Text and vision `n_ctx` is a linear slider from 512 to 32768 with step 512 and no power-of-two snap. Confirmed the sheet on the Galaxy S25 the same day for `gemma-4-E4B-it`: 12288 tokens shown, and the slider moved by 512. JVM-tested.
 **Summary:** Discrete Slider Stepping (temperature 0.05, n_ctx 512, top_p 0.01)
 *   **Sampling Knobs & Discrete Stepping ([`ENG-16.3.2`](#req-eng-16-3-2)):** Sliders move by fixed steps (`temperature` step `0.05`, `n_ctx` step `512`, `top_p` step `0.01`). The context slider is linear across its range. Its top is the RAM ceiling in [`ENG-16.3.1`](#req-eng-16-3-1), not a fixed 32768. It does not snap to powers of two:
     *   Max tokens (`n_predict`): 256-32768 (default 2048, step 256).
@@ -543,7 +543,7 @@ Vector embeddings runtime (`all-MiniLM-L6-v2`, `bge-micro`) for local semantic s
 ###### req-eng-16-3-3
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-16-3-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Shipped 2026-10-15 for context length. Tapping the value accepts any integer from 512 to 131072 and does not round it to the step of 512. Lev confirmed on the Galaxy S25 the same day that a typed value stayed off the 512 step. JVM-tested. Other numeric knobs and the cycling status phrases are unchanged.
+**Notes:** Shipped 2026-10-15 for context length. Tapping the value accepts any integer from 512 to 131072 and does not round it to the step of 512. Confirmed on the Galaxy S25 the same day that a typed value stayed off the 512 step. JVM-tested. Other numeric knobs and the cycling status phrases are unchanged.
 **Summary:** Tap the blue value badge to type an exact number on a tuning slider
 *   **Manual Numeric Input Dialogs ([`ENG-16.3.3`](#req-eng-16-3-3)):** Tapping the blue value badge on a Model Tuning slider opens an inline text box for an exact number. The slider and its minus and plus buttons stay. A typed value is clamped to that control's bounds and is not rounded to the slider step. The context slider still steps by 512. Other sliders keep their own steps.
     *   *Context length:* a typed `n_ctx` is any integer from 512 through 262144. A value outside that range clamps to the nearer bound. The typed value is kept as entered and is not rounded to the slider step of 512.
@@ -553,7 +553,7 @@ Vector embeddings runtime (`all-MiniLM-L6-v2`, `bge-micro`) for local semantic s
 ###### req-eng-16-3-4
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-16-3-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Shipped 2026-10-15. The tuning sheet warns when the selected context's predicted peak exceeds permissible RAM, and it names the rejected context and the context that loaded when the LMKD flag is set. The warning does not change or block the value. Lev confirmed on the Galaxy S25 the same day: no warning at 12288, the warning appeared only above the computed peak and did not block the value, and the sheet named rejected 16384 and loaded 12288. JVM-tested.
+**Notes:** Shipped 2026-10-15. The tuning sheet warns when the selected context's predicted peak exceeds permissible RAM, and it names the rejected context and the context that loaded when the LMKD flag is set. The warning does not change or block the value. Confirmed on the Galaxy S25 the same day: no warning at 12288, the warning appeared only above the computed peak and did not block the value, and the sheet named rejected 16384 and loaded 12288. JVM-tested.
 **Summary:** Context Budget Warning and LMKD Flag
 *   **Context budget warning ([`ENG-16.3.4`](#req-eng-16-3-4)):** The tuning dialog computes the largest context whose [`ENG-07.5`](#req-eng-07-5) predicted peak fits permissible RAM for the acceleration that model would use. While `lowMemory` is false, permissible RAM is total RAM minus headroom. When the selected context is above that limit, the dialog warns that the load may take several attempts and that each failed attempt restarts the inference worker. The warning does not change the selected value and does not block saving it. There is no fixed token threshold.
     *   *LMKD flag:* when [`ENG-07.5.3`](#req-eng-07-5-3) has set the flag, the same dialog names the rejected context and the context that loaded, and says the rejected value was too high and caused lmkd.

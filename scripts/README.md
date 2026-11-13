@@ -22,7 +22,7 @@ These scripts are operational helpers for BindX development, testing, and docume
 - `test_llm.ps1` - Launches `test_suite.ps1` for the on-device LLM inference scenario.
 - `test_privacy.ps1` - Launches `test_suite.ps1` for the audio privacy/degradation scenario.
 - `test_sprint5_ipc.ps1` - Verifies Sprint 5 IPC token streaming, drain/error framing, death handling, and low-memory evidence.
-- `test_sprint6_sd.ps1` - Verifies Sprint 6 Stable Diffusion on-device inference, PNG delivery, memory, and staging behavior.
+- `test_sprint6_sd.ps1` - Verifies Sprint 6 on-device image inference on the QNN engine: PNG delivery, memory, and staging behavior.
 - `test_stt.ps1` - Runs Hub or Spoke Chat Whisper speech-to-text integration checks on an Android device.
 - `test_suite.ps1` - Runs the deterministic ADB integration scenarios and writes screenshots plus a Markdown report.
 - `test_tts.ps1` - Launches `test_suite.ps1` for the text-to-speech scenario.

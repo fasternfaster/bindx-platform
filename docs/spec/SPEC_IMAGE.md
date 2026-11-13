@@ -30,11 +30,9 @@ flowchart TD
     subgraph WorkerEngines["Inference Worker (:inference_worker)"]
         Router["Image Engine Router (IRM-10 / IMG-01.4)"]
         QNN["Hexagon NPU QNN Pipeline (IMG-01)<br/>libbindx_qnn.so / FastRPC HTP v79<br/>• text_encoder.bin (CLIP)<br/>• unet.bin (DDIM Latent Denoising)<br/>• vae.bin (Latent Decoder)"]
-        SDCPP["stable-diffusion.cpp (IMG-01.4.2)<br/>Adreno OpenCL Fallback (libbindx_sd.so)"]
         ORTQNN["ORT-QNN EP (IMG-01.4.1)<br/>Pruned Graphs (W8A16)"]
         
         Router -->|"Context Binaries"| QNN
-        Router -->|"Unpruned .safetensors/.gguf"| SDCPP
         Router -->|"Pruned W8A16 ONNX"| ORTQNN
     end
 
@@ -98,7 +96,7 @@ Image diffusion runs on device on the Hexagon NPU via QNN: engine architecture, 
 ###### req-img-01-2-1
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-01-2-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-005`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Sparse JPEG previews (~steps/5) + step progress as typed Lane 1 callbacks (`onDiffusionProgress` / `onDiffusionPreview`; no token-pipe wire tags); inspectAllSteps; Spoke live replace-preview from a `file://` cache JPEG, %/steps in bubble, latency when perf on. Phone OK (Lev 2026-09-29) on the pre-Phase 2 wire; phone re-check of typed path pending.
+**Notes:** Sparse JPEG previews (~steps/5) + step progress as typed Lane 1 callbacks (`onDiffusionProgress` / `onDiffusionPreview`; no token-pipe wire tags); inspectAllSteps; Spoke live replace-preview from a `file://` cache JPEG, %/steps in bubble, latency when perf on. Phone OK (2026-09-29) on the pre-Phase 2 wire; phone re-check of typed path pending.
 **Summary:** Progressive Denoising Step Previews
 During multi-step QNN DDIM sampling, the Hub streams incremental **progress** and optional **preview frames** so Spoke displays resolving imagery and percentage completion instead of an idle spinner.
 
@@ -133,7 +131,7 @@ During multi-step QNN DDIM sampling, the Hub streams incremental **progress** an
 ###### req-img-01-2-3
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-01-2-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-005`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) [`GAP-AST-01`](SPEC_GAP.md#gap-ast-01) \|Bags + precedence + ack. Phone E2E verified (Lev 2026-09-28). SPEC_IMAGE.md / SPEC_IPC IPC-01.1.1
+**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) [`GAP-AST-01`](SPEC_GAP.md#gap-ast-01) \|Bags + precedence + ack. Phone E2E verified (2026-09-28). SPEC_IMAGE.md / SPEC_IPC IPC-01.1.1
 *   **Envelope Decoupling:** Spoke apps pass generation knobs on a thin `InferenceRequest` envelope using nested parcelable bags: `ImageGenerationParams` and `TextGenerationParams`.
 *   **ImageGenerationParams Fields:**
     *   `steps` (Int, default 0 = use Hub default).
@@ -168,7 +166,7 @@ During multi-step QNN DDIM sampling, the Hub streams incremental **progress** an
 ###### req-img-01-2-4
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-01-2-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-005`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** VAE no double /0.18215; clip_sample=false; CLIP </w> order; HF trailing DDIM. Phone quality OK (Lev 2026-09-28). Steps max 50->100
+**Notes:** VAE no double /0.18215; clip_sample=false; CLIP </w> order; HF trailing DDIM. Phone quality OK (2026-09-28). Steps max 50->100
 Shipped and verified on physical hardware (SM-S938U, 2026-09-28). Root quality remediations:
 1.  **VAE Scale Correction:** Ceased duplicate `/0.18215` scaling before AI Hub `VaeDecoderQuantizable` (scale is baked into graph weights; double scaling crushed contrast and produced dark purple casts).
 2.  **Clip Sample Disabled:** Configured `clip_sample = false` per SD1.5 `scheduler_config.json` (enabling clip sampling caused high-CFG multi-step artifacts and subject collapse).
@@ -195,11 +193,11 @@ Shipped and verified on physical hardware (SM-S938U, 2026-09-28). Root quality r
 ###### req-img-01-4
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-img-01-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-ENG-005`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Standard SD to sd.cpp (IRM-10). Pruned and QNN bins to ORT-QNN (IRM-19).
+**Notes:** Standard SD to sd.cpp (IRM-10) — that engine is retired 2026-11-13, so the router has one image path: QNN context binaries. Pruned and QNN bins to ORT-QNN (IRM-19).
 ```mermaid
 flowchart TD
     Incoming["Incoming Image Generation Request"] --> Inspect{"Model Artifact Format & Architecture"}
-    Inspect -->|"Unpruned SD 1.x / 2.x / SDXL<br/>(.safetensors or .gguf)"| SDCPP["Phase 1: stable-diffusion.cpp<br/>(Adreno OpenCL / GPU)"]
+    Inspect -->|"Unpruned SD 1.x / 2.x / SDXL<br/>(.safetensors or .gguf)"| Reject["Rejected: needs a QNN context pack<br/>(stable-diffusion.cpp retired 2026-11-13)"]
     Inspect -->|"Pruned UNet / QNN Context Binaries<br/>(SDXS, SnapFusion, W8A16 .bin)"| QNNEngine["Phase 2: ORT-QNN / QnnEngine<br/>(Hexagon HTP v79 NPU)"]
     Inspect -->|"torch.export Checkpoint"| ExecuTorch["Phase 3: ExecuTorch Qualcomm<br/>(Future Spike)"]
 ```
@@ -216,7 +214,7 @@ flowchart TD
 ###### req-img-01-4-2
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-01-4-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-005`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** IRM-02. Cross-compiled with OpenCL & 16 KB alignment. Verified on device generating Stable Diffusion 1.5 image. Vulkan backend bypassed on Adreno 830 (driver compiler bugs); see also INFRA-10 default buildSd=false.
+**Notes:** IRM-02. Cross-compiled with OpenCL & 16 KB alignment. Verified on device generating Stable Diffusion 1.5 image. Vulkan backend bypassed on Adreno 830 (driver compiler bugs), the engine paused behind a default-off flag, and the whole library **retired 2026-11-13** — submodule, JNI source, flag, and packaged `.so` are gone; the row stays as the record of what was verified and where the forks are. Its generated CLIP merges table is vendored at `bindx-service/src/main/cpp/qnn/clip_merges.hpp`, because the QNN tokenizer still reads it. Boundary now: [`INFRA-10`](SPEC_INFRA.md#req-infra-10).
 **Summary:** Phase 1: stable-diffusion.cpp (Adreno OpenCL)
 *   **Adreno OpenCL Hardware Acceleration:** Cross-compiled for `arm64-v8a` with Android NDK, OpenCL enabled (`SD_OPENCL=ON`), and strict 16 KB page alignment ([`ENG-08`](SPEC_ENG.md#req-eng-08)).
 
@@ -271,11 +269,11 @@ Diffusion models exceed 1 GB and are excluded from the curated starter suite ([`
 ###### req-img-01-7-2
 [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-img-01-7-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-005`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** SDXS-512-DreamShaper shipped (`IMG-01.7.5`). SnapFusion, BK-SDM, AI Hub SD 1.5 and W8A16 SD-Turbo are open.
+**Notes:** SDXS-512-DreamShaper shipped (`IMG-01.7.5`). SnapFusion, BK-SDM, AI Hub SD 1.5 and W8A16 SD-Turbo are open. BK-SDM deferred 2026-11-13 with Sprint 31 task 4.
 **Summary:** Phase 2 Checkpoints (SDXS, SnapFusion, BK-SDM, AI Hub SD 1.5)
 *   **Phase 2 Checkpoints ([`IMG-01.7.2`](#req-img-01-7-2)):**
     *   **SDXS-512-DreamShaper (IRM-15):** Pruned graph, 1 step, ~1.1 GB RSS, TAESD decoder.
-    *   **SnapFusion / BK-SDM-v1.5 (IRM-16):** 8–20 steps, ~0.9–1.2 GB RSS.
+    *   **SnapFusion / BK-SDM-v1.5 (IRM-16):** 8–20 steps, ~0.9–1.2 GB RSS. `bk-sdm-tiny-lcm-qnn-sm8750` stays unbuilt, deferred with Sprint 31 task 4 on 2026-11-13. Two things make it more than a compile: **no BK-SDM-Tiny LCM checkpoint is published anywhere**, so the pack needs [nota-ai/bk-sdm-tiny](https://huggingface.co/nota-ai/bk-sdm-tiny) with an SD 1.5 LCM LoRA fused by us, or the row renamed to plain BK-SDM-Tiny at 8–20 steps; and that catalog row is the [`AST-03.5`](SPEC_AST.md#req-ast-03-5) failure-card fixture, so shipping weights there must move the fixture first.
     *   **Qualcomm AI Hub SD 1.5 (IRM-17):** HTP context binary, 20 steps (or 4 with LCM), ~1.6 GB RSS.
     *   **Qualcomm AI Hub SD 2.1 W8A16:** Device-specific HTP context binaries, metadata-driven graph and text-embedding compatibility ([`IMG-01.1.1`](#req-img-01-1-1)); validate on Snapdragon 8 Elite for Galaxy.
     *   **W8A16 SD-Turbo (IRM-18):** Pruned NPU context binary, ~1.3 GB RSS.
@@ -399,7 +397,7 @@ A visual bottom sheet accessible from the composer attachment menu allows users 
 
 #### Timeout Ceiling & Zero Blind Retries ([`IMG-02.5`](#req-img-02-5))
 
-*   **60-Second Client Timeout:** Spoke Chat enforces a 60-second timeout for `TEXT_TO_IMAGE` turns, accommodating multi-step NPU diffusion while preventing infinite hangs. Override (Lev 2026-10-08, [`SPOKE-01.8`](SPEC_SPOKE.md#req-spoke-01-8)): diffusion progress or a worker heartbeat means the worker is alive, and the turn outruns this 60s ceiling. The ceiling remains only as a hang check after that liveness goes stale.
+*   **60-Second Client Timeout:** Spoke Chat enforces a 60-second timeout for `TEXT_TO_IMAGE` turns, accommodating multi-step NPU diffusion while preventing infinite hangs. Override (2026-10-08, [`SPOKE-01.8`](SPEC_SPOKE.md#req-spoke-01-8)): diffusion progress or a worker heartbeat means the worker is alive, and the turn outruns this 60s ceiling. The ceiling remains only as a hang check after that liveness goes stale.
 *   **Strict Retry Suppression:** `LlmRetryPolicy.shouldRetry` strictly returns `false` for `TEXT_TO_IMAGE`. Diffusion failures never enter automatic 3x retry loops, preventing duplicate Inspector runs and UI flashing. Slash commands apply strictly to the composer turn that submitted them.
 
 ### IMG-02.6 Context Token Sanitization
@@ -442,7 +440,7 @@ Fullscreen preview dialog applies window insets (`navigationBarsPadding()`) ensu
 ###### req-img-02-9
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-02-9) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Clipboard image sharing supports cross-app paste using a FileProvider content URI, read grant, and image/png MIME type. Lev 2026-10-21: a copied Spoke image pasted into another chat app. The Google search bar did not accept it. Pasting a clipboard image into the Spoke composer is [`IMG-02.12`](#req-img-02-12).
+**Notes:** Clipboard image sharing supports cross-app paste using a FileProvider content URI, read grant, and image/png MIME type. 2026-10-21: a copied Spoke image pasted into another chat app. The Google search bar did not accept it. Pasting a clipboard image into the Spoke composer is [`IMG-02.12`](#req-img-02-12).
 **Summary:** Clipboard Image Cross-App Paste Compatibility
 *   **Sharing Contract:** Copying an image to the Android clipboard must supply a `FileProvider` content URI with `FLAG_GRANT_READ_URI_PERMISSION` and standard MIME type `image/png`.
 
@@ -469,7 +467,7 @@ Inbound token pipe drain asserts completion tokens against actual written `0x01`
 ###### req-img-02-12
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-img-02-12) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Lev 2026-10-21. Later. Outbound copy stays [`IMG-02.9`](#req-img-02-9). Not started.
+**Notes:** 2026-10-21. Later. Outbound copy stays [`IMG-02.9`](#req-img-02-9). Not started.
 **Summary:** Paste a clipboard image into the Spoke composer
 *   **Clipboard image paste ([`IMG-02.12`](#req-img-02-12)):** When the clipboard's primary clip is an image, Paste in the Spoke composer adds that image as a composer attachment, the same way a gallery pick does, and the next send includes it. Text on the clipboard still inserts as text ([`SPOKE-01.9`](SPEC_SPOKE.md#req-spoke-01-9)). Copying an image out of Spoke stays [`IMG-02.9`](#req-img-02-9). A paste with no image leaves the attachments unchanged.
 

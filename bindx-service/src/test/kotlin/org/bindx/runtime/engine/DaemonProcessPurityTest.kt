@@ -41,7 +41,6 @@ class DaemonProcessPurityTest {
             "org/bindx/runtime/engine/PiperTtsEngine",
             "org/bindx/runtime/engine/OnnxEngine",
             "org/bindx/runtime/engine/QnnEngine",
-            "org/bindx/runtime/engine/StableDiffusionEngine",
             "org/bindx/runtime/engine/LlamaEngine",
         )
         val offenders = mutableListOf<String>()

@@ -388,7 +388,7 @@ class ModelCatalogConfigTest {
         val sdQnn = c.models.first { it.id == "bk-sdm-tiny-lcm-qnn-sm8750" }
         assertTrue(sdQnn.isPackage)
         assertEquals(3, sdQnn.packageFiles.size)
-        assertTrue(sdQnn.downloadUrl.contains("bindx-dev/image/bk-sdm-tiny-lcm-qnn-sm8750"))
+        assertTrue(sdQnn.downloadUrl.contains("bindx-dev/bk-sdm-tiny-lcm-qnn-sm8750"))
         assertNotNull(sdQnn.manifestJson)
         val sdManifest = JSONObject(sdQnn.manifestJson!!)
         assertEquals("QNN", sdManifest.getString("engine"))
@@ -503,5 +503,21 @@ class ModelCatalogConfigTest {
         assertEquals("https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF", huggingFaceModelPage(gguf.downloadUrl))
         val phonon = c.models.first { it.downloadUrl.contains("phonon-31m-en") }
         assertEquals("https://huggingface.co/bindx-dev/phonon-31m-en", huggingFaceModelPage(phonon.downloadUrl))
+    }
+
+    /** A `bindx-dev/<folder>/<model>` download is not an `org/name` repo id, so the fetch 404s and the card links nowhere. */
+    @Test
+    fun everyHuggingFaceUrlNamesAnOrgAndRepoId() {
+        val urls = ModelCatalog.parse(assetText).models.flatMap { m ->
+            listOf(m.downloadUrl) +
+                m.packageFiles.map { it.downloadUrl } +
+                m.optionalFiles.map { it.downloadUrl } +
+                m.variants.flatMap { v -> listOf(v.downloadUrl) + v.packageFiles.map { it.downloadUrl } }
+        }.filter { it.contains("huggingface.co") }
+        assertTrue(urls.isNotEmpty())
+        urls.forEach { url ->
+            val repo = huggingFaceModelPage(url).removePrefix("https://huggingface.co/")
+            assertEquals("$url is not an org/name repo id", 1, repo.count { it == '/' })
+        }
     }
 }

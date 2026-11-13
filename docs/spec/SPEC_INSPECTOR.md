@@ -75,7 +75,7 @@ The top-level inspector view lists every authorized app and every app that alrea
 ###### req-insp-01-2-2
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-01-2-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-003`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Images filter chip (off = all images collapse to a 44dp thumbnail + expand arrow, no footer; tap thumbnail = fullscreen, arrow = expand) plus per-image collapse chevron in inspector transcript (Sprint 8 Task 29). Phone verified (Lev 2026-10-05).
+**Notes:** Images filter chip (off = all images collapse to a 44dp thumbnail + expand arrow, no footer; tap thumbnail = fullscreen, arrow = expand) plus per-image collapse chevron in inspector transcript (Sprint 8 Task 29). Phone verified (2026-10-05).
 **Summary:** Inspector Rich Media Image Filter Chip & Transcript Collapse
 The deepest inspection level displays full multi-modal conversation turns:
 
@@ -100,14 +100,14 @@ The deepest inspection level displays full multi-modal conversation turns:
 ###### req-insp-01-2-4
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-01-2-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-003`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Standardizes header row, count badge, and expand chevrons across system instructions, previous context, and thinking. Phone verified (Lev 2026-10-04).
+**Notes:** Standardizes header row, count badge, and expand chevrons across system instructions, previous context, and thinking. Phone verified (2026-10-04).
 *   **Unified Inspector Collapsible Disclosure UI ([`INSP-01.2.4`](#req-insp-01-2-4)):** Standardizes all collapsible disclosure sections in `InspectorTurnItem` (System Instructions, Previous Context, Thinking Process) to use a unified header row design with modality icons, item/character count badges, and expand/collapse chevrons (`ExpandMore` / `ExpandLess`), deprecating mismatched text-only buttons.
 
 #### INSP-01.2.5 Flattened Inspector Image Container & Header Cleanliness
 ###### req-insp-01-2-5
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-01-2-5) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-003`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Removes 4-level deep container nesting and redundant image icon before clock emoji. Phone verified (Lev 2026-10-04); media specs text truncation under image icon remediated and verified with attachment cache previews (Sprint 8 Task 20).
+**Notes:** Removes 4-level deep container nesting and redundant image icon before clock emoji. Phone verified (2026-10-04); media specs text truncation under image icon remediated and verified with attachment cache previews (Sprint 8 Task 20).
 *   **Flattened Inspector Image Container & Header Cleanliness ([`INSP-01.2.5`](#req-insp-01-2-5)):** Flattens the 4-level deep container nesting around image thumbnails in the Inspector to reclaim horizontal width on mobile viewports. Removes redundant `Icons.Default.Image` preceding the clock emoji in image specifications headers. Media specs text directly beneath thumbnail cards (e.g., `"15.2s • 512x512 px PNG • ..."`) wraps responsively across lines without horizontal ellipsis truncation. Prompt bubble width is widened to 340dp for clean thumbnail display without text clipping.
 *   **Raw / Unformatted Response Inspection Toggle ([`INSP-01.2.6`](#req-insp-01-2-6)):** Fmt/Raw toggle shipped (formatting **ON by default** via shared `CommonMarkdownRenderer`; raw mode shows exact unformatted tokens in monospace). Sprint 9 docking relocates the control into the compact filters drawer (no horizontal chip strip) alongside Think/System/Voice/Images, paired with the fixed turn-metrics dock ([`INSP-01.3.1`](#req-insp-01-3-1)).
 
@@ -124,7 +124,7 @@ Visual parity between Spoke Chat and the Inspector guarantees that audited outpu
 ###### req-insp-01-3
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-01-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-003`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Session counts, collapsible title previews, and untruncated expanded views. Session title and header are the first line (first sentence) of the user prompt: attached-image markdown and the `System:` scaffold, including Spoke Chat's appended describe-image paragraph, are split out via `splitSystemScaffold` and shown in the system box, not the user bubble (Sprint 8 Task 28). Phone verified (Lev 2026-10-05).
+**Notes:** Session counts, collapsible title previews, and untruncated expanded views. Session title and header are the first line (first sentence) of the user prompt: attached-image markdown and the `System:` scaffold, including Spoke Chat's appended describe-image paragraph, are split out via `splitSystemScaffold` and shown in the system box, not the user bubble (Sprint 8 Task 28). Phone verified (2026-10-05).
 **Summary:** Inspector Session Counting & Context Identification
 
 #### INSP-01.3.1 Fixed Headers & System Back Navigation
@@ -136,7 +136,7 @@ Visual parity between Spoke Chat and the Inspector guarantees that audited outpu
 Drilling into an application opens the session browser, organizing execution history by conversation threads:
 
 *   **Session Identification ([`INSP-01.3`](#req-insp-01-3)):** The header dynamically reports `"X sessions across Y apps"`. Sessions are individually collapsible sections displaying display title, start timestamp, canonical session ID, and total turn counts. In the collapsed state, long titles are rendered as a single-line truncated preview; when expanded, the card displays the full untruncated session title across multiple lines without displacing badges, chevrons, or action controls. When a prompt contains an attached image, the title generator strips the prepended `![Attached Image](file:///...)` markdown link and any preceding `System: ...` scaffold, ensuring the session header and preview display only the first sentence of the actual user prompt.
-*   **Fixed Headers & System Back Navigation ([`INSP-01.3.1`](#req-insp-01-3-1)):** Sprint 9 redesign (Lev-approved): **one fixed header + one list per drill level**. Sessions header shows ← app name · session count · ⋯ (clear app, etc.). Session cards retain title, **ID**, date, tokens, and message count; per-card ⋯ offers **Copy**, **Delete**, and **Pin to top / Unpin**. Hooks Android `BackHandler` so system back walks Turn Audit → Sessions → App Sessions instead of exiting the dashboard. Hide-on-scroll is optional and not required for this redesign.
+*   **Fixed Headers & System Back Navigation ([`INSP-01.3.1`](#req-insp-01-3-1)):** Sprint 9 redesign (approved): **one fixed header + one list per drill level**. Sessions header shows ← app name · session count · ⋯ (clear app, etc.). Session cards retain title, **ID**, date, tokens, and message count; per-card ⋯ offers **Copy**, **Delete**, and **Pin to top / Unpin**. Hooks Android `BackHandler` so system back walks Turn Audit → Sessions → App Sessions instead of exiting the dashboard. Hide-on-scroll is optional and not required for this redesign.
 
 ### INSP-01.4 Per-app Audit Capture
 ###### req-insp-01-4
@@ -253,7 +253,7 @@ flowchart TD
 ###### req-insp-04
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-04) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-003`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Cold load stays separate from generation. Tokens per second use the runtime vocabulary count ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)). Phone 2026-10-22, before the handoff: Inspector Load 6.4s Gen 43.5s 22.3 t/s, 40 in / 968 out. Spoke's finished pill was Load 7.27s Gen 42.71s 22.7 t/s. On complete, Spoke copies `loadMs`, `durationMs`, and vocabulary tok/s. Lev confirmed those finished lines match. The Inspector clock is the authority.
+**Notes:** Cold load stays separate from generation. Tokens per second use the runtime vocabulary count ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)). Phone 2026-10-22, before the handoff: Inspector Load 6.4s Gen 43.5s 22.3 t/s, 40 in / 968 out. Spoke's finished pill was Load 7.27s Gen 42.71s 22.7 t/s. On complete, Spoke copies `loadMs`, `durationMs`, and vocabulary tok/s. Confirmed those finished lines match. The Inspector clock is the authority.
 The Inspector reports per-turn latency (cold model load, TTFT, generation time, tokens per second) delivered out of band in a typed `InferenceStats`, with load time kept separate from generation.
 **Summary:** Model Loading & Swap Latency Metrics (`isColdLoad = true`)
 
@@ -261,7 +261,7 @@ The Inspector reports per-turn latency (cold model load, TTFT, generation time, 
 ###### req-insp-04-1
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-04-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-003`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Wraps/stacks load, gen, tok/s, and token counters cleanly on mobile screen widths without truncation. Phone verified (Lev 2026-10-04).
+**Notes:** Wraps/stacks load, gen, tok/s, and token counters cleanly on mobile screen widths without truncation. Phone verified (2026-10-04).
 **Summary:** Responsive Performance Stats Multi-Row Layout
 Accurate performance metrics require isolating model loading from active generation:
 
@@ -274,7 +274,7 @@ Accurate performance metrics require isolating model loading from active generat
 ###### req-insp-04-2
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-04-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-003`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** The running line is Spoke's estimate. On complete, Spoke copies `loadMs`, `durationMs`, and vocabulary tok/s. Lev confirmed those finished lines match. A prefill-only context count had cleared the running tok/s; the numerator is now the larger of the piece count and the vocabulary delta (`VocabCounts.liveRateTokens`). The phone recheck that tok/s stays visible during generation is open. JVM: `BubbleTurnTimerTest` covers the estimate and `runtimeClock`.
+**Notes:** The running line is Spoke's estimate. On complete, Spoke copies `loadMs`, `durationMs`, and vocabulary tok/s. Confirmed those finished lines match. A prefill-only context count had cleared the running tok/s; the numerator is now the larger of the piece count and the vocabulary delta (`VocabCounts.liveRateTokens`). The phone recheck that tok/s stays visible during generation is open. JVM: `BubbleTurnTimerTest` covers the estimate and `runtimeClock`.
 *   **Live load-then-generate timer ([`INSP-04.2`](#req-insp-04-2)):** The in-bubble live line uses the same subtle `Load:` / `Gen:` style as the finished metrics (`Load: 1.24s • Gen: 2.10s • ⚡ 15.2 t/s`). `Load:` counts after this turn reports weights, shaders, or warmup, and it stays omitted when none of those arrive before generation. A warmup report still counts as Load while the weights stay resident. On `STATUS_GENERATING` or the first token, a shown load time freezes and `Gen:` counts beside it until the turn finishes. Once the runtime reports decoded tokens, the line adds this turn's tokens per second (the runtime vocabulary decode count divided by generating time so far, [`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)). The numbers refresh at most ten times a second. While the turn is still generating, including a regenerate, the finished metrics line stays hidden, so only the live line is on screen. When the turn finishes, that estimate is replaced by the runtime stats the Inspector shows: cold load (`loadMs`), generation (`durationMs`, from the start of generate, including prefill), and tok/s from the vocabulary completion count over that generation time. After completion the Spoke pill and the Inspector dock match. A turn with no cold load omits Load. The parking strip ([`SPOKE-07.1`](SPEC_SPOKE.md#req-spoke-07-1)) stays the modality icon and is not this timer.
 *   **Room Time-Series Performance Graphs ([`INSP-02.1`](#req-insp-02-1), [`ENG-13`](SPEC_ENG.md#req-eng-13)):** Persists historical `ModelPerfSample` records in Room storage for interactive latency and tok/s trend analytics in BindX Manager and Inspector.
 
@@ -323,12 +323,12 @@ The Inspector discloses the settings an image was generated with and previews im
 ###### req-insp-06-1
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-06-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-003`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Sprint 8 Task 30. Details control uses Material `Icons.Default.Info` (not chevron); collapse keeps KeyboardArrow/chevron. Clarified (Lev 2026-10-06).
+**Notes:** Sprint 8 Task 30. Details control uses Material `Icons.Default.Info` (not chevron); collapse keeps KeyboardArrow/chevron. Clarified (2026-10-06).
 **Summary:** Image Panel Details Affordance (Chat + Inspector)
 
 ---
 
-## ASCII Wireframes (Lev-approved, Sprint 9)
+## ASCII Wireframes (approved, Sprint 9)
 
 Canonical layout sketches for the Inspector UI redesign. Principle: **one fixed header + one list per drill level**. No collapse on the Apps panel. No Card-in-Card nesting. Navigation: Apps → Sessions → Transcript; system Back walks the hierarchy ([`INSP-01.3.1`](#req-insp-01-3-1)).
 

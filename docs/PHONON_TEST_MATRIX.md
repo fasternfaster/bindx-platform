@@ -58,7 +58,7 @@
 
 ## 2. Separate Output Artifacts for Diff Inspection
 
-Lev can inspect the clean 1-to-1 diffs across the entire benchmark suite:
+The clean 1-to-1 diffs can be inspected across the entire benchmark suite:
 - **Test Inputs:** [`build/phonon_benchmark/test_inputs.txt`](file:///c:/Users/levst/source/repos/bindx-platform/build/phonon_benchmark/test_inputs.txt)
 - **Expected Output:** [`build/phonon_benchmark/expected_output.txt`](file:///c:/Users/levst/source/repos/bindx-platform/build/phonon_benchmark/expected_output.txt)
 - **Native Actual Output:** [`build/phonon_benchmark/actual_output_native.txt`](file:///c:/Users/levst/source/repos/bindx-platform/build/phonon_benchmark/actual_output_native.txt)

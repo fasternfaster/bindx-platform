@@ -28,9 +28,9 @@ LiteRT-LM does not compile against those headers. `LiteRtLlmEngine` loads `libQn
 
 | Component | Where it lives | License | Named in the old BindX license |
 | :--- | :--- | :--- | :--- |
+| stable-diffusion.cpp (vendored header only) | `bindx-service/src/main/cpp/qnn/clip_merges.hpp` | MIT. Copyright (c) 2023 leejet. The generated CLIP merges table the QNN tokenizer reads; the library itself was retired 2026-11-13 | Yes, inside `libbindx_qnn.so` |
 | llama.cpp and ggml | `bindx-service/src/main/cpp/llama.cpp/LICENSE` | MIT. Copyright (c) 2023-2026 The ggml authors | Yes |
 | whisper.cpp and ggml | `bindx-service/src/main/cpp/whisper.cpp/LICENSE` | MIT. Copyright (c) 2023-2024 The ggml authors | Yes |
-| stable-diffusion.cpp and ggml | `bindx-service/src/main/cpp/stable-diffusion.cpp/LICENSE` | MIT. Copyright (c) 2023 leejet | No |
 | Piper | Not vendored. Voices are model files | Upstream Piper code is MIT. Voice files keep their own licenses | Yes, on the same line as ONNX Runtime |
 | ONNX Runtime 1.28.0 | Maven `com.microsoft.onnxruntime:onnxruntime-android`. Also used by `bindx-open` | MIT. Copyright (c) Microsoft Corporation | Yes, on the Piper line |
 | sherpa-onnx | `bindx-service/src/main/cpp/sherpa-onnx/include/c-api.h`. `libsherpa-onnx-c-api.so` is local and not in git | Apache-2.0 upstream (Xiaomi Corporation and the k2-fsa authors). This tree has the C header and does not have the upstream LICENSE file beside it | No |
@@ -40,7 +40,7 @@ LiteRT-LM does not compile against those headers. `LiteRtLlmEngine` loads `libQn
 | Qualcomm QNN SDK | Local `qnn/include/` and `jniLibs/arm64-v8a/libQnn*.so`. Both gitignored. See `qnn/README.md` | Qualcomm proprietary. Object code may ship inside the APK. Headers stay off git | No |
 | bindx-open | Sibling repository, Gradle `includeBuild("../bindx-open")` | Apache-2.0. The platform build does not relicense it | Yes, as the separate open-source SDK |
 
-Nested third-party files inside llama.cpp, whisper.cpp, and stable-diffusion.cpp keep the license files in those trees. That includes stb, nlohmann/json, cpp-httplib, miniaudio, utf8proc, and oniguruma. They are not copied into this table.
+Nested third-party files inside llama.cpp and whisper.cpp keep the license files in those trees. That includes stb, nlohmann/json, cpp-httplib, miniaudio, utf8proc, and oniguruma. They are not copied into this table.
 
 ## Not shipped in the app
 

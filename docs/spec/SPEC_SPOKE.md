@@ -75,14 +75,14 @@ graph TD
 ###### req-spoke-01-4
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Propagates text deltas and complete events to displayMessages Compose state immediately without history switch. Phone verified (Lev 2026-10-04).
+**Notes:** Propagates text deltas and complete events to displayMessages Compose state immediately without history switch. Phone verified (2026-10-04).
 *   **Streaming Response Reactivity & Recomposition Synchronization ([`SPOKE-01.4`](#req-spoke-01-4)):** Real-time text token deltas, thinking buffers, and `InferenceEvent.Complete` triggers propagate through Compose observable state on `displayMessages` immediately, preventing hangs where the modality indicator or message bubble remains stuck in "Generating" until manually navigating historical chats.
 
 ### SPOKE-01.5 Conversation Tree Management
 ###### req-spoke-01-5
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-01-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Future (Lev 2026-10-06): view conversation tree; rename, delete, or prune branches; pin branches to the history list.
+**Notes:** Future (2026-10-06): view conversation tree; rename, delete, or prune branches; pin branches to the history list.
 **Summary:** Conversation Tree Management (View, Rename, Delete, Prune, Pin)
 *   **Conversation Tree Management ([`SPOKE-01.5`](#req-spoke-01-5)):** Allow viewing the full conversation tree and managing branches: rename, delete, or prune branches, and pin selected branches to the session history list for quick recall.
 
@@ -90,7 +90,7 @@ graph TD
 ###### req-spoke-01-6
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-01-6) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Future (Lev 2026-10-06): search conversations by message content or session name.
+**Notes:** Future (2026-10-06): search conversations by message content or session name.
 **Summary:** Search Conversations by Content or Name
 *   **Search Conversations ([`SPOKE-01.6`](#req-spoke-01-6)):** Allow searching conversations by message content or session name from the history drawer / session list.
 
@@ -98,7 +98,7 @@ graph TD
 ###### req-spoke-01-7
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-7) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Lev 2026-10-08: while tokens stream, keep the bottom in view if the user is already following it. A manual scroll-up holds position. 2026-10-09: while following, the live timer stays put as lines are added; the growth is taken in the same layout pass. JVM: `FollowStreamTest`. Phone check 2026-11-11.
+**Notes:** 2026-10-08: while tokens stream, keep the bottom in view if the user is already following it. A manual scroll-up holds position. 2026-10-09: while following, the live timer stays put as lines are added; the growth is taken in the same layout pass. JVM: `FollowStreamTest`. Phone check 2026-11-11.
 **Summary:** Follow-the-stream transcript scroll
 *   **Follow-the-stream scroll ([`SPOKE-01.7`](#req-spoke-01-7)):** While an assistant turn is streaming, the transcript keeps the newest text in view. Each token, thinking delta, or growth of that bubble scrolls to the bottom when the user is already following the bottom. A manual scroll upward leaves the position alone until the user returns to the bottom. While that follow is on, the live in-bubble timer stays in one place as lines are added. The new height is added to the scroll offset in that same layout pass, so the timer does not jump down and then back up.
 
@@ -106,21 +106,21 @@ graph TD
 ###### req-spoke-01-8
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-8) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Override Lev 2026-10-08: a live load, think, or reply outruns the 300s text, 120s vision, and 60s image walls. Cancel only after the silence window with no heartbeat, token, partial, thinking, or diffusion progress. Do not tear down the worker. Phone: long paste died before the first token; some long replies were cut off.
+**Notes:** Override 2026-10-08: a live load, think, or reply outruns the 300s text, 120s vision, and 60s image walls. Cancel only after the silence window with no heartbeat, token, partial, thinking, or diffusion progress. Do not tear down the worker. Phone: long paste died before the first token; some long replies were cut off.
 *   **Liveness-gated turn watchdog ([`SPOKE-01.8`](#req-spoke-01-8)):** While the inference worker is alive, Spoke does not abort the turn and does not tear the worker down. Alive means a fresh worker heartbeat ([`IPC-01.2.1`](SPEC_IPC.md#req-ipc-01-2-1)), token, partial, thinking output, or diffusion progress. A long prompt that has not produced a first token yet, and a long reply that is still generating, both run to completion. That outruns the text 300s wall, the vision-describe 120s wall, and the image 60s wall. Spoke cancels only after silence: no heartbeat, token, partial, thinking, or diffusion progress for the existing idle window (35s on text and vision describe; the image idle value already in `InferenceCoordinator`). The 5s client-stall pipe write timeout and the 60s idle eviction between requests stay. Phone 2026-10-08: a long pasted query was cut off before the first token, and some long replies were cut off mid-answer.
 
 ### SPOKE-01.9 Composer Long-Press Paste Support
 ###### req-spoke-01-9
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-9) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Lev 2026-10-21: Paste already appears beside Copy and Cut when the clipboard has text. No code change.
+**Notes:** 2026-10-21: Paste already appears beside Copy and Cut when the clipboard has text. No code change.
 *   **Composer Long-Press Paste Support ([`SPOKE-01.9`](#req-spoke-01-9)):** Compose `TextField` selection manager enables Paste on long-press alongside Copy and Cut.
 
 ### SPOKE-01.10 User stop keeps the partial reply
 ###### req-spoke-01-10
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-10) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Lev 2026-10-15: Stop must not replace a partial answer with the stop line. JVM: `StoppedGenerationTest`. Phone check 2026-11-11.
+**Notes:** 2026-10-15: Stop must not replace a partial answer with the stop line. JVM: `StoppedGenerationTest`. Phone check 2026-11-11.
 **Summary:** User Stop Keeps the Partial Reply
 *   **User stop keeps the partial reply ([`SPOKE-01.10`](#req-spoke-01-10)):** When the user stops a text or vision turn, Spoke keeps the answer tokens and the thinking text already on that bubble. It appends `(Generation stopped)` after the partial answer. A turn with no answer yet is that line alone, and its thinking block stays open. The bubble is not an error. A stopped image turn that has no saved file drops the preview link and shows the stop line, because those preview files are deleted. Calling stop again does not stack the line.
 
@@ -264,13 +264,13 @@ flowchart TD
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Removes possessive apostrophes and provides local preference name editing.
 **Summary:** Header Greeting & Name Formatting (Possessive Fix)
-*   **Header Greeting & Name Preferences ([`SPOKE-07.2`](#req-spoke-07-2)):** Greeting logic formats display names cleanly without possessive apostrophes (e.g., "Good morning, Lev"). An overflow "Edit name" dialog (*"What should Spoke Chat call you?"*) stores custom naming in local preferences (`spoke_chat_prefs`) without requiring account access or OS contact permissions. Reverting to device name is supported.
+*   **Header Greeting & Name Preferences ([`SPOKE-07.2`](#req-spoke-07-2)):** Greeting logic formats display names cleanly without possessive apostrophes (e.g., "Good morning, Alex"). An overflow "Edit name" dialog (*"What should Spoke Chat call you?"*) stores custom naming in local preferences (`spoke_chat_prefs`) without requiring account access or OS contact permissions. Reverting to device name is supported.
 
 ### SPOKE-07.3 Generating Aurora
 ###### req-spoke-07-3
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Override 2026-10-21. Empty composer is black. Aurora starts on Send for text, vision, and image, and while live voice is open. A phase change fades through black. The top bar and the composer band are transparent. Typing prism is SPOKE-07.3.1. Lev may replace the live-voice animation later. Chat & Model Settings can turn both background animations off, and the chat stays black. Lev marked the phone check passed on 2026-10-21.
+**Notes:** Override 2026-10-21. Empty composer is black. Aurora starts on Send for text, vision, and image, and while live voice is open. A phase change fades through black. The top bar and the composer band are transparent. Typing prism is SPOKE-07.3.1. The live-voice animation may be replaced later. Chat & Model Settings can turn both background animations off, and the chat stays black. Phone check passed on 2026-10-21.
 **Summary:** Generating Aurora, Idle Black
 *   **Generating Aurora ([`SPOKE-07.3`](#req-spoke-07-3)):** An empty composer on an idle chat is solid black. There is no welcome gradient and no entrance pulse. The aurora starts when the user presses Send, before the modality is classified, and it stays up through weight load until that turn ends. Text, vision, and image generation all use it, and it wins over a prompt already sitting in the composer. The live voice sheet uses the same aurora. On API 33 and above the aurora is AGSL. Color stops are `#00D8FF`, `#7CFF67`, `#00D8FF`. Amplitude is 1.2, blend is 0.6, and speed is 0.8. The curtains hang from the top. Below API 33 that phase shows a static vertical wash from the first stop into black. A change of phase fades the current animation to black, then fades the next one in. Leaving the aurora fades to black before idle or the typing prism. The top bar and the band around the composer are transparent, so the animation fills the screen, including behind the status and navigation bars. The composer pill, the model pill, and the icon buttons stay filled. The shader is not composed while the chat is idle. Chat & Model Settings has a Background animations switch, on by default. Off keeps the chat black and does not compose either shader.
 
@@ -278,7 +278,7 @@ flowchart TD
 ###### req-spoke-07-3-1
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-3-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** 2026-10-21. Prism while the composer has a prompt and nothing is in flight. Empty composer stays black. Send, image render, and live voice use the aurora. No drag-to-spin. The Background animations switch in Chat & Model Settings turns this off with the aurora. Lev marked the phone check passed on 2026-10-21.
+**Notes:** 2026-10-21. Prism while the composer has a prompt and nothing is in flight. Empty composer stays black. Send, image render, and live voice use the aurora. No drag-to-spin. The Background animations switch in Chat & Model Settings turns this off with the aurora. Phone check passed on 2026-10-21.
 **Summary:** Typing Prism Background
 *   **Typing Prism ([`SPOKE-07.3.1`](#req-spoke-07-3-1)):** While the composer contains a non-blank prompt, including a draft that starts with `/image`, and no turn is generating and the live voice sheet is down, the chat background runs an AGSL volumetric prism on API 33 and above. Scale is 3.9, height is 3.2, and base width is 2.0. The prism rotates in 3D. Glow is 1.2, noise is 0.08, color frequency is 1.0, and time scale is 0.5. The base under the glow is black. There is no drag-to-spin. Clearing the composer returns to black. Sending the prompt, or opening live voice, replaces the prism with the aurora ([`SPOKE-07.3`](#req-spoke-07-3)). The change fades through black. Below API 33 this phase stays black. The shader is not composed while the composer is empty. The Background animations switch turns this phase off with the aurora.
 

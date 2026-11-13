@@ -12,13 +12,6 @@
       "download_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
     },
     {
-      "id": "bk-sdm-tiny-lcm",
-      "name": "BK-SDM-Tiny LCM",
-      "summary": "320 MB • Text-to-Image",
-      "match_key": "bk-sdm",
-      "download_url": "https://huggingface.co/nota-ai/bk-sdm-tiny-lcm/resolve/main/unet/diffusion_pytorch_model.safetensors"
-    },
-    {
       "id": "ggml-tiny.en",
       "name": "Whisper Tiny STT",
       "summary": "75 MB • Speech Recognition",
