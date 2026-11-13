@@ -123,22 +123,22 @@
       "role": "output",
       "class": 3,
       "abi": "arm64-v8a",
-      "path": "../jniLibs/arm64-v8a/libbindx_whisper.so",
+      "path": "../../../build/bindx-jniLibs/arm64-v8a/libbindx_whisper.so",
       "version": null,
-      "source": "Built by CMake: whisper_jni, copied into jniLibs/ so AGP packages it (CMakeLists.txt). Never hand-place this file.",
+      "source": "Built by CMake (bindx_whisper_so) into the build directory and packaged through a Gradle jniLibs srcDir. Informational here: a build output is never a prerequisite, and absent on a fresh clone until the first native build.",
       "sha256": null,
-      "remedy": "Build it. A stale copy here is a known hazard tracked in SPEC_GAP.md#gap-infra-02."
+      "remedy": "Run ./gradlew :bindx-service:assembleDebug. If this file is stale, that is the defect tracked in docs/spec/SPEC_GAP.md#gap-infra-02."
     },
     {
       "id": "bindx-whisper-x86_64",
       "role": "output",
       "class": 3,
       "abi": "x86_64",
-      "path": "../jniLibs/x86_64/libbindx_whisper.so",
+      "path": "../../../build/bindx-jniLibs/x86_64/libbindx_whisper.so",
       "version": null,
-      "source": "Built by CMake: whisper_jni, copied into jniLibs/ so AGP packages it (CMakeLists.txt). Never hand-place this file.",
+      "source": "Built by CMake (bindx_whisper_so) into the build directory and packaged through a Gradle jniLibs srcDir. Informational here: a build output is never a prerequisite, and absent on a fresh clone until the first native build.",
       "sha256": null,
-      "remedy": "Build it. A stale copy here is a known hazard tracked in SPEC_GAP.md#gap-infra-02."
+      "remedy": "Run ./gradlew :bindx-service:assembleDebug. If this file is stale, that is the defect tracked in docs/spec/SPEC_GAP.md#gap-infra-02."
     },
     {
       "id": "qairt-htp-runtime-arm64-v8a",

@@ -172,10 +172,32 @@ if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
 endif()
 
 
-# Isolated whisper.cpp JNI (.so). Must use whisper.cpp's own ggml
+# Isolated whisper.cpp JNI (.so). Must use whisper.cpp's own ggml.
+#
+# This is a class-3 build output (docs/spec/SPEC_INFRA.md#req-infra-12): it is written
+# under the build directory and packaged through a Gradle jniLibs srcDir. It is never
+# copied into src/main/jniLibs/, because the build also reads that directory as a
+# link-time input (bindx_stt links the Sherpa prebuilt there by path). One directory
+# being input and output on the same run is how a stale file decides what ships.
 set(WHISPER_JNI_SRC ${CMAKE_CURRENT_SOURCE_DIR}/whisper_jni)
 set(WHISPER_JNI_BIN ${CMAKE_BINARY_DIR}/whisper-jni-${ANDROID_ABI})
 set(WHISPER_JNI_SO ${WHISPER_JNI_BIN}/libbindx_whisper.so)
+if(NOT BINDX_JNILIBS_OUT)
+    set(BINDX_JNILIBS_OUT ${CMAKE_BINARY_DIR}/bindx-jniLibs)
+endif()
+
+# The nested project compiles whisper.cpp's own sources, so the outer command has to see
+# them too. Measured 2026-11-13 with only whisper_jni.cpp and its CMakeLists declared:
+# touching whisper.cpp/src/whisper.cpp ran neither the nested build nor the copy, and
+# assembleDebug reported success while packaging an 85-minute-old libbindx_whisper.so.
+file(GLOB_RECURSE BINDX_WHISPER_INPUTS CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/whisper_jni.cpp
+    ${WHISPER_JNI_SRC}/*
+    ${CMAKE_CURRENT_SOURCE_DIR}/whisper.cpp/src/*
+    ${CMAKE_CURRENT_SOURCE_DIR}/whisper.cpp/include/*
+    ${CMAKE_CURRENT_SOURCE_DIR}/whisper.cpp/ggml/src/*
+    ${CMAKE_CURRENT_SOURCE_DIR}/whisper.cpp/ggml/include/*)
+
 add_custom_command(
     OUTPUT ${WHISPER_JNI_SO}
     COMMAND ${CMAKE_COMMAND}
@@ -190,13 +212,13 @@ add_custom_command(
         -DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
         -DANDROID_STL=c++_static
     COMMAND ${CMAKE_COMMAND} --build ${WHISPER_JNI_BIN} --parallel 1 --config "${CMAKE_BUILD_TYPE}"
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${BINDX_JNILIBS_OUT}/${ANDROID_ABI}"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${WHISPER_JNI_SO}
-        "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libbindx_whisper.so"
+        "${BINDX_JNILIBS_OUT}/${ANDROID_ABI}/libbindx_whisper.so"
+    BYPRODUCTS ${BINDX_JNILIBS_OUT}/${ANDROID_ABI}/libbindx_whisper.so
     DEPENDS
-        ${CMAKE_CURRENT_SOURCE_DIR}/whisper_jni.cpp
-        ${WHISPER_JNI_SRC}/CMakeLists.txt
+        ${BINDX_WHISPER_INPUTS}
     COMMENT "Building isolated libbindx_whisper.so"
     USES_TERMINAL
     VERBATIM

@@ -176,9 +176,10 @@ def main() -> int:
             results.append((OK, f"[class {entry['class']}] {entry['id']}: provided by Gradle at configure time, nothing to install"))
             continue
         if entry["role"] == "output":
-            state = OK if resolve_path(entry).exists() else ACTION
-            note = "built by CMake" if state == OK else "not built yet (that is normal before a build)"
-            results.append((state, f"[class {entry['class']}] {entry['id']}: {note}"))
+            # Informational only: a build output is never a prerequisite, and its digest
+            # changes with every source edit, so it must not be able to fail the gate.
+            note = "present in the build directory" if resolve_path(entry).exists() else "not built yet (normal before a native build)"
+            results.append((OK, f"[class {entry['class']}] {entry['id']}: {note}"))
             continue
         if entry["role"] == "packaged":
             results.append(verify_only(entry) if entry.get("sha256") else (OK, f"{describe(entry)}: no digest pinned"))
