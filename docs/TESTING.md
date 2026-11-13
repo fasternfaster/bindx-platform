@@ -273,7 +273,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * Assert sibling node is created and navigation `< 2 / 2 >` switcher renders.
   * Assert original turns 4–10 remain completely intact in primary branch.
 * **Device check:** Live streaming updates the same bubble token by token. A branch edit keeps attached media on both branches.
-* **Phone check (Lev 2026-10-22, `SPOKE-01.1`, `SPOKE-01.1.1`):** Verified on device. Non-destructive branching and active branch path display on regenerate/edit preserve sibling history and render only the active path with `< N / M >` switcher.
+* **Phone check (2026-10-22, `SPOKE-01.1`, `SPOKE-01.1.1`):** Verified on device. Non-destructive branching and active branch path display on regenerate/edit preserve sibling history and render only the active path with `< N / M >` switcher.
 * **Follow stream (`SPOKE-01.7`):** Tokens scrolling into the active bubble keep the bottom in view when the user is already there. Scrolling up holds that position. While following, the live timer stays in one place as lines are added. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.FollowStreamTest`. Phone check is still open.
 * **Liveness watchdog (`SPOKE-01.8`):** A worker that is loading, thinking, or replying is not cancelled at the 35s silence window and is not stopped by the 300s text, 120s vision, or 60s image walls. A long prompt with no first token yet, and a long reply, both finish. A worker that goes silent is cancelled. The worker process stays up. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.viewmodel.SpokeTurnWatchTest` and `--tests org.bindx.chat.ui.statuschrome.HubParkingStatusTest`. Phone check is still open.
 
@@ -286,17 +286,17 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * Inject synthetic conversation history exceeding 70% of model context window.
   * Trigger compression; assert `Context Memory Anchor` reclaims 80%+ context space.
 * **Device check:** Superscripts such as `10^8` render. Tables, subscripts, braced superscripts, operator glyphs, and inline math nested in bold are covered by the unit tests below.
-* **Phone check (Lev 2026-10-08, `SPOKE-11.2`):** Compress lowered the context shown from 15% to 8%.
-* **Phone failure (Lev 2026-10-08, `SPOKE-11.1`):** That compress destroyed the chat.
+* **Phone check (2026-10-08, `SPOKE-11.2`):** Compress lowered the context shown from 15% to 8%.
+* **Phone failure (2026-10-08, `SPOKE-11.1`):** That compress destroyed the chat.
 * **Code check (`SPOKE-11.1`):** `ConversationTreeCompressTest` keeps one root, leaves the earlier turns above the anchor, moves a trailing user turn under the anchor with the same id, omits pre-anchor history from the prompt, and folds an older anchor root back onto the previous thread. The gauge counts from the last anchor.
-* **Phone check (`SPOKE-11.1`, Lev 2026-10-08):** Passed. One thread, the anchor collapsed to a faint "Context compressed" row, and scrolling up showed the last turn. The gauge still dropped.
+* **Phone check (`SPOKE-11.1`, 2026-10-08):** Passed. One thread, the anchor collapsed to a faint "Context compressed" row, and scrolling up showed the last turn. The gauge still dropped.
 * **Anchor heading (`SPOKE-11.1`):** An expanded memory anchor hides a leading "Context Memory Anchor" line when the bubble header already says that. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.components.ThinkingDisclosureTest`. Phone check is still open.
-* **Generating aurora (`SPOKE-07.3`):** An empty composer is black. Send shows the aurora immediately for text, vision, and image, including the load phase, and live voice uses it too. A phase change fades through black. The top bar and the band around the composer are transparent. Background animations in Chat & Model Settings turns both shaders off and the chat stays black. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.AuroraVisibilityTest --tests org.bindx.chat.ui.ChatBackdropTest`. Lev marked the phone check passed on 2026-10-21.
-* **Typing prism (`SPOKE-07.3.1`):** A non-blank composer, including a `/image` draft, shows the prism. Clearing it returns to black. Send, an image render, and live voice replace it with the aurora. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.ChatBackdropTest`. Lev marked the phone check passed on 2026-10-21.
+* **Generating aurora (`SPOKE-07.3`):** An empty composer is black. Send shows the aurora immediately for text, vision, and image, including the load phase, and live voice uses it too. A phase change fades through black. The top bar and the band around the composer are transparent. Background animations in Chat & Model Settings turns both shaders off and the chat stays black. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.AuroraVisibilityTest --tests org.bindx.chat.ui.ChatBackdropTest`. Phone check passed on 2026-10-21.
+* **Typing prism (`SPOKE-07.3.1`):** A non-blank composer, including a `/image` draft, shows the prism. Clearing it returns to black. Send, an image render, and live voice replace it with the aurora. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.ChatBackdropTest`. Phone check passed on 2026-10-21.
 * **Live context gauge (`SPOKE-11.2`, phone 2026-10-22):** LiteRT `gemma-4-E2B-it`, prompt "explain reflection in java", thinking unlimited. The gauge moved to 40 after the user turn, then did not move during thinking or the answer. When generation stopped it showed 1008. The Inspector recorded 40 in / 968 out. 40 + 968 = 1008. The gauge must move while thought tokens are in the cache. This check failed.
 * **Branch metrics (phone 2026-10-22):** After a regenerate, `< M/N >` updated the user-bubble prefill line to the active reply. Passed.
 * **Image context (`IMG-02.6`, phone 2026-10-22):** `/draw` showed 10 tok under the user prompt. That number is `prompt.length / 4`. After the image, the context gauge stayed at 0. The gauge must not add a flat 10, must not show a character estimate, and must not drop a runtime count that was already published. This check failed.
-* **Composer paste (`SPOKE-01.9`):** Lev 2026-10-21: Paste already appears beside Copy and Cut when the clipboard has text. No code change.
+* **Composer paste (`SPOKE-01.9`):** 2026-10-21: Paste already appears beside Copy and Cut when the clipboard has text. No code change.
 * **Remediation:**
   * Table parsing and rendering, math-only subscripts, braced superscript unwrapping, operator glyph coverage, and nested math parsing were fully resolved.
   * Covered by `./gradlew :apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.MarkdownTextTest`.
@@ -325,7 +325,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * **Emulator:** Verify session pairing (`MODE_IN_COMMUNICATION`, shared `audioSessionId`), `AudioTrack` PCM streaming, and graceful AEC fallback.
   * **Physical Device (Mandatory Gate):** Play 80dB TTS output through speaker via `AudioTrack` while microphone is actively recording with hardware AEC. Assert recorded speaker echo drops $\ge 15\text{ dB}$, active TTS playback terminates immediately upon user speech, and state switches to listening without feedback squeal.
 * **Device check:** Acronyms such as `QFT`, `AEC`, `LLM`, `TTS`, and `STT` are spelled letter by letter. An expanded thinking bubble reads the reasoning, then the answer. Cyrillic sentences use platform `TextToSpeech` and do not overlap Piper.
-* **Live TTS volume controls (`VOICE-01`):** On the phone, start TTS during Live Voice and press volume up/down. Expected: the call-volume UI appears and playback loudness changes in both directions. Lev verified (2026-10-09).
+* **Live TTS volume controls (`VOICE-01`):** On the phone, start TTS during Live Voice and press volume up/down. Expected: the call-volume UI appears and playback loudness changes in both directions. Verified (2026-10-09).
 * **Finished thinking (`TTS-03.8`):** After thinking finishes and the answer starts, the block collapses to the same faint chevron row as "Context compressed". It stays open while thinking is still running. A tap expands it. Read-aloud includes thinking only while that block is expanded. A leading "Thinking Process" line is hidden when the header already says that. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.components.ThinkingDisclosureTest`. Phone check is still open.
 * **Speech normalization:**
   * `EnglishG2P` splits compounds such as "spacetime" into "space-time". `SpeechTextSanitizer` expands scientific notation. `TtsPlayback` pauses 300ms between sentence chunks. Covered by `EnglishG2PTest`, `SpeechTextSanitizerTest`, and `TtsPlaybackTest`.
@@ -340,7 +340,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
     7. `ChatMessageItem` deduplicates "Thinking Process" headings.
     *CI Unit Tests:* `SpeechTextSanitizerTest`, `EnglishG2PTest`, and `HubParkingStatusTest`.
   * **Active TTS cancellation (`VOICE-04.1`):** Verified via `VoicePlaybackCoordinatorTest` (`testImmediatePlaybackCancellationOnStop`). Immediately halts active TTS playback and purges in-flight synthesized chunks via `audioAssistant.stopPlayback()` when the user taps Regenerate (`retryResponse`) or submits a new turn (`sendMessage`, `branchAndExecute`), resetting `ttsPlayingNodeId` to null.
-  * **Phone read-aloud (`TTS-03.6`):** Lev 2026-10-08. Both lines matched. `(555) 123-4567` stayed intelligible. `192.168.1.1` was "one nine two point one six eight point one point one", with no comma between octets.
+  * **Phone read-aloud (`TTS-03.6`):** 2026-10-08. Both lines matched. `(555) 123-4567` stayed intelligible. `192.168.1.1` was "one nine two point one six eight point one point one", with no comma between octets.
     ```
     Sample Phone Number: (555) 123-4567
     Sample IP Address: 192.168.1.1
@@ -368,7 +368,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * Vision bubble header displays `Name · Vision`.
   * **Two-Pass Execution Timeout Resilience (`VIS-03.1`):** In `InferenceCoordinator.runDescribe`, decoupled image describe execution timeout scales to 120s with a 35s token inactivity watchdog (`timeoutAfterIdle`), eliminating false 30s timeout cancellations during heavy multimodal turns. A live worker outruns that 120s ceiling (`SPOKE-01.8`).
 * **Device check:** Reopening chat after a restart keeps the attached image thumbnail. A branch keeps the attached image. The composer shows a draft thumbnail, persisted bitmaps honor EXIF orientation, and photo names drop GUID prefixes. `AttachmentCoordinatorTest` covers the naming rules.
-* **Clipboard image (`IMG-02.9`):** Lev 2026-10-21: a copied Spoke image pasted into another chat app. The Google search bar did not accept it.
+* **Clipboard image (`IMG-02.9`):** 2026-10-21: a copied Spoke image pasted into another chat app. The Google search bar did not accept it.
 * **Clipboard image paste (`IMG-02.12`):** Later. Paste of a clipboard image into the Spoke composer is not built. Text paste is unchanged.
 * **Image context (`IMG-02.6`, phone 2026-10-22):** `/draw` showed 10 tok under the user prompt. That number is `prompt.length / 4`. After the image, the context gauge stayed at 0. The gauge must not add a flat 10, must not show a character estimate, and must not drop a runtime count that was already published. This check failed. Recorded. Not fixed.
 * **Future Scope (`VIS-04`, `STT-03.14`, `STT-03.15`, Not Implemented):**

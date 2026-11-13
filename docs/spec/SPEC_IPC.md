@@ -72,7 +72,7 @@ Lane 1 carries synchronous control calls over AIDL Binder (payloads under 1 KB, 
 ###### req-ipc-01-1-1
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-1-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-005`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) [`GAP-AST-01`](SPEC_GAP.md#gap-ast-01) \|Nested parcelables; User->App->Hub precedence; onParamsAcknowledged shield. Phone verified (Lev 2026-09-28).
+**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) [`GAP-AST-01`](SPEC_GAP.md#gap-ast-01) \|Nested parcelables; User->App->Hub precedence; onParamsAcknowledged shield. Phone verified (2026-09-28).
 **Summary:** Inference Parameter Bags & Asked≠Provided Ack
 *   **Envelope Decoupling:** `InferenceRequest` is a thin envelope carrying nested parcelable bags: `TextGenerationParams` and `ImageGenerationParams` (see [`SPEC_IMAGE.md`](SPEC_IMAGE.md)#25-sdk--aidl-diffusion-parameter-exposure-eng-0523-ipc-0111 / [`IMG-01.2.3`](SPEC_IMAGE.md#req-img-01-2-3) for image bag fields and dial semantics).
 *   **Resolution Precedence:** Unified hierarchical cascading config resolves as $\text{Resolved} = \text{Merge}(\text{Engine Default}, \text{Model Default}, \text{App Request}, \text{User Hub Override})$ uniformly across generation dials and system instructions ([`AST-06.1`](SPEC_AST.md#req-ast-06-1)). A checked **Important!** lock in Hub Model Tuning gives Hub immutable final-say for that parameter or prompt preamble. (The User layer is specified but not wired yet; shipping resolvers implement App → Hub + Important!).
@@ -96,7 +96,7 @@ Lane 1 carries synchronous control calls over AIDL Binder (payloads under 1 KB, 
 ###### req-ipc-01-2
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-IPC-001`](../TESTING.md#2-ipc-transport-test-cases-ipc)
-**Notes:** Oneway callback emitting status codes 0-4 and percent-encoded detail string. Phone Lev 2026-09-30. Code 5 heartbeat is `IPC-01.2.1`.
+**Notes:** Oneway callback emitting status codes 0-4 and percent-encoded detail string. Phone 2026-09-30. Code 5 heartbeat is `IPC-01.2.1`.
 **Cites:** [cite: [2](../TRACE.md#cite-2)]
 **Summary:** Lifecycle State Notifications (`onStatusUpdate`)
 The oneway `IInferenceCallback` surfaces execution phase milestones to update Spoke UI status without crossing Binder during generation (request-scoped phase callback, not a standing listener; [`IPC-01.6`](#req-ipc-01-6) stays Future):
@@ -177,9 +177,9 @@ When an active inference session is interrupted by background process terminatio
 ###### req-ipc-01-5
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-5) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-IPC-001`](../TESTING.md#2-ipc-transport-test-cases-ipc)
-**Notes:** Emits Hub-tuned contextWindow dynamically in getAvailableModelsJson. Phone verified (Lev 2026-09-28).
+**Notes:** Emits Hub-tuned contextWindow dynamically in getAvailableModelsJson. Phone verified (2026-09-28).
 *   **Tuned Context Window Model Discovery ([`IPC-01.5`](#req-ipc-01-5)):**  
-    Query-time model discovery via `IBindXService.getAvailableModelsJson(modality)` (SDK: `BindXClient.getAvailableModelsJson` / `getAvailableModels`) injects the Hub-tuned context size (`ModelTuningPrefs.resolveNCtx(..., catalogCtx)`) into each model JSON payload, so Spoke Chat's gauge/default dynamically matches Hub settings without daemon restart. Spoke `HubConnectionCoordinator.onResume` re-pulls when still bound (returning from Hub to Spoke with the process alive meets "switch back without kill"; reconnect is not required while the Binder connection remains). Phone-verified (Lev 2026-09-28): tune `n_ctx` in Hub, switch to Spoke, gauge updates.
+    Query-time model discovery via `IBindXService.getAvailableModelsJson(modality)` (SDK: `BindXClient.getAvailableModelsJson` / `getAvailableModels`) injects the Hub-tuned context size (`ModelTuningPrefs.resolveNCtx(..., catalogCtx)`) into each model JSON payload, so Spoke Chat's gauge/default dynamically matches Hub settings without daemon restart. Spoke `HubConnectionCoordinator.onResume` re-pulls when still bound (returning from Hub to Spoke with the process alive meets "switch back without kill"; reconnect is not required while the Binder connection remains). Phone-verified (2026-09-28): tune `n_ctx` in Hub, switch to Spoke, gauge updates.
 
 ### IPC-01.6 Quiet Binder Model-List Multicast
 ###### req-ipc-01-6
@@ -215,7 +215,7 @@ To prevent cross-app session hijacking, uncoordinated namespace collisions, and 
 ###### req-ipc-01-9
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-9) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Same callback as IPC-01.2. Phone Lev 2026-09-30.
+**Notes:** Same callback as IPC-01.2. Phone 2026-09-30.
 **Summary:** SDK / IPC Lifecycle Event Dispatch (`onStatusUpdate`)
 *   **SDK / IPC Lifecycle Event Dispatch ([`IPC-01.9`](#req-ipc-01-9)):** The daemon emits phase updates only through `IInferenceCallback.onStatusUpdate(int statusCode, String detailMessage, long elapsedMillis)` ([`IPC-01.2`](#req-ipc-01-2)). That callback tells the client when weights are loading, when a cross-modality swap is in progress, when LiteRT shaders are compiling, when the prompt is warming, and when generation has started. `SWAPPING` and `UNLOADING` stay chrome states, not extra status codes.
 
@@ -223,7 +223,7 @@ To prevent cross-app session hijacking, uncoordinated namespace collisions, and 
 ###### req-ipc-01-10
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-10) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-IPC-001`](../TESTING.md#2-ipc-transport-test-cases-ipc)
-**Notes:** `IBindXService.loadModel`, `ExecutionMode.PRELOAD`, `BindXClient.load`. Galaxy S25, Lev, 2026-11-12: the first microphone tap and the first reply stop paying the weight load.
+**Notes:** `IBindXService.loadModel`, `ExecutionMode.PRELOAD`, `BindXClient.load`. Galaxy S25, 2026-11-12: the first microphone tap and the first reply stop paying the weight load.
 **Summary:** Ask the Hub to load a pack and return
 A client that knows which packs the next tap will need can pay for them before the tap, on the surface it already uses for a turn.
 
@@ -350,7 +350,7 @@ Every image is serialized into its own shared memory region using a 20-byte bina
 *   **One region per image.** A request that carries several images carries a `List<SharedMemory>`, one `BXF1` region per image, in the order the user attached them. There is no combined container format and no second magic number: the earlier unbuilt `BXF2` design (a count plus packed `BXF1` frames in one region) was dropped in favor of the list. Binder parcels carry file descriptors by reference, so the 1 MB transaction limit does not apply to the pixels, and the daemon already receives several descriptors per request.
 *   **Limits, checked on every side.** At most `FrameMemoryHelper.MAX_FRAMES` = 10 images and `MAX_TOTAL_BYTES` = 42 MiB across the regions, each image within $3840 \times 2160$. The client (`FrameMemoryHelper.attachFrames`, and Spoke's and the Playground's pre-checks), the daemon (`BindXService.handleInference`), and the worker each check count, total size, and every `BXF1` header, and refuse with `ERROR_BAD_REQUEST` before any decode work. `attachFrames` itself refuses an empty list; a request with no regions is a text turn.
 *   **Ownership.** `attachFrames` is the only way to build the list. Whoever receives the request closes every region (`FrameMemoryHelper.closeAll`) on every exit path, as the single region was closed before. The worker maps all regions with `mapAll`.
-*   **Dynamic Buffer Sizing & Model Visual Budget ([`VIS-05`](SPEC_VISION.md#req-vis-05), [`VIS-05.1`](SPEC_VISION.md#req-vis-05-1)):** To eliminate unified memory bus saturation and excessive mobile RAM consumption, the Spoke client downsamples image attachments to match the **active model's visual budget** prior to buffer allocation, preserving aspect ratio. **Override & Supersede (Lev 2026-10-06):** the previous universal fixed 1024px long-edge ceiling does **not** apply to Gemma 4; see soft-token budgets below. Other vision towers may retain their native patch ceilings. Each region is allocated for the exact size of its image, replacing static 331.7 MB fixed allocations.
+*   **Dynamic Buffer Sizing & Model Visual Budget ([`VIS-05`](SPEC_VISION.md#req-vis-05), [`VIS-05.1`](SPEC_VISION.md#req-vis-05-1)):** To eliminate unified memory bus saturation and excessive mobile RAM consumption, the Spoke client downsamples image attachments to match the **active model's visual budget** prior to buffer allocation, preserving aspect ratio. **Override & Supersede (2026-10-06):** the previous universal fixed 1024px long-edge ceiling does **not** apply to Gemma 4; see soft-token budgets below. Other vision towers may retain their native patch ceilings. Each region is allocated for the exact size of its image, replacing static 331.7 MB fixed allocations.
 *   **Text-to-image and edit turns** take exactly one source image. `maskMemory` stays a single region.
 
 ### IPC-03.1 SharedMemory Zero-Copy Abstraction

@@ -98,7 +98,7 @@ Image diffusion runs on device on the Hexagon NPU via QNN: engine architecture, 
 ###### req-img-01-2-1
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-01-2-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-005`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Sparse JPEG previews (~steps/5) + step progress as typed Lane 1 callbacks (`onDiffusionProgress` / `onDiffusionPreview`; no token-pipe wire tags); inspectAllSteps; Spoke live replace-preview from a `file://` cache JPEG, %/steps in bubble, latency when perf on. Phone OK (Lev 2026-09-29) on the pre-Phase 2 wire; phone re-check of typed path pending.
+**Notes:** Sparse JPEG previews (~steps/5) + step progress as typed Lane 1 callbacks (`onDiffusionProgress` / `onDiffusionPreview`; no token-pipe wire tags); inspectAllSteps; Spoke live replace-preview from a `file://` cache JPEG, %/steps in bubble, latency when perf on. Phone OK (2026-09-29) on the pre-Phase 2 wire; phone re-check of typed path pending.
 **Summary:** Progressive Denoising Step Previews
 During multi-step QNN DDIM sampling, the Hub streams incremental **progress** and optional **preview frames** so Spoke displays resolving imagery and percentage completion instead of an idle spinner.
 
@@ -133,7 +133,7 @@ During multi-step QNN DDIM sampling, the Hub streams incremental **progress** an
 ###### req-img-01-2-3
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-01-2-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-005`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) [`GAP-AST-01`](SPEC_GAP.md#gap-ast-01) \|Bags + precedence + ack. Phone E2E verified (Lev 2026-09-28). SPEC_IMAGE.md / SPEC_IPC IPC-01.1.1
+**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) [`GAP-AST-01`](SPEC_GAP.md#gap-ast-01) \|Bags + precedence + ack. Phone E2E verified (2026-09-28). SPEC_IMAGE.md / SPEC_IPC IPC-01.1.1
 *   **Envelope Decoupling:** Spoke apps pass generation knobs on a thin `InferenceRequest` envelope using nested parcelable bags: `ImageGenerationParams` and `TextGenerationParams`.
 *   **ImageGenerationParams Fields:**
     *   `steps` (Int, default 0 = use Hub default).
@@ -168,7 +168,7 @@ During multi-step QNN DDIM sampling, the Hub streams incremental **progress** an
 ###### req-img-01-2-4
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-01-2-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-005`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** VAE no double /0.18215; clip_sample=false; CLIP </w> order; HF trailing DDIM. Phone quality OK (Lev 2026-09-28). Steps max 50->100
+**Notes:** VAE no double /0.18215; clip_sample=false; CLIP </w> order; HF trailing DDIM. Phone quality OK (2026-09-28). Steps max 50->100
 Shipped and verified on physical hardware (SM-S938U, 2026-09-28). Root quality remediations:
 1.  **VAE Scale Correction:** Ceased duplicate `/0.18215` scaling before AI Hub `VaeDecoderQuantizable` (scale is baked into graph weights; double scaling crushed contrast and produced dark purple casts).
 2.  **Clip Sample Disabled:** Configured `clip_sample = false` per SD1.5 `scheduler_config.json` (enabling clip sampling caused high-CFG multi-step artifacts and subject collapse).
@@ -399,7 +399,7 @@ A visual bottom sheet accessible from the composer attachment menu allows users 
 
 #### Timeout Ceiling & Zero Blind Retries ([`IMG-02.5`](#req-img-02-5))
 
-*   **60-Second Client Timeout:** Spoke Chat enforces a 60-second timeout for `TEXT_TO_IMAGE` turns, accommodating multi-step NPU diffusion while preventing infinite hangs. Override (Lev 2026-10-08, [`SPOKE-01.8`](SPEC_SPOKE.md#req-spoke-01-8)): diffusion progress or a worker heartbeat means the worker is alive, and the turn outruns this 60s ceiling. The ceiling remains only as a hang check after that liveness goes stale.
+*   **60-Second Client Timeout:** Spoke Chat enforces a 60-second timeout for `TEXT_TO_IMAGE` turns, accommodating multi-step NPU diffusion while preventing infinite hangs. Override (2026-10-08, [`SPOKE-01.8`](SPEC_SPOKE.md#req-spoke-01-8)): diffusion progress or a worker heartbeat means the worker is alive, and the turn outruns this 60s ceiling. The ceiling remains only as a hang check after that liveness goes stale.
 *   **Strict Retry Suppression:** `LlmRetryPolicy.shouldRetry` strictly returns `false` for `TEXT_TO_IMAGE`. Diffusion failures never enter automatic 3x retry loops, preventing duplicate Inspector runs and UI flashing. Slash commands apply strictly to the composer turn that submitted them.
 
 ### IMG-02.6 Context Token Sanitization
@@ -442,7 +442,7 @@ Fullscreen preview dialog applies window insets (`navigationBarsPadding()`) ensu
 ###### req-img-02-9
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-02-9) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Clipboard image sharing supports cross-app paste using a FileProvider content URI, read grant, and image/png MIME type. Lev 2026-10-21: a copied Spoke image pasted into another chat app. The Google search bar did not accept it. Pasting a clipboard image into the Spoke composer is [`IMG-02.12`](#req-img-02-12).
+**Notes:** Clipboard image sharing supports cross-app paste using a FileProvider content URI, read grant, and image/png MIME type. 2026-10-21: a copied Spoke image pasted into another chat app. The Google search bar did not accept it. Pasting a clipboard image into the Spoke composer is [`IMG-02.12`](#req-img-02-12).
 **Summary:** Clipboard Image Cross-App Paste Compatibility
 *   **Sharing Contract:** Copying an image to the Android clipboard must supply a `FileProvider` content URI with `FLAG_GRANT_READ_URI_PERMISSION` and standard MIME type `image/png`.
 
@@ -469,7 +469,7 @@ Inbound token pipe drain asserts completion tokens against actual written `0x01`
 ###### req-img-02-12
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-img-02-12) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Lev 2026-10-21. Later. Outbound copy stays [`IMG-02.9`](#req-img-02-9). Not started.
+**Notes:** 2026-10-21. Later. Outbound copy stays [`IMG-02.9`](#req-img-02-9). Not started.
 **Summary:** Paste a clipboard image into the Spoke composer
 *   **Clipboard image paste ([`IMG-02.12`](#req-img-02-12)):** When the clipboard's primary clip is an image, Paste in the Spoke composer adds that image as a composer attachment, the same way a gallery pick does, and the next send includes it. Text on the clipboard still inserts as text ([`SPOKE-01.9`](SPEC_SPOKE.md#req-spoke-01-9)). Copying an image out of Spoke stays [`IMG-02.9`](#req-img-02-9). A paste with no image leaves the attachments unchanged.
 
