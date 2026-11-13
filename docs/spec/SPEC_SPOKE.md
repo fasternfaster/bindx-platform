@@ -361,6 +361,20 @@ Every on/off switch uses one short track. Off is slate. On is the same cyan as t
 
 ---
 
+## SPOKE-14 Load-Ahead Plan
+###### req-spoke-14
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-14) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Order matters more than eagerness. The text model is the reply's own load, so it goes first and a chat turn never cancels it.
+**Summary:** Which packs Spoke asks the Hub to load, and when
+Opening Spoke, resuming it, changing a model, the model list arriving, or finishing a turn all ask the Hub to load what the next tap will need ([`IPC-01.10`](SPEC_IPC.md#req-ipc-01-10)).
+
+*   **The plan ([`SPOKE-14`](#req-spoke-14)):** three steps, in this order. The selected text model. Then speech-in on that same pack when the pack itself hears, so the audio encoder is built before the microphone opens ([`STT-05.1`](SPEC_STT.md#req-stt-05-1)). Then the auto-speak voice, last, and only when auto-speak is on and the voice is a BindX voice rather than a platform one ([`STT-03.15`](SPEC_STT.md#req-stt-03-15) keeps the platform row offered; it is never a load).
+*   **One plan at a time ([`SPOKE-14`](#req-spoke-14)):** a plan is skipped while a reply is generating, unless the change that scheduled it made the load necessary — opening, resuming, a model change, and the model list arriving force it, and the end of a turn does not. A plan is remembered by its steps and its auto-speak setting, so a refresh that changes nothing loads nothing, and a plan that supersedes a running one replaces it rather than queueing behind it.
+*   **A reply outranks a warm-up ([`SPOKE-14`](#req-spoke-14)):** starting a chat turn drops a speech-in or speech-out load so the reply is not stuck behind it, and leaves a text load alone, because that load is the reply's own load. A step that fails clears the phase it was reporting and the plan carries on with the next step. Nothing retries by itself: the next open, resume, or model change asks again.
+
+---
+
 ## 3-Level Conversation Inspector
 
 *Specified in [`SPEC_INSPECTOR.md`](SPEC_INSPECTOR.md#req-insp-01) ([`INSP-01`](SPEC_INSPECTOR.md#req-insp-01)); this section is the Spoke-side summary.*

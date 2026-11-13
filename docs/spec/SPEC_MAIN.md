@@ -136,8 +136,8 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   [`STT-01`](SPEC_STT.md#req-stt-01) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-stt-01): Acoustic Tokenization Standards & Linguistic Normalization (Vocabulary mapping, blank token decoding, Inverse Text Normalization, OOV subword decomposition).
 *   [`STT-02`](SPEC_STT.md#req-stt-02) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-02): Streaming Speech-to-Text (Sherpa-ONNX Zipformer / RNN-T, <250ms partial latency; batch Whisper deprecated for live voice)[cite: [1](#cite-1), [10](#cite-10)].
 *   [`STT-03`](SPEC_STT.md#req-stt-03) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-03): Speech Input UX.
-*   [`STT-04`](SPEC_STT.md#req-stt-04) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-04): LFM3 streaming speech-in spike. A written finding on partial transcripts from LFM3-Audio and LFM3-Omni. Building on it is STT-05.
-*   [`STT-05`](SPEC_STT.md#req-stt-05) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-05): Live speech-in from a model that also chats. Partial transcripts on the Lane 4 engine slot, capability declared by the pack, one model per install instead of a second STT pack.
+*   [`STT-04`](SPEC_STT.md#req-stt-04) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-04): LFM3 streaming speech-in spike. A written finding on partial transcripts from LFM3-Audio and LFM3-Omni. Building on it is STT-05.
+*   [`STT-05`](SPEC_STT.md#req-stt-05) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-05): Live speech-in from a model that also chats. Partial transcripts on the Lane 4 engine slot, capability declared by the pack, one model per install instead of a second STT pack.
 
 ### Domain: Neural Speech Synthesis (`TTS`)
 *   [`TTS-01`](SPEC_TTS.md#req-tts-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-01): Out-of-Vocabulary (OOV) Non-Dictionary Token Invariants & Safeguards (Hardcoded deterministic engine invariants for linguistic integrity).
@@ -185,6 +185,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   [`SPOKE-11`](SPEC_SPOKE.md#req-spoke-11) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-11): Context Window Management: Inference-Driven Compaction.
 *   [`SPOKE-12`](SPEC_SPOKE.md#req-spoke-12) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-12): Thin scroll position indicator on vertical scroll panes and multi-line text fields. Display only. It sits in the trailing gutter and does not take touch.
 *   [`SPOKE-13`](SPEC_SPOKE.md#req-spoke-13) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-13): Compact switch. One short track for every on/off control. Off is slate. On is the Inspector session-badge cyan. Visual only.
+*   [`SPOKE-14`](SPEC_SPOKE.md#req-spoke-14) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-14): Load-ahead plan. Which packs Spoke asks the Hub to load, in what order, and when a reply outranks a warm-up. The load itself is IPC-01.10.
 
 ### Domain: Multi-Level Conversation Inspector & Observability (`INSP`)
 *   [`INSP-01`](SPEC_INSPECTOR.md#req-insp-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-01): 3-Level Conversation Inspector (App Rollup -> Session Browser -> Turn Audit, `<think>` toggle, tokens/sec metrics, audio hint parsing skipping whitespace after `file:`, `recordSpokeAudit`). Audit capture is per app and off for an app authorized after [`INSP-01.4`](SPEC_INSPECTOR.md#req-insp-01-4)[cite: [6](#cite-6), [10](#cite-10)].

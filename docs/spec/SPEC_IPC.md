@@ -219,6 +219,19 @@ To prevent cross-app session hijacking, uncoordinated namespace collisions, and 
 **Summary:** SDK / IPC Lifecycle Event Dispatch (`onStatusUpdate`)
 *   **SDK / IPC Lifecycle Event Dispatch ([`IPC-01.9`](#req-ipc-01-9)):** The daemon emits phase updates only through `IInferenceCallback.onStatusUpdate(int statusCode, String detailMessage, long elapsedMillis)` ([`IPC-01.2`](#req-ipc-01-2)). That callback tells the client when weights are loading, when a cross-modality swap is in progress, when LiteRT shaders are compiling, when the prompt is warming, and when generation has started. `SWAPPING` and `UNLOADING` stay chrome states, not extra status codes.
 
+### IPC-01.10 Load-Ahead Without a Prompt
+###### req-ipc-01-10
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-10) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+**Tests:** [`TC-IPC-001`](../TESTING.md#2-ipc-transport-test-cases-ipc)
+**Notes:** `IBindXService.loadModel`, `ExecutionMode.PRELOAD`, `BindXClient.load`. Galaxy S25, Lev, 2026-11-12: the first microphone tap and the first reply stop paying the weight load.
+**Summary:** Ask the Hub to load a pack and return
+A client that knows which packs the next tap will need can pay for them before the tap, on the surface it already uses for a turn.
+
+*   **The call ([`IPC-01.10`](#req-ipc-01-10)):** `loadModel(requestId, modelId, modality, voice, callback)` returns an outbound token pipe exactly as `streamInference` does ([`IPC-02.3`](#req-ipc-02-3)) and reports on the same callback and status codes ([`IPC-01.2`](#req-ipc-01-2)) — `LOADING_WEIGHTS`, `WARMING_UP`, then `IDLE` — so a client needs no second way to watch progress. `BindXClient.load(modelId, modality, voice)` is the SDK surface, and dropping the returned flow cancels the load in the daemon. `modality` is `TEXT_LLM`, `STT`, or `TTS`, and blank is `TEXT_LLM`. `voice` names a speech-out voice and travels in the field a voice already travels in; the call adds no request field.
+*   **What a load warms ([`IPC-01.10`](#req-ipc-01-10)):** `TEXT_LLM` loads the pack and leaves it resident under the rules that already govern residency ([`ENG-07`](SPEC_ENG.md#req-eng-07)). `STT` on a model that hears loads those same weights and then builds its speech-in encoder, so recognition is ready before the microphone opens ([`STT-05.1`](SPEC_STT.md#req-stt-05-1)); it sends no clip and produces no transcript. `TTS` opens the voice and its warm session ([`TTS-03.2`](SPEC_TTS.md#req-tts-03-2)). A load never picks a different pack than the one it is named, and never asks for a second weight set.
+*   **A load is not a turn ([`IPC-01.10`](#req-ipc-01-10)):** the request carries an empty prompt, `ExecutionMode.PRELOAD`, and `silent`. `InferenceRequest.writesInspectorRow()` is the single test the daemon applies: a load writes no Inspector row, adds no tokens to the app's tally, and retains no audio. Where a speaking GGUF has to utter something to warm its speech graph, the phrase is the runtime's own and never the caller's, and the audio it produces is deleted instead of kept ([`INSP-05.3`](SPEC_INSPECTOR.md#req-insp-05-3)). What is kept is the load itself: duration, cold or warm, and the backend that served it.
+*   **A load yields to whoever is using the phone ([`IPC-01.10`](#req-ipc-01-10)):** a load takes the text turn lock, so it cannot race a generation, and it stops when the client cancels it. Stopping a load never unloads the model it was warming.
+
 ---
 
 ## IPC-02 Lane 2: Text Streaming Lane

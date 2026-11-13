@@ -167,7 +167,7 @@ Dictation workflows inside client applications require deliberate user staging p
 
 ## STT-04 LFM3 Streaming Speech-In Spike
 ###### req-stt-04
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-04) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-04) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** Manual
 **Notes:** Investigation only (Lev, 2026-11-11). A written finding. No engine change, no picker change, and no phone run is part of this requirement.
 **Summary:** Written finding on partial transcripts from LFM3-Audio and LFM3-Omni
@@ -179,7 +179,7 @@ A written finding says whether LFM3-Audio and LFM3-Omni can emit partial transcr
 
 ## STT-05 Live Speech-In From a Model That Also Chats
 ###### req-stt-05
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-05) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-05) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-003`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Sprint 32. Lev decision 2026-11-11: one model covering text, speech-in and speech-out is worth more than a separate streaming STT pack per install. Interactive voice loop is switched off in Spoke and stays off ([`VOICE-01`](SPEC_VOICE.md#req-voice-01)). Debt: [`GAP-STT-01`](SPEC_GAP.md#gap-stt-01).
 **Summary:** Live partial transcripts from a multimodal model, on the streaming lane
@@ -187,7 +187,7 @@ A speech-in source that can stream does it through the Lane 4 ring and emits par
 
 ### STT-05.1 Live Recognition On the Lane 4 Engine Slot
 ###### req-stt-05-1
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-05-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-05-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-003`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Chunk geometry is the model's, not ours: LFM3-Audio answers every 12 audio rows, which is 96 mel frames, 0.96 s of 16 kHz audio, and no implementation lowers it. Live speech-in is English-only on that pack while whole-clip transcription is multilingual. Backlog depth is the risk to measure: audio arrives at 12.5 rows per second, so the queue grows whenever recognition falls behind realtime - and on host it does not, at about 3.8 text tokens and 200 ms of compute per 0.96 s window (RTF 0.18-0.23, Sprint 32). What overruns is not the queue but the 2 s Lane 4 ring, and a skipped sample is a hole in the stream with no resync, so the failure to watch is a wrong transcript, not a late one.
 **Summary:** PCM in, partial transcripts out, engine behind a slot
@@ -201,9 +201,11 @@ A speech-in source that can stream does it through the Lane 4 ring and emits par
 
 **Recognition and generation take turns on the lock, and the ring is the signal.** One window is about 200 ms of compute, which generation absorbs between tokens; the ring's 2 s cannot absorb a prefill holding the lock. So text yields to a waiting window the way it already yields to speech-out, on the same protocol, and the recognizer releases the lock between windows instead of draining everything it has queued. A prefill that cannot be sliced overruns the ring, and that is a mid-utterance failure, not a silent skip.
 
+**A live pack is warmed before the microphone, not by it.** The first session of a lane pays for the encoder build, so the pack is asked for by a load instead ([`IPC-01.10`](SPEC_IPC.md#req-ipc-01-10)): the weights, then the audio encoder, then one live session opened and released again, all before the tap. A pack that hears without a streaming encoder passes that warm-up instead of failing it, because the whole-clip turn is still open to it ([`STT-05.2`](#req-stt-05-2)).
+
 ### STT-05.2 Speech-In Capability Comes From the Pack
 ###### req-stt-05-2
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-05-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-05-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-003`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Streaming ability is the audio encoder, so it comes from the projector header; the live prompt is the **rendered** chat turn. A pack's named `asr` template is only usable when it already spells that turn: LFM3-Audio stores Jinja *source* there, and a source handed to the model as a prompt makes it complete its own template - the transcript arrives as ` -}}{%- endif -%}` instead of speech. LFM3-Omni carries no `asr` template and still streams — verified on host 2026-11-11 on a 334 s fixture across 16 context restarts. A model that hears without a streaming encoder (Gemma 4 `gemma4a`) stays the whole-clip turn.
 **Summary:** Declared live mode drives the picker, the catalog and the daemon
