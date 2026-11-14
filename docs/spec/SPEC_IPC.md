@@ -90,7 +90,7 @@ Lane 1 carries synchronous control calls over AIDL Binder (payloads under 1 KB, 
     *   `HUB_FINAL_SAY`: Overridden by platform safety or resource governance.
     *   `RESOURCE_CONSTRAINT`: Context or scratch buffers scaled down to prevent OOM ([`ENG-07.5.1`](SPEC_ENG.md#req-eng-07-5-1)).
 *   **Developer Shielding:** The callback is primarily a **shield for app developers** so they can explain performance or quality when Hub/engine overrode a request their app cannot control. Surfacing a notice to the *end user* is **case-by-case**—not required on every ack.
-*   `allowWebApi` stays a placeholder.
+*   `InferenceRequest.allowWebApi` defaults to `true` and is not yet read for routing; the enforced gate is the per-app `AuthorizedApp.allowWebApi` ([`SEC-04.7`](SPEC_SEC.md#req-sec-04-7)).
 
 ### IPC-01.2 Lifecycle State Phase Stream
 ###### req-ipc-01-2

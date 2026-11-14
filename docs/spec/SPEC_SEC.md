@@ -144,8 +144,8 @@ Web API inference is physically isolated from the runtime daemon and governed as
 *   **Per-App Web API Access Filter ([`SEC-04.7`](#req-sec-04-7)):**
     *   Replaces the legacy "Cloud Fallback" concept with **Web API Access** (`allowWebApi`, defaulting to `true` when an app is authorized).
     *   Acts as a visibility and routing filter per connected application in BindX Hub's **Apps** tab (laying the foundation for future per-app model allowlists and per-app tuning/system prompt overrides).
-    *   When **Allow Web API** is enabled for a spoke app, registered Web API models are included in `getAvailableModelsJson` / `hasCapability` and can be requested by that app.
-    *   When **Allow Web API** is disabled (`false`) for a spoke app, all Web API models are filtered out of `getAvailableModelsJson` and `hasCapability` for that caller (invisible to the spoke app), and any direct `streamInference` request targeting a Web API model from that caller is rejected with `ERROR_FORBIDDEN`.
+    *   When **Web API Access** is enabled for a spoke app, registered Web API models are included in `getAvailableModelsJson` / `hasCapability` and can be requested by that app.
+    *   When **Web API Access** is disabled (`false`) for a spoke app, all Web API models are filtered out of `getAvailableModelsJson` and `hasCapability` for that caller (invisible to the spoke app), and any direct `streamInference` request targeting a Web API model from that caller is rejected with `ERROR_FORBIDDEN`.
 
 ### SEC-04.8 Transport Security & HTTPS LAN Exemption
 ###### req-sec-04-8
