@@ -42,6 +42,37 @@ class ModelItemFormatTest {
     }
 
     @Test
+    fun `detectModelFormat treats image diffusion and inpaint directories as QNN`() {
+        assertEquals(
+            "QNN",
+            detectModelFormat(
+                "content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FLLM%20Models/document",
+                "IMAGE_EDIT",
+            ),
+        )
+        assertEquals(
+            "QNN",
+            detectModelFormat(
+                "file:///storage/models/realvis51-inpaint-npu-8elite",
+                "IMAGE_EDIT",
+            ),
+        )
+        assertEquals(
+            "QNN",
+            detectModelFormat(
+                "content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FLLM%20Models/document",
+                "TEXT_TO_IMAGE",
+            ),
+        )
+    }
+
+    @Test
+    fun `detectModelFormat does not expose raw folder paths or URL schemes`() {
+        val format = detectModelFormat("content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FLLM%20Models/document")
+        assertEquals("BIN", format)
+    }
+
+    @Test
     fun `mapFormatToIcon maps formats to vector drawables`() {
         assertEquals(R.drawable.ic_fmt_gguf, mapFormatToIcon("GGUF"))
         assertEquals(R.drawable.ic_fmt_litert, mapFormatToIcon("LiteRT"))

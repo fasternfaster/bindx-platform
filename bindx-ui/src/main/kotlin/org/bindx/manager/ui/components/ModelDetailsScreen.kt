@@ -19,6 +19,8 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -89,6 +91,8 @@ fun ModelDetailsScreen(
     onDownload: (ModelVariant) -> Unit,
     onAddOptional: (List<OptionalFile>) -> Unit = {},
     onStopDownload: (pause: Boolean) -> Unit = {},
+    onTestInPlayground: (() -> Unit)? = null,
+    onTuneInHub: (() -> Unit)? = null,
 ) {
     BackHandler(enabled = true, onBack = onBack)
     val context = LocalContext.current
@@ -574,6 +578,41 @@ fun ModelDetailsScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            // Test / Tune Action Row directly above Modality Flow Card
+            if (isInstalled && (onTestInPlayground != null || onTuneInHub != null)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (onTestInPlayground != null) {
+                        Button(
+                            onClick = onTestInPlayground,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00B0FF), contentColor = Color.Black),
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Test in Playground", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                        }
+                    }
+
+                    if (onTuneInHub != null) {
+                        OutlinedButton(
+                            onClick = onTuneInHub,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF80D8FF)),
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Icon(imageVector = Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Tune in Hub", fontSize = 12.sp, maxLines = 1)
                         }
                     }
                 }

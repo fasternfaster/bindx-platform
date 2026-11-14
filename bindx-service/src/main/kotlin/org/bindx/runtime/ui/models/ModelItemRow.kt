@@ -327,9 +327,19 @@ internal fun detectModelFormat(fileUriString: String, modality: String? = null):
 
         clean.endsWith(".serialized.bin") || clean.contains("qairt") || clean.contains("geniex") -> "QNN"
 
+        // EPContext diffusion / inpaint models (e.g. realvis51-inpaint-npu-8elite) run on QNN NPU via ORT
+        modality.equals(Modality.TEXT_TO_IMAGE, ignoreCase = true) || modality.equals(Modality.IMAGE_EDIT, ignoreCase = true) -> "QNN"
+
         clean.endsWith(".bin") -> "BIN"
 
-        else -> clean.substringAfterLast('.', "").uppercase().ifEmpty { "BIN" }
+        else -> {
+            val candidate = clean.substringAfterLast('.', "").uppercase()
+            if (candidate.isBlank() || candidate.contains('/') || candidate.contains('\\') || candidate.contains('%') || candidate.length > 12) {
+                "BIN"
+            } else {
+                candidate
+            }
+        }
     }
 }
 

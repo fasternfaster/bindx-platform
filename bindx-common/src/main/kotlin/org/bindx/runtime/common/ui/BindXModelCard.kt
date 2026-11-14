@@ -175,6 +175,8 @@ fun BindXModelCard(
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = Color(0xFFB0BEC5),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }

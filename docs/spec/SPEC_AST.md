@@ -898,9 +898,9 @@ Comprehensive Web API model integration across Model Manager and BindX Hub:
 
 #### AST-05.10.3 Dynamic 5th "API" Top Navigation Tab & Model Cards
 ###### req-ast-05-10-3
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-10-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-10-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Placed right of Catalog; visible when >=1 API model configured; Catalog card parity.
+**Notes:** Placed right of Catalog; visible when >=1 API model configured; Catalog card parity; phone verified (2026-11-14).
 **Summary:** Dynamic 5th "API" Top Navigation Tab & Model Cards
 *   **Dynamic 5th "API" Top Navigation Tab ([`AST-05.10.3`](#req-ast-05-10-3)):**
     *   *Placement & Visibility:* Positioned directly to the right of the **"Catalog"** tab in `ManagerDashboard`. The tab becomes visible once at least one external Web API endpoint or model is configured (and hides when none exist).

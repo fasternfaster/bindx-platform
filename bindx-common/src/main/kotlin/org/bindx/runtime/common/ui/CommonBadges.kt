@@ -48,7 +48,7 @@ fun modalityExplainer(modalityCode: String, taskTag: String = ""): Pair<String, 
     "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO" ->
         "Text-to-Speech (TTS)" to "Synthesizes natural-sounding speech audio from text tokens in real time without network connectivity."
 
-    "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE" ->
+    "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE", "IMAGE_GEN" ->
         "Text-to-Image Generation" to "Generates high-resolution images from descriptive text prompts directly on your device GPU/NPU."
 
     "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" ->

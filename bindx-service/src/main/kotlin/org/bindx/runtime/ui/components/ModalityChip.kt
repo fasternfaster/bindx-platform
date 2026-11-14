@@ -53,8 +53,8 @@ fun mapToHuggingFaceTask(modality: String, compact: Boolean = false): Pair<Strin
         "TEXT_LLM", "TEXT_GENERATION", "TEXTGENERATION", "TEXT", "LLM" ->
             (if (compact) "Text Gen" else "Text Generation") to Color(0xFFF59E0B)
 
-        "TEXT_TO_IMAGE", "IMAGE_GENERATION" ->
-            (if (compact) "Img Gen" else "Text-to-Image") to Color(0xFFEC4899)
+        "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE_GEN", "IMAGE" ->
+            (if (compact) "Image Gen" else "Image Gen") to Color(0xFFEC4899)
 
         "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" ->
             (if (compact) "Img Edit" else "Image Edit") to Color(0xFFFF8A65)
@@ -153,7 +153,7 @@ private fun normalizeModalityTag(raw: String): String? {
         "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> "STT"
         "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO", "SPEECH_SYNTHESIS" -> "TTS"
         "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" -> "VISION"
-        "TEXT_TO_IMAGE", "IMAGE_GENERATION" -> "TEXT_TO_IMAGE"
+        "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE_GEN", "IMAGE" -> "TEXT_TO_IMAGE"
         "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" -> "IMAGE_EDIT"
         "ANY_TO_ANY", "ANY2ANY", "OMNI", "MULTIMODAL_OMNI", "ANY_ANY" -> MODALITY_ANY_TO_ANY
         "EMBEDDINGS", "FEATURE_EXTRACTION" -> "EMBEDDINGS"
@@ -166,7 +166,7 @@ fun mapToModalityIcon(modality: String): Int {
     return when (key) {
         "MULTIMODAL", "VISION", "VIDEO", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" -> R.drawable.ic_task_vision
         "TEXT_LLM", "TEXT", "TEXT_GENERATION", "TEXTGENERATION", "LLM" -> R.drawable.ic_task_text
-        "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" -> R.drawable.ic_task_image
+        "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE_GEN", "IMAGE", "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" -> R.drawable.ic_task_image
         "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> R.drawable.ic_task_stt
         "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO", "SPEECH_SYNTHESIS" -> R.drawable.ic_task_tts
         "ANY_TO_ANY", "ANY2ANY", "OMNI", "MULTIMODAL_OMNI", "ANY_ANY" -> R.drawable.ic_task_omni

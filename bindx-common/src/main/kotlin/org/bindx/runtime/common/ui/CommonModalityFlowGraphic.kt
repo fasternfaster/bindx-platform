@@ -24,7 +24,7 @@ fun commonModalityFace(tag: String): Pair<String, Int> = when (tag.trim().upperc
     "VIDEO" -> "Video" to R.drawable.ic_task_vision
     "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> "STT" to R.drawable.ic_task_stt
     "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO" -> "TTS" to R.drawable.ic_task_tts
-    "TEXT_TO_IMAGE", "IMAGE_GENERATION" -> "Image Gen" to R.drawable.ic_task_image
+    "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE", "IMAGE_GEN" -> "Image Gen" to R.drawable.ic_task_image
     "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" -> "Img Edit" to R.drawable.ic_task_image
     "EMBEDDINGS", "FEATURE_EXTRACTION" -> "Embed" to R.drawable.ic_task_text
     "ANY_TO_ANY", "ANY2ANY", "OMNI", "MULTIMODAL_OMNI", "ANY_ANY" -> "Omni" to R.drawable.ic_task_omni
@@ -47,7 +47,7 @@ fun commonModalityColor(tag: String): Color = when (tag.trim().uppercase().repla
     "VIDEO" -> Color(0xFFF97316)
     "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> Color(0xFF3B82F6)
     "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO" -> Color(0xFF10B981)
-    "TEXT_TO_IMAGE", "IMAGE_GENERATION" -> Color(0xFFEC4899)
+    "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE", "IMAGE_GEN" -> Color(0xFFEC4899)
     "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" -> Color(0xFFFF8A65)
     "EMBEDDINGS", "FEATURE_EXTRACTION" -> Color(0xFF06B6D4)
     "ANY_TO_ANY", "ANY2ANY", "OMNI", "MULTIMODAL_OMNI", "ANY_ANY" -> Color(0xFFE879F9)

@@ -45,9 +45,6 @@ fun ApiCatalogSection(
                     model = model,
                     endpoint = endpoint,
                     onOpenDetails = { onOpenDetails(model) },
-                    onTestInPlayground = { onTestInPlayground(model) },
-                    onTuneInHub = { onTuneInHub(model) },
-                    onRemove = { app.webApiRepo.removeModel(model.endpointId, model.modelId) },
                 )
             }
         }

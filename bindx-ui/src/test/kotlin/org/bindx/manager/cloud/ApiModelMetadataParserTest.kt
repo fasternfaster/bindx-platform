@@ -26,7 +26,7 @@ class ApiModelMetadataParserTest {
                         "owned_by": "system"
                     },
                     {
-                        "id": "my-custom-model",
+                        "id": "my-custom-private-model-xyz",
                         "object": "model",
                         "owned_by": "user"
                     }
@@ -46,7 +46,7 @@ class ApiModelMetadataParserTest {
         assertEquals(128_000, gpt4o.contextWindow)
         assertEquals("system", gpt4o.extraMetadata["owned_by"])
 
-        val custom = models.find { it.id == "my-custom-model" }!!
+        val custom = models.find { it.id == "my-custom-private-model-xyz" }!!
         assertEquals(setOf("TEXT"), custom.supportedModalities)
         assertEquals(ModalitySource.DEFAULT_TEXT, custom.modalitySource)
         assertEquals(8_192, custom.contextWindow)
@@ -114,5 +114,18 @@ class ApiModelMetadataParserTest {
         assertTrue(claude.supportsReasoning)
         assertEquals(200_000, claude.contextWindow)
         assertEquals("\$0.000003 / \$0.000015 per 1M", claude.extraMetadata["pricing"])
+    }
+
+    @Test
+    fun testDynamicSearchQueryExtractionWithoutHardcodedNames() {
+        val bonsaiQueries = HuggingFaceModalityResolver.extractSearchQueries("Ternary-Bonsai-2-2B-Q2_0.gguf")
+        assertTrue(bonsaiQueries.contains("Ternary-Bonsai-2-2B"))
+
+        val alpieQueries = HuggingFaceModalityResolver.extractSearchQueries("alpie_seed-grpo-Q2_K.gguf")
+        assertTrue(alpieQueries.contains("alpie_seed") || alpieQueries.contains("alpie seed"))
+        assertTrue(alpieQueries.contains("alpie_seed-grpo"))
+
+        val ptqQueries = HuggingFaceModalityResolver.extractSearchQueries("Ternary-Bonsai-2-9B-PTQ1_0")
+        assertTrue(ptqQueries.contains("Ternary-Bonsai-2-9B"))
     }
 }

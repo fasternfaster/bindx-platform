@@ -1142,6 +1142,8 @@ fun ManagerDashboard(
                     ApiModelDetailsScreen(
                         model = openApiDetails,
                         endpoint = endpoint,
+                        catalogModels = catalog,
+                        deviceSoc = detectedSoc,
                         onBack = { openApiModelDetails = null },
                         onTestInPlayground = {
                             openApiModelDetails = null
@@ -1182,6 +1184,19 @@ fun ManagerDashboard(
                         onDownload = { variant -> enqueueVariant(detailsModel, variant) },
                         onAddOptional = { selected -> enqueueOptional(detailsModel, selected) },
                         onStopDownload = { pause -> stopDownload(detailsModel.id, detailsModel.name, pause) },
+                        onTestInPlayground = {
+                            openDetailsModel = null
+                            val match = playgroundModels.firstOrNull {
+                                it.id.equals(detailsModel.id, ignoreCase = true)
+                            }
+                            if (match != null) {
+                                selectedPlaygroundModel = match
+                            }
+                            currentTab = ManagerTab.TEST_WORKSPACE
+                        },
+                        onTuneInHub = {
+                            BindXClient.openBindX(context)
+                        },
                     )
                 }
 

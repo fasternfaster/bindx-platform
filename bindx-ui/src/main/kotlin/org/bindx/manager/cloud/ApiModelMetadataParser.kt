@@ -58,6 +58,16 @@ object ApiModelMetadataParser {
         "gemma-3", "gemma-4", "llama-4", "llava", "internvl", "minicpm-v"
     )
 
+    private val PROPRIETARY_API_PREFIXES = listOf(
+        "gpt-3.5", "gpt-4", "gpt-5", "o1", "o3", "o4", "dall-e", "tts-1", "sora",
+        "claude-", "gemini-", "grok-"
+    )
+
+    fun isProprietaryCloudModel(modelId: String): Boolean {
+        val clean = modelId.substringAfterLast("/").lowercase(Locale.US)
+        return PROPRIETARY_API_PREFIXES.any { clean.startsWith(it) }
+    }
+
     private val NON_CHAT_PREFIXES = listOf(
         "text-embedding", "whisper", "tts-", "dall-e", "gpt-image", "sora"
     )
@@ -145,6 +155,7 @@ object ApiModelMetadataParser {
             item.optString("owned_by").takeIf { it.isNotEmpty() }?.let { extra["owned_by"] = it }
             item.optString("description").takeIf { it.isNotEmpty() }?.let { extra["description"] = it }
             item.optString("expiration_date").takeIf { it.isNotEmpty() }?.let { extra["expiration_date"] = it }
+            HuggingFaceModalityResolver.cachedRepoId(modelId)?.let { extra["hf_repo"] = it }
             if (lowerId.endsWith(":free") || lowerId.contains("-free")) {
                 extra["is_free_tier"] = "true"
             }
@@ -220,10 +231,12 @@ object ApiModelMetadataParser {
             return Pair(setOf("TEXT", "VISION"), ModalitySource.API_SCHEMA)
         }
 
-        // Tier 2: Dynamic Hugging Face Hub Lookup
-        val hfModalities = HuggingFaceModalityResolver.resolveModalities(modelId, hfToken)
-        if (hfModalities != null && hfModalities.isNotEmpty()) {
-            return Pair(hfModalities, ModalitySource.HF_HUB)
+        // Tier 2: Dynamic Hugging Face Hub Lookup (for open-source / non-proprietary models)
+        if (!isProprietaryCloudModel(modelId)) {
+            val hfModalities = HuggingFaceModalityResolver.resolveModalities(modelId, hfToken)
+            if (hfModalities != null && hfModalities.isNotEmpty()) {
+                return Pair(hfModalities, ModalitySource.HF_HUB)
+            }
         }
 
         // Tier 2b: Fallback canonical family prefix map
