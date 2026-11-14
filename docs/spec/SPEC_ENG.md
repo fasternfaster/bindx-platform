@@ -217,6 +217,54 @@ Inference engines are decoupled from the daemon: model weights are mapped direct
 **Summary:** Classify raon1nano as text after the runtime opens it
 *   **Hub text classification ([`ENG-01.7.4`](#req-eng-01-7-4)):** After [`ENG-01.7.1`](#req-eng-01-7-1) loads the graph, a weight header with `general.architecture` `raon1nano` and `general.type` `model` is a text model. The text-architecture set used by the Hub header check includes `raon1nano`. A file that still fails to load keeps the unsupported-architecture mark.
 
+### ENG-01.8 ONNX Runtime GenAI Engine
+###### req-eng-01-8
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-8) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Native C/C++ engine plugin binding `onnxruntime-genai` for quantized INT4 text models (`model.onnx` + `genai_config.json`). Reuses the vendored ONNX Runtime infrastructure and Qualcomm QNN Execution Provider.
+**Summary:** ONNX Runtime GenAI Text LLM Engine
+*   **ONNX Runtime GenAI Engine ([`ENG-01.8`](#req-eng-01-8)):** Adds an ONNX text LLM execution path to `:bindx-service` via the ONNX Runtime GenAI native library (`libbindx_ort_genai.so`). Quantized text models packaged with `genai_config.json` load into the engine, stream generated token chunks through the Lane 1 text pipe, and observe the standard residency ceiling and context sizing.
+
+#### ENG-01.8.1 Native C++ Wrapper & Model Packaging
+###### req-eng-01-8-1
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-8-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Native engine implementing `InferenceEngine` interface via `libbindx_ort_genai.so` and CMake build integration.
+**Summary:** Native C++ JNI bridge for ONNX Runtime GenAI
+*   **Native C++ Wrapper & Model Packaging ([`ENG-01.8.1`](#req-eng-01-8-1)):** Integrate the `onnxruntime-genai` C API into the CMake build of `:bindx-service`. Expose an `OrtGenAiEngine` implementing the `InferenceEngine` interface. Reads the model folder containing `model.onnx`, `genai_config.json`, tokenizer configs, and external data tensors. Compiles clean with `./gradlew :bindx-service:buildCMakeDebug[arm64-v8a]`.
+
+#### ENG-01.8.2 CPU & Qualcomm QNN Execution Provider
+###### req-eng-01-8-2
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-8-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Execution provider selection leveraging existing QNN FastRPC discovery on Snapdragon chips.
+**Summary:** CPU baseline and QNN NPU hardware execution
+*   **CPU & Qualcomm QNN Execution Provider ([`ENG-01.8.2`](#req-eng-01-8-2)):** The engine supports CPU execution as a baseline fallback and binds the QNN Execution Provider using existing `resolveFastRpcSearchPaths(context)` logic for Hexagon HTP execution. A failure in QNN provider initialization falls back cleanly to CPU without crashing the inference worker.
+
+#### ENG-01.8.3 Streaming Token Output & Cancellation
+###### req-eng-01-8-3
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-8-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Token-by-token decoding generator loop linked to the outbound wire pipe and caller interrupt tokens.
+**Summary:** Token stream generator and cancellation check
+*   **Streaming Token Output & Cancellation ([`ENG-01.8.3`](#req-eng-01-8-3)):** Connects `OgaGenerator` to the outbound token pipe (`Lane 1`), dispatching partial token string chunks. Checks the atomic cancellation flag on each step to halt generation inside 50ms upon caller stop or voice barge-in.
+
+#### ENG-01.8.4 Hub Model Classification & Sidecar Detection
+###### req-eng-01-8-4
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-8-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Hub scanner detects folders or archives containing `genai_config.json` and `model.onnx` as text LLM models.
+**Summary:** Classify ONNX GenAI packages as text LLMs
+*   **Hub Model Classification & Sidecar Detection ([`ENG-01.8.4`](#req-eng-01-8-4)):** Extend Hub scanner to detect folders or archives containing `genai_config.json` alongside `model.onnx` as `WeightKind.TEXT_LLM` with runtime `ONNX_GENAI`. Distinguishes text models from existing STT/TTS ONNX models.
+
+#### ENG-01.8.5 Model Manager Marketplace Compatible Filters
+###### req-eng-01-8-5
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-8-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Updates Model Manager Hugging Face search queries and compatibility checks to recognize ONNX GenAI text LLM packages.
+**Summary:** Model Manager live query filters for ONNX text LLMs
+*   **Model Manager Marketplace Compatible Filters ([`ENG-01.8.5`](#req-eng-01-8-5)):** Updates Model Manager `ModalityCompatibility` to include ONNX queries (`pipeline_tag=text-generation&filter=onnx`) under `TEXT_LLM`. Recognizes repositories containing `model.onnx` and `genai_config.json` as compatible, allowing users to discover and download them directly from the Text tab.
+
 ---
 
 ## ENG-02 Hardware Acceleration Backends

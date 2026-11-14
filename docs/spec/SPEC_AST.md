@@ -53,7 +53,9 @@ flowchart LR
 **Notes:** Model deletion is owned by the BindX app (`bindx-service`). `bindx-ui` reads the model list from the daemon scanner and links to the BindX app instead of running its own installed-model scan and delete UI.
 **Summary:** Storage Deletion Confirmation Dialogs
 *   **Concurrent Multi-Tier Scanning ([`AST-01.2`](#req-ast-01-2)):** The catalog scanner traverses internal and external directories concurrently, aggregating disk metrics (e.g., `"1 active • 3 models (705 MB)"`) and surfacing 1-tap **Add Model Folder** and **Rescan** actions.
-*   **Deletion Owned by the BindX App ([`AST-01.3`](#req-ast-01-3)):** Users view disk footprints and delete model assets with a confirmation modal in `bindx-service` (Runtime Settings). `bindx-ui` (Manager) lists models from the daemon scanner (`getAvailableModels`), marks catalog cards as installed from that list, and links to the BindX app where the installed-model list, cache, and deletion live ([`AST-03.5`](#req-ast-03-5)). The Manager keeps a folder picker only to choose where downloads land.
+*   **Deletion Owned by the BindX App ([`AST-01.3`](#req-ast-01-3)):** Users view disk footprints and delete model assets with a confirmation modal in `bindx-service` (Runtime Settings).
+    *   **Manager:** `bindx-ui` lists models from the daemon scanner (`getAvailableModels`), marks catalog cards as installed from that list, and links to the BindX app where the installed-model list, cache, and deletion live ([`AST-03.5`](#req-ast-03-5)).
+    *   **Folder picker:** The Manager keeps a folder picker only to choose where downloads land.
 
 #### AST-01.3.1 Whole Model Folder Removal
 ###### req-ast-01-3-1
@@ -61,7 +63,12 @@ flowchart LR
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Shipped 2026-11-03. Confirmed delete in the BindX app removes the model's dedicated folder (weights, shards, manifest, sidecars, companions) and drops the catalog row; loose files in scanned roots delete only the weight and same-stem companions while preserving scan roots and sibling models. ModelStorageDeleterTest passed.
 **Summary:** Delete the model folder, not only the weight file
-*   **Whole Model Folder Removal ([`AST-01.3.1`](#req-ast-01-3-1)):** A confirmed delete in the BindX app (`bindx-service`) removes that model's own directory from the SAF tree or the `file://` tree, then drops the catalog row. The directory includes the weight, shards, manifest, sidecars, and companion files. The Hub today calls `DocumentsContract.deleteDocument` on the weight URI only, and for `file://` also deletes the sibling stem `.json`. Delete the directory only when it is that model's folder and it does not contain another catalog model. When the weight sits loose in a scanned root beside other models, delete that weight and its same-stem companions. Do not delete the scanned root or a sibling model directory. When multiple discovered model folders or files share the same `modelId`, the Model Storage Directories card surfaces a duplicate warning and a **Delete Duplicates** action that flags all copies sharing that `modelId` (with their folder paths and sizes) so the user can choose which copy to keep and delete the unselected duplicate folders.
+*   **Whole Model Folder Removal ([`AST-01.3.1`](#req-ast-01-3-1)):** A confirmed delete in the BindX app (`bindx-service`) removes that model's own directory from the SAF tree or the `file://` tree, then drops the catalog row.
+    *   **Folder contents:** The directory includes the weight, shards, manifest, sidecars, and companion files.
+    *   **Today:** The Hub calls `DocumentsContract.deleteDocument` on the weight URI only, and for `file://` also deletes the sibling stem `.json`.
+    *   **Dedicated folder:** Delete the directory only when it is that model's folder and it does not contain another catalog model.
+    *   **Loose weight:** When the weight sits loose in a scanned root beside other models, delete that weight and its same-stem companions. Do not delete the scanned root or a sibling model directory.
+    *   **Duplicates:** When multiple discovered model folders or files share the same `modelId`, the Model Storage Directories card surfaces a duplicate warning and a **Delete Duplicates** action. The action flags every copy that shares that `modelId`, with folder paths and sizes, so the user can choose which copy to keep and delete the unselected duplicate folders.
 
 #### AST-01.3.2 Cache Artifacts Cleared With the Model
 ###### req-ast-01-3-2
@@ -69,7 +76,9 @@ flowchart LR
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Defect: `ModelStorageDeleter` removes the model folder and the catalog row only. A deleted model's artifacts under `cacheDir/litert_cache/` stay on disk, and `unusedCacheFilesInDirs` prunes only caches of models still present in the database, so nothing clears them once the row is gone. Fix at delete time in `ModelStorageDeleter`.
 **Summary:** Model delete clears that model's cache artifacts
-*   **Cache Artifacts Cleared With the Model ([`AST-01.3.2`](#req-ast-01-3-2)):** The confirmed delete that removes a model's folder and drops its catalog row also clears the cache artifacts belonging to that model under the runtime cache directory (`cacheDir/litert_cache/`). Caches belonging to other models, shared runtime caches, and generated `tts_audio/`, `stt_audio/`, and `attachment_cache/` content stay. With delete as the eviction point, a model that leaves the catalog through rescanning leaves no cache behind ([`AST-01.4`](#req-ast-01-4)).
+*   **Cache Artifacts Cleared With the Model ([`AST-01.3.2`](#req-ast-01-3-2)):** The confirmed delete that removes a model's folder and drops its catalog row also clears the cache artifacts belonging to that model under the runtime cache directory (`cacheDir/litert_cache/`).
+    *   **Left in place:** Caches belonging to other models, shared runtime caches, and generated `tts_audio/`, `stt_audio/`, and `attachment_cache/` content stay.
+    *   **Rescan:** With delete as the eviction point, a model that leaves the catalog through rescanning leaves no cache behind ([`AST-01.4`](#req-ast-01-4)).
 
 ### AST-01.4 Acceleration Cache Lifecycle Governance
 ###### req-ast-01-4
@@ -101,7 +110,10 @@ flowchart TD
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Shipped 2026-11-03. Collapsible section under the Hardware Acceleration picker clears only caches the current profile is not using and leaves the active profile's cache and BindX app cache intact. UnusedAccelerationCacheClearTest passed.
 **Summary:** Clear dormant acceleration caches from the tuning sheet
-*   **Unused Acceleration Cache Clear ([`AST-01.4.1`](#req-ast-01-4-1)):** Under the Hardware Acceleration picker in the model tuning sheet (`ModelAccelerationCards` in `ModelTuningSheet`), a collapsible section lists this model's acceleration caches and clears only the artifacts the current acceleration profile is not using. The active profile's cache stays. The control does not wipe the BindX app cache. The only clear available today is that app-wide wipe. Automated eviction on a mode switch or `TRIM_MEMORY_RUNNING_LOW` stays on [`AST-01.4`](#req-ast-01-4).
+*   **Unused Acceleration Cache Clear ([`AST-01.4.1`](#req-ast-01-4-1)):** Under the Hardware Acceleration picker in the model tuning sheet (`ModelAccelerationCards` in `ModelTuningSheet`), a collapsible section lists this model's acceleration caches and clears only the artifacts the current acceleration profile is not using.
+    *   **Kept:** The active profile's cache stays. The control does not wipe the BindX app cache.
+    *   **Today:** The only clear available today is that app-wide wipe.
+    *   **Still on [`AST-01.4`](#req-ast-01-4):** Automated eviction on a mode switch or `TRIM_MEMORY_RUNNING_LOW`.
 
 ### AST-01.5 Sherpa-ONNX STT Multi-File Bundle Indexing
 ###### req-ast-01-5
@@ -125,7 +137,10 @@ Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles)
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Structural co-presence detection gating STT classification.
 **Summary:** Structural Pack Detection (encoder+decoder+joiner+tokens)
-*   **Self-Describing Directory Manifest Envelope ([`AST-01.5.1`](#req-ast-01-5-1)):** The catalog scanner checks for a canonical `bindx.json` at the root of the directory. When present, the runtime directly loads all explicit relative paths mapped in `entry_points`, eliminating heuristic regex and filename stem-matching entirely. If absent, the scanner treats the folder as a raw directory containing standalone `.gguf` weights. A manifest whose `engine` is `LLAMA_CPP` does not replace the weights file with a directory row: `entry_points.weights` stays the catalog model, and the other entry points are companions in that same folder.
+*   **Self-Describing Directory Manifest Envelope ([`AST-01.5.1`](#req-ast-01-5-1)):** The catalog scanner checks for a canonical `bindx.json` at the root of the directory.
+    *   **Present:** The runtime directly loads all explicit relative paths mapped in `entry_points`, eliminating heuristic regex and filename stem-matching entirely.
+    *   **Absent:** The scanner treats the folder as a raw directory containing standalone `.gguf` weights.
+    *   **`LLAMA_CPP`:** A manifest whose `engine` is `LLAMA_CPP` does not replace the weights file with a directory row. `entry_points.weights` stays the catalog model, and the other entry points are companions in that same folder.
 
 #### AST-01.5.2 Component Row Suppression & Atomic Ingestion
 ###### req-ast-01-5-2
@@ -133,7 +148,9 @@ Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles)
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Suppresses clutter of component shards; sums pack size.
 **Summary:** Hide Component ONNX/Tokens Catalog Rows
-*   **Component Row Suppression & Atomic Ingestion ([`AST-01.5.2`](#req-ast-01-5-2)):** The directory envelope represents a single atomic `LocalModelEntity` catalog row. Component shards declared in `entry_points` (`encoder`, `decoder`, `joiner`, `tokens`, and for a `LLAMA_CPP` pack everything except `weights`) are never emitted as individual catalog rows. Total disk size represents the aggregate byte sum of all declared entry points and envelope assets. For a llama pack that sum is stored on the weights row.
+*   **Component Row Suppression & Atomic Ingestion ([`AST-01.5.2`](#req-ast-01-5-2)):** The directory envelope represents a single atomic `LocalModelEntity` catalog row.
+    *   **Hidden shards:** Component shards declared in `entry_points` (`encoder`, `decoder`, `joiner`, `tokens`, and for a `LLAMA_CPP` pack everything except `weights`) are never emitted as individual catalog rows.
+    *   **Size:** Total disk size represents the aggregate byte sum of all declared entry points and envelope assets. For a llama pack that sum is stored on the weights row.
 
 #### AST-01.5.3 Ready vs. Needs Setup Contract
 ###### req-ast-01-5-3
@@ -167,7 +184,9 @@ Native inference engines map `.gguf` model files into process virtual memory usi
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Shipped 2026-11-04. Calculates and surfaces total aggregate disk footprint of discovered weights, shards, manifests, companions, and sidecars in the Model Storage Directories section. SafModelLoaderTest and ModelStorageSummaryTest passed.
 **Summary:** Scanned Storage Directory Total Footprint Reporting
-*   **Total Scanned Folder Footprint ([`AST-01.7`](#req-ast-01-7)):** The SAF directory scanner traverses all registered tree URIs and internal model directories to calculate the cumulative storage footprint of all discovered weight files, component shards (STT/TTS ONNX models), manifests, paired `mmproj`/`mtp` companions, and JSON sidecars. The total combined disk consumption (e.g., *"Total Model Storage: 4.8 GB across 5 models"*) and per-folder summaries are reported reactively in the Model Storage Directories section at the bottom of the Models tab, updating immediately on scan completion and model deletion.
+*   **Total Scanned Folder Footprint ([`AST-01.7`](#req-ast-01-7)):** The SAF directory scanner traverses all registered tree URIs and internal model directories and sums the discovered files.
+    *   **Counted:** Weight files, component shards (STT/TTS ONNX models), manifests, paired `mmproj`/`mtp` companions, and JSON sidecars.
+    *   **Where it shows:** The total combined disk consumption (e.g., *"Total Model Storage: 4.8 GB across 5 models"*) and per-folder summaries are reported reactively in the Model Storage Directories section at the bottom of the Models tab, updating immediately on scan completion and model deletion.
 
 ---
 
@@ -220,9 +239,30 @@ Placed at the root of multi-file bundle directories (e.g. Sherpa STT, multimodal
 }
 ```
 
-A llama.cpp folder uses this envelope only for fields BindX reads. `entry_points.weights` is the GGUF that stays the catalog row, so the runtime can mmap it. A `.gguf` weights entry is enough for the scanner to treat the pack as `LLAMA_CPP`; `engine` is omitted. The mmproj is not named here. BindX pairs the single file in that folder whose name contains `mmproj` and passes that path to llama.cpp. The weights GGUF does not point at it. The scanner does not ingest `bindx.json` as a sidecar, so `id`, `display_name`, `modality`, `modalities`, and `tier` are not applied to this row. STT is set when the mmproj header has `clip.has_audio_encoder`. TTS is set when it has `clip.has_gen_audio_encoder`. Vision is set when it has `clip.has_vision_encoder`. TEXT_LLM leads.
+A llama.cpp folder uses this envelope only for fields BindX reads.
 
-A QAIRT conversion is chipset-specific. The speech-out graph for a SoC is named for TTS and that chipset: `tts_sm8750` is the EPContext wrapper `tts-sm8750.onnx`, and `tts_sm8750_context` is `tts-sm8750.bin` beside it. The wrapper's `ep_cache_context` names that same binary. Speech-out opens the entry for this device's SoC and does not open another chipset's graph. When that entry exists and `tts_backend` is absent, the graph is the default. `tts_backend: gguf` selects the speech graph inside the mmproj instead, and then the ONNX files are not required. Model Tuning "TTS Model" overrides that choice per model: NPU (preferred) or GGUF (CPU/GPU). When NPU is selected, speech-out does not allocate the mmproj tensors that graph replaces. The codec and the feedback embedding still load from the mmproj. The check against the mmproj speech graph runs only for GGUF, because those weights are not resident on the NPU path. Speech-out speaks the prompt one sentence at a time and joins the audio, because the model ends a turn at the end-of-audio frame. Speech-out reads the manifest next to the loaded GGUF. It does not look in a fixed directory. LFM3-Omni uses the same TTS entry names in its own folder. Its vision tag still comes from the mmproj. The same manifest may list `tts_rules`. `numbers` turns Numbers & raw digits on for that model when no speech preset is saved. Other speech-rule defaults stay as they are.
+*   **Catalog row:** `entry_points.weights` is the GGUF that stays the catalog row, so the runtime can mmap it.
+*   **Engine:** A `.gguf` weights entry is enough for the scanner to treat the pack as `LLAMA_CPP`. `engine` is omitted.
+*   **mmproj:** The mmproj is not named here. BindX pairs the single file in that folder whose name contains `mmproj` and passes that path to llama.cpp. The weights GGUF does not point at it.
+*   **Sidecar fields:** The scanner does not ingest `bindx.json` as a sidecar, so `id`, `display_name`, `modality`, `modalities`, and `tier` are not applied to this row.
+*   **Modalities from the mmproj header:**
+    *   STT is set when the header has `clip.has_audio_encoder`.
+    *   TTS is set when it has `clip.has_gen_audio_encoder`.
+    *   Vision is set when it has `clip.has_vision_encoder`.
+    *   TEXT_LLM leads.
+
+A QAIRT conversion is chipset-specific.
+
+*   **Entry names:** The speech-out graph for a SoC is named for TTS and that chipset. `tts_sm8750` is the EPContext wrapper `tts-sm8750.onnx`, and `tts_sm8750_context` is `tts-sm8750.bin` beside it. The wrapper's `ep_cache_context` names that same binary.
+*   **Which graph opens:** Speech-out opens the entry for this device's SoC and does not open another chipset's graph.
+*   **Default:** When that entry exists and `tts_backend` is absent, the graph is the default.
+*   **`tts_backend: gguf`:** This selects the speech graph inside the mmproj instead, and then the ONNX files are not required.
+*   **Model Tuning:** "TTS Model" overrides that choice per model: NPU (preferred) or GGUF (CPU/GPU).
+*   **NPU residency:** When NPU is selected, speech-out does not allocate the mmproj tensors that graph replaces. The codec and the feedback embedding still load from the mmproj. The check against the mmproj speech graph runs only for GGUF, because those weights are not resident on the NPU path.
+*   **Turns:** Speech-out speaks the prompt one sentence at a time and joins the audio, because the model ends a turn at the end-of-audio frame.
+*   **Manifest location:** Speech-out reads the manifest next to the loaded GGUF. It does not look in a fixed directory.
+*   **LFM3-Omni:** LFM3-Omni uses the same TTS entry names in its own folder. Its vision tag still comes from the mmproj.
+*   **`tts_rules`:** The same manifest may list `tts_rules`. `numbers` turns Numbers & raw digits on for that model when no speech preset is saved. Other speech-rule defaults stay as they are.
 
 ```json
 {
@@ -242,7 +282,10 @@ A QAIRT conversion is chipset-specific. The speech-out graph for a SoC is named 
 **Tests:** [`TC-AST-002`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Distinguishes mandatory Piper JSON from optional GGUF/LiteRT sidecars.
 **Summary:** Sidecar Requirement Matrix & Cache UI Indication
-*   **Optional benchmark recommendation field (`AST-02.2`):** a TTS sidecar may carry `benchmark_recommendations`, keyed per model asset, listing the speech rule classes the [`TTS-07`](SPEC_TTS.md#req-tts-07) stress benchmark found necessary for that model. The field is advisory: it sets the model default in the [`TTS-02.9`](SPEC_TTS.md#req-tts-02-9) resolution order and is auto-applied only when no user selection exists. Engines without the field keep the full rule set.
+*   **Optional benchmark recommendation field (`AST-02.2`):** A TTS sidecar may carry `benchmark_recommendations`, keyed per model asset.
+    *   **Contents:** The speech rule classes the [`TTS-07`](SPEC_TTS.md#req-tts-07) stress benchmark found necessary for that model.
+    *   **Advisory:** The field sets the model default in the [`TTS-02.9`](SPEC_TTS.md#req-tts-02-9) resolution order and is auto-applied only when no user selection exists.
+    *   **Absent:** Engines without the field keep the full rule set.
 
 | Format / Target | Sidecar Requirement | Engine Parsing Behavior | Usability Gate |
 | :--- | :--- | :--- | :--- |
@@ -258,7 +301,9 @@ A QAIRT conversion is chipset-specific. The speech-out graph for a SoC is named 
 **Tests:** [`TC-AST-002`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Phoneme mappings and sample rates required for synthesis.
 **Summary:** Piper TTS `.onnx` Mandatory `.onnx.json` Sidecar
-*   **Sidecar Deserialization Requirement ([`AST-02.2.1`](#req-ast-02-2-1)):** Piper requires both `.onnx` weights and the adjacent `.onnx.json` config containing `phoneme_id_map` and sample rate. Loading via Android Storage Access Framework (SAF) (`content://`) must parse the adjacent JSON descriptor; failure to deserialize results in an empty phoneme dictionary and an unusable 0.5s audio chirp. Store Piper voices under app-specific storage (`file://`) to guarantee resolution.
+*   **Sidecar Deserialization Requirement ([`AST-02.2.1`](#req-ast-02-2-1)):** Piper requires both `.onnx` weights and the adjacent `.onnx.json` config containing `phoneme_id_map` and sample rate.
+    *   **SAF:** Loading via Android Storage Access Framework (SAF) (`content://`) must parse the adjacent JSON descriptor. Failure to deserialize results in an empty phoneme dictionary and an unusable 0.5s audio chirp.
+    *   **Storage:** Store Piper voices under app-specific storage (`file://`) to guarantee resolution.
 
 #### AST-02.2.2 GGUF & LiteRT Optional Sidecars with Internal Cache
 ###### req-ast-02-2-2
@@ -362,20 +407,30 @@ Verified for devices with 2.5 GB to 4 GB RAM and $<1\text{ GB}$ total storage fo
 **Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** The compatible search applies a row only after that row's filters have been tried against the Hub and the hits are files BindX can load. Tried 2026-11-09. Text, vision, speech-to-text, and text-to-speech kept loadable files. Text-to-image and image edit stayed unset.
 **Summary:** Modality Compatibility Filter Table
-*   **Modality compatibility filter table ([`AST-03.3.1`](#req-ast-03-3-1)):** Model Manager keeps one table of Hugging Face query filters, one row per modality BindX can run. The compatible search sends a row's filters and no others. A row whose filters are not set is not queried. Chipset-specific files (a QNN context or a QNN speech graph) add the phone's SoC from [`AST-05.6`](#req-ast-05-6). A format that runs on any SoC does not add a chipset filter. The query stays in `bindx-ui`. The daemon has no `INTERNET` permission. Filling and testing the filter cells is required before the compatible search for that modality can be checked.
+*   **Modality compatibility filter table ([`AST-03.3.1`](#req-ast-03-3-1)):** Model Manager keeps one table of Hugging Face query filters, one row per modality BindX can run.
+    *   **What is sent:** The compatible search sends a row's filters and no others. A row whose filters are not set is not queried.
+    *   **Chipset:** Chipset-specific files (a QNN context or a QNN speech graph) add the phone's SoC from [`AST-05.6`](#req-ast-05-6). A format that runs on any SoC does not add a chipset filter.
+    *   **Where the query runs:** The query stays in `bindx-ui`. The daemon has no `INTERNET` permission.
+    *   **Before a row can be checked:** Filling and testing the filter cells is required before the compatible search for that modality can be checked.
 
 | Modality | Files BindX loads | Hugging Face filters | SoC qualifier |
 | :--- | :--- | :--- | :--- |
-| Text LLM | llama.cpp text GGUF with a standard quant; LiteRT-LM `.litertlm`; flagship `.serialized.bin` named for this SoC | `pipeline_tag=text-generation&filter=gguf`; `filter=litertlm` | none for GGUF and LiteRT. A serialized bin is kept only when its name contains this phone's SoC (`SM8550`, `SM8650`, or `SM8750`) |
+| Text LLM | llama.cpp text GGUF with a standard quant; LiteRT-LM `.litertlm`; ONNX GenAI package (`model.onnx` + `genai_config.json`); flagship `.serialized.bin` named for this SoC | `pipeline_tag=text-generation&filter=gguf`; `filter=litertlm`; `pipeline_tag=text-generation&filter=onnx` | none for GGUF, LiteRT, and ONNX. A serialized bin is kept only when its name contains this phone's SoC (`SM8550`, `SM8650`, or `SM8750`) |
 | Vision | that text GGUF plus an `mmproj` GGUF; a `.litertlm` whose Hub record is `image-text-to-text` | `pipeline_tag=image-text-to-text&filter=gguf`; `pipeline_tag=image-text-to-text&filter=litertlm` | none |
 | Speech-to-text | whisper.cpp `ggml-*.bin`; a Sherpa directory with encoder, decoder, and joiner ONNX plus `tokens.txt` | `pipeline_tag=automatic-speech-recognition&filter=whisper.cpp`; `pipeline_tag=automatic-speech-recognition&filter=sherpa-onnx` | none |
 | Text-to-speech | Piper `.onnx` beside `.onnx.json`; an `lfm3` GGUF with an mmproj in an LFM3-Omni or LFM3-Audio repo | `pipeline_tag=text-to-speech&filter=piper`; `search=LFM3&filter=gguf` | none. A `tts-<soc>` QNN graph is loadable and was not returned by these queries |
 | Text-to-image | a directory with `bindx.json` plus text-encoder, UNet, and VAE context binaries | not set | the file's chipset, and the phone is a flagship SoC |
 | Image edit | an EPContext folder whose `kind.txt` is `inpaint` and whose graphs are `text_encoder_npu`, `vae_encoder_npu`, `unet`, and `vae_decoder_npu` | not set | the file's chipset, and the phone is a flagship SoC |
 
-A list query returns repositories and filenames. It does not return `gguf.architecture`. The live page in [`AST-03.3.2`](#req-ast-03-3-2) keeps every repository and marks files from those names. `ModalityCompatibility` still holds the architecture check for a model record that includes it. On 2026-11-09 a detail read of the first page of each set query found files those runtimes open: Qwen2 GGUF (`qwen2`), Qwen3.5 / Gemma4 GGUF (`qwen35`, `qwen35moe`, `gemma4`), LiteRT-LM `.litertlm`, mmproj pairs, `ggml-*.bin`, Sherpa transducer directories, Piper `.onnx` + `.onnx.json`, and LFM3-Omni / LFM3-Audio. That same read rejects a record with no architecture, an architecture of `clip` or an embedding encoder, or a quant name this runtime does not open. The list page does not perform that read.
+A list query returns repositories and filenames. It does not return `gguf.architecture`.
 
-Phonon in this runtime is `flow_lm.onnx` plus `mimi_decoder.onnx`. The public Phonon repositories returned GGUF and safetensors instead, so that layout is not queried. llama.cpp also names `qwen3tts` and `pockettts`; speech-out in BindX opens an LFM3 mmproj decoder. Whisper weights that this tree opens are `ggml-*.bin` files. A GGUF tagged as whisper does not pass the speech-to-text check. An SM8750 search (`search=sm8750`) returned no diffusion directory and no inpaint folder. `ZImageTurbo-QNN-SM8750` is a zip, which the QNN diffusion loader does not open. Those two rows stay unset and are not queried.
+*   **Live page:** The live page in [`AST-03.3.2`](#req-ast-03-3-2) keeps every repository and marks files from those names. `ModalityCompatibility` still holds the architecture check for a model record that includes it.
+*   **Detail read (2026-11-09):** A detail read of the first page of each set query found files those runtimes open: Qwen2 GGUF (`qwen2`), Qwen3.5 / Gemma4 GGUF (`qwen35`, `qwen35moe`, `gemma4`), LiteRT-LM `.litertlm`, mmproj pairs, `ggml-*.bin`, Sherpa transducer directories, Piper `.onnx` + `.onnx.json`, and LFM3-Omni / LFM3-Audio.
+*   **Rejected by that read:** A record with no architecture, an architecture of `clip` or an embedding encoder, or a quant name this runtime does not open. The list page does not perform that read.
+*   **Phonon:** In this runtime Phonon is `flow_lm.onnx` plus `mimi_decoder.onnx`. The public Phonon repositories returned GGUF and safetensors instead, so that layout is not queried.
+*   **Other speech names:** llama.cpp also names `qwen3tts` and `pockettts`. Speech-out in BindX opens an LFM3 mmproj decoder.
+*   **Whisper:** Whisper weights that this tree opens are `ggml-*.bin` files. A GGUF tagged as whisper does not pass the speech-to-text check.
+*   **Unset rows:** An SM8750 search (`search=sm8750`) returned no diffusion directory and no inpaint folder. `ZImageTurbo-QNN-SM8750` is a zip, which the QNN diffusion loader does not open. Those two rows stay unset and are not queried.
 
 #### AST-03.3.2 Compatible Hub Search
 ###### req-ast-03-3-2
@@ -383,7 +438,34 @@ Phonon in this runtime is `flow_lm.onnx` plus `mimi_decoder.onnx`. The public Ph
 **Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** The catalog stays a local list on the BindX tab. Each modality tab sends one Hub request. Compatible starts on. Turning it off keeps repositories this runtime cannot open, with the reason on the card.
 **Summary:** Compatible Hugging Face Search
-*   **Compatible Hub search ([`AST-03.3.2`](#req-ast-03-3-2)):** `model_catalog.json` stays its own list. The live list is separate. The catalog viewport switches them with tabs along the bottom: BindX for the local list, then Text, Multi, STT, and TTS. A modality tab picks that modality. The format control picks one format from the tested rows of [`AST-03.3.1`](#req-ast-03-3-1). That same row has a Compatible toggle, and it starts on. That pair is one Hub request: one `pipeline_tag` and one `filter`, plus the text the user typed. The Multi tab also offers LFM3. That chip asks for `pipeline_tag=any-to-any` with `filter=gguf` and `search=LFM3`, because the LFM3 Omni and Audio repositories use that tag. The TTS LFM3 chip keeps `text-to-speech`. All formats inside the selected modality omits the library `filter` and keeps the `pipeline_tag`. There is no all-modalities request, because repeated Hub filters are AND. `full=true` returns the filenames on that response. File marks use those names: quant name, another chip in the name, and which files form a pack. A repository stays on the page when its smallest actual model file fits in the phone's RAM, or when that size has not been read. The size is the smallest quant the runtime can load. That size is read from the GGUF header. A GGUF counts only when `general.type` is `model` and `general.architecture` is a text architecture this runtime opens. A header that was read and does not match does not set it: a vision encoder (`deepseek4-vision`), a DSpark or DFlash drafter (`deepseek4-dspark`, `dflash`), an MTP file (`deepseek4_mtp_support`), an mmproj (`general.type` of `mmproj`), or an imatrix. A file with no tensors does not set it. `DeepSeek-V4-Flash-Vision-Encoder.gguf` is `deepseek4-vision` and does not set it. `DeepSeek-V4-Flash-Vision-Exp` stays a model file when its header says `deepseek4` and `model`. A header that cannot be read leaves the repository on the page. A LiteRT, GGML, or ONNX weight still counts, at that file's size. While Compatible is on, a repository is left off the page when its smallest actual model file is larger than the phone's RAM, or when every read header is not a model this runtime opens. Turning Compatible off keeps that repository on the page. Equal to that RAM stays. A row that fits is added as soon as its check finishes, and the rows stay in the Hub page order while the rest of that page is still being read. The progress line is at the bottom of the list, with `Scanning models...` under it, and it stays until that page, including an automatic next page, has been checked. While Compatible is on and every model on a page is left off, the next page is loaded on its own, up to two further pages. The list then says nothing on that page can run on this phone. Compatible off shows that page, including the repositories that cannot run. The page is not refilled to 25 after a row is left out. A live card whose repository id is in the catalog is marked verified. The list is paged and sorted by [`AST-03.3.3`](#req-ast-03-3-3). The query stays in `bindx-ui`. The daemon has no `INTERNET` permission.
+*   **Compatible Hub search ([`AST-03.3.2`](#req-ast-03-3-2)):** `model_catalog.json` stays its own list. The live list is separate.
+    *   **Tabs:** The catalog viewport switches them with tabs along the bottom: BindX for the local list, then Text, Multi, STT, and TTS. A modality tab picks that modality.
+    *   **Format and Compatible:** The format control picks one format from the tested rows of [`AST-03.3.1`](#req-ast-03-3-1). That same row has a Compatible toggle, and it starts on. That pair is one Hub request: one `pipeline_tag` and one `filter`, plus the text the user typed.
+    *   **LFM3:** The Multi tab also offers LFM3. That chip asks for `pipeline_tag=any-to-any` with `filter=gguf` and `search=LFM3`, because the LFM3 Omni and Audio repositories use that tag. The TTS LFM3 chip keeps `text-to-speech`.
+    *   **All formats:** Choosing all formats inside the selected modality omits the library `filter` and keeps the `pipeline_tag`. There is no all-modalities request, because repeated Hub filters are AND.
+    *   **File names:** `full=true` returns the filenames on that response. File marks use those names: quant name, another chip in the name, and which files form a pack.
+    *   **What stays on the page:** A repository stays on the page when its smallest actual model file fits in the phone's RAM, or when that size has not been read. Equal to that RAM stays.
+    *   **Size:** The size is the smallest quant the runtime can load. That size is read from the GGUF header.
+    *   **GGUF that counts:** A GGUF counts only when `general.type` is `model` and `general.architecture` is a text architecture this runtime opens.
+    *   **GGUF that does not set the size:** A header that was read and does not match does not set it:
+        *   a vision encoder (`deepseek4-vision`). `DeepSeek-V4-Flash-Vision-Encoder.gguf` is `deepseek4-vision` and does not set it
+        *   a DSpark or DFlash drafter (`deepseek4-dspark`, `dflash`)
+        *   an MTP file (`deepseek4_mtp_support`)
+        *   an mmproj (`general.type` of `mmproj`)
+        *   an imatrix
+    *   **No tensors:** A file with no tensors does not set it.
+    *   **Still a model file:** `DeepSeek-V4-Flash-Vision-Exp` stays a model file when its header says `deepseek4` and `model`.
+    *   **Unread header:** A header that cannot be read leaves the repository on the page.
+    *   **Other weights:** A LiteRT, GGML, or ONNX weight still counts, at that file's size.
+    *   **Compatible on:** A repository is left off the page when its smallest actual model file is larger than the phone's RAM, or when every read header is not a model this runtime opens.
+    *   **Compatible off:** Turning Compatible off keeps that repository on the page. Compatible off shows that page, including the repositories that cannot run.
+    *   **Arrival order:** A row that fits is added as soon as its check finishes, and the rows stay in the Hub page order while the rest of that page is still being read.
+    *   **Progress:** The progress line is at the bottom of the list, with `Scanning models...` under it, and it stays until that page, including an automatic next page, has been checked.
+    *   **Empty page:** While Compatible is on and every model on a page is left off, the next page is loaded on its own, up to two further pages. The list then says nothing on that page can run on this phone.
+    *   **Page length:** The page is not refilled to 25 after a row is left out.
+    *   **Verified:** A live card whose repository id is in the catalog is marked verified.
+    *   **Paging:** The list is paged and sorted by [`AST-03.3.3`](#req-ast-03-3-3).
+    *   **Where the query runs:** The query stays in `bindx-ui`. The daemon has no `INTERNET` permission.
 
 #### AST-03.3.3 Hub Pagination and Sort
 ###### req-ast-03-3-3
@@ -391,7 +473,11 @@ Phonon in this runtime is `flow_lm.onnx` plus `mimi_decoder.onnx`. The public Ph
 **Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** The installed Models tab sort in [`AST-05.3.1`](#req-ast-05-3-1) is a different list and keeps its keys.
 **Summary:** Hugging Face Pagination and Sort
-*   **Hub pagination and sort ([`AST-03.3.3`](#req-ast-03-3-3)):** The live list requests one page of 25 models. A Load more button at the bottom of the list requests the next page, using the Hub's next-page cursor. While a page is still being checked, that spot shows the progress line instead of the button. While Compatible is on and every model on that page is left off, the next page loads on its own, and that happens for at most two further pages. Compatible off shows the page that was loaded. Sort choices are downloads, likes, last modified, and trending. The request stays descending. There is no control for the least downloaded or least trending rows. This sort does not change the installed-model sort bar ([`AST-05.3.1`](#req-ast-05-3-1)).
+*   **Hub pagination and sort ([`AST-03.3.3`](#req-ast-03-3-3)):** The live list requests one page of 25 models.
+    *   **Load more:** A Load more button at the bottom of the list requests the next page, using the Hub's next-page cursor. While a page is still being checked, that spot shows the progress line instead of the button.
+    *   **Automatic next page:** While Compatible is on and every model on that page is left off, the next page loads on its own, and that happens for at most two further pages. Compatible off shows the page that was loaded.
+    *   **Sort:** Sort choices are downloads, likes, last modified, and trending. The request stays descending. There is no control for the least downloaded or least trending rows.
+    *   **Installed list:** This sort does not change the installed-model sort bar ([`AST-05.3.1`](#req-ast-05-3-1)).
 
 #### AST-03.3.4 Live Result Cards
 ###### req-ast-03-3-4
@@ -399,7 +485,50 @@ Phonon in this runtime is `flow_lm.onnx` plus `mimi_decoder.onnx`. The public Ph
 **Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** List siblings have filenames and no byte size. A visible card reads that repository's file tree for the quant sizes. The RAM figure stays off until a size is known. The result card and Model Details read the weight GGUF header for text, the paired mmproj for vision, speech-in, and speech-out, and the `.litertlm` header for its sections. Video comes from a vision encoder plus the chat template. LFM3-Audio's shared template names video and does not add it. Model Details reuses the card's result for the same file and quant.
 **Summary:** Live Hugging Face Cards from Model Info
-*   **Live result cards ([`AST-03.3.4`](#req-ast-03-3-4)):** A live Hub result uses the catalog card (`ModelCatalogCard`): modality badge, format badge, and size. Those fields come from the Hub model record (`pipeline_tag`, tags, library, `cardData`, and the listed files), not from the repository name. `image-text-to-text` includes text and vision until the file read returns. The result card and Model Details then read the same files. A GGUF range-reads the selected weight for `general.type` and `general.architecture`, and range-reads the mmproj paired with the selected quant. Vision, speech-in, and speech-out come from `clip.has_vision_encoder`, `clip.has_audio_encoder`, and `clip.has_gen_audio_encoder`. A missing key means that encoder is absent. Text is set when the weight header has `general.type` of `model` and `general.architecture` is one this runtime opens as a text model. When that header cannot be read, text is still set because the selected file is the weight. Video is set when the paired mmproj has a vision encoder and `gguf.chat_template` names a video content type (`== "video"`, `<|video|>`, or `<|video_pad|>`). A projector with no vision encoder does not gain Video from a shared template (LFM3-Audio). When the mmproj cannot be read, a video template still adds Video to the tags already known. The paired mmproj is the quant match, else the one projector whose name has no quant token, else the only mmproj, else the shared full-precision projector in order F16, BF16, F32. A `.litertlm` range-reads its own header, which starts with `LITERTLM` and lists each section `model_type`. Text is `tf_lite_prefill_decode`, `tf_lite_prefill_decode_hw`, `tf_lite_prefill`, `tf_lite_decode`, `tf_lite_artisan_text_decoder`, `tf_lite_text_encoder`, or `tf_lite_embedder`. Vision is `tf_lite_vision_encoder`. Speech-in is `tf_lite_audio_encoder` or `tf_lite_audio_encoder_hw`. Video is `tf_lite_video_encoder`. An optional `litertlm_manifest.json` is not required. A failed read keeps the pipeline tags and is not reused. Model Details reuses the result card's read for the same file and quant. The list response names the files and omits their byte sizes. A visible card reads that repository's file tree and shows each quant's size in the quant list. A file marked other chip still shows that file's size, and the quant row puts a warning icon beside other chip. A file with no quant token in its name is labeled with the filename. That name ellipsizes so the size stays on the row. A GGUF quant's size is the sum of its weight shards. An mmproj included with that quant is not added to the size. A pack shows the sum of its files. When a repository has more than one file size, the card shows the low and the high. The RAM figure uses the lower size until the user picks a quant, then it uses that quant. When no size comes back, the card leaves the size blank and leaves the RAM figure off. It does not invent a weight from substrings such as `360m`, `0.5b`, `1b`, or `3b`, and it does not substitute a fixed weight. Shader cache, the disable toggle, the local path, and tuning stay off this card because they exist only after install. A file whose name or tags name a different chipset uses the catalog card's existing incompatibility mark. The recommended quant is the highest standard quant that fits in the phone's RAM. A file larger than that RAM is not recommended when another listed file fits. The size used for that comparison, and for leaving a repository off the live list, is the smallest quant the runtime can load. That size is read from the GGUF header. A GGUF counts only when `general.type` is `model` and `general.architecture` is a text architecture this runtime opens. A header that was read and does not match does not count: a vision encoder (`deepseek4-vision`), a DSpark or DFlash drafter (`deepseek4-dspark`, `dflash`), an MTP file (`deepseek4_mtp_support`), an mmproj (`general.type` of `mmproj`), or an imatrix. A file with no tensors does not count. `DeepSeek-V4-Flash-Vision-Encoder.gguf` is `deepseek4-vision` and does not count. `DeepSeek-V4-Flash-Vision-Exp` stays a model file when its header says `deepseek4` and `model`. A header that cannot be read leaves the repository on the page. A LiteRT, GGML, or ONNX weight still counts, at that file's size. When that pick is a LiteRT-LM file or a binary, a file whose name or folder contains this phone's SoC is recommended over one that does not. A repository kept only because Compatible is off puts an amber warning on the right of the author row, above the modality badge. The badge is one word, `Size`, `Architecture`, or `Files`. Tapping it opens a dialog titled `Not compatible:` plus that word. Size says the smallest model quantization offered is too large for this device's memory. Architecture names the architecture this runtime does not open. Files says none of the files are a model this runtime opens.
+*   **Live result cards ([`AST-03.3.4`](#req-ast-03-3-4)):** A live Hub result uses the catalog card (`ModelCatalogCard`): modality badge, format badge, and size.
+    *   **Source of the badges:** Those fields come from the Hub model record (`pipeline_tag`, tags, library, `cardData`, and the listed files), not from the repository name. `image-text-to-text` includes text and vision until the file read returns. The result card and Model Details then read the same files.
+    *   **GGUF read:** A GGUF range-reads the selected weight for `general.type` and `general.architecture`, and range-reads the mmproj paired with the selected quant.
+    *   **Encoders:** Vision, speech-in, and speech-out come from `clip.has_vision_encoder`, `clip.has_audio_encoder`, and `clip.has_gen_audio_encoder`. A missing key means that encoder is absent.
+    *   **Text:** Text is set when the weight header has `general.type` of `model` and `general.architecture` is one this runtime opens as a text model. When that header cannot be read, text is still set because the selected file is the weight.
+    *   **Video:** Video is set when the paired mmproj has a vision encoder and `gguf.chat_template` names a video content type (`== "video"`, `<|video|>`, or `<|video_pad|>`). A projector with no vision encoder does not gain Video from a shared template (LFM3-Audio). When the mmproj cannot be read, a video template still adds Video to the tags already known.
+    *   **Paired mmproj:** The paired mmproj is the quant match, else the one projector whose name has no quant token, else the only mmproj, else the shared full-precision projector in order F16, BF16, F32.
+    *   **LiteRT-LM header:** A `.litertlm` range-reads its own header, which starts with `LITERTLM` and lists each section `model_type`.
+        *   Text is `tf_lite_prefill_decode`, `tf_lite_prefill_decode_hw`, `tf_lite_prefill`, `tf_lite_decode`, `tf_lite_artisan_text_decoder`, `tf_lite_text_encoder`, or `tf_lite_embedder`.
+        *   Vision is `tf_lite_vision_encoder`.
+        *   Speech-in is `tf_lite_audio_encoder` or `tf_lite_audio_encoder_hw`.
+        *   Video is `tf_lite_video_encoder`.
+        *   An optional `litertlm_manifest.json` is not required.
+        *   A failed read keeps the pipeline tags and is not reused.
+    *   **Reuse:** Model Details reuses the result card's read for the same file and quant.
+    *   **Sizes:** The list response names the files and omits their byte sizes. A visible card reads that repository's file tree and shows each quant's size in the quant list.
+        *   A file marked other chip still shows that file's size, and the quant row puts a warning icon beside other chip.
+        *   A file with no quant token in its name is labeled with the filename. That name ellipsizes so the size stays on the row.
+        *   A GGUF quant's size is the sum of its weight shards. An mmproj included with that quant is not added to the size.
+        *   A pack shows the sum of its files.
+        *   When a repository has more than one file size, the card shows the low and the high.
+        *   The RAM figure uses the lower size until the user picks a quant, then it uses that quant.
+        *   When no size comes back, the card leaves the size blank and leaves the RAM figure off.
+        *   It does not invent a weight from substrings such as `360m`, `0.5b`, `1b`, or `3b`, and it does not substitute a fixed weight.
+    *   **Install-only fields:** Shader cache, the disable toggle, the local path, and tuning stay off this card because they exist only after install.
+    *   **Other chipset:** A file whose name or tags name a different chipset uses the catalog card's existing incompatibility mark.
+    *   **Recommended quant:** The recommended quant is the highest standard quant that fits in the phone's RAM. A file larger than that RAM is not recommended when another listed file fits.
+    *   **Size used for the fit check:** The size used for that comparison, and for leaving a repository off the live list, is the smallest quant the runtime can load. That size is read from the GGUF header.
+    *   **GGUF that counts:** A GGUF counts only when `general.type` is `model` and `general.architecture` is a text architecture this runtime opens.
+    *   **GGUF that does not count:** A header that was read and does not match does not count:
+        *   a vision encoder (`deepseek4-vision`). `DeepSeek-V4-Flash-Vision-Encoder.gguf` is `deepseek4-vision` and does not count
+        *   a DSpark or DFlash drafter (`deepseek4-dspark`, `dflash`)
+        *   an MTP file (`deepseek4_mtp_support`)
+        *   an mmproj (`general.type` of `mmproj`)
+        *   an imatrix
+    *   **No tensors:** A file with no tensors does not count.
+    *   **Still a model file:** `DeepSeek-V4-Flash-Vision-Exp` stays a model file when its header says `deepseek4` and `model`.
+    *   **Unread header:** A header that cannot be read leaves the repository on the page.
+    *   **Other weights:** A LiteRT, GGML, or ONNX weight still counts, at that file's size.
+    *   **SoC preference:** When that pick is a LiteRT-LM file or a binary, a file whose name or folder contains this phone's SoC is recommended over one that does not.
+    *   **Kept only because Compatible is off:** That repository puts an amber warning on the right of the author row, above the modality badge. The badge is one word, `Size`, `Architecture`, or `Files`. Tapping it opens a dialog titled `Not compatible:` plus that word.
+        *   Size says the smallest model quantization offered is too large for this device's memory.
+        *   Architecture names the architecture this runtime does not open.
+        *   Files says none of the files are a model this runtime opens.
 
 #### AST-03.3.5 Download Package Manifest
 ###### req-ast-03-3-5
@@ -407,7 +536,18 @@ Phonon in this runtime is `flow_lm.onnx` plus `mimi_decoder.onnx`. The public Ph
 **Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** A model in model_catalog.json stays one tap unless it lists optional files ([`AST-03.3.6`](#req-ast-03-3-6)). A live model that is not in that catalog confirms the file list first. The companion mmproj is the quant match, else one unquantized projector, else the only projector, else F16, then BF16, then F32.
 **Summary:** Editable Download Package Manifest
-*   **Download package manifest ([`AST-03.3.5`](#req-ast-03-3-5)):** A model from `model_catalog.json`, including a starter model, downloads on one tap, unless that model lists optional files ([`AST-03.3.6`](#req-ast-03-3-6)). A live Hub model whose repository id is in that catalog does too. Any other live model opens the Download Package Manifest before the download starts. The sheet fills the screen width so each file path can be read. A nested file shows its name, then its folder on the next line in smaller type. Model Details always lists the files for the selected quant, including when that list is one file, and each row shows that file's size. The sheet says the model is unverified and may not work in BindX. When the checked files are larger than the phone's RAM, the sheet warns and still allows the download. The checked files are the package for the quant the user picked. The user can check or uncheck any file in the repository, then start the download. The proposal comes from the file tree. A GGUF quant is one package: a single file whose name contains the quant, or every shard of a split (`-00001-of-0000N.gguf`, `.gguf.part1of2`, or `.gguf-split-a`). A split that is missing a part is still listed, and the sheet says the list looks incomplete. The companion `mmproj` is the file whose quant token matches the selected weight. When none matches, the `mmproj` whose name has no quant token is used. When the folder has only one `mmproj`, that file is used. When several projectors remain, the shared full-precision file is used, in order F16, then BF16, then F32. A quant that matches none of those is left without a projector. Tokenizer and config files are not added to a GGUF package. A Safetensors or PyTorch model, including AWQ and GPTQ, is the files named by `model.safetensors.index.json` or `pytorch_model.bin.index.json` when that `weight_map` is read. Otherwise it is the `model-*-of-*.safetensors` shards, or the single `model.safetensors` or `pytorch_model.bin`, plus the tokenizer and config files beside them (`config.json`, `generation_config.json`, `tokenizer.json`, `tokenizer_config.json`, `tokenizer.model`, `vocab.json`, `merges.txt`, `special_tokens_map.json`, `chat_template.jinja`, `preprocessor_config.json`, `quant_config.json`). EXL2 is `measurement.json` plus the `.safetensors` beside it. A subfolder that has its own weights is its own package. Resume does not open the sheet again. Resume continues the file list that was confirmed. A file already in the folder is finished only when its size reaches the expected size. A shorter file is continued.
+*   **Download package manifest ([`AST-03.3.5`](#req-ast-03-3-5)):** A model from `model_catalog.json`, including a starter model, downloads on one tap, unless that model lists optional files ([`AST-03.3.6`](#req-ast-03-3-6)). A live Hub model whose repository id is in that catalog does too. Any other live model opens the Download Package Manifest before the download starts.
+    *   **Sheet:** The sheet fills the screen width so each file path can be read. A nested file shows its name, then its folder on the next line in smaller type. Model Details always lists the files for the selected quant, including when that list is one file, and each row shows that file's size.
+    *   **Warnings:** The sheet says the model is unverified and may not work in BindX. When the checked files are larger than the phone's RAM, the sheet warns and still allows the download.
+    *   **Selection:** The checked files are the package for the quant the user picked. The user can check or uncheck any file in the repository, then start the download. The proposal comes from the file tree.
+    *   **GGUF package:** A GGUF quant is one package: a single file whose name contains the quant, or every shard of a split (`-00001-of-0000N.gguf`, `.gguf.part1of2`, or `.gguf-split-a`). A split that is missing a part is still listed, and the sheet says the list looks incomplete. Tokenizer and config files are not added to a GGUF package.
+    *   **Companion mmproj:** The companion `mmproj` is the file whose quant token matches the selected weight. When none matches, the `mmproj` whose name has no quant token is used. When the folder has only one `mmproj`, that file is used. When several projectors remain, the shared full-precision file is used, in order F16, then BF16, then F32. A quant that matches none of those is left without a projector.
+    *   **Safetensors or PyTorch:** A Safetensors or PyTorch model, including AWQ and GPTQ:
+        *   When `weight_map` is read, the package is the files named by `model.safetensors.index.json` or `pytorch_model.bin.index.json`.
+        *   Otherwise the package is the `model-*-of-*.safetensors` shards, or the single `model.safetensors` or `pytorch_model.bin`, plus the tokenizer and config files beside them (`config.json`, `generation_config.json`, `tokenizer.json`, `tokenizer_config.json`, `tokenizer.model`, `vocab.json`, `merges.txt`, `special_tokens_map.json`, `chat_template.jinja`, `preprocessor_config.json`, `quant_config.json`).
+    *   **EXL2:** EXL2 is `measurement.json` plus the `.safetensors` beside it.
+    *   **Subfolder:** A subfolder that has its own weights is its own package.
+    *   **Resume:** Resume does not open the sheet again. Resume continues the file list that was confirmed. A file already in the folder is finished only when its size reaches the expected size. A shorter file is continued.
 
 #### AST-03.3.6 Optional Package Files
 ###### req-ast-03-3-6
@@ -415,7 +555,18 @@ Phonon in this runtime is `flow_lm.onnx` plus `mimi_decoder.onnx`. The public Ph
 **Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Phonon 31M lists the English Gradium voices. The local pack also has aria, herald, narrator, and default.bin. Those four are not in the public voice repository, so they are not listed. Resume keeps the selection. An installed model can add the voices that are still missing without a second copy of the weights. That add-on leaves bindx.json in place. A `.bin` voice already in the folder counts as the matching `.safetensors` file.
 **Summary:** Optional Files On a Catalog Download
-*   **Optional package files ([`AST-03.3.6`](#req-ast-03-3-6)):** A catalog package may list optional files beside its required files. Each optional file has a display name, a path inside the model folder, an https URL, and a size in bytes. The package also has one description of that optional set. The required files are always downloaded and are not checkboxes. When the user taps Download on a catalog model that lists optional files, Model Manager opens a picker before the download starts. The picker shows that description, then each item's name and size. The user can check one item, check several, choose Select all, or leave every item unchecked. Unchecked items are skipped. The download is the required files plus the checked items. Resume does not open the picker again and continues the file list that was confirmed. A catalog model with no optional files stays one tap ([`AST-03.3.5`](#req-ast-03-3-5)). Phonon 31M (`phonon-31m-en`) lists the 25 English catalogue voices and 12 English character voices from `gradium/phonon-voices`, saved under `voices/` by display name. Each file is 256,136 bytes. The required pack still includes `voices/default-voice.safetensors`. When that model is already installed and some optional files are missing from its folder, Model Details shows Add voices while no download for that model is running or paused. The label is Add files when an optional path is outside `voices/`. The same picker opens. A file already in the folder at its catalog size is marked installed and cannot be checked. A `.bin` file counts for the matching `.safetensors` name, and a `.safetensors` file counts for the matching `.bin` name, when that file's size is greater than zero. Select all checks only the missing files. Leaving every missing file unchecked adds nothing. The download contains only the checked files and writes them into the existing model folder. That download leaves `bindx.json` in place. Resume of that download does not open the picker again. A voice file added to that model's `voices/` folder is included the next time Model Manager asks the daemon for models. The Playground voice list and the Voice Sampler show that list, including voices that were not in the folder at the first scan. A voice name of several words keeps the spaces from its filename, and a later pass of that list keeps those spaces, so the sampler loads that file.
+*   **Optional package files ([`AST-03.3.6`](#req-ast-03-3-6)):** A catalog package may list optional files beside its required files.
+    *   **Each optional file:** A display name, a path inside the model folder, an https URL, and a size in bytes. The package also has one description of that optional set.
+    *   **Required files:** The required files are always downloaded and are not checkboxes.
+    *   **Picker:** When the user taps Download on a catalog model that lists optional files, Model Manager opens a picker before the download starts. The picker shows that description, then each item's name and size. The user can check one item, check several, choose Select all, or leave every item unchecked. Unchecked items are skipped. The download is the required files plus the checked items.
+    *   **Resume:** Resume does not open the picker again and continues the file list that was confirmed.
+    *   **No optional files:** A catalog model with no optional files stays one tap ([`AST-03.3.5`](#req-ast-03-3-5)).
+    *   **Phonon 31M (`phonon-31m-en`):** Lists the 25 English catalogue voices and 12 English character voices from `gradium/phonon-voices`, saved under `voices/` by display name. Each file is 256,136 bytes. The required pack still includes `voices/default-voice.safetensors`.
+    *   **Add voices:** When that model is already installed and some optional files are missing from its folder, Model Details shows Add voices while no download for that model is running or paused. The label is Add files when an optional path is outside `voices/`. The same picker opens.
+    *   **Already present:** A file already in the folder at its catalog size is marked installed and cannot be checked. A `.bin` file counts for the matching `.safetensors` name, and a `.safetensors` file counts for the matching `.bin` name, when that file's size is greater than zero.
+    *   **Select all:** Select all checks only the missing files. Leaving every missing file unchecked adds nothing.
+    *   **Add-on download:** The download contains only the checked files and writes them into the existing model folder. That download leaves `bindx.json` in place. Resume of that download does not open the picker again.
+    *   **After the files land:** A voice file added to that model's `voices/` folder is included the next time Model Manager asks the daemon for models. The Playground voice list and the Voice Sampler show that list, including voices that were not in the folder at the first scan. A voice name of several words keeps the spaces from its filename, and a later pass of that list keeps those spaces, so the sampler loads that file.
 
 ### AST-03.4 Automated ADB Starter Ingestion (`install-and-run.bat`)
 ###### req-ast-03-4
@@ -423,9 +574,19 @@ Phonon in this runtime is `flow_lm.onnx` plus `mimi_decoder.onnx`. The public Ph
 **Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Isolates models with companion artifacts (projectors, configs) into dedicated folders.
 **Summary:** Folder-Organized Model Acquisition & Companion Isolation
-*   **Automated ADB Starter Ingestion (`install-and-run.bat`) ([`AST-03.2`](#req-ast-03-2)):** Option `[15]` downloads verified starter weight files via `curl` and pushes those files to app storage. The script is a developer convenience and does not write BindX metadata JSON. End users place files in a SAF folder themselves. Option `[14]` scans PC LM Studio paths (`~/.lmstudio/models/` or `C:\Users\<user>\.lmstudio\models\`) and transfers discovered GGUFs directly.
-*   **In-App Manager (`bindx-ui`) ([`AST-03.3`](#req-ast-03-3)):** 1-tap download cards for starter models, live Hugging Face marketplace browser, and background download progress notifications (`FOREGROUND_SERVICE_DATA_SYNC`). A running download offers Pause and Cancel. Pause keeps the partial file and the next download continues it. Cancel deletes the partial. Stopping a download does not add a failure row. A paused download stays visible on the catalog model card as a pause icon with its percent. A download in progress on that card keeps the gauge and the percent. Off the catalog, that percent shows on the Catalog tab and the download row stays off the other tabs. The catalog status card is padded down from the top of the list. It uses plain text, not a badge: Starting until the downloaded byte count moves, then Downloading with the percent and the downloaded size over the total size. While bytes are moving, that line also shows the speed in MB/s and the remaining time as ETA. The shade and the status row refresh at most once a second. A paused row uses that same plain text with Paused, and offers Resume and Cancel as buttons. The progress bar under the text is green. The notification shade shows the same text. The model page shows the same text and the green progress bar. Opening that notification or the catalog status row opens the model. Resume continues from the bytes already stored.
-*   **Folder-Organized Companion Isolation ([`AST-03.4`](#req-ast-03-4)):** When downloading models with companion artifacts (multimodal projectors `mmproj*.gguf`, speculative draft models `mtp*.gguf`, Piper `.onnx.json` configs, or multi-shard STT/vision components), the acquisition engine must isolate the bundle into a dedicated model subdirectory (e.g., `models/<model-id>/` or `models/<family-scale>/`) to guarantee unambiguous auto-pairing and prevent filename collisions or combinatorial pollution.
+*   **Automated ADB Starter Ingestion (`install-and-run.bat`) ([`AST-03.2`](#req-ast-03-2)):** The script is a developer convenience and does not write BindX metadata JSON. End users place files in a SAF folder themselves.
+    *   **Option `[15]`:** Downloads verified starter weight files via `curl` and pushes those files to app storage.
+    *   **Option `[14]`:** Scans PC LM Studio paths (`~/.lmstudio/models/` or `C:\Users\<user>\.lmstudio\models\`) and transfers discovered GGUFs directly.
+*   **In-App Manager (`bindx-ui`) ([`AST-03.3`](#req-ast-03-3)):** 1-tap download cards for starter models, live Hugging Face marketplace browser, and background download progress notifications (`FOREGROUND_SERVICE_DATA_SYNC`).
+    *   **Pause and Cancel:** A running download offers Pause and Cancel. Pause keeps the partial file and the next download continues it. Cancel deletes the partial. Stopping a download does not add a failure row.
+    *   **Catalog card:** A paused download stays visible on the catalog model card as a pause icon with its percent. A download in progress on that card keeps the gauge and the percent.
+    *   **Off the catalog:** That percent shows on the Catalog tab and the download row stays off the other tabs.
+    *   **Status card:** The catalog status card is padded down from the top of the list. It uses plain text, not a badge: Starting until the downloaded byte count moves, then Downloading with the percent and the downloaded size over the total size. While bytes are moving, that line also shows the speed in MB/s and the remaining time as ETA. The shade and the status row refresh at most once a second.
+    *   **Paused row:** A paused row uses that same plain text with Paused, and offers Resume and Cancel as buttons.
+    *   **Progress:** The progress bar under the text is green. The notification shade shows the same text. The model page shows the same text and the green progress bar.
+    *   **Open:** Opening that notification or the catalog status row opens the model. Resume continues from the bytes already stored.
+*   **Folder-Organized Companion Isolation ([`AST-03.4`](#req-ast-03-4)):** When downloading models with companion artifacts, the acquisition engine must isolate the bundle into a dedicated model subdirectory (e.g., `models/<model-id>/` or `models/<family-scale>/`) to guarantee unambiguous auto-pairing and prevent filename collisions or combinatorial pollution.
+    *   **Companions:** Multimodal projectors `mmproj*.gguf`, speculative draft models `mtp*.gguf`, Piper `.onnx.json` configs, and multi-shard STT/vision components.
 
 ### AST-03.5 Model Manager Discovery Marketplace
 ###### req-ast-03-5
@@ -439,9 +600,16 @@ Phonon in this runtime is `flow_lm.onnx` plus `mimi_decoder.onnx`. The public Ph
     *   *Store & Distribution Routing:* App install cards route to Google Play Store listing when published, or link to verified external APK hosting locations.
     *   *Atomic Bundle Provisioning:* Downloading any model bundles companion sidecar JSON, templates, and directory manifests into dedicated directories ([`AST-03.4`](#req-ast-03-4)) automatically.
     *   *Service Navigation Links:* Quick links ("My Models", "My Apps") take the user directly back to core BindX Service local management. Each app-to-app link shows the target app's launcher icon so the jump reads as an app, and both directions carry it: the BindX app links to BindX Manager and BindX Manager links to the BindX app.
-    *   *Failures Are Manager Rows, Not WorkManager Rows:* A failed download is recorded in the Manager's own `download_failures` table when the worker fails (`DownloadFailure.record`, keyed by the work id), because WorkManager keeps finished work in its own database and exposes no per-row delete. The card lists those rows and Dismiss deletes exactly the dismissed row, so dismissing one never clears the others. The list is Dismiss-only (no retry row), because a failure is normally a bad catalog link or config.
-    *   *Failure-Card Fixture:* `bk-sdm-tiny-lcm-qnn-sm8750` is the catalog row that stays missing. Its repository is public and holds only a README, so each file of that package answers 404, the download worker fails, and the row exercises the failure card (`Download failed HTTP 404 for text_encoder.bin`, Dismiss deletes that one row). The row keeps the plain `bindx-dev/<model-id>` id it will use the day the bins land, and the repository has to exist for that: Hugging Face answers 401 for a repository that is not there, and 401 reads as a gated model, so Model Details offers *Connect HF* in place of *Download* and no failure is ever recorded. The row stays a placeholder while [`IMG-01.7.2`](SPEC_IMAGE.md#req-img-01-7-2) leaves BK-SDM unbuilt, and compiling those weights later means moving this fixture to another row first.
-    *   *Row Sizes Come From The Row's URL:* A catalog file's `size_bytes`, and the `size_text` summed from them, are the bytes that URL serves, never the size of a copy on a PC. The progress total, the speed, the ETA, the card size, and the RAM figure all read those numbers, and the downloader checks no hash, so a stale byte count is the only signal. `scripts/catalog_file_identity.py` records `sha256` the same way. A pinned URL is the subject of its own benchmark: moving a pin to new bytes without a new measurement leaves the card quoting a result no file produced, so a pin sits on the bytes that were measured and moves only with a fresh figure.
+    *   *Failures Are Manager Rows, Not WorkManager Rows:* A failed download is recorded in the Manager's own `download_failures` table when the worker fails (`DownloadFailure.record`, keyed by the work id), because WorkManager keeps finished work in its own database and exposes no per-row delete.
+        *   The card lists those rows. Dismiss deletes exactly the dismissed row, so dismissing one never clears the others.
+        *   The list is Dismiss-only (no retry row), because a failure is normally a bad catalog link or config.
+    *   *Failure-Card Fixture:* `bk-sdm-tiny-lcm-qnn-sm8750` is the catalog row that stays missing.
+        *   Its repository is public and holds only a README, so each file of that package answers 404. The download worker fails, and the row exercises the failure card (`Download failed HTTP 404 for text_encoder.bin`). Dismiss deletes that one row.
+        *   The row keeps the plain `bindx-dev/<model-id>` id it will use the day the bins land. The repository has to exist for that: Hugging Face answers 401 for a repository that is not there, and 401 reads as a gated model, so Model Details offers *Connect HF* in place of *Download* and no failure is ever recorded.
+        *   The row stays a placeholder while [`IMG-01.7.2`](SPEC_IMAGE.md#req-img-01-7-2) leaves BK-SDM unbuilt. Compiling those weights later means moving this fixture to another row first.
+    *   *Row Sizes Come From The Row's URL:* A catalog file's `size_bytes`, and the `size_text` summed from them, are the bytes that URL serves, never the size of a copy on a PC.
+        *   The progress total, the speed, the ETA, the card size, and the RAM figure all read those numbers. The downloader checks no hash, so a stale byte count is the only signal. `scripts/catalog_file_identity.py` records `sha256` the same way.
+        *   A pinned URL is the subject of its own benchmark. Moving a pin to new bytes without a new measurement leaves the card quoting a result no file produced, so a pin sits on the bytes that were measured and moves only with a fresh figure.
 
 ---
 
@@ -601,7 +769,12 @@ Users can toggle loaded models globally or per calling application. Disabled mod
 **Summary:** Modern Model Card UI Component (Multi-Line Layout)
 *   **Responsive 2-Line Layout:**
     *   **Top Line:** Model display name (with subtle 18x18dp `⊘` icon-only pill and card dimming if disabled), IBM Carbon modality task icon, and format/library badge (`GGUF`, `LiteRT`, `GGML`, `ONNX`, `Safetensors`, `BIN`).
-    *   **Bottom Line:** File size, compiled shader cache size (scanned from `litert_cache/` or runtime storage), context window, tier badge with upward-filling horizontal 4-bar indicator, and compact target chip (`🟢 NPU`, `🟢 GPU`, `🟢 CPU`, `🟡 CPU`, turning to muted `⚪ Disabled` when disabled), dynamically reflecting tuning acceleration preferences (`Prefer GPU` $\rightarrow$ `🟢 GPU`) per [`ENG-16.1`](SPEC_ENG.md#req-eng-16-1) / [`AST-05.4.2`](#req-ast-05-4-2) (chosen path, not a false Fallback label; immediate refresh on save).
+    *   **Bottom Line:**
+        *   File size.
+        *   Compiled shader cache size, scanned from `litert_cache/` or runtime storage.
+        *   Context window.
+        *   Tier badge with an upward-filling horizontal 4-bar indicator.
+        *   Compact target chip (`🟢 NPU`, `🟢 GPU`, `🟢 CPU`, `🟡 CPU`, turning to muted `⚪ Disabled` when disabled), dynamically reflecting tuning acceleration preferences (`Prefer GPU` $\rightarrow$ `🟢 GPU`) per [`ENG-16.1`](SPEC_ENG.md#req-eng-16-1) / [`AST-05.4.2`](#req-ast-05-4-2) (chosen path, not a false Fallback label; immediate refresh on save).
     *   **Details Sheet:** Tapping opens storage paths, persistent disable toggles, rename/delete actions, and parameter tuning knobs.
 
 #### AST-05.4.1 Reactive Model Card Cache Invalidation
@@ -659,12 +832,108 @@ Users can assign friendly custom names (e.g., `"Qwen 2.5 Mini"`) stored in local
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Decision logic is JVM-tested (`ScrollCollapseTest`); the chrome itself is phone-checked on both dashboards (2026-07-27).
 **Summary:** Scroll-Aware Shared Tab Chrome (`:bindx-common`)
-*   **One Chrome Primitive ([`AST-05.9`](#req-ast-05-9)):** The dashboard top bar is one shared component in `:bindx-common` (`ScrollAwareTopBar` + `ScrollCollapseState`), used by the BindX Hub (`HubDashboard`) and the Model Manager (`ManagerDashboard`), so both dashboards collapse identically. The chrome always reserves the status bar inset, so the tab row stays below the notification bar whether or not a header is present.
-*   **Proportional, Not Threshold:** Chrome state is a progress value from 0 (open) to 1 (collapsed), moved by gesture pixels across the chrome's own travel: `ScrollCollapse.TAB_TRAVEL_DP` (38 dp tab row) plus the header height the bar measures (about 102 dp on the Hub, tab row only in the Manager). The chrome renders at that fraction of its travel, so it starts moving on the first pixel of a scroll instead of all at once, and it claims its travel from a gesture *before* the list: chrome shrink pixels + list scroll pixels = finger pixels, so the row under the finger does not drift. Once the chrome is at either end of its travel every pixel belongs to the list. A tap on the already-selected tab eases it back to 0.
-*   **Direction:** Dragging content up (away from the top, negative `y` in `LazyListState` terms) raises progress; dragging content down (back toward the top, positive `y`) lowers it at the same rate. A downward delta the list cannot take means the list is already at its top, so the chrome is fully open. Progress is clamped at 0 and 1, and the keyboard (IME) forces full collapse.
-*   **At Full Progress:** The Hub `BindX` wordmark header has scrolled out of the top bar, the tab row is at `34 dp` instead of `72 dp`, the icon has faded out, each tab shows its name alone (13 sp shrink-to-fit), and the Models/Apps count badges are hidden (they clip at the collapsed height).
-*   **Sources:** The chrome moves on `NestedScrollSource.UserInput` (drag) and `SideEffect` (fling), the same test as FollowStream; pixels the list cannot take (a short list already at its top) still move the chrome. Compose 1.7 has no `ProgrammaticChange` source, so `SideEffect` also covers programmatic scroll — accepted: fling-driven collapse is worth more than excluding programmatic scroll (2026-07-27).
+*   **One Chrome Primitive ([`AST-05.9`](#req-ast-05-9)):** The dashboard top bar is one shared component in `:bindx-common` (`ScrollAwareTopBar` + `ScrollCollapseState`), used by the BindX Hub (`HubDashboard`) and the Model Manager (`ManagerDashboard`), so both dashboards collapse identically.
+    *   **Status inset:** The chrome always reserves the status bar inset, so the tab row stays below the notification bar whether or not a header is present.
+*   **Proportional, Not Threshold:** Chrome state is a progress value from 0 (open) to 1 (collapsed), moved by gesture pixels across the chrome's own travel.
+    *   **Travel:** `ScrollCollapse.TAB_TRAVEL_DP` (38 dp tab row) plus the header height the bar measures (about 102 dp on the Hub, tab row only in the Manager).
+    *   **Fraction:** The chrome renders at that fraction of its travel, so it starts moving on the first pixel of a scroll instead of all at once.
+    *   **Gesture split:** The chrome claims its travel from a gesture *before* the list: chrome shrink pixels + list scroll pixels = finger pixels, so the row under the finger does not drift.
+    *   **At an end:** Once the chrome is at either end of its travel every pixel belongs to the list.
+    *   **Reselect:** A tap on the already-selected tab eases it back to 0.
+*   **Direction:** Dragging content up (away from the top, negative `y` in `LazyListState` terms) raises progress. Dragging content down (back toward the top, positive `y`) lowers it at the same rate.
+    *   A downward delta the list cannot take means the list is already at its top, so the chrome is fully open.
+    *   Progress is clamped at 0 and 1.
+    *   The keyboard (IME) forces full collapse.
+*   **At Full Progress:**
+    *   The Hub `BindX` wordmark header has scrolled out of the top bar.
+    *   The tab row is at `34 dp` instead of `72 dp`.
+    *   The icon has faded out.
+    *   Each tab shows its name alone (13 sp shrink-to-fit).
+    *   The Models/Apps count badges are hidden (they clip at the collapsed height).
+*   **Sources:** The chrome moves on `NestedScrollSource.UserInput` (drag) and `SideEffect` (fling), the same test as FollowStream.
+    *   Pixels the list cannot take (a short list already at its top) still move the chrome.
+    *   Compose 1.7 has no `ProgrammaticChange` source, so `SideEffect` also covers programmatic scroll — accepted: fling-driven collapse is worth more than excluding programmatic scroll (2026-07-27).
 *   **Tab Content:** The icon block and the count badge are centered inside the tab, and the badge sits inside the icon block so the shrinking height cannot cut it off (badge hidden past half collapse, where it would clip).
+
+### AST-05.10 Web API Model Provisioning, Hub Sync & Tuning
+###### req-ast-05-10
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-10) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Model Manager UI provisioning form in Settings, dynamic 5th API tab navigation, Hub catalog sync, and API-specific tuning sheet.
+**Summary:** Web API Model Management, Hub Catalog Sync & API Tuning
+Comprehensive Web API model integration across Model Manager and BindX Hub:
+
+#### AST-05.10.1 Web API Model Provisioning Form & Settings UI
+###### req-ast-05-10-1
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-10-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** "Add Web API Model" in Model Manager Settings with protocol and auth inputs.
+**Summary:** Web API Model Provisioning Form & Settings UI
+*   **Web API Model Provisioning Form ([`AST-05.10.1`](#req-ast-05-10-1)):** Model Manager (`bindx-ui`) Settings tab provides a dedicated section titled **"Add Web API Model"**. Tapping it surfaces an input form to register external model endpoints:
+    *   *Form Fields:* Friendly **Name**, **Base URL** (`https://` required for non-LAN hosts; `http://` permitted only for local LAN / loopback addresses per [`SEC-04.8`](SPEC_SEC.md#req-sec-04-8)), **API Protocol** dropdown (`OpenAI Chat Completions`, `OpenAI Responses`, `Anthropic Messages`), optional **Models Path** override (defaulting per protocol conventions, e.g. `/v1/models`), and **Auth** (API key / bearer token stored securely in the Keystore vault per [`SEC-04.6`](SPEC_SEC.md#req-sec-04-6)).
+    *   *Selection Checklist & Add Confirmation:* Presents retrieved models in a checklist with all items selected by default. Tapping **"Add"** commits the selected models to the local database, syncs them to BindX Hub (`:bindx-service`), and immediately routes the user to the API tab.
+    *   *Endpoint Lifecycle Management:* Users can edit an endpoint's Base URL or API key, re-fetch/sync its model list, or remove individual API models or an entire endpoint from the API tab or Settings.
+
+#### AST-05.10.2 Tiered Metadata Parser & 4-Tier Modality Resolution
+###### req-ast-05-10-2
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-10-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Zero active probing invariant, prefix registry, honest default Text, fail-fast gating.
+**Summary:** Tiered Metadata Parser & Modality Resolution
+*   **Tiered Metadata Parser & Modality Resolution ([`AST-05.10.2`](#req-ast-05-10-2)):** Tapping **"Load models"** queries `{baseUrl}{modelsPath}` and normalizes the payload across disparate upstream schemas without performing active capability probing:
+    *   **Zero Active Probing Invariant:** BindX strictly forbids sending test inference requests (e.g. 1x1 image test tokens) during model discovery to prevent token consumption, 429 rate-limiting, and severe local LAN side effects (such as forced sequential model swapping in Ollama / LM Studio).
+    *   **Envelope Normalization:** Handles standard `data` array envelopes (OpenAI, Anthropic, OpenRouter) and `models` array envelopes (Gemini, stripping `models/` prefix from canonical IDs).
+    *   **4-Tier Modality Resolution Pipeline:**
+        *   *Tier 1 (Authoritative API Schema):* Ingests explicit schema fields when present (OpenRouter `architecture.input_modalities` / `output_modalities`, or local extended endpoints like LM Studio `/api/v0/models` `type == "vlm"`).
+        *   *Tier 2 (High-Confidence Static Registry):* Matches canonical model family prefixes against a lightweight bundled registry (`gemini-2*`, `gemini-3*`, `gpt-4o*`, `gpt-4.1*`, `gpt-5*`, `o3*`, `o4*`, `claude-3*`, `claude-4*`, `pixtral*`, `qwen2.5-vl*`, `qwen3-vl*`, `gemma-3*`, `gemma-4*`, `llama-4*`, `llava*`, `internvl*`, `minicpm-v*` → `Text + Vision`). Filters or tags non-chat endpoints (`text-embedding*`, `whisper*`, `tts-*`, `dall-e*`, `gpt-image*`, `sora*`).
+        *   *Tier 3 (Honest Default):* Unmatched or custom models (e.g. fine-tunes on private vLLM/llama-server) default strictly to `Text`. A model configured with default `Text` modality is **never** selectable or usable for integrated/coupled Vision or Speech-In in Spoke apps. Attaching Lane 3 vision frames or Lane 4 audio to a model that is not verified or explicitly configured for that modality is rejected fail-fast with `ERROR_BAD_REQUEST` (no silent pass-through).
+        *   *Tier 4 (Manual Override / On-Demand Probe):* Users can manually toggle modality chips (`Vision / Image Input`, `Audio Input`, `Reasoning / Thinking`) or trigger an explicit one-off test probe in `ModelTuningSheet` / Details Sheet. Only after a modality is explicitly detected or manually enabled by the user does BindX advertise that capability in `hasCapability()` and `getAvailableModelsJson()`, unlocking it for Spoke app selection and execution.
+    *   **Modality Provenance Attribution:** Tracks `modalitySource` (`API_SCHEMA`, `KNOWN_REGISTRY`, `DEFAULT_TEXT`, `USER_OVERRIDE`) to display subtle source tooltips in the details sheet without cluttering model cards.
+    *   **Context Window Resolution:** Resolves input context defensively: `context_length` → `inputTokenLimit` → `max_model_len` → `context_window` → prefix heuristic (`gpt-4o`/`o1`/`o3` → 128k–200k, `claude-3`/`claude-4` → 200k, `gemini-2`/`gemini-3` → 1M).
+    *   **Max Output Limit:** Extracts `outputTokenLimit` (Gemini) or `top_provider.max_completion_tokens` (OpenRouter) to bound the Max Tokens knob in `ModelTuningSheet`.
+    *   **Human-Readable Display Names:** Prefers `display_name` (Anthropic) / `displayName` (Gemini) / `name` (OpenRouter) over raw model slugs.
+    *   **Dynamic Capabilities Detection:** Parses `supported_parameters` (OpenRouter) and `topK`/`maxTemperature` (Gemini) to dynamically enable/hide Reasoning/Thinking budget and Top-K controls.
+    *   **Flexible Extra Metadata Map:** Ingests upstream provider metadata (`owned_by`, `pricing.prompt`/`pricing.completion`, `description`, `expiration_date`/`deprecated`) into a schemaless key-value map for card disclosure.
+
+#### AST-05.10.3 Dynamic 5th "API" Top Navigation Tab & Model Cards
+###### req-ast-05-10-3
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-10-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Placed right of Catalog; visible when >=1 API model configured; Catalog card parity.
+**Summary:** Dynamic 5th "API" Top Navigation Tab & Model Cards
+*   **Dynamic 5th "API" Top Navigation Tab ([`AST-05.10.3`](#req-ast-05-10-3)):**
+    *   *Placement & Visibility:* Positioned directly to the right of the **"Catalog"** tab in `ManagerDashboard`. The tab becomes visible once at least one external Web API endpoint or model is configured (and hides when none exist).
+    *   *API Model Cards:* Displays model cards matching the layout and visual structure of the local/market Catalog cards:
+        *   **Author:** Displays the friendly configured API Name.
+        *   **Model Name:** Displays the human-readable display title (with raw ID in detail/subtitle).
+        *   **Capabilities & Context:** Modality chips (`Text`, `Vision`) and resolved context window size.
+        *   **Card Metadata Badges & Details:** Displays pricing/tier clues (`$X / 1M tokens` or `Free Tier` chip where available), deprecation warnings (`expiration_date`), ownership (`owned_by`), and upstream description on the summary card and details sheet.
+
+#### AST-05.10.4 Hub Catalog Scan-Safe Persistence & Client Visibility
+###### req-ast-05-10-4
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-10-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** isCloud flag, SafModelLoader rescan immunity, ModelItemRow cloud badging, allowWebApi filtering.
+**Summary:** Hub Catalog Scan-Safe Persistence & Visibility
+*   **Hub Catalog Persistence & Client Visibility ([`AST-05.10.4`](#req-ast-05-10-4)):**
+    *   *Scan-Safe Persistence:* Web API models synced to `:bindx-service` are stored with a distinct origin/flag (`isCloud = true` / `format = "API"`) so `SafModelLoader` local directory rescans never overwrite or delete them.
+    *   *Hub Model Card (`ModelItemRow`):* Suppresses `"Sidecar Required"`, `"0 MB"`, and local shader cache badges; displays the **API Provider Name**, **Protocol**, **Context Window**, and a **`☁️ API`** target chip instead of `🟢 CPU/GPU/NPU`.
+    *   *Spoke App Filtering (`allowWebApi`):* `getAvailableModelsJson` and `hasCapability` include enabled Web API models for calling apps that have **Web API Access** enabled (on by default per [`SEC-04.7`](SPEC_SEC.md#req-sec-04-7)), and omit them completely when **Web API Access** is turned off for that app.
+
+#### AST-05.10.5 API-Specific Model Tuning Sheet & Knobs
+###### req-ast-05-10-5
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-10-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Modality override chip row, hardware knob suppression, token cap, Important! locks.
+**Summary:** API-Specific Model Tuning Sheet (`ModelTuningSheet`)
+*   **API-Specific Model Tuning Sheet ([`AST-05.10.5`](#req-ast-05-10-5)):**
+    *   *Header Actions:* Supports Enable/Disable toggle, friendly display alias rename ([`AST-05.7`](#req-ast-05-7)), **Remove API Model** (unregisters the model without file deletion), and **Edit Endpoint** deep-link to Model Manager.
+    *   *Hidden On-Device Controls:* Hides all local hardware and file-level sections (`Sidecar Required` notice, `CPU Threads`, `Hardware Acceleration` picker, `MTP Speculative Draft`, `Clear Unused Acceleration Cache`, and LMKD RAM budget warnings).
+    *   *Capabilities Override Chip Row (Tier 4 Escape Hatch):* Surfaces a selectable Capabilities chip row (`Vision / Image Input`, `Audio Input`, `Reasoning / Thinking`) initialized from Tiers 1–3. Users can manually toggle `Vision` or `Reasoning` for custom, unlisted, or private VLM endpoints; saving immediately updates `:bindx-service` capabilities (`hasCapability`, `getAvailableModelsJson`).
+    *   *Protocol-Aware Generation & Sampling Knobs:*
+        *   **Core Generation:** Keeps `Max Tokens` and `Thinking / Reasoning Budget` (mapped to `reasoning.effort` on OpenAI Responses and `thinking.budget_tokens` on Anthropic; hidden if unsupported by protocol) plus an optional **Context Truncation Cap** slider to bound prompt history tokens sent per turn.
+        *   **Sampling:** Keeps `Temperature` and `Top-P` across all protocols; hides `Top-K` for OpenAI Chat Completions and OpenAI Responses (which do not accept `top_k`) while keeping `Top-K` for Anthropic and Gemini.
+        *   **Parameter Locks (`Important!`):** Hub `Important!` locks on `Max Tokens`, `Temperature`, `Thinking Budget`, and System Instructions ([`AST-06.1`](#req-ast-06-1)) govern Web API requests identically to on-device models.
 
 ---
 

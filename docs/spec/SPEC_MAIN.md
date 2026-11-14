@@ -35,7 +35,7 @@ BindX enables zero-cloud on-device neural inference across Android applications 
 │                              │        │                                │
 │ • Model Catalog & Downloader │        │ • Floating Overlay Pill (Alert)│
 │ • Keystore API Vault         │        │ • Accessibility Tree Parser    │
-│ • Cloud Fallback (SEC-04)    │        │ • MediaProjection Screenshot   │
+│ • Web API Gateway (SEC-04)   │        │ • MediaProjection Screenshot   │
 │ • Recipe Setup (AST-04)      │        │ • Shizuku / Gesture Injection  │
 └──────────────────────────────┘        └────────────────────────────────┘
 
@@ -105,7 +105,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   [`SEC-01`](SPEC_SEC.md#req-sec-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-01): Zero-Internet Daemon Boundary (manifest exclusion of `INTERNET`, kernel-enforced socket block)[cite: [2](#cite-2), [3](#cite-3)].
 *   [`SEC-02`](SPEC_SEC.md#req-sec-02) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-02): Cryptographic Calling App Verification (`Binder.getCallingUid()` and SHA-256 certificate validation)[cite: [3](#cite-3)].
 *   [`SEC-03`](SPEC_SEC.md#req-sec-03) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-03): Dynamic Modality Consent Escalation (full-width bottom-sheet dialog; Session, 24h, or Always grants; per-app revocation)[cite: [2](#cite-2), [10](#cite-10)].
-*   [`SEC-04`](SPEC_SEC.md#req-sec-04) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-04): Signature Cloud Gateway Bridge (`org.bindx.manager.permission.BIND_CLOUD`, privacy badging). Web adapters (`SEC-04.1` Gemini, `SEC-04.2` OpenAI-compatible, including a LAN base URL) run in the manager. The daemon still has no `INTERNET` permission[cite: [3](#cite-3), [10](#cite-10)].
+*   [`SEC-04`](SPEC_SEC.md#req-sec-04) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-04): Signature Web API Gateway Bridge (`org.bindx.manager.permission.BIND_CLOUD`, per-app Web API Access filter on by default, privacy badging). Web adapters (`SEC-04.1` Gemini, `SEC-04.2` OpenAI-compatible, `SEC-04.3` OpenAI Responses, `SEC-04.4` Anthropic Messages, `https://` required outside local LAN) run in the manager. The daemon still has no `INTERNET` permission[cite: [3](#cite-3), [10](#cite-10)].
 *   [`SEC-05`](SPEC_SEC.md#req-sec-05) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-05): Hub Modality Permission Defaults (Settings toggle for grant-all vs ask-each modality)[cite: [5](#cite-5)].
 *   [`SEC-06`](SPEC_SEC.md#req-sec-06) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-06): Install-Time Opt-In Anonymous Telemetry & Hardened Model Manager Bridge (anonymized device/model performance metrics and crash logs; zero prompt/response leakage; strictly sent via Model Manager; zero internet in daemon).
 *   [`SEC-07`](SPEC_SEC.md#req-sec-07) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07): SDK-Owned Permission Revoke & Re-Ask Across Modalities (SDK detects had-granted-then-revoked, re-ask popup, fail-stop so never stuck Transcribing/Generating; apps degrade via regular SDK callback only; first-launch onboarding not SDK-owned)[cite: [5](#cite-5)].

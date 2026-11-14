@@ -42,11 +42,13 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 | **`TC-SEC-006`** | Web Route Adapters | Map BindX prompt to web chat API without giving daemon internet sockets. | See [Detailed Specification](#tc-sec-006-web-route-adapters--socketless-daemon-boundary) below. |
 
 #### TC-SEC-006: Web Route Adapters & Socketless Daemon Boundary
-* **Target Requirements:** `SEC-04.1`, `SEC-04.2`
-* **Verification Objective:** Map a BindX prompt onto a web chat API without giving the daemon process a network socket.
+* **Target Requirements:** `SEC-04.1`, `SEC-04.2`, `SEC-04.3`, `SEC-04.4`, `AST-05.10`
+* **Verification Objective:** Map a BindX prompt onto a web chat API without giving the daemon process a network socket, enforce `https://` outside local LAN, filter visibility via per-app Web API Access, and record identical Hub audit rows.
 * **Verification Assertions:**
   * **Gemini Adapter (Manager-Only):** Gemini `generateContent` with a free-tier key returns streamed `onToken` text and displays an amber cloud badge.
-  * **OpenAI-Compatible Adapter:** `POST {baseUrl}/v1/chat/completions` streams tokens against a LAN base URL without an API key.
+  * **OpenAI-Compatible Chat Completions & Responses (`SEC-04.2`, `SEC-04.3`):** `POST {baseUrl}/v1/chat/completions` and `POST {baseUrl}/v1/responses` stream tokens against a LAN base URL (`http://` allowed) or public host (`https://` required; non-LAN `http://` rejected).
+  * **Anthropic Messages (`SEC-04.4`):** `POST {baseUrl}/v1/messages` streams `content_block_delta` chunks into `onToken` and populates `InferenceStats`.
+  * **Per-App Web API Access Filter & Audit (`SEC-04`, `AST-05.10`):** Web API access is enabled by default for authorized spoke apps; toggling it off hides Web API models from `getAvailableModelsJson` / `hasCapability` for that app and rejects direct requests with `ERROR_FORBIDDEN`. Web API turns write Room `InferenceAuditLog` rows identically to on-device models without evicting warm native models.
   * **Daemon Security Boundary:** `aapt dump permissions` on packaged `bindx-service.apk` confirms `android.permission.INTERNET` remains completely absent.
 
 ---

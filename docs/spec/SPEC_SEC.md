@@ -73,18 +73,14 @@ Permissions to run inference are granular, modality-specific, and granted dynami
 
 ---
 
-## SEC-04 Cloud Fallback & Gateway Isolation
+## SEC-04 Web API Access & Gateway Isolation
 ###### req-sec-04
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-04) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SEC-004`](../TESTING.md#1-security--authentication-test-cases-sec)
-**Notes:** Secured by `BIND_CLOUD` permission. HTTP stays in the manager.[cite: [3](../TRACE.md#cite-3)]
+**Notes:** Secured by `BIND_CLOUD` permission. HTTP stays in the manager. Web API access is allowed by default per app and acts as a visibility and routing filter.[cite: [3](../TRACE.md#cite-3)]
 **Cites:** [cite: [3](../TRACE.md#cite-3)]
-**Summary:** Signature Cloud Gateway Bridge
-Cloud fallback inference is completely physically isolated from the runtime daemon:
-*   **Process & Package Separation:** Cloud networking is delegated entirely to the internet-enabled manager application (`org.bindx.manager` / `:bindx-ui`).
-*   **Signature Permission Bridge:** `CloudGatewayService` in `:bindx-ui` is exposed via a signature-level permission: `org.bindx.manager.permission.BIND_CLOUD`.
-*   **Prohibited Third-Party Cloud Binding:** Third-party spoke apps cannot bind to `CloudGatewayService` directly. Only `bindx-service`, signed with the identical developer certificate, can broker fallback requests when explicitly configured by the user.
-*   **Keystore Credential Vault:** Third-party API keys (Gemini, Claude, OpenAI) are encrypted in `EncryptedSharedPreferences` backed by the hardware-backed Android Keystore.
+**Summary:** Signature Web API Gateway Bridge & Per-App Access Filter
+Web API inference is physically isolated from the runtime daemon and governed as an explicit model access filter. All network I/O is delegated entirely to the internet-enabled manager application (`org.bindx.manager` / `:bindx-ui`), while the daemon has zero network permissions.
 
 ### SEC-04.1 Gemini Adapter
 ###### req-sec-04-1
@@ -92,18 +88,96 @@ Cloud fallback inference is completely physically isolated from the runtime daem
 **Tests:** [`TC-SEC-006`](../TESTING.md#1-security--authentication-test-cases-sec)
 **Notes:** Google AI free tier with cumulative monthly token cap. Key stays in the manager vault.
 **Summary:** Gemini generateContent Adapter
-*   **Gemini Adapter ([`SEC-04.1`](#req-sec-04-1)):** The manager maps `InferenceRequest` prompt, system prompt, temperature, and max tokens onto Gemini `generateContent` and streams text back as `onToken`. The Google AI free-tier key stays in the manager keystore. The daemon does not open a socket. The manager enforces a strict, configurable cumulative token cutoff counter (`gemini_free_tier_token_cap`, default enabled) tracking total monthly tokens in local encrypted preferences; once reached, requests fail fast with `ERROR_QUOTA_EXCEEDED` (429) to prevent unintended billing.
+*   **Gemini Adapter ([`SEC-04.1`](#req-sec-04-1)):** The manager maps `InferenceRequest` prompt, system prompt, multi-turn history, temperature, topP, topK, and max tokens onto Gemini `streamGenerateContent` and streams text back as `onToken`. The Google AI free-tier key stays in the manager keystore. The daemon does not open a socket. The manager enforces a strict, configurable cumulative token cutoff counter (`gemini_free_tier_token_cap`, default enabled) tracking total monthly tokens in local encrypted preferences; once reached, requests fail fast with `ERROR_QUOTA_EXCEEDED` (429) to prevent unintended billing.
 
 ### SEC-04.2 OpenAI-Compatible Adapter
 ###### req-sec-04-2
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SEC-006`](../TESTING.md#1-security--authentication-test-cases-sec)
-**Notes:** Configurable base URL, including a LAN host.
+**Notes:** Configurable base URL (`https://` required for non-LAN hosts; `http://` allowed for local LAN).
 **Summary:** OpenAI-Compatible Chat Completions Adapter
-*   **OpenAI-Compatible Adapter ([`SEC-04.2`](#req-sec-04-2)):** The manager posts `{baseUrl}/v1/chat/completions`. `baseUrl` is the public OpenAI host or a user-entered LAN address running an OpenAI-compatible server. A key is optional when the base URL is not the public host. Streamed chunks become `onToken`. The route is recorded as cloud, with the amber privacy badge.
+*   **OpenAI-Compatible Adapter ([`SEC-04.2`](#req-sec-04-2)):** The manager posts `{baseUrl}/v1/chat/completions` with structured `messages`, `temperature`, `top_p`, `max_tokens`, and `stream_options: {"include_usage": true}`. `baseUrl` is the public OpenAI host (`https://`) or a user-entered LAN address (`http://` or `https://`) running an OpenAI-compatible server. A key is optional when the base URL is a local LAN host. Streamed chunks become `onToken`, and usage metrics populate `InferenceStats`. The route is recorded as Web API / Cloud, with the amber privacy badge.
 *   **Subtle Privacy Badging:** Client applications must visually display source provenance:
     *   `🛡️ On-Device 100% Private`: Green chip (`#1B3828` background, `#81C784` text).
     *   `☁️ Internet / Cloud`: Amber chip (`#3E2723` background, `#FFB74D` text).
+
+### SEC-04.3 OpenAI Responses Adapter
+###### req-sec-04-3
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-006`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** OpenAI `/v1/responses` streaming endpoint adapter (`https://` required for non-LAN hosts).
+**Summary:** OpenAI Responses API Protocol Adapter
+*   **OpenAI Responses Adapter ([`SEC-04.3`](#req-sec-04-3)):** The manager maps `InferenceRequest` (`instructions`, structured multi-turn `input`, `temperature`, `top_p`, `max_output_tokens`, and optional `reasoning.effort` mapped from thinking tier) to the OpenAI `/v1/responses` API endpoint (`POST {baseUrl}/v1/responses`). Streams SSE `response.output_text.delta` events to `onToken` callbacks and `response.completed` usage counts to `InferenceStats` while maintaining client-side cloud provenance badging.
+
+### SEC-04.4 Anthropic Messages Adapter
+###### req-sec-04-4
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-006`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Anthropic `/v1/messages` streaming endpoint adapter (`https://` required for non-LAN hosts).
+**Summary:** Anthropic Messages Protocol Adapter
+*   **Anthropic Messages Adapter ([`SEC-04.4`](#req-sec-04-4)):** The manager transforms `InferenceRequest` payloads into Anthropic Messages API format (`POST {baseUrl}/v1/messages` with `x-api-key` and `anthropic-version`), including top-level `system` prompt separation, structured `messages`, `max_tokens`, `temperature`, `top_p`, `top_k`, optional extended `thinking.budget_tokens`, and SSE `content_block_delta` / `message_delta` streaming event mapping into `onToken` and `InferenceStats`. Routes through the signature-protected `CloudGatewayService` with cloud privacy badging.
+
+### SEC-04.5 Signature Permission Bridge & Process Isolation
+###### req-sec-04-5
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-04-5) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+**Tests:** [`TC-SEC-004`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Protected by `BIND_CLOUD` signature permission. Third-party direct binding prohibited.
+**Summary:** Signature Permission Bridge & Process Isolation
+*   **Process & Package Separation ([`SEC-04.5`](#req-sec-04-5)):** All network I/O is delegated entirely to the internet-enabled manager application (`org.bindx.manager` / `:bindx-ui`). The daemon process (`org.bindx.runtime` / `:bindx-service`) has zero network permissions.
+*   **Signature Permission Bridge:** `CloudGatewayService` in `:bindx-ui` is exposed via a signature-level permission: `org.bindx.manager.permission.BIND_CLOUD`.
+*   **Prohibited Third-Party Direct Binding:** Third-party spoke apps cannot bind to `CloudGatewayService` directly. Only `bindx-service`, signed with the identical developer certificate, can broker Web API requests.
+
+### SEC-04.6 Keystore Credential Vault
+###### req-sec-04-6
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-04-6) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+**Tests:** [`TC-SEC-004`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Encrypted in EncryptedSharedPreferences backed by hardware Keystore.
+**Summary:** Keystore Credential Vault
+*   **Keystore Credential Vault ([`SEC-04.6`](#req-sec-04-6)):** Third-party API keys and bearer tokens (Gemini, Anthropic, OpenAI, custom endpoints) are encrypted in `EncryptedSharedPreferences` backed by the hardware-backed Android Keystore. Raw keys are never stored in plaintext and never shared with spoke applications.
+
+### SEC-04.7 Per-App Web API Access Filter
+###### req-sec-04-7
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-7) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-006`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Replaces cloud fallback; allowed by default per app; acts as visibility and routing filter.
+**Summary:** Per-App Web API Access Filter (`allowWebApi`)
+*   **Per-App Web API Access Filter ([`SEC-04.7`](#req-sec-04-7)):**
+    *   Replaces the legacy "Cloud Fallback" concept with **Web API Access** (`allowWebApi`, defaulting to `true` when an app is authorized).
+    *   Acts as a visibility and routing filter per connected application in BindX Hub's **Apps** tab (laying the foundation for future per-app model allowlists and per-app tuning/system prompt overrides).
+    *   When **Allow Web API** is enabled for a spoke app, registered Web API models are included in `getAvailableModelsJson` / `hasCapability` and can be requested by that app.
+    *   When **Allow Web API** is disabled (`false`) for a spoke app, all Web API models are filtered out of `getAvailableModelsJson` and `hasCapability` for that caller (invisible to the spoke app), and any direct `streamInference` request targeting a Web API model from that caller is rejected with `ERROR_FORBIDDEN`.
+
+### SEC-04.8 Transport Security & HTTPS LAN Exemption
+###### req-sec-04-8
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-8) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-006`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** HTTPS mandatory outside local LAN / loopback addresses.
+**Summary:** Transport Security & HTTPS LAN Exemption
+*   **Transport Security ([`SEC-04.8`](#req-sec-04-8)):**
+    *   Public and remote internet Base URLs must use `https://`.
+    *   Plaintext `http://` is permitted strictly for local LAN / loopback addresses (`localhost`, `127.0.0.1`, RFC 1918 private IPv4 ranges `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, link-local `169.254.0.0/16`, IPv6 loopback/unique-local, and `.local` mDNS hosts). Non-LAN `http://` URLs are rejected in the Model Manager form and inside `CloudGatewayService`.
+
+### SEC-04.9 Identical Hub Audit Logging & Multi-Turn Context Replay
+###### req-sec-04-9
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-9) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-006`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Room InferenceAuditLog parity and multi-turn structured turn forwarding.
+**Summary:** Room Audit Logging & Multi-Turn Replay Parity
+*   **Identical Hub Audit Logging & Multi-Turn Context Replay ([`SEC-04.9`](#req-sec-04-9)):**
+    *   Every Web API inference turn brokered through `BindXService` writes an `InferenceAuditLog` row in the daemon's Room database identically to local native models (`routeUsed = "☁️ <API Name> (<Model Name>)"`, prompt/completion tokens from API usage metadata, duration, session/branch IDs, and applied parameters), governed by the same user privacy/Inspector retention settings.
+    *   Multi-turn conversation history is reconstructed by `BindXService` from `SessionCache` / `AuditReplayRow` and forwarded as structured turns (`system`, `user`, `assistant`) across the `BIND_CLOUD` bridge so protocol adapters format native `messages` / `input` arrays rather than raw local chat-template strings.
+
+### SEC-04.10 Non-Evicting Status Lifecycle & Cancellation Propagation
+###### req-sec-04-10
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-10) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-006`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** No RAM staging, no native worker eviction, HTTP cancel propagation.
+**Summary:** Non-Evicting Status Lifecycle & Cancellation Propagation
+*   **Non-Evicting Lifecycle & Status Events ([`SEC-04.10`](#req-sec-04-10)):**
+    *   Invoking or preloading a Web API model never runs on-device RAM staging (`InferenceMemoryStaging`), never evicts or kills a warm `:inference_worker` native model, never acquires the local native `executionMutex`, and never lists the Web API model in `getResidentModalities()` or Keep-Warm foreground notifications.
+    *   `BindXClient.load()` / `loadModel()` on a Web API model succeeds immediately as a fast no-op (`IDLE` + `InferenceStats("STOP", 0, 0, 0)`).
+    *   During `streamInference`, Web API turns skip `LOADING_WEIGHTS (1)` and `COMPILING_SHADERS (2)`, emitting `WARMING_UP (3)` while awaiting HTTP Time-To-First-Token (TTFT), `onPrefill(promptTokens, ttftMs)` and `GENERATING (4)` on the first streamed token, and `IDLE (0)` on completion.
+    *   `cancelInference(requestId)` propagates across `CloudGatewayService` to cancel the in-flight OkHttp call immediately.
 
 ---
 
@@ -211,7 +285,7 @@ A core architectural law of the BindX platform:
 > *"If an app uses AI, it must do it all through BindX so everything can be logged, audited, and controlled. Direct client-side bypass to cloud models is strictly prohibited."*
 
 *   **Anti-Pattern (Cloud Bypass):** A spoke application embedding its own cloud API keys or network client to query external cloud LLMs directly. This evades daemon consent, bypasses token quotas, breaks audit logging, and destroys offline guarantees.
-*   **Authorized Fallback:** Cloud fallback must route through `BindXService`, which delegates to `CloudGatewayService` across signature AIDL only if user policy allows it. All prompt and route metadata are recorded in the local Room audit log (`AuditLogEntity`).
+*   **Authorized Web API Routing:** Web API inference must route through `BindXService`, which delegates to `CloudGatewayService` across signature AIDL only when the calling application has **Web API Access** enabled (`allowWebApi = true`, allowed by default). When disabled for an app, Web API models are invisible to that app and cannot be requested. All prompt, token usage, and route metadata are recorded in the local Room audit log (`InferenceAuditLog`) identically to on-device models.
 *   **Permissible Edge Exception (<5 MB):** Ultra-compact micro-models running locally inside the spoke client process strictly for pre-IPC sensor gating (such as Silero VAD for silence suppression) are permitted without routing through the daemon.
 *   **Zero Incentive for Private Runtimes:** The client SDK and daemon APIs are designed to be as simple as cloud clients (`prompt(text)` + collect tokens) while offering full parameter overrides, eliminating any motivation for spoke developers to bundle duplicate `llama.cpp` binaries or redundant GGUF weights.
 
