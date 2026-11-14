@@ -92,8 +92,8 @@ object ApiModelMetadataParser {
             val modelId = rawId.removePrefix("models/")
             val lowerId = modelId.lowercase(Locale.US)
 
-            // Filter out known non-chat endpoints (embeddings, tts, stt, image gen only)
-            if (NON_CHAT_PREFIXES.any { lowerId.startsWith(it) }) {
+            // Filter out pure embedding endpoints
+            if (lowerId.contains("embedding")) {
                 continue
             }
 
@@ -194,13 +194,36 @@ object ApiModelMetadataParser {
             }
         }
 
+        // Schema task detection (e.g. Unsloth / Hugging Face / LM Studio)
+        val task = item.optString("task").lowercase(Locale.US)
+        if (task.contains("speech-recognition") || task.contains("stt") || item.has("audio_workflows")) {
+            return Pair(setOf("AUDIO"), ModalitySource.API_SCHEMA)
+        }
+        if (task.contains("image-generation") || task.contains("text-to-image") || task.contains("diffusion")) {
+            return Pair(setOf("IMAGE"), ModalitySource.API_SCHEMA)
+        }
+
         // LM Studio extended schema: type == "vlm"
         if (item.optString("type").equals("vlm", ignoreCase = true)) {
             return Pair(setOf("TEXT", "IMAGE"), ModalitySource.API_SCHEMA)
         }
 
         // Tier 2: High-Confidence Static Registry
-        if (KNOWN_VISION_PREFIXES.any { lowerId.startsWith(it) }) {
+        // Check for STT / Audio
+        if (lowerId.contains("whisper") || lowerId.contains("audio")) {
+            return Pair(setOf("AUDIO"), ModalitySource.KNOWN_REGISTRY)
+        }
+
+        // Check for Image Gen / Diffusion
+        if (lowerId.contains("sd-") || lowerId.contains("diffusion") || lowerId.contains("flux") || lowerId.contains("dall-e")) {
+            return Pair(setOf("IMAGE"), ModalitySource.KNOWN_REGISTRY)
+        }
+
+        // Check for Vision / VLM (prefix or substring like "-vl", "-vision", or family prefixes)
+        val cleanSlug = lowerId.substringAfterLast("/")
+        if (KNOWN_VISION_PREFIXES.any { cleanSlug.startsWith(it) || lowerId.startsWith(it) } ||
+            lowerId.contains("-vl") || lowerId.contains("-vision") || lowerId.contains("omni") || lowerId.contains("llava")
+        ) {
             return Pair(setOf("TEXT", "IMAGE"), ModalitySource.KNOWN_REGISTRY)
         }
 
