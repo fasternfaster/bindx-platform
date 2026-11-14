@@ -202,13 +202,16 @@ class BindXService : Service() {
                         }
                         put("contextWindow", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx))
                         put("maxImageEdge", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveVisionMaxEdge(tuningPrefs, m.modelId))
-                        val format = org.bindx.runtime.ui.models.detectModelFormat(m.fileUriString, m.modality)
+                        val isCloud = m.isCloud || m.fileUriString.startsWith("webapi://")
+                        put("isCloud", isCloud)
+                        put("providerName", m.providerName)
+                        val format = if (isCloud) "API" else org.bindx.runtime.ui.models.detectModelFormat(m.fileUriString, m.modality)
                         put("format", format)
                         // Saved acceleration setting as the concrete backend a load runs on (GPU / NPU / CPU, never AUTO).
                         val ggufGpu = format.equals("GGUF", ignoreCase = true) && org.bindx.runtime.engine.LlamaGpuSupport.isAvailable()
                         put(
                             "acceleration",
-                            org.bindx.runtime.ui.models.contextLoadAccelerator(
+                            if (isCloud) "" else org.bindx.runtime.ui.models.contextLoadAccelerator(
                                 m.fileUriString,
                                 org.bindx.runtime.ui.models.ModelTuningPrefs.resolveAccelerationPreference(tuningPrefs, m.modelId, format, ggufGpu),
                             ).name,

@@ -243,7 +243,7 @@ fun BenchmarkCandidateDropdownSelector(
                                     BindXModelCard(
                                         name = model.displayName,
                                         detail = playgroundDetail(model),
-                                        formatLabel = model.format,
+                                        formatLabel = if (model.isCloud) "" else model.format,
                                         formatIcon = null,
                                         outlineColor = modalityOutlineColor(model.modality, model.modalitiesCsv),
                                         onClick = {
@@ -256,8 +256,25 @@ fun BenchmarkCandidateDropdownSelector(
                                         strokeWidth = if (isSelected) 2.dp else 1.dp,
                                         nameColor = Color.White,
                                         detailColor = Color(0xFFAAAAAA),
-                                        tier = model.tier,
+                                        tier = if (model.isCloud) "" else model.tier,
                                         modality = { PlaygroundListBadge(model) },
+                                        line2Extra = if (model.isCloud) {
+                                            {
+                                                Surface(
+                                                    shape = RoundedCornerShape(4.dp),
+                                                    color = Color(0xFF10283A),
+                                                    border = BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.5f)),
+                                                ) {
+                                                    Text(
+                                                        text = "☁️ API",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFF80D8FF),
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                        } else null,
                                     )
                                 }
                         }

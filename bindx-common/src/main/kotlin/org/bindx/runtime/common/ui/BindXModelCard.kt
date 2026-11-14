@@ -254,7 +254,12 @@ fun formatExplainer(format: String): Pair<String, String> = when (format.trim().
     "ONNX" -> "ONNX Runtime" to "ONNX is an open format built to accelerate machine learning across diverse mobile chipsets, NPUs, and GPUs."
     "SAFETENSORS" -> "SafeTensors Format" to "SafeTensors is a secure, zero-copy storage format for neural network tensors, preventing arbitrary code execution during loading."
     "PLATFORM" -> "Platform System Engine" to "Platform engines utilize Android's built-in system speech services, running on-device without loading separate neural network weights."
-    else -> "$format Format" to "$format is an on-device model serialization format executed by the local inference engine."
+    "API", "WEB API" -> "Web API Endpoint" to "This model is hosted remotely and accessed over a secure Web API protocol via the zero-internet daemon gateway."
+    else -> if (format.contains("API", ignoreCase = true) || format.contains("OpenAI", ignoreCase = true) || format.contains("Anthropic", ignoreCase = true) || format.contains("Gemini", ignoreCase = true)) {
+        "$format Protocol" to "This model is hosted remotely and accessed over $format via the zero-internet daemon gateway."
+    } else {
+        "$format Format" to "$format is an on-device model serialization format executed by the local inference engine."
+    }
 }
 
 fun tierExplainer(tier: String): Pair<String, String> = when (tier.trim().lowercase()) {

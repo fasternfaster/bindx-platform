@@ -1005,8 +1005,8 @@ fun ManagerDashboard(
                                 }
                                 currentTab = ManagerTab.TEST_WORKSPACE
                             },
-                            onTuneInHub = {
-                                BindXClient.openBindX(context)
+                            onTuneInHub = { apiModel ->
+                                BindXClient.openModelTuning(context, apiModel.modelId)
                             },
                         )
                     }
@@ -1154,7 +1154,7 @@ fun ManagerDashboard(
                             currentTab = ManagerTab.TEST_WORKSPACE
                         },
                         onTuneInHub = {
-                            BindXClient.openBindX(context)
+                            BindXClient.openModelTuning(context, openApiDetails.modelId)
                         },
                         onRemove = {
                             app.webApiRepo.removeModel(openApiDetails.endpointId, openApiDetails.modelId)
@@ -1195,7 +1195,7 @@ fun ManagerDashboard(
                             currentTab = ManagerTab.TEST_WORKSPACE
                         },
                         onTuneInHub = {
-                            BindXClient.openBindX(context)
+                            BindXClient.openModelTuning(context, detailsModel.id)
                         },
                     )
                 }

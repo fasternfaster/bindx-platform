@@ -88,6 +88,12 @@ interface LocalModelDao {
         available: Boolean,
     )
 
+    @Query("SELECT * FROM local_models WHERE isCloud = 1")
+    suspend fun getCloudModels(): List<LocalModelEntity>
+
+    @Query("DELETE FROM local_models WHERE isCloud = 0")
+    suspend fun clearNonCloudModels()
+
     @Query("DELETE FROM local_models")
     suspend fun clearAll()
 }

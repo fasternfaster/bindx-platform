@@ -96,8 +96,11 @@ fun ModelTuningSheet(
     onToggleEnabled: ((LocalModelEntity, Boolean) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val isCloud = model.isCloud || model.fileUriString.startsWith("webapi://")
     LaunchedEffect(model.modelId) {
-        ModelFileDigest.schedule(app, listOf(model))
+        if (!isCloud) {
+            ModelFileDigest.schedule(app, listOf(model))
+        }
     }
     val prefs = ModelTuningPrefs.prefs(app)
     val deviceDefaultThreads = remember { defaultCpuThreads() }
@@ -480,36 +483,40 @@ fun ModelTuningSheet(
                             )
                         }
                         val compatibility = optReport.takeIf {
-                            it.tier == OptimizationTier.SUB_OPTIMAL_FALLBACK
+                            !isCloud && it.tier == OptimizationTier.SUB_OPTIMAL_FALLBACK
                         }
-                        ModelCompatibilityNotice(
-                            badge = compatibility?.badge,
-                            message = compatibility?.userMessage,
-                        )
-                        val missingMeta = remember(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString) {
-                            missingRequiredMetadata(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString)
+                        if (compatibility != null) {
+                            ModelCompatibilityNotice(
+                                badge = compatibility.badge,
+                                message = compatibility.userMessage,
+                            )
                         }
-                        val isSidecarRequired = unclassified || missingMeta.isNotEmpty()
-                        ModelClassificationNotice(
-                            unclassified = unclassified,
-                            missingValues = missingMeta,
-                            onGenerateSidecar = {
-                                val targetMod = if (Modality.isUsable(selectedModality)) selectedModality else "TEXT_LLM"
-                                val targetCtx = if (contextSize > 0) contextSize else 2048
-                                val res = org.bindx.runtime.storage.SidecarGenerator.generateSidecar(
-                                    context = app,
-                                    fileUriString = model.fileUriString,
-                                    modality = targetMod,
-                                    contextWindow = targetCtx,
-                                    tier = model.tier,
-                                )
-                                if (res.success) {
-                                    Toast.makeText(app, "Sidecar JSON generated. Rescan folder to index.", Toast.LENGTH_LONG).show()
-                                } else {
-                                    Toast.makeText(app, "Error generating sidecar: ${res.error}", Toast.LENGTH_LONG).show()
-                                }
-                            },
-                        )
+                        val missingMeta = remember(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString, isCloud) {
+                            if (isCloud) emptyList() else missingRequiredMetadata(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString)
+                        }
+                        val isSidecarRequired = !isCloud && (unclassified || missingMeta.isNotEmpty())
+                        if (!isCloud) {
+                            ModelClassificationNotice(
+                                unclassified = unclassified,
+                                missingValues = missingMeta,
+                                onGenerateSidecar = {
+                                    val targetMod = if (Modality.isUsable(selectedModality)) selectedModality else "TEXT_LLM"
+                                    val targetCtx = if (contextSize > 0) contextSize else 2048
+                                    val res = org.bindx.runtime.storage.SidecarGenerator.generateSidecar(
+                                        context = app,
+                                        fileUriString = model.fileUriString,
+                                        modality = targetMod,
+                                        contextWindow = targetCtx,
+                                        tier = model.tier,
+                                    )
+                                    if (res.success) {
+                                        Toast.makeText(app, "Sidecar JSON generated. Rescan folder to index.", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        Toast.makeText(app, "Error generating sidecar: ${res.error}", Toast.LENGTH_LONG).show()
+                                    }
+                                },
+                            )
+                        }
                         ModelModalityField(
                             selectedModality = selectedModality,
                             expanded = modalityMenuExpanded,
@@ -527,6 +534,8 @@ fun ModelTuningSheet(
                             sidecarNames = sidecarNames,
                             contextWindow = model.contextWindow,
                             isSidecarRequired = isSidecarRequired,
+                            isCloud = isCloud,
+                            providerName = model.providerName,
                         )
                         val sections = tuningSheetSections(
                             textLikeSampling = isTextLikeSampling,

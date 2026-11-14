@@ -63,6 +63,10 @@ data class LocalModelEntity(
     /** The model's own sampling defaults from its GGUF header (`general.sampling.temp` / `.top_k`); null when absent. */
     val defaultTemperature: Float? = null,
     val defaultTopK: Int? = null,
+    /** Whether this model routes across external Web API / Cloud endpoints (AST-05.10.4). */
+    val isCloud: Boolean = false,
+    /** External Web API provider / author name (e.g. OpenAI, Anthropic, OpenRouter, LM Studio). */
+    val providerName: String = "",
 )
 
 /**

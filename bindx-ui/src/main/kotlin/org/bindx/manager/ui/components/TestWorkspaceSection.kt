@@ -249,7 +249,7 @@ fun TestWorkspaceSection(
                                         BindXModelCard(
                                             name = model.displayName,
                                             detail = playgroundDetail(model),
-                                            formatLabel = model.format,
+                                            formatLabel = if (model.isCloud) "" else model.format,
                                             formatIcon = null,
                                             outlineColor = modalityOutlineColor(model.modality, model.modalitiesCsv),
                                             onClick = {
@@ -259,8 +259,25 @@ fun TestWorkspaceSection(
                                             },
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                             selected = model.id == selectedModel?.id,
-                                            tier = model.tier,
+                                            tier = if (model.isCloud) "" else model.tier,
                                             modality = { PlaygroundListBadge(model) },
+                                            line2Extra = if (model.isCloud) {
+                                                {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(4.dp),
+                                                        color = Color(0xFF10283A),
+                                                        border = BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.5f)),
+                                                    ) {
+                                                        Text(
+                                                            text = "☁️ API",
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = Color(0xFF80D8FF),
+                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                                        )
+                                                    }
+                                                }
+                                            } else null,
                                         )
                                     }
                                 }
@@ -669,6 +686,7 @@ internal fun modalityFace(tag: String?): ModalityFace = when (tag?.trim()?.upper
 }
 
 internal fun playgroundDetail(model: PlaygroundModel): String = when {
+    model.isCloud -> if (model.providerName.isNotBlank()) model.providerName else "Web API"
     model.sizeBytes > 0L -> "${model.sizeMb} MB"
     model.format == "PLATFORM" -> "System"
     else -> ""

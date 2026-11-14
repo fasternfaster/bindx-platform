@@ -14,8 +14,11 @@ import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.TokenPipeHelper
+import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.cloud.CloudStreamer
 import org.bindx.manager.cloud.KeyStoreVault
+import org.json.JSONArray
+import org.json.JSONObject
 
 class CloudGatewayService : Service() {
     private val httpClient by lazy {
@@ -39,9 +42,48 @@ class CloudGatewayService : Service() {
             override fun hasCapability(
                 modality: String,
                 minTier: String,
-            ): Boolean = modality == Modality.TEXT_LLM && vault.hasApiKey("GEMINI")
+            ): Boolean {
+                val app = applicationContext as? ModelManagerApp ?: return false
+                val registered = app.webApiRepo.registeredModels.value
+                val targetModality = modality.trim().uppercase()
+                return registered.any { m ->
+                    m.supportedModalities.any { it.equals(targetModality, ignoreCase = true) } ||
+                        (targetModality in listOf("TEXT_LLM", "TEXT") && m.supportedModalities.any { it.equals("TEXT", ignoreCase = true) })
+                }
+            }
 
-            override fun getAvailableModelsJson(modality: String): String = """[{"id":"gemini-2.5-flash","modality":"TEXT_LLM","tier":"LARGE","isCloud":true}]"""
+            override fun getAvailableModelsJson(modality: String): String {
+                val app = applicationContext as? ModelManagerApp ?: return "[]"
+                val registered = app.webApiRepo.registeredModels.value
+                val endpoints = app.webApiRepo.endpoints.value.associateBy { it.id }
+                val targetModality = modality.trim().uppercase()
+                val filtered = registered.filter { m ->
+                    targetModality.isEmpty() ||
+                        m.supportedModalities.any { it.equals(targetModality, ignoreCase = true) } ||
+                        (targetModality in listOf("TEXT_LLM", "TEXT") && m.supportedModalities.any { it.equals("TEXT", ignoreCase = true) })
+                }
+
+                val array = JSONArray()
+                for (m in filtered) {
+                    val ep = endpoints[m.endpointId]
+                    val provider = ep?.name ?: m.author
+                    val obj = JSONObject().apply {
+                        put("id", m.modelId)
+                        put("displayName", m.displayName)
+                        put("modality", if (m.supportedModalities.any { it.equals("IMAGE", ignoreCase = true) }) "VISION" else "TEXT_LLM")
+                        put("tier", "LARGE")
+                        put("sizeBytes", 0L)
+                        put("format", "API")
+                        put("isCloud", true)
+                        put("providerName", provider)
+                        put("contextWindow", m.contextWindow)
+                        put("endpointId", m.endpointId)
+                        put("modalitiesCsv", m.supportedModalities.joinToString(","))
+                    }
+                    array.put(obj)
+                }
+                return array.toString()
+            }
 
             override fun streamInference(
                 request: InferenceRequest,

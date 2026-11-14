@@ -16,10 +16,14 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="org.bindx.permission.READ_MODEL_FOLDER" />
+    <uses-permission android:name="org.bindx.manager.permission.BIND_CLOUD" />
 
     <!-- Same definition as bindx-ui. Both apps are signed together, so either may be installed first. -->
     <permission
         android:name="org.bindx.permission.READ_MODEL_FOLDER"
+        android:protectionLevel="signature" />
+    <permission
+        android:name="org.bindx.manager.permission.BIND_CLOUD"
         android:protectionLevel="signature" />
 
     <!-- Query BindX Manager and client Spoke apps -->
@@ -55,6 +59,7 @@
         <!-- Main Dashboard: model folder picker, connected apps, modality switches, audit log -->
         <activity
             android:name=".ui.MainActivity"
+            android:launchMode="singleTop"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

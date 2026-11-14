@@ -74,9 +74,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun readTuneRequest(intent: Intent?) {
-        val modelId = intent?.getStringExtra(org.bindx.client.BindXClient.EXTRA_TUNE_MODEL_ID) ?: return
+        val modelId = intent?.getStringExtra(org.bindx.client.BindXClient.EXTRA_TUNE_MODEL_ID)
+            ?: intent?.getStringExtra("EXTRA_TUNE_MODEL_ID")
+            ?: return
         tuneModelIdState.value = modelId
-        tuneFocusState.value = intent.getStringExtra(org.bindx.client.BindXClient.EXTRA_TUNE_FOCUS)
+        tuneFocusState.value = intent?.getStringExtra(org.bindx.client.BindXClient.EXTRA_TUNE_FOCUS)
+            ?: intent?.getStringExtra("EXTRA_TUNE_FOCUS")
     }
 
     private fun isAppInstalled(packageName: String): Boolean = try {

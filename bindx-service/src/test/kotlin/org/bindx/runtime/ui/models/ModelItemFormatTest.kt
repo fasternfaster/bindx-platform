@@ -205,4 +205,9 @@ class ModelItemFormatTest {
         val (npuOnlyChip, _) = formatCompactHardwareTarget(npuOnly)
         assertEquals("🟢 NPU", npuOnlyChip)
     }
+
+    @Test
+    fun `detectModelFormat resolves Web API URI to API format`() {
+        assertEquals("API", detectModelFormat("webapi://endpoint-1/gpt-4o"))
+    }
 }

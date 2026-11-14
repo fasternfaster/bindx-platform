@@ -184,13 +184,26 @@ fun HubDashboard(
         }
     }
 
-    // Deep link from a spoke app (e.g. the max-token truncation notice): open this model's tuning sheet on one control.
+    // Deep link from a spoke app or Model Manager (e.g. the max-token truncation notice or Tune in Hub): open this model's tuning sheet.
     LaunchedEffect(requestedTuneModelId, models) {
         val id = requestedTuneModelId ?: return@LaunchedEffect
-        val target = models.firstOrNull { it.modelId == id } ?: return@LaunchedEffect
-        tuneFocus = requestedTuneFocus
-        modelToTune = target
-        onClearRequestedTune()
+        val target = models.firstOrNull {
+            it.modelId.equals(id, ignoreCase = true) ||
+                it.displayName.equals(id, ignoreCase = true) ||
+                it.fileUriString.endsWith("/$id", ignoreCase = true) ||
+                (it.isCloud && it.fileUriString.contains(id, ignoreCase = true))
+        }
+        if (target != null) {
+            pagerState.scrollToPage(HubTab.MODELS.ordinal)
+            tuneFocus = requestedTuneFocus
+            modelToTune = target
+            onClearRequestedTune()
+        } else {
+            // If model is not yet in Room DB, trigger a sync to pull external cloud models
+            withContext(Dispatchers.IO) {
+                app.syncCloudModels()
+            }
+        }
     }
 
     if (modelToTune != null) {

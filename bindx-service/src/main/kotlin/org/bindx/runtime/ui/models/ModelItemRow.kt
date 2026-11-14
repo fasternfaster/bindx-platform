@@ -103,12 +103,13 @@ fun ModelItemRow(
         SafModelLoader.getModelCacheSizeBytes(context, model)
     }
 
-    val missingMeta = remember(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString) {
-        missingRequiredMetadata(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString)
+    val isCloud = model.isCloud || model.fileUriString.startsWith("webapi://")
+    val missingMeta = remember(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString, isCloud) {
+        if (isCloud) emptyList() else missingRequiredMetadata(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString)
     }
-    val isSidecarRequired = unclassified || missingMeta.isNotEmpty()
-    val isCacheRequired = remember(model.fileUriString, optReport, cacheBytes) {
-        isModelCacheRequired(
+    val isSidecarRequired = !isCloud && (unclassified || missingMeta.isNotEmpty())
+    val isCacheRequired = remember(model.fileUriString, optReport, cacheBytes, isCloud) {
+        !isCloud && isModelCacheRequired(
             fileUriString = model.fileUriString,
             optReportBadge = optReport.badge,
             cacheBytes = cacheBytes,
@@ -116,35 +117,50 @@ fun ModelItemRow(
     }
     var showCacheExplanation by remember { mutableStateOf(false) }
 
-    val sizeText = "${model.sizeBytes / (1024 * 1024)} MB"
-    val cacheText = if (cacheBytes > 0) " • ${cacheBytes / (1024 * 1024)} MB cache" else ""
+    val sizeText = if (isCloud) "" else "${model.sizeBytes / (1024 * 1024)} MB"
+    val cacheText = if (!isCloud && cacheBytes > 0) " • ${cacheBytes / (1024 * 1024)} MB cache" else ""
     val ctxText = if (model.contextWindow > 0 && model.modality != Modality.STT && model.modality != Modality.TTS) {
         val formattedCtx = if (model.contextWindow >= 1024 && model.contextWindow % 1024 == 0) {
             "${model.contextWindow / 1024}K"
         } else {
             "${model.contextWindow}"
         }
-        " • $formattedCtx ctx"
+        if (isCloud) "$formattedCtx ctx" else " • $formattedCtx ctx"
     } else {
         ""
     }
-    val targetBadgeText = if (isDisabled) {
+    val targetBadgeText = if (isCloud) {
+        "☁️ API"
+    } else if (isDisabled) {
         compactTargetBadge.replace("🟢", "⚪").replace("🟡", "⚪")
     } else {
         compactTargetBadge
     }
-    val targetBadgeColor = if (isDisabled) Color(0xFF757575) else compactTargetColor
+    val targetBadgeColor = if (isCloud) {
+        if (model.classificationError != null) Color(0xFFFFB74D) else Color(0xFF80D8FF)
+    } else if (isDisabled) {
+        Color(0xFF757575)
+    } else {
+        compactTargetColor
+    }
     val stateStroke = when {
         unclassified -> Color(0xFFFFB74D).copy(alpha = 0.5f)
         isDisabled -> Color(0xFF2E2E2E)
         else -> null
     }
 
+    val displayDetail = if (isCloud) {
+        val providerPart = if (model.providerName.isNotBlank()) model.providerName else "Web API"
+        if (ctxText.isNotBlank()) "$providerPart • $ctxText" else providerPart
+    } else {
+        model.classificationError ?: "$sizeText$cacheText$ctxText"
+    }
+
     BindXModelCard(
         name = model.displayName,
-        detail = model.classificationError ?: "$sizeText$cacheText$ctxText",
-        formatLabel = formatLabel,
-        formatIcon = painterResource(mapFormatToIcon(formatLabel)),
+        detail = displayDetail,
+        formatLabel = if (isCloud) "" else formatLabel,
+        formatIcon = if (isCloud) null else painterResource(mapFormatToIcon(formatLabel)),
         outlineColor = modalityOutlineColor(model.modality, model.modalitiesCsv),
         onClick = { onClick(model) },
         modifier = modifier.alpha(if (isDisabled) 0.6f else 1f),
@@ -285,6 +301,7 @@ fun ModelItemRow(
 }
 
 internal fun detectModelFormat(fileUriString: String, modality: String? = null): String {
+    if (fileUriString.startsWith("webapi://")) return "API"
     val clean = fileUriString.lowercase().trimEnd('/')
     val leaf = clean.substringAfterLast('/').substringAfterLast('\\')
     val hasKnownWeightExt = listOf(

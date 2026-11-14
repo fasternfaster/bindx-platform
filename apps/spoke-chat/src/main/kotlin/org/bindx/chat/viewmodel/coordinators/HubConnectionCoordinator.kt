@@ -174,14 +174,15 @@ class HubConnectionCoordinator(
                             name = m.displayName,
                             modality = m.modality,
                             tier = m.tier,
-                            sizeText = formatBytes(m.sizeBytes),
+                            sizeText = if (m.isCloud) "" else formatBytes(m.sizeBytes),
                             isCurrent = false,
-                            isCloud = false,
+                            isCloud = m.isCloud,
                             note =
-                                when (m.modality) {
-                                    Modality.TEXT_TO_IMAGE -> "Text-to-Image Diffusion • 512x512"
-                                    Modality.TTS -> "Neural Voice • 22.05 kHz American English"
-                                    Modality.STT -> SpeechInCatalog.noteForMode(resolvedStt)
+                                when {
+                                    m.isCloud -> if (m.providerName.isNotBlank()) "☁️ ${m.providerName}" else "☁️ Web API"
+                                    m.modality == Modality.TEXT_TO_IMAGE -> "Text-to-Image Diffusion • 512x512"
+                                    m.modality == Modality.TTS -> "Neural Voice • 22.05 kHz American English"
+                                    m.modality == Modality.STT -> SpeechInCatalog.noteForMode(resolvedStt)
                                     else -> if (m.isResident) "Active in RAM • Zero Latency" else "100% On-Device • Private & Offline"
                                 },
                             sizeBytes = m.sizeBytes,

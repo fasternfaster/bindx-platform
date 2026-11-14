@@ -24,6 +24,8 @@ data class PlaygroundModel(
     val acceleration: String = "",
     /** STT only: "streaming" or "batch" from the daemon (A15); empty when not reported. */
     val sttMode: String = "",
+    val isCloud: Boolean = false,
+    val providerName: String = "",
 ) {
     val sizeMb: Long get() = sizeBytes / (1024 * 1024)
 
@@ -71,21 +73,24 @@ object PlaygroundCatalog {
         daemonModels.forEach { dm ->
             val detected = ModalityClassifier.detectModality(dm.id, dm.modality)
             val baseName = dm.displayName.ifBlank { dm.id }
+            val isCloud = dm.isCloud || dm.format.equals("API", ignoreCase = true)
             result.add(
                 PlaygroundModel(
                     id = dm.id,
                     displayName = baseName,
                     modality = detected,
-                    tier = dm.tier.ifBlank { "STANDARD" },
+                    tier = if (isCloud) "" else dm.tier.ifBlank { "STANDARD" },
                     sizeBytes = dm.sizeBytes,
                     contextWindow = dm.contextWindow,
-                    format = dm.format.ifBlank { "GGUF" },
+                    format = if (isCloud) "" else dm.format.ifBlank { "GGUF" },
                     voices = dm.voices,
                     modalitiesCsv = dm.modalitiesCsv,
                     maxImageEdge = dm.maxImageEdge.takeIf { it > 0 } ?: 1024,
                     ttsRules = dm.ttsRules,
                     acceleration = dm.acceleration,
                     sttMode = dm.sttMode,
+                    isCloud = isCloud,
+                    providerName = dm.providerName,
                 ),
             )
         }

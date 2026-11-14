@@ -31,6 +31,8 @@ internal fun ModelMetadataCard(
     sidecarNames: List<String>,
     contextWindow: Int,
     isSidecarRequired: Boolean = false,
+    isCloud: Boolean = false,
+    providerName: String = "",
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF252525)),
@@ -39,6 +41,12 @@ internal fun ModelMetadataCard(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Model Specifications & Metadata", fontWeight = FontWeight.Bold, color = Color(0xFF80D8FF), fontSize = 12.sp)
             Text("• Model ID: $modelId", fontSize = 11.sp, color = Color.White)
+            if (isCloud) {
+                Text("• Type: Cloud Web API", fontSize = 11.sp, color = Color(0xFF80D8FF))
+                if (providerName.isNotBlank()) {
+                    Text("• Provider: $providerName", fontSize = 11.sp, color = Color(0xFFB0BEC5))
+                }
+            }
             // Lev 2026-10-28 20:30: the input -> modality -> output graphic sits at the top of the tuning sheet.
             if (!Modality.isUsable(modality) && modalitiesCsv.isBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -47,38 +55,40 @@ internal fun ModelMetadataCard(
                 }
             }
             Text("• Tier: $tier", fontSize = 11.sp, color = Color(0xFFB0BEC5))
-            Text(
-                "• Weights Size: ${sizeBytes / (1024 * 1024)} MB ($sizeBytes bytes)",
-                fontSize = 11.sp,
-                color = Color(0xFFB0BEC5),
-            )
-            Text(
-                "• Model file: $filePath",
-                fontSize = 10.sp,
-                color = Color(0xFF78909C),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (hasSidecar && sidecarNames.isNotEmpty()) {
+            if (!isCloud) {
                 Text(
-                    "• Sidecar JSON: Present (${sidecarNames.joinToString(", ")})",
+                    "• Weights Size: ${sizeBytes / (1024 * 1024)} MB ($sizeBytes bytes)",
                     fontSize = 11.sp,
-                    color = Color(0xFF81C784),
+                    color = Color(0xFFB0BEC5),
                 )
-            } else if (!hasSidecar) {
-                if (isSidecarRequired) {
+                Text(
+                    "• Model file: $filePath",
+                    fontSize = 10.sp,
+                    color = Color(0xFF78909C),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (hasSidecar && sidecarNames.isNotEmpty()) {
                     Text(
-                        "• Sidecar JSON: Required (Missing beside weights)",
+                        "• Sidecar JSON: Present (${sidecarNames.joinToString(", ")})",
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFFFF7043),
+                        color = Color(0xFF81C784),
                     )
-                } else {
-                    Text(
-                        "• Sidecar JSON: Optional (None detected beside weights)",
-                        fontSize = 11.sp,
-                        color = Color(0xFF90A4AE),
-                    )
+                } else if (!hasSidecar) {
+                    if (isSidecarRequired) {
+                        Text(
+                            "• Sidecar JSON: Required (Missing beside weights)",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFFF7043),
+                        )
+                    } else {
+                        Text(
+                            "• Sidecar JSON: Optional (None detected beside weights)",
+                            fontSize = 11.sp,
+                            color = Color(0xFF90A4AE),
+                        )
+                    }
                 }
             }
             Text(

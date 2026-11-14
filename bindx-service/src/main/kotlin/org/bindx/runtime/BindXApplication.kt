@@ -98,11 +98,12 @@ class BindXApplication : Application() {
         val finalized = safModelLoader.applyUserOverrides(discovered)
         android.util.Log.i(
             "BindXApp",
-            "commitIndexedModels: clearing localModelDao and inserting ${finalized.size} models: ${finalized.map {
+            "commitIndexedModels: clearing non-cloud localModelDao entries and inserting ${finalized.size} models: ${finalized.map {
                 "${it.displayName} [${it.modelId}] (${it.sizeBytes} bytes)"
             }}",
         )
-        database.localModelDao().clearAll()
+        // AST-05.10.4: Web API models survive local folder rescans (clear only on-device models)
+        database.localModelDao().clearNonCloudModels()
         if (finalized.isNotEmpty()) {
             database.localModelDao().insertModels(finalized)
         }
@@ -113,6 +114,17 @@ class BindXApplication : Application() {
         val inDb = database.localModelDao().getAllModels()
         android.util.Log.i("BindXApp", "commitIndexedModels: database verified with ${inDb.size} models: ${inDb.map { it.displayName }}")
         return finalized
+    }
+
+    val cloudGatewayBridge by lazy { org.bindx.runtime.cloud.CloudGatewayBridge(this) }
+
+    suspend fun syncCloudModels(): List<LocalModelEntity> {
+        val cloudModels = cloudGatewayBridge.fetchCloudModels()
+        if (cloudModels.isNotEmpty()) {
+            val dao = database.localModelDao()
+            dao.insertModels(cloudModels)
+        }
+        return database.localModelDao().getAllModels()
     }
 
     /**
@@ -141,6 +153,13 @@ class BindXApplication : Application() {
             commitIndexedModels(discovered)
             if (stamp != null) lastIndexedFolderStamp = stamp
         }
+        // Fetch external cloud models from CloudGatewayService if registered
+        try {
+            val cloud = cloudGatewayBridge.fetchCloudModels()
+            if (cloud.isNotEmpty()) {
+                dao.insertModels(cloud)
+            }
+        } catch (_: Exception) {}
         return dao.getAllModels()
     }
 

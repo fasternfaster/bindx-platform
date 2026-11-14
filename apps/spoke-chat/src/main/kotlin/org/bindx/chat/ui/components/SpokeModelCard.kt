@@ -54,7 +54,7 @@ fun SpokeModelCard(
     below: @Composable (() -> Unit)? = null,
 ) {
     val (badgeTitle, badgeColor) = resolveSpokeModalityBadge(model)
-    val formatLabel = model.format.ifBlank { "GGUF" }
+    val formatLabel = if (model.isCloud) "" else model.format.ifBlank { "GGUF" }
     val platform = SpeechInCatalog.isPlatformRow(model)
     // Platform rows: no size/tier badge (Lev UX) — privacy detail via (i) info.
     var showPlatformInfo by remember(model.id) { mutableStateOf(false) }
@@ -110,18 +110,34 @@ fun SpokeModelCard(
         name = model.name,
         detail = detailOverride ?: spokeCardDetail(model),
         formatLabel = formatLabel,
-        formatIcon = painterResource(mapFormatToIcon(formatLabel)),
+        formatIcon = if (model.isCloud || formatLabel.isBlank()) null else painterResource(mapFormatToIcon(formatLabel)),
         outlineColor = outlineColor,
         onClick = onClick,
         modifier = modifier,
         selected = isSelected,
         detailColor = detailColor,
         detailFontWeight = detailFontWeight,
-        tier = if (platform) "" else model.tier,
+        tier = if (platform || model.isCloud) "" else model.tier,
         modality = { SpokeModalityBadge(badgeTitle, badgeColor, spokeModalityTags(model), activeModality, activeModalities) },
         line1Extra = line1Extra,
         line2Note = effectiveLine2Note,
-        line2Extra = line2Extra,
+        line2Extra = line2Extra ?: if (model.isCloud) {
+            {
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = Color(0xFF10283A),
+                    border = BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.5f)),
+                ) {
+                    Text(
+                        text = "☁️ API",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF80D8FF),
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        } else null,
         below = below,
     )
     if (showPlatformInfo && platformInfoText != null) {
@@ -142,6 +158,11 @@ fun SpokeModelCard(
 }
 
 fun spokeCardDetail(model: ModelOption): String {
+    if (model.isCloud) {
+        val note = model.note.ifBlank { "☁️ Web API" }
+        val ctx = contextSuffix(model)
+        return note + ctx
+    }
     if (model.modality == Modality.STT) {
         val modeNote = model.note.ifBlank { SpeechInCatalog.noteForMode(SpeechInCatalog.resolveSttMode(model)) }
         return if (SpeechInCatalog.isPlatformRow(model)) {
