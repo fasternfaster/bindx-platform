@@ -866,7 +866,7 @@ Comprehensive Web API model integration across Model Manager and BindX Hub:
 
 #### AST-05.10.1 Web API Model Provisioning Form & Settings UI
 ###### req-ast-05-10-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-10-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-10-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** "Add Web API Model" in Model Manager Settings with protocol and auth inputs.
 **Summary:** Web API Model Provisioning Form & Settings UI
@@ -877,7 +877,7 @@ Comprehensive Web API model integration across Model Manager and BindX Hub:
 
 #### AST-05.10.2 Tiered Metadata Parser & 4-Tier Modality Resolution
 ###### req-ast-05-10-2
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-10-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-10-2) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Zero active probing invariant, prefix registry, honest default Text, fail-fast gating.
 **Summary:** Tiered Metadata Parser & Modality Resolution

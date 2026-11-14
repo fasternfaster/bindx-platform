@@ -149,7 +149,7 @@ Web API inference is physically isolated from the runtime daemon and governed as
 
 ### SEC-04.8 Transport Security & HTTPS LAN Exemption
 ###### req-sec-04-8
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-8) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-04-8) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SEC-006`](../TESTING.md#1-security--authentication-test-cases-sec)
 **Notes:** HTTPS mandatory outside local LAN / loopback addresses.
 **Summary:** Transport Security & HTTPS LAN Exemption
