@@ -54,6 +54,7 @@ fun WebApiSettingsCard(
     val selectedModelIds = remember { mutableStateListOf<String>() }
     var protocolDropdownExpanded by remember { mutableStateOf(false) }
     var showModelsModal by remember { mutableStateOf(false) }
+    var showModalityInfoDialog by remember { mutableStateOf(false) }
 
     fun resetForm() {
         editingEndpointId = null
@@ -238,6 +239,7 @@ fun WebApiSettingsCard(
                                     protocol = selectedProtocol,
                                     author = name.ifBlank { "External API" },
                                     apiKey = apiKey.takeIf { it.isNotBlank() },
+                                    hfToken = app.vault.getHfToken(),
                                 )
                                 isLoading = false
                                 when (res) {
@@ -300,8 +302,17 @@ fun WebApiSettingsCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
-                        Text("Discovered Models", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Discovered Models", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                "ⓘ",
+                                color = Color(0xFF00B0FF),
+                                fontSize = 14.sp,
+                                modifier = Modifier.clickable { showModalityInfoDialog = true },
+                            )
+                        }
                         Text("${discoveredModels.size} models found at endpoint", fontSize = 11.sp, color = Color(0xFFAAAAAA))
                     }
                     TextButton(
@@ -416,6 +427,75 @@ fun WebApiSettingsCard(
             dismissButton = {
                 TextButton(onClick = { showModelsModal = false }) {
                     Text("Cancel", color = Color(0xFFAAAAAA))
+                }
+            },
+            containerColor = Color(0xFF222222),
+        )
+    }
+
+    // Explanatory (i) Modality Info Dialog
+    if (showModalityInfoDialog) {
+        AlertDialog(
+            onDismissRequest = { showModalityInfoDialog = false },
+            title = {
+                Text("Model Modalities & Sources", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+            },
+            text = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScrollWithIndicator(rememberScrollState())
+                        .padding(end = 8.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "BindX uses a 4-tier pipeline to discover model capabilities without sending active test inference tokens:",
+                            color = Color(0xFFCCCCCC),
+                            fontSize = 12.sp,
+                        )
+
+                        Column {
+                            Text("1. API_SCHEMA", fontWeight = FontWeight.Bold, color = Color(0xFF00E676), fontSize = 12.sp)
+                            Text(
+                                "The upstream server explicitly declared capabilities (e.g. OpenRouter input_modalities, task: automatic-speech-recognition, or LM Studio type == 'vlm').",
+                                color = Color(0xFFAAAAAA),
+                                fontSize = 11.sp,
+                            )
+                        }
+
+                        Column {
+                            Text("2. HF_HUB (Dynamic Lookup)", fontWeight = FontWeight.Bold, color = Color(0xFF00B0FF), fontSize = 12.sp)
+                            Text(
+                                "Queried Hugging Face Hub dynamically to read the repository's pipeline_tag, architecture tags, and base_model config (e.g. any-to-any, vision, diffusers).",
+                                color = Color(0xFFAAAAAA),
+                                fontSize = 11.sp,
+                            )
+                        }
+
+                        Column {
+                            Text("3. DEFAULT_TEXT", fontWeight = FontWeight.Bold, color = Color(0xFFFFB74D), fontSize = 12.sp)
+                            Text(
+                                "Unrecognized custom checkpoints or air-gapped endpoints default strictly to Text to ensure unverified audio or vision frames are never passed accidentally.",
+                                color = Color(0xFFAAAAAA),
+                                fontSize = 11.sp,
+                            )
+                        }
+
+                        Column {
+                            Text("4. USER_OVERRIDE", fontWeight = FontWeight.Bold, color = Color(0xFFE040FB), fontSize = 12.sp)
+                            Text(
+                                "You can manually enable or disable Vision, STT, TTS, or Reasoning chips for any model in the Tuning Sheet.",
+                                color = Color(0xFFAAAAAA),
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showModalityInfoDialog = false }) {
+                    Text("Got it", color = Color(0xFF00B0FF))
                 }
             },
             containerColor = Color(0xFF222222),

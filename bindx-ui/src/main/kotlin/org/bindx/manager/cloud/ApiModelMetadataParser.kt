@@ -8,8 +8,9 @@ import java.util.Locale
  * Metadata source provenance attribution for modality resolution.
  */
 enum class ModalitySource {
-    API_SCHEMA,      // Tier 1: Ingested from explicit upstream schema (e.g. OpenRouter input_modalities)
-    KNOWN_REGISTRY,  // Tier 2: Matched against high-confidence canonical family prefix map
+    API_SCHEMA,      // Tier 1: Ingested from explicit upstream schema (e.g. OpenRouter input_modalities, task)
+    HF_HUB,          // Tier 2: Dynamically resolved from Hugging Face Hub (pipeline_tag, tags, base_model)
+    KNOWN_REGISTRY,  // Tier 2b: Fallback canonical family prefix map
     DEFAULT_TEXT,    // Tier 3: Honest default fallback strictly to Text
     USER_OVERRIDE    // Tier 4: User manually selected or toggled modality chips in UI
 }
@@ -64,10 +65,11 @@ object ApiModelMetadataParser {
     /**
      * Parses models JSON response into a list of DiscoveredApiModel objects.
      */
-    fun parseModelsResponse(
+    suspend fun parseModelsResponse(
         jsonString: String,
         author: String,
-        protocol: ApiProtocol
+        protocol: ApiProtocol,
+        hfToken: String? = null
     ): List<DiscoveredApiModel> {
         val root = try {
             JSONObject(jsonString)
@@ -105,8 +107,8 @@ object ApiModelMetadataParser {
                 else -> modelId
             }
 
-            // 4-Tier Modality Resolution
-            val (modalities, source) = resolveModalities(item, modelId)
+            // 4-Tier Modality Resolution (with dynamic HF Hub lookup)
+            val (modalities, source) = resolveModalities(item, modelId, hfToken)
 
             // Context window defensive fallback
             val contextWindow = resolveContextWindow(item, lowerId)
@@ -171,7 +173,11 @@ object ApiModelMetadataParser {
         return result
     }
 
-    private fun resolveModalities(item: JSONObject, modelId: String): Pair<Set<String>, ModalitySource> {
+    private suspend fun resolveModalities(
+        item: JSONObject,
+        modelId: String,
+        hfToken: String?
+    ): Pair<Set<String>, ModalitySource> {
         val lowerId = modelId.lowercase(Locale.US)
 
         // Tier 1: Authoritative API Schema
@@ -184,8 +190,8 @@ object ApiModelMetadataParser {
                     val mod = inputMods.optString(j).uppercase(Locale.US)
                     when (mod) {
                         "TEXT" -> set.add("TEXT")
-                        "IMAGE" -> set.add("IMAGE")
-                        "AUDIO" -> set.add("AUDIO")
+                        "IMAGE" -> set.add("VISION")
+                        "AUDIO" -> { set.add("STT"); set.add("TTS") }
                     }
                 }
                 if (set.isNotEmpty()) {
@@ -197,34 +203,32 @@ object ApiModelMetadataParser {
         // Schema task detection (e.g. Unsloth / Hugging Face / LM Studio)
         val task = item.optString("task").lowercase(Locale.US)
         if (task.contains("speech-recognition") || task.contains("stt") || item.has("audio_workflows")) {
-            return Pair(setOf("AUDIO"), ModalitySource.API_SCHEMA)
+            return Pair(setOf("STT"), ModalitySource.API_SCHEMA)
         }
         if (task.contains("image-generation") || task.contains("text-to-image") || task.contains("diffusion")) {
-            return Pair(setOf("IMAGE"), ModalitySource.API_SCHEMA)
+            return Pair(setOf("IMAGE_GEN"), ModalitySource.API_SCHEMA)
         }
 
         // LM Studio extended schema: type == "vlm"
         if (item.optString("type").equals("vlm", ignoreCase = true)) {
-            return Pair(setOf("TEXT", "IMAGE"), ModalitySource.API_SCHEMA)
+            return Pair(setOf("TEXT", "VISION"), ModalitySource.API_SCHEMA)
         }
 
-        // Tier 2: High-Confidence Static Registry
-        // Check for STT / Audio
-        if (lowerId.contains("whisper") || lowerId.contains("audio")) {
-            return Pair(setOf("AUDIO"), ModalitySource.KNOWN_REGISTRY)
+        // Tier 2: Dynamic Hugging Face Hub Lookup
+        val hfModalities = HuggingFaceModalityResolver.resolveModalities(modelId, hfToken)
+        if (hfModalities != null && hfModalities.isNotEmpty()) {
+            return Pair(hfModalities, ModalitySource.HF_HUB)
         }
 
-        // Check for Image Gen / Diffusion
+        // Tier 2b: Fallback canonical family prefix map
+        if (lowerId.contains("whisper")) {
+            return Pair(setOf("STT"), ModalitySource.KNOWN_REGISTRY)
+        }
         if (lowerId.contains("sd-") || lowerId.contains("diffusion") || lowerId.contains("flux") || lowerId.contains("dall-e")) {
-            return Pair(setOf("IMAGE"), ModalitySource.KNOWN_REGISTRY)
+            return Pair(setOf("IMAGE_GEN"), ModalitySource.KNOWN_REGISTRY)
         }
-
-        // Check for Vision / VLM (prefix or substring like "-vl", "-vision", or family prefixes)
-        val cleanSlug = lowerId.substringAfterLast("/")
-        if (KNOWN_VISION_PREFIXES.any { cleanSlug.startsWith(it) || lowerId.startsWith(it) } ||
-            lowerId.contains("-vl") || lowerId.contains("-vision") || lowerId.contains("omni") || lowerId.contains("llava")
-        ) {
-            return Pair(setOf("TEXT", "IMAGE"), ModalitySource.KNOWN_REGISTRY)
+        if (KNOWN_VISION_PREFIXES.any { lowerId.contains(it) } || lowerId.contains("-vl") || lowerId.contains("omni")) {
+            return Pair(setOf("TEXT", "VISION"), ModalitySource.KNOWN_REGISTRY)
         }
 
         // Tier 3: Honest Default strictly to TEXT

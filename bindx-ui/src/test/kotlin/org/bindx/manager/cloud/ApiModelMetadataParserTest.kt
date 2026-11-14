@@ -1,5 +1,6 @@
 package org.bindx.manager.cloud
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -8,7 +9,7 @@ import org.junit.Test
 class ApiModelMetadataParserTest {
 
     @Test
-    fun testOpenAiChatCompletionsEnvelope() {
+    fun testOpenAiChatCompletionsEnvelope() = runBlocking {
         val json = """
             {
                 "object": "list",
@@ -41,8 +42,7 @@ class ApiModelMetadataParserTest {
         val gpt4o = models.find { it.id == "gpt-4o" }!!
         assertEquals("gpt-4o", gpt4o.displayName)
         assertTrue(gpt4o.supportedModalities.contains("TEXT"))
-        assertTrue(gpt4o.supportedModalities.contains("IMAGE"))
-        assertEquals(ModalitySource.KNOWN_REGISTRY, gpt4o.modalitySource)
+        assertTrue(gpt4o.supportedModalities.contains("VISION"))
         assertEquals(128_000, gpt4o.contextWindow)
         assertEquals("system", gpt4o.extraMetadata["owned_by"])
 
@@ -53,7 +53,7 @@ class ApiModelMetadataParserTest {
     }
 
     @Test
-    fun testGeminiEnvelope() {
+    fun testGeminiEnvelope() = runBlocking {
         val json = """
             {
                 "models": [
@@ -74,19 +74,17 @@ class ApiModelMetadataParserTest {
 
         val models = ApiModelMetadataParser.parseModelsResponse(json, "Google", ApiProtocol.GEMINI)
 
-        // embedding-001 is not a chat model (filtered if starts with embedding, or we check id)
-        // Wait, embedding-001 does not start with text-embedding, let's verify if models/ prefix is removed
         val gemini = models.find { it.id == "gemini-2.5-flash" }!!
         assertEquals("gemini-2.5-flash", gemini.id)
         assertEquals("Gemini 2.5 Flash", gemini.displayName)
-        assertTrue(gemini.supportedModalities.contains("IMAGE"))
+        assertTrue(gemini.supportedModalities.contains("VISION"))
         assertEquals(1048576, gemini.contextWindow)
         assertEquals(8192, gemini.maxOutputTokens)
         assertEquals("Fast and versatile multimodal model.", gemini.extraMetadata["description"])
     }
 
     @Test
-    fun testOpenRouterTier1SchemaAndPricing() {
+    fun testOpenRouterTier1SchemaAndPricing() = runBlocking {
         val json = """
             {
                 "data": [
@@ -112,7 +110,7 @@ class ApiModelMetadataParserTest {
         val claude = models[0]
         assertEquals("Claude 3.7 Sonnet", claude.displayName)
         assertEquals(ModalitySource.API_SCHEMA, claude.modalitySource)
-        assertTrue(claude.supportedModalities.contains("IMAGE"))
+        assertTrue(claude.supportedModalities.contains("VISION"))
         assertTrue(claude.supportsReasoning)
         assertEquals(200_000, claude.contextWindow)
         assertEquals("\$0.000003 / \$0.000015 per 1M", claude.extraMetadata["pricing"])

@@ -26,7 +26,8 @@ class WebApiModelFetcher(
         modelsPath: String,
         protocol: ApiProtocol,
         author: String,
-        apiKey: String?
+        apiKey: String?,
+        hfToken: String? = null,
     ): FetchResult = withContext(Dispatchers.IO) {
         val validation = EndpointSecurityValidator.validateBaseUrl(baseUrl)
         if (validation is EndpointSecurityValidator.ValidationResult.Invalid) {
@@ -62,7 +63,7 @@ class WebApiModelFetcher(
                 return@withContext FetchResult.Error("HTTP ${response.code}: ${response.message}")
             }
             val body = response.body?.string() ?: return@withContext FetchResult.Error("Empty response body")
-            val models = ApiModelMetadataParser.parseModelsResponse(body, author, protocol)
+            val models = ApiModelMetadataParser.parseModelsResponse(body, author, protocol, hfToken)
             if (models.isEmpty()) {
                 FetchResult.Error("No chat models discovered at $fullUrl")
             } else {
