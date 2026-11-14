@@ -144,6 +144,7 @@ fun ManagerDashboard(
     var showLegend by remember { mutableStateOf(false) }
     var openCuratedSet by remember { mutableStateOf<CatalogCuratedSet?>(null) }
     var openDetailsModel by remember { mutableStateOf<CatalogModel?>(null) }
+    var openApiModelDetails by remember { mutableStateOf<org.bindx.manager.cloud.RegisteredApiModel?>(null) }
     val detectedSoc = remember { HardwareAssetMatrix.getSocModel() }
 
     var catalogBrowse by remember { mutableStateOf(CatalogBrowse.BINDX) }
@@ -590,6 +591,26 @@ fun ManagerDashboard(
     val failureDao = remember { DownloadFailureDatabase.getInstance(context).downloadFailureDao() }
     val failedDownloads by failureDao.getAllFlow().collectAsState(initial = emptyList())
 
+    val webApiEndpoints by app.webApiRepo.endpoints.collectAsState()
+    val registeredApiModels by app.webApiRepo.registeredModels.collectAsState()
+    val hasApiModels = remember(webApiEndpoints, registeredApiModels) {
+        webApiEndpoints.isNotEmpty() || registeredApiModels.isNotEmpty()
+    }
+
+    val visibleTabs = remember(hasApiModels) {
+        if (hasApiModels) {
+            ManagerTab.entries
+        } else {
+            ManagerTab.entries.filter { it != ManagerTab.API }
+        }
+    }
+
+    LaunchedEffect(hasApiModels, currentTab) {
+        if (!hasApiModels && currentTab == ManagerTab.API) {
+            currentTab = ManagerTab.CATALOG
+        }
+    }
+
     LaunchedEffect(workInfos) {
         val infos = workInfos ?: return@LaunchedEffect
         if (infos.any { it.state == WorkInfo.State.SUCCEEDED }) {
@@ -638,8 +659,9 @@ fun ManagerDashboard(
                     else -> null
                 }
             }
+            val selectedIndex = visibleTabs.indexOf(currentTab).coerceAtLeast(0)
             ScrollAwareTopBar(
-                tabs = ManagerTab.entries.map { tab ->
+                tabs = visibleTabs.map { tab ->
                     val title = if (tab == ManagerTab.CATALOG && catalogPercent != null) {
                         "${tab.title} $catalogPercent"
                     } else {
@@ -647,15 +669,17 @@ fun ManagerDashboard(
                     }
                     ChromeTab(title, tab.icon)
                 },
-                selectedTabIndex = currentTab.ordinal,
+                selectedTabIndex = selectedIndex,
                 state = chrome,
                 onTabSelected = { index ->
-                    val tab = ManagerTab.entries[index]
+                    val tab = visibleTabs[index]
                     if (tab == currentTab) {
                         chrome.expand()
                     } else {
                         currentTab = tab
                         openCuratedSet = null
+                        openDetailsModel = null
+                        openApiModelDetails = null
                     }
                 },
             )
@@ -967,6 +991,26 @@ fun ManagerDashboard(
                         }
                     }
 
+                    ManagerTab.API -> {
+                        ApiCatalogSection(
+                            app = app,
+                            endpoints = webApiEndpoints,
+                            registeredModels = registeredApiModels,
+                            onOpenDetails = { openApiModelDetails = it },
+                            onTestInPlayground = { apiModel ->
+                                // Route to Playground tab
+                                val match = playgroundModels.firstOrNull { it.id == apiModel.modelId }
+                                if (match != null) {
+                                    selectedPlaygroundModel = match
+                                }
+                                currentTab = ManagerTab.TEST_WORKSPACE
+                            },
+                            onTuneInHub = {
+                                BindXClient.openBindX(context)
+                            },
+                        )
+                    }
+
                     ManagerTab.TEST_WORKSPACE -> {
                         Box(
                             modifier = Modifier
@@ -1082,9 +1126,39 @@ fun ManagerDashboard(
                                     )
                                 }
                             }
-                            item { SettingsSection(app = app) }
+                            item {
+                                SettingsSection(
+                                    app = app,
+                                    onNavigateToApiTab = { currentTab = ManagerTab.API },
+                                )
+                            }
                         }
                     }
+                }
+
+                val openApiDetails = openApiModelDetails
+                if (currentTab == ManagerTab.API && openApiDetails != null) {
+                    val endpoint = webApiEndpoints.firstOrNull { it.id == openApiDetails.endpointId }
+                    ApiModelDetailsScreen(
+                        model = openApiDetails,
+                        endpoint = endpoint,
+                        onBack = { openApiModelDetails = null },
+                        onTestInPlayground = {
+                            openApiModelDetails = null
+                            val match = playgroundModels.firstOrNull { it.id == openApiDetails.modelId }
+                            if (match != null) {
+                                selectedPlaygroundModel = match
+                            }
+                            currentTab = ManagerTab.TEST_WORKSPACE
+                        },
+                        onTuneInHub = {
+                            BindXClient.openBindX(context)
+                        },
+                        onRemove = {
+                            app.webApiRepo.removeModel(openApiDetails.endpointId, openApiDetails.modelId)
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
 
                 val detailsModel = openDetailsModel

@@ -145,10 +145,16 @@ object ApiModelMetadataParser {
             item.optString("owned_by").takeIf { it.isNotEmpty() }?.let { extra["owned_by"] = it }
             item.optString("description").takeIf { it.isNotEmpty() }?.let { extra["description"] = it }
             item.optString("expiration_date").takeIf { it.isNotEmpty() }?.let { extra["expiration_date"] = it }
+            if (lowerId.endsWith(":free") || lowerId.contains("-free")) {
+                extra["is_free_tier"] = "true"
+            }
 
             item.optJSONObject("pricing")?.let { pricing ->
                 val promptPrice = pricing.optString("prompt")
                 val completionPrice = pricing.optString("completion")
+                if (promptPrice == "0" && completionPrice == "0") {
+                    extra["is_free_tier"] = "true"
+                }
                 if (promptPrice.isNotEmpty() && completionPrice.isNotEmpty()) {
                     extra["pricing"] = "\$$promptPrice / \$$completionPrice per 1M"
                 }
