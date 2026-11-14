@@ -912,7 +912,7 @@ Comprehensive Web API model integration across Model Manager and BindX Hub:
 
 #### AST-05.10.4 Hub Catalog Scan-Safe Persistence & Client Visibility
 ###### req-ast-05-10-4
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-10-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-10-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** isCloud flag, SafModelLoader rescan immunity, ModelItemRow cloud badging, allowWebApi filtering.
 **Summary:** Hub Catalog Scan-Safe Persistence & Visibility
