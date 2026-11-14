@@ -355,29 +355,22 @@ fun HubDashboard(
             addAll(prefs.getStringSet("configured_folder_uris", emptySet()).orEmpty())
             prefs.getString("selected_folder_uri", null)?.let { add(it) }
         }
-        folderOffer = ModelFolderShare.offer(persisted, remote, addAlongside = true)
+        val dismissed = prefs.getString(ModelFolderShare.DISMISSED_REMOTE_FOLDER_KEY, null)
+        folderOffer = ModelFolderShare.offer(persisted, remote, addAlongside = true, dismissedUri = dismissed)
     }
 
     fun useSharedFolder(offer: FolderOffer) {
         folderOffer = null
-        when (offer) {
-            is FolderOffer.Adopt -> {
-                handoffUri = offer.uri
-                val sibling = ModelFolderShare.siblingPackage(app.packageName)
-                if (sibling == null) {
-                    folderPickerLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(offer.uri)))
-                } else {
-                    val launched = runCatching { handoffLauncher.launch(ModelFolderShare.handoffIntent(sibling)) }.isSuccess
-                    if (!launched) folderPickerLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(offer.uri)))
-                }
-            }
-
-            is FolderOffer.Pick -> folderPickerLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(offer.uri)))
-        }
+        prefs.edit().remove(ModelFolderShare.DISMISSED_REMOTE_FOLDER_KEY).apply()
+        Toast.makeText(app, "Select: ${offer.label}", Toast.LENGTH_LONG).show()
+        // Primary SAF folder grants must originate from the system document tree picker
+        // so that the background :inference_worker process retains read access to files.
+        folderPickerLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(offer.uri)))
     }
 
-    fun dismissSharedFolder() {
+    fun dismissSharedFolder(offer: FolderOffer) {
         folderOffer = null
+        prefs.edit().putString(ModelFolderShare.DISMISSED_REMOTE_FOLDER_KEY, offer.uri).apply()
     }
 
     val sharedOffer = folderOffer
@@ -387,7 +380,7 @@ fun HubDashboard(
             label = sharedOffer.label,
             adding = sharedOffer.adding,
             onUse = { useSharedFolder(sharedOffer) },
-            onDismiss = { dismissSharedFolder() },
+            onDismiss = { dismissSharedFolder(sharedOffer) },
         )
     }
 

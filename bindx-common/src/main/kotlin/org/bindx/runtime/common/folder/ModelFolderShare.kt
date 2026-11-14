@@ -51,6 +51,7 @@ object ModelFolderShare {
     const val MANAGER_URI_KEY = "selected_tree_uri"
     const val RUNTIME_PREFS = "bindx_prefs"
     const val RUNTIME_URI_KEY = "selected_folder_uri"
+    const val DISMISSED_REMOTE_FOLDER_KEY = "dismissed_remote_folder_uri"
 
     const val GRANT_FLAGS =
         Intent.FLAG_GRANT_READ_URI_PERMISSION or
@@ -76,8 +77,14 @@ object ModelFolderShare {
      * [addAlongside] is for BindX, which keeps its other folders. Model Manager has one folder,
      * so it adopts the sibling only when it has none.
      */
-    fun offer(localUris: Collection<String>, remote: RemoteFolder?, addAlongside: Boolean): FolderOffer? {
+    fun offer(
+        localUris: Collection<String>,
+        remote: RemoteFolder?,
+        addAlongside: Boolean,
+        dismissedUri: String? = null,
+    ): FolderOffer? {
         if (remote == null || remote.uri.isBlank()) return null
+        if (!dismissedUri.isNullOrBlank() && sameFolder(dismissedUri, remote.uri)) return null
         val locals = localUris.filter { it.isNotBlank() }
         val remoteContent = remote.uri.startsWith("content://", ignoreCase = true)
         val alreadyHeld = locals.any { local ->
@@ -101,33 +108,20 @@ object ModelFolderShare {
     }
 
     fun folderLabel(uri: String): String {
-        val decoded = decodeFolder(uri)
-        val relative = when {
-            decoded.startsWith("content://") -> {
-                val doc = treeDocumentId(uri)
-                if (doc.contains(":")) doc.substringAfter(":") else doc.substringAfterLast("/")
-            }
-
-            decoded.startsWith("file://") -> decoded.removePrefix("file://")
-
-            else -> decoded
-        }
-        val clean = relative
-            .removePrefix("/storage/emulated/0/")
-            .removePrefix("/sdcard/")
-            .trim('/')
+        val clean = relativeFolderPath(uri)
         return if (clean.isBlank()) "Internal storage" else "Internal storage/$clean"
     }
 
-    /** Document URI passed to the system folder picker. A tree the caller cannot access is ignored by the picker. */
+    /**
+     * Document URI passed to the system folder picker via [DocumentsContract.EXTRA_INITIAL_URI].
+     *
+     * DocumentsUI expects a document URI (`.../document/primary%3A...`), not a tree URI (`.../tree/...`),
+     * to resolve the directory path and navigate directly to it.
+     */
     fun pickerInitialUri(folderUri: String): String {
-        if (folderUri.startsWith("content://", ignoreCase = true)) return folderUri
-        val decoded = decodeFolder(folderUri).removePrefix("file://")
-        val relative = decoded
-            .removePrefix("/storage/emulated/0/")
-            .removePrefix("/sdcard/")
-            .trimStart('/')
-        return "content://com.android.externalstorage.documents/document/${encodeComponent("primary:$relative")}"
+        val rel = relativeFolderPath(folderUri)
+        val docId = if (rel.isBlank()) "primary:" else "primary:$rel"
+        return "content://com.android.externalstorage.documents/document/${encodeComponent(docId)}"
     }
 
     fun publishedFolder(context: Context): RemoteFolder? {
@@ -197,15 +191,19 @@ object ModelFolderShare {
         return packages.any { packageAllowed(context, it) }
     }
 
-    internal fun folderKey(uri: String): String {
+    internal fun folderKey(uri: String): String = relativeFolderPath(uri).lowercase()
+
+    internal fun relativeFolderPath(uri: String): String {
         val decoded = decodeFolder(uri).trim().trimEnd('/')
         val raw = when {
             decoded.startsWith("content://") -> {
-                val doc = treeDocumentId(uri)
+                val doc = canonicalTreeDocId(uri)
                 if (doc.contains(":")) doc.substringAfter(":") else doc.substringAfterLast("/")
             }
 
-            decoded.startsWith("file://") -> decoded.removePrefix("file://")
+            decoded.startsWith("file://") || decoded.startsWith("/") -> {
+                decoded.removePrefix("file://")
+            }
 
             else -> decoded
         }
@@ -213,17 +211,15 @@ object ModelFolderShare {
             .removePrefix("/storage/emulated/0/")
             .removePrefix("/sdcard/")
             .trim('/')
-            .lowercase()
     }
 
-    private fun treeDocumentId(rawUri: String): String {
-        // Take the id before decoding. A decoded id contains slashes that are part of the path.
-        val encoded = rawUri.substringAfter("/document/", "")
+    private fun canonicalTreeDocId(rawUri: String): String {
+        val part = rawUri.substringAfter("/document/", "")
             .ifEmpty { rawUri.substringAfter("/tree/", "") }
+            .ifEmpty { rawUri }
             .substringBefore("?")
             .substringBefore("#")
-            .substringBefore("/")
-        return decodeFolder(encoded)
+        return decodeFolder(part)
     }
 
     private fun decodeFolder(raw: String): String = UriUtils.decodeUri(raw.replace("+", "%2B"))

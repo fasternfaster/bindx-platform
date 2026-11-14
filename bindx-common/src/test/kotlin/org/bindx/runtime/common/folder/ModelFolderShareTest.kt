@@ -14,8 +14,13 @@ class ModelFolderShareTest {
     @Test
     fun aContentTreeAndTheSameFilePathAreOneFolder() {
         assertTrue(ModelFolderShare.sameFolder(contentJoe, fileJoe))
+        val decodedContentJoe = "content://com.android.externalstorage.documents/tree/primary:Documents/LLM Models"
+        assertTrue(ModelFolderShare.sameFolder(decodedContentJoe, fileJoe))
+        assertTrue(ModelFolderShare.sameFolder(decodedContentJoe, contentJoe))
         assertEquals("documents/llm models", ModelFolderShare.folderKey(contentJoe))
+        assertEquals("documents/llm models", ModelFolderShare.folderKey(decodedContentJoe))
         assertEquals("Internal storage/Documents/LLM Models", ModelFolderShare.folderLabel(contentJoe))
+        assertEquals("Internal storage/Documents/LLM Models", ModelFolderShare.folderLabel(decodedContentJoe))
     }
 
     @Test
@@ -52,10 +57,21 @@ class ModelFolderShareTest {
     fun aFileFolderOpensThePickerOnThatLocation() {
         val offer = ModelFolderShare.offer(emptyList(), RemoteFolder(fileJoe, ""), addAlongside = false)
         assertTrue(offer is FolderOffer.Pick)
-        assertEquals(
-            "content://com.android.externalstorage.documents/document/primary%3ADocuments%2FLLM%20Models",
-            ModelFolderShare.pickerInitialUri(fileJoe),
+        val expectedDocUri = "content://com.android.externalstorage.documents/document/primary%3ADocuments%2FLLM%20Models"
+        assertEquals(expectedDocUri, ModelFolderShare.pickerInitialUri(fileJoe))
+        assertEquals(expectedDocUri, ModelFolderShare.pickerInitialUri(contentJoe))
+    }
+
+    @Test
+    fun aDismissedFolderIsNotOfferedAgain() {
+        val remote = RemoteFolder(contentJoe, "Models")
+        assertNull(
+            ModelFolderShare.offer(
+                emptyList(),
+                remote,
+                addAlongside = true,
+                dismissedUri = fileJoe,
+            )
         )
-        assertEquals(contentJoe, ModelFolderShare.pickerInitialUri(contentJoe))
     }
 }

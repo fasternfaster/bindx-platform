@@ -336,33 +336,27 @@ fun ManagerDashboard(
 
     LaunchedEffect(Unit) {
         val remote = withContext(Dispatchers.IO) { ModelFolderShare.readRemoteFolder(context) }
+        val dismissed = prefs.getString(ModelFolderShare.DISMISSED_REMOTE_FOLDER_KEY, null)
         folderOffer = ModelFolderShare.offer(
             listOfNotNull(selectedTreeUri?.toString()),
             remote,
             addAlongside = false,
+            dismissedUri = dismissed,
         )
     }
 
     fun useSharedFolder(offer: FolderOffer) {
         folderOffer = null
-        when (offer) {
-            is FolderOffer.Adopt -> {
-                handoffUri = offer.uri
-                val sibling = ModelFolderShare.siblingPackage(context.packageName)
-                if (sibling == null) {
-                    folderLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(offer.uri)))
-                } else {
-                    val launched = runCatching { handoffLauncher.launch(ModelFolderShare.handoffIntent(sibling)) }.isSuccess
-                    if (!launched) folderLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(offer.uri)))
-                }
-            }
-
-            is FolderOffer.Pick -> folderLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(offer.uri)))
-        }
+        prefs.edit().remove(ModelFolderShare.DISMISSED_REMOTE_FOLDER_KEY).apply()
+        Toast.makeText(context, "Select: ${offer.label}", Toast.LENGTH_LONG).show()
+        // Primary SAF folder grants must originate from the system document tree picker
+        // so that workers have full persistable read/write access.
+        folderLauncher.launch(Uri.parse(ModelFolderShare.pickerInitialUri(offer.uri)))
     }
 
-    fun dismissSharedFolder() {
+    fun dismissSharedFolder(offer: FolderOffer) {
         folderOffer = null
+        prefs.edit().putString(ModelFolderShare.DISMISSED_REMOTE_FOLDER_KEY, offer.uri).apply()
     }
 
     val queuedDownloads = remember { mutableStateMapOf<String, CatalogModel>() }
@@ -1150,7 +1144,7 @@ fun ManagerDashboard(
             label = offer.label,
             adding = offer.adding,
             onUse = { useSharedFolder(offer) },
-            onDismiss = { dismissSharedFolder() },
+            onDismiss = { dismissSharedFolder(offer) },
         )
     }
 }

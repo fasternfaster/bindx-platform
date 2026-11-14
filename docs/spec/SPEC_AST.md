@@ -38,6 +38,7 @@ flowchart LR
 *   **Tier 2: External User Storage (SAF Trees):**
     *   **Contract:** Arbitrary user-selected directories attached via `ACTION_OPEN_DOCUMENT_TREE` (e.g., `/Documents/Models/`, `/Download/AI-Models/`).
     *   **Persistence:** Read permissions (`FLAG_GRANT_READ_URI_PERMISSION`) persist permanently across device reboots via `ContentResolver.takePersistableUriPermission()`.
+    *   **Sibling App Folder Sharing:** When either BindX or Model Manager detects a model folder configured in the other app via `ModelFolderProvider`, the user is prompted to use or add the same folder. To ensure full persistable access survives process boundaries into the `:inference_worker` daemon, accepting launches the system tree picker (`ACTION_OPEN_DOCUMENT_TREE`) pre-navigated to the target directory via `EXTRA_INITIAL_URI`. In DocumentsUI, `EXTRA_INITIAL_URI` requires a document URI format (`.../document/primary%3A...`) rather than a tree URI format (`.../tree/...`) so the document provider resolves the initial directory correctly, accompanied by a toast identifying the expected folder label. Dismissing records the remote folder URI to prevent repeated prompts on subsequent launches. Folder comparison normalizes both encoded and decoded document/tree IDs uniformly against file paths.
 
 ### AST-01.2 Discovery, Catalog Rescanning & Deletion
 ###### req-ast-01-2
