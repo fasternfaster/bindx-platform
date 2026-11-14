@@ -156,7 +156,7 @@ internal class InferenceStream(
             systemPrompt = effectiveSystemPrompt,
             modality = effectiveModality,
             preferredModelId = chosenModel?.id,
-            allowCloudFallback = false,
+            allowWebApi = false,
             textParams = TextGenerationParams(
                 maxTokens = if (nativeFrames.isNotEmpty()) ConversationEngine.PICTURE_TURN_MAX_TOKENS else null,
                 thoughtTier = modelThoughtTier,

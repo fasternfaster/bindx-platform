@@ -33,7 +33,7 @@ fun AppPermissionsDialog(
     onRevoke: (AuthorizedApp) -> Unit,
 ) {
     var allowedModalities by remember { mutableStateOf(app.allowedModalities) }
-    var allowCloudFallback by remember { mutableStateOf(app.allowCloudFallback) }
+    var allowWebApi by remember { mutableStateOf(app.allowWebApi) }
     var dailyQuota by remember { mutableStateOf(app.dailyTokenQuota.toFloat()) }
     var isBlocked by remember { mutableStateOf(app.isBlocked) }
 
@@ -143,8 +143,8 @@ fun AppPermissionsDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Allow Cloud Fallback", fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.Medium)
-                                    if (allowCloudFallback) {
+                                    Text("Web API Access", fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.Medium)
+                                    if (allowWebApi) {
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Surface(
                                             shape = RoundedCornerShape(4.dp),
@@ -161,15 +161,15 @@ fun AppPermissionsDialog(
                                     }
                                 }
                                 Text(
-                                    "Routes via BindX Manager gateway over the Internet when local models cannot fulfill. (BindX has no direct internet access).",
+                                    "Lets this app see and use Web API models routed via the BindX Manager gateway. Turn off to hide them from this app.",
                                     fontSize = 10.sp,
                                     color = Color.Gray,
                                     lineHeight = 13.sp,
                                 )
                             }
                             CompactSwitch(
-                                checked = allowCloudFallback,
-                                onCheckedChange = { allowCloudFallback = it },
+                                checked = allowWebApi,
+                                onCheckedChange = { allowWebApi = it },
                             )
                         }
 
@@ -253,7 +253,7 @@ fun AppPermissionsDialog(
                     onClick = {
                         val updated = app.copy(
                             allowedModalities = allowedModalities,
-                            allowCloudFallback = allowCloudFallback,
+                            allowWebApi = allowWebApi,
                             dailyTokenQuota = dailyQuota.toLong(),
                             isBlocked = isBlocked,
                         )

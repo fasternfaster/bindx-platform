@@ -357,7 +357,7 @@ internal suspend fun TtsPlayback.synthNeuralChunk(
         modality = Modality.TTS,
         preferredModelId = preferredVoice,
         executionMode = ExecutionMode.INTERACTIVE,
-        allowCloudFallback = false,
+        allowWebApi = false,
         textParams = TextGenerationParams(maxTokens = 1024),
     )
     fun feed(bytes: ByteArray) {

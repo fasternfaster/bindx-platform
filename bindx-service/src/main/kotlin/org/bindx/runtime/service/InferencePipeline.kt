@@ -130,7 +130,20 @@ class InferencePipeline(
             )
             return
         }
-        val allIndexed = indexedModels.filter { it.isAvailable && Modality.isUsable(it.modality) }
+        val isWebApi = { m: org.bindx.runtime.data.db.LocalModelEntity -> m.isCloud || m.fileUriString.startsWith("webapi://") }
+        if (!appInfo.allowWebApi) {
+            val requestedWebApi = canonicalRequest.preferredModelId
+                ?.takeIf { it.isNotBlank() }
+                ?.let { id -> indexedModels.firstOrNull { it.modelId == id && isWebApi(it) } }
+            if (requestedWebApi != null) {
+                frames?.close()
+                onInferenceFinished()
+                TurnHeartbeat.turnFinished()
+                piped.onError(BindXError.ERROR_FORBIDDEN, "Web API Access is disabled for this application.")
+                return
+            }
+        }
+        val allIndexed = indexedModels.filter { it.isAvailable && Modality.isUsable(it.modality) && (appInfo.allowWebApi || !isWebApi(it)) }
         val targetModality = request.modality.trim().uppercase()
         var availableModels = allIndexed.filter { m ->
             m.modality.equals(request.modality, ignoreCase = true) ||
@@ -141,7 +154,7 @@ class InferencePipeline(
             availableModels = allIndexed.filter { it.modality.contains("TEXT", ignoreCase = true) }
         }
 
-        if (availableModels.isEmpty() && !request.allowCloudFallback && request.modality != Modality.TTS && request.modality != Modality.TEXT_TO_IMAGE) {
+        if (availableModels.isEmpty() && !request.allowWebApi && request.modality != Modality.TTS && request.modality != Modality.TEXT_TO_IMAGE) {
             frames?.close()
             onInferenceFinished()
             TurnHeartbeat.turnFinished()

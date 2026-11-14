@@ -12,7 +12,7 @@ data class AuthorizedApp(
     val certHash: String,
     val appName: String,
     val allowedModalities: String, // Comma-delimited: "TEXT_LLM,STT,TTS,VISION"
-    val allowCloudFallback: Boolean = false,
+    val allowWebApi: Boolean = true, // SEC-04.7: Web API Access, allowed by default
     val dailyTokenQuota: Long = 0, // 0 = unlimited / quota disabled by default
     val tokensUsedToday: Long = 0,
     val lastResetTimestamp: Long = System.currentTimeMillis(),

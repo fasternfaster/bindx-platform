@@ -55,7 +55,7 @@ internal fun ImagePlaygroundState.generateImage() {
             modality = Modality.TEXT_TO_IMAGE,
             preferredModelId = selectedModel.id,
             executionMode = ExecutionMode.INTERACTIVE,
-            allowCloudFallback = false,
+            allowWebApi = false,
             imageParams = reqParams,
         )
 

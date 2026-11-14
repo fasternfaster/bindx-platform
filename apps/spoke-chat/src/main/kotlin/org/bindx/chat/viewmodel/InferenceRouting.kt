@@ -432,7 +432,7 @@ private suspend fun InferenceCoordinator.runDescribe(
         systemPrompt = ConversationEngine.DESCRIBE_ONE_PICTURE,
         modality = Modality.VISION,
         preferredModelId = model.id,
-        allowCloudFallback = false,
+        allowWebApi = false,
         textParams = TextGenerationParams(maxTokens = 512),
     )
     request = FrameMemoryHelper.attachFrames(request, listOf(rgba.toFrameInput()))

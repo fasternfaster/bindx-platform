@@ -88,7 +88,7 @@ class StreamInferenceCharacterizationTest {
         assertEquals("Be brief", request.systemPrompt)
         assertEquals("System: Be brief\n\nhello", request.prompt)
         assertTrue(request.historyInPrompt)
-        assertFalse(request.allowCloudFallback)
+        assertFalse(request.allowWebApi)
         assertNull(request.textParams?.maxTokens)
         assertNull(request.textParams?.thoughtTier)
     }

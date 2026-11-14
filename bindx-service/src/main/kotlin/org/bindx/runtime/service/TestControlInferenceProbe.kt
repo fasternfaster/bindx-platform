@@ -150,7 +150,7 @@ internal object TestControlInferenceProbe {
                     systemPrompt = systemPrompt,
                     modality = modality,
                     preferredModelId = modelId,
-                    allowCloudFallback = false,
+                    allowWebApi = false,
                     textParams = TextGenerationParams(
                         maxTokens = maxTokens,
                         maxThoughtTokens = maxThoughtTokensExtra,

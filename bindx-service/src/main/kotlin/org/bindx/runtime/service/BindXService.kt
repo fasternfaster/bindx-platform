@@ -141,7 +141,8 @@ class BindXService : Service() {
             }
 
             return runBlocking(Dispatchers.IO) {
-                val all = app.syncIndexedModels().filter { it.isAvailable && Modality.isUsable(it.modality) }
+                val webApiAllowed = (auth as? AppAuthenticator.AuthResult.Approved)?.app?.allowWebApi ?: true
+                val all = app.syncIndexedModels().filter { it.isAvailable && Modality.isUsable(it.modality) && (webApiAllowed || !(it.isCloud || it.fileUriString.startsWith("webapi://"))) }
                 val target = modality.trim().uppercase()
                 val models = all.filter { m ->
                     m.modality.equals(modality, ignoreCase = true) ||
@@ -168,7 +169,8 @@ class BindXService : Service() {
 
             val array = JSONArray()
             val models = runBlocking(Dispatchers.IO) {
-                val all = app.syncIndexedModels().filter { it.isAvailable && Modality.isUsable(it.modality) }
+                val webApiAllowed = (auth as? AppAuthenticator.AuthResult.Approved)?.app?.allowWebApi ?: true
+                val all = app.syncIndexedModels().filter { it.isAvailable && Modality.isUsable(it.modality) && (webApiAllowed || !(it.isCloud || it.fileUriString.startsWith("webapi://"))) }
                 val target = modality.trim().uppercase()
                 all.filter { m ->
                     m.modality.equals(modality, ignoreCase = true) ||

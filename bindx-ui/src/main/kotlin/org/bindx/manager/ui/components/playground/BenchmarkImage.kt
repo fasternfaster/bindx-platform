@@ -62,7 +62,7 @@ internal fun imageBenchmarkRequest(
     modality = Modality.TEXT_TO_IMAGE,
     preferredModelId = candidate.model.id,
     executionMode = ExecutionMode.INTERACTIVE,
-    allowCloudFallback = false,
+    allowWebApi = false,
     imageParams = BenchmarkImageRun.params(settings, seed, candidate.model.id, candidate.model.displayName),
 )
 

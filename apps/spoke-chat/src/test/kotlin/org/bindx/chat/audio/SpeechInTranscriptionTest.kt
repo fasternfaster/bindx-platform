@@ -30,7 +30,7 @@ class SpeechInTranscriptionTest {
         assertNull(r.sessionId)
         assertEquals(Modality.TEXT_LLM, r.modality)
         assertEquals("gemma-4-E2B_q4_0-it", r.preferredModelId)
-        assertFalse(r.allowCloudFallback)
+        assertFalse(r.allowWebApi)
         assertEquals(SpeechInTranscription.MAX_TOKENS, r.textParams?.maxTokens)
     }
 

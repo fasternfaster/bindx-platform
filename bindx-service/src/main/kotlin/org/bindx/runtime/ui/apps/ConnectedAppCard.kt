@@ -142,9 +142,9 @@ fun ConnectedAppCard(
                     color = Color(0xFF90A4AE),
                 )
                 Text(
-                    text = if (appItem.allowCloudFallback) "Cloud Fallback: Allowed" else "Cloud Fallback: Disabled",
+                    text = if (appItem.allowWebApi) "Web API Access: Allowed" else "Web API Access: Disabled",
                     fontSize = 11.sp,
-                    color = if (appItem.allowCloudFallback) Color(0xFF80D8FF) else Color(0xFF78909C),
+                    color = if (appItem.allowWebApi) Color(0xFF80D8FF) else Color(0xFF78909C),
                 )
             }
         }

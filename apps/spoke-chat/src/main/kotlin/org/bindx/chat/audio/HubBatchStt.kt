@@ -320,7 +320,7 @@ internal class HubBatchStt(
                 modality = Modality.STT,
                 preferredModelId = host.preferredSttModelId(),
                 executionMode = ExecutionMode.INTERACTIVE,
-                allowCloudFallback = false,
+                allowWebApi = false,
                 textParams = TextGenerationParams(maxTokens = 1024),
             )
             client.streamEvents(request).collect { event ->

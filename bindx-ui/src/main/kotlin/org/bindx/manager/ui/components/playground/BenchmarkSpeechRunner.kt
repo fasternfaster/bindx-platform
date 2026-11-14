@@ -51,7 +51,7 @@ internal fun ttsBenchmarkRequest(candidate: BenchmarkCandidate, text: String, ma
     modality = Modality.TTS,
     preferredModelId = candidate.model.id,
     executionMode = ExecutionMode.INTERACTIVE,
-    allowCloudFallback = false,
+    allowWebApi = false,
     textParams = TextGenerationParams(maxTokens = maxTokens),
 )
 
