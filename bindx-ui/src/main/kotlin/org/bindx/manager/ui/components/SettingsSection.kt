@@ -55,6 +55,7 @@ fun AccessPreviewSetting(
 @Composable
 fun SettingsSection(
     app: ModelManagerApp,
+    onNavigateToApiTab: () -> Unit = {},
 ) {
     var showSettings by remember { mutableStateOf(false) }
     var geminiKey by remember { mutableStateOf(app.vault.getApiKey("GEMINI") ?: "") }
@@ -62,11 +63,18 @@ fun SettingsSection(
     var showSavedMessage by remember { mutableStateOf(false) }
     var showSavedHfMessage by remember { mutableStateOf(false) }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        // Web API Endpoint Configuration Card (AST-05.10.1)
+        WebApiSettingsCard(
+            app = app,
+            onNavigateToApiTab = onNavigateToApiTab,
+        )
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -223,6 +231,7 @@ fun SettingsSection(
             }
         }
     }
+}
 }
 
 private val openSourceNotices =

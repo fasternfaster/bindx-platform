@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Whitelist .ts.net MagicDNS domain for Tailscale -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">ts.net</domain>
+        <domain includeSubdomains="true">local</domain>
+        <domain includeSubdomains="true">localhost</domain>
+    </domain-config>
+
+    <!-- Base config permits cleartext so raw IP literals (127.0.0.1, 192.168.x.y, 10.x.y.z, 100.x.y.z)
+         and single-label hostnames can connect under cleartext HTTP. Strict security is enforced in code:
+         UI validation, CloudGatewayService, and OkHttp Network/Connect Interceptors abort any non-LAN/non-Tailnet
+         cleartext HTTP before/during socket connection. -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

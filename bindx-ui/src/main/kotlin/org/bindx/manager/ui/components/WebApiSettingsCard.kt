@@ -1,0 +1,424 @@
+package org.bindx.manager.ui.components
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import org.bindx.manager.ModelManagerApp
+import org.bindx.manager.cloud.*
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
+import java.util.UUID
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WebApiSettingsCard(
+    app: ModelManagerApp,
+    onNavigateToApiTab: () -> Unit = {},
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val fetcher = remember { WebApiModelFetcher() }
+
+    val endpoints by app.webApiRepo.endpoints.collectAsState()
+    val registeredModels by app.webApiRepo.registeredModels.collectAsState()
+
+    // Form state
+    var editingEndpointId by remember { mutableStateOf<String?>(null) }
+    var name by remember { mutableStateOf("") }
+    var baseUrl by remember { mutableStateOf("") }
+    var selectedProtocol by remember { mutableStateOf(ApiProtocol.OPENAI_CHAT) }
+    var modelsPath by remember { mutableStateOf(ApiProtocol.OPENAI_CHAT.defaultModelsPath) }
+    var apiKey by remember { mutableStateOf("") }
+
+    // Loading & Discovery state
+    var isLoading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var successMessage by remember { mutableStateOf<String?>(null) }
+    var discoveredModels by remember { mutableStateOf<List<DiscoveredApiModel>>(emptyList()) }
+    val selectedModelIds = remember { mutableStateListOf<String>() }
+    var protocolDropdownExpanded by remember { mutableStateOf(false) }
+    var showModelsModal by remember { mutableStateOf(false) }
+
+    fun resetForm() {
+        editingEndpointId = null
+        name = ""
+        baseUrl = ""
+        selectedProtocol = ApiProtocol.OPENAI_CHAT
+        modelsPath = ApiProtocol.OPENAI_CHAT.defaultModelsPath
+        apiKey = ""
+        errorMessage = null
+        successMessage = null
+        discoveredModels = emptyList()
+        selectedModelIds.clear()
+        showModelsModal = false
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text("Add Web API Model", fontWeight = FontWeight.Medium, color = Color.White, fontSize = 14.sp)
+                    Text("OpenAI, Anthropic, Gemini, Ollama & Tailnet endpoints", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+                }
+                IconButton(onClick = { expanded = !expanded }) {
+                    Icon(
+                        if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = Color.White,
+                    )
+                }
+            }
+
+            if (expanded) {
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Existing Endpoints List
+                if (endpoints.isNotEmpty()) {
+                    Text("Configured Endpoints", fontWeight = FontWeight.SemiBold, color = Color(0xFF00B0FF), fontSize = 12.sp)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    endpoints.forEach { ep ->
+                        val epModels = registeredModels.filter { it.endpointId == ep.id }
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF252525)),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(ep.name, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 13.sp)
+                                    Text("${ep.baseUrl} (${ep.protocol.displayName})", color = Color(0xFFAAAAAA), fontSize = 11.sp)
+                                    Text("${epModels.size} models registered", color = Color(0xFF81C784), fontSize = 10.sp)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    IconButton(
+                                        onClick = {
+                                            editingEndpointId = ep.id
+                                            name = ep.name
+                                            baseUrl = ep.baseUrl
+                                            selectedProtocol = ep.protocol
+                                            modelsPath = ep.modelsPath
+                                            apiKey = app.webApiRepo.getEndpointApiKey(ep.id) ?: ""
+                                        },
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(Icons.Default.Edit, contentDescription = "Edit", tint = Color.LightGray, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            app.webApiRepo.removeEndpoint(ep.id)
+                                        },
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFFF5252), modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color(0xFF333333))
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+
+                Text(
+                    if (editingEndpointId != null) "Edit Endpoint" else "Register New Endpoint",
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Friendly Name
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name (e.g. OpenRouter, Ollama PC)") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Base URL
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it },
+                    label = { Text("Base URL (e.g. https://openrouter.ai/api or http://100.64.0.5:11434)") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Protocol Dropdown
+                ExposedDropdownMenuBox(
+                    expanded = protocolDropdownExpanded,
+                    onExpandedChange = { protocolDropdownExpanded = !protocolDropdownExpanded },
+                ) {
+                    OutlinedTextField(
+                        value = selectedProtocol.displayName,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("API Protocol") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = protocolDropdownExpanded) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = protocolDropdownExpanded,
+                        onDismissRequest = { protocolDropdownExpanded = false },
+                    ) {
+                        ApiProtocol.values().forEach { proto ->
+                            DropdownMenuItem(
+                                text = { Text(proto.displayName) },
+                                onClick = {
+                                    selectedProtocol = proto
+                                    modelsPath = proto.defaultModelsPath
+                                    protocolDropdownExpanded = false
+                                },
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Models Path Override
+                OutlinedTextField(
+                    value = modelsPath,
+                    onValueChange = { modelsPath = it },
+                    label = { Text("Models Path Override") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // API Key / Auth Token
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = { apiKey = it },
+                    label = { Text("API Key / Bearer Token (Optional for LAN)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Load Models Button
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = {
+                            errorMessage = null
+                            successMessage = null
+                            isLoading = true
+                            scope.launch {
+                                val res = fetcher.fetchModels(
+                                    baseUrl = baseUrl,
+                                    modelsPath = modelsPath,
+                                    protocol = selectedProtocol,
+                                    author = name.ifBlank { "External API" },
+                                    apiKey = apiKey.takeIf { it.isNotBlank() },
+                                )
+                                isLoading = false
+                                when (res) {
+                                    is WebApiModelFetcher.FetchResult.Success -> {
+                                        discoveredModels = res.models
+                                        selectedModelIds.clear()
+                                        selectedModelIds.addAll(res.models.map { it.id })
+                                        successMessage = "Found ${res.models.size} models."
+                                        showModelsModal = true
+                                    }
+                                    is WebApiModelFetcher.FetchResult.Error -> {
+                                        errorMessage = res.message
+                                    }
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00B0FF)),
+                        enabled = !isLoading && baseUrl.isNotBlank(),
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text("Load models")
+                    }
+
+                    if (editingEndpointId != null) {
+                        OutlinedButton(onClick = { resetForm() }) {
+                            Text("Cancel")
+                        }
+                    }
+
+                    if (discoveredModels.isNotEmpty()) {
+                        OutlinedButton(onClick = { showModelsModal = true }) {
+                            Text("View Models (${discoveredModels.size})")
+                        }
+                    }
+                }
+
+                if (errorMessage != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(errorMessage!!, color = Color(0xFFFF5252), fontSize = 12.sp)
+                }
+                if (successMessage != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(successMessage!!, color = Color(0xFF00E676), fontSize = 12.sp)
+                }
+            }
+        }
+    }
+
+    // Modal Dialog for Discovered Models Selection
+    if (showModelsModal && discoveredModels.isNotEmpty()) {
+        val allSelected = selectedModelIds.size == discoveredModels.size
+        AlertDialog(
+            onDismissRequest = { showModelsModal = false },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text("Discovered Models", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                        Text("${discoveredModels.size} models found at endpoint", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+                    }
+                    TextButton(
+                        onClick = {
+                            if (allSelected) {
+                                selectedModelIds.clear()
+                            } else {
+                                selectedModelIds.clear()
+                                selectedModelIds.addAll(discoveredModels.map { it.id })
+                            }
+                        },
+                    ) {
+                        Text(
+                            if (allSelected) "Deselect All" else "Select All",
+                            color = Color(0xFF00B0FF),
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            },
+            text = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .verticalScrollWithIndicator(rememberScrollState())
+                        .padding(end = 8.dp),
+                ) {
+                    Column {
+                        discoveredModels.forEach { model ->
+                            val isChecked = selectedModelIds.contains(model.id)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (isChecked) selectedModelIds.remove(model.id)
+                                        else selectedModelIds.add(model.id)
+                                    }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = isChecked,
+                                    onCheckedChange = { checked ->
+                                        if (checked) selectedModelIds.add(model.id)
+                                        else selectedModelIds.remove(model.id)
+                                    },
+                                    colors = CheckboxDefaults.colors(checkedColor = Color(0xFF00B0FF)),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        model.displayName,
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    val modalityStr = model.supportedModalities.joinToString(", ")
+                                    val ctxStr = if (model.contextWindow >= 1024) "${model.contextWindow / 1024}k ctx" else "${model.contextWindow} ctx"
+                                    Text(
+                                        "$modalityStr • $ctxStr • ${model.modalitySource.name}",
+                                        color = Color(0xFFAAAAAA),
+                                        fontSize = 10.sp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val endpointId = editingEndpointId ?: UUID.randomUUID().toString()
+                        val endpoint = WebApiEndpoint(
+                            id = endpointId,
+                            name = name.ifBlank { "External API" },
+                            baseUrl = baseUrl.trim(),
+                            protocol = selectedProtocol,
+                            modelsPath = modelsPath.trim(),
+                            hasApiKey = apiKey.isNotBlank(),
+                        )
+                        app.webApiRepo.saveEndpoint(endpoint, apiKey.takeIf { it.isNotBlank() })
+
+                        val selected = discoveredModels.filter { selectedModelIds.contains(it.id) }.map {
+                            RegisteredApiModel(
+                                endpointId = endpointId,
+                                modelId = it.id,
+                                displayName = it.displayName,
+                                author = endpoint.name,
+                                supportedModalities = it.supportedModalities,
+                                modalitySource = it.modalitySource,
+                                contextWindow = it.contextWindow,
+                                maxOutputTokens = it.maxOutputTokens,
+                                supportsReasoning = it.supportsReasoning,
+                                supportsTopK = it.supportsTopK,
+                                extraMetadata = it.extraMetadata,
+                            )
+                        }
+                        app.webApiRepo.addModelsForEndpoint(endpointId, selected)
+                        showModelsModal = false
+                        resetForm()
+                        onNavigateToApiTab()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
+                    enabled = selectedModelIds.isNotEmpty(),
+                ) {
+                    Text("Add ${selectedModelIds.size} Models to API Tab", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showModelsModal = false }) {
+                    Text("Cancel", color = Color(0xFFAAAAAA))
+                }
+            },
+            containerColor = Color(0xFF222222),
+        )
+    }
+}
