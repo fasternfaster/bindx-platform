@@ -81,18 +81,15 @@ object HuggingFaceModalityResolver {
                     }
                 }
 
-                val modalities = parsePipelineAndTags(pipelineTag, tags)
+                var modalities = parsePipelineAndTags(pipelineTag, tags, repoId)
 
-                // If pipeline is None/empty and it's a quant with a base_model tag, follow base_model
-                if (modalities.isEmpty() || (modalities == setOf("TEXT") && pipelineTag.isEmpty())) {
-                    val baseModelTag = tags.firstOrNull { it.startsWith("base_model:") && !it.contains(":quantized:") }
-                    if (baseModelTag != null) {
-                        val baseRepo = baseModelTag.substringAfter("base_model:")
-                        val baseModalities = queryHfApi(baseRepo, hfToken, depth + 1)
-                        if (baseModalities != null && baseModalities.isNotEmpty()) {
-                            return baseModalities
-                        }
-                    }
+                // If pipeline is generic (like any-to-any) or empty, and it has a base_model, inspect base model's config.json
+                val baseModelTag = tags.firstOrNull { it.startsWith("base_model:") && !it.contains(":quantized:") }
+                val targetRepoForConfig = if (baseModelTag != null) baseModelTag.substringAfter("base_model:") else repoId
+
+                val configModalities = fetchConfigJsonModalities(targetRepoForConfig, hfToken)
+                if (configModalities != null && configModalities.isNotEmpty()) {
+                    return configModalities
                 }
 
                 if (modalities.isNotEmpty()) {
@@ -104,8 +101,61 @@ object HuggingFaceModalityResolver {
         return null
     }
 
-    private fun parsePipelineAndTags(pipelineTag: String, tags: Set<String>): Set<String> {
+    private fun fetchConfigJsonModalities(repoId: String, hfToken: String?): Set<String>? {
+        try {
+            val url = URL("https://huggingface.co/$repoId/raw/main/config.json")
+            val conn = url.openConnection() as HttpURLConnection
+            conn.requestMethod = "GET"
+            conn.connectTimeout = 3000
+            conn.readTimeout = 3000
+            conn.setRequestProperty("User-Agent", "BindX-Android/1.0")
+            if (!hfToken.isNullOrBlank()) {
+                conn.setRequestProperty("Authorization", "Bearer $hfToken")
+            }
+            if (conn.responseCode == 200) {
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val json = JSONObject(body)
+
+                val result = mutableSetOf<String>("TEXT")
+
+                val hasVision = json.has("vision_config") || json.has("image_token_id")
+                val hasAudioEncoder = json.has("audio_encoder_config") || json.has("audio_config")
+                val hasAudioOut = json.has("codebooks") || json.has("audio_vocab_size") || json.has("audio_out_token_id")
+
+                val arch = json.optJSONArray("architectures")?.optString(0) ?: ""
+
+                when {
+                    arch.contains("Lfm3Omni", ignoreCase = true) -> {
+                        result.add("VISION")
+                        result.add("STT")
+                        result.add("TTS")
+                    }
+                    arch.contains("Lfm3Audio", ignoreCase = true) -> {
+                        // LFM3-Audio has no vision config
+                        result.add("STT")
+                        result.add("TTS")
+                    }
+                    arch.contains("Gemma4", ignoreCase = true) -> {
+                        // Gemma 4 supports Vision and Audio input (STT), no audio speech synthesis (TTS)
+                        if (hasVision) result.add("VISION")
+                        if (hasAudioEncoder) result.add("STT")
+                    }
+                    else -> {
+                        if (hasVision) result.add("VISION")
+                        if (hasAudioEncoder) result.add("STT")
+                        if (hasAudioOut) result.add("TTS")
+                    }
+                }
+                return result
+            }
+        } catch (_: Exception) {
+        }
+        return null
+    }
+
+    private fun parsePipelineAndTags(pipelineTag: String, tags: Set<String>, modelId: String): Set<String> {
         val result = mutableSetOf<String>()
+        val lowerId = modelId.lowercase(Locale.US)
 
         // 1. Check for Image Gen / Diffusion
         if (pipelineTag == "text-to-image" || pipelineTag == "image-to-image" ||
@@ -130,23 +180,33 @@ object HuggingFaceModalityResolver {
         // 4. Default LLM starts with TEXT
         result.add("TEXT")
 
-        // 5. Omni / Any-to-Any
-        if (pipelineTag == "any-to-any" || tags.contains("any-to-any") || tags.contains("omni")) {
+        // 5. Check LFM3 Audio specifically (never Vision)
+        if (lowerId.contains("lfm3-audio") || tags.contains("lfm3-audio")) {
+            result.add("STT")
+            result.add("TTS")
+            return result
+        }
+
+        // 6. Omni / Full Multimodal
+        if (lowerId.contains("omni") || tags.contains("omni")) {
             result.add("VISION")
             result.add("STT")
             result.add("TTS")
             return result
         }
 
-        // 6. Multimodal checks from pipeline or tags
+        // 7. Multimodal checks from pipeline or tags
         if (pipelineTag == "image-text-to-text" || pipelineTag == "visual-question-answering" ||
             tags.contains("vision") || tags.contains("image-text-to-text") || tags.contains("vlm")
         ) {
             result.add("VISION")
         }
 
-        if (tags.contains("audio") || tags.contains("speech")) {
+        // Audio Input (STT) vs Output (TTS)
+        if (tags.contains("speech-to-text") || tags.contains("stt") || tags.contains("asr")) {
             result.add("STT")
+        }
+        if (tags.contains("text-to-speech") || tags.contains("tts")) {
             result.add("TTS")
         }
 
