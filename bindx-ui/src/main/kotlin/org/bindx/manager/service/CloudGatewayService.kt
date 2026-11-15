@@ -78,6 +78,9 @@ class CloudGatewayService : Service() {
                         put("providerName", provider)
                         put("contextWindow", m.contextWindow)
                         put("endpointId", m.endpointId)
+                        put("protocol", ep?.protocol?.name ?: "")
+                        put("supportsReasoning", m.supportsReasoning)
+                        put("modalitySource", m.modalitySource.name)
                         put("modalitiesCsv", m.supportedModalities.joinToString(","))
                     }
                     array.put(obj)
@@ -150,6 +153,12 @@ class CloudGatewayService : Service() {
             override fun getResidentModalities(): List<String> = emptyList()
 
             override fun reportSpeechPace(queuedAudioMs: Int, unsentChars: Int) {}
+
+            override fun unregisterCloudModel(endpointId: String, modelId: String): Boolean {
+                val app = applicationContext as? ModelManagerApp ?: return false
+                app.webApiRepo.removeModel(endpointId, modelId)
+                return true
+            }
         }
 
     override fun onBind(intent: Intent?): IBinder = binder

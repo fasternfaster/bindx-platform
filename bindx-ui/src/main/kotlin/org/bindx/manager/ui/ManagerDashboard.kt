@@ -551,6 +551,17 @@ fun ManagerDashboard(
             appliedPending = token
             currentTab = ManagerTab.CATALOG
         }
+        val apiMatch = if (!pendingModelId.isNullOrBlank()) {
+            app.webApiRepo.registeredModels.value.firstOrNull { it.modelId == pendingModelId }
+        } else null
+        if (apiMatch != null) {
+            currentTab = ManagerTab.API
+            openApiModelDetails = apiMatch
+            openDetailsModel = null
+            onPendingModelHandled()
+            return@LaunchedEffect
+        }
+
         val catalogMatch = modelByIdentity(pendingModelId, pendingModelSha)
         val model = catalogMatch ?: installedFileCard(pendingModelId, pendingModelFile, pendingModelSha)
         if (model == null) {

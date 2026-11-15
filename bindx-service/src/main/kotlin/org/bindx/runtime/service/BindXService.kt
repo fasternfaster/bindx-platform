@@ -360,6 +360,19 @@ class BindXService : Service() {
         override fun endAudioStream(requestId: String) {
             audioStreamHandler.handleEndAudioStream(requestId)
         }
+
+        override fun unregisterCloudModel(endpointId: String, modelId: String): Boolean {
+            val callingUid = Binder.getCallingUid()
+            val auth = runBlocking { app.appAuthenticator.authenticateCaller(callingUid) }
+            if (auth !is AppAuthenticator.AuthResult.Approved) return false
+            return runBlocking(Dispatchers.IO) {
+                val ok = app.cloudGatewayBridge.removeCloudModel(endpointId, modelId)
+                if (ok) {
+                    app.database.localModelDao().deleteModel(modelId)
+                }
+                ok
+            }
+        }
     }
 
     companion object {

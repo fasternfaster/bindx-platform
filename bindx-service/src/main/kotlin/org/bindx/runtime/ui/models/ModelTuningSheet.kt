@@ -113,6 +113,12 @@ fun ModelTuningSheet(
         mutableStateOf(model.isAvailable)
     }
     var modalityMenuExpanded by remember { mutableStateOf(false) }
+    val apiCsvTokens = remember(model.modalitiesCsv) {
+        model.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }
+    }
+    var apiVision by remember(model.modelId) { mutableStateOf("IMAGE" in apiCsvTokens || Modality.VISION in apiCsvTokens) }
+    var apiAudio by remember(model.modelId) { mutableStateOf("AUDIO" in apiCsvTokens) }
+    var apiReasoning by remember(model.modelId) { mutableStateOf(model.supportsReasoning) }
     val unclassified = !Modality.isUsable(model.modality)
 
     val presetModality = selectedModality.ifBlank { model.modality }
@@ -335,7 +341,7 @@ fun ModelTuningSheet(
             LiteRtModelCache.unusedCacheSizeBytes(app, model, accelerator)
         }.getOrDefault(0L)
     }
-    val contextBudget = if (linearContext) {
+    val contextBudget = if (linearContext && !isCloud) {
         ContextBudget.assess(
             nCtx = contextSize,
             weightBytes = model.sizeBytes,
@@ -399,9 +405,22 @@ fun ModelTuningSheet(
                     .fillMaxWidth()
                     .padding(start = 20.dp, top = 20.dp, bottom = 20.dp),
             ) {
+                val headerSubtitle = if (isCloud) {
+                    val provider = if (model.providerName.isNotBlank()) model.providerName else "Web API"
+                    val protocol = when (model.apiProtocol) {
+                        "OPENAI_CHAT" -> "OpenAI Chat"
+                        "OPENAI_RESPONSES" -> "OpenAI Responses"
+                        "ANTHROPIC_MESSAGES" -> "Anthropic Messages"
+                        "GEMINI" -> "Gemini"
+                        else -> model.apiProtocol
+                    }
+                    if (protocol.isNotBlank()) "$provider • $protocol" else provider
+                } else {
+                    filePath
+                }
                 ModelTuningHeader(
                     displayName = model.displayName,
-                    filePath = filePath,
+                    filePath = headerSubtitle,
                     enabled = isModelEnabled,
                     onEnabledChange = { checked ->
                         isModelEnabled = checked
@@ -419,6 +438,7 @@ fun ModelTuningSheet(
                             delete(model)
                         }
                     },
+                    isCloud = isCloud,
                     onOpenDetails = {
                         scope.launch {
                             val digests = ModelFileDigest.digestsFor(app, model)
@@ -517,12 +537,26 @@ fun ModelTuningSheet(
                                 },
                             )
                         }
-                        ModelModalityField(
-                            selectedModality = selectedModality,
-                            expanded = modalityMenuExpanded,
-                            onExpandedChange = { modalityMenuExpanded = it },
-                            onModalitySelected = { selectedModality = it },
-                        )
+                        if (isCloud) {
+                            ApiCapabilitiesSection(
+                                model = model,
+                                selectedModality = selectedModality,
+                                onModalityChange = { selectedModality = it },
+                                vision = apiVision,
+                                onVisionChange = { apiVision = it },
+                                audio = apiAudio,
+                                onAudioChange = { apiAudio = it },
+                                reasoning = apiReasoning,
+                                onReasoningChange = { apiReasoning = it },
+                            )
+                        } else {
+                            ModelModalityField(
+                                selectedModality = selectedModality,
+                                expanded = modalityMenuExpanded,
+                                onExpandedChange = { modalityMenuExpanded = it },
+                                onModalitySelected = { selectedModality = it },
+                            )
+                        }
                         ModelMetadataCard(
                             modelId = model.modelId,
                             modality = model.modality,
@@ -578,6 +612,7 @@ fun ModelTuningSheet(
                                             if (b > 0 && maxTokens < b) maxTokens = b.toFloat()
                                         },
                                         contextTokens = contextSize,
+                                        showThinking = !isCloud || apiReasoning,
                                         thinkingImportant = maxThoughtTokensImportant,
                                         onThinkingImportantChange = { maxThoughtTokensImportant = it },
                                     )
@@ -639,6 +674,7 @@ fun ModelTuningSheet(
                                     defaultsFromModel = model.defaultTemperature != null || model.defaultTopK != null,
                                     topP = topP,
                                     onTopPChange = { topP = it },
+                                    showTopK = apiProtocolSupportsTopK(model.apiProtocol),
                                 )
                             }
                         }
@@ -648,7 +684,19 @@ fun ModelTuningSheet(
                                 expanded = hardwareExpanded,
                                 onExpandedChange = { hardwareExpanded = it },
                             ) {
-                                if (!isTextToImage && !isTts) {
+                                if (isCloud) {
+                                    ModelContextKnob(
+                                        contextSize = contextSize,
+                                        onContextSizeChange = { contextSize = it },
+                                        contextSteps = contextSteps,
+                                        linear = linearContext,
+                                        recommendedContext = recommendedContext,
+                                        recommendedSource = "provider",
+                                        budgetWarning = null,
+                                        lmkdNote = null,
+                                        sliderMax = model.contextWindow.coerceAtLeast(2048),
+                                    )
+                                } else if (!isTextToImage && !isTts) {
                                     val weightHeader = remember(model.fileUriString) {
                                         ModelWeightHeader.read(model.fileUriString)
                                     }
@@ -818,7 +866,7 @@ fun ModelTuningSheet(
                                         }
                                     }
                                 }
-                                ModelRamFootprintCard(ram)
+                                if (!isCloud) ModelRamFootprintCard(ram)
                             }
                         }
                         ModelTuningPrivacyNote()
@@ -938,10 +986,10 @@ fun ModelTuningSheet(
                                 previousLoaded = lmkd?.loaded ?: contextSize,
                                 flagSet = lmkd != null,
                             )
-                            editor
+                            if (!isCloud) editor
                                 .putInt(ModelTuningPrefs.threadsKey(model.modelId), threadCount.toInt())
                                 .putString(ModelTuningPrefs.accelKey(model.modelId), clampAccelerationForFormat(selectedAccel, modelFormat, ggufGpuAvailable).name)
-                            if (ttsDefault != null) {
+                            if (ttsDefault != null && !isCloud) {
                                 editor.putString(ModelTuningPrefs.ttsBackendKey(model.modelId), selectedTts)
                             }
                             if (isTextLikeSampling) {
@@ -986,6 +1034,9 @@ fun ModelTuningSheet(
                                 if (mtpDraftFollowsAccel) editor.remove(key) else editor.putBoolean(key, mtpDraft)
                             }
                             editor.apply()
+                            if (isCloud) {
+                                ApiModelOverrides.setCapabilities(app, model.modelId, selectedModality, apiVision, apiAudio, apiReasoning)
+                            }
 
                             app.getSharedPreferences(SafModelLoader.PREFS_DISABLED_MODELS, Context.MODE_PRIVATE)
                                 .edit()

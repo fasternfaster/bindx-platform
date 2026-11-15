@@ -44,6 +44,8 @@ internal fun ModelCoreGenerationKnobs(
     onThinkingImportantChange: (Boolean) -> Unit,
     /** Applied to the max-tokens control, so a deep link can scroll to it and highlight it. */
     maxTokensModifier: Modifier = Modifier,
+    /** False for Web API models whose Reasoning capability is off. */
+    showThinking: Boolean = true,
 ) {
     val maxEntry = rememberExactEntry()
     val rawThoughtBudget = ThinkingBudget.effective(thinkingTier, contextTokens, 0, thinkingCustom)
@@ -120,7 +122,7 @@ internal fun ModelCoreGenerationKnobs(
         ImportantLockRow(checked = maxTokensImportant, onCheckedChange = onMaxTokensImportantChange)
     }
 
-    ThinkingTierRow(
+    if (showThinking) ThinkingTierRow(
         tier = thinkingTier,
         onTierChange = onThinkingTierChange,
         customTokens = thinkingCustom,
@@ -146,6 +148,8 @@ internal fun ModelSamplingParameterKnobs(
     defaultTopK: Int = ModelTuningPrefs.DEFAULT_TOP_K,
     /** True when the defaults come from the model file (GGUF general.sampling.*), not the hub. */
     defaultsFromModel: Boolean = false,
+    /** False for Web API protocols without top_k (OpenAI Chat / Responses). */
+    showTopK: Boolean = true,
 ) {
     val defaultSuffix = if (defaultsFromModel) " (from model)" else ""
     val temperatureEntry = rememberExactEntry()
@@ -218,7 +222,7 @@ internal fun ModelSamplingParameterKnobs(
             ImportantLockRow(checked = temperatureImportant, onCheckedChange = onTemperatureImportantChange)
         }
 
-        Column {
+        if (showTopK) Column {
             TuningKnobLabel(
                 title = "Word choice variety",
                 valueText = "${topK.toInt()}",

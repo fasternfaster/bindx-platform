@@ -258,10 +258,20 @@ fun HubDashboard(
         val target = modelToDelete!!
         AlertDialog(
             onDismissRequest = { modelToDelete = null },
-            title = { Text("Delete Model?", fontWeight = FontWeight.Bold, color = Color.White) },
+            title = {
+                Text(
+                    if (target.isCloud || target.fileUriString.startsWith("webapi://")) "Remove API Model?" else "Delete Model?",
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                )
+            },
             text = {
                 Text(
-                    "Are you sure you want to delete '${target.displayName}' (${target.sizeBytes / (1024 * 1024)} MB)? This will permanently free up device storage.",
+                    if (target.isCloud || target.fileUriString.startsWith("webapi://")) {
+                        "Remove Web API model '${target.displayName}'? This unregisters the model from BindX and Model Manager."
+                    } else {
+                        "Are you sure you want to delete '${target.displayName}' (${target.sizeBytes / (1024 * 1024)} MB)? This will permanently free up device storage."
+                    },
                     color = Color(0xFFCCCCCC),
                 )
             },
@@ -271,16 +281,22 @@ fun HubDashboard(
                         val toRemove = target
                         modelToDelete = null
                         coroutineScope.launch(Dispatchers.IO) {
-                            ModelStorageDeleter.deleteModel(
-                                context = app,
-                                model = toRemove,
-                                localModelDao = app.database.localModelDao(),
-                            )
+                            if (toRemove.isCloud || toRemove.fileUriString.startsWith("webapi://")) {
+                                val endpointId = toRemove.fileUriString.removePrefix("webapi://").substringBefore('/')
+                                app.cloudGatewayBridge.removeCloudModel(endpointId, toRemove.modelId)
+                                app.database.localModelDao().deleteModel(toRemove.modelId)
+                            } else {
+                                ModelStorageDeleter.deleteModel(
+                                    context = app,
+                                    model = toRemove,
+                                    localModelDao = app.database.localModelDao(),
+                                )
+                            }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252)),
                 ) {
-                    Text("Delete", color = Color.White)
+                    Text(if (target.isCloud || target.fileUriString.startsWith("webapi://")) "Remove" else "Delete", color = Color.White)
                 }
             },
             dismissButton = {

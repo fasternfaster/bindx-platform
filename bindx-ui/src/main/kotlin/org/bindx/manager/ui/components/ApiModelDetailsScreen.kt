@@ -42,6 +42,7 @@ import org.bindx.manager.ui.readme.ReadmeRemoteImage
 import org.bindx.runtime.common.ui.CommonFormatBadge
 import org.bindx.runtime.common.ui.CommonModalityBadge
 import org.bindx.runtime.common.ui.CommonModalityFlowGraphic
+import org.bindx.runtime.common.ui.InfoTooltipDialog
 import org.bindx.runtime.common.ui.markdown.CommonMarkdownRenderer
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import org.bindx.runtime.engine.HardwareAssetMatrix
@@ -88,6 +89,7 @@ fun ApiModelDetailsScreen(
     BackHandler(enabled = true, onBack = onBack)
     val context = LocalContext.current
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showApiExplainer by remember { mutableStateOf(false) }
     var benchmarksExpanded by remember { mutableStateOf(true) }
 
     val authorLabel = endpoint?.name ?: model.author
@@ -250,11 +252,12 @@ fun ApiModelDetailsScreen(
                     )
                 }
 
-                // Green External Web API badge with single icon
+                // Blue External Web API badge with interactive help dialog
                 Surface(
                     shape = RoundedCornerShape(4.dp),
-                    color = Color(0xFF00E676).copy(alpha = 0.15f),
-                    border = BorderStroke(1.dp, Color(0xFF00E676).copy(alpha = 0.6f)),
+                    color = Color(0xFF1E2836),
+                    border = BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.6f)),
+                    modifier = Modifier.clickable { showApiExplainer = true },
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -263,7 +266,7 @@ fun ApiModelDetailsScreen(
                         Icon(
                             imageVector = Icons.Default.Cloud,
                             contentDescription = null,
-                            tint = Color(0xFF00E676),
+                            tint = Color(0xFF80D8FF),
                             modifier = Modifier.size(13.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
@@ -271,7 +274,7 @@ fun ApiModelDetailsScreen(
                             text = "External Web API",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF00E676),
+                            color = Color(0xFF80D8FF),
                         )
                     }
                 }
@@ -703,6 +706,15 @@ fun ApiModelDetailsScreen(
                 }
             },
             containerColor = Color(0xFF222222),
+        )
+    }
+
+    if (showApiExplainer) {
+        val epName = endpoint?.name ?: model.author
+        InfoTooltipDialog(
+            title = "External Web API",
+            infoText = "This model is hosted remotely by $epName. All inference requests route through the Model Manager gateway with zero-internet permissions granted to the core BindX daemon.",
+            onDismiss = { showApiExplainer = false },
         )
     }
 }

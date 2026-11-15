@@ -28,10 +28,20 @@ class CloudGatewayBridge(private val context: Context) {
         val service = bind() ?: return emptyList()
         return try {
             val json = service.getAvailableModelsJson("")
-            parseCloudModels(json)
+            org.bindx.runtime.ui.models.ApiModelOverrides.apply(context, parseCloudModels(json))
         } catch (e: Exception) {
             Log.w(TAG, "Failed to getAvailableModelsJson from CloudGatewayService", e)
             emptyList()
+        }
+    }
+
+    suspend fun removeCloudModel(endpointId: String, modelId: String): Boolean {
+        val service = bind() ?: return false
+        return try {
+            service.unregisterCloudModel(endpointId, modelId)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to unregisterCloudModel on CloudGatewayService", e)
+            false
         }
     }
 
@@ -70,6 +80,9 @@ class CloudGatewayBridge(private val context: Context) {
                         defaultTopK = null,
                         isCloud = true,
                         providerName = providerName,
+                        apiProtocol = obj.optString("protocol", ""),
+                        supportsReasoning = obj.optBoolean("supportsReasoning", false),
+                        modalitySource = obj.optString("modalitySource", "DEFAULT_TEXT"),
                     )
                 )
             }

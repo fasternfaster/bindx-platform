@@ -17,7 +17,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.manager.cloud.RegisteredApiModel
 import org.bindx.manager.cloud.WebApiEndpoint
+import org.bindx.runtime.common.ui.CommonFormatBadge
 import org.bindx.runtime.common.ui.CommonModalityBadge
+import org.bindx.runtime.common.ui.InfoTooltipDialog
 
 /**
  * Renders an external Web API model card with visual parity to ModelCatalogCard:
@@ -45,6 +47,7 @@ fun ApiModelCatalogCard(
     val expiration = model.extraMetadata["expiration_date"]
     val ownedBy = model.extraMetadata["owned_by"]
     val description = model.extraMetadata["description"]
+    var showApiExplainer by remember { mutableStateOf(false) }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF242424)),
@@ -134,23 +137,7 @@ fun ApiModelCatalogCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f, fill = false),
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = Color(0xFF2C323D),
-                        border = BorderStroke(1.dp, Color(0xFF3F4756)),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                text = endpoint?.protocol?.displayName ?: "API",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color(0xFF80D8FF),
-                            )
-                        }
-                    }
+                    CommonFormatBadge(formatLabel = endpoint?.protocol?.displayName ?: "API")
 
                     Text(
                         text = "• Context $displayContext",
@@ -167,17 +154,18 @@ fun ApiModelCatalogCard(
                     }
                 }
 
-                // 3rd row right: Cloud API badge placed cleanly under the modality badge
+                // 3rd row right: Interactive blue Cloud API target chip
                 Surface(
                     shape = RoundedCornerShape(4.dp),
-                    color = Color(0xFF3E2723),
-                    border = BorderStroke(1.dp, Color(0xFFFFB74D).copy(alpha = 0.5f)),
+                    color = Color(0xFF1E2836),
+                    border = BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.5f)),
+                    modifier = Modifier.clickable { showApiExplainer = true },
                 ) {
                     Text(
                         text = "☁️ API",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFFFB74D),
+                        color = Color(0xFF80D8FF),
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
@@ -256,5 +244,14 @@ fun ApiModelCatalogCard(
                 )
             }
         }
+    }
+
+    if (showApiExplainer) {
+        val epName = endpoint?.name ?: model.author
+        InfoTooltipDialog(
+            title = "Web API Model",
+            infoText = "This model is hosted remotely and accessed over $epName (${endpoint?.protocol?.displayName ?: "API"}). All prompt requests and token streams pass securely through the Model Manager gateway without giving internet permissions to the core BindX daemon.",
+            onDismiss = { showApiExplainer = false },
+        )
     }
 }

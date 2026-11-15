@@ -970,34 +970,60 @@ class LiteRtLlmEngine(
         fd: Int,
         params: EngineConfig,
     ): String? {
-        // Direct file path if URI is file://
+        // Direct file path if URI is file:// or /
         params.modelUri?.let { rawUri ->
             if (rawUri.startsWith("file://") || rawUri.startsWith("/")) {
                 val clean = UriUtils.decodeUri(rawUri.removePrefix("file://"))
                 if (File(clean).exists()) return clean
             }
+            // Decoded document URI (e.g. primary:Documents/... or content://.../primary%3A...)
+            val decoded = UriUtils.decodeUri(rawUri)
+            val relPath = when {
+                decoded.startsWith("primary:") -> decoded.removePrefix("primary:").trimStart('/')
+                decoded.contains("/primary:") -> decoded.substringAfter("/primary:").trimStart('/')
+                decoded.contains("/document/primary%3A") -> decoded.substringAfter("/document/primary%3A").trimStart('/')
+                else -> null
+            }
+            if (relPath != null) {
+                val sdcardFile = File("/sdcard", relPath)
+                if (sdcardFile.exists()) return sdcardFile.absolutePath
+            }
         }
 
-        // Canonical zero-copy Linux path for open file descriptor
+        // Canonical real path from open file descriptor (canonicalPath follows /proc/self/fd symlink)
         if (fd >= 0) {
             val procPath = "/proc/self/fd/$fd"
             val procFile = File(procPath)
             if (procFile.exists()) {
-                return procPath
+                val canonical = runCatching { procFile.canonicalPath }.getOrNull()
+                if (canonical != null && File(canonical).exists() && (canonical.endsWith(".litertlm") || canonical.endsWith(".tflite"))) {
+                    return canonical
+                }
             }
         }
 
         // Search well-known directories if path cannot be resolved from FD
         params.modelUri?.let { rawUri ->
-            val fileName = rawUri.substringAfterLast('/')
+            val decoded = UriUtils.decodeUri(rawUri)
+            val fileName = decoded.substringAfterLast('/')
             val candidates =
                 listOf(
                     File("/sdcard/Documents/LLM Models", fileName),
+                    File("/sdcard/Documents/LLM Models/gemma-4-E2B-litertlm", fileName),
+                    File("/sdcard/Documents/LLM Models/gemma-4-E4B-litertlm", fileName),
                     File(context.getExternalFilesDir(null), "models/$fileName"),
                     File("/sdcard/Android/data/org.bindx.runtime/files/models", fileName),
                 )
             for (c in candidates) {
                 if (c.exists()) return c.absolutePath
+            }
+        }
+
+        // Fallback to /proc/self/fd
+        if (fd >= 0) {
+            val procPath = "/proc/self/fd/$fd"
+            if (File(procPath).exists()) {
+                return procPath
             }
         }
 

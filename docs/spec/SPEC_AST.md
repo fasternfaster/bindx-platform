@@ -923,14 +923,14 @@ Comprehensive Web API model integration across Model Manager and BindX Hub:
 
 #### AST-05.10.5 API-Specific Model Tuning Sheet & Knobs
 ###### req-ast-05-10-5
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-10-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-10-5) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Modality override chip row, hardware knob suppression, token cap, Important! locks.
+**Notes:** API-specific tuning sheet, true sync via unregisterCloudModel AIDL, collapsible capabilities & provenance, blue badges. Verified 2026-11-14.
 **Summary:** API-Specific Model Tuning Sheet (`ModelTuningSheet`)
 *   **API-Specific Model Tuning Sheet ([`AST-05.10.5`](#req-ast-05-10-5)):**
-    *   *Header Actions:* Supports Enable/Disable toggle, friendly display alias rename ([`AST-05.7`](#req-ast-05-7)), **Remove API Model** (unregisters the model without file deletion), and **Edit Endpoint** deep-link to Model Manager.
+    *   *Header Actions:* Supports Enable/Disable toggle, friendly display alias rename ([`AST-05.7`](#req-ast-05-7)), subtitle showing provider and protocol without raw URIs/GUIDs, **Remove API Model** (invoking `unregisterCloudModel` over AIDL to synchronize removal across Hub Room DB and Model Manager `webApiRepo`), and **Model Details** deep-link to the API tab in Model Manager.
     *   *Hidden On-Device Controls:* Hides all local hardware and file-level sections (`Sidecar Required` notice, `CPU Threads`, `Hardware Acceleration` picker, `MTP Speculative Draft`, `Clear Unused Acceleration Cache`, and LMKD RAM budget warnings).
-    *   *Capabilities Override Chip Row (Tier 4 Escape Hatch):* Surfaces a selectable Capabilities chip row (`Vision / Image Input`, `Audio Input`, `Reasoning / Thinking`) initialized from Tiers 1–3. Users can manually toggle `Vision` or `Reasoning` for custom, unlisted, or private VLM endpoints; saving immediately updates `:bindx-service` capabilities (`hasCapability`, `getAvailableModelsJson`).
+    *   *Collapsible Capabilities & Modality Provenance (Tier 4 Escape Hatch):* Collapsible section without inline explanatory clutter (using `(i)` dialogs), standard `CompactSwitch` toggles for Vision, Audio, and Reasoning capabilities, and a Modality dropdown displaying Model Manager's multi-tier detection provenance. STT/TTS modalities automatically hide Vision and Reasoning switches.
     *   *Protocol-Aware Generation & Sampling Knobs:*
         *   **Core Generation:** Keeps `Max Tokens` and `Thinking / Reasoning Budget` (mapped to `reasoning.effort` on OpenAI Responses and `thinking.budget_tokens` on Anthropic; hidden if unsupported by protocol) plus an optional **Context Truncation Cap** slider to bound prompt history tokens sent per turn.
         *   **Sampling:** Keeps `Temperature` and `Top-P` across all protocols; hides `Top-K` for OpenAI Chat Completions and OpenAI Responses (which do not accept `top_k`) while keeping `Top-K` for Anthropic and Gemini.

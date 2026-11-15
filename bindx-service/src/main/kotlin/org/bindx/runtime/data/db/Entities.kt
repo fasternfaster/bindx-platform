@@ -67,6 +67,12 @@ data class LocalModelEntity(
     val isCloud: Boolean = false,
     /** External Web API provider / author name (e.g. OpenAI, Anthropic, OpenRouter, LM Studio). */
     val providerName: String = "",
+    /** Web API protocol name (OPENAI_CHAT, OPENAI_RESPONSES, ANTHROPIC_MESSAGES, GEMINI); blank for local models. */
+    val apiProtocol: String = "",
+    /** Whether the Web API model supports a reasoning/thinking budget. */
+    val supportsReasoning: Boolean = false,
+    /** Multi-tier source that resolved this model's modality (API_SCHEMA, HF_HUB, KNOWN_REGISTRY, DEFAULT_TEXT, USER_OVERRIDE). */
+    val modalitySource: String = "",
 )
 
 /**

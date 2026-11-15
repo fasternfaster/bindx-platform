@@ -46,6 +46,21 @@ class TuningSheetSectionsTest {
     }
 
     @Test
+    fun topKHiddenOnlyForOpenAiProtocols() {
+        assertFalse(apiProtocolSupportsTopK("OPENAI_CHAT"))
+        assertFalse(apiProtocolSupportsTopK("OPENAI_RESPONSES"))
+        assertTrue(apiProtocolSupportsTopK("ANTHROPIC_MESSAGES"))
+        assertTrue(apiProtocolSupportsTopK("GEMINI"))
+        assertTrue(apiProtocolSupportsTopK(""))
+    }
+
+    @Test
+    fun apiModalitiesCsvAlwaysKeepsText() {
+        assertEquals("TEXT", apiModalitiesCsv(vision = false, audio = false))
+        assertEquals("TEXT,IMAGE,AUDIO", apiModalitiesCsv(vision = true, audio = true))
+    }
+
+    @Test
     fun sectionTitlesMatchTheSheet() {
         assertEquals("Core Generation", tuningSectionTitle(TuningSheetSection.CORE))
         assertEquals("Sampling Parameters", tuningSectionTitle(TuningSheetSection.SAMPLING))

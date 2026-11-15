@@ -42,6 +42,7 @@ internal fun ModelTuningHeader(
     onRename: (() -> Unit)?,
     onDelete: (() -> Unit)?,
     onOpenDetails: () -> Unit,
+    isCloud: Boolean = false,
 ) {
     Row(
         modifier = Modifier.padding(end = 20.dp),
@@ -122,7 +123,7 @@ internal fun ModelTuningHeader(
                 ) {
                     Icon(
                         Icons.Default.Delete,
-                        contentDescription = "Delete Model",
+                        contentDescription = if (isCloud) "Remove API Model" else "Delete Model",
                         tint = Color(0xFFFF5252),
                         modifier = Modifier.size(18.dp),
                     )
