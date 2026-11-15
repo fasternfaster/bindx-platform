@@ -5,18 +5,23 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.bindx.core.IBindXService
+import org.bindx.core.IInferenceCallback
+import org.bindx.core.InferenceRequest
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.json.JSONArray
 import kotlin.coroutines.resume
 
 /**
  * Connects :bindx-service to :bindx-ui's CloudGatewayService across BIND_CLOUD signature bridge
- * to synchronize registered Web API models (AST-05.10.4, SEC-04.5).
+ * to synchronize registered Web API models and route Web API inference turns (AST-05.10.4, SEC-04.5, SEC-04.10).
  */
-class CloudGatewayBridge(private val context: Context) {
+open class CloudGatewayBridge(private val context: Context) {
     companion object {
         private const val TAG = "CloudGatewayBridge"
         const val CLOUD_PACKAGE = "org.bindx.manager"
@@ -24,8 +29,73 @@ class CloudGatewayBridge(private val context: Context) {
         const val BIND_ACTION = "org.bindx.manager.action.BIND_CLOUD"
     }
 
-    suspend fun fetchCloudModels(): List<LocalModelEntity> {
-        val service = bind() ?: return emptyList()
+    private val bindMutex = Mutex()
+    @Volatile private var boundService: IBindXService? = null
+    private var activeConnection: ServiceConnection? = null
+
+    private val deathRecipient = IBinder.DeathRecipient {
+        Log.w(TAG, "CloudGatewayService binder died")
+        boundService = null
+        activeConnection = null
+    }
+
+    suspend fun getService(): IBindXService? = bindMutex.withLock {
+        val current = boundService
+        if (current != null && current.asBinder().isBinderAlive) {
+            return@withLock current
+        }
+        val client = bindInternal()
+        if (client != null) {
+            boundService = client
+            try {
+                client.asBinder().linkToDeath(deathRecipient, 0)
+            } catch (_: Exception) {}
+        }
+        return@withLock client
+    }
+
+    open suspend fun streamInference(
+        request: InferenceRequest,
+        callback: IInferenceCallback,
+    ): ParcelFileDescriptor? {
+        val service = getService() ?: return null
+        return try {
+            service.streamInference(request, callback)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to streamInference on CloudGatewayService", e)
+            null
+        }
+    }
+
+    open suspend fun loadModel(
+        requestId: String,
+        modelId: String,
+        modality: String,
+        voice: String?,
+        callback: IInferenceCallback,
+    ): ParcelFileDescriptor? {
+        val service = getService() ?: return null
+        return try {
+            service.loadModel(requestId, modelId, modality, voice, callback)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to loadModel on CloudGatewayService", e)
+            null
+        }
+    }
+
+    open fun cancelInference(requestId: String) {
+        try {
+            val service = boundService
+            if (service != null && service.asBinder().isBinderAlive) {
+                service.cancelInference(requestId)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to cancelInference on CloudGatewayService: ${e.message}")
+        }
+    }
+
+    open suspend fun fetchCloudModels(): List<LocalModelEntity> {
+        val service = getService() ?: return emptyList()
         return try {
             val json = service.getAvailableModelsJson("")
             org.bindx.runtime.ui.models.ApiModelOverrides.apply(context, parseCloudModels(json))
@@ -35,8 +105,8 @@ class CloudGatewayBridge(private val context: Context) {
         }
     }
 
-    suspend fun removeCloudModel(endpointId: String, modelId: String): Boolean {
-        val service = bind() ?: return false
+    open suspend fun removeCloudModel(endpointId: String, modelId: String): Boolean {
+        val service = getService() ?: return false
         return try {
             service.unregisterCloudModel(endpointId, modelId)
         } catch (e: Exception) {
@@ -92,7 +162,7 @@ class CloudGatewayBridge(private val context: Context) {
         return list
     }
 
-    private suspend fun bind(): IBindXService? = suspendCancellableCoroutine { cont ->
+    private suspend fun bindInternal(): IBindXService? = suspendCancellableCoroutine { cont ->
         val intent = Intent(BIND_ACTION).apply {
             component = ComponentName(CLOUD_PACKAGE, CLOUD_SERVICE)
         }
@@ -103,20 +173,21 @@ class CloudGatewayBridge(private val context: Context) {
                 if (!resumed) {
                     resumed = true
                     val client = IBindXService.Stub.asInterface(service)
-                    try {
-                        context.unbindService(this)
-                    } catch (_: Exception) {}
                     cont.resume(client)
                 }
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {
+                boundService = null
+                activeConnection = null
             }
         }
 
         try {
             val bound = context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
-            if (!bound) {
+            if (bound) {
+                activeConnection = connection
+            } else {
                 if (!resumed) {
                     resumed = true
                     cont.resume(null)
@@ -131,9 +202,11 @@ class CloudGatewayBridge(private val context: Context) {
         }
 
         cont.invokeOnCancellation {
-            try {
-                context.unbindService(connection)
-            } catch (_: Exception) {}
+            if (!resumed) {
+                try {
+                    context.unbindService(connection)
+                } catch (_: Exception) {}
+            }
         }
     }
 }

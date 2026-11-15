@@ -11,6 +11,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.bindx.core.BindXError
 import org.bindx.core.IInferenceCallback
+import org.bindx.core.InferenceStats
+import org.bindx.core.InferenceStatus
+import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Lane2WriteTimeoutException
 import org.bindx.core.TokenPipeHelper
 import org.json.JSONObject
@@ -23,6 +26,11 @@ class CloudStreamer(
         prompt: String,
         callback: IInferenceCallback,
         writePipe: ParcelFileDescriptor,
+        requestId: String = "",
+        modelId: String = "gemini-2.5-flash",
+        modality: String = "TEXT_LLM",
+        onCallCreated: (Call) -> Unit = {},
+        onCallFinished: () -> Unit = {},
     ) {
         val writer = TokenPipeHelper.openWriter(writePipe)
         val apiKey =
@@ -38,6 +46,16 @@ class CloudStreamer(
             }
 
         val startTime = System.currentTimeMillis()
+        val statusDetail = InferenceStatusDetail.encode(
+            modality = modality.ifBlank { "TEXT_LLM" },
+            modelId = modelId,
+            swapFrom = "",
+            swapTo = "",
+        )
+        try {
+            callback.onStatusUpdate(InferenceStatus.WARMING_UP, statusDetail, 0L)
+        } catch (_: Exception) {}
+
         val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse&key=$apiKey"
         val payload =
             JSONObject().apply {
@@ -58,12 +76,23 @@ class CloudStreamer(
                 .post(payload.toString().toRequestBody("application/json".toMediaType()))
                 .build()
 
-        client.newCall(request).enqueue(
+        val call = client.newCall(request)
+        onCallCreated(call)
+
+        call.enqueue(
             object : Callback {
                 override fun onFailure(
                     call: Call,
                     e: IOException,
                 ) {
+                    onCallFinished()
+                    if (call.isCanceled()) {
+                        try {
+                            writer.close()
+                        } catch (_: Exception) {}
+                        TokenPipeHelper.closePipe(writePipe)
+                        return
+                    }
                     val errorMsg = e.localizedMessage ?: "Cloud gateway network failure."
                     try {
                         writer.writeError(BindXError.ERROR_INTERNAL, errorMsg)
@@ -78,6 +107,14 @@ class CloudStreamer(
                     call: Call,
                     response: Response,
                 ) {
+                    onCallFinished()
+                    if (call.isCanceled()) {
+                        try {
+                            writer.close()
+                        } catch (_: Exception) {}
+                        TokenPipeHelper.closePipe(writePipe)
+                        return
+                    }
                     if (!response.isSuccessful) {
                         val errorMsg = "Gemini cloud error: ${response.message}"
                         try {
@@ -91,22 +128,38 @@ class CloudStreamer(
                     }
 
                     var totalTokens = 0
-                    val promptTokens = prompt.length / 4
+                    var ttftMs = 0L
+                    var firstTokenEmitted = false
+                    val promptTokens = (prompt.length / 4).coerceAtLeast(1)
                     response.body?.source()?.let { source ->
                         val durationMs: Long
                         try {
                             while (!source.exhausted()) {
+                                if (call.isCanceled()) break
                                 val line = source.readUtf8Line() ?: break
                                 if (line.startsWith("data: ")) {
                                     val data = line.removePrefix("data: ").trim()
                                     val token = extractGeminiToken(data)
                                     if (token.isNotEmpty()) {
+                                        if (!firstTokenEmitted) {
+                                            firstTokenEmitted = true
+                                            ttftMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
+                                            try {
+                                                callback.onPrefill(promptTokens, ttftMs)
+                                                callback.onStatusUpdate(InferenceStatus.GENERATING, statusDetail, ttftMs)
+                                            } catch (_: Exception) {}
+                                        }
                                         totalTokens++
                                         writer.writeRaw(token)
                                     }
                                 }
                             }
-                            durationMs = System.currentTimeMillis() - startTime
+                            if (call.isCanceled()) {
+                                writer.close()
+                                TokenPipeHelper.closePipe(writePipe)
+                                return@let
+                            }
+                            durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
                             writer.close()
                         } catch (e: Lane2WriteTimeoutException) {
                             try {
@@ -127,7 +180,10 @@ class CloudStreamer(
                         } finally {
                             TokenPipeHelper.closePipe(writePipe)
                         }
-                        val stats = org.bindx.core.InferenceStats("STOP", promptTokens, totalTokens, durationMs)
+                        try {
+                            callback.onStatusUpdate(InferenceStatus.IDLE, statusDetail, durationMs)
+                        } catch (_: Exception) {}
+                        val stats = InferenceStats("STOP", promptTokens, totalTokens, durationMs, ttftMs = ttftMs)
                         callback.onComplete(stats)
                     } ?: run {
                         try {

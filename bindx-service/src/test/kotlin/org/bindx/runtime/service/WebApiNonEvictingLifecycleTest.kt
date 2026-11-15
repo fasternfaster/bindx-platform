@@ -1,0 +1,332 @@
+package org.bindx.runtime.service
+
+import android.content.Context
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
+import org.bindx.core.ExecutionMode
+import org.bindx.core.IInferenceCallback
+import org.bindx.core.InferenceAck
+import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceStats
+import org.bindx.core.InferenceStatus
+import org.bindx.core.Modality
+import org.bindx.core.TokenPipeHelper
+import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.cloud.CloudGatewayBridge
+import org.bindx.runtime.data.db.AuthorizedApp
+import org.bindx.runtime.data.db.InferenceAuditLog
+import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.engine.LifecycleManager
+import org.bindx.runtime.engine.WorkerProcessManager
+import org.bindx.runtime.internal.IInferenceWorker
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+
+class WebApiNonEvictingLifecycleTest {
+
+    private fun cloudModel(id: String = "gpt-4o", provider: String = "OpenAI") = LocalModelEntity(
+        modelId = id,
+        displayName = "GPT-4o",
+        modality = Modality.TEXT_LLM,
+        tier = "LARGE",
+        contextWindow = 128000,
+        fileUriString = "webapi://default/$id",
+        sizeBytes = 0L,
+        isCloud = true,
+        providerName = provider,
+        apiProtocol = "OPENAI_CHAT",
+    )
+
+    private fun appInfo() = AuthorizedApp(
+        packageName = "org.bindx.chat",
+        certHash = "cert",
+        appName = "Spoke",
+        allowedModalities = Modality.TEXT_LLM,
+        allowWebApi = true,
+    )
+
+    @Test
+    fun preloadOnWebApiModelSucceedsImmediatelyAsNoOp() = runBlocking {
+        val app = mockk<BindXApplication>(relaxed = true)
+        val memory = mockk<InferenceMemoryStaging>(relaxed = true)
+        val worker = mockk<IInferenceWorker>(relaxed = true)
+        val cloudBridge = mockk<CloudGatewayBridge>(relaxed = true)
+
+        val path = TextInferencePath(
+            context = mockk(relaxed = true),
+            app = app,
+            memory = memory,
+            activeJobs = ConcurrentHashMap<String, Job>(),
+            ttsWarm = TtsWarmState(),
+            openWorker = { worker },
+            cloudBridge = cloudBridge,
+        )
+
+        val statuses = mutableListOf<Int>()
+        val statsSlot = CompletableDeferred<InferenceStats>()
+        val clientCallback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String?) {}
+            override fun onComplete(stats: InferenceStats) {
+                statsSlot.complete(stats)
+            }
+            override fun onError(errorCode: Int, errorMessage: String?) {}
+            override fun onConsentRequired(consentIntent: android.content.Intent) {}
+            override fun onParamsAcknowledged(ack: InferenceAck?) {}
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {
+                statuses.add(statusCode)
+            }
+            override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
+            override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
+            override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
+            override fun onContextTokens(contextTokens: Int) {}
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+        }
+
+        val request = modelLoadRequest("req-preload", "gpt-4o", Modality.TEXT_LLM, voice = null)
+        val piped = PipedCallback(clientCallback, null)
+        piped.status = InferenceStatusNotifier(0L, clock = { 0L }) { code, detail, elapsed ->
+            piped.onStatusUpdate(code, detail, elapsed)
+        }
+
+        path.execute(
+            request = request,
+            selectedModel = cloudModel(),
+            appInfo = appInfo(),
+            callback = piped,
+            startTime = 0L,
+            tokenWriteEnd = null,
+        )
+
+        // Preload must emit IDLE (0) and complete with STOP and 0 tokens
+        assertTrue("Statuses should contain IDLE (0)", statuses.contains(InferenceStatus.IDLE))
+        assertFalse("Statuses must NOT contain LOADING_WEIGHTS (1)", statuses.contains(InferenceStatus.LOADING_WEIGHTS))
+        assertFalse("Statuses must NOT contain COMPILING_SHADERS (2)", statuses.contains(InferenceStatus.COMPILING_SHADERS))
+
+        val stats = statsSlot.await()
+        assertEquals("STOP", stats.finishReason)
+        assertEquals(0, stats.promptTokens)
+        assertEquals(0, stats.completionTokens)
+
+        // Native memory staging and worker must never have been touched
+        verify(exactly = 0) { memory.planTextLoad(any(), any()) }
+        coVerify(exactly = 0) { worker.executeInference(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun webApiTurnBypassesMemoryStagingAndNativeWorkerEviction() = runBlocking {
+        val residentId = "qwen2.5-7b-resident"
+        val lifecycle = mockk<LifecycleManager>(relaxed = true)
+        every { lifecycle.isModelLoaded } returns AtomicBoolean(true)
+        every { lifecycle.loadedModelId } returns residentId
+
+        val workerManager = mockk<WorkerProcessManager>(relaxed = true)
+        val app = mockk<BindXApplication>(relaxed = true)
+        every { app.lifecycleManager } returns lifecycle
+        every { app.workerProcessManager } returns workerManager
+
+        val memory = mockk<InferenceMemoryStaging>(relaxed = true)
+        val cloudBridge = mockk<CloudGatewayBridge>(relaxed = true)
+
+        // Mock cloud bridge streamInference returning a pipe with tokens
+        val pipe = TokenPipeHelper.createPipe()
+        coEvery { cloudBridge.streamInference(any(), any()) } answers {
+            val bridgeCb = invocation.args[1] as IInferenceCallback
+            bridgeCb.onPrefill(5, 42L)
+            val writer = TokenPipeHelper.openWriter(pipe[1])
+            writer.writeRaw("Hello")
+            writer.writeRaw(" world")
+            writer.close()
+            bridgeCb.onComplete(InferenceStats("STOP", 5, 2, 100L, ttftMs = 42L))
+            pipe[0]
+        }
+
+        val audits = mutableListOf<InferenceAuditLog>()
+        val path = TextInferencePath(
+            context = mockk(relaxed = true),
+            app = app,
+            memory = memory,
+            activeJobs = ConcurrentHashMap<String, Job>(),
+            ttsWarm = TtsWarmState(),
+            cloudBridge = cloudBridge,
+            insertAudit = { audits.add(it) },
+        )
+
+        val clientPipe = TokenPipeHelper.createPipe()
+        val completedStats = CompletableDeferred<InferenceStats>()
+        val routed = CompletableDeferred<String>()
+        val clientCallback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String) {
+                routed.complete(route)
+            }
+            override fun onComplete(stats: InferenceStats) {
+                completedStats.complete(stats)
+            }
+            override fun onError(errorCode: Int, errorMessage: String?) {}
+            override fun onConsentRequired(consentIntent: android.content.Intent) {}
+            override fun onParamsAcknowledged(ack: InferenceAck?) {}
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
+            override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
+            override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
+            override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
+            override fun onContextTokens(contextTokens: Int) {}
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+        }
+
+        val request = InferenceRequest(
+            requestId = "req-web-1",
+            sessionId = "session-1",
+            prompt = "Hi there",
+            modality = Modality.TEXT_LLM,
+        )
+        val piped = PipedCallback(clientCallback, clientPipe[1])
+        piped.status = InferenceStatusNotifier(0L, clock = { 0L }) { code, detail, elapsed ->
+            piped.onStatusUpdate(code, detail, elapsed)
+        }
+
+        path.execute(
+            request = request,
+            selectedModel = cloudModel("gpt-4o", "OpenAI"),
+            appInfo = appInfo(),
+            callback = piped,
+            startTime = 0L,
+            tokenWriteEnd = clientPipe[1],
+        )
+
+        val stats = completedStats.await()
+        assertEquals("STOP", stats.finishReason)
+        assertEquals(2, stats.completionTokens)
+
+        val routeUsed = routed.await()
+        assertTrue(routeUsed.contains("☁️ OpenAI (GPT-4o)"))
+
+        // Memory staging must NOT be called
+        verify(exactly = 0) { memory.planTextLoad(any(), any()) }
+
+        // Native worker must NOT be killed or evicted
+        coVerify(exactly = 0) { workerManager.recycleWorker(any()) }
+        verify(exactly = 0) { lifecycle.evictModel() }
+
+        // Resident model remains resident and untouched
+        assertEquals(residentId, lifecycle.loadedModelId)
+        assertTrue(lifecycle.isModelLoaded.get())
+
+        // Audit row was persisted
+        assertEquals(1, audits.size)
+        assertEquals("req-web-1", audits[0].requestId)
+        assertEquals("Hello world", audits[0].responseText)
+        assertTrue(audits[0].routeUsed.contains("☁️ OpenAI (GPT-4o)"))
+    }
+
+    @Test
+    fun webApiTurnStatusSequenceSkipsLoadingWeightsAndCompilingShaders() = runBlocking {
+        val app = mockk<BindXApplication>(relaxed = true)
+        val memory = mockk<InferenceMemoryStaging>(relaxed = true)
+        val cloudBridge = mockk<CloudGatewayBridge>(relaxed = true)
+
+        val pipe = TokenPipeHelper.createPipe()
+        coEvery { cloudBridge.streamInference(any(), any()) } answers {
+            val writer = TokenPipeHelper.openWriter(pipe[1])
+            writer.writeRaw("token1")
+            writer.writeRaw(" token2")
+            writer.close()
+            pipe[0]
+        }
+
+        val path = TextInferencePath(
+            context = mockk(relaxed = true),
+            app = app,
+            memory = memory,
+            activeJobs = ConcurrentHashMap<String, Job>(),
+            ttsWarm = TtsWarmState(),
+            cloudBridge = cloudBridge,
+        )
+
+        val clientPipe = TokenPipeHelper.createPipe()
+        val emittedCodes = mutableListOf<Int>()
+        var prefillEmitted = false
+        val clientCallback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String?) {}
+            override fun onComplete(stats: InferenceStats) {}
+            override fun onError(errorCode: Int, errorMessage: String?) {}
+            override fun onConsentRequired(consentIntent: android.content.Intent) {}
+            override fun onParamsAcknowledged(ack: InferenceAck?) {}
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {
+                emittedCodes.add(statusCode)
+            }
+            override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
+            override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
+            override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
+            override fun onContextTokens(contextTokens: Int) {}
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {
+                prefillEmitted = true
+            }
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+        }
+
+        val request = InferenceRequest(
+            requestId = "req-seq-1",
+            prompt = "hello status sequence",
+            modality = Modality.TEXT_LLM,
+        )
+        val piped = PipedCallback(clientCallback, clientPipe[1])
+        piped.status = InferenceStatusNotifier(0L, clock = { 0L }) { code, detail, elapsed ->
+            piped.onStatusUpdate(code, detail, elapsed)
+        }
+
+        path.execute(
+            request = request,
+            selectedModel = cloudModel(),
+            appInfo = appInfo(),
+            callback = piped,
+            startTime = 0L,
+            tokenWriteEnd = clientPipe[1],
+        )
+
+        // Verify: LOADING_WEIGHTS (1) and COMPILING_SHADERS (2) MUST be skipped
+        assertFalse("Must skip LOADING_WEIGHTS (1)", emittedCodes.contains(InferenceStatus.LOADING_WEIGHTS))
+        assertFalse("Must skip COMPILING_SHADERS (2)", emittedCodes.contains(InferenceStatus.COMPILING_SHADERS))
+
+        // Verify: WARMING_UP (3) emitted
+        assertTrue("Must emit WARMING_UP (3)", emittedCodes.contains(InferenceStatus.WARMING_UP))
+
+        // Verify: onPrefill and GENERATING (4) emitted upon first token
+        assertTrue("Must emit onPrefill", prefillEmitted)
+        assertTrue("Must emit GENERATING (4)", emittedCodes.contains(InferenceStatus.GENERATING))
+
+        // Verify: IDLE (0) emitted on completion
+        assertTrue("Must emit IDLE (0)", emittedCodes.contains(InferenceStatus.IDLE))
+
+        // First status code should be WARMING_UP (3)
+        assertEquals(InferenceStatus.WARMING_UP, emittedCodes.first())
+        // Last status code should be IDLE (0)
+        assertEquals(InferenceStatus.IDLE, emittedCodes.last())
+    }
+
+    @Test
+    fun cancellationPropagatesToCloudGatewayBridge() {
+        val app = mockk<BindXApplication>(relaxed = true)
+        val bridge = mockk<CloudGatewayBridge>(relaxed = true)
+        every { app.cloudGatewayBridge } returns bridge
+
+        val context = mockk<Context>(relaxed = true)
+        every { context.applicationContext } returns app
+
+        val pipeline = InferencePipeline(context, mockk(relaxed = true))
+        pipeline.cancelInference("req-cancel-123")
+
+        // Verify cloud bridge cancelInference is called
+        verify(exactly = 1) { bridge.cancelInference("req-cancel-123") }
+    }
+}

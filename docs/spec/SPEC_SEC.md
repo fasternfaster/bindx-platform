@@ -169,7 +169,7 @@ Web API inference is physically isolated from the runtime daemon and governed as
 
 ### SEC-04.10 Non-Evicting Status Lifecycle & Cancellation Propagation
 ###### req-sec-04-10
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-10) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-04-10) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SEC-006`](../TESTING.md#1-security--authentication-test-cases-sec)
 **Notes:** No RAM staging, no native worker eviction, HTTP cancel propagation.
 **Summary:** Non-Evicting Status Lifecycle & Cancellation Propagation

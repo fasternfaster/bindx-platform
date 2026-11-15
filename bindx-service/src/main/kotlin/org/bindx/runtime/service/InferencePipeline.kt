@@ -53,6 +53,10 @@ class InferencePipeline(
             app.workerProcessManager.getWorker()?.cancel(requestId)
         } catch (_: Exception) {
         }
+        try {
+            app.cloudGatewayBridge.cancelInference(requestId)
+        } catch (_: Exception) {
+        }
     }
 
     suspend fun executeApprovedInference(

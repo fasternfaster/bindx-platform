@@ -5,13 +5,18 @@ import android.content.Intent
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.SharedMemory
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import org.bindx.core.BindXError
 import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceStats
+import org.bindx.core.InferenceStatus
+import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
 import org.bindx.core.TokenPipeHelper
 import org.bindx.manager.ModelManagerApp
@@ -31,6 +36,7 @@ class CloudGatewayService : Service() {
 
     private val vault by lazy { KeyStoreVault(this) }
     private val streamer by lazy { CloudStreamer(httpClient, vault) }
+    private val activeCalls = ConcurrentHashMap<String, Call>()
 
     private val binder =
         object : IBindXService.Stub() {
@@ -94,7 +100,16 @@ class CloudGatewayService : Service() {
             ): ParcelFileDescriptor {
                 callback.onRoutingDecided("CLOUD_GATEWAY")
                 val pipe = TokenPipeHelper.createPipe()
-                streamer.streamGemini(request.prompt, callback, pipe[1])
+                streamer.streamGemini(
+                    prompt = request.prompt,
+                    callback = callback,
+                    writePipe = pipe[1],
+                    requestId = request.requestId,
+                    modelId = request.preferredModelId ?: "gemini",
+                    modality = request.modality,
+                    onCallCreated = { call -> activeCalls[request.requestId] = call },
+                    onCallFinished = { activeCalls.remove(request.requestId) },
+                )
                 return pipe[0]
             }
 
@@ -105,17 +120,29 @@ class CloudGatewayService : Service() {
                 voice: String?,
                 callback: IInferenceCallback,
             ): ParcelFileDescriptor {
-                callback.onError(BindXError.ERROR_NOT_FOUND, "Cloud gateway cannot load an on-device model.")
+                val detail = InferenceStatusDetail.encode(
+                    modality = modality.ifBlank { "TEXT_LLM" },
+                    modelId = modelId,
+                    swapFrom = "",
+                    swapTo = "",
+                )
+                try {
+                    callback.onStatusUpdate(InferenceStatus.IDLE, detail, 0L)
+                    callback.onComplete(InferenceStats("STOP", 0, 0, 0))
+                } catch (_: Exception) {}
                 val pipe = TokenPipeHelper.createPipe()
                 try {
                     pipe[1].close()
-                } catch (_: Exception) {
-                }
+                } catch (_: Exception) {}
                 return pipe[0]
             }
 
             override fun cancelInference(requestId: String) {
-                // Cancellation can close active HTTP call
+                val call = activeCalls.remove(requestId)
+                if (call != null) {
+                    android.util.Log.i("CloudGatewayService", "Cancelling active HTTP call for requestId=$requestId")
+                    call.cancel()
+                }
             }
 
             override fun recordSpokeAudit(
