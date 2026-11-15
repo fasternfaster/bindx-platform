@@ -210,4 +210,22 @@ class ModelItemFormatTest {
     fun `detectModelFormat resolves Web API URI to API format`() {
         assertEquals("API", detectModelFormat("webapi://endpoint-1/gpt-4o"))
     }
+
+    @Test
+    fun `resolveCloudBadge displays Red color and cross for inaccessible or unconfigured models`() {
+        // Inaccessible when isAvailable is false
+        val (badge1, color1) = resolveCloudBadge(isAvailable = false, classificationError = null)
+        assertEquals("☁️❌ API", badge1)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFFF5252), color1)
+
+        // Inaccessible when classificationError is present
+        val (badge2, color2) = resolveCloudBadge(isAvailable = true, classificationError = "API key not configured")
+        assertEquals("☁️❌ API", badge2)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFFF5252), color2)
+
+        // Accessible when isAvailable is true and no error
+        val (badge3, color3) = resolveCloudBadge(isAvailable = true, classificationError = null)
+        assertEquals("☁️ API", badge3)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF80D8FF), color3)
+    }
 }

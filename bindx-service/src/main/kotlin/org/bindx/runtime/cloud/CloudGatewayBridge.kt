@@ -131,6 +131,9 @@ open class CloudGatewayBridge(private val context: Context) {
                 val endpointId = obj.optString("endpointId", "default")
                 val modalitiesCsv = obj.optString("modalitiesCsv", modality)
 
+                val isAvailable = obj.optBoolean("isAvailable", true)
+                val classificationError = obj.optString("classificationError", "").takeIf { it.isNotBlank() }
+
                 list.add(
                     LocalModelEntity(
                         modelId = id,
@@ -140,12 +143,12 @@ open class CloudGatewayBridge(private val context: Context) {
                         contextWindow = contextWindow,
                         fileUriString = "webapi://$endpointId/$id",
                         sizeBytes = 0L,
-                        isAvailable = true,
+                        isAvailable = isAvailable,
                         pairedProjectorUriString = null,
                         hasSidecar = false,
                         modalitiesCsv = modalitiesCsv,
                         pairedDraftModelUriString = null,
-                        classificationError = null,
+                        classificationError = classificationError,
                         defaultTemperature = null,
                         defaultTopK = null,
                         isCloud = true,

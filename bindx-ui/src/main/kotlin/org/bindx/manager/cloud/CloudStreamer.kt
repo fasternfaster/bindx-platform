@@ -292,7 +292,7 @@ class CloudStreamer(
         }
     }
 
-    private fun parseSpokeTurns(prompt: String): List<Pair<String, String>> {
+    internal fun parseSpokeTurns(prompt: String): List<Pair<String, String>> {
         val turns = mutableListOf<Pair<String, String>>()
         val marker = Regex("""(?m)^(System|User|Assistant): """)
         val matches = marker.findAll(prompt).toList()
@@ -312,38 +312,98 @@ class CloudStreamer(
             val start = matches[i].range.last + 1
             val end = if (i + 1 < matches.size) matches[i + 1].range.first else prompt.length
             val text = prompt.substring(start, end).trim()
-            if (text.isNotEmpty()) turns += Pair(role, text)
+            if (text.isNotEmpty()) {
+                if (role == "system" && i == matches.size - 1 && text.contains("\n\n")) {
+                    // System turn without a following User: marker (e.g. "System: ...\n\nUser query")
+                    val splitIdx = text.indexOf("\n\n")
+                    val sysPart = text.substring(0, splitIdx).trim()
+                    val userPart = text.substring(splitIdx + 2).trim()
+                    if (sysPart.isNotEmpty()) turns += Pair("system", sysPart)
+                    if (userPart.isNotEmpty()) turns += Pair("user", userPart)
+                } else {
+                    turns += Pair(role, text)
+                }
+            }
         }
         return turns
     }
 
-    private fun formatOpenAiMessages(prompt: String, systemPrompt: String?): JSONArray {
+    internal fun formatOpenAiMessages(prompt: String, systemPrompt: String?): JSONArray {
         val array = JSONArray()
-        if (!systemPrompt.isNullOrBlank()) {
+        val effectiveSystem = systemPrompt?.trim()
+        if (!effectiveSystem.isNullOrEmpty()) {
             array.put(JSONObject().apply {
                 put("role", "system")
-                put("content", systemPrompt)
+                put("content", effectiveSystem)
             })
         }
         val turns = parseSpokeTurns(prompt)
         if (turns.isNotEmpty()) {
             for (turn in turns) {
-                if (!systemPrompt.isNullOrBlank() && turn.first == "system") continue
+                // If effectiveSystem was already set at top-level, skip duplicate system turns
+                if (!effectiveSystem.isNullOrEmpty() && turn.first == "system") continue
                 array.put(JSONObject().apply {
                     put("role", turn.first)
                     put("content", turn.second)
                 })
             }
         } else {
+            val clean = prompt.trim()
+            if (clean.startsWith("System: ")) {
+                val rem = clean.removePrefix("System: ").trim()
+                if (rem.contains("\n\n")) {
+                    val sysPart = rem.substringBefore("\n\n").trim()
+                    val userPart = rem.substringAfter("\n\n").trim()
+                    if (array.length() == 0 && sysPart.isNotEmpty()) {
+                        array.put(JSONObject().apply {
+                            put("role", "system")
+                            put("content", sysPart)
+                        })
+                    }
+                    if (userPart.isNotEmpty()) {
+                        array.put(JSONObject().apply {
+                            put("role", "user")
+                            put("content", userPart)
+                        })
+                    }
+                } else {
+                    if (array.length() == 0) {
+                        array.put(JSONObject().apply {
+                            put("role", "system")
+                            put("content", rem)
+                        })
+                    }
+                }
+            } else if (clean.isNotEmpty()) {
+                array.put(JSONObject().apply {
+                    put("role", "user")
+                    put("content", clean)
+                })
+            }
+        }
+
+        // CRITICAL: Guarantee at least one non-system (user) message for OpenAI compatibility
+        var hasNonSystem = false
+        for (i in 0 until array.length()) {
+            val role = array.optJSONObject(i)?.optString("role")
+            if (role != null && role != "system") {
+                hasNonSystem = true
+                break
+            }
+        }
+        if (!hasNonSystem) {
+            val fallbackText = prompt.removePrefix("System: ").substringAfter("\n\n", "").trim()
+                .ifEmpty { prompt.trim().ifEmpty { "Hello" } }
             array.put(JSONObject().apply {
                 put("role", "user")
-                put("content", prompt)
+                put("content", fallbackText)
             })
         }
+
         return array
     }
 
-    private fun buildPayload(
+    internal fun buildPayload(
         protocol: ApiProtocol,
         modelId: String,
         prompt: String,
@@ -388,9 +448,19 @@ class CloudStreamer(
                     }
                 }
             } else {
+                val clean = prompt.removePrefix("System: ").substringAfter("\n\n", "").trim()
+                    .ifEmpty { prompt.trim().ifEmpty { "Hello" } }
                 messagesArray.put(JSONObject().apply {
                     put("role", "user")
-                    put("content", prompt)
+                    put("content", clean)
+                })
+            }
+            if (messagesArray.length() == 0) {
+                val fallbackText = prompt.removePrefix("System: ").substringAfter("\n\n", "").trim()
+                    .ifEmpty { prompt.trim().ifEmpty { "Hello" } }
+                messagesArray.put(JSONObject().apply {
+                    put("role", "user")
+                    put("content", fallbackText)
                 })
             }
             put("messages", messagesArray)

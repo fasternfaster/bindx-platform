@@ -129,21 +129,24 @@ fun ModelItemRow(
     } else {
         ""
     }
+    val isCloudInaccessible = isCloud && (!model.isAvailable || model.classificationError != null)
+    val (cloudBadgeText, cloudBadgeColor) = resolveCloudBadge(model.isAvailable, model.classificationError)
     val targetBadgeText = if (isCloud) {
-        "☁️ API"
+        cloudBadgeText
     } else if (isDisabled) {
         compactTargetBadge.replace("🟢", "⚪").replace("🟡", "⚪")
     } else {
         compactTargetBadge
     }
     val targetBadgeColor = if (isCloud) {
-        if (model.classificationError != null) Color(0xFFFFB74D) else Color(0xFF80D8FF)
+        cloudBadgeColor
     } else if (isDisabled) {
         Color(0xFF757575)
     } else {
         compactTargetColor
     }
     val stateStroke = when {
+        isCloudInaccessible -> Color(0xFFFF5252).copy(alpha = 0.5f)
         unclassified -> Color(0xFFFFB74D).copy(alpha = 0.5f)
         isDisabled -> Color(0xFF2E2E2E)
         else -> null
@@ -151,7 +154,8 @@ fun ModelItemRow(
 
     val displayDetail = if (isCloud) {
         val providerPart = if (model.providerName.isNotBlank()) model.providerName else "Web API"
-        if (ctxText.isNotBlank()) "$providerPart • $ctxText" else providerPart
+        val errorPart = if (isCloudInaccessible && !model.classificationError.isNullOrBlank()) " • ${model.classificationError}" else ""
+        if (ctxText.isNotBlank()) "$providerPart$errorPart • $ctxText" else "$providerPart$errorPart"
     } else {
         model.classificationError ?: "$sizeText$cacheText$ctxText"
     }
@@ -298,6 +302,13 @@ fun ModelItemRow(
         onClick = onTune,
         modifier = modifier,
     )
+}
+
+internal fun resolveCloudBadge(isAvailable: Boolean, classificationError: String?): Pair<String, Color> {
+    val isInaccessible = !isAvailable || classificationError != null
+    val text = if (isInaccessible) "☁️❌ API" else "☁️ API"
+    val color = if (isInaccessible) Color(0xFFFF5252) else Color(0xFF80D8FF)
+    return text to color
 }
 
 internal fun detectModelFormat(fileUriString: String, modality: String? = null): String {

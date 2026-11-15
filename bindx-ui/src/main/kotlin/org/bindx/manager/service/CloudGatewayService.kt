@@ -9,6 +9,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import okhttp3.Call
 import okhttp3.OkHttpClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.bindx.core.BindXError
 import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
@@ -22,7 +24,9 @@ import org.bindx.core.TokenPipeHelper
 import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.cloud.ApiProtocol
 import org.bindx.manager.cloud.CloudStreamer
+import org.bindx.manager.cloud.EndpointLivenessChecker
 import org.bindx.manager.cloud.KeyStoreVault
+import org.bindx.manager.cloud.WebApiRepository
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -37,6 +41,11 @@ class CloudGatewayService : Service() {
 
     private val vault by lazy { KeyStoreVault(this) }
     private val streamer by lazy { CloudStreamer(httpClient, vault) }
+    val livenessChecker by lazy {
+        val app = applicationContext as? ModelManagerApp
+        val repo = app?.webApiRepo ?: WebApiRepository(this, vault)
+        EndpointLivenessChecker(repo, vault, httpClient)
+    }
     private val activeCalls = ConcurrentHashMap<String, Call>()
 
     private val binder =
@@ -52,10 +61,26 @@ class CloudGatewayService : Service() {
             ): Boolean {
                 val app = applicationContext as? ModelManagerApp ?: return false
                 val registered = app.webApiRepo.registeredModels.value
+                val endpoints = app.webApiRepo.endpoints.value.associateBy { it.id }
                 val targetModality = modality.trim().uppercase()
+
+                val livenessMap = runBlocking(Dispatchers.IO) {
+                    endpoints.values.associate { ep ->
+                        ep.id to livenessChecker.getOrCheckLiveness(ep)
+                    }
+                }
+
                 return registered.any { m ->
-                    m.supportedModalities.any { it.equals(targetModality, ignoreCase = true) } ||
-                        (targetModality in listOf("TEXT_LLM", "TEXT") && m.supportedModalities.any { it.equals("TEXT", ignoreCase = true) })
+                    val ep = endpoints[m.endpointId]
+                    val liveness = ep?.let { livenessMap[it.id] }
+                    val isAccessible = liveness?.isAccessible == true &&
+                        (liveness.availableModelIds.isEmpty() || liveness.availableModelIds.any {
+                            it.equals(m.modelId, ignoreCase = true) || it.equals(m.displayName, ignoreCase = true)
+                        })
+                    isAccessible && (
+                        m.supportedModalities.any { it.equals(targetModality, ignoreCase = true) } ||
+                            (targetModality in listOf("TEXT_LLM", "TEXT") && m.supportedModalities.any { it.equals("TEXT", ignoreCase = true) })
+                    )
                 }
             }
 
@@ -70,10 +95,26 @@ class CloudGatewayService : Service() {
                         (targetModality in listOf("TEXT_LLM", "TEXT") && m.supportedModalities.any { it.equals("TEXT", ignoreCase = true) })
                 }
 
+                val livenessMap = runBlocking(Dispatchers.IO) {
+                    endpoints.values.associate { ep ->
+                        ep.id to livenessChecker.getOrCheckLiveness(ep)
+                    }
+                }
+
                 val array = JSONArray()
                 for (m in filtered) {
                     val ep = endpoints[m.endpointId]
+                    val liveness = ep?.let { livenessMap[it.id] }
                     val provider = ep?.name ?: m.author
+
+                    val isAccessible = liveness?.isAccessible == true &&
+                        (liveness.availableModelIds.isEmpty() || liveness.availableModelIds.any {
+                            it.equals(m.modelId, ignoreCase = true) || it.equals(m.displayName, ignoreCase = true)
+                        })
+                    val errorMsg = if (!isAccessible) {
+                        liveness?.error ?: "Model is not accessible from provider endpoint"
+                    } else null
+
                     val obj = JSONObject().apply {
                         put("id", m.modelId)
                         put("displayName", m.displayName)
@@ -89,6 +130,10 @@ class CloudGatewayService : Service() {
                         put("supportsReasoning", m.supportsReasoning)
                         put("modalitySource", m.modalitySource.name)
                         put("modalitiesCsv", m.supportedModalities.joinToString(","))
+                        put("isAvailable", isAccessible)
+                        if (errorMsg != null) {
+                            put("classificationError", errorMsg)
+                        }
                     }
                     array.put(obj)
                 }
