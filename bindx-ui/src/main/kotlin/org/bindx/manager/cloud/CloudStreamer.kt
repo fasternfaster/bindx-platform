@@ -19,6 +19,11 @@ import org.bindx.core.TokenPipeHelper
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class ImagePayload(
+    val mimeType: String,
+    val base64Data: String,
+)
+
 class CloudStreamer(
     private val client: OkHttpClient,
     private val vault: KeyStoreVault,
@@ -75,6 +80,9 @@ class CloudStreamer(
         temperature: Double? = null,
         topP: Double? = null,
         topK: Int? = null,
+        images: List<ImagePayload> = emptyList(),
+        thoughtTier: String? = null,
+        maxThoughtTokens: Int? = null,
         onCallCreated: (Call) -> Unit = {},
         onCallFinished: () -> Unit = {},
     ) {
@@ -86,12 +94,42 @@ class CloudStreamer(
             swapFrom = "",
             swapTo = "",
         )
+
+        // Gemini cumulative monthly token cap enforcement (SEC-04.1)
+        val currentMonth = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US).format(java.util.Date())
+        if (protocol == ApiProtocol.GEMINI && vault.isGeminiCapEnabled()) {
+            val used = vault.getGeminiMonthlyTokens(currentMonth)
+            val cap = vault.getGeminiTokenCap()
+            if (used >= cap) {
+                val errorMsg = "Monthly token cap reached for Google Gemini free tier ($used / $cap tokens). Fast-failing with ERROR_QUOTA_EXCEEDED (429)."
+                try {
+                    writer.writeError(BindXError.ERROR_QUOTA_EXCEEDED, errorMsg)
+                    writer.close()
+                } catch (_: Exception) {}
+                TokenPipeHelper.closePipe(writePipe)
+                callback.onError(BindXError.ERROR_QUOTA_EXCEEDED, errorMsg)
+                return
+            }
+        }
+
         try {
             callback.onStatusUpdate(InferenceStatus.WARMING_UP, statusDetail, 0L)
         } catch (_: Exception) {}
 
         val fullUrl = buildInferenceUrl(baseUrl, protocol, modelId, apiKey)
-        val payload = buildPayload(protocol, modelId, prompt, systemPrompt, maxTokens, temperature, topP, topK)
+        val payload = buildPayload(
+            protocol = protocol,
+            modelId = modelId,
+            prompt = prompt,
+            systemPrompt = systemPrompt,
+            maxTokens = maxTokens,
+            temperature = temperature,
+            topP = topP,
+            topK = topK,
+            images = images,
+            thoughtTier = thoughtTier,
+            maxThoughtTokens = maxThoughtTokens,
+        )
 
         val reqBuilder = Request.Builder()
             .url(fullUrl)
@@ -235,6 +273,11 @@ class CloudStreamer(
                         try {
                             callback.onStatusUpdate(InferenceStatus.IDLE, statusDetail, durationMs)
                         } catch (_: Exception) {}
+                        if (protocol == ApiProtocol.GEMINI && (promptTokens + totalTokens) > 0) {
+                            try {
+                                vault.addGeminiTokens(currentMonth, (promptTokens + totalTokens).toLong())
+                            } catch (_: Exception) {}
+                        }
                         val stats = InferenceStats(finishReason, promptTokens, totalTokens, durationMs, ttftMs = ttftMs)
                         callback.onComplete(stats)
                     } ?: run {
@@ -328,7 +371,11 @@ class CloudStreamer(
         return turns
     }
 
-    internal fun formatOpenAiMessages(prompt: String, systemPrompt: String?): JSONArray {
+    internal fun formatOpenAiMessages(
+        prompt: String,
+        systemPrompt: String?,
+        images: List<ImagePayload> = emptyList(),
+    ): JSONArray {
         val array = JSONArray()
         val effectiveSystem = systemPrompt?.trim()
         if (!effectiveSystem.isNullOrEmpty()) {
@@ -400,6 +447,42 @@ class CloudStreamer(
             })
         }
 
+        if (images.isNotEmpty()) {
+            var targetIdx = -1
+            for (i in array.length() - 1 downTo 0) {
+                val role = array.optJSONObject(i)?.optString("role")
+                if (role != "system") {
+                    targetIdx = i
+                    break
+                }
+            }
+            if (targetIdx == -1) {
+                targetIdx = array.length()
+                array.put(JSONObject().apply {
+                    put("role", "user")
+                    put("content", "")
+                })
+            }
+            val targetObj = array.getJSONObject(targetIdx)
+            val existingContent = targetObj.optString("content", "")
+            val contentArray = JSONArray()
+            if (existingContent.isNotEmpty()) {
+                contentArray.put(JSONObject().apply {
+                    put("type", "text")
+                    put("text", existingContent)
+                })
+            }
+            for (img in images) {
+                contentArray.put(JSONObject().apply {
+                    put("type", "image_url")
+                    put("image_url", JSONObject().apply {
+                        put("url", "data:${img.mimeType};base64,${img.base64Data}")
+                    })
+                })
+            }
+            targetObj.put("content", contentArray)
+        }
+
         return array
     }
 
@@ -412,29 +495,50 @@ class CloudStreamer(
         temperature: Double?,
         topP: Double?,
         topK: Int?,
+        images: List<ImagePayload> = emptyList(),
+        thoughtTier: String? = null,
+        maxThoughtTokens: Int? = null,
     ): JSONObject = when (protocol) {
         ApiProtocol.OPENAI_CHAT -> JSONObject().apply {
             put("model", modelId)
             put("stream", true)
             put("stream_options", JSONObject().apply { put("include_usage", true) })
-            put("messages", formatOpenAiMessages(prompt, systemPrompt))
+            put("messages", formatOpenAiMessages(prompt, systemPrompt, images))
             if (maxTokens != null && maxTokens > 0) put("max_tokens", maxTokens)
             if (temperature != null) put("temperature", temperature)
             if (topP != null) put("top_p", topP)
+            if (thoughtTier != null) {
+                val effort = when (thoughtTier.lowercase()) {
+                    "low" -> "low"
+                    "med", "medium" -> "medium"
+                    "high" -> "high"
+                    else -> null
+                }
+                if (effort != null) put("reasoning_effort", effort)
+            }
         }
         ApiProtocol.OPENAI_RESPONSES -> JSONObject().apply {
             put("model", modelId)
             put("stream", true)
             if (!systemPrompt.isNullOrBlank()) put("instructions", systemPrompt)
-            put("input", formatOpenAiMessages(prompt, null))
+            put("input", formatOpenAiMessages(prompt, null, images))
             if (maxTokens != null && maxTokens > 0) put("max_output_tokens", maxTokens)
             if (temperature != null) put("temperature", temperature)
             if (topP != null) put("top_p", topP)
+            val effort = when (thoughtTier?.lowercase()) {
+                "low" -> "low"
+                "med", "medium" -> "medium"
+                "high" -> "high"
+                else -> if (maxThoughtTokens != null && maxThoughtTokens > 0) "medium" else null
+            }
+            if (effort != null) {
+                put("reasoning", JSONObject().apply { put("effort", effort) })
+            }
         }
         ApiProtocol.ANTHROPIC_MESSAGES -> JSONObject().apply {
             put("model", modelId)
             put("stream", true)
-            put("max_tokens", if (maxTokens != null && maxTokens > 0) maxTokens else 4096)
+            val baseMaxTokens = if (maxTokens != null && maxTokens > 0) maxTokens else 4096
             if (!systemPrompt.isNullOrBlank()) put("system", systemPrompt)
             val messagesArray = JSONArray()
             val turns = parseSpokeTurns(prompt)
@@ -463,20 +567,111 @@ class CloudStreamer(
                     put("content", fallbackText)
                 })
             }
+            if (images.isNotEmpty()) {
+                var targetIdx = -1
+                for (i in messagesArray.length() - 1 downTo 0) {
+                    val role = messagesArray.optJSONObject(i)?.optString("role")
+                    if (role == "user") {
+                        targetIdx = i
+                        break
+                    }
+                }
+                if (targetIdx != -1) {
+                    val targetObj = messagesArray.getJSONObject(targetIdx)
+                    val existingContent = targetObj.optString("content", "")
+                    val contentArray = JSONArray()
+                    if (existingContent.isNotEmpty()) {
+                        contentArray.put(JSONObject().apply {
+                            put("type", "text")
+                            put("text", existingContent)
+                        })
+                    }
+                    for (img in images) {
+                        contentArray.put(JSONObject().apply {
+                            put("type", "image")
+                            put("source", JSONObject().apply {
+                                put("type", "base64")
+                                put("media_type", img.mimeType)
+                                put("data", img.base64Data)
+                            })
+                        })
+                    }
+                    targetObj.put("content", contentArray)
+                }
+            }
             put("messages", messagesArray)
-            if (temperature != null) put("temperature", temperature)
+
+            if (maxThoughtTokens != null && maxThoughtTokens > 0) {
+                put("thinking", JSONObject().apply {
+                    put("type", "enabled")
+                    put("budget_tokens", maxThoughtTokens)
+                })
+                put("max_tokens", if (baseMaxTokens <= maxThoughtTokens) maxThoughtTokens + 2048 else baseMaxTokens)
+            } else {
+                put("max_tokens", baseMaxTokens)
+                if (temperature != null) put("temperature", temperature)
+            }
             if (topP != null) put("top_p", topP)
             if (topK != null && topK > 0) put("top_k", topK)
         }
         ApiProtocol.GEMINI -> JSONObject().apply {
-            put("contents", listOf(
-                JSONObject().apply {
-                    put("parts", listOf(JSONObject().apply { put("text", prompt) }))
+            val turns = parseSpokeTurns(prompt)
+            val contentsArray = JSONArray()
+            var extractedSystem: String? = systemPrompt?.trim()?.takeIf { it.isNotEmpty() }
+
+            if (turns.isNotEmpty()) {
+                for (turn in turns) {
+                    if (turn.first == "system") {
+                        if (extractedSystem == null) extractedSystem = turn.second
+                    } else {
+                        val role = if (turn.first == "assistant") "model" else "user"
+                        val partObj = JSONObject().apply { put("text", turn.second) }
+                        contentsArray.put(JSONObject().apply {
+                            put("role", role)
+                            put("parts", JSONArray().apply { put(partObj) })
+                        })
+                    }
                 }
-            ))
-            if (!systemPrompt.isNullOrBlank()) {
+            }
+            if (contentsArray.length() == 0) {
+                val clean = prompt.removePrefix("System: ").substringAfter("\n\n", "").trim()
+                    .ifEmpty { prompt.trim().ifEmpty { "Hello" } }
+                contentsArray.put(JSONObject().apply {
+                    put("role", "user")
+                    put("parts", JSONArray().apply { put(JSONObject().apply { put("text", clean) }) })
+                })
+            }
+            if (images.isNotEmpty()) {
+                var targetItem: JSONObject? = null
+                for (i in contentsArray.length() - 1 downTo 0) {
+                    val item = contentsArray.getJSONObject(i)
+                    if (item.optString("role") == "user") {
+                        targetItem = item
+                        break
+                    }
+                }
+                if (targetItem == null) {
+                    targetItem = JSONObject().apply {
+                        put("role", "user")
+                        put("parts", JSONArray())
+                    }
+                    contentsArray.put(targetItem)
+                }
+                val parts = targetItem.getJSONArray("parts")
+                for (img in images) {
+                    parts.put(JSONObject().apply {
+                        put("inline_data", JSONObject().apply {
+                            put("mime_type", img.mimeType)
+                            put("data", img.base64Data)
+                        })
+                    })
+                }
+            }
+            put("contents", contentsArray)
+
+            if (!extractedSystem.isNullOrBlank()) {
                 put("system_instruction", JSONObject().apply {
-                    put("parts", listOf(JSONObject().apply { put("text", systemPrompt) }))
+                    put("parts", JSONArray().apply { put(JSONObject().apply { put("text", extractedSystem) }) })
                 })
             }
             if (temperature != null || topP != null || topK != null || maxTokens != null) {

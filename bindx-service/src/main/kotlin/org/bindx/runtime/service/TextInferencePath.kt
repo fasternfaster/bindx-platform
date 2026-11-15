@@ -136,8 +136,42 @@ internal class TextInferencePath(
             )
             callback.status?.onTerminal() ?: callback.onStatusUpdate(InferenceStatus.IDLE, detail, 0L)
             callback.onComplete("STOP", 0, 0, 0L)
+            org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+            org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
             return
         }
+
+        // Modality capability validation (AST-05.10.2: honest default, fail-fast on unverified modality)
+        if (request.frameMemories.isNotEmpty()) {
+            val supportsVision = selectedModel.modality.equals("VISION", ignoreCase = true) ||
+                selectedModel.modalitiesCsv.split(",").any { it.trim().equals("IMAGE", ignoreCase = true) || it.trim().equals("VISION", ignoreCase = true) }
+            if (!supportsVision) {
+                val errorMsg = "Model \"${selectedModel.displayName}\" does not support vision/image input."
+                callback.onError(BindXError.ERROR_BAD_REQUEST, errorMsg)
+                org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+                org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
+                return
+            }
+        }
+        if (request.audioMemories.isNotEmpty()) {
+            val supportsAudio = selectedModel.modalitiesCsv.split(",").any { it.trim().equals("AUDIO", ignoreCase = true) }
+            if (!supportsAudio) {
+                val errorMsg = "Model \"${selectedModel.displayName}\" does not support audio input."
+                callback.onError(BindXError.ERROR_BAD_REQUEST, errorMsg)
+                org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+                org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
+                return
+            }
+        }
+
+        // Structured multi-turn replay from Room audit history (SEC-04.9)
+        val effectivePrompt = if (!request.historyInPrompt && !SessionCache.isOneShot(request.sessionId.orEmpty())) {
+            val rows = replayRows?.invoke(request.sessionId.orEmpty()) ?: loadReplayRows(request.sessionId.orEmpty())
+            SessionCache.promptForWorker(request.prompt, rows)
+        } else {
+            request.prompt
+        }
+        val webApiRequest = if (effectivePrompt != request.prompt) request.copy(prompt = effectivePrompt) else request
 
         callback.onRoutingDecided(route)
 
@@ -202,7 +236,7 @@ internal class TextInferencePath(
         }
 
         val readPipe = try {
-            bridge.streamInference(request, bridgeCallback)
+            bridge.streamInference(webApiRequest, bridgeCallback)
         } catch (e: Exception) {
             Log.e(tag, "Failed to streamInference across cloud bridge: ${e.message}", e)
             null
@@ -210,10 +244,20 @@ internal class TextInferencePath(
 
         if (readPipe == null) {
             callback.onError(BindXError.ERROR_INTERNAL, "Cloud gateway service unavailable.")
+            org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+            org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
             return
         }
 
+        var attachmentUris: List<String> = emptyList()
         try {
+            if (request.writesInspectorRow() && request.frameMemories.isNotEmpty()) {
+                try {
+                    attachmentUris = org.bindx.runtime.privacy.AuditRetention.persistAttachedFrames(context, request.requestId, request.frameMemories)
+                } catch (e: Exception) {
+                    Log.w(tag, "Failed to persist attached frames for Web API audit: ${e.message}")
+                }
+            }
             withContext(Dispatchers.IO) {
                 val input = TokenPipeHelper.openInputStream(readPipe)
                 val bis = if (input is java.io.BufferedInputStream) input else java.io.BufferedInputStream(input)
@@ -298,6 +342,8 @@ internal class TextInferencePath(
             }
         } finally {
             TokenPipeHelper.closePipe(readPipe)
+            org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+            org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
         }
 
         try {
@@ -321,17 +367,28 @@ internal class TextInferencePath(
         // Hub Room audit logging parity (SEC-04.9, SEC-04.10)
         if (request.writesInspectorRow()) {
             try {
+                val finalPrompt = org.bindx.runtime.privacy.AuditRetention.promptWithAttachments(request.prompt, attachmentUris)
+                val canonicalSessionId = CanonicalSessionId.canonicalize(
+                    callingUid = android.os.Binder.getCallingUid(),
+                    packageName = appInfo.packageName,
+                    clientSessionId = request.sessionId,
+                )
+                val appliedParams = ModelPerfLog.appliedParamsJson(
+                    loadDurationMs = 0L,
+                    ttftMs = ttftMs,
+                    genDurationMs = (durationMs - ttftMs).coerceAtLeast(0L),
+                    coldLoad = false,
+                    finishReason = finishReason,
+                    thoughtTier = request.textParams?.thoughtTier,
+                    thoughtBudget = request.textParams?.maxThoughtTokens ?: request.maxThoughtTokens,
+                )
                 val auditLog = InferenceAuditLog(
                     requestId = request.requestId,
-                    sessionId = CanonicalSessionId.canonicalize(
-                        callingUid = android.os.Binder.getCallingUid(),
-                        packageName = appInfo.packageName,
-                        clientSessionId = request.sessionId,
-                    ),
+                    sessionId = canonicalSessionId,
                     packageName = appInfo.packageName,
                     appName = appInfo.appName,
                     modality = modality,
-                    promptText = request.prompt,
+                    promptText = finalPrompt,
                     responseText = responseBuilder.toString(),
                     systemPrompt = request.systemPrompt,
                     promptTokens = promptTokens,
@@ -339,6 +396,8 @@ internal class TextInferencePath(
                     routeUsed = route,
                     durationMs = durationMs,
                     timestamp = startTime,
+                    appliedParamsJson = appliedParams,
+                    attachmentUri = attachmentUris.firstOrNull(),
                     parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
                     branchId = CanonicalSessionId.storedBranch(request.branchId),
                 )

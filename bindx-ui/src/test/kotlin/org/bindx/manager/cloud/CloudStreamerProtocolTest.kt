@@ -137,4 +137,189 @@ class CloudStreamerProtocolTest {
         assertEquals("user", messages.getJSONObject(0).getString("role"))
         assertEquals("Tell me a joke", messages.getJSONObject(0).getString("content"))
     }
+
+    @Test
+    fun openAiChatPayloadWithImagesFormatsContentArray() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val streamer = CloudStreamer(OkHttpClient(), vault)
+
+        val prompt = "User: What is in this picture?"
+        val images = listOf(ImagePayload("image/jpeg", "fake_jpeg_base64_data"))
+        val payload = streamer.buildPayload(
+            protocol = ApiProtocol.OPENAI_CHAT,
+            modelId = "gpt-4o",
+            prompt = prompt,
+            systemPrompt = null,
+            maxTokens = 512,
+            temperature = 0.5,
+            topP = null,
+            topK = null,
+            images = images,
+            thoughtTier = "high",
+        )
+
+        assertEquals("high", payload.optString("reasoning_effort"))
+        val messages = payload.getJSONArray("messages")
+        val userMsg = messages.getJSONObject(0)
+        val content = userMsg.getJSONArray("content")
+        assertEquals(2, content.length())
+        assertEquals("text", content.getJSONObject(0).getString("type"))
+        assertEquals("What is in this picture?", content.getJSONObject(0).getString("text"))
+        assertEquals("image_url", content.getJSONObject(1).getString("type"))
+        val urlObj = content.getJSONObject(1).getJSONObject("image_url")
+        assertEquals("data:image/jpeg;base64,fake_jpeg_base64_data", urlObj.getString("url"))
+    }
+
+    @Test
+    fun openAiResponsesPayloadMapsReasoningEffortAndInput() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val streamer = CloudStreamer(OkHttpClient(), vault)
+
+        val prompt = "User: Solve this step by step"
+        val payload = streamer.buildPayload(
+            protocol = ApiProtocol.OPENAI_RESPONSES,
+            modelId = "gpt-4o",
+            prompt = prompt,
+            systemPrompt = "You are a math tutor",
+            maxTokens = 1024,
+            temperature = 0.7,
+            topP = 0.9,
+            topK = null,
+            thoughtTier = "med",
+        )
+
+        assertEquals("You are a math tutor", payload.optString("instructions"))
+        assertEquals(1024, payload.optInt("max_output_tokens"))
+        val reasoning = payload.getJSONObject("reasoning")
+        assertEquals("medium", reasoning.getString("effort"))
+        val input = payload.getJSONArray("input")
+        assertTrue(input.length() > 0)
+    }
+
+    @Test
+    fun anthropicPayloadMapsThinkingAndImages() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val streamer = CloudStreamer(OkHttpClient(), vault)
+
+        val prompt = "User: Describe this diagram"
+        val images = listOf(ImagePayload("image/png", "fake_png_base64_data"))
+        val payload = streamer.buildPayload(
+            protocol = ApiProtocol.ANTHROPIC_MESSAGES,
+            modelId = "claude-3-5-sonnet",
+            prompt = prompt,
+            systemPrompt = "System instructions",
+            maxTokens = 1000,
+            temperature = 0.7,
+            topP = 0.9,
+            topK = 40,
+            images = images,
+            maxThoughtTokens = 2048,
+        )
+
+        assertEquals("System instructions", payload.optString("system"))
+        val thinking = payload.getJSONObject("thinking")
+        assertEquals("enabled", thinking.getString("type"))
+        assertEquals(2048, thinking.getInt("budget_tokens"))
+        // max_tokens must be increased above budget_tokens
+        assertTrue(payload.getInt("max_tokens") > 2048)
+        // Temperature omitted when thinking is enabled
+        assertTrue(!payload.has("temperature"))
+
+        val messages = payload.getJSONArray("messages")
+        val userMsg = messages.getJSONObject(0)
+        val content = userMsg.getJSONArray("content")
+        assertEquals(2, content.length())
+        assertEquals("text", content.getJSONObject(0).getString("type"))
+        assertEquals("image", content.getJSONObject(1).getString("type"))
+        val source = content.getJSONObject(1).getJSONObject("source")
+        assertEquals("base64", source.getString("type"))
+        assertEquals("image/png", source.getString("media_type"))
+        assertEquals("fake_png_base64_data", source.getString("data"))
+    }
+
+    @Test
+    fun geminiPayloadStructuresMultiTurnAndInlineData() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val streamer = CloudStreamer(OkHttpClient(), vault)
+
+        val prompt = "User: Turn 1 question\n\nAssistant: Turn 1 answer\n\nUser: Turn 2 question"
+        val images = listOf(ImagePayload("image/jpeg", "gemini_image_base64"))
+        val payload = streamer.buildPayload(
+            protocol = ApiProtocol.GEMINI,
+            modelId = "gemini-2.5-flash",
+            prompt = prompt,
+            systemPrompt = "You are Gemini",
+            maxTokens = 2048,
+            temperature = 0.4,
+            topP = 0.8,
+            topK = 20,
+            images = images,
+        )
+
+        val sysInst = payload.getJSONObject("system_instruction")
+        assertEquals("You are Gemini", sysInst.getJSONArray("parts").getJSONObject(0).getString("text"))
+
+        val contents = payload.getJSONArray("contents")
+        assertEquals(3, contents.length())
+        assertEquals("user", contents.getJSONObject(0).getString("role"))
+        assertEquals("Turn 1 question", contents.getJSONObject(0).getJSONArray("parts").getJSONObject(0).getString("text"))
+        assertEquals("model", contents.getJSONObject(1).getString("role"))
+        assertEquals("Turn 1 answer", contents.getJSONObject(1).getJSONArray("parts").getJSONObject(0).getString("text"))
+
+        val turn2 = contents.getJSONObject(2)
+        assertEquals("user", turn2.getString("role"))
+        val turn2Parts = turn2.getJSONArray("parts")
+        assertEquals(2, turn2Parts.length())
+        assertEquals("Turn 2 question", turn2Parts.getJSONObject(0).getString("text"))
+        val inlineData = turn2Parts.getJSONObject(1).getJSONObject("inline_data")
+        assertEquals("image/jpeg", inlineData.getString("mime_type"))
+        assertEquals("gemini_image_base64", inlineData.getString("data"))
+    }
+
+    @Test
+    fun geminiMonthlyCapEnforcementFastFailsWith429() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        io.mockk.every { vault.isGeminiCapEnabled() } returns true
+        io.mockk.every { vault.getGeminiTokenCap() } returns 1_000_000L
+        io.mockk.every { vault.getGeminiMonthlyTokens(any()) } returns 1_000_000L
+
+        val streamer = CloudStreamer(OkHttpClient(), vault)
+        val pipe = TokenPipeHelper.createPipe()
+        var errorCodeReported = 0
+        var errorMessageReported: String? = null
+
+        val callback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String?) {}
+            override fun onComplete(stats: org.bindx.core.InferenceStats?) {}
+            override fun onError(errorCode: Int, errorMessage: String?) {
+                errorCodeReported = errorCode
+                errorMessageReported = errorMessage
+            }
+            override fun onConsentRequired(consentIntent: android.content.Intent?) {}
+            override fun onParamsAcknowledged(ack: org.bindx.core.InferenceAck?) {}
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
+            override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
+            override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
+            override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
+            override fun onContextTokens(contextTokens: Int) {}
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+        }
+
+        streamer.streamInference(
+            prompt = "Hello Gemini",
+            systemPrompt = null,
+            callback = callback,
+            writePipe = pipe[1],
+            protocol = ApiProtocol.GEMINI,
+            baseUrl = "https://generativelanguage.googleapis.com",
+            modelId = "gemini-2.5-flash",
+            apiKey = "key",
+        )
+
+        TokenPipeHelper.closePipe(pipe[0])
+
+        assertEquals(429, errorCodeReported)
+        assertTrue(errorMessageReported!!.contains("Monthly token cap reached for Google Gemini free tier"))
+    }
 }

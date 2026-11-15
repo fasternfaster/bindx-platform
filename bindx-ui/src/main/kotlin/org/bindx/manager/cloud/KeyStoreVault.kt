@@ -60,4 +60,31 @@ class KeyStoreVault(
         removeApiKey("HF_TOKEN")
         hfTokenGeneration.value++
     }
+
+    // --- Gemini Free-Tier Monthly Cap (SEC-04.1) ---
+
+    fun isGeminiCapEnabled(): Boolean = prefs.getBoolean("GEMINI_CAP_ENABLED", true)
+
+    fun setGeminiCapEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("GEMINI_CAP_ENABLED", enabled).apply()
+    }
+
+    fun getGeminiTokenCap(): Long = prefs.getLong("GEMINI_TOKEN_CAP", 1_000_000L)
+
+    fun setGeminiTokenCap(cap: Long) {
+        prefs.edit().putLong("GEMINI_TOKEN_CAP", cap).apply()
+    }
+
+    fun getGeminiMonthlyTokens(yearMonth: String): Long = prefs.getLong("GEMINI_TOKENS_$yearMonth", 0L)
+
+    fun addGeminiTokens(yearMonth: String, tokens: Long): Long {
+        val current = getGeminiMonthlyTokens(yearMonth)
+        val updated = current + tokens
+        prefs.edit().putLong("GEMINI_TOKENS_$yearMonth", updated).apply()
+        return updated
+    }
+
+    fun resetGeminiMonthlyTokens(yearMonth: String) {
+        prefs.edit().remove("GEMINI_TOKENS_$yearMonth").apply()
+    }
 }

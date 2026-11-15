@@ -221,6 +221,8 @@ class CloudGatewayService : Service() {
                     return pipe[0]
                 }
 
+                val images = extractFrameImages(request.frameMemories)
+
                 streamer.streamInference(
                     prompt = request.prompt,
                     systemPrompt = request.systemPrompt,
@@ -236,6 +238,9 @@ class CloudGatewayService : Service() {
                     temperature = request.textParams?.temperature?.toDouble(),
                     topP = request.textParams?.topP?.toDouble(),
                     topK = request.textParams?.topK,
+                    images = images,
+                    thoughtTier = request.textParams?.thoughtTier,
+                    maxThoughtTokens = request.maxThoughtTokens ?: request.textParams?.maxThoughtTokens,
                     onCallCreated = { call -> activeCalls[request.requestId] = call },
                     onCallFinished = { activeCalls.remove(request.requestId) },
                 )
@@ -317,6 +322,39 @@ class CloudGatewayService : Service() {
                 return true
             }
         }
+
+    private fun extractFrameImages(memories: List<SharedMemory>): List<org.bindx.manager.cloud.ImagePayload> {
+        if (memories.isEmpty()) return emptyList()
+        val list = mutableListOf<org.bindx.manager.cloud.ImagePayload>()
+        for (memory in memories) {
+            try {
+                org.bindx.core.FrameMemoryHelper.map(memory, closeOnRelease = false).use { frame ->
+                    val mime = if (frame.format == org.bindx.core.FrameMemoryHelper.FORMAT_PNG) "image/png" else "image/jpeg"
+                    val b64 = if (frame.format == org.bindx.core.FrameMemoryHelper.FORMAT_JPEG || frame.format == org.bindx.core.FrameMemoryHelper.FORMAT_PNG) {
+                        val bytes = ByteArray(frame.pixels.remaining())
+                        frame.pixels.duplicate().get(bytes)
+                        java.util.Base64.getEncoder().encodeToString(bytes)
+                    } else {
+                        try {
+                            val bmp = android.graphics.Bitmap.createBitmap(frame.width, frame.height, android.graphics.Bitmap.Config.ARGB_8888)
+                            bmp.copyPixelsFromBuffer(frame.pixels.duplicate())
+                            val stream = java.io.ByteArrayOutputStream()
+                            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, stream)
+                            java.util.Base64.getEncoder().encodeToString(stream.toByteArray())
+                        } catch (e: Throwable) {
+                            val bytes = ByteArray(frame.pixels.remaining())
+                            frame.pixels.duplicate().get(bytes)
+                            java.util.Base64.getEncoder().encodeToString(bytes)
+                        }
+                    }
+                    list.add(org.bindx.manager.cloud.ImagePayload(mime, b64))
+                }
+            } catch (e: Throwable) {
+                android.util.Log.w("CloudGatewayService", "Failed to extract frame memory image: ${e.message}")
+            }
+        }
+        return list
+    }
 
     override fun onBind(intent: Intent?): IBinder = binder
 }

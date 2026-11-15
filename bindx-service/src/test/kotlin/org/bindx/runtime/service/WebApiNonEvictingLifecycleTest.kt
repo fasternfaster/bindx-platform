@@ -329,4 +329,174 @@ class WebApiNonEvictingLifecycleTest {
         // Verify cloud bridge cancelInference is called
         verify(exactly = 1) { bridge.cancelInference("req-cancel-123") }
     }
+
+    @Test
+    fun webApiReconstructsMultiTurnPromptFromSessionCache() = runBlocking {
+        val app = mockk<BindXApplication>(relaxed = true)
+        val cloudBridge = mockk<CloudGatewayBridge>(relaxed = true)
+        var passedRequest: InferenceRequest? = null
+
+        val pipe = TokenPipeHelper.createPipe()
+        coEvery { cloudBridge.streamInference(any(), any()) } answers {
+            passedRequest = firstArg()
+            val writer = TokenPipeHelper.openWriter(pipe[1])
+            writer.writeRaw("answer")
+            writer.close()
+            pipe[0]
+        }
+
+        val replayRows = listOf(
+            org.bindx.runtime.engine.AuditReplayRow(promptText = "Turn 1 question", responseText = "Turn 1 answer")
+        )
+
+        val path = TextInferencePath(
+            context = mockk(relaxed = true),
+            app = app,
+            memory = mockk(relaxed = true),
+            activeJobs = ConcurrentHashMap(),
+            ttsWarm = TtsWarmState(),
+            openWorker = { mockk(relaxed = true) },
+            cloudBridge = cloudBridge,
+            replayRows = { replayRows },
+        )
+
+        val request = InferenceRequest(
+            requestId = "req-multi-1",
+            prompt = "Turn 2 question",
+            sessionId = "session-1",
+            historyInPrompt = false,
+        )
+
+        val clientCallback = mockk<IInferenceCallback>(relaxed = true)
+        val piped = PipedCallback(clientCallback, null)
+
+        path.execute(
+            request = request,
+            selectedModel = cloudModel(),
+            appInfo = appInfo(),
+            callback = piped,
+            startTime = System.currentTimeMillis(),
+            tokenWriteEnd = null,
+        )
+
+        // Verify passedRequest prompt contains reconstructed multi-turn history
+        assertTrue("Prompt must contain Turn 1 question", passedRequest!!.prompt.contains("Turn 1 question"))
+        assertTrue("Prompt must contain Turn 1 answer", passedRequest!!.prompt.contains("Turn 1 answer"))
+        assertTrue("Prompt must contain Turn 2 question", passedRequest!!.prompt.contains("Turn 2 question"))
+    }
+
+    @Test
+    fun webApiRejectsAttachedFramesWhenModelNotVisionCapable() = runBlocking {
+        val app = mockk<BindXApplication>(relaxed = true)
+        val cloudBridge = mockk<CloudGatewayBridge>(relaxed = true)
+
+        val path = TextInferencePath(
+            context = mockk(relaxed = true),
+            app = app,
+            memory = mockk(relaxed = true),
+            activeJobs = ConcurrentHashMap(),
+            ttsWarm = TtsWarmState(),
+            openWorker = { mockk(relaxed = true) },
+            cloudBridge = cloudBridge,
+        )
+
+        var errorCodeReported = 0
+        var errorMsgReported: String? = null
+        val clientCallback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String?) {}
+            override fun onComplete(stats: InferenceStats) {}
+            override fun onError(errorCode: Int, errorMessage: String?) {
+                errorCodeReported = errorCode
+                errorMsgReported = errorMessage
+            }
+            override fun onConsentRequired(consentIntent: android.content.Intent) {}
+            override fun onParamsAcknowledged(ack: InferenceAck?) {}
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
+            override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
+            override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
+            override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
+            override fun onContextTokens(contextTokens: Int) {}
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+        }
+
+        val dummyMemory = mockk<android.os.SharedMemory>(relaxed = true)
+        val request = InferenceRequest(
+            requestId = "req-vision-reject",
+            prompt = "What is this?",
+            frameMemories = listOf(dummyMemory),
+        )
+
+        val piped = PipedCallback(clientCallback, null)
+
+        path.execute(
+            request = request,
+            selectedModel = cloudModel(), // text-only model
+            appInfo = appInfo(),
+            callback = piped,
+            startTime = System.currentTimeMillis(),
+            tokenWriteEnd = null,
+        )
+
+        assertEquals(org.bindx.core.BindXError.ERROR_BAD_REQUEST, errorCodeReported)
+        assertTrue(errorMsgReported!!.contains("does not support vision/image input"))
+        coVerify(exactly = 0) { cloudBridge.streamInference(any(), any()) }
+    }
+
+    @Test
+    fun webApiRecordsIdenticalRoomInferenceAuditLog() = runBlocking {
+        val app = mockk<BindXApplication>(relaxed = true)
+        val cloudBridge = mockk<CloudGatewayBridge>(relaxed = true)
+        var insertedAudit: InferenceAuditLog? = null
+
+        val pipe = TokenPipeHelper.createPipe()
+        coEvery { cloudBridge.streamInference(any(), any()) } answers {
+            val cb = secondArg<IInferenceCallback>()
+            cb.onPrefill(10, 50L)
+            cb.onComplete(InferenceStats("STOP", 10, 25, 200L, ttftMs = 50L))
+            val writer = TokenPipeHelper.openWriter(pipe[1])
+            writer.writeRaw("test completion")
+            writer.close()
+            pipe[0]
+        }
+
+        val path = TextInferencePath(
+            context = mockk(relaxed = true),
+            app = app,
+            memory = mockk(relaxed = true),
+            activeJobs = ConcurrentHashMap(),
+            ttsWarm = TtsWarmState(),
+            openWorker = { mockk(relaxed = true) },
+            cloudBridge = cloudBridge,
+            insertAudit = { log -> insertedAudit = log },
+        )
+
+        val request = InferenceRequest(
+            requestId = "req-audit-1",
+            prompt = "What is the capital of France?",
+            sessionId = "session-paris",
+        )
+
+        val clientCallback = mockk<IInferenceCallback>(relaxed = true)
+        val piped = PipedCallback(clientCallback, null)
+
+        path.execute(
+            request = request,
+            selectedModel = cloudModel(id = "gpt-4o", provider = "OpenAI"),
+            appInfo = appInfo(),
+            callback = piped,
+            startTime = System.currentTimeMillis(),
+            tokenWriteEnd = null,
+        )
+
+        assertTrue("InferenceAuditLog must be recorded in Room", insertedAudit != null)
+        assertEquals("req-audit-1", insertedAudit!!.requestId)
+        assertEquals("☁️ OpenAI (GPT-4o)", insertedAudit!!.routeUsed)
+        assertEquals("What is the capital of France?", insertedAudit!!.promptText)
+        assertEquals("test completion", insertedAudit!!.responseText)
+        assertEquals(10, insertedAudit!!.promptTokens)
+        assertEquals(25, insertedAudit!!.completionTokens)
+        assertTrue(insertedAudit!!.appliedParamsJson!!.contains("\"finishReason\":\"STOP\""))
+        assertTrue(insertedAudit!!.appliedParamsJson!!.contains("\"coldLoad\":false"))
+    }
 }
