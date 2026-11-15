@@ -20,6 +20,7 @@ import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
 import org.bindx.core.TokenPipeHelper
 import org.bindx.manager.ModelManagerApp
+import org.bindx.manager.cloud.ApiProtocol
 import org.bindx.manager.cloud.CloudStreamer
 import org.bindx.manager.cloud.KeyStoreVault
 import org.json.JSONArray
@@ -98,18 +99,102 @@ class CloudGatewayService : Service() {
                 request: InferenceRequest,
                 callback: IInferenceCallback,
             ): ParcelFileDescriptor {
-                callback.onRoutingDecided("CLOUD_GATEWAY")
+                val app = applicationContext as? ModelManagerApp
+                val repo = app?.webApiRepo
+                val requestedModelId = request.preferredModelId?.takeIf { it.isNotBlank() } ?: ""
+
+                val registeredModel = repo?.registeredModels?.value?.find { m ->
+                    m.modelId.equals(requestedModelId, ignoreCase = true) ||
+                    m.displayName.equals(requestedModelId, ignoreCase = true) ||
+                    requestedModelId.contains(m.modelId, ignoreCase = true) ||
+                    m.modelId.contains(requestedModelId, ignoreCase = true)
+                }
+
+                val endpoint = registeredModel?.let { m ->
+                    repo.endpoints.value.find { it.id == m.endpointId }
+                } ?: repo?.endpoints?.value?.find { ep ->
+                    ep.name.equals(requestedModelId, ignoreCase = true) ||
+                    ep.id.equals(requestedModelId, ignoreCase = true) ||
+                    requestedModelId.startsWith(ep.name, ignoreCase = true)
+                } ?: repo?.endpoints?.value?.firstOrNull()
+
+                val routeName = endpoint?.name ?: registeredModel?.author ?: "Cloud Gateway"
+                callback.onRoutingDecided("☁️ $routeName (${registeredModel?.displayName ?: requestedModelId})")
+
                 val pipe = TokenPipeHelper.createPipe()
-                streamer.streamGemini(
+                val writePipe = pipe[1]
+
+                val protocol: ApiProtocol
+                val baseUrl: String
+                val apiKey: String?
+                val modelId: String
+
+                if (endpoint != null) {
+                    protocol = endpoint.protocol
+                    baseUrl = endpoint.baseUrl
+                    modelId = registeredModel?.modelId ?: requestedModelId
+                    apiKey = repo?.getEndpointApiKey(endpoint.id)?.takeIf { it.isNotBlank() }
+                        ?: vault.getApiKey(endpoint.name)?.takeIf { it.isNotBlank() }
+                        ?: vault.getApiKey(endpoint.id)?.takeIf { it.isNotBlank() }
+
+                    if (endpoint.hasApiKey && apiKey.isNullOrBlank()) {
+                        val writer = TokenPipeHelper.openWriter(writePipe)
+                        val errorMsg = "API key for \"${endpoint.name}\" is not configured in Model Manager."
+                        try {
+                            writer.writeError(BindXError.ERROR_UNAUTHORIZED, errorMsg)
+                            writer.close()
+                        } catch (_: Exception) {}
+                        TokenPipeHelper.closePipe(writePipe)
+                        callback.onError(BindXError.ERROR_UNAUTHORIZED, errorMsg)
+                        return pipe[0]
+                    }
+                } else if (requestedModelId.contains("gemini", ignoreCase = true)) {
+                    protocol = ApiProtocol.GEMINI
+                    baseUrl = "https://generativelanguage.googleapis.com"
+                    modelId = requestedModelId
+                    apiKey = vault.getApiKey("GEMINI")
+                    if (apiKey.isNullOrBlank()) {
+                        val writer = TokenPipeHelper.openWriter(writePipe)
+                        val errorMsg = "Gemini API key is not configured in Model Manager."
+                        try {
+                            writer.writeError(BindXError.ERROR_UNAUTHORIZED, errorMsg)
+                            writer.close()
+                        } catch (_: Exception) {}
+                        TokenPipeHelper.closePipe(writePipe)
+                        callback.onError(BindXError.ERROR_UNAUTHORIZED, errorMsg)
+                        return pipe[0]
+                    }
+                } else {
+                    val writer = TokenPipeHelper.openWriter(writePipe)
+                    val errorMsg = "Web API model \"$requestedModelId\" not found in Model Manager."
+                    try {
+                        writer.writeError(BindXError.ERROR_NOT_FOUND, errorMsg)
+                        writer.close()
+                    } catch (_: Exception) {}
+                    TokenPipeHelper.closePipe(writePipe)
+                    callback.onError(BindXError.ERROR_NOT_FOUND, errorMsg)
+                    return pipe[0]
+                }
+
+                streamer.streamInference(
                     prompt = request.prompt,
+                    systemPrompt = request.systemPrompt,
                     callback = callback,
-                    writePipe = pipe[1],
+                    writePipe = writePipe,
+                    protocol = protocol,
+                    baseUrl = baseUrl,
+                    modelId = modelId,
+                    apiKey = apiKey,
                     requestId = request.requestId,
-                    modelId = request.preferredModelId ?: "gemini",
                     modality = request.modality,
+                    maxTokens = request.textParams?.maxTokens ?: registeredModel?.maxOutputTokens,
+                    temperature = request.textParams?.temperature?.toDouble(),
+                    topP = request.textParams?.topP?.toDouble(),
+                    topK = request.textParams?.topK,
                     onCallCreated = { call -> activeCalls[request.requestId] = call },
                     onCallFinished = { activeCalls.remove(request.requestId) },
                 )
+
                 return pipe[0]
             }
 

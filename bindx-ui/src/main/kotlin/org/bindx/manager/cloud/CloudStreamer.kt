@@ -16,12 +16,16 @@ import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Lane2WriteTimeoutException
 import org.bindx.core.TokenPipeHelper
+import org.json.JSONArray
 import org.json.JSONObject
 
 class CloudStreamer(
     private val client: OkHttpClient,
     private val vault: KeyStoreVault,
 ) {
+    /**
+     * Backward-compatible helper for Gemini endpoints.
+     */
     fun streamGemini(
         prompt: String,
         callback: IInferenceCallback,
@@ -32,19 +36,49 @@ class CloudStreamer(
         onCallCreated: (Call) -> Unit = {},
         onCallFinished: () -> Unit = {},
     ) {
-        val writer = TokenPipeHelper.openWriter(writePipe)
-        val apiKey =
-            vault.getApiKey("GEMINI") ?: run {
-                try {
-                    writer.writeError(BindXError.ERROR_UNAUTHORIZED, "Gemini API key is not configured in BindX Manager.")
-                    writer.close()
-                } catch (_: Exception) {
-                }
-                TokenPipeHelper.closePipe(writePipe)
-                callback.onError(BindXError.ERROR_UNAUTHORIZED, "Gemini API key is not configured in BindX Manager.")
-                return
-            }
+        val apiKey = vault.getApiKey("GEMINI")
+        streamInference(
+            prompt = prompt,
+            systemPrompt = null,
+            callback = callback,
+            writePipe = writePipe,
+            protocol = ApiProtocol.GEMINI,
+            baseUrl = "https://generativelanguage.googleapis.com",
+            modelId = modelId,
+            apiKey = apiKey,
+            requestId = requestId,
+            modality = modality,
+            onCallCreated = onCallCreated,
+            onCallFinished = onCallFinished,
+        )
+    }
 
+    /**
+     * Streams inference across external Web API protocols:
+     * - OpenAI Chat Completions (/v1/chat/completions)
+     * - OpenAI Responses (/v1/responses)
+     * - Anthropic Messages (/v1/messages)
+     * - Google Gemini (streamGenerateContent)
+     */
+    fun streamInference(
+        prompt: String,
+        systemPrompt: String? = null,
+        callback: IInferenceCallback,
+        writePipe: ParcelFileDescriptor,
+        protocol: ApiProtocol = ApiProtocol.OPENAI_CHAT,
+        baseUrl: String = "https://api.openai.com",
+        modelId: String = "gpt-4o",
+        apiKey: String? = null,
+        requestId: String = "",
+        modality: String = "TEXT_LLM",
+        maxTokens: Int? = null,
+        temperature: Double? = null,
+        topP: Double? = null,
+        topK: Int? = null,
+        onCallCreated: (Call) -> Unit = {},
+        onCallFinished: () -> Unit = {},
+    ) {
+        val writer = TokenPipeHelper.openWriter(writePipe)
         val startTime = System.currentTimeMillis()
         val statusDetail = InferenceStatusDetail.encode(
             modality = modality.ifBlank { "TEXT_LLM" },
@@ -56,25 +90,32 @@ class CloudStreamer(
             callback.onStatusUpdate(InferenceStatus.WARMING_UP, statusDetail, 0L)
         } catch (_: Exception) {}
 
-        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse&key=$apiKey"
-        val payload =
-            JSONObject().apply {
-                put(
-                    "contents",
-                    listOf(
-                        JSONObject().apply {
-                            put("parts", listOf(JSONObject().apply { put("text", prompt) }))
-                        },
-                    ),
-                )
-            }
+        val fullUrl = buildInferenceUrl(baseUrl, protocol, modelId, apiKey)
+        val payload = buildPayload(protocol, modelId, prompt, systemPrompt, maxTokens, temperature, topP, topK)
 
-        val request =
-            Request
-                .Builder()
-                .url(endpoint)
-                .post(payload.toString().toRequestBody("application/json".toMediaType()))
-                .build()
+        val reqBuilder = Request.Builder()
+            .url(fullUrl)
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Accept", "text/event-stream")
+
+        if (!apiKey.isNullOrBlank()) {
+            when (protocol) {
+                ApiProtocol.ANTHROPIC_MESSAGES -> {
+                    reqBuilder.addHeader("x-api-key", apiKey)
+                    reqBuilder.addHeader("anthropic-version", "2023-06-01")
+                }
+                ApiProtocol.GEMINI -> {
+                    reqBuilder.addHeader("x-goog-api-key", apiKey)
+                }
+                ApiProtocol.OPENAI_CHAT, ApiProtocol.OPENAI_RESPONSES -> {
+                    reqBuilder.addHeader("Authorization", "Bearer $apiKey")
+                }
+            }
+        }
+
+        val request = reqBuilder
+            .post(payload.toString().toRequestBody("application/json".toMediaType()))
+            .build()
 
         val call = client.newCall(request)
         onCallCreated(call)
@@ -116,7 +157,8 @@ class CloudStreamer(
                         return
                     }
                     if (!response.isSuccessful) {
-                        val errorMsg = "Gemini cloud error: ${response.message}"
+                        val errorBody = try { response.body?.string() } catch (_: Exception) { null }
+                        val errorMsg = parseHttpError(response.code, response.message, errorBody)
                         try {
                             writer.writeError(response.code, errorMsg)
                             writer.close()
@@ -130,7 +172,9 @@ class CloudStreamer(
                     var totalTokens = 0
                     var ttftMs = 0L
                     var firstTokenEmitted = false
-                    val promptTokens = (prompt.length / 4).coerceAtLeast(1)
+                    var promptTokens = (prompt.length / 4).coerceAtLeast(1)
+                    var finishReason = "STOP"
+
                     response.body?.source()?.let { source ->
                         val durationMs: Long
                         try {
@@ -139,8 +183,16 @@ class CloudStreamer(
                                 val line = source.readUtf8Line() ?: break
                                 if (line.startsWith("data: ")) {
                                     val data = line.removePrefix("data: ").trim()
-                                    val token = extractGeminiToken(data)
-                                    if (token.isNotEmpty()) {
+                                    if (data == "[DONE]") {
+                                        break
+                                    }
+
+                                    val delta = parseSseData(protocol, data)
+                                    if (delta.promptTokens > 0) promptTokens = delta.promptTokens
+                                    if (delta.completionTokens > 0) totalTokens = delta.completionTokens
+                                    if (delta.finishReason != null) finishReason = delta.finishReason
+
+                                    if (delta.text.isNotEmpty()) {
                                         if (!firstTokenEmitted) {
                                             firstTokenEmitted = true
                                             ttftMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
@@ -150,7 +202,7 @@ class CloudStreamer(
                                             } catch (_: Exception) {}
                                         }
                                         totalTokens++
-                                        writer.writeRaw(token)
+                                        writer.writeRaw(delta.text)
                                     }
                                 }
                             }
@@ -183,7 +235,7 @@ class CloudStreamer(
                         try {
                             callback.onStatusUpdate(InferenceStatus.IDLE, statusDetail, durationMs)
                         } catch (_: Exception) {}
-                        val stats = InferenceStats("STOP", promptTokens, totalTokens, durationMs, ttftMs = ttftMs)
+                        val stats = InferenceStats(finishReason, promptTokens, totalTokens, durationMs, ttftMs = ttftMs)
                         callback.onComplete(stats)
                     } ?: run {
                         try {
@@ -198,16 +250,289 @@ class CloudStreamer(
         )
     }
 
+    private fun buildInferenceUrl(
+        baseUrl: String,
+        protocol: ApiProtocol,
+        modelId: String,
+        apiKey: String?,
+    ): String {
+        val trimmed = baseUrl.trim().removeSuffix("/")
+        val cleanBase = if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+            if (trimmed.startsWith("localhost") || trimmed.startsWith("127.0.0.1") || trimmed.startsWith("192.168.") || trimmed.startsWith("10.")) {
+                "http://$trimmed"
+            } else {
+                "https://$trimmed"
+            }
+        } else {
+            trimmed
+        }
+
+        return when (protocol) {
+            ApiProtocol.GEMINI -> {
+                val keyParam = if (!apiKey.isNullOrBlank()) "?alt=sse&key=$apiKey" else "?alt=sse"
+                if (cleanBase.contains("generativelanguage.googleapis.com")) {
+                    "https://generativelanguage.googleapis.com/v1beta/models/$modelId:streamGenerateContent$keyParam"
+                } else {
+                    val base = if (cleanBase.endsWith("/v1beta")) cleanBase.removeSuffix("/v1beta") else cleanBase
+                    "$base/v1beta/models/$modelId:streamGenerateContent$keyParam"
+                }
+            }
+            ApiProtocol.OPENAI_CHAT -> {
+                val base = if (cleanBase.endsWith("/v1")) cleanBase.removeSuffix("/v1") else cleanBase
+                "$base/v1/chat/completions"
+            }
+            ApiProtocol.OPENAI_RESPONSES -> {
+                val base = if (cleanBase.endsWith("/v1")) cleanBase.removeSuffix("/v1") else cleanBase
+                "$base/v1/responses"
+            }
+            ApiProtocol.ANTHROPIC_MESSAGES -> {
+                val base = if (cleanBase.endsWith("/v1")) cleanBase.removeSuffix("/v1") else cleanBase
+                "$base/v1/messages"
+            }
+        }
+    }
+
+    private fun parseSpokeTurns(prompt: String): List<Pair<String, String>> {
+        val turns = mutableListOf<Pair<String, String>>()
+        val marker = Regex("""(?m)^(System|User|Assistant): """)
+        val matches = marker.findAll(prompt).toList()
+        if (matches.isEmpty()) return turns
+
+        if (matches.first().range.first > 0) {
+            val lead = prompt.substring(0, matches.first().range.first).trim()
+            if (lead.isNotEmpty()) turns += Pair("user", lead)
+        }
+        for (i in matches.indices) {
+            val roleStr = matches[i].groupValues[1]
+            val role = when (roleStr) {
+                "System" -> "system"
+                "Assistant" -> "assistant"
+                else -> "user"
+            }
+            val start = matches[i].range.last + 1
+            val end = if (i + 1 < matches.size) matches[i + 1].range.first else prompt.length
+            val text = prompt.substring(start, end).trim()
+            if (text.isNotEmpty()) turns += Pair(role, text)
+        }
+        return turns
+    }
+
+    private fun formatOpenAiMessages(prompt: String, systemPrompt: String?): JSONArray {
+        val array = JSONArray()
+        if (!systemPrompt.isNullOrBlank()) {
+            array.put(JSONObject().apply {
+                put("role", "system")
+                put("content", systemPrompt)
+            })
+        }
+        val turns = parseSpokeTurns(prompt)
+        if (turns.isNotEmpty()) {
+            for (turn in turns) {
+                if (!systemPrompt.isNullOrBlank() && turn.first == "system") continue
+                array.put(JSONObject().apply {
+                    put("role", turn.first)
+                    put("content", turn.second)
+                })
+            }
+        } else {
+            array.put(JSONObject().apply {
+                put("role", "user")
+                put("content", prompt)
+            })
+        }
+        return array
+    }
+
+    private fun buildPayload(
+        protocol: ApiProtocol,
+        modelId: String,
+        prompt: String,
+        systemPrompt: String?,
+        maxTokens: Int?,
+        temperature: Double?,
+        topP: Double?,
+        topK: Int?,
+    ): JSONObject = when (protocol) {
+        ApiProtocol.OPENAI_CHAT -> JSONObject().apply {
+            put("model", modelId)
+            put("stream", true)
+            put("stream_options", JSONObject().apply { put("include_usage", true) })
+            put("messages", formatOpenAiMessages(prompt, systemPrompt))
+            if (maxTokens != null && maxTokens > 0) put("max_tokens", maxTokens)
+            if (temperature != null) put("temperature", temperature)
+            if (topP != null) put("top_p", topP)
+        }
+        ApiProtocol.OPENAI_RESPONSES -> JSONObject().apply {
+            put("model", modelId)
+            put("stream", true)
+            if (!systemPrompt.isNullOrBlank()) put("instructions", systemPrompt)
+            put("input", formatOpenAiMessages(prompt, null))
+            if (maxTokens != null && maxTokens > 0) put("max_output_tokens", maxTokens)
+            if (temperature != null) put("temperature", temperature)
+            if (topP != null) put("top_p", topP)
+        }
+        ApiProtocol.ANTHROPIC_MESSAGES -> JSONObject().apply {
+            put("model", modelId)
+            put("stream", true)
+            put("max_tokens", if (maxTokens != null && maxTokens > 0) maxTokens else 4096)
+            if (!systemPrompt.isNullOrBlank()) put("system", systemPrompt)
+            val messagesArray = JSONArray()
+            val turns = parseSpokeTurns(prompt)
+            if (turns.isNotEmpty()) {
+                for (turn in turns) {
+                    if (turn.first == "user" || turn.first == "assistant") {
+                        messagesArray.put(JSONObject().apply {
+                            put("role", turn.first)
+                            put("content", turn.second)
+                        })
+                    }
+                }
+            } else {
+                messagesArray.put(JSONObject().apply {
+                    put("role", "user")
+                    put("content", prompt)
+                })
+            }
+            put("messages", messagesArray)
+            if (temperature != null) put("temperature", temperature)
+            if (topP != null) put("top_p", topP)
+            if (topK != null && topK > 0) put("top_k", topK)
+        }
+        ApiProtocol.GEMINI -> JSONObject().apply {
+            put("contents", listOf(
+                JSONObject().apply {
+                    put("parts", listOf(JSONObject().apply { put("text", prompt) }))
+                }
+            ))
+            if (!systemPrompt.isNullOrBlank()) {
+                put("system_instruction", JSONObject().apply {
+                    put("parts", listOf(JSONObject().apply { put("text", systemPrompt) }))
+                })
+            }
+            if (temperature != null || topP != null || topK != null || maxTokens != null) {
+                put("generationConfig", JSONObject().apply {
+                    if (temperature != null) put("temperature", temperature)
+                    if (topP != null) put("topP", topP)
+                    if (topK != null && topK > 0) put("topK", topK)
+                    if (maxTokens != null && maxTokens > 0) put("maxOutputTokens", maxTokens)
+                })
+            }
+        }
+    }
+
+    data class ParsedTokenDelta(
+        val text: String,
+        val promptTokens: Int = 0,
+        val completionTokens: Int = 0,
+        val finishReason: String? = null,
+    )
+
+    private fun parseSseData(protocol: ApiProtocol, data: String): ParsedTokenDelta = try {
+        val json = JSONObject(data)
+        when (protocol) {
+            ApiProtocol.OPENAI_CHAT -> {
+                var text = ""
+                var finishReason: String? = null
+                val choices = json.optJSONArray("choices")
+                if (choices != null && choices.length() > 0) {
+                    val choice = choices.getJSONObject(0)
+                    val delta = choice.optJSONObject("delta")
+                    text = delta?.optString("content", "") ?: ""
+                    if (choice.has("finish_reason") && !choice.isNull("finish_reason")) {
+                        finishReason = choice.optString("finish_reason")
+                    }
+                }
+                var pTokens = 0
+                var cTokens = 0
+                val usage = json.optJSONObject("usage")
+                if (usage != null) {
+                    pTokens = usage.optInt("prompt_tokens", 0)
+                    cTokens = usage.optInt("completion_tokens", 0)
+                }
+                ParsedTokenDelta(text, pTokens, cTokens, finishReason)
+            }
+            ApiProtocol.OPENAI_RESPONSES -> {
+                val type = json.optString("type")
+                if (type == "response.output_text.delta") {
+                    ParsedTokenDelta(json.optString("delta", ""))
+                } else if (type == "response.completed") {
+                    val resp = json.optJSONObject("response")
+                    val usage = resp?.optJSONObject("usage")
+                    val pTokens = usage?.optInt("input_tokens", 0) ?: 0
+                    val cTokens = usage?.optInt("output_tokens", 0) ?: 0
+                    ParsedTokenDelta("", pTokens, cTokens, "STOP")
+                } else {
+                    ParsedTokenDelta("")
+                }
+            }
+            ApiProtocol.ANTHROPIC_MESSAGES -> {
+                val type = json.optString("type")
+                when (type) {
+                    "content_block_delta" -> {
+                        val delta = json.optJSONObject("delta")
+                        val text = if (delta?.optString("type") == "text_delta") delta.optString("text", "") else ""
+                        ParsedTokenDelta(text)
+                    }
+                    "message_start" -> {
+                        val message = json.optJSONObject("message")
+                        val usage = message?.optJSONObject("usage")
+                        val pTokens = usage?.optInt("input_tokens", 0) ?: 0
+                        ParsedTokenDelta("", promptTokens = pTokens)
+                    }
+                    "message_delta" -> {
+                        val usage = json.optJSONObject("usage")
+                        val cTokens = usage?.optInt("output_tokens", 0) ?: 0
+                        val delta = json.optJSONObject("delta")
+                        val finish = delta?.optString("stop_reason")
+                        ParsedTokenDelta("", completionTokens = cTokens, finishReason = finish)
+                    }
+                    else -> ParsedTokenDelta("")
+                }
+            }
+            ApiProtocol.GEMINI -> {
+                val text = extractGeminiToken(data)
+                var pTokens = 0
+                var cTokens = 0
+                val usage = json.optJSONObject("usageMetadata")
+                if (usage != null) {
+                    pTokens = usage.optInt("promptTokenCount", 0)
+                    cTokens = usage.optInt("candidatesTokenCount", 0)
+                }
+                ParsedTokenDelta(text, pTokens, cTokens)
+            }
+        }
+    } catch (_: Exception) {
+        ParsedTokenDelta("")
+    }
+
     private fun extractGeminiToken(jsonString: String): String = try {
         val json = JSONObject(jsonString)
-        json
-            .getJSONArray("candidates")
-            .getJSONObject(0)
-            .getJSONObject("content")
-            .getJSONArray("parts")
-            .getJSONObject(0)
-            .getString("text")
+        val candidates = json.optJSONArray("candidates")
+        if (candidates != null && candidates.length() > 0) {
+            val candidate = candidates.getJSONObject(0)
+            val content = candidate.optJSONObject("content")
+            val parts = content?.optJSONArray("parts")
+            if (parts != null && parts.length() > 0) {
+                parts.getJSONObject(0).optString("text", "")
+            } else ""
+        } else ""
     } catch (_: Exception) {
         ""
+    }
+
+    private fun parseHttpError(code: Int, message: String, errorBody: String?): String {
+        if (!errorBody.isNullOrBlank()) {
+            try {
+                val json = JSONObject(errorBody)
+                val errObj = json.optJSONObject("error")
+                if (errObj != null) {
+                    val msg = errObj.optString("message", "")
+                    if (msg.isNotBlank()) return "HTTP $code: $msg"
+                }
+                val rawMsg = json.optString("message", "")
+                if (rawMsg.isNotBlank()) return "HTTP $code: $rawMsg"
+            } catch (_: Exception) {}
+        }
+        return "HTTP $code: $message"
     }
 }
