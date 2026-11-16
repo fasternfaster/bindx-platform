@@ -130,7 +130,11 @@ class SpokeToolsTest {
         SpokeTools.CATALOG.filter { it.leavesPhone }.forEach { tool ->
             assertFalse(tool.defaultEnabled)
             assertTrue(tool.infoBody().contains("leaves the phone"))
-            assertTrue(tool.description.contains(WebTools.RESULT_CAP.toString()) || tool.functionName == "web_search")
+            assertTrue(
+                tool.description.contains(WebTools.RESULT_CAP.toString()) ||
+                    tool.description.contains(WebTools.PAGE_CAP.toString()) ||
+                    tool.functionName == "web_search",
+            )
         }
         SpokeTools.CATALOG.filter { !it.leavesPhone }.forEach { tool ->
             assertTrue(tool.infoBody().contains("stays on the phone"))

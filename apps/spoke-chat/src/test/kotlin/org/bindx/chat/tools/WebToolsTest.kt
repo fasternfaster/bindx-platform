@@ -31,7 +31,10 @@ class WebToolsTest {
         }
         val ran = WebTools.search("tide table", hop, cancelled = { false })
         assertFalse(ran.error)
-        assertTrue(ran.text.contains("1. Tide table"))
+        assertTrue(ran.text.contains("Title: Tide table\nURL: https://example.com/tide\nSnippet: Today's tide is high."))
+        assertTrue(ran.text.contains("\n\n---\n\n"))
+        assertTrue(ran.text.contains("call open_page"))
+        assertFalse(ran.text.contains("1. Tide table"))
         assertEquals("https://html.duckduckgo.com/html/?q=tide+table", hop.calls.single().url)
         assertEquals("GET", hop.calls.single().method)
     }
@@ -60,6 +63,44 @@ class WebToolsTest {
     }
 
     @Test
+    fun openPageKeepsTheMainTextAndDropsTheMenu() {
+        val html = """
+            <html><head><title>Harbor</title></head>
+            <body>
+              <nav><a href="https://example.com/menu">Tide menu</a></nav>
+              <main>
+                <h1>Harbor tides</h1>
+                <p>High at noon. See <a href="https://example.com/chart">the chart</a>.</p>
+                <script>if (a < b) leak()</script>
+              </main>
+              <footer>Copyright dock</footer>
+            </body></html>
+        """.trimIndent()
+        val hop = ScriptHop { WebHopResult(status = 200, contentType = "text/html", body = html) }
+        val ran = WebTools.openPage("https://example.com/harbor", hop, cancelled = { false })
+        assertFalse(ran.error)
+        assertTrue(ran.text.contains("# Harbor tides"))
+        assertTrue(ran.text.contains("High at noon."))
+        assertTrue(ran.text.contains("the chart (https://example.com/chart)"))
+        assertFalse(ran.text.contains("Tide menu"))
+        assertFalse(ran.text.contains("Copyright dock"))
+        assertFalse(ran.text.contains("leak"))
+    }
+
+    @Test
+    fun searchCapsALongSnippet() {
+        val snippet = "word ".repeat(200)
+        val html = """
+            <a class="result__a" href="https://example.com/long">Long</a>
+            <a class="result__snippet">$snippet</a>
+        """.trimIndent()
+        val hits = WebTools.parseResults(html)
+        assertEquals(1, hits.size)
+        assertTrue(hits[0].snippet.endsWith("…"))
+        assertTrue(hits[0].snippet.length <= WebTools.SNIPPET_CAP + 1)
+    }
+
+    @Test
     fun openPageRefusesAPictureAndCutsALongPage() {
         val picture = ScriptHop { WebHopResult(status = 200, contentType = "image/png", body = "not text") }
         val refused = WebTools.openPage("https://example.com/a.png", picture, cancelled = { false })
@@ -71,7 +112,7 @@ class WebToolsTest {
         val ran = WebTools.openPage("https://example.com/long", hop, cancelled = { false })
         assertFalse(ran.error)
         assertTrue(ran.text.endsWith("[truncated]"))
-        assertTrue(ran.text.substringBefore("\n[truncated]").length <= WebTools.RESULT_CAP)
+        assertTrue(ran.text.substringBefore("\n[truncated]").length <= WebTools.PAGE_CAP)
     }
 
     @Test
