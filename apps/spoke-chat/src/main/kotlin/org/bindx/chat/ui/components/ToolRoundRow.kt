@@ -1,0 +1,99 @@
+package org.bindx.chat.ui.components
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.bindx.chat.tools.ToolRound
+import org.bindx.chat.tools.ToolRoundText
+
+/** Collapsed tool row above the answer. Expanded state stays on this bubble. */
+@Composable
+internal fun ToolRoundBlock(round: ToolRound) {
+    if (round.preface.isNotBlank()) {
+        Text(
+            text = round.preface,
+            color = Color(0xFFE0E0E0),
+            fontSize = 14.sp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp),
+        )
+    }
+    var expanded by remember(round.id) { mutableStateOf(false) }
+    val mark = if (round.error) "Error" else "Done"
+    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = if (expanded) "Hide tool result" else "Show tool result",
+                tint = Color(0xFF90A4AE),
+                modifier = Modifier.width(16.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = ToolRoundText.title(round.name),
+                color = Color(0xFFB0BEC5),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = ToolRoundText.summary(round.name, round.arguments),
+                color = Color(0xFF90A4AE),
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = mark,
+                color = if (round.error) Color(0xFFFF8A80) else Color(0xFF81C784),
+                fontSize = 12.sp,
+            )
+        }
+        if (expanded) {
+            if (round.arguments.isNotBlank()) {
+                Text(
+                    text = round.arguments,
+                    color = Color(0xFFB0BEC5),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(start = 22.dp, top = 4.dp),
+                )
+            }
+            Text(
+                text = round.result,
+                color = if (round.error) Color(0xFFFF8A80) else Color(0xFFE0E0E0),
+                fontSize = 13.sp,
+                modifier = Modifier.padding(start = 22.dp, top = 4.dp),
+            )
+        }
+    }
+}

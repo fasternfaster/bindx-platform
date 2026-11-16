@@ -80,7 +80,27 @@ class LlamaEngine(
 
     private fun resetTurnCounts() {
         turnCounts = null
+        pendingToolCalls = ""
         contextBeats.reset()
+    }
+
+    /**
+     * 1 when the resident GGUF template can call tools, 0 when it cannot,
+     * -1 when no template is resident, a turn holds the model, or the native library is absent.
+     */
+    fun templateSupportsTools(): Int = try {
+        templateSupportsToolsNative()
+    } catch (_: UnsatisfiedLinkError) {
+        -1
+    }
+
+    @Volatile
+    private var pendingToolCalls: String = ""
+
+    /** Native delivers parsed tool calls before [nativeTurnCounts], on the generate thread. */
+    @Suppress("unused")
+    private fun nativeToolCalls(json: String?) {
+        pendingToolCalls = json.orEmpty()
     }
 
     @Suppress("unused")
@@ -115,13 +135,20 @@ class LlamaEngine(
         audioTokens: Int,
         audioEncodeMs: Long,
     ) {
+        val calls = pendingToolCalls
+        pendingToolCalls = ""
         turnCounts = EngineTurnCounts(
             promptTokens = promptTokens,
             completionTokens = completionTokens,
             contextTokens = contextTokens,
             prefillMs = prefillMs,
-            finishReason = EngineTurnCounts.finishReasonOf(finishCode),
+            finishReason = if (calls.isNotBlank()) {
+                EngineTurnCounts.FINISH_TOOL_CALL
+            } else {
+                EngineTurnCounts.finishReasonOf(finishCode)
+            },
             media = MediaReadCounts(imageCount, imageTokens, imagePreprocessMs, imageEncodeMs, audioTokens, audioEncodeMs),
+            toolCallsJson = calls,
         )
         // Beats inside the coalescing interval are dropped, so the last tokens of a reply would
         // never reach the gauge. The turn total always goes out.
@@ -478,6 +505,8 @@ class LlamaEngine(
         audio: List<AudioClip> = emptyList(),
         mixedAudio: Boolean = false,
         mixedVoice: String? = null,
+        chatMessagesJson: String? = null,
+        toolsJson: String? = null,
     ): Boolean = try {
         resetTurnCounts()
         require(audio.isEmpty() || !warmSuffix) { "A speech-in turn reads the whole prompt; it cannot be a warm suffix." }
@@ -500,6 +529,8 @@ class LlamaEngine(
             listener,
             mixedAudio,
             mixedVoice,
+            chatMessagesJson,
+            toolsJson,
         )
     } catch (e: UnsatisfiedLinkError) {
         if (audio.isNotEmpty()) throw e
@@ -776,7 +807,11 @@ class LlamaEngine(
         listener: TokenListener,
         mixedAudio: Boolean = false,
         mixedVoice: String? = null,
+        chatMessagesJson: String? = null,
+        toolsJson: String? = null,
     ): Boolean
+
+    private external fun templateSupportsToolsNative(): Int
 
     private external fun clearKvNative()
 

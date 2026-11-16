@@ -117,6 +117,12 @@
                         n_tokens, gen_tokens, context_base, n_cur, context_base + n_cur,
                         (int)llama_n_ctx(g_active.ctx), warm ? 1 : 0, frame_bitmaps.empty() ? 0 : 1,
                         (hit_cap || thought_cut_by_max_tokens) ? "LENGTH" : "STOP");
+    if (tools_requested) {
+        const std::string calls = standardizer.toolCallsJson();
+        if (!calls.empty()) {
+            call_tool_calls(env, thiz, toolMethod, calls);
+        }
+    }
     call_turn_counts(
         env,
         thiz,

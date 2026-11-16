@@ -340,6 +340,10 @@ fun ChatMessageItem(
                     }
                 }
 
+                node.toolRounds.forEach { round ->
+                    ToolRoundBlock(round)
+                }
+
                 // Main Answer Content
                 if (node.text.isNotBlank()) {
                     Surface(

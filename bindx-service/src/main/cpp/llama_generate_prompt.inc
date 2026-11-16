@@ -26,11 +26,15 @@
     jmethodID prefillMethod = turn_method(env, engineClass, "nativeTurnPrefill", "(IJ)V");
     jmethodID countsMethod = turn_method(env, engineClass, "nativeTurnCounts", "(IIIJIIIJJIJ)V");
     jmethodID audioChunkMethod = turn_method(env, engineClass, "nativeAudioChunk", "([BI)V");
+    jmethodID toolMethod = turn_method(env, engineClass, "nativeToolCalls", "(Ljava/lang/String;)V");
     env->DeleteLocalRef(engineClass);
 
     const char* prompt_cstr = env->GetStringUTFChars(jprompt, nullptr);
     std::string prompt = prompt_cstr ? prompt_cstr : "";
     if (prompt_cstr) env->ReleaseStringUTFChars(jprompt, prompt_cstr);
+    const std::string messages_json = jstr(env, jmessages);
+    const std::string tools_json = jstr(env, jtools);
+    const bool tools_requested = !tools_json.empty();
 
     std::string source = prompt;
     // Images first, then speech-in clips, in one bitmap list: libmtmd pairs the n-th marker with the n-th
@@ -84,7 +88,8 @@
 
     if (source.empty()) return JNI_TRUE;
 
-    const bool warm = jwarm_suffix == JNI_TRUE && frame_bitmaps.empty();
+    // A tool continuation re-prefills the whole prompt. A warm suffix only wraps another user sentence.
+    const bool warm = jwarm_suffix == JNI_TRUE && frame_bitmaps.empty() && !tools_requested;
     // Set only for a plain-text turn whose draft-mtp speculator is resident. Media stays on llama_decode.
     bool mtp_active = false;
     llama_token mtp_id_last = LLAMA_TOKEN_NULL;
@@ -100,11 +105,12 @@
     // Native Mixed is hidden in TTS Options. Putting this voice sentence next to the
     // system prompt was buggy: the selected voice did not stick, and a warm follow-up
     // kept the first sentence. A warm follow-up still does not write the line again.
+    std::string tts_line;
     if (jmixed_audio == JNI_TRUE && !warm) {
         const std::string voice = jmixed_voice != nullptr ? jstr(env, jmixed_voice) : std::string();
-        const std::string line = lfm3_tts_system_line(voice);
-        inject_tts_system_line(source, line);
-        __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3 mixed voice line: '%s'", line.c_str());
+        tts_line = lfm3_tts_system_line(voice);
+        inject_tts_system_line(source, tts_line);
+        __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3 mixed voice line: '%s'", tts_line.c_str());
     }
 
     // Apply chat template if client requested it. A warm suffix skips the prompt
@@ -139,7 +145,7 @@
         __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_WARM chars=%zu", formatted_prompt.size());
     }
     if (should_apply) {
-        FormattedPrompt formatted = format_with_template(source, max_thought_tokens);
+        FormattedPrompt formatted = format_with_template(source, max_thought_tokens, messages_json, tools_json, tts_line);
         if (formatted.text.empty()) {
             __android_log_print(ANDROID_LOG_ERROR, TAG, "Chat template failed");
             return JNI_FALSE;
@@ -265,7 +271,8 @@
 
     // Process prompt in batches. draft-mtp holds the last prompt token out of the KV until the first verify.
     auto t_prefill_start = std::chrono::steady_clock::now();
-    const bool use_mtp = g_active.spec != nullptr && jmixed_audio != JNI_TRUE && n_tokens > 0;
+    // Tool stops are checked on the plain sample loop. MTP would skip that check.
+    const bool use_mtp = g_active.spec != nullptr && jmixed_audio != JNI_TRUE && n_tokens > 0 && tools_json.empty();
     int evaluated = n_tokens;
     if (use_mtp) {
         mtp_id_last = prompt_tokens.back();

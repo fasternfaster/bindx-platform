@@ -6,6 +6,7 @@ import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.routing.ImageGenTurn
+import org.bindx.chat.tools.ToolRound
 import org.bindx.core.FrameMemoryHelper
 
 /** Prompt, context-count, attachment and think-block helpers for Spoke turns (moved from InferenceCoordinator's companion, Sprint 26). */
@@ -38,12 +39,7 @@ internal object InferenceTurnText {
                 } else if (node.sender == "USER") {
                     sb.append("User: ").append(sanitizeContextText(node.text).trim()).append("\n")
                 } else if (node.sender == "AI") {
-                    sb.append(
-                        ConversationEngine.assistantTranscript(
-                            sanitizeContextText(node.text),
-                            node.thinkingText,
-                        ),
-                    )
+                    sb.append(assistantWithToolNotes(node))
                 }
             }
             sb.append("User: ").append(currentPrompt.trim())
@@ -53,6 +49,38 @@ internal object InferenceTurnText {
         } else {
             sb.append(currentPrompt.trim())
         }
+        val rounds = aiNode?.toolRounds.orEmpty()
+        if (rounds.isNotEmpty()) {
+            if (sb.isNotEmpty() && sb.last() != '\n') sb.append('\n')
+            rounds.forEach { sb.append(toolRoundTranscript(it)) }
+        }
+        return sb.toString()
+    }
+
+    /** Assistant text plus any tool rounds, so a later tools-off turn still sees the results. */
+    internal fun assistantWithToolNotes(node: MessageNode): String {
+        if (node.toolRounds.isEmpty()) {
+            return ConversationEngine.assistantTranscript(sanitizeContextText(node.text), node.thinkingText)
+        }
+        val sb = StringBuilder()
+        node.toolRounds.forEach { sb.append(toolRoundTranscript(it)) }
+        val answer = sanitizeContextText(node.text).trim()
+        if (answer.isNotBlank()) {
+            sb.append(ConversationEngine.assistantTranscript(answer, node.thinkingText))
+        }
+        return sb.toString()
+    }
+
+    private fun toolRoundTranscript(round: ToolRound): String {
+        val sb = StringBuilder()
+        if (round.preface.isNotBlank()) {
+            sb.append(ConversationEngine.assistantTranscript(sanitizeContextText(round.preface), null))
+        }
+        sb.append("Assistant: ")
+            .append(round.name)
+            .append(": ")
+            .append(sanitizeContextText(round.result).trim())
+            .append("\n\n")
         return sb.toString()
     }
 
@@ -206,13 +234,9 @@ internal object InferenceTurnText {
                 node.sender == "USER" ->
                     sb.append("User: ").append(sanitizeContextText(node.text).trim()).append("\n")
 
-                node.sender == "AI" && node.text.isNotBlank() && !node.isGenerating ->
-                    sb.append(
-                        ConversationEngine.assistantTranscript(
-                            sanitizeContextText(node.text),
-                            node.thinkingText,
-                        ),
-                    )
+                node.sender == "AI" && !node.isGenerating &&
+                    (node.text.isNotBlank() || node.toolRounds.isNotEmpty()) ->
+                    sb.append(assistantWithToolNotes(node))
             }
         }
         return sb.toString().trim()

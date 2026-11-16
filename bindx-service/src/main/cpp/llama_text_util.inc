@@ -144,6 +144,18 @@ static void call_turn_counts(
     if (env->ExceptionCheck()) env->ExceptionClear();
 }
 
+static void call_tool_calls(JNIEnv* env, jobject engine, jmethodID method, const std::string& json) {
+    if (engine == nullptr || method == nullptr || json.empty() || env->ExceptionCheck()) return;
+    jstring jjson = env->NewStringUTF(json.c_str());
+    if (jjson == nullptr || env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return;
+    }
+    env->CallVoidMethod(engine, method, jjson);
+    env->DeleteLocalRef(jjson);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+}
+
 // True when the formatted prompt already starts with the BOS piece.
 // llama_tokenize(add_special=true) would add a second one.
 static bool starts_with_bos_piece(const std::string& text) {
@@ -341,14 +353,65 @@ struct FormattedPrompt {
     bool template_closed_thinking = false;
 };
 
+// Missing supports_tools means the template default, which is yes.
+static bool resident_template_supports_tools() {
+    if (!g_active.templates) return false;
+    try {
+        const common_json caps = common_chat_templates_get_caps(g_active.templates.get());
+        if (!caps.contains("supports_tools") || !caps.at("supports_tools").is_boolean()) return true;
+        return caps.at("supports_tools").get<bool>();
+    } catch (const std::exception& e) {
+        __android_log_print(ANDROID_LOG_WARN, TAG, "Template tool caps failed: %s", e.what());
+        return true;
+    }
+}
+
+static void prepend_system_line(std::vector<common_chat_msg>& msgs, const std::string& line) {
+    if (line.empty()) return;
+    if (!msgs.empty() && msgs.front().role == "system") {
+        if (msgs.front().content.find(line) == std::string::npos) {
+            msgs.front().content.insert(0, msgs.front().content.empty() ? line : line + "\n");
+        }
+        return;
+    }
+    common_chat_msg sys;
+    sys.role = "system";
+    sys.content = line;
+    msgs.insert(msgs.begin(), std::move(sys));
+}
+
 // Runs the GGUF's embedded template. enable_thinking follows the thought budget.
 // The session parses model output into reasoning vs answer. Spoke only sees <think>.
-static FormattedPrompt format_with_template(const std::string& source, int max_thought_tokens) {
+// messages_json is an OpenAI messages array. tools_json is an OpenAI tools array.
+// A template that cannot call tools ignores both and renders the string prompt.
+static FormattedPrompt format_with_template(
+    const std::string& source,
+    int max_thought_tokens,
+    const std::string& messages_json = "",
+    const std::string& tools_json = "",
+    const std::string& system_line = ""
+) {
     FormattedPrompt out;
     if (g_active.templates) {
         try {
             common_chat_templates_inputs inputs;
-            fill_chat_messages(source, inputs.messages);
+            const bool want_tools = !tools_json.empty();
+            const bool caps_ok = !want_tools || resident_template_supports_tools();
+            const bool structured = !messages_json.empty() && caps_ok;
+            if (!caps_ok && want_tools) {
+                __android_log_print(ANDROID_LOG_INFO, TAG, "Template cannot call tools; using the string prompt");
+            }
+            if (structured) {
+                inputs.messages = common_chat_msgs_parse_oaicompat(common_json::parse(messages_json));
+                prepend_system_line(inputs.messages, system_line);
+                if (want_tools) {
+                    inputs.tools = common_chat_tools_parse_oaicompat(common_json::parse(tools_json));
+                    inputs.tool_choice = COMMON_CHAT_TOOL_CHOICE_AUTO;
+                    inputs.parallel_tool_calls = false;
+                }
+            } else {
+                fill_chat_messages(source, inputs.messages);
+            }
             inputs.use_jinja = true;
             inputs.add_generation_prompt = true;
             inputs.reasoning_format = COMMON_REASONING_FORMAT_AUTO;
@@ -493,17 +556,47 @@ static std::string without_standard_think_tags(std::string text) {
 }
 
 // Turns the template's reasoning/answer split into the one <think> stream Spoke reads.
+// With tools, a parsed call is not forwarded as text. Raw XML is dropped if the parser throws.
 class ThoughtStandardizer {
 public:
-    explicit ThoughtStandardizer(common_chat_session* session) : session(session) {}
+    ThoughtStandardizer(common_chat_session* session, bool tools_active)
+        : session(session), tools_active(tools_active && session != nullptr) {}
 
     bool active() const { return session != nullptr && alive; }
     bool thinking() const { return open; }
     bool opened() const { return ever_opened; }
 
+    // True once the raw generation contains a template stop that ends a tool call.
+    bool sawToolStop() const {
+        if (!session || !tools_active) return false;
+        for (const std::string& stop : session->additional_stops()) {
+            if (!stop.empty() && fed.find(stop) != std::string::npos) return true;
+        }
+        return false;
+    }
+
+    // JSON array of {id, name, arguments}. Empty names are skipped. Empty when there is no call.
+    std::string toolCallsJson() const {
+        if (!session || !tools_active) return "";
+        try {
+            common_json arr = common_json::array();
+            for (const auto& tc : session->msg().tool_calls) {
+                if (tc.name.empty()) continue;
+                arr.push_back({{"id", tc.id}, {"name", tc.name}, {"arguments", tc.arguments}});
+            }
+            if (arr.empty()) return "";
+            return arr.dump();
+        } catch (const std::exception& e) {
+            __android_log_print(ANDROID_LOG_WARN, TAG, "Tool call export failed: %s", e.what());
+            return "";
+        }
+    }
+
     std::string push(const std::string& raw) {
         if (raw.empty()) return "";
+        fed.append(raw);
         if (!session || !alive) {
+            if (tools_active) return "";
             if (open) {
                 open = false;
                 return "\n</think>\n" + raw;
@@ -515,6 +608,14 @@ public:
             session->feed(common_chat_input(raw));
             return render(common_chat_msg_diff::compute_diffs(prev, session->msg()));
         } catch (const std::exception& e) {
+            if (tools_active) {
+                __android_log_print(ANDROID_LOG_WARN, TAG, "Tool parse failed, dropping raw: %s", e.what());
+                if (open) {
+                    open = false;
+                    return "\n</think>\n";
+                }
+                return "";
+            }
             __android_log_print(ANDROID_LOG_WARN, TAG, "Thought parse failed, forwarding raw: %s", e.what());
             alive = false;
             std::string out = raw;
@@ -586,17 +687,27 @@ private:
                 out += without_standard_think_tags(diff.reasoning_content_delta);
             }
             if (!diff.content_delta.empty()) {
-                if (open) {
+                // A call already started. Later text is the call syntax, not the answer.
+                if (!(tools_active && calls_open)) {
+                    if (open) {
+                        out += "\n</think>\n";
+                        open = false;
+                    }
+                    out += diff.content_delta;
+                } else if (open) {
                     out += "\n</think>\n";
                     open = false;
                 }
-                out += diff.content_delta;
             }
+            if (diff.tool_call_index != std::string::npos) calls_open = true;
         }
         return out;
     }
 
     common_chat_session* session = nullptr;
+    bool tools_active = false;
+    bool calls_open = false;
+    std::string fed;
     bool open = false;
     bool ever_opened = false;
     bool alive = true;
@@ -625,4 +736,14 @@ Java_org_bindx_runtime_engine_LlamaEngine_nativeCountTokens(
     std::string source(chars);
     env->ReleaseStringUTFChars(jtext, chars);
     return count_prefill_tokens(source);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_templateSupportsToolsNative(
+    JNIEnv* /* env */,
+    jobject /* thiz */
+) {
+    std::unique_lock<std::mutex> lock(g_active_mutex, std::try_to_lock);
+    if (!lock.owns_lock() || !g_active.templates) return -1;
+    return resident_template_supports_tools() ? 1 : 0;
 }

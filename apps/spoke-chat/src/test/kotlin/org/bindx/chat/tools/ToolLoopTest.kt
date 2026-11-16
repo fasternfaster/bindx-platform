@@ -1,0 +1,169 @@
+package org.bindx.chat.tools
+
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import org.bindx.chat.data.ConversationTree
+import org.bindx.chat.data.MessageNode
+import org.bindx.chat.ui.components.ModelOption
+import org.bindx.chat.viewmodel.InferenceTurnText
+import org.bindx.core.Modality
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ToolLoopTest {
+    @Test
+    fun noCallFinishesTheTurn() {
+        assertTrue(ToolLoop.decide("", 0, 8) is ToolLoopDecision.Answer)
+        assertTrue(ToolLoop.decide("[]", 0, 8) is ToolLoopDecision.Answer)
+    }
+
+    @Test
+    fun theFirstCallContinuesUntilTheCap() {
+        val json = """[{"id":"c1","name":"clock","arguments":"{}"}]"""
+        val first = ToolLoop.decide(json, 0, 2)
+        assertEquals("clock", (first as ToolLoopDecision.Run).call.name)
+        val last = ToolLoop.decide(json, 1, 2)
+        assertEquals("clock", (last as ToolLoopDecision.Run).call.name)
+        assertTrue(ToolLoop.decide(json, 2, 2) is ToolLoopDecision.Cap)
+    }
+
+    @Test
+    fun onlyTheFirstCallIsTaken() {
+        val json = """[{"id":"a","name":"clock","arguments":"{}"},{"id":"b","name":"calculator","arguments":"{\"expression\":\"1+1\"}"}]"""
+        val call = (ToolLoop.decide(json, 0, 8) as ToolLoopDecision.Run).call
+        assertEquals("clock", call.name)
+        assertEquals("a", call.id)
+    }
+
+    @Test
+    fun calculatorReadsTheExpressionField() {
+        assertEquals("2+2", SpokeToolRunner.expressionOf("""{"expression":"2+2"}"""))
+        assertEquals("2+2", SpokeToolRunner.expressionOf("2+2"))
+        val ran = SpokeToolRunner.run("calculator", """{"expression":"2+2"}""")
+        assertFalse(ran.error)
+        assertEquals("4", ran.text)
+    }
+
+    @Test
+    fun clockUsesTheGivenTime() {
+        val now = ZonedDateTime.of(2026, 11, 16, 15, 4, 2, 0, ZoneId.of("America/New_York"))
+        val ran = SpokeToolRunner.run("clock", "{}", now)
+        assertFalse(ran.error)
+        assertEquals(
+            "Date: 2026-11-16. Time: 15:04:02. Time zone: America/New_York.",
+            ran.text,
+        )
+    }
+
+    @Test
+    fun anUnknownToolIsAnErrorTheModelCanRead() {
+        val ran = SpokeToolRunner.run("web", "{}")
+        assertTrue(ran.error)
+        assertEquals("Unknown tool: web", ran.text)
+    }
+
+    @Test
+    fun aBubbleSummaryIsOneLine() {
+        assertEquals("date, time, and time zone", ToolRoundText.summary("clock", "{}"))
+        assertEquals("2 + 2", ToolRoundText.summary("calculator", """{"expression":"2 + 2"}"""))
+        val long = "x".repeat(90)
+        assertEquals(80, ToolRoundText.oneLine(long).length)
+        assertTrue(ToolRoundText.oneLine(long).endsWith("…"))
+        assertEquals("Clock", ToolRoundText.title("clock"))
+        assertEquals("other", ToolRoundText.title("other"))
+    }
+
+    @Test
+    fun messagesCarryTheToolRoundOnThatBranch() {
+        val tree = ConversationTree()
+        val user = tree.addRootMessage("USER", "What time is it?")
+        val ai = tree.appendChild(user.id, "AI", "It is afternoon.")
+        ai.toolRounds = listOf(
+            ToolRound(
+                id = "c1",
+                name = "clock",
+                arguments = "{}",
+                result = "Date: 2026-11-16. Time: 15:04:02. Time zone: America/New_York.",
+                error = false,
+                preface = "Checking.",
+            ),
+        )
+        val follow = tree.appendChild(ai.id, "USER", "And tomorrow?")
+        val reply = tree.appendChild(follow.id, "AI", "")
+        val messages = JSONArray(
+            ChatToolTranscript.messagesJson(tree, reply.id, "And tomorrow?", "Be brief."),
+        )
+        assertEquals("system", messages.getJSONObject(0).getString("role"))
+        assertEquals("Be brief.", messages.getJSONObject(0).getString("content"))
+        assertEquals("user", messages.getJSONObject(1).getString("role"))
+        assertEquals("What time is it?", messages.getJSONObject(1).getString("content"))
+        val call = messages.getJSONObject(2)
+        assertEquals("assistant", call.getString("role"))
+        assertEquals("Checking.", call.getString("content"))
+        assertEquals("clock", call.getJSONArray("tool_calls").getJSONObject(0).getJSONObject("function").getString("name"))
+        val tool = messages.getJSONObject(3)
+        assertEquals("tool", tool.getString("role"))
+        assertEquals("c1", tool.getString("tool_call_id"))
+        assertTrue(tool.getString("content").contains("15:04:02"))
+        assertEquals("assistant", messages.getJSONObject(4).getString("role"))
+        assertEquals("It is afternoon.", messages.getJSONObject(4).getString("content"))
+        assertEquals("user", messages.getJSONObject(5).getString("role"))
+        assertEquals("And tomorrow?", messages.getJSONObject(5).getString("content"))
+    }
+
+    @Test
+    fun toolsOffKeepsTheResultInTheAssistantTranscript() {
+        val tree = ConversationTree()
+        val user = tree.addRootMessage("USER", "What time is it?")
+        val ai = tree.appendChild(user.id, "AI", "It is afternoon.")
+        ai.toolRounds = listOf(
+            ToolRound("c1", "clock", "{}", "Date: 2026-11-16.", false, "Checking."),
+        )
+        val follow = tree.appendChild(ai.id, "USER", "And tomorrow?")
+        val reply = tree.appendChild(follow.id, "AI", "")
+        val prompt = InferenceTurnText.buildFullContextPrompt(tree, reply.id, "And tomorrow?", "")
+        assertTrue(prompt.contains("Assistant: Checking."))
+        assertTrue(prompt.contains("Assistant: clock: Date: 2026-11-16."))
+        assertTrue(prompt.contains("Assistant: It is afternoon."))
+    }
+
+    @Test
+    fun aSavedRoundRoundTripsAndAnOldMessageHasNone() {
+        val node = MessageNode(sender = "AI", text = "ok")
+        node.toolRounds = listOf(ToolRound("c1", "calculator", """{"expression":"1+1"}""", "2", false, ""))
+        val restored = MessageNode.fromJson(JSONObject(node.toJson().toString()))
+        assertEquals("calculator", restored.toolRounds.single().name)
+        assertEquals("2", restored.toolRounds.single().result)
+        val older = MessageNode.fromJson(JSONObject().put("sender", "AI").put("text", "hi"))
+        assertTrue(older.toolRounds.isEmpty())
+    }
+
+    @Test
+    fun cloudSendsNoSchemasAndAGgufThatCannotCallToolsDisablesTheSheet() {
+        val cloud = ModelOption(
+            id = "cloud",
+            name = "Cloud",
+            modality = Modality.TEXT_LLM,
+            tier = "",
+            sizeText = "",
+            note = "",
+            isCloud = true,
+        )
+        val gguf = cloud.copy(id = "local", name = "Local", isCloud = false, format = "GGUF")
+        val litert = gguf.copy(format = "LiteRT")
+        val settings = SpokeToolSettings(master = true)
+        assertTrue(ToolSupport.toolsForTurn(cloud, settings, resident = 1).isEmpty())
+        assertTrue(ToolSupport.sheetEnabled(cloud, resident = 0))
+        assertTrue(ToolSupport.toolsForTurn(gguf, settings, resident = 0).isEmpty())
+        assertFalse(ToolSupport.sheetEnabled(gguf, resident = 0))
+        assertEquals(listOf("clock", "calculator"), ToolSupport.toolsForTurn(gguf, settings, resident = -1).map { it.functionName })
+        assertTrue(ToolSupport.toolsForTurn(litert, settings, resident = -1).isEmpty())
+        assertFalse(ToolSupport.sheetEnabled(litert, resident = -1))
+        assertNull(ToolLoop.firstCall("not-json"))
+    }
+}

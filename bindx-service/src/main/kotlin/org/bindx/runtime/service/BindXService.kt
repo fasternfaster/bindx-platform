@@ -381,6 +381,18 @@ class BindXService : Service() {
             }
         }
 
+        override fun templateSupportsTools(): Int {
+            val auth = runBlocking { app.appAuthenticator.authenticateCaller(Binder.getCallingUid()) }
+            if (auth !is AppAuthenticator.AuthResult.Approved) return -1
+            val worker = app.workerProcessManager.getWorker() ?: return -1
+            return try {
+                worker.templateSupportsTools()
+            } catch (e: Exception) {
+                Log.w(TAG, "templateSupportsTools failed: ${e.message}")
+                -1
+            }
+        }
+
         override fun reportSpeechPace(queuedAudioMs: Int, unsentChars: Int) {
             val auth = runBlocking { app.appAuthenticator.authenticateCaller(Binder.getCallingUid()) }
             if (auth !is AppAuthenticator.AuthResult.Approved) return
@@ -416,9 +428,12 @@ class BindXService : Service() {
             val auth = runBlocking { app.appAuthenticator.authenticateCaller(callingUid) }
             if (auth !is AppAuthenticator.AuthResult.Approved) return false
             return runBlocking(Dispatchers.IO) {
-                val ok = app.cloudGatewayBridge.removeCloudModel(endpointId, modelId)
+                val remoteId = org.bindx.runtime.common.WebApiModelIds.providerModelId(modelId)
+                val ok = app.cloudGatewayBridge.removeCloudModel(endpointId, remoteId)
                 if (ok) {
-                    app.database.localModelDao().deleteModel(modelId)
+                    val dao = app.database.localModelDao()
+                    dao.deleteModel(modelId)
+                    dao.deleteModel("webapi://$endpointId/$remoteId")
                 }
                 ok
             }

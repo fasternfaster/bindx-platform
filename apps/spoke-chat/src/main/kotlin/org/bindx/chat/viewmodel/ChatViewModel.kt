@@ -34,6 +34,7 @@ import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.ui.statuschrome.ParkingModality
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
+import org.bindx.chat.tools.ToolSupport
 import org.bindx.chat.ui.statuschrome.applyStreamHubPhase
 import org.bindx.chat.ui.statuschrome.applyVoiceHubStatus
 import org.bindx.chat.viewmodel.coordinators.*
@@ -329,6 +330,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var customSystemPrompt: String by mutableStateOf("")
     var warnCloudSpeechFallback: Boolean by mutableStateOf(false)
     var toolSettings: SpokeToolSettings by mutableStateOf(SpokeToolSettings())
+        private set
+
+    /** False only when the selected on-device model cannot call tools. Cloud stays enabled. */
+    var toolsSupported: Boolean by mutableStateOf(true)
         private set
 
     // Capability Dialog - explicit types
@@ -1014,7 +1019,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         SpokeTools.write(prefs, next)
     }
 
+    fun openSettings() {
+        refreshToolsSupported()
+        showSettingsSheet = true
+    }
+
+    /** The Tools rows disable only when a resident template reports that it cannot call tools. */
+    fun refreshToolsSupported() {
+        val model = selectedTextModel
+        val resident = if (model == null || model.isCloud || !ToolSupport.isGguf(model)) {
+            -1
+        } else {
+            runCatching { hubCoordinator.hubClient?.templateSupportsTools() ?: -1 }.getOrDefault(-1)
+        }
+        toolsSupported = ToolSupport.sheetEnabled(model, resident)
+    }
+
     fun sendMessage(rawPrompt: String) {
+        refreshToolsSupported()
         modelPreload.yieldToChat()
         voiceCoordinator.audioAssistant?.stopPlayback()
         voicePlaybackCoordinator.stop()

@@ -418,6 +418,11 @@ class InferenceWorkerService : Service() {
             return llama.countTokens(body)
         }
 
+        override fun templateSupportsTools(): Int {
+            val llama = engines?.llamaEngine ?: return -1
+            return llama.templateSupportsTools()
+        }
+
         override fun reportSpeechPace(queuedAudioMs: Int, unsentChars: Int) {
             engines?.llamaEngine?.setSpeechPace(queuedAudioMs, unsentChars)
         }

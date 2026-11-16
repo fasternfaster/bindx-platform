@@ -44,6 +44,12 @@ interface IInferenceWorker {
     int countContextSuffix(String text);
 
     /**
+     * 1 when the resident GGUF template can call tools, 0 when it cannot,
+     * -1 when no template is resident or a turn holds the model.
+     */
+    int templateSupportsTools();
+
+    /**
      * Latest playback backlog from the client. Negative values mean "not reporting".
      */
     oneway void reportSpeechPace(int queuedAudioMs, int unsentChars);

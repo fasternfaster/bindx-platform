@@ -1,0 +1,108 @@
+package org.bindx.chat.tools
+
+import org.bindx.chat.data.ConversationTree
+import org.bindx.chat.data.MessageNode
+import org.bindx.chat.viewmodel.InferenceTurnText
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** OpenAI chat-completion JSON the llama.cpp template parsers already accept. */
+internal object ChatToolTranscript {
+    fun toolsJson(tools: List<SpokeTool>): String {
+        val arr = JSONArray()
+        for (tool in tools) {
+            arr.put(
+                JSONObject()
+                    .put("type", "function")
+                    .put(
+                        "function",
+                        JSONObject()
+                            .put("name", tool.functionName)
+                            .put("description", tool.description)
+                            .put("parameters", JSONObject(tool.parametersJson)),
+                    ),
+            )
+        }
+        return arr.toString()
+    }
+
+    /**
+     * Messages for the reply at [aiNodeId], from that reply's own parents.
+     * Each stored tool round is an assistant call plus a tool result.
+     * Rounds already on this reply follow the current user sentence.
+     */
+    fun messagesJson(
+        tree: ConversationTree,
+        aiNodeId: String,
+        currentPrompt: String,
+        customSystemPrompt: String,
+    ): String {
+        val arr = JSONArray()
+        if (customSystemPrompt.isNotBlank()) {
+            arr.put(role("system", customSystemPrompt.trim()))
+        }
+        val aiNode = tree.nodes[aiNodeId]
+        val ancestors = ArrayList<MessageNode>()
+        var curr = aiNode?.parentId?.let { tree.nodes[it] }
+        while (curr != null) {
+            ancestors.add(0, curr)
+            curr = curr.parentId?.let { tree.nodes[it] }
+        }
+        val anchorAt = ancestors.indexOfLast { it.route == "Context Memory Anchor" }
+        val contextNodes = if (anchorAt >= 0) ancestors.subList(anchorAt, ancestors.size) else ancestors
+        val history = when {
+            contextNodes.size > 1 -> contextNodes.dropLast(1)
+            contextNodes.isNotEmpty() && contextNodes[0].route == "Context Memory Anchor" -> listOf(contextNodes[0])
+            else -> emptyList()
+        }
+        for (node in history) appendHistory(arr, node)
+        arr.put(role("user", InferenceTurnText.sanitizeContextText(currentPrompt).trim()))
+        aiNode?.toolRounds?.forEach { appendRound(arr, it) }
+        return arr.toString()
+    }
+
+    private fun appendHistory(arr: JSONArray, node: MessageNode) {
+        when {
+            node.route == "Context Memory Anchor" -> arr.put(role("user", node.text.trim()))
+            node.sender == "USER" -> arr.put(role("user", InferenceTurnText.sanitizeContextText(node.text).trim()))
+            node.sender == "AI" -> {
+                node.toolRounds.forEach { appendRound(arr, it) }
+                val answer = plain(node.text)
+                if (answer.isNotBlank()) arr.put(role("assistant", answer))
+            }
+        }
+    }
+
+    private fun appendRound(arr: JSONArray, round: ToolRound) {
+        val call = JSONObject()
+            .put("id", round.id)
+            .put("type", "function")
+            .put(
+                "function",
+                JSONObject()
+                    .put("name", round.name)
+                    .put("arguments", round.arguments),
+            )
+        arr.put(
+            JSONObject()
+                .put("role", "assistant")
+                .put("content", round.preface)
+                .put("tool_calls", JSONArray().put(call)),
+        )
+        arr.put(
+            JSONObject()
+                .put("role", "tool")
+                .put("name", round.name)
+                .put("tool_call_id", round.id)
+                .put("content", round.result),
+        )
+    }
+
+    private fun role(role: String, content: String): JSONObject =
+        JSONObject().put("role", role).put("content", content)
+
+    private fun plain(text: String): String = InferenceTurnText.sanitizeContextText(text)
+        .replace(Regex("(?is)<think>.*?</think>"), " ")
+        .replace(Regex("(?is)</?think>"), " ")
+        .trim()
+}

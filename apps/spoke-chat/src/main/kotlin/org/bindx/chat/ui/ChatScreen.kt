@@ -122,7 +122,7 @@ fun ChatScreen(
                     onOpenBindX = onOpenBindXApp,
                     onOpenSettings = {
                         scope.launch { drawerState.close() }
-                        viewModel.showSettingsSheet = true
+                        viewModel.openSettings()
                     },
                 )
             },
@@ -182,7 +182,7 @@ fun ChatScreen(
                                 it.classificationError?.startsWith("Connectivity check", ignoreCase = true) == true
                             } ?: false,
                             isCloudConnected = viewModel.selectedTextModel?.let { it.isAvailable && it.classificationError == null } ?: true,
-                            onOpenSettings = { viewModel.showSettingsSheet = true },
+                            onOpenSettings = { viewModel.openSettings() },
                         )
                     },
                     bottomBar = {
@@ -788,7 +788,7 @@ fun ChatScreen(
                         hasLocalStt = viewModel.hasLocalStt,
                         onOpenSettings = {
                             viewModel.stopVoiceMode()
-                            viewModel.showSettingsSheet = true
+                            viewModel.openSettings()
                         },
                     )
                 }
@@ -808,6 +808,7 @@ fun ChatScreen(
                         onWarnCloudSpeechFallbackChange = { viewModel.setWarnCloudSpeechFallbackSetting(it) },
                         toolSettings = viewModel.toolSettings,
                         onToolSettingsChange = { viewModel.updateToolSettings(it) },
+                        toolsSupported = viewModel.toolsSupported,
                         onDismiss = { viewModel.showSettingsSheet = false },
                     )
                 }

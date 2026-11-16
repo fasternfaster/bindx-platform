@@ -82,7 +82,7 @@
         }
     };
 
-    ThoughtStandardizer standardizer(thought_session.get());
+    ThoughtStandardizer standardizer(thought_session.get(), tools_requested);
     auto t_gen_start = std::chrono::steady_clock::now();
 
     std::string utf8_stream_buf;
@@ -370,6 +370,13 @@
         }
 
         if (stop_gen) {
+            hit_cap = false;
+            break;
+        }
+
+        // A template stop ends the call. The parser exports it in finish(); the call is not answer text.
+        if (tools_requested && standardizer.sawToolStop()) {
+            __android_log_print(ANDROID_LOG_INFO, TAG, "Tool call stop at step %d", step);
             hit_cap = false;
             break;
         }

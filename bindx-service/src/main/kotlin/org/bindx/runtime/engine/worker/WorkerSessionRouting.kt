@@ -31,6 +31,8 @@ internal fun WorkerTextTurn.generateSession(
     mediaKey: String,
     listener: TokenListener,
     audio: List<AudioClip> = emptyList(),
+    chatMessagesJson: String? = null,
+    toolsJson: String? = null,
 ): Boolean {
     val sessionId = request.sessionId.orEmpty()
     val oneShot = SessionCache.isOneShot(sessionId)
@@ -85,12 +87,20 @@ internal fun WorkerTextTurn.generateSession(
     } else if (llama != null || liteRt != null) {
         activateSlot(sessionId, llama, liteRt, permissible, allowParkLite)
     }
-    val warmUser = if (oneShot) null else warmUserText(prompt, llama, clearTurnsOnMiss = true)
+    // Tool turns re-prefill. The KV is a Jinja render, so it must not be committed as a warm suffix.
+    val structured = !chatMessagesJson.isNullOrBlank()
+    if (structured) {
+        llama?.clearKv()
+        slots.clearActiveTurns()
+    }
+    val warmUser = if (oneShot || structured) null else warmUserText(prompt, llama, clearTurnsOnMiss = true)
     return generateChecked(
         liteRt, llama, engine, prompt, system, spec, listener, warmUser,
         sessionKey = if (oneShot) null else sessionId,
-        allowPark = allowParkLite,
+        allowPark = allowParkLite && !structured,
         keepTurns = false,
+        chatMessagesJson = if (structured) chatMessagesJson else null,
+        toolsJson = if (structured) toolsJson else null,
     )
 }
 
@@ -366,6 +376,8 @@ internal fun WorkerTextTurn.generateChecked(
     allowPark: Boolean,
     keepTurns: Boolean,
     images: List<VisionImage> = emptyList(),
+    chatMessagesJson: String? = null,
+    toolsJson: String? = null,
 ): Boolean {
     var emitted = 0
     val counting = TokenListener { token ->
@@ -374,12 +386,18 @@ internal fun WorkerTextTurn.generateChecked(
     }
     // A warm suffix reads only text: the images are already in the KV. A full prefill reads them all.
     val firstImages = if (warmUser != null) emptyList() else images
-    val ok = generate(liteRt, llama, engine, prompt, system, spec, firstImages, counting, warmUser, sessionKey, false, allowPark)
+    val ok = generate(
+        liteRt, llama, engine, prompt, system, spec, firstImages, counting, warmUser, sessionKey, false, allowPark,
+        chatMessagesJson, toolsJson,
+    )
     if (ok || warmUser == null || llama == null || emitted > 0) return ok
     Log.i(tag, "TEST_RT_04_6_MISS")
     llama.clearKv()
     if (!keepTurns) slots.clearActiveTurns()
-    return generate(liteRt, llama, engine, prompt, system, spec, images, listener, null, sessionKey, false, allowPark)
+    return generate(
+        liteRt, llama, engine, prompt, system, spec, images, listener, null, sessionKey, false, allowPark,
+        chatMessagesJson, toolsJson,
+    )
 }
 
 internal fun WorkerTextTurn.generate(
@@ -395,6 +413,8 @@ internal fun WorkerTextTurn.generate(
     sessionKey: String?,
     silent: Boolean,
     allowPark: Boolean,
+    chatMessagesJson: String? = null,
+    toolsJson: String? = null,
 ): Boolean = if (liteRt != null && images.isNotEmpty()) {
     liteRt.streamWithImages(prompt, images, listener, system, maxTokens = spec.maxTokens)
 } else if (liteRt != null) {
@@ -425,6 +445,8 @@ internal fun WorkerTextTurn.generate(
         listener = listener,
         mixedAudio = spec.mixedAudio,
         mixedVoice = spec.mixedVoice,
+        chatMessagesJson = chatMessagesJson,
+        toolsJson = toolsJson,
     )
 } else {
     val joined = EnginePrompt.join(prompt, system)
@@ -434,4 +456,30 @@ internal fun WorkerTextTurn.generate(
         listener.onToken(token)
     }
     any
+}
+
+/**
+ * OpenAI messages for one llama turn.
+ * [unsupported] is a messages body that rode in the prompt pipe for a model that cannot call tools:
+ * there is no flattened prompt to fall back to.
+ */
+internal data class StructuredTurn(
+    val messagesJson: String?,
+    val toolsJson: String?,
+    val unsupported: Boolean,
+)
+
+internal fun structuredTurn(request: InferenceRequest, prompt: String, llama: LlamaEngine?): StructuredTurn {
+    val sentinel = request.chatMessagesJson == InferenceRequest.CHAT_MESSAGES_IN_PROMPT
+    val messages = when {
+        sentinel -> prompt.takeIf { it.isNotBlank() }
+        else -> request.chatMessagesJson?.takeIf { it.isNotBlank() }
+    }
+    val tools = request.toolsJson?.takeIf { it.isNotBlank() }
+    if (messages == null) return StructuredTurn(null, null, false)
+    val caps = llama?.templateSupportsTools() ?: -1
+    if (llama == null || caps == 0) {
+        return StructuredTurn(null, null, unsupported = sentinel)
+    }
+    return StructuredTurn(messages, tools, false)
 }

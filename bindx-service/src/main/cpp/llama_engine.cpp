@@ -69,7 +69,9 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     jboolean jframes_are_video,
     jobject jlistener,
     jboolean jmixed_audio,
-    jstring jmixed_voice
+    jstring jmixed_voice,
+    jstring jmessages,
+    jstring jtools
 ) {
 // Included part of generateTokens. One translation unit; not compiled on its own.
 #include "llama_generate_prompt.inc"

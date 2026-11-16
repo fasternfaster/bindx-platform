@@ -4,8 +4,9 @@ package org.bindx.runtime.engine
  * Vocabulary counts for one engine turn (ENG-01.4).
  * [promptTokens] were read this turn. [completionTokens] were decoded this turn.
  * [contextTokens] occupy the session. [prefillMs] is the time spent reading the prompt.
- * [finishReason] is [FINISH_STOP] when the model ended the reply (or the user stopped it) and
- * [FINISH_LENGTH] when generation ran into the token cap.
+ * [finishReason] is [FINISH_STOP] when the model ended the reply (or the user stopped it),
+ * [FINISH_LENGTH] when generation ran into the token cap, and [FINISH_TOOL_CALL] when a parsed
+ * tool call ended the generation. [toolCallsJson] is the JSON array of those calls, empty otherwise.
  * [media] is what the engine could time apart inside the read, empty when the turn carried no image
  * or the engine reports one read time.
  */
@@ -16,10 +17,12 @@ data class EngineTurnCounts(
     val prefillMs: Long,
     val finishReason: String = FINISH_STOP,
     val media: MediaReadCounts = MediaReadCounts.NONE,
+    val toolCallsJson: String = "",
 ) {
     companion object {
         const val FINISH_STOP = "STOP"
         const val FINISH_LENGTH = "LENGTH"
+        const val FINISH_TOOL_CALL = "TOOL_CALL"
 
         /** Maps the native finish code (0 stop, 1 token cap) to a reason. Any other code is a bug and throws. */
         fun finishReasonOf(code: Int): String = when (code) {

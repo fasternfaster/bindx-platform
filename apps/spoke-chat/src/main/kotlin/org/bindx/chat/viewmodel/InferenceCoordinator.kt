@@ -7,12 +7,17 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.components.beginBubbleLoad
+import org.bindx.chat.tools.SpokeToolRunner
+import org.bindx.chat.tools.ToolLoop
+import org.bindx.chat.tools.ToolLoopDecision
+import org.bindx.chat.tools.ToolRound
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.viewmodel.InferenceTurnText.buildFullContextPrompt
 import org.bindx.client.BindXClient
@@ -127,48 +132,92 @@ open class InferenceCoordinator(internal val context: Context) {
                 onContextTokens = onContextTokens,
                 onAudioChunk = onAudioChunk,
             )
-            val maxAttempts = if (stream.effectiveModality == Modality.TEXT_TO_IMAGE) 1 else LlmRetryPolicy.MAX_ATTEMPTS
+            stream.configureTools(client)
             try {
-                for (attempt in 1..maxAttempts) {
-                    if (attempt > 1) {
-                        val retryIndex = attempt - 1
-                        val msg = LlmRetryPolicy.retryMessage(retryIndex)
-                        onInferenceRetrying?.invoke(retryIndex, LlmRetryPolicy.MAX_RETRIES, msg)
-                        stream.aiNode.isError = false
-                        stream.aiNode.isGenerating = true
-                        stream.aiNode.text = msg
-                        stream.aiNode.thinkingText = stream.descriptions
-                        stream.aiNode.beginBubbleLoad(System.currentTimeMillis())
-                        onVoiceTranscriptUpdated(msg)
-                        onDisplayRefresh()
-                        setGenerating(true)
-                        delay(LlmRetryPolicy.delayMsBeforeRetry(retryIndex))
+                var executed = 0
+                while (true) {
+                    // A later tool round is not retried. A retry would run the same call again.
+                    val maxAttempts = if (executed > 0 || stream.effectiveModality == Modality.TEXT_TO_IMAGE) {
+                        1
+                    } else {
+                        LlmRetryPolicy.MAX_ATTEMPTS
                     }
-                    stream.prepareAttempt(conversationTree, aiNodeId)
-                    stream.prepareRequest()
-                    val idleTimeoutMs = SpokeTurnWatch.idleTimeoutMs(stream.effectiveModality)
-                    try {
-                        openStream(client, stream.request).timeoutAfterIdle(idleTimeoutMs).collect { event ->
-                            if (stream.handle(event)) return@collect
+                    for (attempt in 1..maxAttempts) {
+                        if (attempt > 1) {
+                            val retryIndex = attempt - 1
+                            val msg = LlmRetryPolicy.retryMessage(retryIndex)
+                            onInferenceRetrying?.invoke(retryIndex, LlmRetryPolicy.MAX_RETRIES, msg)
+                            stream.aiNode.isError = false
+                            stream.aiNode.isGenerating = true
+                            stream.aiNode.text = msg
+                            stream.aiNode.thinkingText = stream.descriptions
+                            stream.aiNode.beginBubbleLoad(System.currentTimeMillis())
+                            onVoiceTranscriptUpdated(msg)
+                            onDisplayRefresh()
+                            setGenerating(true)
+                            delay(LlmRetryPolicy.delayMsBeforeRetry(retryIndex))
                         }
-                    } catch (_: TimeoutCancellationException) {
-                        stream.onIdleTimeout(idleTimeoutMs)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: BindXException) {
-                        stream.recordBindXException(e)
-                    } catch (e: Exception) {
-                        stream.recordStreamException(e)
-                    }
-                    if (stream.gotComplete) {
-                        stream.succeeded = true
+                        stream.prepareAttempt(conversationTree, aiNodeId)
+                        stream.prepareRequest()
+                        val idleTimeoutMs = SpokeTurnWatch.idleTimeoutMs(stream.effectiveModality)
+                        try {
+                            openStream(client, stream.request).timeoutAfterIdle(idleTimeoutMs).collect { event ->
+                                if (stream.handle(event)) return@collect
+                            }
+                        } catch (_: TimeoutCancellationException) {
+                            stream.onIdleTimeout(idleTimeoutMs)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: BindXException) {
+                            stream.recordBindXException(e)
+                        } catch (e: Exception) {
+                            stream.recordStreamException(e)
+                        }
+                        if (stream.gotComplete) {
+                            stream.succeeded = true
+                            break
+                        }
+                        if (executed == 0 && stream.gotError &&
+                            LlmRetryPolicy.shouldRetry(attempt, stream.lastErrorCode, stream.effectiveModality)
+                        ) {
+                            continue
+                        }
                         break
                     }
-                    if (stream.gotError && LlmRetryPolicy.shouldRetry(attempt, stream.lastErrorCode, stream.effectiveModality)) {
-                        continue
+                    if (!stream.succeeded) break
+                    when (val decision = ToolLoop.decide(stream.pendingToolCallsJson, executed, stream.maxToolRounds)) {
+                        ToolLoopDecision.Answer, ToolLoopDecision.Cap -> break
+                        is ToolLoopDecision.Run -> {
+                            if (!isActive) throw CancellationException()
+                            val outcome = SpokeToolRunner.run(decision.call.name, decision.call.arguments)
+                            if (!isActive) throw CancellationException()
+                            val preface = stream.textBuffer.toString().trim()
+                            stream.textBuffer.clear()
+                            stream.aiNode.text = ""
+                            stream.onVoiceTranscriptUpdated("")
+                            val roundId = if (
+                                decision.call.id.isBlank() ||
+                                stream.aiNode.toolRounds.any { it.id == decision.call.id }
+                            ) {
+                                "call-$executed"
+                            } else {
+                                decision.call.id
+                            }
+                            stream.aiNode.toolRounds = stream.aiNode.toolRounds + ToolRound(
+                                id = roundId,
+                                name = decision.call.name,
+                                arguments = decision.call.arguments,
+                                result = outcome.text,
+                                error = outcome.error,
+                                preface = preface,
+                            )
+                            stream.onDisplayRefresh()
+                            executed++
+                            if (executed >= stream.maxToolRounds) break
+                        }
                     }
-                    break
                 }
+                if (stream.succeeded) stream.completeAnswer()
                 stream.applyUnsuccessfulTurn()
             } catch (_: CancellationException) {
                 stream.applyCancellation()

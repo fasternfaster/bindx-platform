@@ -244,6 +244,7 @@ internal class TextInferencePath(
         )
 
         val webApiRequest = request.copy(
+            preferredModelId = org.bindx.runtime.common.WebApiModelIds.providerModelId(modelId),
             prompt = effectivePrompt,
             textParams = resolvedTextParams,
             maxThoughtTokens = maxThoughtTokens,
@@ -1311,6 +1312,7 @@ internal class TextInferencePath(
                     val audioTokens = audit?.optInt("audioTokens") ?: 0
                     val audioEncodeMs = audit?.optLong("audioEncodeMs") ?: 0L
                     val finishReason = audit?.optString("finishReason")?.takeIf { it.isNotBlank() } ?: "STOP"
+                    val toolCallsJson = audit?.optString("toolCallsJson").orEmpty()
                     val loadDurationMs = audit?.optLong("loadDurationMs") ?: 0L
                     val ttftMs = audit?.optLong("ttftMs") ?: 0L
                     val coldLoad = audit?.optBoolean("coldLoad") ?: !isModelCurrent
@@ -1397,6 +1399,7 @@ internal class TextInferencePath(
                         audioEncodeMs = audioEncodeMs,
                         peakRssKb = audit?.optLong(org.bindx.runtime.engine.worker.WorkerPeakRss.AUDIT_KEY) ?: 0L,
                         generationMs = audit?.optLong("generationMs") ?: 0L,
+                        toolCallsJson = toolCallsJson,
                     )
                 }
 

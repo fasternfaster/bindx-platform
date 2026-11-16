@@ -455,6 +455,11 @@ internal class WorkerTextTurn(
                 ),
             )
             lastTurnWarm = false
+            val structured = structuredTurn(request, prompt, activeLlama)
+            if (structured.unsupported) {
+                fail(pipe, events, BindXError.ERROR_BAD_REQUEST, "This model cannot call tools.")
+                return
+            }
             val success = try {
                 generateSession(
                     request,
@@ -468,6 +473,8 @@ internal class WorkerTextTurn(
                     mediaKey,
                     listener,
                     audio,
+                    structured.messagesJson,
+                    structured.toolsJson,
                 )
             } finally {
                 activeLlama?.contextBeat = null
@@ -499,7 +506,14 @@ internal class WorkerTextTurn(
                 fail(pipe, events, BindXError.ERROR_PIPE_TRUNCATED, closed)
                 return
             }
-            if (!success || !generated || response.isEmpty()) {
+            val counts = when {
+                activeLlama != null -> activeLlama.takeTurnCounts()
+                activeLiteRt != null -> activeLiteRt.takeTurnCounts()
+                else -> null
+            }
+            val toolCalls = counts?.toolCallsJson.orEmpty()
+            val toolOnly = toolCalls.isNotBlank()
+            if (!success || (!toolOnly && (!generated || response.isEmpty()))) {
                 val message = EmptyTurnMessage.of(
                     imageCount = images.size,
                     imageNoun = attachedImages(images.size),
@@ -514,23 +528,19 @@ internal class WorkerTextTurn(
                 fail(pipe, events, BindXError.ERROR_INTERNAL, message)
                 return
             }
-            if (SpeechInTurn.commits(
-                    silent = request.silent,
-                    audioCount = audio.size,
-                    imageCount = images.size,
-                    llama = activeLlama != null,
-                    oneShot = SessionCache.isOneShot(request.sessionId.orEmpty()),
-                )
-            ) {
+            // A Jinja tool prefill is not a string warm frame. Leave the KV unmatched so the next turn reads again.
+            val keepWarm = structured.messagesJson.isNullOrBlank() && SpeechInTurn.commits(
+                silent = request.silent,
+                audioCount = audio.size,
+                imageCount = images.size,
+                llama = activeLlama != null,
+                oneShot = SessionCache.isOneShot(request.sessionId.orEmpty()),
+            )
+            if (keepWarm) {
                 slots.commit(prompt, response.toString(), mediaKey)
+                staleLlama = null
             }
-            staleLlama = null
             val durationMs = (System.currentTimeMillis() - genStarted).coerceAtLeast(1L)
-            val counts = when {
-                activeLlama != null -> activeLlama.takeTurnCounts()
-                activeLiteRt != null -> activeLiteRt.takeTurnCounts()
-                else -> null
-            }
             val promptTokens = counts?.promptTokens ?: (prompt.length / 4).coerceAtLeast(1)
             val publishedCompletion = counts?.completionTokens ?: pieces
             emit(events, InferenceStatus.IDLE, spec, "", "", started)
@@ -577,6 +587,7 @@ internal class WorkerTextTurn(
                 .put("coldLoad", cold)
                 .put("systemPrompt", system ?: "")
                 .put("backend", actualBackend)
+                .put("toolCallsJson", toolCalls)
                 .toString()
             events.onFinished(chunksWritten, promptTokens, durationMs, audit)
         } catch (e: CancellationException) {

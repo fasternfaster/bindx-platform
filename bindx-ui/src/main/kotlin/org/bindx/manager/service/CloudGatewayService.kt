@@ -179,12 +179,23 @@ class CloudGatewayService : Service() {
                 val app = applicationContext as? ModelManagerApp
                 val repo = app?.webApiRepo
                 val requestedModelId = request.preferredModelId?.takeIf { it.isNotBlank() } ?: ""
+                val providerModelId = org.bindx.runtime.common.WebApiModelIds.providerModelId(requestedModelId)
+                val endpointHint = org.bindx.runtime.common.WebApiModelIds.endpointId(requestedModelId)
 
-                val registeredModel = repo?.registeredModels?.value?.find { m ->
-                    m.modelId.equals(requestedModelId, ignoreCase = true) ||
-                        m.displayName.equals(requestedModelId, ignoreCase = true) ||
-                        requestedModelId.contains(m.modelId, ignoreCase = true) ||
-                        m.modelId.contains(requestedModelId, ignoreCase = true)
+                val registeredModel = repo?.registeredModels?.value?.let { models ->
+                    val hinted = if (endpointHint == null) models else models.filter { it.endpointId == endpointHint }
+                    hinted.find { it.modelId.equals(providerModelId, ignoreCase = true) }
+                        ?: hinted.find { it.displayName.equals(providerModelId, ignoreCase = true) }
+                        ?: if (endpointHint != null) {
+                            null
+                        } else {
+                            models.find { m ->
+                                m.modelId.equals(providerModelId, ignoreCase = true) ||
+                                    m.displayName.equals(providerModelId, ignoreCase = true) ||
+                                    providerModelId.contains(m.modelId, ignoreCase = true) ||
+                                    m.modelId.contains(providerModelId, ignoreCase = true)
+                            }
+                        }
                 }
 
                 val endpoint = registeredModel?.let { m ->
@@ -356,6 +367,9 @@ class CloudGatewayService : Service() {
             }
 
             override fun countContextSuffix(text: String?): Int = -1
+
+            // No on-device template. Cloud turns do not send tool schemas yet.
+            override fun templateSupportsTools(): Int = -1
 
             // The cloud gateway runs no on-device inference workers.
             override fun getResidentModalities(): List<String> = emptyList()

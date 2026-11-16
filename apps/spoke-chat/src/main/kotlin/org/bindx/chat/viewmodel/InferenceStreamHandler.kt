@@ -21,8 +21,13 @@ import org.bindx.chat.ui.components.bubbleTimerMarks
 import org.bindx.chat.ui.components.freezeBubbleClock
 import org.bindx.chat.ui.components.shiftBubbleTimer
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
+import org.bindx.chat.tools.ChatToolTranscript
+import org.bindx.chat.tools.SpokeTool
+import org.bindx.chat.tools.SpokeTools
+import org.bindx.chat.tools.ToolSupport
 import org.bindx.chat.ui.statuschrome.reduceHubParkingOnToken
 import org.bindx.chat.ui.statuschrome.reduceHubParkingStatus
+import org.bindx.chat.viewmodel.InferenceTurnText.buildFullContextPrompt
 import org.bindx.chat.viewmodel.InferenceTurnText.contextBeforeTurn
 import org.bindx.chat.viewmodel.InferenceTurnText.indexOfThinkClose
 import org.bindx.chat.viewmodel.InferenceTurnText.indexOfThinkOpen
@@ -31,6 +36,7 @@ import org.bindx.chat.viewmodel.InferenceTurnText.spokeContextTurnLine
 import org.bindx.chat.viewmodel.InferenceTurnText.thinkCloseLen
 import org.bindx.chat.viewmodel.InferenceTurnText.thinkOpenLen
 import org.bindx.chat.viewmodel.InferenceTurnText.tryEarlySalvageFromThinking
+import org.bindx.client.BindXClient
 import org.bindx.client.InferenceEvent
 import org.bindx.core.AudioMemoryHelper
 import org.bindx.core.BindXError
@@ -39,6 +45,7 @@ import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
+import org.bindx.core.TextPipeHelper
 import org.bindx.runtime.common.stats.TurnPhases
 
 internal class InferenceStream(
@@ -96,6 +103,10 @@ internal class InferenceStream(
     var thinkingNotified = false
     var gotComplete = false
     var gotError = false
+    var offeredTools: List<SpokeTool> = emptyList()
+    var maxToolRounds: Int = SpokeTools.DEFAULT_MAX_ROUNDS
+    var pendingToolCallsJson: String = ""
+    private var answerClosed = false
     var imageGenProgressLabel: String? = null
     var lastImagePreviewMarkdown: String? = null
     var hubParking: HubParkingStatus? = null
@@ -116,6 +127,10 @@ internal class InferenceStream(
         thinkingNotified = false
         gotComplete = false
         gotError = false
+        // A failed later round must not inherit the previous generation's success.
+        succeeded = false
+        pendingToolCallsJson = ""
+        answerClosed = false
         // IMG-01.2.1 progressive image state (TEXT_TO_IMAGE only),
         // driven by typed Lane 1 events (DiffusionStep / PreviewFrame / ImageReady);
         // Lane 2 is empty for image turns, so there is no stream parsing or Base64 here.
@@ -126,6 +141,34 @@ internal class InferenceStream(
             aiNode.generatedImageUri = null
             aiNode.imageSettingsJson = null
         }
+    }
+
+    fun configureTools(client: BindXClient) {
+        val prefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
+        val settings = SpokeTools.read(prefs)
+        maxToolRounds = settings.maxRounds
+        if (!settings.master || isImageGen || nativeFrames.isNotEmpty() || requestAudio.isNotEmpty()) {
+            offeredTools = emptyList()
+            return
+        }
+        val model = chosenModel
+        val resident = if (model == null || model.isCloud || !ToolSupport.isGguf(model)) {
+            -1
+        } else {
+            runCatching { client.templateSupportsTools() }.getOrDefault(-1)
+        }
+        offeredTools = ToolSupport.toolsForTurn(model, settings, resident)
+    }
+
+    /** Closes the visible turn once. A tool round leaves it open until the loop stops. */
+    fun completeAnswer() {
+        if (answerClosed) return
+        answerClosed = true
+        aiNode.isGenerating = false
+        aiNode.isError = false
+        setGenerating(false)
+        onDisplayRefresh()
+        onInferenceCompleted(aiNode, textBuffer.toString())
     }
 
     suspend fun prepareRequest() {
@@ -146,14 +189,31 @@ internal class InferenceStream(
         } else {
             turnSystemPrompt.takeIf { it.isNotBlank() }
         }
+        val messagesJson = if (offeredTools.isEmpty()) {
+            null
+        } else {
+            ChatToolTranscript.messagesJson(conversationTree, aiNode.id, prompt, turnSystemPrompt)
+        }
+        val flatPrompt = if (messagesJson == null) {
+            cleanedPrompt
+        } else {
+            buildFullContextPrompt(conversationTree, aiNode.id, prompt, turnSystemPrompt)
+        }
+        val pipeMessages = messagesJson != null && TextPipeHelper.shouldUsePipe(messagesJson)
 
         var request = InferenceRequest(
             requestId = UUID.randomUUID().toString().also { imageTurnRequestId = it },
             sessionId = conversationTree.auditSessionId,
             parentSessionId = conversationTree.parentSessionId,
             branchId = conversationTree.branchId,
-            prompt = cleanedPrompt,
+            prompt = if (pipeMessages) messagesJson!! else flatPrompt,
             systemPrompt = effectiveSystemPrompt,
+            chatMessagesJson = when {
+                messagesJson == null -> null
+                pipeMessages -> InferenceRequest.CHAT_MESSAGES_IN_PROMPT
+                else -> messagesJson
+            },
+            toolsJson = if (offeredTools.isEmpty()) null else ChatToolTranscript.toolsJson(offeredTools),
             modality = effectiveModality,
             preferredModelId = chosenModel?.id,
             allowWebApi = chosenModel?.isCloud == true,
@@ -610,12 +670,18 @@ internal class InferenceStream(
                     }
                 }
 
-                aiNode.isGenerating = false
-                aiNode.isError = false
-                setGenerating(false)
-                onDisplayRefresh()
-                onInferenceCompleted(aiNode, textBuffer.toString())
+                val calls = if (isImageGen || effectiveModality == Modality.TEXT_TO_IMAGE) {
+                    ""
+                } else {
+                    stats?.toolCallsJson.orEmpty()
+                }
+                pendingToolCallsJson = calls
                 gotComplete = true
+                if (calls.isBlank()) {
+                    completeAnswer()
+                } else {
+                    onDisplayRefresh()
+                }
             }
 
             is InferenceEvent.Error -> {

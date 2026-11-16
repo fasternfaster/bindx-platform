@@ -24,12 +24,8 @@ internal fun InferenceStream.onIdleTimeout(idleTimeoutMs: Long) {
         if (aiNode.latencyMs <= 0L) {
             aiNode.latencyMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
         }
-        aiNode.isGenerating = false
-        aiNode.isError = false
-        setGenerating(false)
-        onDisplayRefresh()
-        onInferenceCompleted(aiNode, textBuffer.toString())
         gotComplete = true
+        completeAnswer()
     } else {
         gotError = true
         lastErrorCode = 408

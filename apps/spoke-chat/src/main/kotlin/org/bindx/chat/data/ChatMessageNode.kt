@@ -1,6 +1,7 @@
 package org.bindx.chat.data
 
 import java.util.UUID
+import org.bindx.chat.tools.ToolRound
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -108,6 +109,8 @@ data class MessageNode(
      * Progress (extractedCount, totalFrames) if video frames for this message are decoding. Not persisted.
      */
     var videoProgress: Pair<Int, Int>? = null,
+    /** Tool calls this reply made, in order. Empty on older saved messages. */
+    var toolRounds: List<ToolRound> = emptyList(),
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -130,6 +133,9 @@ data class MessageNode(
         put("prefillMs", prefillMs)
         put("contextTokens", contextTokens)
         put("finishReason", finishReason ?: JSONObject.NULL)
+        val rounds = JSONArray()
+        for (round in toolRounds) rounds.put(round.toJson())
+        put("toolRounds", rounds)
 
         val childrenArr = JSONArray()
         for (c in childrenIds) childrenArr.put(c)
@@ -181,7 +187,18 @@ data class MessageNode(
                 prefillMs = obj.optLong("prefillMs", 0L),
                 contextTokens = obj.optInt("contextTokens", 0),
                 finishReason = if (obj.isNull("finishReason")) null else obj.optString("finishReason").ifBlank { null },
+                toolRounds = readToolRounds(obj),
             )
+        }
+
+        private fun readToolRounds(obj: JSONObject): List<ToolRound> {
+            val arr = obj.optJSONArray("toolRounds") ?: return emptyList()
+            val rounds = ArrayList<ToolRound>(arr.length())
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                rounds.add(ToolRound.fromJson(item))
+            }
+            return rounds
         }
     }
 }
