@@ -282,8 +282,11 @@ fun HubDashboard(
                         modelToDelete = null
                         coroutineScope.launch(Dispatchers.IO) {
                             if (toRemove.isCloud || toRemove.fileUriString.startsWith("webapi://")) {
-                                val endpointId = toRemove.fileUriString.removePrefix("webapi://").substringBefore('/')
-                                app.cloudGatewayBridge.removeCloudModel(endpointId, toRemove.modelId)
+                                val endpointId = org.bindx.runtime.common.WebApiModelIds.endpointId(toRemove.fileUriString)
+                                val remoteId = org.bindx.runtime.common.WebApiModelIds.providerModelId(toRemove.modelId)
+                                if (endpointId != null) {
+                                    app.cloudGatewayBridge.removeCloudModel(endpointId, remoteId)
+                                }
                                 app.database.localModelDao().deleteModel(toRemove.modelId)
                             } else {
                                 ModelStorageDeleter.deleteModel(

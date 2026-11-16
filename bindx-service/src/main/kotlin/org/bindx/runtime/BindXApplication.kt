@@ -98,14 +98,17 @@ class BindXApplication : Application() {
         val finalized = safModelLoader.applyUserOverrides(discovered)
         android.util.Log.i(
             "BindXApp",
-            "commitIndexedModels: clearing non-cloud localModelDao entries and inserting ${finalized.size} models: ${finalized.map {
+            "commitIndexedModels: replacing on-device rows and keeping Web API rows, inserting ${finalized.size} models: ${finalized.map {
                 "${it.displayName} [${it.modelId}] (${it.sizeBytes} bytes)"
             }}",
         )
-        // AST-05.10.4: Web API models survive local folder rescans (clear only on-device models)
-        database.localModelDao().clearNonCloudModels()
-        if (finalized.isNotEmpty()) {
-            database.localModelDao().insertModels(finalized)
+        // AST-05.10.4: a folder rescan must not drop Web API rows. Each Web API row is stored
+        // under its webapi:// URI, so it never replaces an on-device file that shares its name.
+        val dao = database.localModelDao()
+        val merged = org.bindx.runtime.cloud.CloudCatalog.merge(finalized, dao.getCloudModels())
+        dao.clearAll()
+        if (merged.isNotEmpty()) {
+            dao.insertModels(merged)
         }
         getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
             .edit()
@@ -121,10 +124,23 @@ class BindXApplication : Application() {
     suspend fun syncCloudModels(): List<LocalModelEntity> {
         val cloudModels = cloudGatewayBridge.fetchCloudModels()
         if (cloudModels.isNotEmpty()) {
-            val dao = database.localModelDao()
-            dao.insertModels(cloudModels)
+            installCloudModels(cloudModels)
         }
         return database.localModelDao().getAllIndexedModels()
+    }
+
+    /**
+     * Replaces Web API rows with [cloud]. On-device rows stay.
+     * Each Web API row is stored under its `webapi://` URI.
+     */
+    private suspend fun installCloudModels(cloud: List<LocalModelEntity>) {
+        val dao = database.localModelDao()
+        val local = dao.getAllIndexedModels().filter { !it.isCloud }
+        val placed = org.bindx.runtime.cloud.CloudCatalog.place(local, cloud)
+        dao.clearCloudModels()
+        if (placed.isNotEmpty()) {
+            dao.insertModels(placed)
+        }
     }
 
     /**
@@ -148,7 +164,7 @@ class BindXApplication : Application() {
                 try {
                     val cloud = cloudGatewayBridge.fetchCloudModels()
                     if (cloud.isNotEmpty()) {
-                        dao.insertModels(cloud)
+                        installCloudModels(cloud)
                         return dao.getAllIndexedModels()
                     }
                 } catch (_: Exception) {}
@@ -170,7 +186,7 @@ class BindXApplication : Application() {
         try {
             val cloud = cloudGatewayBridge.fetchCloudModels()
             if (cloud.isNotEmpty()) {
-                dao.insertModels(cloud)
+                installCloudModels(cloud)
             }
         } catch (_: Exception) {}
         return dao.getAllIndexedModels()

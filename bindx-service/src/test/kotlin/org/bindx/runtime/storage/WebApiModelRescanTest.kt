@@ -45,23 +45,6 @@ class WebApiModelRescanTest {
             isCloud = true,
             providerName = "OpenAI",
         )
-        val oldLocalModel = LocalModelEntity(
-            modelId = "old-local",
-            displayName = "Old Local",
-            modality = Modality.TEXT_LLM,
-            tier = "SMALL",
-            contextWindow = 2048,
-            fileUriString = "file:///models/old.gguf",
-            sizeBytes = 1000L,
-            isAvailable = true,
-            isCloud = false,
-        )
-
-        val inDatabase = listOf(cloudModel, oldLocalModel)
-
-        // Simulated clearNonCloudModels(): delete where isCloud == false
-        val retainedCloud = inDatabase.filter { it.isCloud }
-
         val newDiscovered = listOf(
             LocalModelEntity(
                 modelId = "new-local",
@@ -76,10 +59,10 @@ class WebApiModelRescanTest {
             ),
         )
 
-        val committed = retainedCloud + newDiscovered
+        val committed = org.bindx.runtime.cloud.CloudCatalog.merge(newDiscovered, listOf(cloudModel))
 
         assertEquals(2, committed.size)
-        assertTrue(committed.any { it.modelId == "gpt-4o" && it.isCloud })
+        assertTrue(committed.any { it.modelId == "webapi://ep-openai/gpt-4o" && it.isCloud })
         assertTrue(committed.any { it.modelId == "new-local" && !it.isCloud })
         assertFalse(committed.any { it.modelId == "old-local" })
     }

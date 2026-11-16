@@ -1,6 +1,7 @@
 package org.bindx.runtime.ui.models
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.ParcelFileDescriptor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -58,6 +59,7 @@ import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStats
 import org.bindx.core.Modality
 import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.common.WebApiModelIds
 import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.InfoIconButton
 import org.bindx.runtime.common.ui.InfoTooltipDialog
@@ -956,6 +958,17 @@ internal object ApiModelOverrides {
         modality: String,
     ): String? = prefs(context).getString("probe_err_${modality}_$modelId", null)
 
+    /** Catalog id first, then the provider model name, so settings saved under the old id still apply. */
+    private fun preferenceIds(model: LocalModelEntity): List<String> {
+        val catalog = WebApiModelIds.catalogId(model.fileUriString, model.modelId)
+        val remoteSource = if (WebApiModelIds.isWebApiUri(model.fileUriString)) model.fileUriString else model.modelId
+        val remote = WebApiModelIds.providerModelId(remoteSource)
+        return if (remote.isBlank() || remote == catalog) listOf(catalog) else listOf(catalog, remote)
+    }
+
+    private fun storedId(prefs: SharedPreferences, ids: List<String>, prefixes: List<String>): String? =
+        ids.firstOrNull { candidate -> prefixes.any { prefs.contains("$it$candidate") } }
+
     fun apply(context: Context, models: List<LocalModelEntity>): List<LocalModelEntity> {
         val p = prefs(context)
         val names = context.getSharedPreferences("bindx_model_display_names", Context.MODE_PRIVATE)
@@ -965,9 +978,15 @@ internal object ApiModelOverrides {
         )
         return models.map { m ->
             var out = m
-            names.getString("name_${m.modelId}", null)?.takeIf { it.isNotBlank() }?.let { out = out.copy(displayName = it) }
-            if (disabled.contains(m.modelId)) out = out.copy(isAvailable = !disabled.getBoolean(m.modelId, false))
-            val id = m.modelId
+            val ids = preferenceIds(m)
+            storedId(names, ids, listOf("name_"))?.let { id ->
+                names.getString("name_$id", null)?.takeIf { it.isNotBlank() }?.let { out = out.copy(displayName = it) }
+            }
+            storedId(disabled, ids, listOf(""))?.let { id ->
+                out = out.copy(isAvailable = !disabled.getBoolean(id, false))
+            }
+            val id = storedId(p, ids, listOf("vision_", "modality_", "tts_", "probe_VISION_", "probe_STT_", "probe_TTS_"))
+                ?: ids.first()
             val vStatus = getProbeStatus(context, id, "VISION")
             val aStatus = getProbeStatus(context, id, "STT")
             val tStatus = getProbeStatus(context, id, "TTS")

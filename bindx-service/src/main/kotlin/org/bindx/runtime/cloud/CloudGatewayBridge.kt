@@ -134,15 +134,16 @@ open class CloudGatewayBridge(private val context: Context) {
 
                 val isAvailable = obj.optBoolean("isAvailable", true)
                 val classificationError = obj.optString("classificationError", "").takeIf { it.isNotBlank() }
+                val fileUri = "webapi://$endpointId/$id"
 
                 list.add(
                     LocalModelEntity(
-                        modelId = id,
+                        modelId = fileUri,
                         displayName = displayName,
                         modality = modality,
                         tier = obj.optString("tier", "LARGE"),
                         contextWindow = contextWindow,
-                        fileUriString = "webapi://$endpointId/$id",
+                        fileUriString = fileUri,
                         sizeBytes = 0L,
                         isAvailable = isAvailable,
                         pairedProjectorUriString = null,
