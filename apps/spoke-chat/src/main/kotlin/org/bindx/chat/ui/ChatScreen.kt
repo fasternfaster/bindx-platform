@@ -806,6 +806,8 @@ fun ChatScreen(
                         onSystemPromptChange = { viewModel.updateCustomSystemPrompt(it) },
                         warnCloudSpeechFallback = viewModel.warnCloudSpeechFallback,
                         onWarnCloudSpeechFallbackChange = { viewModel.setWarnCloudSpeechFallbackSetting(it) },
+                        toolSettings = viewModel.toolSettings,
+                        onToolSettingsChange = { viewModel.updateToolSettings(it) },
                         onDismiss = { viewModel.showSettingsSheet = false },
                     )
                 }

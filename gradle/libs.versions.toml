@@ -15,6 +15,7 @@ commonsCompress = "1.27.1"
 coroutines = "1.9.0"
 turbine = "1.2.0"
 json = "20240303"
+evalex = "3.8.0"
 junit = "4.13.2"
 junitVersion = "1.2.1"
 espressoCore = "3.6.1"
@@ -69,6 +70,7 @@ litertlm-android = { module = "com.google.ai.edge.litertlm:litertlm-android", ve
 
 # Testing
 org-json = { group = "org.json", name = "json", version.ref = "json" }
+evalex = { group = "com.ezylang", name = "EvalEx", version.ref = "evalex" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
 androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }

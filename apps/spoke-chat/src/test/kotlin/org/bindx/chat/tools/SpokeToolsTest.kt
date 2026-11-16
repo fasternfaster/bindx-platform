@@ -1,0 +1,118 @@
+package org.bindx.chat.tools
+
+import java.math.BigDecimal
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SpokeToolsTest {
+    @Test
+    fun defaultsOfferNothingUntilTheMasterSwitchIsOn() {
+        val saved = SpokeToolSettings()
+        assertFalse(saved.master)
+        assertEquals(8, saved.maxRounds)
+        assertTrue(saved.clock)
+        assertTrue(saved.calculator)
+        assertTrue(SpokeTools.offered(saved, templateSupportsTools = true).isEmpty())
+    }
+
+    @Test
+    fun masterOnOffersClockAndCalculator() {
+        val offered = SpokeTools.offered(SpokeToolSettings(master = true), templateSupportsTools = true)
+        assertEquals(listOf("clock", "calculator"), offered.map { it.functionName })
+    }
+
+    @Test
+    fun anOffToolIsNotOffered() {
+        val offered = SpokeTools.offered(
+            SpokeToolSettings(master = true, calculator = false),
+            templateSupportsTools = true,
+        )
+        assertEquals(listOf("clock"), offered.map { it.functionName })
+    }
+
+    @Test
+    fun aTemplateThatCannotCallToolsOffersNothing() {
+        val offered = SpokeTools.offered(SpokeToolSettings(master = true), templateSupportsTools = false)
+        assertTrue(offered.isEmpty())
+        assertTrue(SpokeToolSettings(master = true).master)
+    }
+
+    @Test
+    fun roundCapClampsToTheAllowedRange() {
+        assertEquals(1, SpokeTools.clampRounds(0))
+        assertEquals(1, SpokeTools.clampRounds(-4))
+        assertEquals(8, SpokeTools.clampRounds(8))
+        assertEquals(32, SpokeTools.clampRounds(33))
+        assertEquals(32, SpokeTools.normalize(SpokeToolSettings(maxRounds = 99)).maxRounds)
+    }
+
+    @Test
+    fun schemasAreObjectsTheTemplateCanPrint() {
+        SpokeTools.PHASE_1.forEach { tool ->
+            val schema = JSONObject(tool.parametersJson)
+            assertEquals("object", schema.getString("type"))
+            assertFalse(tool.leavesPhone)
+            assertTrue(tool.infoBody().contains("stays on the phone"))
+        }
+        val calculator = JSONObject(SpokeTools.CALCULATOR.parametersJson)
+        assertEquals("expression", calculator.getJSONArray("required").getString(0))
+    }
+}
+
+class ClockToolTest {
+    @Test
+    fun reportsDateTimeAndZoneFromTheGivenClock() {
+        val now = ZonedDateTime.of(2026, 11, 16, 15, 4, 2, 900_000_000, ZoneId.of("America/New_York"))
+        assertEquals(
+            "Date: 2026-11-16. Time: 15:04:02. Time zone: America/New_York.",
+            ClockTool.run(now),
+        )
+    }
+}
+
+class CalculatorToolTest {
+    @Test
+    fun evaluatesArithmetic() {
+        assertEquals("4", CalculatorTool.run("2+2").getOrThrow())
+        assertEquals("20", CalculatorTool.run("(2+3)*4").getOrThrow())
+        assertEquals("2.5", CalculatorTool.run("10/4").getOrThrow())
+        assertEquals("2", CalculatorTool.run("-3+5").getOrThrow())
+        assertEquals("3", CalculatorTool.run("1.5*2").getOrThrow())
+        assertEquals("0.3", CalculatorTool.run("0.1+0.2").getOrThrow())
+        assertEquals("1", CalculatorTool.run("((1))").getOrThrow())
+        assertEquals("-6", CalculatorTool.run("2*-3").getOrThrow())
+        assertEquals("100", CalculatorTool.run("1e2").getOrThrow())
+        assertEquals("1024", CalculatorTool.run("2^10").getOrThrow())
+        assertEquals("3", CalculatorTool.run("SQRT(9)").getOrThrow())
+        assertEquals("3", CalculatorTool.run("LOG10(1000)").getOrThrow())
+        assertEquals("120", CalculatorTool.run("FACT(5)").getOrThrow())
+        assertEquals("1", CalculatorTool.run("SIN(90)").getOrThrow())
+        assertEquals("0", CalculatorTool.run("SINR(0)").getOrThrow())
+        assertEquals("true", CalculatorTool.run("2^10 > 1000").getOrThrow())
+        closeTo("2*PI", "6.283185307")
+    }
+
+    @Test
+    fun rejectsNamesAssignmentAndDivisionByZero() {
+        assertEquals("Not a math expression.", failure(""))
+        assertTrue(failure("foo").isNotBlank())
+        assertTrue(failure("x=1").isNotBlank())
+        assertTrue(failure("2+").isNotBlank())
+        assertTrue(failure("1/0").isNotBlank())
+        assertTrue(failure("STR_UPPER(\"hi\")").isNotBlank())
+    }
+
+    private fun closeTo(expression: String, expected: String) {
+        val actual = BigDecimal(CalculatorTool.run(expression).getOrThrow())
+        val delta = actual.subtract(BigDecimal(expected)).abs()
+        assertTrue("$expression -> $actual", delta < BigDecimal("0.000001"))
+    }
+
+    private fun failure(expression: String): String =
+        CalculatorTool.run(expression).exceptionOrNull()?.message ?: error("expected a failure")
+}

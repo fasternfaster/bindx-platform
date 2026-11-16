@@ -58,6 +58,7 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.evalex)
 
     testImplementation(libs.junit)
     testImplementation(libs.org.json)

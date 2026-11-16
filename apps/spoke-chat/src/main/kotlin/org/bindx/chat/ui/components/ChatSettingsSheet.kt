@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.rememberMultiLineEntry
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
@@ -30,6 +31,9 @@ fun ChatSettingsSheet(
     onSystemPromptChange: (String) -> Unit,
     warnCloudSpeechFallback: Boolean = true,
     onWarnCloudSpeechFallbackChange: (Boolean) -> Unit = {},
+    toolSettings: SpokeToolSettings,
+    onToolSettingsChange: (SpokeToolSettings) -> Unit,
+    toolsSupported: Boolean = true,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -122,6 +126,12 @@ fun ChatSettingsSheet(
                     onCheckedChange = onWarnCloudSpeechFallbackChange,
                 )
             }
+
+            ToolsSettingsSection(
+                settings = toolSettings,
+                onSettingsChange = onToolSettingsChange,
+                toolsSupported = toolsSupported,
+            )
 
             // 4. Custom System Prompt
             Column(modifier = Modifier.fillMaxWidth()) {

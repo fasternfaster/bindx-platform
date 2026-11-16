@@ -32,6 +32,8 @@ import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.ui.statuschrome.ParkingModality
+import org.bindx.chat.tools.SpokeToolSettings
+import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.ui.statuschrome.applyStreamHubPhase
 import org.bindx.chat.ui.statuschrome.applyVoiceHubStatus
 import org.bindx.chat.viewmodel.coordinators.*
@@ -326,6 +328,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var autoCompress: Boolean by mutableStateOf(false)
     var customSystemPrompt: String by mutableStateOf("")
     var warnCloudSpeechFallback: Boolean by mutableStateOf(false)
+    var toolSettings: SpokeToolSettings by mutableStateOf(SpokeToolSettings())
+        private set
 
     // Capability Dialog - explicit types
     var missingCapabilityModality: String? by mutableStateOf<String?>(null)
@@ -413,6 +417,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         autoCompress = prefs.getBoolean("auto_compress", false)
         customSystemPrompt = promptCoordinator.customSystemPrompt
         warnCloudSpeechFallback = privacyCoordinator.warnCloudSpeechFallback
+        toolSettings = SpokeTools.read(prefs)
         // preferredTtsVoice is now getter to hubCoordinator, which reads from prefs in checkHubInstallationAndConnect
 
         voiceCoordinator.initialize(
@@ -1001,6 +1006,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun updateCustomSystemPrompt(prompt: String) {
         promptCoordinator.updateCustomSystemPrompt(prompt)
         customSystemPrompt = prompt
+    }
+
+    fun updateToolSettings(settings: SpokeToolSettings) {
+        val next = SpokeTools.normalize(settings)
+        toolSettings = next
+        SpokeTools.write(prefs, next)
     }
 
     fun sendMessage(rawPrompt: String) {

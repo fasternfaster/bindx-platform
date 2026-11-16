@@ -37,6 +37,7 @@ LiteRT-LM does not compile against those headers. `LiteRtLlmEngine` loads `libQn
 | LiteRT-LM 0.12.0 | Maven `com.google.ai.edge.litertlm:litertlm-android` | Apache-2.0 | No |
 | Vulkan-Hpp | `bindx-service/src/main/cpp/vulkan_include/` | Apache-2.0 OR MIT. Copyright 2015-2022 The Khronos Group Inc. | No |
 | AndroidX, Kotlin, coroutines, OkHttp, Compose | Gradle version catalog | Apache-2.0 | No |
+| EvalEx 3.8.0 | Maven `com.ezylang:EvalEx`, Spoke Chat calculator | Apache-2.0 | No |
 | Qualcomm QNN SDK | Local `qnn/include/` and `jniLibs/arm64-v8a/libQnn*.so`. Both gitignored. See `qnn/README.md` | Qualcomm proprietary. Object code may ship inside the APK. Headers stay off git | No |
 | bindx-open | Sibling repository, Gradle `includeBuild("../bindx-open")` | Apache-2.0. The platform build does not relicense it | Yes, as the separate open-source SDK |
 
