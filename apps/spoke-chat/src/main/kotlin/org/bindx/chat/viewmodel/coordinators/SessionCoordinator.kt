@@ -9,6 +9,10 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ChatSessionManager
 import org.bindx.chat.data.ConversationTree
@@ -19,6 +23,7 @@ import org.bindx.runtime.common.ui.markdown.MarkdownParser
 class SessionCoordinator(
     private val context: Context,
     private val sessionManager: ChatSessionManager,
+    private val scopeProvider: (() -> CoroutineScope)? = null,
 ) {
     var conversationTree: ConversationTree by mutableStateOf(ConversationTree())
         private set
@@ -166,7 +171,22 @@ class SessionCoordinator(
     }
 
     fun saveCurrentSession() {
-        sessionManager.saveSession(conversationTree)
-        refreshSessions()
+        val scope = scopeProvider?.invoke()
+        if (scope != null) {
+            val tree = conversationTree
+            val treeJson = tree.toJson()
+            val sessionId = tree.sessionId
+            val title = tree.title
+            scope.launch(Dispatchers.IO) {
+                val updated = sessionManager.saveSessionSnapshot(sessionId, title, treeJson)
+                withContext(Dispatchers.Main) {
+                    sessionsList.clear()
+                    sessionsList.addAll(updated)
+                }
+            }
+        } else {
+            sessionManager.saveSession(conversationTree)
+            refreshSessions()
+        }
     }
 }

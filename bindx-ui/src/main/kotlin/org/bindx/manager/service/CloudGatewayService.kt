@@ -7,14 +7,14 @@ import android.os.ParcelFileDescriptor
 import android.os.SharedMemory
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import okhttp3.Call
-import okhttp3.OkHttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import okhttp3.Call
+import okhttp3.OkHttpClient
 import org.bindx.core.BindXError
 import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
@@ -82,14 +82,16 @@ class CloudGatewayService : Service() {
                     val ep = endpoints[m.endpointId]
                     val liveness = ep?.let { livenessMap[it.id] }
                     val isAccessible = liveness?.isAccessible == true &&
-                        (liveness.availableModelIds.isEmpty() || liveness.availableModelIds.any {
-                            it.equals(m.modelId, ignoreCase = true) || it.equals(m.displayName, ignoreCase = true)
-                        })
+                        (
+                            liveness.availableModelIds.isEmpty() || liveness.availableModelIds.any {
+                                it.equals(m.modelId, ignoreCase = true) || it.equals(m.displayName, ignoreCase = true)
+                            }
+                            )
                     val isTextMatch = (targetModality in listOf(Modality.TEXT_LLM, "TEXT")) &&
                         m.supportedModalities.any { it.equals(Modality.TEXT_LLM, ignoreCase = true) || it.equals("TEXT", ignoreCase = true) }
                     isAccessible && (
                         m.supportedModalities.any { it.equals(targetModality, ignoreCase = true) } || isTextMatch
-                    )
+                        )
                 }
             }
 
@@ -114,9 +116,11 @@ class CloudGatewayService : Service() {
 
                     val isChecking = liveness == null
                     val isAccessible = !isChecking && liveness!!.isAccessible &&
-                        (liveness.availableModelIds.isEmpty() || liveness.availableModelIds.any {
-                            it.equals(m.modelId, ignoreCase = true) || it.equals(m.displayName, ignoreCase = true)
-                        })
+                        (
+                            liveness.availableModelIds.isEmpty() || liveness.availableModelIds.any {
+                                it.equals(m.modelId, ignoreCase = true) || it.equals(m.displayName, ignoreCase = true)
+                            }
+                            )
                     val errorMsg = when {
                         isChecking -> "Connectivity check in progress"
                         !isAccessible -> liveness?.error ?: "Model is not accessible from provider endpoint"
@@ -136,14 +140,17 @@ class CloudGatewayService : Service() {
                     val obj = JSONObject().apply {
                         put("id", m.modelId)
                         put("displayName", m.displayName)
-                        put("modality", when {
-                            normalizedModalities.any { it.equals(Modality.TEXT_LLM, ignoreCase = true) } -> Modality.TEXT_LLM
-                            normalizedModalities.any { it.equals(Modality.VISION, ignoreCase = true) } -> Modality.VISION
-                            normalizedModalities.any { it.equals(Modality.TEXT_TO_IMAGE, ignoreCase = true) } -> Modality.TEXT_TO_IMAGE
-                            normalizedModalities.any { it.equals(Modality.STT, ignoreCase = true) } -> Modality.STT
-                            normalizedModalities.any { it.equals(Modality.TTS, ignoreCase = true) } -> Modality.TTS
-                            else -> Modality.TEXT_LLM
-                        })
+                        put(
+                            "modality",
+                            when {
+                                normalizedModalities.any { it.equals(Modality.TEXT_LLM, ignoreCase = true) } -> Modality.TEXT_LLM
+                                normalizedModalities.any { it.equals(Modality.VISION, ignoreCase = true) } -> Modality.VISION
+                                normalizedModalities.any { it.equals(Modality.TEXT_TO_IMAGE, ignoreCase = true) } -> Modality.TEXT_TO_IMAGE
+                                normalizedModalities.any { it.equals(Modality.STT, ignoreCase = true) } -> Modality.STT
+                                normalizedModalities.any { it.equals(Modality.TTS, ignoreCase = true) } -> Modality.TTS
+                                else -> Modality.TEXT_LLM
+                            },
+                        )
                         put("tier", "LARGE")
                         put("sizeBytes", 0L)
                         put("format", "API")
@@ -175,17 +182,17 @@ class CloudGatewayService : Service() {
 
                 val registeredModel = repo?.registeredModels?.value?.find { m ->
                     m.modelId.equals(requestedModelId, ignoreCase = true) ||
-                    m.displayName.equals(requestedModelId, ignoreCase = true) ||
-                    requestedModelId.contains(m.modelId, ignoreCase = true) ||
-                    m.modelId.contains(requestedModelId, ignoreCase = true)
+                        m.displayName.equals(requestedModelId, ignoreCase = true) ||
+                        requestedModelId.contains(m.modelId, ignoreCase = true) ||
+                        m.modelId.contains(requestedModelId, ignoreCase = true)
                 }
 
                 val endpoint = registeredModel?.let { m ->
                     repo.endpoints.value.find { it.id == m.endpointId }
                 } ?: repo?.endpoints?.value?.find { ep ->
                     ep.name.equals(requestedModelId, ignoreCase = true) ||
-                    ep.id.equals(requestedModelId, ignoreCase = true) ||
-                    requestedModelId.startsWith(ep.name, ignoreCase = true)
+                        ep.id.equals(requestedModelId, ignoreCase = true) ||
+                        requestedModelId.startsWith(ep.name, ignoreCase = true)
                 } ?: repo?.endpoints?.value?.firstOrNull()
 
                 val routeName = endpoint?.name ?: registeredModel?.author ?: "Cloud Gateway"

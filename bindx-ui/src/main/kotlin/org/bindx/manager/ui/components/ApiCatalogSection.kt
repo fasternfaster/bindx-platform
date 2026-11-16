@@ -37,12 +37,16 @@ fun ApiCatalogSection(
 
     LaunchedEffect(endpoints) {
         if (endpoints.isEmpty()) return@LaunchedEffect
+        var isFirstCheck = true
         while (isActive) {
             val updated = withContext(Dispatchers.IO) {
                 endpoints.associate { ep ->
-                    ep.id to app.livenessChecker.getOrCheckLiveness(ep)
+                    val cached = app.livenessChecker.getCachedLiveness(ep.id)
+                    val forceCheck = isFirstCheck && (cached == null || !cached.isAccessible)
+                    ep.id to app.livenessChecker.getOrCheckLiveness(ep, force = forceCheck)
                 }
             }
+            isFirstCheck = false
             livenessMap = updated
             delay(20_000L)
         }

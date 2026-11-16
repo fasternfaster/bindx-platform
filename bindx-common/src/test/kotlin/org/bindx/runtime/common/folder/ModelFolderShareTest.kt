@@ -71,7 +71,7 @@ class ModelFolderShareTest {
                 remote,
                 addAlongside = true,
                 dismissedUri = fileJoe,
-            )
+            ),
         )
     }
 }

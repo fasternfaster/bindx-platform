@@ -1,6 +1,8 @@
 package org.bindx.manager.cloud
 
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.TokenPipeHelper
 import org.junit.Assert.assertEquals
@@ -441,5 +443,201 @@ class CloudStreamerProtocolTest {
         assertEquals("male", payload.getString("voice"))
         assertEquals("de", payload.getString("lang"))
         assertEquals("wav", payload.getString("response_format"))
+    }
+
+    @Test
+    fun handleAudioResponseStreamsChunksAndEmitsCompleteWithGenerationStats() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val mockHttpClient = okhttp3.OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val fakeWav = ByteArray(2048) { 0x42 }
+                okhttp3.Response.Builder()
+                    .request(request)
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .header("Content-Type", "audio/wav")
+                    .body(fakeWav.toResponseBody("audio/wav".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val streamer = CloudStreamer(mockHttpClient, vault)
+        val pipe = TokenPipeHelper.createPipe()
+        var completedStats: org.bindx.core.InferenceStats? = null
+        var audioChunkCalled = false
+        val latch = java.util.concurrent.CountDownLatch(1)
+
+        val callback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String?) {}
+            override fun onComplete(stats: org.bindx.core.InferenceStats?) {
+                completedStats = stats
+                latch.countDown()
+            }
+            override fun onError(errorCode: Int, errorMessage: String?) {
+                latch.countDown()
+            }
+            override fun onConsentRequired(consentIntent: android.content.Intent?) {}
+            override fun onParamsAcknowledged(ack: org.bindx.core.InferenceAck?) {}
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
+            override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
+            override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
+            override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
+            override fun onContextTokens(contextTokens: Int) {}
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {
+                audioChunkCalled = true
+            }
+        }
+
+        val readBuilder = StringBuilder()
+        val readerThread = Thread {
+            try {
+                val input = TokenPipeHelper.openInputStream(pipe[0])
+                val reader = java.io.InputStreamReader(input, Charsets.UTF_8)
+                val buf = CharArray(1024)
+                while (true) {
+                    val read = reader.read(buf)
+                    if (read == -1) break
+                    readBuilder.append(buf, 0, read)
+                }
+            } catch (_: Exception) {}
+        }
+        readerThread.start()
+
+        streamer.streamInference(
+            prompt = "Hello world",
+            systemPrompt = "Male (US)",
+            callback = callback,
+            writePipe = pipe[1],
+            protocol = ApiProtocol.OPENAI_CHAT,
+            baseUrl = "http://127.0.0.1:8080/v1",
+            modelId = "LFM3-Omni-2B",
+            apiKey = "test-key",
+            requestId = "req-tts-1",
+            modality = "TTS",
+        )
+
+        latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        readerThread.join(2000)
+        TokenPipeHelper.closePipe(pipe[0])
+
+        val text = readBuilder.toString()
+        assertTrue("Output should start with data:audio/wav;base64,", text.startsWith("data:audio/wav;base64,"))
+        assertTrue("Output base64 payload should not be empty", text.length > "data:audio/wav;base64,".length)
+        org.junit.Assert.assertFalse("Large audio should not be sent via Binder onAudioChunk to avoid transaction limit", audioChunkCalled)
+        org.junit.Assert.assertNotNull("onComplete must be called", completedStats)
+        assertEquals("STOP", completedStats?.finishReason)
+        assertTrue("completionTokens should be > 0", (completedStats?.completionTokens ?: 0) > 0)
+        assertTrue("generationMs should be >= 0", (completedStats?.generationMs ?: -1L) >= 0L)
+    }
+
+    @Test
+    fun openAiChatPayloadMapsThinkingOffAndPositiveBudget() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val streamer = CloudStreamer(OkHttpClient(), vault)
+
+        val offPayload = streamer.buildPayload(
+            protocol = ApiProtocol.OPENAI_CHAT,
+            modelId = "Qwen3-8B",
+            prompt = "Hello",
+            systemPrompt = null,
+            maxTokens = 1024,
+            temperature = 0.7,
+            topP = 0.9,
+            topK = null,
+            thoughtTier = "off",
+            maxThoughtTokens = 0,
+        )
+        assertEquals("none", offPayload.getString("reasoning_effort"))
+        assertEquals(0, offPayload.getInt("thinking_budget_tokens"))
+        assertEquals(false, offPayload.getJSONObject("chat_template_kwargs").getBoolean("enable_thinking"))
+
+        val budgetPayload = streamer.buildPayload(
+            protocol = ApiProtocol.OPENAI_CHAT,
+            modelId = "Qwen3-8B",
+            prompt = "Solve",
+            systemPrompt = null,
+            maxTokens = 4096,
+            temperature = 0.7,
+            topP = 0.9,
+            topK = null,
+            thoughtTier = "med",
+            maxThoughtTokens = 2048,
+        )
+        assertEquals("medium", budgetPayload.getString("reasoning_effort"))
+        assertEquals(2048, budgetPayload.getInt("thinking_budget_tokens"))
+        assertEquals(true, budgetPayload.getJSONObject("chat_template_kwargs").getBoolean("enable_thinking"))
+    }
+
+    @Test
+    fun geminiPayloadMapsThinkingBudgetAndExtractsThoughtParts() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val streamer = CloudStreamer(OkHttpClient(), vault)
+
+        val payload = streamer.buildPayload(
+            protocol = ApiProtocol.GEMINI,
+            modelId = "gemini-2.5-flash",
+            prompt = "Think about this",
+            systemPrompt = null,
+            maxTokens = 2048,
+            temperature = 0.5,
+            topP = null,
+            topK = null,
+            thoughtTier = "low",
+            maxThoughtTokens = 1024,
+        )
+        val genCfg = payload.getJSONObject("generationConfig")
+        val thinkingCfg = genCfg.getJSONObject("thinkingConfig")
+        assertEquals(1024, thinkingCfg.getInt("thinkingBudget"))
+        assertEquals(true, thinkingCfg.getBoolean("includeThoughts"))
+
+        val offPayload = streamer.buildPayload(
+            protocol = ApiProtocol.GEMINI,
+            modelId = "gemini-2.5-flash",
+            prompt = "Fast answer",
+            systemPrompt = null,
+            maxTokens = 2048,
+            temperature = 0.5,
+            topP = null,
+            topK = null,
+            thoughtTier = "off",
+            maxThoughtTokens = 0,
+        )
+        val offThinkingCfg = offPayload.getJSONObject("generationConfig").getJSONObject("thinkingConfig")
+        assertEquals(0, offThinkingCfg.getInt("thinkingBudget"))
+        org.junit.Assert.assertFalse(offThinkingCfg.has("includeThoughts"))
+
+        val thoughtChunk = """{"candidates":[{"content":{"parts":[{"text":"Step 1 reasoning","thought":true}]}}]}"""
+        val delta1 = streamer.parseSseData(ApiProtocol.GEMINI, thoughtChunk)
+        assertEquals("", delta1.text)
+        assertEquals("Step 1 reasoning", delta1.reasoning)
+
+        val answerChunk = """{"candidates":[{"content":{"parts":[{"text":"Final answer"}]}}]}"""
+        val delta2 = streamer.parseSseData(ApiProtocol.GEMINI, answerChunk)
+        assertEquals("Final answer", delta2.text)
+        assertEquals("", delta2.reasoning)
+    }
+
+    @Test
+    fun parseSseDataExtractsReasoningAcrossProtocols() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val streamer = CloudStreamer(OkHttpClient(), vault)
+
+        val oaiChunk = """{"choices":[{"delta":{"reasoning_content":"Let me calculate...","content":null}}]}"""
+        val oaiDelta = streamer.parseSseData(ApiProtocol.OPENAI_CHAT, oaiChunk)
+        assertEquals("Let me calculate...", oaiDelta.reasoning)
+        assertEquals("", oaiDelta.text)
+
+        val anthropicChunk = """{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Analyzing diagram..."}}"""
+        val anthropicDelta = streamer.parseSseData(ApiProtocol.ANTHROPIC_MESSAGES, anthropicChunk)
+        assertEquals("Analyzing diagram...", anthropicDelta.reasoning)
+        assertEquals("", anthropicDelta.text)
+
+        val responsesChunk = """{"type":"response.reasoning_summary_text.delta","delta":"Step by step..."}"""
+        val responsesDelta = streamer.parseSseData(ApiProtocol.OPENAI_RESPONSES, responsesChunk)
+        assertEquals("Step by step...", responsesDelta.reasoning)
+        assertEquals("", responsesDelta.text)
     }
 }

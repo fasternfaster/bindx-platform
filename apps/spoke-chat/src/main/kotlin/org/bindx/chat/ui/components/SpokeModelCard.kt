@@ -151,7 +151,9 @@ fun SpokeModelCard(
                 )
             }
         }
-    } else null
+    } else {
+        null
+    }
 
     val effectiveLine2Extra: (@Composable () -> Unit)? = when {
         line2Extra != null && cloudBadgeContent != null -> {
@@ -165,7 +167,9 @@ fun SpokeModelCard(
                 }
             }
         }
+
         line2Extra != null -> line2Extra
+
         else -> cloudBadgeContent
     }
 
@@ -198,9 +202,11 @@ fun SpokeModelCard(
                 val err = model.classificationError?.takeIf { it.isNotBlank() } ?: "Endpoint server is unreachable or timed out."
                 "Failed to communicate with remote endpoint:\n\n$err\n\nPlease check that your server is running and accessible."
             }
+
             isChecking -> {
                 "Connectivity check in progress for ${model.name}. Verifying endpoint reachability and model availability..."
             }
+
             else -> {
                 "This model is hosted remotely on ${model.name} and accessed over Web API."
             }

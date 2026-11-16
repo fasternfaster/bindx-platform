@@ -122,6 +122,7 @@ object GreetingHelper {
 fun PersonalizedGreeting(
     greetingText: String,
     onSuggestionClick: (String) -> Unit,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -129,6 +130,7 @@ fun PersonalizedGreeting(
     var menuExpanded by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
     var nameInputText by remember { mutableStateOf("") }
+    var suggestionClicked by remember { mutableStateOf(false) }
 
     val suggestions = listOf(
         SuggestionChipItem(Icons.Default.Lightbulb, "Brainstorm ideas", "Give me 3 creative concepts for an on-device AI app."),
@@ -278,11 +280,15 @@ fun PersonalizedGreeting(
             contentPadding = PaddingValues(vertical = 4.dp),
         ) {
             items(suggestions) { item ->
+                val canClick = enabled && !suggestionClicked
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = Color(0xFF1E1E1E),
                     border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
-                    modifier = Modifier.clickable { onSuggestionClick(item.prompt) },
+                    modifier = Modifier.clickable(enabled = canClick) {
+                        suggestionClicked = true
+                        onSuggestionClick(item.prompt)
+                    },
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),

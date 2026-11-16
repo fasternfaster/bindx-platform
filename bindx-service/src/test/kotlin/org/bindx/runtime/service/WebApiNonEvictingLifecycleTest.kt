@@ -6,6 +6,8 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
@@ -29,8 +31,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 
 class WebApiNonEvictingLifecycleTest {
 
@@ -346,7 +346,7 @@ class WebApiNonEvictingLifecycleTest {
         }
 
         val replayRows = listOf(
-            org.bindx.runtime.engine.AuditReplayRow(promptText = "Turn 1 question", responseText = "Turn 1 answer")
+            org.bindx.runtime.engine.AuditReplayRow(promptText = "Turn 1 question", responseText = "Turn 1 answer"),
         )
 
         val path = TextInferencePath(
@@ -672,5 +672,75 @@ class WebApiNonEvictingLifecycleTest {
 
         // Must not be rejected with 400 (ERROR_BAD_REQUEST - "does not support audio input")
         verify(exactly = 0) { clientCallback.onError(org.bindx.core.BindXError.ERROR_BAD_REQUEST, match { it?.contains("audio input") == true }) }
+    }
+
+    @Test
+    fun webApiTurnResolvesHubThinkingBudgetAndForwardsToCloudBridge() = runBlocking {
+        val app = mockk<BindXApplication>(relaxed = true)
+        val cloudBridge = mockk<CloudGatewayBridge>(relaxed = true)
+        var capturedRequest: InferenceRequest? = null
+        var insertedAudit: InferenceAuditLog? = null
+
+        val pipe = TokenPipeHelper.createPipe()
+        coEvery { cloudBridge.streamInference(any(), any()) } answers {
+            capturedRequest = firstArg()
+            val cb = secondArg<IInferenceCallback>()
+            cb.onPrefill(12, 30L)
+            cb.onComplete(InferenceStats("STOP", 12, 18, 120L, ttftMs = 30L))
+            val writer = TokenPipeHelper.openWriter(pipe[1])
+            writer.writeRaw("<think>\nstep 1\n</think>\n42")
+            writer.close()
+            pipe[0]
+        }
+
+        val prefs = mockk<android.content.SharedPreferences>(relaxed = true)
+        val modelId = "qwen3-8b-api"
+        every { prefs.contains(org.bindx.runtime.ui.models.ModelTuningPrefs.thoughtTierKey(modelId)) } returns true
+        every { prefs.getString(org.bindx.runtime.ui.models.ModelTuningPrefs.thoughtTierKey(modelId), any()) } returns "low"
+        every { prefs.getInt(org.bindx.runtime.ui.models.ModelTuningPrefs.thoughtCustomKey(modelId), any()) } returns 0
+        every { prefs.getBoolean(org.bindx.runtime.ui.models.ModelTuningPrefs.maxThoughtTokensImportantKey(modelId), any()) } returns true
+        every { prefs.contains(org.bindx.runtime.ui.models.ModelTuningPrefs.maxTokensKey(modelId)) } returns true
+        every { prefs.getInt(org.bindx.runtime.ui.models.ModelTuningPrefs.maxTokensKey(modelId), any()) } returns 4096
+
+        val path = TextInferencePath(
+            context = mockk(relaxed = true),
+            app = app,
+            memory = mockk(relaxed = true),
+            activeJobs = ConcurrentHashMap(),
+            ttsWarm = TtsWarmState(),
+            openWorker = { mockk(relaxed = true) },
+            tuningPrefs = { prefs },
+            cloudBridge = cloudBridge,
+            insertAudit = { log -> insertedAudit = log },
+        )
+
+        val request = InferenceRequest(
+            requestId = "req-web-thinking-1",
+            prompt = "Solve 6 * 7",
+            sessionId = "session-math",
+            textParams = org.bindx.core.TextGenerationParams(
+                thoughtTier = "high", // Should be overridden by Hub Important! lock ("low")
+            ),
+        )
+
+        val clientCallback = mockk<IInferenceCallback>(relaxed = true)
+        val piped = PipedCallback(clientCallback, null)
+
+        path.execute(
+            request = request,
+            selectedModel = cloudModel(id = modelId, provider = "Local Server"),
+            appInfo = appInfo(),
+            callback = piped,
+            startTime = System.currentTimeMillis(),
+            tokenWriteEnd = null,
+        )
+
+        org.junit.Assert.assertNotNull("Request must be forwarded to cloudBridge", capturedRequest)
+        assertEquals("low", capturedRequest!!.textParams?.thoughtTier)
+        assertEquals(2048, capturedRequest!!.maxThoughtTokens)
+        assertEquals(2048, capturedRequest!!.textParams?.maxThoughtTokens)
+        assertEquals(4096, capturedRequest!!.textParams?.maxTokens)
+        assertTrue(insertedAudit!!.appliedParamsJson!!.contains("\"thoughtTier\":\"low\""))
+        assertTrue(insertedAudit!!.appliedParamsJson!!.contains("\"thoughtBudget\":2048"))
     }
 }

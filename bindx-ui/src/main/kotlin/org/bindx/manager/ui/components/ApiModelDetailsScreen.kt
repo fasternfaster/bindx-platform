@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.cloud.HuggingFaceModalityResolver
 import org.bindx.manager.cloud.RegisteredApiModel
@@ -46,7 +47,6 @@ import org.bindx.runtime.common.ui.InfoTooltipDialog
 import org.bindx.runtime.common.ui.markdown.CommonMarkdownRenderer
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import org.bindx.runtime.engine.HardwareAssetMatrix
-import java.util.Locale
 
 private val LAN_IP_REGEX = Regex(
     """^(?:localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|0\.0\.0\.0|\[::1\]|\.local$).*""",
@@ -127,10 +127,13 @@ fun ApiModelDetailsScreen(
                     }
                     when {
                         catMatch != null && catMatch.hfRepo.isNotBlank() -> catMatch.hfRepo
+
                         catMatch != null && catMatch.downloadUrl.contains("huggingface.co/") ->
                             catMatch.downloadUrl.substringAfter("huggingface.co/").substringBefore("/resolve").substringBefore("/blob").trimEnd('/')
+
                         model.modelId.count { it == '/' } == 1 && !model.modelId.endsWith(".gguf", ignoreCase = true) ->
                             model.modelId.trim()
+
                         else -> ""
                     }
                 }
@@ -193,7 +196,7 @@ fun ApiModelDetailsScreen(
                         result.candidateKey.equals("api::${model.endpointId}::${model.modelId}", ignoreCase = true) ||
                         result.candidateKey.startsWith("${model.modelId}::", ignoreCase = true) ||
                         result.candidateKey.startsWith("api::${model.modelId}::", ignoreCase = true)
-                )
+                    )
             }
         }.getOrDefault(emptyList())
     }
@@ -585,11 +588,6 @@ fun ApiModelDetailsScreen(
                             Text("Max Output Limit", color = Color(0xFFAAAAAA), fontSize = 12.sp)
                             Text("${model.maxOutputTokens} tokens", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         }
-                    }
-
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Reasoning / Thinking", color = Color(0xFFAAAAAA), fontSize = 12.sp)
-                        Text(if (model.supportsReasoning) "Supported" else "Not Supported", color = if (model.supportsReasoning) Color(0xFF00E676) else Color(0xFF888888), fontSize = 12.sp)
                     }
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

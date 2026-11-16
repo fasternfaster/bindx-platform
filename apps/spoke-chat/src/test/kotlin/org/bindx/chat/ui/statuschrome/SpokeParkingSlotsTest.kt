@@ -4,6 +4,7 @@ import org.bindx.core.InferenceStatus
 import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -109,5 +110,20 @@ class SpokeParkingSlotsTest {
     fun noCoupledEntryMeansNoGroup() {
         assertEquals(emptySet<ParkingModality>(), parkingCoupled(listOf(Modality.TEXT_LLM)))
         assertEquals(emptySet<ParkingModality>(), parkingCoupled(listOf("COUPLED:TEXT_LLM,VIDEO")))
+    }
+
+    @Test
+    fun webApiVirtualResidentSetsIsWebApiFlagOnSlots() {
+        val codes = listOf("WEB_API:TEXT_LLM", Modality.TTS)
+        val residents = parkingResidents(codes)
+        val webApi = parkingWebApi(codes)
+        assertEquals(setOf(ParkingModality.TEXT, ParkingModality.TTS), residents)
+        assertEquals(setOf(ParkingModality.TEXT), webApi)
+
+        val slots = spokeParkingSlots(resident = residents, unloading = emptyMap(), hub = null, hubProgress = 1f, webApi = webApi)
+        val textSlot = slots.first { it.modality == ParkingModality.TEXT }
+        val ttsSlot = slots.first { it.modality == ParkingModality.TTS }
+        assertTrue(textSlot.isWebApi)
+        assertFalse(ttsSlot.isWebApi)
     }
 }

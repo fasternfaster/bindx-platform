@@ -49,8 +49,7 @@ internal fun tuningSheetSections(
 }
 
 /** Local models and blank protocols keep Top-K; OpenAI Chat and Responses do not accept top_k. */
-internal fun apiProtocolSupportsTopK(apiProtocol: String): Boolean =
-    apiProtocol != "OPENAI_CHAT" && apiProtocol != "OPENAI_RESPONSES"
+internal fun apiProtocolSupportsTopK(apiProtocol: String): Boolean = apiProtocol != "OPENAI_CHAT" && apiProtocol != "OPENAI_RESPONSES"
 
 internal fun tuningSectionTitle(section: TuningSheetSection): String = when (section) {
     TuningSheetSection.CORE -> "Core Generation"

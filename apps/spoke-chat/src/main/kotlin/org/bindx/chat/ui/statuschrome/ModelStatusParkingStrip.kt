@@ -33,6 +33,7 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -244,11 +245,17 @@ private fun ParkingSlot(
         } else {
             Modifier
         }
+    val webApiBorder = if (slot.isWebApi) {
+        Modifier.border(1.dp, Color(0xFF80D8FF), RoundedCornerShape(6.dp))
+    } else {
+        Modifier
+    }
     Box(
         modifier =
             Modifier
                 .size(size)
                 .clip(RoundedCornerShape(6.dp))
+                .then(webApiBorder)
                 .then(clickMod),
         contentAlignment = Alignment.Center,
     ) {

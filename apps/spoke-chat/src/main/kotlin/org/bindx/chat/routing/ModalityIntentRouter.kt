@@ -39,10 +39,11 @@ object ModalityIntentRouter {
         prompt: String,
         hasImageAttachment: Boolean,
         hubClient: BindXClient?,
+        hasVisionCapability: Boolean = hubClient?.hasCapability(Modality.VISION) == true,
+        hasImageGenCapability: Boolean = hubClient?.hasCapability(Modality.TEXT_TO_IMAGE) == true,
     ): RoutingDecision {
         if (hasImageAttachment) {
-            val hasVision = hubClient?.hasCapability(Modality.VISION) == true
-            if (!hasVision) {
+            if (!hasVisionCapability) {
                 return RoutingDecision.MissingCapability(
                     requiredModality = Modality.VISION,
                     reason = "On-device image understanding requires a Multimodal or Vision model (e.g. Gemma 4 E2B or paired mmproj). No vision model is currently installed or active.",
@@ -54,8 +55,7 @@ object ModalityIntentRouter {
         // 2. Text-to-Image intent check — this turn only (not history, not leftover /image tags)
         val isImageGen = isImageGenIntent(prompt)
         if (isImageGen) {
-            val hasImageGen = hubClient?.hasCapability(Modality.TEXT_TO_IMAGE) == true
-            return if (hasImageGen) {
+            return if (hasImageGenCapability) {
                 RoutingDecision.Delegate(Modality.TEXT_TO_IMAGE, prompt)
             } else {
                 RoutingDecision.MissingCapability(

@@ -8,25 +8,25 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.bindx.core.BindXError
-import org.bindx.core.InferenceRequest
-import org.bindx.core.TextGenerationParams
-import org.bindx.core.TextPipeHelper
 import org.bindx.core.DiffusionPreview
 import org.bindx.core.DiffusionProgress
 import org.bindx.core.ExecutionMode
 import org.bindx.core.GeneratedImage
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceAck
+import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStats
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
+import org.bindx.core.TextGenerationParams
+import org.bindx.core.TextPipeHelper
 import org.bindx.core.TokenFrame
 import org.bindx.core.TokenPipeHelper
 import org.bindx.runtime.BindXApplication
@@ -104,6 +104,9 @@ internal class TextInferencePath(
         // that takes that lock waits out the whole reply. Resident speech skips it. A cold
         // load publishes the model on the first token; until then speech waits and retries
         // instead of blocking on the mutex.
+        try {
+            app.workerResidency.clearWebApi()
+        } catch (_: Exception) {}
         if (usesSpeechLane(request, selectedModel)) {
             runCoupledSpeech(request, selectedModel, appInfo, callback, startTime, tokenWriteEnd)
             return
@@ -129,6 +132,9 @@ internal class TextInferencePath(
         // Preload request handling (SEC-04.10: BindXClient.load() / loadModel() is an immediate no-op)
         if (request.executionMode == ExecutionMode.PRELOAD) {
             Log.i(tag, "WEB_API_PRELOAD requestId=${request.requestId} model=$modelId modality=$modality")
+            try {
+                app.workerResidency.markWebApi(modelId, modality)
+            } catch (_: Exception) {}
             val detail = InferenceStatusDetail.encode(
                 modality = modality,
                 modelId = modelId,
@@ -141,6 +147,10 @@ internal class TextInferencePath(
             org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
             return
         }
+
+        try {
+            app.workerResidency.markWebApi(modelId, modality)
+        } catch (_: Exception) {}
 
         // Modality capability validation (AST-05.10.2: honest default, fail-fast on unverified modality)
         if (request.frameMemories.isNotEmpty()) {
@@ -176,7 +186,68 @@ internal class TextInferencePath(
         } else {
             request.prompt
         }
-        val webApiRequest = if (effectivePrompt != request.prompt) request.copy(prompt = effectivePrompt) else request
+
+        val prefs = tuningPrefs?.invoke() ?: ModelTuningPrefs.prefs(context)
+        val askedText = request.textParams
+        val resolvedMax = ModelTuningPrefs.resolveMaxTokens(prefs, modelId, askedText?.maxTokens)
+        val resolvedTemp = ModelTuningPrefs.resolveTemperature(prefs, modelId, askedText?.temperature, selectedModel.defaultTemperature)
+        val maxTokens = resolvedMax.value
+        val temperature = resolvedTemp.value
+        val applyChatTemplate = askedText?.applyChatTemplate ?: true
+        val topK = ModelTuningPrefs.resolveTopK(prefs, modelId, selectedModel.defaultTopK, askedText?.topK)
+        val topP = ModelTuningPrefs.resolveTopP(prefs, modelId, askedText?.topP)
+        val askedThought = request.maxThoughtTokens ?: askedText?.maxThoughtTokens
+        val modelDefaultNCtx = if (selectedModel.contextWindow >= 512) selectedModel.contextWindow else ModelTuningPrefs.DEFAULT_N_CTX
+        val nCtx = ModelTuningPrefs.resolveNCtx(prefs, modelId, modelDefaultNCtx)
+        val askedThoughtTier = request.textParams?.thoughtTier?.lowercase()
+        val resolvedThought = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, modelId, askedThought, nCtx, requestThoughtTier = askedThoughtTier)
+        val isThoughtAppOverride = !resolvedThought.important && (askedThoughtTier != null || askedThought != null)
+        val appliedThoughtTier = if (askedThoughtTier != null && !resolvedThought.important) {
+            askedThoughtTier
+        } else {
+            ModelTuningPrefs.loadThinkingChoice(prefs, modelId).tier.stored()
+        }
+        val maxThoughtTokens = SpeechInGate.transcriptionThoughtTokens(
+            silent = request.silent,
+            clipCount = request.audioMemories.size,
+            resolved = resolvedThought.value,
+        )
+        val effectiveThoughtTier = if (maxThoughtTokens == 0) "off" else appliedThoughtTier
+
+        val resolvedTextParams = TextGenerationParams(
+            temperature = temperature,
+            maxTokens = maxTokens,
+            applyChatTemplate = applyChatTemplate,
+            maxThoughtTokens = maxThoughtTokens,
+            thoughtTier = effectiveThoughtTier,
+            topK = topK,
+            topP = topP,
+            mixedAudio = askedText?.mixedAudio,
+            mixedVoice = askedText?.mixedVoice,
+        )
+
+        val contextResolution = ContextResolution(asked = nCtx, provided = nCtx, cause = "")
+        InferenceAckSupport.emitInferenceAckIfNeeded(
+            callback = callback,
+            request = request,
+            selectedModelId = modelId,
+            selectedModelTier = selectedModel.tier,
+            textResolutions = listOf(
+                resolvedMax to "maxTokens",
+                resolvedTemp to "temperature",
+                resolvedThought to "maxThoughtTokens",
+            ),
+            imageResolutions = emptyList(),
+            providedText = resolvedTextParams,
+            providedImage = null,
+            context = contextResolution,
+        )
+
+        val webApiRequest = request.copy(
+            prompt = effectivePrompt,
+            textParams = resolvedTextParams,
+            maxThoughtTokens = maxThoughtTokens,
+        )
 
         callback.onRoutingDecided(route)
 
@@ -313,15 +384,18 @@ internal class TextInferencePath(
                                 responseBuilder.append(frame.text)
                                 callback.onToken(frame.text)
                             }
+
                             is TokenFrame.Complete -> {
                                 if (frame.promptTokens > 0) promptTokens = frame.promptTokens
                                 if (frame.completionTokens > 0) completionTokensFromStats = frame.completionTokens
                                 finishReason = frame.finishReason
                             }
+
                             is TokenFrame.Error -> {
                                 callback.onError(frame.errorCode, frame.errorMessage)
                                 return@withContext
                             }
+
                             is TokenFrame.Flush -> {}
                         }
                     }
@@ -357,15 +431,17 @@ internal class TextInferencePath(
             org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
         }
 
-        try {
-            kotlinx.coroutines.withTimeoutOrNull(500) {
+        val bridgeStats = try {
+            kotlinx.coroutines.withTimeoutOrNull(2000) {
                 bridgeCompletionSlot.await()
             }
         } catch (_: Exception) {
+            null
         }
 
         val totalTokens = if (completionTokensFromStats > 0) completionTokensFromStats else streamedTokens
         val durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
+        val generationMs = bridgeStats?.generationMs?.takeIf { it > 0L } ?: (durationMs - ttftMs).coerceAtLeast(0L)
         callback.status?.onTerminal()
         callback.onComplete(
             finishReason = finishReason,
@@ -373,6 +449,7 @@ internal class TextInferencePath(
             completionTokens = totalTokens,
             durationMs = durationMs,
             ttftMs = ttftMs,
+            generationMs = generationMs,
         )
 
         // Hub Room audit logging parity (SEC-04.9, SEC-04.10)
@@ -390,8 +467,9 @@ internal class TextInferencePath(
                     genDurationMs = (durationMs - ttftMs).coerceAtLeast(0L),
                     coldLoad = false,
                     finishReason = finishReason,
-                    thoughtTier = request.textParams?.thoughtTier,
-                    thoughtBudget = request.textParams?.maxThoughtTokens ?: request.maxThoughtTokens,
+                    thoughtTier = effectiveThoughtTier,
+                    thoughtBudget = maxThoughtTokens,
+                    thoughtAppOverride = isThoughtAppOverride,
                 )
                 val auditLog = InferenceAuditLog(
                     requestId = request.requestId,

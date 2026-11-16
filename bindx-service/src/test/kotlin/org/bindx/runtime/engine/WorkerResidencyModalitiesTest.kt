@@ -39,4 +39,14 @@ class WorkerResidencyModalitiesTest {
         m.clearKind("TEXT")
         assertEquals(listOf(Modality.TEXT_TO_IMAGE, Modality.STT), m.residentModalities(textLoaded = false))
     }
+
+    @Test
+    fun webApiVirtualResidencyIsReportedWithPrefix() {
+        val m = WorkerResidencyMirror().apply {
+            markWebApi("gpt-4o", Modality.TEXT_LLM)
+        }
+        assertEquals(listOf("WEB_API:TEXT_LLM"), m.residentModalities(textLoaded = false))
+        // keptReadyLabel only names on-device models, web API does not appear in keptReadyLabel
+        assertEquals("llama-3-8b kept ready", m.keptReadyLabel("llama-3-8b"))
+    }
 }

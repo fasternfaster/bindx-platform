@@ -124,7 +124,7 @@ class BindXApplication : Application() {
             val dao = database.localModelDao()
             dao.insertModels(cloudModels)
         }
-        return database.localModelDao().getAllModels()
+        return database.localModelDao().getAllIndexedModels()
     }
 
     /**
@@ -138,11 +138,24 @@ class BindXApplication : Application() {
         // and that was 1.2-2.1s per transaction and 445-602 dropped frames. Hold the answer briefly; a caller
         // that genuinely changed the library (an import, a delete) passes force.
         val now = android.os.SystemClock.elapsedRealtime()
+        val dao = database.localModelDao()
         if (!force && now - lastIndexScanAtMs < INDEX_RESCAN_TTL_MS) {
-            return database.localModelDao().getAllModels()
+            val current = dao.getAllIndexedModels()
+            val hasCheckingCloud = current.any {
+                it.isCloud && it.classificationError?.startsWith("Connectivity check", ignoreCase = true) == true
+            }
+            if (hasCheckingCloud) {
+                try {
+                    val cloud = cloudGatewayBridge.fetchCloudModels()
+                    if (cloud.isNotEmpty()) {
+                        dao.insertModels(cloud)
+                        return dao.getAllIndexedModels()
+                    }
+                } catch (_: Exception) {}
+            }
+            return current
         }
         lastIndexScanAtMs = now
-        val dao = database.localModelDao()
         val prefs = getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
         val schema = prefs.getInt(PREFS_CLASSIFICATION_SCHEMA, 0)
         val indexed = dao.getAllIndexedModels()
@@ -160,7 +173,7 @@ class BindXApplication : Application() {
                 dao.insertModels(cloud)
             }
         } catch (_: Exception) {}
-        return dao.getAllModels()
+        return dao.getAllIndexedModels()
     }
 
     private var lastIndexScanAtMs = 0L

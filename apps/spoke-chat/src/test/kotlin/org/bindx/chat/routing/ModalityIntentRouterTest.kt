@@ -24,4 +24,25 @@ class ModalityIntentRouterTest {
         val decision = ModalityIntentRouter.analyze("/image a cat", hasImageAttachment = false, hubClient = null)
         assertTrue(decision is RoutingDecision.MissingCapability)
     }
+
+    @Test
+    fun cachedCapabilityFlagsBypassHubClientIpc() {
+        val imageDecision = ModalityIntentRouter.analyze(
+            prompt = "/image a cat",
+            hasImageAttachment = false,
+            hubClient = null,
+            hasVisionCapability = false,
+            hasImageGenCapability = true,
+        )
+        assertTrue(imageDecision is RoutingDecision.Delegate)
+
+        val visionDecision = ModalityIntentRouter.analyze(
+            prompt = "describe this",
+            hasImageAttachment = true,
+            hubClient = null,
+            hasVisionCapability = true,
+            hasImageGenCapability = false,
+        )
+        assertTrue(visionDecision is RoutingDecision.DirectText)
+    }
 }

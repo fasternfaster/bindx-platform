@@ -122,15 +122,17 @@ internal fun ModelCoreGenerationKnobs(
         ImportantLockRow(checked = maxTokensImportant, onCheckedChange = onMaxTokensImportantChange)
     }
 
-    if (showThinking) ThinkingTierRow(
-        tier = thinkingTier,
-        onTierChange = onThinkingTierChange,
-        customTokens = thinkingCustom,
-        onCustomTokensChange = onThinkingCustomChange,
-        contextTokens = contextTokens,
-        important = thinkingImportant,
-        onImportantChange = onThinkingImportantChange,
-    )
+    if (showThinking) {
+        ThinkingTierRow(
+            tier = thinkingTier,
+            onTierChange = onThinkingTierChange,
+            customTokens = thinkingCustom,
+            onCustomTokensChange = onThinkingCustomChange,
+            contextTokens = contextTokens,
+            important = thinkingImportant,
+            onImportantChange = onThinkingImportantChange,
+        )
+    }
 }
 
 /** Creativity, top-k, and top-p. The sheet section supplies the collapse. */
@@ -222,65 +224,67 @@ internal fun ModelSamplingParameterKnobs(
             ImportantLockRow(checked = temperatureImportant, onCheckedChange = onTemperatureImportantChange)
         }
 
-        if (showTopK) Column {
-            TuningKnobLabel(
-                title = "Word choice variety",
-                valueText = "${topK.toInt()}",
-                help = "How many word options the model considers",
-                technicalAlias = "top_k",
-                onValueClick = {
-                    val raw = topKEntry.takeBadgeTap(topK.toInt().toString())
-                    if (raw != null) {
+        if (showTopK) {
+            Column {
+                TuningKnobLabel(
+                    title = "Word choice variety",
+                    valueText = "${topK.toInt()}",
+                    help = "How many word options the model considers",
+                    technicalAlias = "top_k",
+                    onValueClick = {
+                        val raw = topKEntry.takeBadgeTap(topK.toInt().toString())
+                        if (raw != null) {
+                            parseExactInt(raw, ModelTuningPrefs.TOP_K_MIN, ModelTuningPrefs.TOP_K_MAX)
+                                ?.let { onTopKChange(it.toFloat()) }
+                        }
+                    },
+                )
+                KnobExactField(
+                    entry = topKEntry,
+                    current = topK.toInt().toString(),
+                    label = "Options",
+                    accent = Color(0xFFFFA726),
+                    decimal = false,
+                    onCommit = { raw ->
                         parseExactInt(raw, ModelTuningPrefs.TOP_K_MIN, ModelTuningPrefs.TOP_K_MAX)
                             ?.let { onTopKChange(it.toFloat()) }
-                    }
-                },
-            )
-            KnobExactField(
-                entry = topKEntry,
-                current = topK.toInt().toString(),
-                label = "Options",
-                accent = Color(0xFFFFA726),
-                decimal = false,
-                onCommit = { raw ->
-                    parseExactInt(raw, ModelTuningPrefs.TOP_K_MIN, ModelTuningPrefs.TOP_K_MAX)
-                        ?.let { onTopKChange(it.toFloat()) }
-                },
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = {
-                        onTopKChange((topK - 1f).coerceIn(ModelTuningPrefs.TOP_K_MIN.toFloat(), ModelTuningPrefs.TOP_K_MAX.toFloat()))
                     },
-                    enabled = topK > ModelTuningPrefs.TOP_K_MIN.toFloat(),
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    Icon(Icons.Default.Remove, contentDescription = "Decrease top-k", tint = Color.LightGray)
-                }
-                Slider(
-                    value = topK,
-                    onValueChange = { onTopKChange(kotlin.math.round(it)) },
-                    valueRange = ModelTuningPrefs.TOP_K_MIN.toFloat()..ModelTuningPrefs.TOP_K_MAX.toFloat(),
-                    modifier = Modifier.weight(1f),
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color(0xFFFFA726),
-                        activeTrackColor = Color(0xFFFFA726),
-                    ),
                 )
-                IconButton(
-                    onClick = {
-                        onTopKChange((topK + 1f).coerceIn(ModelTuningPrefs.TOP_K_MIN.toFloat(), ModelTuningPrefs.TOP_K_MAX.toFloat()))
-                    },
-                    enabled = topK < ModelTuningPrefs.TOP_K_MAX.toFloat(),
-                    modifier = Modifier.size(32.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "Increase top-k", tint = Color.LightGray)
+                    IconButton(
+                        onClick = {
+                            onTopKChange((topK - 1f).coerceIn(ModelTuningPrefs.TOP_K_MIN.toFloat(), ModelTuningPrefs.TOP_K_MAX.toFloat()))
+                        },
+                        enabled = topK > ModelTuningPrefs.TOP_K_MIN.toFloat(),
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(Icons.Default.Remove, contentDescription = "Decrease top-k", tint = Color.LightGray)
+                    }
+                    Slider(
+                        value = topK,
+                        onValueChange = { onTopKChange(kotlin.math.round(it)) },
+                        valueRange = ModelTuningPrefs.TOP_K_MIN.toFloat()..ModelTuningPrefs.TOP_K_MAX.toFloat(),
+                        modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color(0xFFFFA726),
+                            activeTrackColor = Color(0xFFFFA726),
+                        ),
+                    )
+                    IconButton(
+                        onClick = {
+                            onTopKChange((topK + 1f).coerceIn(ModelTuningPrefs.TOP_K_MIN.toFloat(), ModelTuningPrefs.TOP_K_MAX.toFloat()))
+                        },
+                        enabled = topK < ModelTuningPrefs.TOP_K_MAX.toFloat(),
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Increase top-k", tint = Color.LightGray)
+                    }
                 }
+                Text("Default: $defaultTopK$defaultSuffix", fontSize = 11.sp, color = Color.Gray)
             }
-            Text("Default: $defaultTopK$defaultSuffix", fontSize = 11.sp, color = Color.Gray)
         }
 
         Column {

@@ -1,9 +1,9 @@
 package org.bindx.manager.cloud
 
+import java.net.InetAddress
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.InetAddress
 
 class EndpointSecurityValidatorTest {
 

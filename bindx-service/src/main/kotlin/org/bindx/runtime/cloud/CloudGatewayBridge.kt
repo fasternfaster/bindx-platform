@@ -7,6 +7,7 @@ import android.content.ServiceConnection
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -15,7 +16,6 @@ import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceRequest
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.json.JSONArray
-import kotlin.coroutines.resume
 
 /**
  * Connects :bindx-service to :bindx-ui's CloudGatewayService across BIND_CLOUD signature bridge
@@ -30,6 +30,7 @@ open class CloudGatewayBridge(private val context: Context) {
     }
 
     private val bindMutex = Mutex()
+
     @Volatile private var boundService: IBindXService? = null
     private var activeConnection: ServiceConnection? = null
 
@@ -156,7 +157,7 @@ open class CloudGatewayBridge(private val context: Context) {
                         apiProtocol = obj.optString("protocol", ""),
                         supportsReasoning = obj.optBoolean("supportsReasoning", false),
                         modalitySource = obj.optString("modalitySource", "DEFAULT_TEXT"),
-                    )
+                    ),
                 )
             }
         } catch (e: Exception) {

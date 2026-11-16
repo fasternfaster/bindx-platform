@@ -147,10 +147,10 @@ class ApiModelMetadataParserTest {
         assertTrue(gemma.supportedModalities.contains(Modality.TEXT_LLM))
         // Gemma 4 Omni model must have vision and audio/stt capability (marked unconfirmed '?' awaiting probe)
         assertTrue(
-            gemma.supportedModalities.contains("VISION?") || gemma.supportedModalities.contains("VISION")
+            gemma.supportedModalities.contains("VISION?") || gemma.supportedModalities.contains("VISION"),
         )
         assertTrue(
-            gemma.supportedModalities.contains("STT?") || gemma.supportedModalities.contains("STT")
+            gemma.supportedModalities.contains("STT?") || gemma.supportedModalities.contains("STT"),
         )
         // Must NEVER be falsely classified as Image Generation (diffusion)
         assertFalse(gemma.supportedModalities.contains("IMAGE_GEN"))

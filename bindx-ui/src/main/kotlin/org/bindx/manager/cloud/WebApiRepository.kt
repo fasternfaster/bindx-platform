@@ -24,7 +24,7 @@ class WebApiRepository(
         "bindx_web_api_endpoints",
         masterKey,
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
     )
 
     private val _endpoints = MutableStateFlow<List<WebApiEndpoint>>(loadEndpoints())

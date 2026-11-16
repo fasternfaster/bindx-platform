@@ -274,7 +274,9 @@ fun BenchmarkCandidateDropdownSelector(
                                                     )
                                                 }
                                             }
-                                        } else null,
+                                        } else {
+                                            null
+                                        },
                                     )
                                 }
                         }

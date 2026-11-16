@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -38,6 +39,9 @@ fun ChatTopAppBar(
     isCloudAudioDegraded: Boolean = false,
     hasLocalTts: Boolean = false,
     hasLocalStt: Boolean = false,
+    isCloudModel: Boolean = false,
+    isCloudChecking: Boolean = false,
+    isCloudConnected: Boolean = true,
     onOpenSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -84,6 +88,39 @@ fun ChatTopAppBar(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
+                        if (isCloudModel) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            val cloudBg = when {
+                                isCloudChecking -> Color(0xFFFFB74D).copy(alpha = 0.15f)
+                                isCloudConnected -> Color(0xFF10283A)
+                                else -> Color(0xFF3E1A1A)
+                            }
+                            val cloudBorder = when {
+                                isCloudChecking -> Color(0xFFFFB74D).copy(alpha = 0.5f)
+                                isCloudConnected -> Color(0xFF1E88E5)
+                                else -> Color(0xFFE53935)
+                            }
+                            val cloudTint = Color.White
+                            val cloudDesc = when {
+                                isCloudChecking -> "Cloud Checking"
+                                isCloudConnected -> "Cloud Connected"
+                                else -> "Cloud Degraded"
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = cloudBg,
+                                border = BorderStroke(1.dp, cloudBorder),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Cloud,
+                                    contentDescription = cloudDesc,
+                                    tint = cloudTint,
+                                    modifier = Modifier
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                        .size(12.dp),
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.width(4.dp))
                         if (!isHubInstalled) {
                             Surface(

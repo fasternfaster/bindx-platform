@@ -26,7 +26,12 @@ enum class ParkingModality(
 
         fun fromHubCode(code: String?): ParkingModality? {
             if (code.isNullOrBlank()) return null
-            val key = code.trim().uppercase().replace('-', '_').replace(' ', '_')
+            val raw = if (code.startsWith("WEB_API:", ignoreCase = true)) {
+                code.substring("WEB_API:".length)
+            } else {
+                code
+            }
+            val key = raw.trim().uppercase().replace('-', '_').replace(' ', '_')
             return when (key) {
                 "TEXT_LLM", "TEXT", "TEXT_GENERATION", "LLM" -> TEXT
                 "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE" -> IMAGE
@@ -55,6 +60,8 @@ data class ResidentModalitySlot(
     val isSwapSource: Boolean = false,
     /** Served by the one resident multimodal model: drawn inside its white border (EPIC_MULTIMODAL_UX). */
     val coupled: Boolean = false,
+    /** Modality served by a Web API provider (not resident in device RAM): drawn with blue outline. */
+    val isWebApi: Boolean = false,
 )
 
 /**

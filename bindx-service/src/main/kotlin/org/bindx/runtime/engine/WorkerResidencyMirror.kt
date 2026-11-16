@@ -59,6 +59,21 @@ class WorkerResidencyMirror {
      */
     companion object {
         const val COUPLED_PREFIX = "COUPLED:"
+        const val WEB_API_PREFIX = "WEB_API:"
+    }
+
+    /** Web API model currently selected / active. */
+    val webApiModelId = AtomicReference<String?>(null)
+    val webApiModality = AtomicReference<String?>(null)
+
+    fun markWebApi(modelId: String, modality: String) {
+        webApiModelId.set(modelId)
+        webApiModality.set(modality.ifBlank { Modality.TEXT_LLM })
+    }
+
+    fun clearWebApi() {
+        webApiModelId.set(null)
+        webApiModality.set(null)
     }
 
     fun residentModalities(textLoaded: Boolean): List<String> = buildList {
@@ -66,6 +81,11 @@ class WorkerResidencyMirror {
         if (image.get()) add(Modality.TEXT_TO_IMAGE)
         if (stt.get()) add(Modality.STT)
         if (tts.get()) add(Modality.TTS)
+        val cloudModel = webApiModelId.get()
+        if (cloudModel != null) {
+            val mod = webApiModality.get() ?: Modality.TEXT_LLM
+            add("$WEB_API_PREFIX$mod")
+        }
     }
 
     /**
@@ -98,5 +118,6 @@ class WorkerResidencyMirror {
         tts.set(false)
         image.set(false)
         imageModelId.set(null)
+        clearWebApi()
     }
 }

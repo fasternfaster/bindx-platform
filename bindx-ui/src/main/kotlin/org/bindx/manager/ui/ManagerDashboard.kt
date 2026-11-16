@@ -553,7 +553,9 @@ fun ManagerDashboard(
         }
         val apiMatch = if (!pendingModelId.isNullOrBlank()) {
             app.webApiRepo.registeredModels.value.firstOrNull { it.modelId == pendingModelId }
-        } else null
+        } else {
+            null
+        }
         if (apiMatch != null) {
             currentTab = ManagerTab.API
             openApiModelDetails = apiMatch

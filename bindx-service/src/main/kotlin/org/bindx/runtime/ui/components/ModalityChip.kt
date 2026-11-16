@@ -227,6 +227,7 @@ fun ModalityChip(
                         fontSize = fontSize,
                     )
                 }
+
                 ModalityTags.ModalityStatus.FAILED -> {
                     Text(
                         text = " ✗",
@@ -235,6 +236,7 @@ fun ModalityChip(
                         fontSize = fontSize,
                     )
                 }
+
                 else -> {}
             }
         }
@@ -300,6 +302,7 @@ fun MultimodalBadge(
                                 modifier = Modifier.padding(start = 1.dp),
                             )
                         }
+
                         ModalityTags.ModalityStatus.FAILED -> {
                             Text(
                                 text = "✗",
@@ -309,6 +312,7 @@ fun MultimodalBadge(
                                 modifier = Modifier.padding(start = 1.dp),
                             )
                         }
+
                         else -> {}
                     }
                 }

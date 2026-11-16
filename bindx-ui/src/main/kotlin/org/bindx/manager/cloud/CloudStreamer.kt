@@ -154,9 +154,11 @@ class CloudStreamer(
                     reqBuilder.addHeader("x-api-key", apiKey)
                     reqBuilder.addHeader("anthropic-version", "2023-06-01")
                 }
+
                 ApiProtocol.GEMINI -> {
                     reqBuilder.addHeader("x-goog-api-key", apiKey)
                 }
+
                 ApiProtocol.OPENAI_CHAT, ApiProtocol.OPENAI_RESPONSES -> {
                     reqBuilder.addHeader("Authorization", "Bearer $apiKey")
                 }
@@ -211,7 +213,11 @@ class CloudStreamer(
                         if (response.code in listOf(502, 503, 504)) {
                             onTimeoutOrFailure?.invoke()
                         }
-                        val errorBody = try { response.body?.string() } catch (_: Exception) { null }
+                        val errorBody = try {
+                            response.body?.string()
+                        } catch (_: Exception) {
+                            null
+                        }
                         val errorMsg = parseHttpError(response.code, response.message, errorBody)
                         try {
                             writer.writeError(response.code, errorMsg)
@@ -226,18 +232,26 @@ class CloudStreamer(
                     val contentType = response.header("Content-Type", "")?.lowercase() ?: ""
                     if (contentType.contains("audio") || contentType.contains("octet-stream")) {
                         val durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
+                        var audioBytesCount = 0
                         try {
                             val audioBytes = response.body?.bytes() ?: ByteArray(0)
+                            audioBytesCount = audioBytes.size
                             if (audioBytes.isNotEmpty()) {
-                                try {
-                                    callback.onAudioChunk(audioBytes, 16000)
-                                } catch (_: Exception) {}
+                                writer.writeRaw("data:audio/wav;base64,")
                                 val b64Audio = java.util.Base64.getEncoder().encodeToString(audioBytes)
-                                writer.writeRaw("data:audio/wav;base64,$b64Audio")
+                                val chunkSize = 16384
+                                var offset = 0
+                                while (offset < b64Audio.length) {
+                                    val end = (offset + chunkSize).coerceAtMost(b64Audio.length)
+                                    writer.writeRaw(b64Audio.substring(offset, end))
+                                    offset = end
+                                }
                             }
                             writer.close()
                         } catch (e: Exception) {
-                            try { writer.close() } catch (_: Exception) {}
+                            try {
+                                writer.close()
+                            } catch (_: Exception) {}
                             TokenPipeHelper.closePipe(writePipe)
                             callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "Audio stream error")
                             return
@@ -247,7 +261,15 @@ class CloudStreamer(
                         try {
                             callback.onStatusUpdate(InferenceStatus.IDLE, statusDetail, durationMs)
                         } catch (_: Exception) {}
-                        val stats = InferenceStats("STOP", (prompt.length / 4).coerceAtLeast(1), 1, durationMs, ttftMs = durationMs)
+                        val audioTokens = (audioBytesCount / 1024).coerceAtLeast(1)
+                        val stats = InferenceStats(
+                            finishReason = "STOP",
+                            promptTokens = (prompt.length / 4).coerceAtLeast(1),
+                            completionTokens = audioTokens,
+                            durationMs = durationMs,
+                            ttftMs = durationMs,
+                            generationMs = durationMs,
+                        )
                         callback.onComplete(stats)
                         return
                     }
@@ -257,6 +279,7 @@ class CloudStreamer(
                     var firstTokenEmitted = false
                     var promptTokens = (prompt.length / 4).coerceAtLeast(1)
                     var finishReason = "STOP"
+                    var inReasoningBlock = false
 
                     response.body?.source()?.let { source ->
                         val durationMs: Long
@@ -275,7 +298,7 @@ class CloudStreamer(
                                     if (delta.completionTokens > 0) totalTokens = delta.completionTokens
                                     if (delta.finishReason != null) finishReason = delta.finishReason
 
-                                    if (delta.text.isNotEmpty()) {
+                                    if (delta.reasoning.isNotEmpty() || delta.text.isNotEmpty()) {
                                         if (!firstTokenEmitted) {
                                             firstTokenEmitted = true
                                             ttftMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
@@ -284,10 +307,30 @@ class CloudStreamer(
                                                 callback.onStatusUpdate(InferenceStatus.GENERATING, statusDetail, ttftMs)
                                             } catch (_: Exception) {}
                                         }
-                                        totalTokens++
-                                        writer.writeRaw(delta.text)
+                                        val chunkBuilder = StringBuilder()
+                                        if (delta.reasoning.isNotEmpty()) {
+                                            if (!inReasoningBlock) {
+                                                chunkBuilder.append("<think>\n")
+                                                inReasoningBlock = true
+                                            }
+                                            chunkBuilder.append(delta.reasoning)
+                                            totalTokens++
+                                        }
+                                        if (delta.text.isNotEmpty()) {
+                                            if (inReasoningBlock) {
+                                                chunkBuilder.append("\n</think>\n")
+                                                inReasoningBlock = false
+                                            }
+                                            chunkBuilder.append(delta.text)
+                                            totalTokens++
+                                        }
+                                        writer.writeRaw(chunkBuilder.toString())
                                     }
                                 }
+                            }
+                            if (inReasoningBlock && !call.isCanceled()) {
+                                writer.writeRaw("\n</think>\n")
+                                inReasoningBlock = false
                             }
                             if (call.isCanceled()) {
                                 writer.close()
@@ -366,6 +409,7 @@ class CloudStreamer(
                     "$base/v1beta/models/$modelId:streamGenerateContent$keyParam"
                 }
             }
+
             ApiProtocol.OPENAI_CHAT -> {
                 val base = if (cleanBase.endsWith("/v1")) cleanBase.removeSuffix("/v1") else cleanBase
                 if (modality.equals("TTS", ignoreCase = true) || modality.equals("TEXT_TO_SPEECH", ignoreCase = true)) {
@@ -374,10 +418,12 @@ class CloudStreamer(
                     "$base/v1/chat/completions"
                 }
             }
+
             ApiProtocol.OPENAI_RESPONSES -> {
                 val base = if (cleanBase.endsWith("/v1")) cleanBase.removeSuffix("/v1") else cleanBase
                 "$base/v1/responses"
             }
+
             ApiProtocol.ANTHROPIC_MESSAGES -> {
                 val base = if (cleanBase.endsWith("/v1")) cleanBase.removeSuffix("/v1") else cleanBase
                 "$base/v1/messages"
@@ -430,20 +476,24 @@ class CloudStreamer(
         val array = JSONArray()
         val effectiveSystem = systemPrompt?.trim()
         if (!effectiveSystem.isNullOrEmpty()) {
-            array.put(JSONObject().apply {
-                put("role", "system")
-                put("content", effectiveSystem)
-            })
+            array.put(
+                JSONObject().apply {
+                    put("role", "system")
+                    put("content", effectiveSystem)
+                },
+            )
         }
         val turns = parseSpokeTurns(prompt)
         if (turns.isNotEmpty()) {
             for (turn in turns) {
                 // If effectiveSystem was already set at top-level, skip duplicate system turns
                 if (!effectiveSystem.isNullOrEmpty() && turn.first == "system") continue
-                array.put(JSONObject().apply {
-                    put("role", turn.first)
-                    put("content", turn.second)
-                })
+                array.put(
+                    JSONObject().apply {
+                        put("role", turn.first)
+                        put("content", turn.second)
+                    },
+                )
             }
         } else {
             val clean = prompt.trim()
@@ -453,30 +503,38 @@ class CloudStreamer(
                     val sysPart = rem.substringBefore("\n\n").trim()
                     val userPart = rem.substringAfter("\n\n").trim()
                     if (array.length() == 0 && sysPart.isNotEmpty()) {
-                        array.put(JSONObject().apply {
-                            put("role", "system")
-                            put("content", sysPart)
-                        })
+                        array.put(
+                            JSONObject().apply {
+                                put("role", "system")
+                                put("content", sysPart)
+                            },
+                        )
                     }
                     if (userPart.isNotEmpty()) {
-                        array.put(JSONObject().apply {
-                            put("role", "user")
-                            put("content", userPart)
-                        })
+                        array.put(
+                            JSONObject().apply {
+                                put("role", "user")
+                                put("content", userPart)
+                            },
+                        )
                     }
                 } else {
                     if (array.length() == 0) {
-                        array.put(JSONObject().apply {
-                            put("role", "system")
-                            put("content", rem)
-                        })
+                        array.put(
+                            JSONObject().apply {
+                                put("role", "system")
+                                put("content", rem)
+                            },
+                        )
                     }
                 }
             } else if (clean.isNotEmpty()) {
-                array.put(JSONObject().apply {
-                    put("role", "user")
-                    put("content", clean)
-                })
+                array.put(
+                    JSONObject().apply {
+                        put("role", "user")
+                        put("content", clean)
+                    },
+                )
             }
         }
 
@@ -492,10 +550,12 @@ class CloudStreamer(
         if (!hasNonSystem) {
             val fallbackText = prompt.removePrefix("System: ").substringAfter("\n\n", "").trim()
                 .ifEmpty { prompt.trim().ifEmpty { "Hello" } }
-            array.put(JSONObject().apply {
-                put("role", "user")
-                put("content", fallbackText)
-            })
+            array.put(
+                JSONObject().apply {
+                    put("role", "user")
+                    put("content", fallbackText)
+                },
+            )
         }
 
         if (images.isNotEmpty()) {
@@ -509,36 +569,50 @@ class CloudStreamer(
             }
             if (targetIdx == -1) {
                 targetIdx = array.length()
-                array.put(JSONObject().apply {
-                    put("role", "user")
-                    put("content", "")
-                })
+                array.put(
+                    JSONObject().apply {
+                        put("role", "user")
+                        put("content", "")
+                    },
+                )
             }
             val targetObj = array.getJSONObject(targetIdx)
             val existingContent = targetObj.optString("content", "")
             val contentArray = JSONArray()
             if (existingContent.isNotEmpty()) {
-                contentArray.put(JSONObject().apply {
-                    put("type", "text")
-                    put("text", existingContent)
-                })
+                contentArray.put(
+                    JSONObject().apply {
+                        put("type", "text")
+                        put("text", existingContent)
+                    },
+                )
             }
             for (img in images) {
-                contentArray.put(JSONObject().apply {
-                    put("type", "image_url")
-                    put("image_url", JSONObject().apply {
-                        put("url", "data:${img.mimeType};base64,${img.base64Data}")
-                    })
-                })
+                contentArray.put(
+                    JSONObject().apply {
+                        put("type", "image_url")
+                        put(
+                            "image_url",
+                            JSONObject().apply {
+                                put("url", "data:${img.mimeType};base64,${img.base64Data}")
+                            },
+                        )
+                    },
+                )
             }
             for (audio in audios) {
-                contentArray.put(JSONObject().apply {
-                    put("type", "input_audio")
-                    put("input_audio", JSONObject().apply {
-                        put("data", audio.base64Data)
-                        put("format", audio.format)
-                    })
-                })
+                contentArray.put(
+                    JSONObject().apply {
+                        put("type", "input_audio")
+                        put(
+                            "input_audio",
+                            JSONObject().apply {
+                                put("data", audio.base64Data)
+                                put("format", audio.format)
+                            },
+                        )
+                    },
+                )
             }
             targetObj.put("content", contentArray)
         } else if (audios.isNotEmpty()) {
@@ -552,28 +626,37 @@ class CloudStreamer(
             }
             if (targetIdx == -1) {
                 targetIdx = array.length()
-                array.put(JSONObject().apply {
-                    put("role", "user")
-                    put("content", "")
-                })
+                array.put(
+                    JSONObject().apply {
+                        put("role", "user")
+                        put("content", "")
+                    },
+                )
             }
             val targetObj = array.getJSONObject(targetIdx)
             val existingContent = targetObj.optString("content", "")
             val contentArray = JSONArray()
             if (existingContent.isNotEmpty()) {
-                contentArray.put(JSONObject().apply {
-                    put("type", "text")
-                    put("text", existingContent)
-                })
+                contentArray.put(
+                    JSONObject().apply {
+                        put("type", "text")
+                        put("text", existingContent)
+                    },
+                )
             }
             for (audio in audios) {
-                contentArray.put(JSONObject().apply {
-                    put("type", "input_audio")
-                    put("input_audio", JSONObject().apply {
-                        put("data", audio.base64Data)
-                        put("format", audio.format)
-                    })
-                })
+                contentArray.put(
+                    JSONObject().apply {
+                        put("type", "input_audio")
+                        put(
+                            "input_audio",
+                            JSONObject().apply {
+                                put("data", audio.base64Data)
+                                put("format", audio.format)
+                            },
+                        )
+                    },
+                )
             }
             targetObj.put("content", contentArray)
         }
@@ -671,190 +754,281 @@ class CloudStreamer(
                 if (maxTokens != null && maxTokens > 0) put("max_tokens", maxTokens)
                 if (temperature != null) put("temperature", temperature)
                 if (topP != null) put("top_p", topP)
-                if (thoughtTier != null) {
-                    val effort = when (thoughtTier.lowercase()) {
-                        "low" -> "low"
-                        "med", "medium" -> "medium"
-                        "high" -> "high"
-                        else -> null
-                    }
-                    if (effort != null) put("reasoning_effort", effort)
+                val normalizedTier = thoughtTier?.lowercase(Locale.US)
+                val isThinkingOff = normalizedTier == "off" || normalizedTier == "none" || maxThoughtTokens == 0
+                val effort = when {
+                    isThinkingOff -> "none"
+                    normalizedTier == "low" -> "low"
+                    normalizedTier == "med" || normalizedTier == "medium" -> "medium"
+                    normalizedTier == "high" -> "high"
+                    else -> null
+                }
+                if (effort != null) put("reasoning_effort", effort)
+                if (isThinkingOff) {
+                    put("chat_template_kwargs", JSONObject().apply { put("enable_thinking", false) })
+                    put("thinking_budget_tokens", 0)
+                } else if (maxThoughtTokens != null && maxThoughtTokens > 0) {
+                    put("chat_template_kwargs", JSONObject().apply { put("enable_thinking", true) })
+                    put("thinking_budget_tokens", maxThoughtTokens)
+                } else if (maxThoughtTokens != null && maxThoughtTokens < 0) {
+                    put("chat_template_kwargs", JSONObject().apply { put("enable_thinking", true) })
                 }
             }
-        ApiProtocol.OPENAI_RESPONSES -> JSONObject().apply {
-            put("model", modelId)
-            put("stream", true)
-            if (!systemPrompt.isNullOrBlank()) put("instructions", systemPrompt)
-            put("input", formatOpenAiMessages(prompt, null, images))
-            if (maxTokens != null && maxTokens > 0) put("max_output_tokens", maxTokens)
-            if (temperature != null) put("temperature", temperature)
-            if (topP != null) put("top_p", topP)
-            val effort = when (thoughtTier?.lowercase()) {
-                "low" -> "low"
-                "med", "medium" -> "medium"
-                "high" -> "high"
-                else -> if (maxThoughtTokens != null && maxThoughtTokens > 0) "medium" else null
-            }
-            if (effort != null) {
-                put("reasoning", JSONObject().apply { put("effort", effort) })
-            }
-        }
-        ApiProtocol.ANTHROPIC_MESSAGES -> JSONObject().apply {
-            put("model", modelId)
-            put("stream", true)
-            val baseMaxTokens = if (maxTokens != null && maxTokens > 0) maxTokens else 4096
-            if (!systemPrompt.isNullOrBlank()) put("system", systemPrompt)
-            val messagesArray = JSONArray()
-            val turns = parseSpokeTurns(prompt)
-            if (turns.isNotEmpty()) {
-                for (turn in turns) {
-                    if (turn.first == "user" || turn.first == "assistant") {
-                        messagesArray.put(JSONObject().apply {
-                            put("role", turn.first)
-                            put("content", turn.second)
-                        })
-                    }
-                }
-            } else {
-                val clean = prompt.removePrefix("System: ").substringAfter("\n\n", "").trim()
-                    .ifEmpty { prompt.trim().ifEmpty { "Hello" } }
-                messagesArray.put(JSONObject().apply {
-                    put("role", "user")
-                    put("content", clean)
-                })
-            }
-            if (messagesArray.length() == 0) {
-                val fallbackText = prompt.removePrefix("System: ").substringAfter("\n\n", "").trim()
-                    .ifEmpty { prompt.trim().ifEmpty { "Hello" } }
-                messagesArray.put(JSONObject().apply {
-                    put("role", "user")
-                    put("content", fallbackText)
-                })
-            }
-            if (images.isNotEmpty()) {
-                var targetIdx = -1
-                for (i in messagesArray.length() - 1 downTo 0) {
-                    val role = messagesArray.optJSONObject(i)?.optString("role")
-                    if (role == "user") {
-                        targetIdx = i
-                        break
-                    }
-                }
-                if (targetIdx != -1) {
-                    val targetObj = messagesArray.getJSONObject(targetIdx)
-                    val existingContent = targetObj.optString("content", "")
-                    val contentArray = JSONArray()
-                    if (existingContent.isNotEmpty()) {
-                        contentArray.put(JSONObject().apply {
-                            put("type", "text")
-                            put("text", existingContent)
-                        })
-                    }
-                    for (img in images) {
-                        contentArray.put(JSONObject().apply {
-                            put("type", "image")
-                            put("source", JSONObject().apply {
-                                put("type", "base64")
-                                put("media_type", img.mimeType)
-                                put("data", img.base64Data)
-                            })
-                        })
-                    }
-                    targetObj.put("content", contentArray)
-                }
-            }
-            put("messages", messagesArray)
 
-            if (maxThoughtTokens != null && maxThoughtTokens > 0) {
-                put("thinking", JSONObject().apply {
-                    put("type", "enabled")
-                    put("budget_tokens", maxThoughtTokens)
-                })
-                put("max_tokens", if (baseMaxTokens <= maxThoughtTokens) maxThoughtTokens + 2048 else baseMaxTokens)
-            } else {
-                put("max_tokens", baseMaxTokens)
+            ApiProtocol.OPENAI_RESPONSES -> JSONObject().apply {
+                put("model", modelId)
+                put("stream", true)
+                if (!systemPrompt.isNullOrBlank()) put("instructions", systemPrompt)
+                put("input", formatOpenAiMessages(prompt, null, images))
+                if (maxTokens != null && maxTokens > 0) put("max_output_tokens", maxTokens)
                 if (temperature != null) put("temperature", temperature)
-            }
-            if (topP != null) put("top_p", topP)
-            if (topK != null && topK > 0) put("top_k", topK)
-        }
-        ApiProtocol.GEMINI -> JSONObject().apply {
-            val turns = parseSpokeTurns(prompt)
-            val contentsArray = JSONArray()
-            var extractedSystem: String? = systemPrompt?.trim()?.takeIf { it.isNotEmpty() }
+                if (topP != null) put("top_p", topP)
+                val normalizedTier = thoughtTier?.lowercase(Locale.US)
+                val isThinkingOff = normalizedTier == "off" || normalizedTier == "none" || maxThoughtTokens == 0
+                val effort = when {
+                    isThinkingOff -> null
 
-            if (turns.isNotEmpty()) {
-                for (turn in turns) {
-                    if (turn.first == "system") {
-                        if (extractedSystem == null) extractedSystem = turn.second
-                    } else {
-                        val role = if (turn.first == "assistant") "model" else "user"
-                        val partObj = JSONObject().apply { put("text", turn.second) }
-                        contentsArray.put(JSONObject().apply {
-                            put("role", role)
-                            put("parts", JSONArray().apply { put(partObj) })
-                        })
-                    }
-                }
-            }
-            if (contentsArray.length() == 0) {
-                val clean = prompt.removePrefix("System: ").substringAfter("\n\n", "").trim()
-                    .ifEmpty { prompt.trim().ifEmpty { "Hello" } }
-                contentsArray.put(JSONObject().apply {
-                    put("role", "user")
-                    put("parts", JSONArray().apply { put(JSONObject().apply { put("text", clean) }) })
-                })
-            }
-            if (images.isNotEmpty()) {
-                var targetItem: JSONObject? = null
-                for (i in contentsArray.length() - 1 downTo 0) {
-                    val item = contentsArray.getJSONObject(i)
-                    if (item.optString("role") == "user") {
-                        targetItem = item
-                        break
-                    }
-                }
-                if (targetItem == null) {
-                    targetItem = JSONObject().apply {
-                        put("role", "user")
-                        put("parts", JSONArray())
-                    }
-                    contentsArray.put(targetItem)
-                }
-                val parts = targetItem.getJSONArray("parts")
-                for (img in images) {
-                    parts.put(JSONObject().apply {
-                        put("inline_data", JSONObject().apply {
-                            put("mime_type", img.mimeType)
-                            put("data", img.base64Data)
-                        })
-                    })
-                }
-            }
-            put("contents", contentsArray)
+                    normalizedTier == "low" -> "low"
 
-            if (!extractedSystem.isNullOrBlank()) {
-                put("system_instruction", JSONObject().apply {
-                    put("parts", JSONArray().apply { put(JSONObject().apply { put("text", extractedSystem) }) })
-                })
+                    normalizedTier == "med" || normalizedTier == "medium" -> "medium"
+
+                    normalizedTier == "high" -> "high"
+
+                    maxThoughtTokens != null && maxThoughtTokens < 0 -> "high"
+
+                    maxThoughtTokens != null && maxThoughtTokens > 0 -> when {
+                        maxThoughtTokens <= 2048 -> "low"
+                        maxThoughtTokens <= 8192 -> "medium"
+                        else -> "high"
+                    }
+
+                    else -> null
+                }
+                if (effort != null) {
+                    put("reasoning", JSONObject().apply { put("effort", effort) })
+                }
             }
-            if (temperature != null || topP != null || topK != null || maxTokens != null) {
-                put("generationConfig", JSONObject().apply {
+
+            ApiProtocol.ANTHROPIC_MESSAGES -> JSONObject().apply {
+                put("model", modelId)
+                put("stream", true)
+                val baseMaxTokens = if (maxTokens != null && maxTokens > 0) maxTokens else 4096
+                if (!systemPrompt.isNullOrBlank()) put("system", systemPrompt)
+                val messagesArray = JSONArray()
+                val turns = parseSpokeTurns(prompt)
+                if (turns.isNotEmpty()) {
+                    for (turn in turns) {
+                        if (turn.first == "user" || turn.first == "assistant") {
+                            messagesArray.put(
+                                JSONObject().apply {
+                                    put("role", turn.first)
+                                    put("content", turn.second)
+                                },
+                            )
+                        }
+                    }
+                } else {
+                    val clean = prompt.removePrefix("System: ").substringAfter("\n\n", "").trim()
+                        .ifEmpty { prompt.trim().ifEmpty { "Hello" } }
+                    messagesArray.put(
+                        JSONObject().apply {
+                            put("role", "user")
+                            put("content", clean)
+                        },
+                    )
+                }
+                if (messagesArray.length() == 0) {
+                    val fallbackText = prompt.removePrefix("System: ").substringAfter("\n\n", "").trim()
+                        .ifEmpty { prompt.trim().ifEmpty { "Hello" } }
+                    messagesArray.put(
+                        JSONObject().apply {
+                            put("role", "user")
+                            put("content", fallbackText)
+                        },
+                    )
+                }
+                if (images.isNotEmpty()) {
+                    var targetIdx = -1
+                    for (i in messagesArray.length() - 1 downTo 0) {
+                        val role = messagesArray.optJSONObject(i)?.optString("role")
+                        if (role == "user") {
+                            targetIdx = i
+                            break
+                        }
+                    }
+                    if (targetIdx != -1) {
+                        val targetObj = messagesArray.getJSONObject(targetIdx)
+                        val existingContent = targetObj.optString("content", "")
+                        val contentArray = JSONArray()
+                        if (existingContent.isNotEmpty()) {
+                            contentArray.put(
+                                JSONObject().apply {
+                                    put("type", "text")
+                                    put("text", existingContent)
+                                },
+                            )
+                        }
+                        for (img in images) {
+                            contentArray.put(
+                                JSONObject().apply {
+                                    put("type", "image")
+                                    put(
+                                        "source",
+                                        JSONObject().apply {
+                                            put("type", "base64")
+                                            put("media_type", img.mimeType)
+                                            put("data", img.base64Data)
+                                        },
+                                    )
+                                },
+                            )
+                        }
+                        targetObj.put("content", contentArray)
+                    }
+                }
+                put("messages", messagesArray)
+
+                val normalizedTier = thoughtTier?.lowercase(Locale.US)
+                val isThinkingOff = normalizedTier == "off" || normalizedTier == "none" || maxThoughtTokens == 0
+                val anthropicBudget = when {
+                    isThinkingOff -> 0
+                    maxThoughtTokens != null && maxThoughtTokens > 0 -> maxThoughtTokens.coerceAtLeast(1024)
+                    maxThoughtTokens != null && maxThoughtTokens < 0 -> 16384
+                    normalizedTier == "low" -> 2048
+                    normalizedTier == "med" || normalizedTier == "medium" -> 8192
+                    normalizedTier == "high" -> 16384
+                    else -> 0
+                }
+                if (anthropicBudget > 0) {
+                    put(
+                        "thinking",
+                        JSONObject().apply {
+                            put("type", "enabled")
+                            put("budget_tokens", anthropicBudget)
+                        },
+                    )
+                    put("max_tokens", if (baseMaxTokens <= anthropicBudget) anthropicBudget + 2048 else baseMaxTokens)
+                } else {
+                    put("max_tokens", baseMaxTokens)
                     if (temperature != null) put("temperature", temperature)
-                    if (topP != null) put("topP", topP)
-                    if (topK != null && topK > 0) put("topK", topK)
-                    if (maxTokens != null && maxTokens > 0) put("maxOutputTokens", maxTokens)
-                })
+                }
+                if (topP != null) put("top_p", topP)
+                if (topK != null && topK > 0) put("top_k", topK)
+            }
+
+            ApiProtocol.GEMINI -> JSONObject().apply {
+                val turns = parseSpokeTurns(prompt)
+                val contentsArray = JSONArray()
+                var extractedSystem: String? = systemPrompt?.trim()?.takeIf { it.isNotEmpty() }
+
+                if (turns.isNotEmpty()) {
+                    for (turn in turns) {
+                        if (turn.first == "system") {
+                            if (extractedSystem == null) extractedSystem = turn.second
+                        } else {
+                            val role = if (turn.first == "assistant") "model" else "user"
+                            val partObj = JSONObject().apply { put("text", turn.second) }
+                            contentsArray.put(
+                                JSONObject().apply {
+                                    put("role", role)
+                                    put("parts", JSONArray().apply { put(partObj) })
+                                },
+                            )
+                        }
+                    }
+                }
+                if (contentsArray.length() == 0) {
+                    val clean = prompt.removePrefix("System: ").substringAfter("\n\n", "").trim()
+                        .ifEmpty { prompt.trim().ifEmpty { "Hello" } }
+                    contentsArray.put(
+                        JSONObject().apply {
+                            put("role", "user")
+                            put("parts", JSONArray().apply { put(JSONObject().apply { put("text", clean) }) })
+                        },
+                    )
+                }
+                if (images.isNotEmpty()) {
+                    var targetItem: JSONObject? = null
+                    for (i in contentsArray.length() - 1 downTo 0) {
+                        val item = contentsArray.getJSONObject(i)
+                        if (item.optString("role") == "user") {
+                            targetItem = item
+                            break
+                        }
+                    }
+                    if (targetItem == null) {
+                        targetItem = JSONObject().apply {
+                            put("role", "user")
+                            put("parts", JSONArray())
+                        }
+                        contentsArray.put(targetItem)
+                    }
+                    val parts = targetItem.getJSONArray("parts")
+                    for (img in images) {
+                        parts.put(
+                            JSONObject().apply {
+                                put(
+                                    "inline_data",
+                                    JSONObject().apply {
+                                        put("mime_type", img.mimeType)
+                                        put("data", img.base64Data)
+                                    },
+                                )
+                            },
+                        )
+                    }
+                }
+                put("contents", contentsArray)
+
+                if (!extractedSystem.isNullOrBlank()) {
+                    put(
+                        "system_instruction",
+                        JSONObject().apply {
+                            put("parts", JSONArray().apply { put(JSONObject().apply { put("text", extractedSystem) }) })
+                        },
+                    )
+                }
+                val normalizedTier = thoughtTier?.lowercase(Locale.US)
+                val isThinkingOff = normalizedTier == "off" || normalizedTier == "none" || maxThoughtTokens == 0
+                val geminiThinkingBudget: Int? = when {
+                    isThinkingOff -> 0
+                    maxThoughtTokens != null && maxThoughtTokens > 0 -> maxThoughtTokens
+                    maxThoughtTokens != null && maxThoughtTokens < 0 -> -1
+                    normalizedTier == "low" -> 2048
+                    normalizedTier == "med" || normalizedTier == "medium" -> 8192
+                    normalizedTier == "high" -> 16384
+                    else -> null
+                }
+                if (temperature != null || topP != null || topK != null || maxTokens != null || geminiThinkingBudget != null) {
+                    put(
+                        "generationConfig",
+                        JSONObject().apply {
+                            if (temperature != null) put("temperature", temperature)
+                            if (topP != null) put("topP", topP)
+                            if (topK != null && topK > 0) put("topK", topK)
+                            if (maxTokens != null && maxTokens > 0) put("maxOutputTokens", maxTokens)
+                            if (geminiThinkingBudget != null) {
+                                put(
+                                    "thinkingConfig",
+                                    JSONObject().apply {
+                                        put("thinkingBudget", geminiThinkingBudget)
+                                        if (geminiThinkingBudget != 0) put("includeThoughts", true)
+                                    },
+                                )
+                            }
+                        },
+                    )
+                }
             }
         }
     }
-}
 
     data class ParsedTokenDelta(
         val text: String,
         val promptTokens: Int = 0,
         val completionTokens: Int = 0,
         val finishReason: String? = null,
+        val reasoning: String = "",
     )
 
     internal fun parseSseData(protocol: ApiProtocol, data: String): ParsedTokenDelta = try {
@@ -862,13 +1036,21 @@ class CloudStreamer(
         when (protocol) {
             ApiProtocol.OPENAI_CHAT -> {
                 var text = ""
+                var reasoning = ""
                 var finishReason: String? = null
                 val choices = json.optJSONArray("choices")
                 if (choices != null && choices.length() > 0) {
                     val choice = choices.getJSONObject(0)
                     val delta = choice.optJSONObject("delta")
-                    if (delta != null && !delta.isNull("content")) {
-                        text = delta.optString("content", "")
+                    if (delta != null) {
+                        if (!delta.isNull("reasoning_content")) {
+                            reasoning = delta.optString("reasoning_content", "")
+                        } else if (!delta.isNull("reasoning")) {
+                            reasoning = delta.optString("reasoning", "")
+                        }
+                        if (!delta.isNull("content")) {
+                            text = delta.optString("content", "")
+                        }
                     }
                     if (choice.has("finish_reason") && !choice.isNull("finish_reason")) {
                         finishReason = choice.optString("finish_reason")
@@ -881,12 +1063,15 @@ class CloudStreamer(
                     pTokens = usage.optInt("prompt_tokens", 0)
                     cTokens = usage.optInt("completion_tokens", 0)
                 }
-                ParsedTokenDelta(text, pTokens, cTokens, finishReason)
+                ParsedTokenDelta(text, pTokens, cTokens, finishReason, reasoning = reasoning)
             }
+
             ApiProtocol.OPENAI_RESPONSES -> {
                 val type = json.optString("type")
                 if (type == "response.output_text.delta") {
                     ParsedTokenDelta(json.optString("delta", ""))
+                } else if (type == "response.reasoning_summary_text.delta" || type == "response.reasoning_text.delta") {
+                    ParsedTokenDelta("", reasoning = json.optString("delta", ""))
                 } else if (type == "response.completed") {
                     val resp = json.optJSONObject("response")
                     val usage = resp?.optJSONObject("usage")
@@ -897,20 +1082,25 @@ class CloudStreamer(
                     ParsedTokenDelta("")
                 }
             }
+
             ApiProtocol.ANTHROPIC_MESSAGES -> {
                 val type = json.optString("type")
                 when (type) {
                     "content_block_delta" -> {
                         val delta = json.optJSONObject("delta")
-                        val text = if (delta?.optString("type") == "text_delta") delta.optString("text", "") else ""
-                        ParsedTokenDelta(text)
+                        val deltaType = delta?.optString("type")
+                        val text = if (deltaType == "text_delta") delta.optString("text", "") else ""
+                        val reasoning = if (deltaType == "thinking_delta") delta.optString("thinking", "") else ""
+                        ParsedTokenDelta(text, reasoning = reasoning)
                     }
+
                     "message_start" -> {
                         val message = json.optJSONObject("message")
                         val usage = message?.optJSONObject("usage")
                         val pTokens = usage?.optInt("input_tokens", 0) ?: 0
                         ParsedTokenDelta("", promptTokens = pTokens)
                     }
+
                     "message_delta" -> {
                         val usage = json.optJSONObject("usage")
                         val cTokens = usage?.optInt("output_tokens", 0) ?: 0
@@ -918,11 +1108,13 @@ class CloudStreamer(
                         val finish = delta?.optString("stop_reason")
                         ParsedTokenDelta("", completionTokens = cTokens, finishReason = finish)
                     }
+
                     else -> ParsedTokenDelta("")
                 }
             }
+
             ApiProtocol.GEMINI -> {
-                val text = extractGeminiToken(data)
+                val (text, reasoning) = extractGeminiParts(data)
                 var pTokens = 0
                 var cTokens = 0
                 val usage = json.optJSONObject("usageMetadata")
@@ -930,14 +1122,14 @@ class CloudStreamer(
                     pTokens = usage.optInt("promptTokenCount", 0)
                     cTokens = usage.optInt("candidatesTokenCount", 0)
                 }
-                ParsedTokenDelta(text, pTokens, cTokens)
+                ParsedTokenDelta(text, pTokens, cTokens, reasoning = reasoning)
             }
         }
     } catch (_: Exception) {
         ParsedTokenDelta("")
     }
 
-    private fun extractGeminiToken(jsonString: String): String = try {
+    private fun extractGeminiParts(jsonString: String): Pair<String, String> = try {
         val json = JSONObject(jsonString)
         val candidates = json.optJSONArray("candidates")
         if (candidates != null && candidates.length() > 0) {
@@ -945,11 +1137,26 @@ class CloudStreamer(
             val content = candidate.optJSONObject("content")
             val parts = content?.optJSONArray("parts")
             if (parts != null && parts.length() > 0) {
-                parts.getJSONObject(0).optString("text", "")
-            } else ""
-        } else ""
+                val textBuilder = StringBuilder()
+                val thoughtBuilder = StringBuilder()
+                for (i in 0 until parts.length()) {
+                    val part = parts.optJSONObject(i) ?: continue
+                    val partText = part.optString("text", "")
+                    if (part.optBoolean("thought", false)) {
+                        thoughtBuilder.append(partText)
+                    } else {
+                        textBuilder.append(partText)
+                    }
+                }
+                Pair(textBuilder.toString(), thoughtBuilder.toString())
+            } else {
+                Pair("", "")
+            }
+        } else {
+            Pair("", "")
+        }
     } catch (_: Exception) {
-        ""
+        Pair("", "")
     }
 
     private fun parseHttpError(code: Int, message: String, errorBody: String?): String {

@@ -125,7 +125,6 @@ fun ModelTuningSheet(
     var apiTts by remember(model.modelId) {
         mutableStateOf(apiCsvTokens.any { it.startsWith("TTS") || it.startsWith("TEXT_TO_SPEECH") } || model.modality == Modality.TTS)
     }
-    var apiReasoning by remember(model.modelId) { mutableStateOf(model.supportsReasoning) }
     val unclassified = !Modality.isUsable(model.modality)
 
     val presetModality = selectedModality.ifBlank { model.modality }
@@ -571,8 +570,6 @@ fun ModelTuningSheet(
                                 onVisionChange = { apiVision = it },
                                 audio = apiAudio,
                                 onAudioChange = { apiAudio = it },
-                                reasoning = apiReasoning,
-                                onReasoningChange = { apiReasoning = it },
                                 tts = apiTts,
                                 onTtsChange = { apiTts = it },
                                 app = app,
@@ -640,7 +637,7 @@ fun ModelTuningSheet(
                                             if (b > 0 && maxTokens < b) maxTokens = b.toFloat()
                                         },
                                         contextTokens = contextSize,
-                                        showThinking = !isCloud || apiReasoning,
+                                        showThinking = true,
                                         thinkingImportant = maxThoughtTokensImportant,
                                         onThinkingImportantChange = { maxThoughtTokensImportant = it },
                                     )
@@ -1014,9 +1011,11 @@ fun ModelTuningSheet(
                                 previousLoaded = lmkd?.loaded ?: contextSize,
                                 flagSet = lmkd != null,
                             )
-                            if (!isCloud) editor
-                                .putInt(ModelTuningPrefs.threadsKey(model.modelId), threadCount.toInt())
-                                .putString(ModelTuningPrefs.accelKey(model.modelId), clampAccelerationForFormat(selectedAccel, modelFormat, ggufGpuAvailable).name)
+                            if (!isCloud) {
+                                editor
+                                    .putInt(ModelTuningPrefs.threadsKey(model.modelId), threadCount.toInt())
+                                    .putString(ModelTuningPrefs.accelKey(model.modelId), clampAccelerationForFormat(selectedAccel, modelFormat, ggufGpuAvailable).name)
+                            }
                             if (ttsDefault != null && !isCloud) {
                                 editor.putString(ModelTuningPrefs.ttsBackendKey(model.modelId), selectedTts)
                             }
@@ -1063,7 +1062,7 @@ fun ModelTuningSheet(
                             }
                             editor.apply()
                             if (isCloud) {
-                                ApiModelOverrides.setCapabilities(app, model.modelId, selectedModality, apiVision, apiAudio, apiReasoning, apiTts)
+                                ApiModelOverrides.setCapabilities(app, model.modelId, selectedModality, apiVision, apiAudio, apiTts)
                             }
 
                             app.getSharedPreferences(SafModelLoader.PREFS_DISABLED_MODELS, Context.MODE_PRIVATE)
@@ -1078,13 +1077,19 @@ fun ModelTuningSheet(
                                     val tStatus = ApiModelOverrides.getProbeStatus(app, model.modelId, "TTS")
                                     val effVStatus = vStatus ?: if (apiVision) {
                                         if (model.modalitiesCsv.contains("VISION?") || model.modalitiesCsv.contains("IMAGE?")) "UNCONFIRMED" else "CONFIRMED"
-                                    } else "UNCONFIRMED"
+                                    } else {
+                                        "UNCONFIRMED"
+                                    }
                                     val effAStatus = aStatus ?: if (apiAudio) {
                                         if (model.modalitiesCsv.contains("STT?") || model.modalitiesCsv.contains("AUDIO?")) "UNCONFIRMED" else "CONFIRMED"
-                                    } else "UNCONFIRMED"
+                                    } else {
+                                        "UNCONFIRMED"
+                                    }
                                     val effTStatus = tStatus ?: if (apiTts) {
                                         if (model.modalitiesCsv.contains("TTS?")) "UNCONFIRMED" else "CONFIRMED"
-                                    } else "UNCONFIRMED"
+                                    } else {
+                                        "UNCONFIRMED"
+                                    }
                                     apiModalitiesCsv(apiVision, apiAudio, effVStatus, effAStatus, apiTts, effTStatus)
                                 } else {
                                     model.modalitiesCsv

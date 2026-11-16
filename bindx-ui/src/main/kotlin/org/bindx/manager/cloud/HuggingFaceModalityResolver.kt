@@ -1,19 +1,19 @@
 package org.bindx.manager.cloud
 
-import org.bindx.core.Modality
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.bindx.core.Modality
 import org.bindx.manager.marketplace.GgufMetadata
 import org.bindx.manager.marketplace.HubSearch
 import org.bindx.manager.marketplace.HuggingFaceMarketplace
 import org.bindx.manager.marketplace.ProjectorHeader
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
-import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Dynamically resolves model capabilities, Hugging Face repository IDs, and modalities by directly
@@ -40,11 +40,11 @@ object HuggingFaceModalityResolver {
 
     // Matches common GGUF/ONNX quantization and fine-tune file suffixes at the end of a model slug
     private val QUANT_SUFFIX_REGEX = Regex(
-        """(?i)[-_.](?:(?:UD-)?I?Q[0-9]_[0-9A-Z_]+|PTQ[0-9]_[0-9A-Z_]+|MXFP4[A-Z0-9_-]*|BF16|F16|F32|FP16|FP8|INT4|INT8|W[0-9]A[0-9]+|GGUF|LITERTLM|ONNX)(?:[-_.].*)?$"""
+        """(?i)[-_.](?:(?:UD-)?I?Q[0-9]_[0-9A-Z_]+|PTQ[0-9]_[0-9A-Z_]+|MXFP4[A-Z0-9_-]*|BF16|F16|F32|FP16|FP8|INT4|INT8|W[0-9]A[0-9]+|GGUF|LITERTLM|ONNX)(?:[-_.].*)?$""",
     )
 
     private val SECONDARY_SUFFIX_REGEX = Regex(
-        """(?i)[-_](?:grpo|dpo|sft|gguf|bnb-4bit|awq|gptq)(?:[-_.].*)?$"""
+        """(?i)[-_](?:grpo|dpo|sft|gguf|bnb-4bit|awq|gptq)(?:[-_.].*)?$""",
     )
 
     /**
@@ -142,21 +142,19 @@ object HuggingFaceModalityResolver {
         null
     }
 
-    private fun verifyRepoExists(repoId: String, hfToken: String?): Boolean {
-        return try {
-            val apiUrl = HubSearch.detailUrl(repoId)
-            val conn = URL(apiUrl).openConnection() as HttpURLConnection
-            conn.requestMethod = "GET"
-            conn.connectTimeout = 3500
-            conn.readTimeout = 3500
-            conn.setRequestProperty("User-Agent", "BindX-Android/1.0")
-            if (!hfToken.isNullOrBlank()) {
-                conn.setRequestProperty("Authorization", "Bearer $hfToken")
-            }
-            conn.responseCode == 200
-        } catch (_: Exception) {
-            false
+    private fun verifyRepoExists(repoId: String, hfToken: String?): Boolean = try {
+        val apiUrl = HubSearch.detailUrl(repoId)
+        val conn = URL(apiUrl).openConnection() as HttpURLConnection
+        conn.requestMethod = "GET"
+        conn.connectTimeout = 3500
+        conn.readTimeout = 3500
+        conn.setRequestProperty("User-Agent", "BindX-Android/1.0")
+        if (!hfToken.isNullOrBlank()) {
+            conn.setRequestProperty("Authorization", "Bearer $hfToken")
         }
+        conn.responseCode == 200
+    } catch (_: Exception) {
+        false
     }
 
     private fun searchHubForBestRepo(query: String, originalModelId: String, hfToken: String?): String? {
@@ -216,8 +214,7 @@ object HuggingFaceModalityResolver {
         }
     }
 
-    private fun normalizeToken(value: String): String =
-        value.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")
+    private fun normalizeToken(value: String): String = value.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")
 
     private suspend fun resolveFromRepo(repoId: String, hfToken: String?): Set<String>? = withContext(Dispatchers.IO) {
         try {

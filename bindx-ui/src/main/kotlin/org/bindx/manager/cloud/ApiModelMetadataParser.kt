@@ -1,19 +1,19 @@
 package org.bindx.manager.cloud
 
+import java.util.Locale
 import org.bindx.core.Modality
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.Locale
 
 /**
  * Metadata source provenance attribution for modality resolution.
  */
 enum class ModalitySource {
-    API_SCHEMA,      // Tier 1: Ingested from explicit upstream schema (e.g. OpenRouter input_modalities, task)
-    HF_HUB,          // Tier 2: Dynamically resolved from Hugging Face Hub (pipeline_tag, tags, base_model)
-    KNOWN_REGISTRY,  // Tier 2b: Fallback canonical family prefix map
-    DEFAULT_TEXT,    // Tier 3: Honest default fallback strictly to Text
-    USER_OVERRIDE    // Tier 4: User manually selected or toggled modality chips in UI
+    API_SCHEMA, // Tier 1: Ingested from explicit upstream schema (e.g. OpenRouter input_modalities, task)
+    HF_HUB, // Tier 2: Dynamically resolved from Hugging Face Hub (pipeline_tag, tags, base_model)
+    KNOWN_REGISTRY, // Tier 2b: Fallback canonical family prefix map
+    DEFAULT_TEXT, // Tier 3: Honest default fallback strictly to Text
+    USER_OVERRIDE, // Tier 4: User manually selected or toggled modality chips in UI
 }
 
 enum class ApiProtocol(
@@ -24,11 +24,11 @@ enum class ApiProtocol(
     OPENAI_CHAT("OpenAI Chat Completions", "/v1/chat/completions", "/v1/models"),
     OPENAI_RESPONSES("OpenAI Responses", "/v1/responses", "/v1/models"),
     ANTHROPIC_MESSAGES("Anthropic Messages", "/v1/messages", "/v1/models"),
-    GEMINI("Google Gemini", "/v1beta/models", "/v1beta/models");
+    GEMINI("Google Gemini", "/v1beta/models", "/v1beta/models"),
+    ;
 
     companion object {
-        fun fromDisplayName(name: String): ApiProtocol? =
-            values().find { it.displayName.equals(name, ignoreCase = true) }
+        fun fromDisplayName(name: String): ApiProtocol? = values().find { it.displayName.equals(name, ignoreCase = true) }
     }
 }
 
@@ -56,12 +56,12 @@ object ApiModelMetadataParser {
     private val KNOWN_VISION_PREFIXES = listOf(
         "gemini-2", "gemini-3", "gpt-4o", "gpt-4.1", "gpt-5", "o3", "o4",
         "claude-3", "claude-4", "pixtral", "qwen2.5-vl", "qwen3-vl",
-        "gemma-3", "gemma-4", "llama-4", "llava", "internvl", "minicpm-v"
+        "gemma-3", "gemma-4", "llama-4", "llava", "internvl", "minicpm-v",
     )
 
     private val PROPRIETARY_API_PREFIXES = listOf(
         "gpt-3.5", "gpt-4", "gpt-5", "o1", "o3", "o4", "dall-e", "tts-1", "sora",
-        "claude-", "gemini-", "grok-"
+        "claude-", "gemini-", "grok-",
     )
 
     fun isProprietaryCloudModel(modelId: String): Boolean {
@@ -70,7 +70,12 @@ object ApiModelMetadataParser {
     }
 
     private val NON_CHAT_PREFIXES = listOf(
-        "text-embedding", "whisper", "tts-", "dall-e", "gpt-image", "sora"
+        "text-embedding",
+        "whisper",
+        "tts-",
+        "dall-e",
+        "gpt-image",
+        "sora",
     )
 
     /**
@@ -80,7 +85,7 @@ object ApiModelMetadataParser {
         jsonString: String,
         author: String,
         protocol: ApiProtocol,
-        hfToken: String? = null
+        hfToken: String? = null,
     ): List<DiscoveredApiModel> {
         val root = try {
             JSONObject(jsonString)
@@ -183,8 +188,8 @@ object ApiModelMetadataParser {
                     maxOutputTokens = maxOutput?.takeIf { it > 0 },
                     supportsReasoning = supportsReasoning,
                     supportsTopK = supportsTopK,
-                    extraMetadata = extra
-                )
+                    extraMetadata = extra,
+                ),
             )
         }
 
@@ -194,7 +199,7 @@ object ApiModelMetadataParser {
     private suspend fun resolveModalities(
         item: JSONObject,
         modelId: String,
-        hfToken: String?
+        hfToken: String?,
     ): Pair<Set<String>, ModalitySource> {
         val lowerId = modelId.lowercase(Locale.US)
 

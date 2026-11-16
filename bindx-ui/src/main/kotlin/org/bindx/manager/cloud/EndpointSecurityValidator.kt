@@ -54,7 +54,7 @@ object EndpointSecurityValidator {
         if (scheme == "http") {
             if (!isLocalOrTailnetHost(host)) {
                 return ValidationResult.Invalid(
-                    "Cleartext http:// is only allowed for local LAN, loopback, or Tailscale (*.ts.net, 100.64.0.0/10) endpoints. Non-LAN endpoints must use https://."
+                    "Cleartext http:// is only allowed for local LAN, loopback, or Tailscale (*.ts.net, 100.64.0.0/10) endpoints. Non-LAN endpoints must use https://.",
                 )
             }
         }
@@ -116,6 +116,7 @@ object EndpointSecurityValidator {
                     return true
                 }
             }
+
             is Inet6Address -> {
                 val bytes = address.address
                 val b0 = bytes[0].toInt() and 0xFF

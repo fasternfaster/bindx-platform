@@ -51,7 +51,7 @@ object ModalityTags {
     enum class ModalityStatus {
         CONFIRMED,
         UNCONFIRMED,
-        FAILED;
+        FAILED,
     }
 
     fun statusOf(raw: String): ModalityStatus {

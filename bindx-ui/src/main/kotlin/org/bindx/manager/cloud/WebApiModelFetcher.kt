@@ -1,10 +1,10 @@
 package org.bindx.manager.cloud
 
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.util.concurrent.TimeUnit
 
 /**
  * Service to fetch models from a Web API endpoint using OkHttp guarded by LocalOrTailnetCleartextGuardListener.
@@ -14,7 +14,7 @@ class WebApiModelFetcher(
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .eventListenerFactory(LocalOrTailnetCleartextGuardListener.factory())
-        .build()
+        .build(),
 ) {
     sealed class FetchResult {
         data class Success(val models: List<DiscoveredApiModel>) : FetchResult()
@@ -47,10 +47,12 @@ class WebApiModelFetcher(
                     reqBuilder.addHeader("x-api-key", apiKey)
                     reqBuilder.addHeader("anthropic-version", "2023-06-01")
                 }
+
                 ApiProtocol.GEMINI -> {
                     // For Gemini, key is often passed as ?key= or x-goog-api-key
                     reqBuilder.addHeader("x-goog-api-key", apiKey)
                 }
+
                 ApiProtocol.OPENAI_CHAT, ApiProtocol.OPENAI_RESPONSES -> {
                     reqBuilder.addHeader("Authorization", "Bearer $apiKey")
                 }

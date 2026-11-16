@@ -277,7 +277,9 @@ fun TestWorkspaceSection(
                                                         )
                                                     }
                                                 }
-                                            } else null,
+                                            } else {
+                                                null
+                                            },
                                         )
                                     }
                                 }

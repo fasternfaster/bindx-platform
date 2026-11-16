@@ -157,6 +157,7 @@ fun ChatScreen(
                                 resident = viewModel.residentModalities,
                                 hubPhases = viewModel.hubParkingPhases,
                                 coupled = viewModel.coupledModalities,
+                                webApi = viewModel.webApiModalities,
                             ),
                             onMenuClick = { scope.launch { drawerState.open() } },
                             onModelPillClick = {
@@ -176,6 +177,11 @@ fun ChatScreen(
                             isCloudAudioDegraded = viewModel.isCloudAudioDegraded,
                             hasLocalTts = viewModel.hasLocalTts,
                             hasLocalStt = viewModel.hasLocalStt,
+                            isCloudModel = viewModel.selectedTextModel?.isCloud == true,
+                            isCloudChecking = viewModel.selectedTextModel?.let {
+                                it.classificationError?.startsWith("Connectivity check", ignoreCase = true) == true
+                            } ?: false,
+                            isCloudConnected = viewModel.selectedTextModel?.let { it.isAvailable && it.classificationError == null } ?: true,
                             onOpenSettings = { viewModel.showSettingsSheet = true },
                         )
                     },
@@ -416,6 +422,7 @@ fun ChatScreen(
                                 ) {
                                     PersonalizedGreeting(
                                         greetingText = GreetingHelper.getUserGreeting(context),
+                                        enabled = !viewModel.isGenerating,
                                         onSuggestionClick = { prompt -> viewModel.sendMessage(prompt) },
                                     )
                                 }

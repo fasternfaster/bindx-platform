@@ -8,6 +8,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
 import org.bindx.chat.ui.components.ModelOption
@@ -86,6 +87,7 @@ open class InferenceCoordinator(internal val context: Context) {
         onDisplayRefresh()
 
         activeJob = scope.launch {
+            yield()
             val aiNode = conversationTree.nodes[aiNodeId] ?: return@launch
             val turn = routeInferenceTurn(
                 aiNode = aiNode,

@@ -140,6 +140,7 @@ fun CommonModalityBadge(
                                     modifier = Modifier.padding(start = 1.dp),
                                 )
                             }
+
                             ModalityTags.ModalityStatus.FAILED -> {
                                 Text(
                                     text = "✗",
@@ -149,6 +150,7 @@ fun CommonModalityBadge(
                                     modifier = Modifier.padding(start = 1.dp),
                                 )
                             }
+
                             ModalityTags.ModalityStatus.CONFIRMED -> {}
                         }
                     }

@@ -31,7 +31,7 @@ data class WebApiEndpoint(
             baseUrl = obj.getString("baseUrl"),
             protocol = ApiProtocol.valueOf(obj.getString("protocol")),
             modelsPath = obj.optString("modelsPath", "/v1/models"),
-            hasApiKey = obj.optBoolean("hasApiKey", false)
+            hasApiKey = obj.optBoolean("hasApiKey", false),
         )
     }
 }
@@ -102,7 +102,7 @@ data class RegisteredApiModel(
                 maxOutputTokens = if (obj.has("maxOutputTokens")) obj.optInt("maxOutputTokens") else null,
                 supportsReasoning = obj.optBoolean("supportsReasoning", false),
                 supportsTopK = obj.optBoolean("supportsTopK", false),
-                extraMetadata = extra
+                extraMetadata = extra,
             )
         }
     }

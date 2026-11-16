@@ -395,6 +395,43 @@ class StreamInferenceCharacterizationTest {
         assertEquals(503, harness.failed[0].first)
     }
 
+    @Test
+    fun streamInferenceAppendsBubblesAndRefreshesBeforeOpeningStream() {
+        var refreshedBeforeOpen = false
+        val tree = ConversationTree()
+        val user = tree.addRootMessage("USER", "Give me 3 creative concepts for an on-device AI app.")
+        val ai = tree.appendChild(user.id, "AI", "")
+        ai.isGenerating = true
+        var displayCount = 0
+
+        val coordinator = object : InferenceCoordinator(context) {
+            override fun openStream(client: BindXClient, request: InferenceRequest): Flow<InferenceEvent> {
+                refreshedBeforeOpen = displayCount == 2 && ai.bubbleWaitStartedAtMs > 0L
+                return script(InferenceEvent.Token("Idea 1"), complete())
+            }
+        }
+
+        runBlocking {
+            coordinator.streamInference(
+                scope = this,
+                client = client,
+                conversationTree = tree,
+                aiNodeId = ai.id,
+                prompt = user.text,
+                currentModelName = "Qwen",
+                availableModels = listOf(textModel()),
+                customSystemPrompt = "",
+                onDisplayRefresh = { displayCount = tree.getActiveDisplayThread().size },
+                onVoiceTranscriptUpdated = {},
+                onInferenceCompleted = { _, _ -> },
+                onGenerationStateChanged = {},
+            )
+        }
+
+        assertTrue(refreshedBeforeOpen)
+        assertEquals("Idea 1", ai.text)
+    }
+
     private fun complete() = InferenceEvent.Complete(
         finishReason = "STOP",
         promptTokens = 1,

@@ -37,12 +37,20 @@ class ChatSessionManager(
     }
 
     fun saveSession(tree: ConversationTree) {
+        saveSessionSnapshot(tree.sessionId, tree.title, tree.toJson())
+    }
+
+    fun saveSessionSnapshot(
+        sessionId: String,
+        title: String,
+        treeJson: String,
+    ): List<SessionSummary> {
         val sessions = getSessions().toMutableList()
-        val existingIdx = sessions.indexOfFirst { it.id == tree.sessionId }
+        val existingIdx = sessions.indexOfFirst { it.id == sessionId }
         val summary =
             SessionSummary(
-                id = tree.sessionId,
-                title = tree.title,
+                id = sessionId,
+                title = title,
                 updatedAt = System.currentTimeMillis(),
             )
         if (existingIdx >= 0) {
@@ -64,8 +72,9 @@ class ChatSessionManager(
         prefs
             .edit()
             .putString("session_list", array.toString())
-            .putString("tree_" + tree.sessionId, tree.toJson())
+            .putString("tree_" + sessionId, treeJson)
             .apply()
+        return sessions.sortedByDescending { it.updatedAt }
     }
 
     fun loadSessionTree(sessionId: String): ConversationTree? {

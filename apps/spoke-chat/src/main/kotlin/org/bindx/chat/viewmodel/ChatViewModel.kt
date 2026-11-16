@@ -76,7 +76,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val privacyCoordinator: PrivacyCoordinator = PrivacyCoordinator(prefs) { isCloudAudioDegraded }
 
     // Session - independent
-    private val sessionCoordinator: SessionCoordinator = SessionCoordinator(application, sessionManager)
+    private val sessionCoordinator: SessionCoordinator = SessionCoordinator(application, sessionManager) { viewModelScope }
 
     // Lazy coordinators to break circular init - explicit types via lazy
     private val attachmentCoordinator: AttachmentCoordinator by lazy {
@@ -280,6 +280,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var residentModalities: Set<ParkingModality> by mutableStateOf(emptySet())
         private set
 
+    /** Modalities served via Web API (virtual residency, drawn with blue outline). */
+    var webApiModalities: Set<ParkingModality> by mutableStateOf(emptySet())
+        private set
+
     /** Raw coupled modalities reported by Hub worker residency for the multimodal model. */
     private var rawCoupledModalities: Set<ParkingModality> by mutableStateOf(emptySet())
 
@@ -312,6 +316,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val read = readResidentModalities(hubCoordinator.hubClient)
         residentModalities = read.residents
         rawCoupledModalities = read.coupled
+        webApiModalities = read.webApi
     }
 
     // Settings - explicit types
@@ -363,7 +368,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val ttsPlaybackState get() = voiceCoordinator.ttsPlaybackState
     var ttsPlayingNodeId: String? by mutableStateOf<String?>(null)
         private set
-    val hasLocalTts: Boolean get() = hubCoordinator.hubClient?.hasCapability(Modality.TTS) == true
+    val hasLocalTts: Boolean
+        get() = hubCoordinator.availableModels.any {
+            ConversationEngine.canSpeak(it) && !SpeechInCatalog.isPlatformRow(it)
+        }
     var forcePlatformStt: Boolean
         get() = privacyCoordinator.forcePlatformStt
         private set(value) { /* setter via privacyCoordinator */ }
@@ -606,6 +614,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun requestSuffixCount() {
         suffixCountJob?.cancel()
+        if (isGenerating || sessionCoordinator.conversationTree.nodes.values.any { it.isGenerating }) return
         // The engine's own total for the last reply wins. The text count is only the estimate before one exists.
         val stored = InferenceTurnText.storedContextTokens(sessionCoordinator.conversationTree)
         if (stored > 0) {

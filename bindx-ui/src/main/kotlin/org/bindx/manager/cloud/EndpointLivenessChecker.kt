@@ -1,11 +1,13 @@
 package org.bindx.manager.cloud
 
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 
 data class EndpointLiveness(
     val isAccessible: Boolean,
@@ -30,6 +32,7 @@ class EndpointLivenessChecker(
         .build(),
 ) {
     private val cache = ConcurrentHashMap<String, EndpointLiveness>()
+    private val checkMutexes = ConcurrentHashMap<String, Mutex>()
 
     companion object {
         const val TTL_MS = 30_000L // 30 seconds cache TTL
@@ -70,7 +73,15 @@ class EndpointLivenessChecker(
         if (!force && cached != null && (now - cached.checkedAtMs < TTL_MS)) {
             return cached
         }
-        return checkLiveness(endpoint)
+        val mutex = checkMutexes.computeIfAbsent(endpoint.id) { Mutex() }
+        return mutex.withLock {
+            val recheck = cache[endpoint.id]
+            val nowAfterLock = System.currentTimeMillis()
+            if (!force && recheck != null && (nowAfterLock - recheck.checkedAtMs < TTL_MS)) {
+                return@withLock recheck
+            }
+            checkLiveness(endpoint)
+        }
     }
 
     suspend fun checkLiveness(endpoint: WebApiEndpoint): EndpointLiveness = withContext(Dispatchers.IO) {
@@ -114,9 +125,11 @@ class EndpointLivenessChecker(
                     reqBuilder.addHeader("x-api-key", apiKey)
                     reqBuilder.addHeader("anthropic-version", "2023-06-01")
                 }
+
                 ApiProtocol.GEMINI -> {
                     reqBuilder.addHeader("x-goog-api-key", apiKey)
                 }
+
                 ApiProtocol.OPENAI_CHAT, ApiProtocol.OPENAI_RESPONSES -> {
                     reqBuilder.addHeader("Authorization", "Bearer $apiKey")
                 }

@@ -128,7 +128,7 @@ internal class InferenceStream(
         }
     }
 
-    fun prepareRequest() {
+    suspend fun prepareRequest() {
         val spokeChatPrefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
         val modelThoughtTier = chosenModel?.id?.let { id ->
             spokeChatPrefs.getString("thought_tier_$id", null)
@@ -167,16 +167,22 @@ internal class InferenceStream(
             // not add the session's stored rows, which also hold discarded and regenerated turns.
             historyInPrompt = true,
         )
-        if (videoFrames != null) {
-            request = FrameMemoryHelper.attachVideoFrames(request, videoFrames)
-        } else if (nativeFrames.isNotEmpty()) {
-            // One request carries every picture, in order. streamEvents closes the regions when
-            // the call returns, so each attempt attaches again.
-            request = FrameMemoryHelper.attachFrames(request, nativeFrames.map { it.toFrameInput() })
-        }
-        if (requestAudio.isNotEmpty()) {
-            // Beside the prompt and any pictures; replaces neither. Closed with the frames.
-            request = AudioMemoryHelper.attachAudio(request, requestAudio)
+        if (videoFrames != null || nativeFrames.isNotEmpty() || requestAudio.isNotEmpty()) {
+            request = withContext(Dispatchers.IO) {
+                var req = request
+                if (videoFrames != null) {
+                    req = FrameMemoryHelper.attachVideoFrames(req, videoFrames)
+                } else if (nativeFrames.isNotEmpty()) {
+                    // One request carries every picture, in order. streamEvents closes the regions when
+                    // the call returns, so each attempt attaches again.
+                    req = FrameMemoryHelper.attachFrames(req, nativeFrames.map { it.toFrameInput() })
+                }
+                if (requestAudio.isNotEmpty()) {
+                    // Beside the prompt and any pictures; replaces neither. Closed with the frames.
+                    req = AudioMemoryHelper.attachAudio(req, requestAudio)
+                }
+                req
+            }
         }
         this.request = request
     }

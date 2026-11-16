@@ -250,11 +250,17 @@ fun BindXModelCard(
 
 fun formatExplainer(format: String): Pair<String, String> = when (format.trim().uppercase()) {
     "GGUF" -> "GGUF Model Format" to "GGUF is a binary model format optimized for fast CPU and GPU execution via llama.cpp. It supports advanced quantization to fit large language models into mobile memory."
+
     "LITERT", "TFLITE" -> "LiteRT Runtime" to "LiteRT (formerly TensorFlow Lite) is Google's runtime for on-device machine learning, leveraging mobile hardware accelerators (NPU, GPU, and CPU)."
+
     "ONNX" -> "ONNX Runtime" to "ONNX is an open format built to accelerate machine learning across diverse mobile chipsets, NPUs, and GPUs."
+
     "SAFETENSORS" -> "SafeTensors Format" to "SafeTensors is a secure, zero-copy storage format for neural network tensors, preventing arbitrary code execution during loading."
+
     "PLATFORM" -> "Platform System Engine" to "Platform engines utilize Android's built-in system speech services, running on-device without loading separate neural network weights."
+
     "API", "WEB API" -> "Web API Endpoint" to "This model is hosted remotely and accessed over a secure Web API protocol via the zero-internet daemon gateway."
+
     else -> if (format.contains("API", ignoreCase = true) || format.contains("OpenAI", ignoreCase = true) || format.contains("Anthropic", ignoreCase = true) || format.contains("Gemini", ignoreCase = true)) {
         "$format Protocol" to "This model is hosted remotely and accessed over $format via the zero-internet daemon gateway."
     } else {

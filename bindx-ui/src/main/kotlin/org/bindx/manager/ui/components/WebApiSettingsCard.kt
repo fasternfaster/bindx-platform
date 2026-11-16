@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -28,7 +29,6 @@ import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.cloud.*
 import org.bindx.runtime.common.ui.InfoTooltipDialog
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
-import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,12 +66,16 @@ fun WebApiSettingsCard(
 
     LaunchedEffect(endpoints, expanded) {
         if (!expanded || endpoints.isEmpty()) return@LaunchedEffect
+        var isFirstCheck = true
         while (isActive) {
             val updated = withContext(Dispatchers.IO) {
                 endpoints.associate { ep ->
-                    ep.id to app.livenessChecker.getOrCheckLiveness(ep)
+                    val cached = app.livenessChecker.getCachedLiveness(ep.id)
+                    val forceCheck = isFirstCheck && (cached == null || !cached.isAccessible)
+                    ep.id to app.livenessChecker.getOrCheckLiveness(ep, force = forceCheck)
                 }
             }
+            isFirstCheck = false
             endpointLivenessMap = updated
             delay(20_000L)
         }
@@ -155,7 +159,7 @@ fun WebApiSettingsCard(
                         val liveness = endpointLivenessMap[ep.id] ?: app.livenessChecker.getCachedLiveness(ep.id)
                         val isConnected = liveness?.isAccessible == true
                         val statusColor = when {
-                            liveness == null -> Color(0xFF757575)
+                            liveness == null -> Color(0xFFFFB74D)
                             isConnected -> Color(0xFF00E676)
                             else -> Color(0xFFFF5252)
                         }
@@ -334,6 +338,7 @@ fun WebApiSettingsCard(
                                         successMessage = "Found ${res.models.size} models."
                                         showModelsModal = true
                                     }
+
                                     is WebApiModelFetcher.FetchResult.Error -> {
                                         errorMessage = res.message
                                     }
@@ -433,8 +438,11 @@ fun WebApiSettingsCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        if (isChecked) selectedModelIds.remove(model.id)
-                                        else selectedModelIds.add(model.id)
+                                        if (isChecked) {
+                                            selectedModelIds.remove(model.id)
+                                        } else {
+                                            selectedModelIds.add(model.id)
+                                        }
                                     }
                                     .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -442,8 +450,11 @@ fun WebApiSettingsCard(
                                 Checkbox(
                                     checked = isChecked,
                                     onCheckedChange = { checked ->
-                                        if (checked) selectedModelIds.add(model.id)
-                                        else selectedModelIds.remove(model.id)
+                                        if (checked) {
+                                            selectedModelIds.add(model.id)
+                                        } else {
+                                            selectedModelIds.remove(model.id)
+                                        }
                                     },
                                     colors = CheckboxDefaults.colors(checkedColor = Color(0xFF00B0FF)),
                                 )
@@ -569,7 +580,7 @@ fun WebApiSettingsCard(
                         Column {
                             Text("4. USER_OVERRIDE", fontWeight = FontWeight.Bold, color = Color(0xFFE040FB), fontSize = 12.sp)
                             Text(
-                                "You can manually enable or disable Vision, STT, TTS, or Reasoning chips for any model in the Tuning Sheet.",
+                                "You can manually enable or disable Vision, STT, or TTS chips for any model in the Tuning Sheet.",
                                 color = Color(0xFFAAAAAA),
                                 fontSize = 11.sp,
                             )

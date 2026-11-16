@@ -1,6 +1,7 @@
 package org.bindx.runtime.ui.models
 
 import android.content.Context
+import android.os.ParcelFileDescriptor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -40,7 +41,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.os.ParcelFileDescriptor
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -60,9 +63,6 @@ import org.bindx.runtime.common.ui.InfoIconButton
 import org.bindx.runtime.common.ui.InfoTooltipDialog
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.ui.components.ModalityChip
-import java.util.UUID
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /**
  * Collapsible Capabilities & Modality panel for Web API models (AST-05.10.5, Tier 4).
@@ -81,8 +81,6 @@ internal fun ApiCapabilitiesSection(
     onVisionChange: (Boolean) -> Unit,
     audio: Boolean,
     onAudioChange: (Boolean) -> Unit,
-    reasoning: Boolean,
-    onReasoningChange: (Boolean) -> Unit,
     tts: Boolean = false,
     onTtsChange: ((Boolean) -> Unit)? = null,
     app: BindXApplication? = null,
@@ -94,10 +92,15 @@ internal fun ApiCapabilitiesSection(
 
     val initialVisionStatus = remember(model.modelId) {
         ApiModelOverrides.getProbeStatus(context, model.modelId, "VISION")
-            ?: if (model.modalitiesCsv.contains("VISION?")) "UNCONFIRMED"
-            else if (model.modalitiesCsv.contains("VISION✗") || model.modalitiesCsv.contains("VISION!")) "FAILED"
-            else if (vision) "CONFIRMED"
-            else "UNCONFIRMED"
+            ?: if (model.modalitiesCsv.contains("VISION?")) {
+                "UNCONFIRMED"
+            } else if (model.modalitiesCsv.contains("VISION✗") || model.modalitiesCsv.contains("VISION!")) {
+                "FAILED"
+            } else if (vision) {
+                "CONFIRMED"
+            } else {
+                "UNCONFIRMED"
+            }
     }
     var visionStatus by remember(model.modelId) { mutableStateOf(initialVisionStatus) }
     var probeVisionError by remember(model.modelId) {
@@ -107,10 +110,15 @@ internal fun ApiCapabilitiesSection(
 
     val initialAudioStatus = remember(model.modelId) {
         ApiModelOverrides.getProbeStatus(context, model.modelId, "STT")
-            ?: if (model.modalitiesCsv.contains("STT?") || model.modalitiesCsv.contains("AUDIO?")) "UNCONFIRMED"
-            else if (model.modalitiesCsv.contains("STT✗") || model.modalitiesCsv.contains("AUDIO✗") || model.modalitiesCsv.contains("STT!")) "FAILED"
-            else if (audio) "CONFIRMED"
-            else "UNCONFIRMED"
+            ?: if (model.modalitiesCsv.contains("STT?") || model.modalitiesCsv.contains("AUDIO?")) {
+                "UNCONFIRMED"
+            } else if (model.modalitiesCsv.contains("STT✗") || model.modalitiesCsv.contains("AUDIO✗") || model.modalitiesCsv.contains("STT!")) {
+                "FAILED"
+            } else if (audio) {
+                "CONFIRMED"
+            } else {
+                "UNCONFIRMED"
+            }
     }
     var audioStatus by remember(model.modelId) { mutableStateOf(initialAudioStatus) }
     var probeAudioError by remember(model.modelId) {
@@ -120,10 +128,15 @@ internal fun ApiCapabilitiesSection(
 
     val initialTtsStatus = remember(model.modelId) {
         ApiModelOverrides.getProbeStatus(context, model.modelId, "TTS")
-            ?: if (model.modalitiesCsv.contains("TTS?")) "UNCONFIRMED"
-            else if (model.modalitiesCsv.contains("TTS✗") || model.modalitiesCsv.contains("TTS!")) "FAILED"
-            else if (tts) "CONFIRMED"
-            else "UNCONFIRMED"
+            ?: if (model.modalitiesCsv.contains("TTS?")) {
+                "UNCONFIRMED"
+            } else if (model.modalitiesCsv.contains("TTS✗") || model.modalitiesCsv.contains("TTS!")) {
+                "FAILED"
+            } else if (tts) {
+                "CONFIRMED"
+            } else {
+                "UNCONFIRMED"
+            }
     }
     var ttsStatus by remember(model.modelId) { mutableStateOf(initialTtsStatus) }
     var probeTtsError by remember(model.modelId) {
@@ -284,6 +297,7 @@ internal fun ApiCapabilitiesSection(
                                                 )
                                             }
                                         }
+
                                         "FAILED" -> {
                                             Surface(
                                                 shape = RoundedCornerShape(4.dp),
@@ -300,6 +314,7 @@ internal fun ApiCapabilitiesSection(
                                                 )
                                             }
                                         }
+
                                         else -> {}
                                     }
                                 }
@@ -327,7 +342,7 @@ internal fun ApiCapabilitiesSection(
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                             modifier = Modifier.height(26.dp),
                                             colors = ButtonDefaults.outlinedButtonColors(
-                                                contentColor = if (visionStatus == "FAILED") Color(0xFFEF5350) else Color(0xFF80D8FF)
+                                                contentColor = if (visionStatus == "FAILED") Color(0xFFEF5350) else Color(0xFF80D8FF),
                                             ),
                                             border = BorderStroke(1.dp, if (visionStatus == "FAILED") Color(0xFFEF5350) else Color(0xFF80D8FF).copy(alpha = 0.5f)),
                                             shape = RoundedCornerShape(6.dp),
@@ -389,6 +404,7 @@ internal fun ApiCapabilitiesSection(
                                                 )
                                             }
                                         }
+
                                         "FAILED" -> {
                                             Surface(
                                                 shape = RoundedCornerShape(4.dp),
@@ -405,6 +421,7 @@ internal fun ApiCapabilitiesSection(
                                                 )
                                             }
                                         }
+
                                         else -> {}
                                     }
                                 }
@@ -432,7 +449,7 @@ internal fun ApiCapabilitiesSection(
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                             modifier = Modifier.height(26.dp),
                                             colors = ButtonDefaults.outlinedButtonColors(
-                                                contentColor = if (audioStatus == "FAILED") Color(0xFFEF5350) else Color(0xFF80D8FF)
+                                                contentColor = if (audioStatus == "FAILED") Color(0xFFEF5350) else Color(0xFF80D8FF),
                                             ),
                                             border = BorderStroke(1.dp, if (audioStatus == "FAILED") Color(0xFFEF5350) else Color(0xFF80D8FF).copy(alpha = 0.5f)),
                                             shape = RoundedCornerShape(6.dp),
@@ -492,6 +509,7 @@ internal fun ApiCapabilitiesSection(
                                                     )
                                                 }
                                             }
+
                                             "FAILED" -> {
                                                 Surface(
                                                     shape = RoundedCornerShape(4.dp),
@@ -508,6 +526,7 @@ internal fun ApiCapabilitiesSection(
                                                     )
                                                 }
                                             }
+
                                             else -> {}
                                         }
                                     }
@@ -535,7 +554,7 @@ internal fun ApiCapabilitiesSection(
                                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                                 modifier = Modifier.height(26.dp),
                                                 colors = ButtonDefaults.outlinedButtonColors(
-                                                    contentColor = if (ttsStatus == "FAILED") Color(0xFFEF5350) else Color(0xFF80D8FF)
+                                                    contentColor = if (ttsStatus == "FAILED") Color(0xFFEF5350) else Color(0xFF80D8FF),
                                                 ),
                                                 border = BorderStroke(1.dp, if (ttsStatus == "FAILED") Color(0xFFEF5350) else Color(0xFF80D8FF).copy(alpha = 0.5f)),
                                                 shape = RoundedCornerShape(6.dp),
@@ -568,28 +587,6 @@ internal fun ApiCapabilitiesSection(
                                 }
                             }
                         }
-
-                        // Reasoning toggle
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = Color(0xFF7E57C2).copy(alpha = 0.2f),
-                                border = BorderStroke(1.dp, Color(0xFFB39DDB)),
-                            ) {
-                                Text(
-                                    "Thinking",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFD1C4E9),
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
-                            }
-                            CompactSwitch(checked = reasoning, onCheckedChange = onReasoningChange)
-                        }
                     }
                 }
             }
@@ -604,7 +601,7 @@ suspend fun probeVisionEndpoint(
 ): Pair<Boolean, String?> = withContext(Dispatchers.IO) {
     try {
         val pngBytes = java.util.Base64.getDecoder().decode(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
         )
         val frameInput = FrameMemoryHelper.FrameInput(
             bytes = pngBytes,
@@ -666,7 +663,9 @@ suspend fun probeVisionEndpoint(
         readerThread.start()
 
         val completed = latch.await(45, TimeUnit.SECONDS)
-        try { pfd.close() } catch (_: Exception) {}
+        try {
+            pfd.close()
+        } catch (_: Exception) {}
 
         if (!completed) {
             return@withContext Pair(false, "Probe request timed out after 45s")
@@ -758,7 +757,9 @@ suspend fun probeAudioEndpoint(
         readerThread.start()
 
         val completed = latch.await(45, TimeUnit.SECONDS)
-        try { pfd.close() } catch (_: Exception) {}
+        try {
+            pfd.close()
+        } catch (_: Exception) {}
 
         if (!completed) {
             return@withContext Pair(false, "Probe request timed out after 45s")
@@ -840,7 +841,9 @@ suspend fun probeTtsEndpoint(
         readerThread.start()
 
         val completed = latch.await(45, TimeUnit.SECONDS)
-        try { pfd.close() } catch (_: Exception) {}
+        try {
+            pfd.close()
+        } catch (_: Exception) {}
 
         if (!completed) {
             return@withContext Pair(false, "Probe request timed out after 45s")
@@ -868,34 +871,33 @@ internal fun apiModalitiesCsv(
     audioStatus: String = "CONFIRMED",
     tts: Boolean = false,
     ttsStatus: String = "CONFIRMED",
-): String =
-    buildList {
-        add("TEXT")
-        if (vision) {
-            val suffix = when (visionStatus) {
-                "UNCONFIRMED" -> "?"
-                "FAILED" -> "✗"
-                else -> ""
-            }
-            add("VISION$suffix")
+): String = buildList {
+    add("TEXT")
+    if (vision) {
+        val suffix = when (visionStatus) {
+            "UNCONFIRMED" -> "?"
+            "FAILED" -> "✗"
+            else -> ""
         }
-        if (audio) {
-            val suffix = when (audioStatus) {
-                "UNCONFIRMED" -> "?"
-                "FAILED" -> "✗"
-                else -> ""
-            }
-            add("STT$suffix")
+        add("VISION$suffix")
+    }
+    if (audio) {
+        val suffix = when (audioStatus) {
+            "UNCONFIRMED" -> "?"
+            "FAILED" -> "✗"
+            else -> ""
         }
-        if (tts) {
-            val suffix = when (ttsStatus) {
-                "UNCONFIRMED" -> "?"
-                "FAILED" -> "✗"
-                else -> ""
-            }
-            add("TTS$suffix")
+        add("STT$suffix")
+    }
+    if (tts) {
+        val suffix = when (ttsStatus) {
+            "UNCONFIRMED" -> "?"
+            "FAILED" -> "✗"
+            else -> ""
         }
-    }.joinToString(",")
+        add("TTS$suffix")
+    }
+}.joinToString(",")
 
 /**
  * Hub-owned Web API tuning. The Model Manager only supplies the connection and the model list;
@@ -912,7 +914,6 @@ internal object ApiModelOverrides {
         modality: String,
         vision: Boolean,
         audio: Boolean,
-        reasoning: Boolean,
         tts: Boolean = false,
     ) {
         prefs(context).edit()
@@ -920,7 +921,7 @@ internal object ApiModelOverrides {
             .putBoolean("vision_$modelId", vision)
             .putBoolean("audio_$modelId", audio)
             .putBoolean("tts_$modelId", tts)
-            .putBoolean("reasoning_$modelId", reasoning)
+            .remove("reasoning_$modelId")
             .apply()
     }
 
@@ -978,17 +979,22 @@ internal object ApiModelOverrides {
                 val tts = p.getBoolean("tts_$id", false)
                 val effVStatus = vStatus ?: if (vision) {
                     if (m.modalitiesCsv.contains("VISION?") || m.modalitiesCsv.contains("IMAGE?")) "UNCONFIRMED" else "CONFIRMED"
-                } else "UNCONFIRMED"
+                } else {
+                    "UNCONFIRMED"
+                }
                 val effAStatus = aStatus ?: if (audio) {
                     if (m.modalitiesCsv.contains("STT?") || m.modalitiesCsv.contains("AUDIO?")) "UNCONFIRMED" else "CONFIRMED"
-                } else "UNCONFIRMED"
+                } else {
+                    "UNCONFIRMED"
+                }
                 val effTStatus = tStatus ?: if (tts) {
                     if (m.modalitiesCsv.contains("TTS?")) "UNCONFIRMED" else "CONFIRMED"
-                } else "UNCONFIRMED"
+                } else {
+                    "UNCONFIRMED"
+                }
                 out = out.copy(
                     modality = customMod,
                     modalitiesCsv = apiModalitiesCsv(vision, audio, effVStatus, effAStatus, tts, effTStatus),
-                    supportsReasoning = p.getBoolean("reasoning_$id", false),
                 )
             } else if (m.isCloud) {
                 // If no user override yet, apply saved probe status to scanned modalitiesCsv
@@ -996,21 +1002,33 @@ internal object ApiModelOverrides {
                     val tokens = m.modalitiesCsv.split(',', ';', '|').map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
                     if (vStatus != null) {
                         tokens.removeAll { it.startsWith("VISION", ignoreCase = true) || it.startsWith("IMAGE", ignoreCase = true) }
-                        if (vStatus == "CONFIRMED") tokens.add("VISION")
-                        else if (vStatus == "FAILED") tokens.add("VISION✗")
-                        else tokens.add("VISION?")
+                        if (vStatus == "CONFIRMED") {
+                            tokens.add("VISION")
+                        } else if (vStatus == "FAILED") {
+                            tokens.add("VISION✗")
+                        } else {
+                            tokens.add("VISION?")
+                        }
                     }
                     if (aStatus != null) {
                         tokens.removeAll { it.startsWith("STT", ignoreCase = true) || it.startsWith("AUDIO", ignoreCase = true) }
-                        if (aStatus == "CONFIRMED") tokens.add("STT")
-                        else if (aStatus == "FAILED") tokens.add("STT✗")
-                        else tokens.add("STT?")
+                        if (aStatus == "CONFIRMED") {
+                            tokens.add("STT")
+                        } else if (aStatus == "FAILED") {
+                            tokens.add("STT✗")
+                        } else {
+                            tokens.add("STT?")
+                        }
                     }
                     if (tStatus != null) {
                         tokens.removeAll { it.startsWith("TTS", ignoreCase = true) }
-                        if (tStatus == "CONFIRMED") tokens.add("TTS")
-                        else if (tStatus == "FAILED") tokens.add("TTS✗")
-                        else tokens.add("TTS?")
+                        if (tStatus == "CONFIRMED") {
+                            tokens.add("TTS")
+                        } else if (tStatus == "FAILED") {
+                            tokens.add("TTS✗")
+                        } else {
+                            tokens.add("TTS?")
+                        }
                     }
                     out = out.copy(modalitiesCsv = tokens.joinToString(","))
                 }

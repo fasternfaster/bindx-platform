@@ -22,7 +22,7 @@ class LocalOrTailnetCleartextGuardListener(
             val address: InetAddress = inetSocketAddress.address
             if (!EndpointSecurityValidator.isLocalOrTailnetAddress(address)) {
                 throw SecurityException(
-                    "Cleartext HTTP connection aborted: target IP ${address.hostAddress} is not in local LAN or Tailnet range. Non-LAN endpoints must use HTTPS."
+                    "Cleartext HTTP connection aborted: target IP ${address.hostAddress} is not in local LAN or Tailnet range. Non-LAN endpoints must use HTTPS.",
                 )
             }
         }

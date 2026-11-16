@@ -276,9 +276,11 @@ fun ApiModelCatalogCard(
                 val err = liveness?.error?.takeIf { it.isNotBlank() } ?: "Endpoint server is unreachable or timed out."
                 "Failed to communicate with $epName:\n\n$err\n\nPlease check that the endpoint URL is correct and the server is running."
             }
+
             isChecking -> {
                 "Connectivity check in progress for $epName. Verifying endpoint reachability and model availability..."
             }
+
             else -> {
                 "This model is hosted remotely and accessed over $epName (${endpoint?.protocol?.displayName ?: "API"}). All prompt requests and token streams pass securely through the Model Manager gateway without giving internet permissions to the core BindX daemon."
             }

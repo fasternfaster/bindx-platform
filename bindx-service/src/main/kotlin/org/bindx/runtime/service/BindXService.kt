@@ -75,6 +75,15 @@ class BindXService : Service() {
                 app.appScope.launch(Dispatchers.IO) {
                     app.invalidateModelIndex()
                     app.syncCloudModels()
+                    listOf("org.bindx.chat", "org.bindx.notes").forEach { pkg ->
+                        try {
+                            sendBroadcast(
+                                Intent("org.bindx.runtime.action.SYNC_CLOUD_MODELS").apply {
+                                    setPackage(pkg)
+                                },
+                            )
+                        } catch (_: Exception) {}
+                    }
                 }
             }
         }
@@ -250,10 +259,14 @@ class BindXService : Service() {
                         val ggufGpu = format.equals("GGUF", ignoreCase = true) && org.bindx.runtime.engine.LlamaGpuSupport.isAvailable()
                         put(
                             "acceleration",
-                            if (isCloud) "" else org.bindx.runtime.ui.models.contextLoadAccelerator(
-                                m.fileUriString,
-                                org.bindx.runtime.ui.models.ModelTuningPrefs.resolveAccelerationPreference(tuningPrefs, m.modelId, format, ggufGpu),
-                            ).name,
+                            if (isCloud) {
+                                ""
+                            } else {
+                                org.bindx.runtime.ui.models.contextLoadAccelerator(
+                                    m.fileUriString,
+                                    org.bindx.runtime.ui.models.ModelTuningPrefs.resolveAccelerationPreference(tuningPrefs, m.modelId, format, ggufGpu),
+                                ).name
+                            },
                         )
                         put("modalitiesCsv", m.modalitiesCsv)
                         var stageMs = android.os.SystemClock.elapsedRealtime()

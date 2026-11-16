@@ -153,14 +153,28 @@ class InferenceOrchestrator(
             onRequireHub()
             return
         }
-        if (availableModelsProvider().isEmpty()) {
+        val models = availableModelsProvider()
+        if (models.isEmpty()) {
             Toast.makeText(context, "No models installed in BindX. Opening BindX...", Toast.LENGTH_LONG).show()
             BindXClient.openBindX(context)
             return
         }
 
         val hasImageAttachment = pendingAttachments.any { it.mimeType.startsWith("image/") }
-        val decision = ModalityIntentRouter.analyze(rawPrompt, hasImageAttachment, hubClient)
+        val hasVision = models.any { ConversationEngine.isVisionCapable(it) }
+        val hasImageGen = models.any {
+            it.modality == org.bindx.core.Modality.TEXT_TO_IMAGE ||
+                it.modalitiesCsv.split(',', ';', '|').any { tag ->
+                    tag.trim().equals(org.bindx.core.Modality.TEXT_TO_IMAGE, ignoreCase = true)
+                }
+        }
+        val decision = ModalityIntentRouter.analyze(
+            prompt = rawPrompt,
+            hasImageAttachment = hasImageAttachment,
+            hubClient = hubClient,
+            hasVisionCapability = hasVision,
+            hasImageGenCapability = hasImageGen,
+        )
         if (decision is RoutingDecision.MissingCapability) {
             onMissingCapability(decision.requiredModality, decision.reason)
             return

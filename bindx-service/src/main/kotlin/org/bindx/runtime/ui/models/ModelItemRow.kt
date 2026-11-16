@@ -34,10 +34,10 @@ import androidx.compose.ui.unit.sp
 import org.bindx.core.Modality
 import org.bindx.runtime.R
 import org.bindx.runtime.common.ui.BindXModelCard
+import org.bindx.runtime.common.ui.CommonModalityBadge
 import org.bindx.runtime.common.ui.modalityOutlineColor
 import org.bindx.runtime.common.ui.modelTierLevel
 import org.bindx.runtime.data.db.LocalModelEntity
-import org.bindx.runtime.common.ui.CommonModalityBadge
 import org.bindx.runtime.engine.AccelerationPreference
 import org.bindx.runtime.engine.HardwareAssetMatrix
 import org.bindx.runtime.engine.OptimizationReport
@@ -291,9 +291,11 @@ fun ModelItemRow(
                         val err = model.classificationError?.takeIf { it.isNotBlank() } ?: "Endpoint server is unreachable or timed out."
                         "Failed to communicate with $epProvider:\n\n$err\n\nPlease verify that your server is running, the host address is accessible, and your API key (if required) is valid."
                     }
+
                     isChecking -> {
                         "Connectivity check in progress for $epProvider. Verifying endpoint reachability and model availability..."
                     }
+
                     else -> {
                         "This model is hosted remotely on $epProvider and accessed over Web API. Prompt tokens and streaming responses pass securely through the Model Manager gateway without granting network permissions to the BindX daemon."
                     }

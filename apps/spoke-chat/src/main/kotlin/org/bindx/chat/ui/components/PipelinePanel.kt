@@ -392,7 +392,8 @@ private fun SlotCard(
     line2Extra: @Composable (() -> Unit)? = null,
     below: @Composable (() -> Unit)? = null,
 ) {
-    val isDisconnected = model != null && (!model.isAvailable || model.classificationError != null)
+    val isChecking = model?.classificationError?.startsWith("Connectivity check", ignoreCase = true) == true
+    val isDisconnected = model != null && (!model.isAvailable || model.classificationError != null) && !isChecking
     val hint: @Composable (() -> Unit)? = if (linkHint) {
         {
             Text(
@@ -445,7 +446,11 @@ private fun SlotCard(
         onClick = onClick,
         activeModality = modality,
         activeModalities = activeModalities,
-        outlineColor = if (isDisconnected) Color(0xFFFF5252) else modality.tint,
+        outlineColor = when {
+            isDisconnected -> Color(0xFFFF5252)
+            isChecking -> Color(0xFFFFB74D)
+            else -> modality.tint
+        },
         line1Extra = line1Extra,
         line2Note = effectiveLine2Note,
         line2Extra = line2Extra,

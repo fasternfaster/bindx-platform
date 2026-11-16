@@ -37,6 +37,15 @@ fun parkingResidents(codes: List<String>): Set<ParkingModality> = codes.filterNo
 /** Hub prefix for the modalities the resident text model serves itself (WorkerResidencyMirror.coupledEntry). */
 const val COUPLED_PREFIX = "COUPLED:"
 
+/** Hub prefix for modalities provided via Web API (WorkerResidencyMirror.WEB_API_PREFIX). */
+const val WEB_API_PREFIX = "WEB_API:"
+
+/**
+ * Modalities served via Web API (virtual residency, not on-device RAM).
+ */
+fun parkingWebApi(codes: List<String>): Set<ParkingModality> = codes.filter { it.startsWith(WEB_API_PREFIX, ignoreCase = true) }
+    .mapNotNullTo(linkedSetOf()) { ParkingModality.fromHubCode(it) }
+
 /**
  * Modalities the one resident multimodal model serves (LFM3-Omni: text, vision, speech in and out), drawn together
  * inside a white border. Tags with no parking icon (VIDEO) are skipped; fewer than two icons is no group.
@@ -59,6 +68,7 @@ fun spokeParkingSlots(
     hubProgress: Float,
     coupled: Set<ParkingModality> = emptySet(),
     hubs: List<HubParkingStatus> = emptyList(),
+    webApi: Set<ParkingModality> = emptySet(),
 ): List<ResidentModalitySlot> {
     val phases = buildList {
         if (hub != null) add(hub)
@@ -82,7 +92,7 @@ fun spokeParkingSlots(
         }
     // The coupled group comes first, then decoupled modalities (other models) outside its border.
     return (live + parked.filter { it.modality !in liveModalities })
-        .map { it.copy(coupled = it.modality in coupled) }
+        .map { it.copy(coupled = it.modality in coupled, isWebApi = it.modality in webApi) }
         .sortedWith(compareBy({ !it.coupled }, { it.modality.ordinal }))
         .take(ParkingModality.MAX_RESIDENT)
 }
@@ -94,6 +104,7 @@ fun rememberSpokeParkingSlots(
     hubPhases: List<HubParkingStatus> = emptyList(),
     swapDurationMs: Int = SPOKE_SWAP_DURATION_MS,
     coupled: Set<ParkingModality> = emptySet(),
+    webApi: Set<ParkingModality> = emptySet(),
 ): List<ResidentModalitySlot> {
     val shown = if (hubConnected) resident else emptySet()
     var previous by remember { mutableStateOf(emptySet<ParkingModality>()) }
@@ -140,5 +151,6 @@ fun rememberSpokeParkingSlots(
         hubProgress = hubProgress.value,
         coupled = if (hubConnected) coupled else emptySet(),
         hubs = if (hubConnected) hubPhases else emptyList(),
+        webApi = if (hubConnected) webApi else emptySet(),
     )
 }

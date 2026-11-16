@@ -35,8 +35,8 @@ class ApiTabVisibilityTest {
                 id = "ep-1",
                 name = "OpenAI",
                 baseUrl = "https://api.openai.com",
-                protocol = org.bindx.manager.cloud.ApiProtocol.OPENAI_CHAT
-            )
+                protocol = org.bindx.manager.cloud.ApiProtocol.OPENAI_CHAT,
+            ),
         )
         val models = listOf(
             RegisteredApiModel(
@@ -50,8 +50,8 @@ class ApiTabVisibilityTest {
                 maxOutputTokens = 16384,
                 supportsReasoning = false,
                 supportsTopK = false,
-                extraMetadata = mapOf("owned_by" to "openai", "pricing" to "$5 / $15 per 1M")
-            )
+                extraMetadata = mapOf("owned_by" to "openai", "pricing" to "$5 / $15 per 1M"),
+            ),
         )
         val hasApiModels = endpoints.isNotEmpty() || models.isNotEmpty()
 
