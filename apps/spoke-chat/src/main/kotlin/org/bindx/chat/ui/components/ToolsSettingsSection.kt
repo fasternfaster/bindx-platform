@@ -60,6 +60,7 @@ internal fun ToolsSettingsSection(
     var infoBody by remember { mutableStateOf("") }
     var roundsText by remember(settings.maxRounds) { mutableStateOf(settings.maxRounds.toString()) }
     var editingFacts by remember { mutableStateOf(false) }
+    var explainingWeb by remember { mutableStateOf(false) }
     var factRows by remember { mutableStateOf<List<FactEditorRow>>(emptyList()) }
     var nextFactId by remember { mutableStateOf(0L) }
     var factsError by remember { mutableStateOf<String?>(null) }
@@ -102,7 +103,7 @@ internal fun ToolsSettingsSection(
                 onSettingsChange(settings.copy(maxRounds = SpokeTools.clampRounds(parsed)))
             },
         )
-        SpokeTools.CATALOG.forEach { tool ->
+        SpokeTools.CATALOG.filter { !it.leavesPhone }.forEach { tool ->
             ToolRow(
                 tool = tool,
                 checked = SpokeTools.enabled(settings, tool.id),
@@ -132,6 +133,59 @@ internal fun ToolsSettingsSection(
                 },
             )
         }
+        WebAccessRow(
+            checked = settings.webAccess,
+            enabled = toolsSupported,
+            onCheckedChange = { want ->
+                if (!want) {
+                    onSettingsChange(settings.copy(webAccess = false))
+                } else if (settings.webAccessExplained) {
+                    onSettingsChange(settings.copy(webAccess = true))
+                } else {
+                    explainingWeb = true
+                }
+            },
+            onInfo = {
+                infoTitle = "Web access"
+                infoBody = SpokeTools.WEB_ACCESS_INFO
+            },
+        )
+        SpokeTools.CATALOG.filter { it.leavesPhone }.forEach { tool ->
+            ToolRow(
+                tool = tool,
+                checked = SpokeTools.saved(settings, tool.id),
+                enabled = toolsSupported && settings.webAccess,
+                onCheckedChange = { onSettingsChange(SpokeTools.withEnabled(settings, tool.id, it)) },
+                onInfo = {
+                    infoTitle = tool.title
+                    infoBody = tool.infoBody()
+                },
+            )
+        }
+    }
+
+    if (explainingWeb) {
+        AlertDialog(
+            onDismissRequest = { explainingWeb = false },
+            containerColor = Color(0xFF2A2A2A),
+            title = { Text("Web access", color = Color.White, fontWeight = FontWeight.Medium) },
+            text = { Text(SpokeTools.WEB_ACCESS_EXPLAINER, color = Color(0xFFDDDDDD), fontSize = 14.sp) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        explainingWeb = false
+                        onSettingsChange(settings.copy(webAccess = true, webAccessExplained = true))
+                    },
+                ) {
+                    Text("Enable", color = Color(0xFF64B5F6))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { explainingWeb = false }) {
+                    Text("Not now", color = Color(0xFF9E9E9E))
+                }
+            },
+        )
     }
 
     val title = infoTitle
@@ -223,6 +277,34 @@ private fun RoundsRow(
                 disabledBorderColor = Color(0xFF333333),
                 cursorColor = Color.White,
             ),
+        )
+    }
+}
+
+@Composable
+private fun WebAccessRow(
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onInfo: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Web access",
+            color = Color.White,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            modifier = Modifier.weight(1f),
+        )
+        InfoIcon(contentDescription = "About web access", onClick = onInfo)
+        Spacer(modifier = Modifier.width(4.dp))
+        CompactSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
         )
     }
 }

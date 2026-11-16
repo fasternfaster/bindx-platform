@@ -24,6 +24,8 @@ internal data class ToolTurnContext(
     val now: ZonedDateTime = ZonedDateTime.now(),
     val turns: List<ChatSearch.Turn> = emptyList(),
     val facts: RememberedFacts? = null,
+    val web: WebHop = HttpWebHop,
+    val cancelled: () -> Boolean = { false },
 )
 
 /**
@@ -70,6 +72,9 @@ internal object SpokeToolRunner {
             SpokeTools.RECALL_ITEM.functionName -> withFacts(context) { facts ->
                 RecallTool.item(arguments, facts)
             }
+            SpokeTools.WEB_SEARCH.functionName -> WebTools.search(arguments, context.web, context.cancelled)
+            SpokeTools.OPEN_PAGE.functionName -> WebTools.openPage(arguments, context.web, context.cancelled)
+            SpokeTools.WEB_REQUEST.functionName -> WebTools.request(arguments, context.web, context.cancelled)
             else -> ToolRun("Unknown tool: $name", error = true)
         }
     }
@@ -129,7 +134,20 @@ internal object ToolRoundText {
         SpokeTools.RECALL_ITEM.functionName -> oneLine(
             SpokeToolRunner.stringField(arguments, "name").orEmpty().ifBlank { arguments },
         )
+        SpokeTools.WEB_SEARCH.functionName -> oneLine(
+            SpokeToolRunner.stringField(arguments, "query").orEmpty().ifBlank { arguments },
+        )
+        SpokeTools.OPEN_PAGE.functionName -> oneLine(
+            SpokeToolRunner.stringField(arguments, "url").orEmpty().ifBlank { arguments },
+        )
+        SpokeTools.WEB_REQUEST.functionName -> webRequestSummary(arguments)
         else -> oneLine(arguments)
+    }
+
+    private fun webRequestSummary(arguments: String): String {
+        val method = SpokeToolRunner.stringField(arguments, "method").orEmpty().trim().ifEmpty { "GET" }
+        val url = SpokeToolRunner.stringField(arguments, "url").orEmpty().trim().ifEmpty { arguments.trim() }
+        return oneLine("$method $url")
     }
 
     private fun namedFact(arguments: String): String {

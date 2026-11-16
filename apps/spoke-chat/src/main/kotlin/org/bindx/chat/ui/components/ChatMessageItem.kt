@@ -35,6 +35,7 @@ import org.bindx.chat.audio.SpeechTextSanitizer
 import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.data.DisplayMessage
 import org.bindx.chat.data.MessageNode
+import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.ui.statuschrome.ParkingModality
 import org.bindx.runtime.common.stats.TurnPhases
@@ -263,8 +264,9 @@ fun ChatMessageItem(
                     )
                     return@Column
                 }
-                // Header: modality icon + route (no privacy badge)
+                // Header: modality icon + route. A web tool adds the amber chip on this reply.
                 val bubbleModality = resolveAssistantBubbleModality(node)
+                val leftThePhone = node.usedWeb || node.toolRounds.any { SpokeTools.leavesPhone(it.name) }
                 DisableSelection {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -296,6 +298,10 @@ fun ChatMessageItem(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = isAnchor),
                         )
+                        if (leftThePhone) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            WebLeftChip()
+                        }
                         if (isAnchor) {
                             Text(
                                 text = "Hide",

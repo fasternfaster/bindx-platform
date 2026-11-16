@@ -87,6 +87,13 @@ class ToolLoopTest {
         )
         assertEquals("every saved fact", ToolRoundText.summary("recall_all", "{}"))
         assertEquals("cat", ToolRoundText.summary("recall_item", """{"name":"cat"}"""))
+        assertEquals("Web search", ToolRoundText.title("web_search"))
+        assertEquals("tide table", ToolRoundText.summary("web_search", """{"query":"tide table"}"""))
+        assertEquals("https://example.com/a", ToolRoundText.summary("open_page", """{"url":"https://example.com/a"}"""))
+        assertEquals(
+            "POST https://example.com/v1/items",
+            ToolRoundText.summary("web_request", """{"method":"POST","url":"https://example.com/v1/items"}"""),
+        )
     }
 
     @Test

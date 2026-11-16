@@ -21,6 +21,10 @@ class SpokeToolsTest {
         assertFalse(saved.remember)
         assertFalse(saved.recallAll)
         assertFalse(saved.recallItem)
+        assertFalse(saved.webAccess)
+        assertFalse(saved.webSearch)
+        assertFalse(saved.openPage)
+        assertFalse(saved.webRequest)
         assertTrue(SpokeTools.offered(saved, templateSupportsTools = true).isEmpty())
     }
 
@@ -80,8 +84,6 @@ class SpokeToolsTest {
         SpokeTools.CATALOG.forEach { tool ->
             val schema = JSONObject(tool.parametersJson)
             assertEquals("object", schema.getString("type"))
-            assertFalse(tool.leavesPhone)
-            assertTrue(tool.infoBody().contains("stays on the phone"))
         }
         val calculator = JSONObject(SpokeTools.CALCULATOR.parametersJson)
         assertEquals("expression", calculator.getJSONArray("required").getString(0))
@@ -101,6 +103,42 @@ class SpokeToolsTest {
         assertTrue(SpokeTools.RECALL_ALL.description.contains("their past"))
         assertTrue(SpokeTools.RECALL_ITEM.description.contains("recall_all"))
     }
+
+    @Test
+    fun webToolsStayOffUntilWebAccessAndTheirOwnSwitchesAreOn() {
+        val switchesOn = SpokeToolSettings(
+            master = true,
+            webAccess = false,
+            webSearch = true,
+            openPage = true,
+            webRequest = true,
+        )
+        assertEquals(listOf("clock", "calculator", "search_chat"), names(switchesOn))
+        assertTrue(switchesOn.webSearch)
+        val offered = SpokeToolSettings(
+            master = true,
+            webAccess = true,
+            webSearch = true,
+            openPage = true,
+            webRequest = true,
+        )
+        assertEquals(
+            listOf("clock", "calculator", "search_chat", "web_search", "open_page", "web_request"),
+            names(offered),
+        )
+        assertTrue(SpokeTools.offered(offered.copy(master = false), templateSupportsTools = true).isEmpty())
+        SpokeTools.CATALOG.filter { it.leavesPhone }.forEach { tool ->
+            assertFalse(tool.defaultEnabled)
+            assertTrue(tool.infoBody().contains("leaves the phone"))
+            assertTrue(tool.description.contains(WebTools.RESULT_CAP.toString()) || tool.functionName == "web_search")
+        }
+        SpokeTools.CATALOG.filter { !it.leavesPhone }.forEach { tool ->
+            assertTrue(tool.infoBody().contains("stays on the phone"))
+        }
+    }
+
+    private fun names(settings: SpokeToolSettings): List<String> =
+        SpokeTools.offered(settings, templateSupportsTools = true).map { it.functionName }
 }
 
 class ClockToolTest {

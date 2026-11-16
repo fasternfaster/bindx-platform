@@ -4,12 +4,14 @@ import android.content.Context
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
@@ -18,6 +20,7 @@ import org.bindx.chat.ui.components.beginBubbleLoad
 import org.bindx.chat.tools.ChatSearch
 import org.bindx.chat.tools.RememberedFacts
 import org.bindx.chat.tools.SpokeToolRunner
+import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolLoop
 import org.bindx.chat.tools.ToolLoopDecision
 import org.bindx.chat.tools.ToolRound
@@ -193,14 +196,21 @@ open class InferenceCoordinator(internal val context: Context) {
                         ToolLoopDecision.Answer, ToolLoopDecision.Cap -> break
                         is ToolLoopDecision.Run -> {
                             if (!isActive) throw CancellationException()
-                            val outcome = SpokeToolRunner.run(
-                                decision.call.name,
-                                decision.call.arguments,
-                                ToolTurnContext(
-                                    turns = ChatSearch.earlierTurns(conversationTree, aiNodeId),
-                                    facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
-                                ),
-                            )
+                            if (SpokeTools.leavesPhone(decision.call.name)) {
+                                stream.aiNode.usedWeb = true
+                                stream.onDisplayRefresh()
+                            }
+                            val outcome = withContext(Dispatchers.IO) {
+                                SpokeToolRunner.run(
+                                    decision.call.name,
+                                    decision.call.arguments,
+                                    ToolTurnContext(
+                                        turns = ChatSearch.earlierTurns(conversationTree, aiNodeId),
+                                        facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
+                                        cancelled = { !isActive },
+                                    ),
+                                )
+                            }
                             if (!isActive) throw CancellationException()
                             val preface = stream.textBuffer.toString().trim()
                             stream.textBuffer.clear()

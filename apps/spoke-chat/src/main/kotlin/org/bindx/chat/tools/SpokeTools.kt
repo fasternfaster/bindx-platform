@@ -10,13 +10,17 @@ internal enum class SpokeToolId {
     REMEMBER,
     RECALL_ALL,
     RECALL_ITEM,
+    WEB_SEARCH,
+    OPEN_PAGE,
+    WEB_REQUEST,
 }
 
 /**
  * Saved Tools section. The master switch defaults off, so a turn sends no schemas
  * until the user turns tools on. Clock, Calculator, and Search this chat default on
  * and are offered only while the master switch is on. Remember, Recall all, and
- * Recall item default off.
+ * Recall item default off. Web access defaults off. Web search, Open page, and
+ * Web request stay off until that gate is on, and each of those switches defaults off.
  */
 data class SpokeToolSettings(
     val master: Boolean = false,
@@ -27,6 +31,11 @@ data class SpokeToolSettings(
     val remember: Boolean = false,
     val recallAll: Boolean = false,
     val recallItem: Boolean = false,
+    val webAccess: Boolean = false,
+    val webAccessExplained: Boolean = false,
+    val webSearch: Boolean = false,
+    val openPage: Boolean = false,
+    val webRequest: Boolean = false,
 )
 
 /** Schema and the short description the info icon shows. */
@@ -55,6 +64,11 @@ internal object SpokeTools {
     const val KEY_REMEMBER = "tools_remember"
     const val KEY_RECALL_ALL = "tools_recall_all"
     const val KEY_RECALL_ITEM = "tools_recall_item"
+    const val KEY_WEB_ACCESS = "tools_web_access"
+    const val KEY_WEB_ACCESS_EXPLAINED = "tools_web_access_explained"
+    const val KEY_WEB_SEARCH = "tools_web_search"
+    const val KEY_OPEN_PAGE = "tools_open_page"
+    const val KEY_WEB_REQUEST = "tools_web_request"
 
     const val DEFAULT_MAX_ROUNDS = 8
     const val MIN_ROUNDS = 1
@@ -62,6 +76,12 @@ internal object SpokeTools {
 
     const val ROUNDS_INFO =
         "This is the safety stop. A turn still ends earlier when the model stops calling tools."
+
+    const val WEB_ACCESS_INFO =
+        "Lets Web search, Open page, and Web request run. Each of those calls leaves the phone. Android granted internet at install and shows no permission dialog. This switch is the gate. The three tools stay off until you turn them on."
+
+    const val WEB_ACCESS_EXPLAINER =
+        "Calls leave the phone. Web search, Open page, and Web request send the query or the address to a site. A reply that uses them shows an amber chip."
 
     const val UNSUPPORTED_REASON = "This model cannot call tools."
 
@@ -131,8 +151,51 @@ internal object SpokeTools {
         defaultEnabled = false,
     )
 
+    val WEB_SEARCH = SpokeTool(
+        id = SpokeToolId.WEB_SEARCH,
+        title = "Web search",
+        functionName = "web_search",
+        description = "Searches the web and returns a few titles, snippets, and addresses. The search goes to DuckDuckGo and needs no API key.",
+        touches = "Sends the query to DuckDuckGo. Changes nothing on the phone.",
+        leavesPhone = true,
+        parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"What to look up on the web."}},"required":["query"],"additionalProperties":false}""",
+        defaultEnabled = false,
+    )
+
+    val OPEN_PAGE = SpokeTool(
+        id = SpokeToolId.OPEN_PAGE,
+        title = "Open page",
+        functionName = "open_page",
+        description = "Fetches one web page and returns its readable text, cut to ${WebTools.RESULT_CAP} characters. No general browser.",
+        touches = "Sends the address to that site. Changes nothing on the phone.",
+        leavesPhone = true,
+        parametersJson = """{"type":"object","properties":{"url":{"type":"string","description":"http or https address of one page."}},"required":["url"],"additionalProperties":false}""",
+        defaultEnabled = false,
+    )
+
+    val WEB_REQUEST = SpokeTool(
+        id = SpokeToolId.WEB_REQUEST,
+        title = "Web request",
+        functionName = "web_request",
+        description = "Makes one HTTP call with a method, an address, optional headers, and an optional body. The response is cut to ${WebTools.RESULT_CAP} characters. Chat-completion addresses are refused, so a call cannot run inference around BindX.",
+        touches = "Sends that call off the phone. Changes nothing stored on the phone.",
+        leavesPhone = true,
+        parametersJson = """{"type":"object","properties":{"method":{"type":"string","description":"GET, POST, PUT, PATCH, DELETE, or HEAD. Defaults to GET."},"url":{"type":"string","description":"http or https address. Chat-completion addresses are refused."},"headers":{"type":"object","description":"Optional header names and values."},"body":{"type":"string","description":"Optional request body."}},"required":["url"],"additionalProperties":false}""",
+        defaultEnabled = false,
+    )
+
     /** Rows in the Tools section, in catalog order. */
-    val CATALOG = listOf(CLOCK, CALCULATOR, SEARCH_CHAT, REMEMBER, RECALL_ALL, RECALL_ITEM)
+    val CATALOG = listOf(
+        CLOCK,
+        CALCULATOR,
+        SEARCH_CHAT,
+        REMEMBER,
+        RECALL_ALL,
+        RECALL_ITEM,
+        WEB_SEARCH,
+        OPEN_PAGE,
+        WEB_REQUEST,
+    )
 
     fun clampRounds(value: Int): Int = value.coerceIn(MIN_ROUNDS, MAX_ROUNDS)
 
@@ -148,6 +211,19 @@ internal object SpokeTools {
         return CATALOG.filter { tool -> enabled(settings, tool.id) }
     }
 
+    /** The stored switch, including a web tool whose gate is off. */
+    fun saved(settings: SpokeToolSettings, id: SpokeToolId): Boolean = when (id) {
+        SpokeToolId.CLOCK -> settings.clock
+        SpokeToolId.CALCULATOR -> settings.calculator
+        SpokeToolId.SEARCH_CHAT -> settings.searchChat
+        SpokeToolId.REMEMBER -> settings.remember
+        SpokeToolId.RECALL_ALL -> settings.recallAll
+        SpokeToolId.RECALL_ITEM -> settings.recallItem
+        SpokeToolId.WEB_SEARCH -> settings.webSearch
+        SpokeToolId.OPEN_PAGE -> settings.openPage
+        SpokeToolId.WEB_REQUEST -> settings.webRequest
+    }
+
     fun enabled(settings: SpokeToolSettings, id: SpokeToolId): Boolean = when (id) {
         SpokeToolId.CLOCK -> settings.clock
         SpokeToolId.CALCULATOR -> settings.calculator
@@ -155,7 +231,13 @@ internal object SpokeTools {
         SpokeToolId.REMEMBER -> settings.remember
         SpokeToolId.RECALL_ALL -> settings.recallAll
         SpokeToolId.RECALL_ITEM -> settings.recallItem
+        SpokeToolId.WEB_SEARCH -> settings.webAccess && settings.webSearch
+        SpokeToolId.OPEN_PAGE -> settings.webAccess && settings.openPage
+        SpokeToolId.WEB_REQUEST -> settings.webAccess && settings.webRequest
     }
+
+    fun leavesPhone(functionName: String): Boolean =
+        CATALOG.any { it.functionName == functionName && it.leavesPhone }
 
     fun withEnabled(settings: SpokeToolSettings, id: SpokeToolId, enabled: Boolean): SpokeToolSettings =
         when (id) {
@@ -165,6 +247,9 @@ internal object SpokeTools {
             SpokeToolId.REMEMBER -> settings.copy(remember = enabled)
             SpokeToolId.RECALL_ALL -> settings.copy(recallAll = enabled)
             SpokeToolId.RECALL_ITEM -> settings.copy(recallItem = enabled)
+            SpokeToolId.WEB_SEARCH -> settings.copy(webSearch = enabled)
+            SpokeToolId.OPEN_PAGE -> settings.copy(openPage = enabled)
+            SpokeToolId.WEB_REQUEST -> settings.copy(webRequest = enabled)
         }
 
     fun read(prefs: SharedPreferences): SpokeToolSettings = normalize(
@@ -177,6 +262,11 @@ internal object SpokeTools {
             remember = prefs.getBoolean(KEY_REMEMBER, false),
             recallAll = prefs.getBoolean(KEY_RECALL_ALL, false),
             recallItem = prefs.getBoolean(KEY_RECALL_ITEM, false),
+            webAccess = prefs.getBoolean(KEY_WEB_ACCESS, false),
+            webAccessExplained = prefs.getBoolean(KEY_WEB_ACCESS_EXPLAINED, false),
+            webSearch = prefs.getBoolean(KEY_WEB_SEARCH, false),
+            openPage = prefs.getBoolean(KEY_OPEN_PAGE, false),
+            webRequest = prefs.getBoolean(KEY_WEB_REQUEST, false),
         ),
     )
 
@@ -191,6 +281,11 @@ internal object SpokeTools {
             .putBoolean(KEY_REMEMBER, next.remember)
             .putBoolean(KEY_RECALL_ALL, next.recallAll)
             .putBoolean(KEY_RECALL_ITEM, next.recallItem)
+            .putBoolean(KEY_WEB_ACCESS, next.webAccess)
+            .putBoolean(KEY_WEB_ACCESS_EXPLAINED, next.webAccessExplained)
+            .putBoolean(KEY_WEB_SEARCH, next.webSearch)
+            .putBoolean(KEY_OPEN_PAGE, next.openPage)
+            .putBoolean(KEY_WEB_REQUEST, next.webRequest)
             .apply()
     }
 }

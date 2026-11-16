@@ -112,6 +112,9 @@ data class MessageNode(
     /** Tool calls this reply made, in order. Empty on older saved messages. */
     var toolRounds: List<ToolRound> = emptyList(),
 ) {
+    /** Set while a web tool is running. Saved tool rounds keep the chip after the call. Not persisted. */
+    var usedWeb: Boolean = false
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("parentId", parentId ?: JSONObject.NULL)

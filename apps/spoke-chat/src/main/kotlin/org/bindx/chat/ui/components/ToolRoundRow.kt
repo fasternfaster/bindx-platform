@@ -1,6 +1,8 @@
 package org.bindx.chat.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,12 +23,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.tools.ToolRound
 import org.bindx.chat.tools.ToolRoundText
+
+/** Amber mark on a reply that called a tool which leaves the phone. */
+@Composable
+internal fun WebLeftChip() {
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = Color(0xFF3E2714),
+        border = BorderStroke(0.5.dp, Color(0xFFFF9800)),
+        modifier = Modifier.semantics { contentDescription = "This reply left the phone" },
+    ) {
+        Text(
+            text = "Web",
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFFFFB74D),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+        )
+    }
+}
 
 /** Collapsed tool row above the answer. Expanded state stays on this bubble. */
 @Composable
