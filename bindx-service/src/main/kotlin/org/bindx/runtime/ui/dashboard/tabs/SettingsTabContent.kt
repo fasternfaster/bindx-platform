@@ -40,8 +40,10 @@ fun SettingsTabContent(
     configuredFolderCount: Int,
     appCount: Int,
     auditRetentionDays: Int,
+    toolRetentionDays: Int,
     keepUserVoice: Boolean,
     onAuditRetentionDaysChange: (Int) -> Unit,
+    onToolRetentionDaysChange: (Int) -> Unit,
     onKeepUserVoiceChange: (Boolean) -> Unit,
     defaultConsentDurationHours: Int,
     onDefaultConsentDurationHoursChange: (Int) -> Unit,
@@ -151,6 +153,32 @@ fun SettingsTabContent(
                     )
                     Text(
                         "0 = forever · prunes Room logs and expired TTS WAV cache",
+                        fontSize = 10.sp,
+                        color = Color(0xFF78909C),
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        when {
+                            toolRetentionDays <= 0 -> "Keep tool calls forever"
+                            toolRetentionDays == 1 -> "Keep tool calls for 1 day"
+                            else -> "Keep tool calls for $toolRetentionDays days"
+                        },
+                        fontSize = 12.sp,
+                        color = Color(0xFF80D8FF),
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Slider(
+                        value = toolRetentionDays.toFloat().coerceIn(0f, 30f),
+                        onValueChange = { onToolRetentionDaysChange(it.toInt()) },
+                        valueRange = 0f..30f,
+                        steps = 29,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color(0xFF80D8FF),
+                            activeTrackColor = Color(0xFF80D8FF),
+                        ),
+                    )
+                    Text(
+                        "0 = forever · tool-call rows only. Default is 1 day.",
                         fontSize = 10.sp,
                         color = Color(0xFF78909C),
                     )

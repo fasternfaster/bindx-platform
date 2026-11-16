@@ -91,6 +91,9 @@ fun HubDashboard(
     var auditRetentionDays by remember {
         mutableIntStateOf(AuditRetention.retentionDays(app))
     }
+    var toolRetentionDays by remember {
+        mutableIntStateOf(AuditRetention.toolRetentionDays(app))
+    }
     var keepUserVoice by remember {
         mutableStateOf(AuditRetention.keepUserVoice(app))
     }
@@ -560,10 +563,15 @@ fun HubDashboard(
                             configuredFolderCount = configuredFolderUris.size,
                             appCount = allDisplayApps.size,
                             auditRetentionDays = auditRetentionDays,
+                            toolRetentionDays = toolRetentionDays,
                             keepUserVoice = keepUserVoice,
                             onAuditRetentionDaysChange = {
                                 auditRetentionDays = it
                                 AuditRetention.setRetentionDays(app, it)
+                            },
+                            onToolRetentionDaysChange = {
+                                toolRetentionDays = it
+                                AuditRetention.setToolRetentionDays(app, it)
                             },
                             onKeepUserVoiceChange = {
                                 keepUserVoice = it

@@ -2,8 +2,10 @@ package org.bindx.runtime.privacy
 
 import android.content.Context
 import android.content.SharedPreferences
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.UUID
@@ -144,5 +146,42 @@ class AuditRetentionAttachmentTest {
 
         assertFalse("Old attachment file should be pruned", oldFile.exists())
         assertTrue("Fresh attachment file should be preserved", freshFile.exists())
+    }
+
+    @Test
+    fun toolRowsPruneOnTheirOwnSchedule() = runBlocking {
+        val cacheDir = tempFolder.newFolder("cache_tool")
+        val attachDir = File(cacheDir, AuditRetention.ATTACHMENT_CACHE_DIR).also { it.mkdirs() }
+        val media = File(attachDir, "req_kept.jpg").apply {
+            writeBytes(byteArrayOf(9))
+            setLastModified(System.currentTimeMillis() - 3L * 24 * 3600 * 1000)
+        }
+        val context = mockk<Context>(relaxed = true)
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        every { context.cacheDir } returns cacheDir
+        every { context.filesDir } returns tempFolder.newFolder("files_tool")
+        every { context.getExternalFilesDir(null) } returns null
+        every { context.getSharedPreferences(AuditRetention.PREFS, Context.MODE_PRIVATE) } returns prefs
+        every { prefs.getInt(AuditRetention.KEY_RETENTION_DAYS, any()) } returns 0
+        every { prefs.getInt(AuditRetention.KEY_TOOL_RETENTION_DAYS, any()) } returns 1
+
+        val dao = mockk<InferenceAuditDao>(relaxed = true)
+        val db = mockk<AppDatabase>(relaxed = true)
+        every { db.inferenceAuditDao() } returns dao
+
+        AuditRetention.pruneIfNeeded(context, db)
+
+        coVerify(exactly = 0) { dao.pruneLogsOlderThan(any()) }
+        coVerify {
+            dao.pruneToolLogsOlderThan(match { kotlin.math.abs(it - (System.currentTimeMillis() - 86_400_000L)) < 5_000L })
+        }
+        assertTrue(media.exists())
+
+        every { prefs.getInt(AuditRetention.KEY_RETENTION_DAYS, any()) } returns 14
+        AuditRetention.pruneIfNeeded(context, db)
+        coVerify {
+            dao.pruneLogsOlderThan(match { kotlin.math.abs(it - (System.currentTimeMillis() - 14L * 86_400_000L)) < 5_000L })
+        }
+        coVerify(atLeast = 1) { dao.pruneToolLogsOlderThan(any()) }
     }
 }

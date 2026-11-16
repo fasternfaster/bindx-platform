@@ -142,13 +142,14 @@ Drilling into an application opens the session browser, organizing execution his
 ###### req-insp-01-4
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-01-4) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-003`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Capture is off for an app authorized after this control ships. The first run of this build marks every package already in `authorized_apps` or already present in `inference_audit_logs` as monitored. JVM: `InspectorAppListTest` (5), `AuditCapturePolicyTest` (3). The Inspector switches were not opened on a phone.
+**Notes:** Capture is off for an app authorized after this control ships. The first run of this build marks every package already in `authorized_apps` or already present in `inference_audit_logs` as monitored. JVM: `InspectorAppListTest` (5), `AuditCapturePolicyTest` (3). A finished non-inference tool call writes one `Tool / <name>` row (`ToolAuditTest`, `StreamInferenceCharacterizationTest`). The Inspector switches were not opened on a phone.
 **Summary:** Inspector per-app audit switch, Select all, default off
 
 The device owner chooses which apps the daemon records for the Inspector. Inference still runs when capture is off.
 
 *   **Default off ([`INSP-01.4`](#req-insp-01-4)):** A package absent from the monitored set is not monitored. The set is stored in the daemon prefs `bindx_audit_capture`. The first time this build runs, BindX marks monitored every package already in `authorized_apps` and every package that already has an `inference_audit_logs` row. An app authorized after that starts off. Turning a switch off stops new rows. It does not delete rows already stored.
 *   **What is skipped:** For an app that is off, the daemon does not insert an `inference_audit_logs` row from a text, image, STT, TTS, streaming-audio, cancelled-turn, or `recordSpokeAudit` / `recordClientAudit` path. It does not copy that turn's Inspector attachment or retained mic audio. A TTS wav written for the turn is removed when the row is skipped. The client's own transcript is unchanged. A client that sends only the new message and expects the daemon to replay history from the audit log (`historyInPrompt` false) gets no new replay rows for an app that is off. Spoke Chat sends history in the prompt.
+*   **Tool-call rows:** When capture is on, a finished Spoke tool that is not itself an inference request writes one `recordSpokeAudit` row on that chat session. The prompt is the tool name and its arguments. The response is the result or the error. `routeUsed` is `Tool / <name>`. `durationMs` is the call's wall time. The modality is `TEXT_LLM`, so the row is not stored as speech audio. Authorization, Proxy-Authorization, Cookie, Set-Cookie, and a header whose name contains api-key, token, or secret are stored as `[redacted]` in that row. The chat bubble keeps the arguments the model sent. A tool cancelled before it finishes writes no row. Image and vision tools stay on the single inference row. When capture is off, the daemon skips the insert and the tool still runs. Those rows follow the tool-call window in [`INSP-02`](#req-insp-02).
 *   **Level 1 list:** App Sessions lists the union of `authorized_apps` and packages that already have audit rows, even when every switch is off and every session count is zero. Each card has an Audit switch. **Select all** turns capture on for every listed app, or off for every listed app. It is on only when every listed app is on. An app with no sessions still opens an empty session list.
 
 ---
@@ -157,15 +158,15 @@ The device owner chooses which apps the daemon records for the Inspector. Infere
 ###### req-insp-02
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-insp-02) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-008`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Date filters, purge schedules, aggregate graphs, and JSON audit export/import.
-BindX keeps clear data boundaries between client apps and the platform audit log, with automated retention and pruning, advanced analytics and retention controls, and a request attachment cache with thumbnails.
+**Notes:** Tool-call rows (`Tool / …`) follow `audit_tool_retention_days` (default 1 day, 0 = forever). Other Room rows, audio, and cached attachments follow `audit_retention_days` (default 14 days, 0 = forever). Date filters, aggregate graphs, and JSON export remain open.
+BindX keeps clear data boundaries between client apps and the platform audit log, with two retention windows, advanced analytics and retention controls, and a request attachment cache with thumbnails.
 **Summary:** Advanced Inspector Analytics UX
 
 ### INSP-02.1 Advanced Analytics & Retention UX
 ###### req-insp-02-1
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-insp-02-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-008`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Scheduled audit retention and media purge filters.
+**Notes:** Hub Settings has the audit slider (default 14 days) and a separate tool-call slider (default 1 day). Date-range filters, graphs, and JSON export remain open.
 **Summary:** Date Range Filters, Purge Schedules & Room Export
 
 ### INSP-02.2 Request Attachment Cache & Thumbnails
@@ -184,7 +185,7 @@ Inspection of visual modalities requires transparency into applied diffusion par
 
 *   **Applied Diffusion Settings Disclosure ([`INSP-06`](#req-insp-06)):** For `TEXT_TO_IMAGE` turns, the Inspector displays the applied (resolved) parameter bag: steps, CFG scale, seed, negative prompt, `inspectAllSteps`, and resolution (fixed 512×512 on current QNN/SD), reflecting post-Hub governance values (not raw ask).
 *   **Image Panel Details Affordance ([`INSP-06.1`](#req-insp-06-1)):** Generated and user-uploaded/attached image panels in Spoke Chat and BindX Inspector Level 3 Turn Audit expose a **details** control that discloses applied settings. The details control **must** use a distinct Info `(i)` icon (or equivalent non-chevron glyph), not a second chevron that collides visually with collapse (`ExpandMore` / `ExpandLess`, which may use different colors but remain chevron-shaped). Collapse keeps the chevron; details uses Info. Generated panels disclose applied diffusion parameters (steps, CFG scale, seed, negative prompt). User-uploaded and attached panels disclose image source (Camera vs. Gallery), file name, resolution dimensions, file size in KB, and storage URI. Loading preview placeholders use fixed bounding boxes to prevent layout shifts.
-*   **Request Attachment Cache & Thumbnails ([`INSP-02.2`](#req-insp-02-2)):** When an inference turn conveys attached media via Lane 3 SharedMemory (`request.frameMemories`), BindX Runtime (`:bindx-service`) persists an independent copy of each image to its local cache (`attachment_cache/req_<requestId>.jpg` for the first image, `req_<requestId>_<n>.jpg` for image n of a multi-image turn) under its own 14-day retention governance (`audit_retention_days`). Decouples Inspector media rendering from Spoke Chat's app-private storage sandbox. Pruning affects only attachments, leaving `litert_cache/`, `tts_audio/`, and `stt_audio/` intact. The Inspector provides preview links and inline thumbnails ([`INSP-02.2.1`](#req-insp-02-2-1)).
+*   **Request Attachment Cache & Thumbnails ([`INSP-02.2`](#req-insp-02-2)):** When an inference turn conveys attached media via Lane 3 SharedMemory (`request.frameMemories`), BindX Runtime (`:bindx-service`) persists an independent copy of each image to its local cache (`attachment_cache/req_<requestId>.jpg` for the first image, `req_<requestId>_<n>.jpg` for image n of a multi-image turn) under the 14-day audit window (`audit_retention_days`). Decouples Inspector media rendering from Spoke Chat's app-private storage sandbox. `litert_cache/` stays. Audio and generated images follow that same window, described below. The Inspector provides preview links and inline thumbnails ([`INSP-02.2.1`](#req-insp-02-2-1)).
 *   **Inspector Cached Photo Thumbnail Preview ([`INSP-02.2.1`](#req-insp-02-2-1)):** Inline thumbnail previews in Inspector Level 3 Turn Audit decoded from cached file URI without cross-app storage permission failures. Tapping the thumbnail launches the full-screen interactive viewer.
 
 ### INSP-02.3 Inspector History Deletion
@@ -233,17 +234,24 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    subgraph RetentionSources["Daemon Artifacts Subject to Retention Policy"]
-        DB["Room Audit Database Records"]
-        TTS["TTS Output Artifacts (tts_audio/)"]
-        STT["STT Audio (stt_audio/ - Opt-In)"]
-        Attach["Request File Cache (attachment_cache/)"]
+    subgraph General["audit_retention_days (default 14 days, 0 = forever)"]
+        DB["Room rows other than Tool / …"]
+        TTS["TTS output (tts_audio/)"]
+        STT["STT audio (stt_audio/, opt-in)"]
+        Attach["Request file cache (attachment_cache/)"]
+        Images["Generated images (generated_images/)"]
     end
 
-    RetentionSources -->|"audit_retention_days (Default 14 days, 0 = Keep Forever)"| PruneCycle["Prune Expired DB Rows,<br/>Audio WAVs & Cached Images"]
+    subgraph ToolRows["audit_tool_retention_days (default 1 day, 0 = forever)"]
+        Tools["Room rows whose routeUsed starts with Tool /"]
+    end
+
+    General --> GeneralPrune["Prune those rows, audio, attachments, and generated images"]
+    ToolRows --> ToolPrune["Prune tool-call rows"]
 ```
 
-*   **Configurable Retention Window (`audit_retention_days`):** Configurable retention (default 14 days, 0 = forever) automatically prunes Room audit records, audio artifacts, and cached attachments.
+*   **Audit retention window (`audit_retention_days`):** Default 14 days, 0 = forever. Prunes Room rows whose `routeUsed` is absent or does not start with `Tool / `, plus `tts_audio/`, `stt_audio/`, `attachment_cache/`, and `generated_images/`. `litert_cache/` stays.
+*   **Tool-call retention window (`audit_tool_retention_days`):** Default 1 day, 0 = forever. Prunes Room rows whose `routeUsed` starts with `Tool / `, the prefix Spoke writes on a finished tool call ([`INSP-01.4`](#req-insp-01-4)). Hub Settings has a separate slider from 0 through 30. Session replay reads `TEXT_LLM` rows and skips these. Spoke Chat keeps the tool result in the conversation until that chat is deleted. Audio and cached attachments stay on the audit window.
 *   **Keep User Voice (Opt-In):** Explicit setting (default **OFF**). When disabled, the daemon redacts mic/STT audio from disk. When enabled, recordings are kept in `stt_audio/session_<id>.wav` for debugging replay, offline tuning, and barge-in threshold calibration.
 *   **Advanced Analytics & Retention UX ([`INSP-02.1`](#req-insp-02-1)):** Inspector exposes date range filters, scheduled purge policies, aggregate token/latency graphs, and JSON audit export/import.
 

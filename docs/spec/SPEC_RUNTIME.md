@@ -323,7 +323,7 @@ Conversations are isolated per slot using the canonical composite session key: `
 * When a model is unloaded (due to idle timeout, modal swap, or memory trim), raw KV cache tensors are **discarded cleanly from RAM**. The engine does *not* serialize 400 MB–1 GB KV cache blobs to non-volatile flash storage (`session_kv/` is eliminated), protecting NAND flash endurance and preventing heavy I/O freezes.
 
 * **Turn Reconstruction via Room Audit Log Replay:**
-* When a previously dropped or evicted session resumes, the daemon reconstructs the prompt context deterministically by querying the persisted tokenized turn history and partial completions stored in the daemon's Room `InferenceAuditEntity` / `AuditLogDao`.
+* When a previously dropped or evicted session resumes, the daemon reconstructs the prompt context deterministically by querying the persisted tokenized turn history and partial completions stored in the daemon's Room `InferenceAuditEntity` / `AuditLogDao`. Rows whose `routeUsed` starts with `Tool / ` are left out of that replay. Spoke Chat sends its own history in the prompt, and the tool result stays in that conversation.
 * The client or engine replays the canonical transcript turns to re-prime the KV state, seamlessly restoring context without disk-persisted tensor cache dependencies.
 
 * **Silent Requests:**

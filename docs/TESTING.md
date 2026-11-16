@@ -254,7 +254,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 | **`TC-SPK-005`** | Session Lineage | Multi-turn parent/branch tracking across AIDL. | See [Detailed Specification](#tc-spk-005-session-lineage) below. |
 | **`TC-SPK-006`** | Client-Side VAD | Silence suppression before Binder transmission. | Silero VAD drops silence frames; reduces IPC bandwidth > 60%. |
 | **`TC-SPK-007`** | Voice Action HUD & Follow-Up | Multimodal voice overlay, image attachment, text follow-up (`IMG-02.11`), caching. | See [Detailed Specification](#tc-spk-007-voice-action-hud-multimodal-persistence--image-follow-up) below. |
-| **`TC-SPK-008`** | Analytics UX | Scheduled audit and media purge. | Set retention window to 7 days; advance clock; verify expired WAVs deleted. |
+| **`TC-SPK-008`** | Analytics UX | Scheduled audit and media purge. | Set the audit window to 7 days and confirm expired WAVs are deleted. Tool-call rows follow `audit_tool_retention_days` (default 1 day). JVM: `AuditRetentionAttachmentTest.toolRowsPruneOnTheirOwnSchedule`. |
 | **`TC-SPK-009`** | Attachment Cache | Cached request file, Inspector audit link, and retention pruning. | See [Detailed Specification](#tc-spk-009-attachment-cache--inspector-audit-linkage) below. |
 | **`TC-SPK-010`** | Max-Token Cut-Off | A reply stopped by the max-token limit is marked (Sprint 22 C5). | Phone: low max-token dial; the bubble says "Cut off at the max-token limit" and shows the "Hit max tokens" pill (GGUF; LiteRT reports STOP). |
 
@@ -380,6 +380,13 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * Batch capture audio scrubber displaying elapsed time and remaining seconds (30s cap).
   * Persistent toggle for dictation audio on text cards (30s limit).
   * Sequential chunking of long Gemma recordings with system prompt (`STT-03.14.1`).
+
+#### TC-SPK-008: Audit and tool-call retention
+* **Target Requirements:** `INSP-02`, `INSP-02.1`
+* **JVM:** `:bindx-service:testDebugUnitTest --tests org.bindx.runtime.privacy.AuditRetentionAttachmentTest`
+* Tool-call rows (`routeUsed` starting with `Tool / `) follow `audit_tool_retention_days` (default 1 day, 0 = forever). Other Room rows, audio, attachments, and generated images follow `audit_retention_days` (default 14 days, 0 = forever).
+* `toolRowsPruneOnTheirOwnSchedule` keeps a 3-day-old attachment when the audit window is forever and still prunes a tool row older than one day.
+* The phone was not used.
 
 #### TC-SPK-009: Attachment Cache & Inspector Audit Linkage
 * **Target Requirements:** `INSP-02.2`, `INSP-02.2.1`

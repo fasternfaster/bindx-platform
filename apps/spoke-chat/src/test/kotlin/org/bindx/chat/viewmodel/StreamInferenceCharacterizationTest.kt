@@ -13,6 +13,8 @@ import kotlinx.coroutines.withTimeout
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
+import org.bindx.chat.tools.ToolAudit
+import org.bindx.chat.tools.ToolRun
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.client.BindXClient
 import org.bindx.client.BindXException
@@ -21,6 +23,7 @@ import org.bindx.core.BindXError
 import org.bindx.core.IBindXService
 import org.bindx.core.InferenceAck
 import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceStats
 import org.bindx.core.Modality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -91,6 +94,36 @@ class StreamInferenceCharacterizationTest {
         assertFalse(request.allowWebApi)
         assertNull(request.textParams?.maxTokens)
         assertNull(request.textParams?.thoughtTier)
+    }
+
+    @Test
+    fun aFinishedToolCallWritesOneInspectorRowOnTheChatSession() {
+        val calls = """[{"id":"c1","name":"clock","arguments":"{}"}]"""
+        val harness = harness(
+            script(
+                InferenceEvent.Token("Checking"),
+                InferenceEvent.Complete(
+                    finishReason = "STOP",
+                    promptTokens = 1,
+                    completionTokens = 1,
+                    durationMs = 20L,
+                    stats = InferenceStats(toolCallsJson = calls),
+                ),
+            ),
+            script(InferenceEvent.Token("It is today."), complete()),
+        )
+        val node = harness.run(prompt = "what time is it")
+
+        assertEquals("It is today.", node.text)
+        assertEquals(1, node.toolRounds.size)
+        assertEquals("clock", node.toolRounds.single().name)
+        assertEquals("{}", node.toolRounds.single().arguments)
+        val row = harness.toolAudits.single()
+        assertEquals("clock\n{}", row.prompt)
+        assertTrue(row.responseText.contains("Date:"))
+        assertEquals("Tool / clock", row.routeUsed)
+        assertTrue(row.durationMs >= 0L)
+        assertEquals(harness.sessionId, harness.auditedSessionId)
     }
 
     @Test
@@ -470,6 +503,9 @@ class StreamInferenceCharacterizationTest {
         scripts: ArrayDeque<Flow<InferenceEvent>>,
     ) {
         val requests = mutableListOf<InferenceRequest>()
+        val toolAudits = mutableListOf<ToolAudit.Row>()
+        var sessionId: String? = null
+        var auditedSessionId: String? = null
         val generations = mutableListOf<Boolean>()
         val modalities = mutableListOf<String?>()
         val failed = mutableListOf<Pair<Int, String>>()
@@ -483,6 +519,21 @@ class StreamInferenceCharacterizationTest {
                 requests += request
                 return scripts.removeFirst()
             }
+
+            override fun recordToolAudit(
+                client: BindXClient,
+                sessionId: String?,
+                parentSessionId: String?,
+                branchId: String?,
+                name: String,
+                arguments: String,
+                outcome: ToolRun,
+                durationMs: Long,
+                timestampMs: Long,
+            ) {
+                auditedSessionId = sessionId
+                toolAudits += ToolAudit.row(name, arguments, outcome, durationMs)
+            }
         }
 
         fun run(
@@ -493,6 +544,7 @@ class StreamInferenceCharacterizationTest {
             attachment: AttachmentItem? = null,
         ): MessageNode {
             val tree = ConversationTree()
+            sessionId = tree.auditSessionId
             val user = tree.addRootMessage(
                 sender = "USER",
                 text = prompt,

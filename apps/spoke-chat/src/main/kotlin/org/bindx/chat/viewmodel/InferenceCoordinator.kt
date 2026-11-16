@@ -1,6 +1,7 @@
 package org.bindx.chat.viewmodel
 
 import android.content.Context
+import android.util.Log
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -21,7 +22,9 @@ import org.bindx.chat.tools.ChatSearch
 import org.bindx.chat.tools.RememberedFacts
 import org.bindx.chat.tools.SpokeToolRunner
 import org.bindx.chat.tools.SpokeTools
+import org.bindx.chat.tools.ToolAudit
 import org.bindx.chat.tools.ToolLoop
+import org.bindx.chat.tools.ToolRun
 import org.bindx.chat.tools.ToolLoopDecision
 import org.bindx.chat.tools.ToolRound
 import org.bindx.chat.tools.ToolTurnContext
@@ -45,6 +48,41 @@ open class InferenceCoordinator(internal val context: Context) {
 
     /** Open so a unit test can script the stream. Production calls [BindXClient.streamEvents]. */
     internal open fun openStream(client: BindXClient, request: InferenceRequest): Flow<InferenceEvent> = client.streamEvents(request)
+
+    /**
+     * One Inspector row for a tool that already finished. Capture-off skips the insert in the daemon.
+     * Open so a unit test can record the row without a binder call.
+     */
+    internal open fun recordToolAudit(
+        client: BindXClient,
+        sessionId: String?,
+        parentSessionId: String?,
+        branchId: String?,
+        name: String,
+        arguments: String,
+        outcome: ToolRun,
+        durationMs: Long,
+        timestampMs: Long,
+    ) {
+        val row = ToolAudit.row(name, arguments, outcome, durationMs)
+        try {
+            client.recordSpokeAudit(
+                prompt = row.prompt,
+                responseText = row.responseText,
+                modality = Modality.TEXT_LLM,
+                sessionId = sessionId,
+                routeUsed = row.routeUsed,
+                durationMs = row.durationMs,
+                timestampMs = timestampMs,
+                parentSessionId = parentSessionId,
+                branchId = branchId,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("SpokeChat", "tool audit failed: ${e.message}")
+        }
+    }
 
     fun streamInference(
         scope: CoroutineScope,
@@ -200,6 +238,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                 stream.aiNode.usedWeb = true
                                 stream.onDisplayRefresh()
                             }
+                            val startedAt = System.currentTimeMillis()
                             val outcome = withContext(Dispatchers.IO) {
                                 SpokeToolRunner.run(
                                     decision.call.name,
@@ -211,6 +250,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                     ),
                                 )
                             }
+                            val durationMs = System.currentTimeMillis() - startedAt
                             if (!isActive) throw CancellationException()
                             val preface = stream.textBuffer.toString().trim()
                             stream.textBuffer.clear()
@@ -232,6 +272,19 @@ open class InferenceCoordinator(internal val context: Context) {
                                 error = outcome.error,
                                 preface = preface,
                             )
+                            withContext(Dispatchers.IO) {
+                                recordToolAudit(
+                                    client = client,
+                                    sessionId = conversationTree.auditSessionId,
+                                    parentSessionId = conversationTree.parentSessionId,
+                                    branchId = conversationTree.branchId,
+                                    name = decision.call.name,
+                                    arguments = decision.call.arguments,
+                                    outcome = outcome,
+                                    durationMs = durationMs,
+                                    timestampMs = startedAt,
+                                )
+                            }
                             stream.onDisplayRefresh()
                             executed++
                             if (executed >= stream.maxToolRounds) break

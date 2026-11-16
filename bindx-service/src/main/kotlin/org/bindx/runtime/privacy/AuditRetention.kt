@@ -43,6 +43,7 @@ object AuditRetention {
     private const val TAG = "AuditRetention"
     const val PREFS = "bindx_prefs"
     const val KEY_RETENTION_DAYS = "audit_retention_days"
+    const val KEY_TOOL_RETENTION_DAYS = "audit_tool_retention_days"
     const val KEY_KEEP_USER_VOICE = "audit_keep_user_voice"
 
     const val TTS_AUDIO_DIR = "tts_audio"
@@ -55,6 +56,12 @@ object AuditRetention {
     /** 0 = keep forever. Default 14 days. */
     const val DEFAULT_RETENTION_DAYS = 14
 
+    /** Tool-call rows are large. 0 = keep forever. Default one day, separate from [DEFAULT_RETENTION_DAYS]. */
+    const val DEFAULT_TOOL_RETENTION_DAYS = 1
+
+    /** Spoke writes this prefix on `routeUsed` for a tool call. Prune matches `Tool / %`. */
+    const val TOOL_ROUTE_PREFIX = "Tool / "
+
     /** Default off: do not retain mic/STT audio payloads unless user opts in. */
     const val DEFAULT_KEEP_USER_VOICE = false
 
@@ -63,6 +70,11 @@ object AuditRetention {
     fun retentionDays(context: Context): Int = context
         .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         .getInt(KEY_RETENTION_DAYS, DEFAULT_RETENTION_DAYS)
+        .coerceAtLeast(0)
+
+    fun toolRetentionDays(context: Context): Int = context
+        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getInt(KEY_TOOL_RETENTION_DAYS, DEFAULT_TOOL_RETENTION_DAYS)
         .coerceAtLeast(0)
 
     fun keepUserVoice(context: Context): Boolean = context
@@ -77,6 +89,17 @@ object AuditRetention {
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putInt(KEY_RETENTION_DAYS, days.coerceAtLeast(0))
+            .apply()
+    }
+
+    fun setToolRetentionDays(
+        context: Context,
+        days: Int,
+    ) {
+        context
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_TOOL_RETENTION_DAYS, days.coerceAtLeast(0))
             .apply()
     }
 
@@ -326,16 +349,28 @@ object AuditRetention {
         database: AppDatabase,
     ) {
         val days = retentionDays(context)
-        if (days <= 0) return
-        val cutoff = System.currentTimeMillis() - days * 24L * 60L * 60L * 1000L
+        val toolDays = toolRetentionDays(context)
+        if (days <= 0 && toolDays <= 0) return
         try {
-            database.inferenceAuditDao().pruneLogsOlderThan(cutoff)
-            auditMediaDirs(context).forEach { pruneAudioDir(it, cutoff) }
-            Log.i(TAG, "Pruned audit older than $days days (cutoff=$cutoff)")
+            val dao = database.inferenceAuditDao()
+            if (days > 0) {
+                val cutoff = cutoffMillis(days)
+                dao.pruneLogsOlderThan(cutoff)
+                auditMediaDirs(context).forEach { pruneAudioDir(it, cutoff) }
+                Log.i(TAG, "Pruned audit older than $days days (cutoff=$cutoff)")
+            }
+            if (toolDays > 0) {
+                val cutoff = cutoffMillis(toolDays)
+                dao.pruneToolLogsOlderThan(cutoff)
+                Log.i(TAG, "Pruned tool audit older than $toolDays days (cutoff=$cutoff)")
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Prune failed: ${e.message}")
         }
     }
+
+    private fun cutoffMillis(days: Int): Long =
+        System.currentTimeMillis() - days * 24L * 60L * 60L * 1000L
 
     private fun pruneAudioDir(
         dir: File,

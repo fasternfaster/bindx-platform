@@ -120,11 +120,23 @@ interface InferenceAuditDao {
     @Insert
     suspend fun insertLog(log: InferenceAuditLog)
 
-    @Query("SELECT * FROM inference_audit_logs WHERE sessionId = :sessionId AND modality = 'TEXT_LLM' ORDER BY id ASC")
+    @Query(
+        "SELECT * FROM inference_audit_logs WHERE sessionId = :sessionId AND modality = 'TEXT_LLM' " +
+            "AND (routeUsed IS NULL OR routeUsed NOT LIKE 'Tool / %') ORDER BY id ASC",
+    )
     suspend fun textTurnsForSession(sessionId: String): List<InferenceAuditLog>
 
-    @Query("DELETE FROM inference_audit_logs WHERE timestamp < :cutoffTimestamp")
+    @Query(
+        "DELETE FROM inference_audit_logs WHERE timestamp < :cutoffTimestamp " +
+            "AND (routeUsed IS NULL OR routeUsed NOT LIKE 'Tool / %')",
+    )
     suspend fun pruneLogsOlderThan(cutoffTimestamp: Long)
+
+    /** Tool-call rows follow [org.bindx.runtime.privacy.AuditRetention.KEY_TOOL_RETENTION_DAYS]. */
+    @Query(
+        "DELETE FROM inference_audit_logs WHERE timestamp < :cutoffTimestamp AND routeUsed LIKE 'Tool / %'",
+    )
+    suspend fun pruneToolLogsOlderThan(cutoffTimestamp: Long)
 
     @Query("DELETE FROM inference_audit_logs")
     suspend fun clearAllLogs()
