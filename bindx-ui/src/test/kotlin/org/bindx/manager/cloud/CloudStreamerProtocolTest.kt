@@ -392,4 +392,54 @@ class CloudStreamerProtocolTest {
 
         assertEquals("Hello world", delta.text)
     }
+
+    @Test
+    fun resolveTtsVoiceAndLangParsesLfm3VoicesCorrectly() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val streamer = CloudStreamer(OkHttpClient(), vault)
+
+        // Default / null
+        assertEquals(Pair("female", "en"), streamer.resolveTtsVoiceAndLang("LFM3-Omni-2B", null))
+        assertEquals(Pair("female", "en"), streamer.resolveTtsVoiceAndLang("LFM3-Audio-2B", ""))
+        assertEquals(Pair("female", "en"), streamer.resolveTtsVoiceAndLang("LFM3-Omni-2B", "Default (US)"))
+
+        // Picker choices
+        assertEquals(Pair("male", "en"), streamer.resolveTtsVoiceAndLang("LFM3-Omni-2B", "Male (US)"))
+        assertEquals(Pair("female", "en-gb"), streamer.resolveTtsVoiceAndLang("LFM3-Audio-2B", "Female (UK)"))
+        assertEquals(Pair("male", "de"), streamer.resolveTtsVoiceAndLang("LFM3-Omni-2B", "Male (DE)"))
+        assertEquals(Pair("female", "ja"), streamer.resolveTtsVoiceAndLang("LFM3-Omni-2B", "Female (JA)"))
+
+        // Direct syntax
+        assertEquals(Pair("male", "de"), streamer.resolveTtsVoiceAndLang("LFM3-Omni-2B", "male@de"))
+        assertEquals(Pair("male", "en"), streamer.resolveTtsVoiceAndLang("LFM3-Omni-2B", "male"))
+        assertEquals(Pair("female", "en"), streamer.resolveTtsVoiceAndLang("LFM3-Omni-2B", "female"))
+
+        // Standard OpenAI voices for non-LFM3
+        assertEquals(Pair("alloy", null), streamer.resolveTtsVoiceAndLang("tts-1", null))
+        assertEquals(Pair("onyx", null), streamer.resolveTtsVoiceAndLang("tts-1", "onyx"))
+    }
+
+    @Test
+    fun ttsPayloadIncludesResolvedVoiceAndLang() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val streamer = CloudStreamer(OkHttpClient(), vault)
+
+        val payload = streamer.buildPayload(
+            protocol = ApiProtocol.OPENAI_CHAT,
+            modelId = "LFM3-Omni-2B",
+            prompt = "Guten Tag",
+            systemPrompt = "Male (DE)",
+            maxTokens = null,
+            temperature = null,
+            topP = null,
+            topK = null,
+            modality = "TTS",
+        )
+
+        assertEquals("LFM3-Omni-2B", payload.getString("model"))
+        assertEquals("Guten Tag", payload.getString("input"))
+        assertEquals("male", payload.getString("voice"))
+        assertEquals("de", payload.getString("lang"))
+        assertEquals("wav", payload.getString("response_format"))
+    }
 }

@@ -2,6 +2,7 @@ package org.bindx.manager.cloud
 
 import android.os.ParcelFileDescriptor
 import java.io.IOException
+import java.util.Locale
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -580,6 +581,58 @@ class CloudStreamer(
         return array
     }
 
+    internal fun resolveTtsVoiceAndLang(modelId: String, voicePrompt: String?): Pair<String, String?> {
+        val raw = voicePrompt?.trim().orEmpty()
+        val isLfm3 = modelId.contains("lfm3", ignoreCase = true)
+        if (raw.isEmpty()) {
+            return if (isLfm3) Pair("female", "en") else Pair("alloy", null)
+        }
+
+        val lower = raw.lowercase(Locale.US)
+
+        // Case 1: Picker labels like "Female (US)", "Male (DE)", "Female (UK)", "Male (ZH)"
+        if ('(' in lower && lower.endsWith(")")) {
+            val openIdx = lower.indexOf('(')
+            val closeIdx = lower.lastIndexOf(')')
+            val genderPart = lower.substring(0, openIdx).trim()
+            val tag = lower.substring(openIdx + 1, closeIdx).trim()
+            val gender = if (genderPart.contains("male") && !genderPart.contains("female")) "male" else "female"
+            val lang = when (tag) {
+                "us" -> "en"
+                "uk" -> "en-gb"
+                else -> tag
+            }
+            return Pair(gender, lang)
+        }
+
+        // Case 2: Direct "gender@locale" like "male@de" or "female@fr"
+        if ('@' in lower) {
+            val genderPart = lower.substringBefore('@').trim()
+            val loc = lower.substringAfter('@').trim()
+            val gender = if (genderPart.contains("male") && !genderPart.contains("female")) "male" else "female"
+            val lang = when (loc) {
+                "en-us", "us" -> "en"
+                "uk" -> "en-gb"
+                else -> loc
+            }
+            return Pair(gender, lang)
+        }
+
+        // Case 3: Just "male" or "female"
+        if (lower == "male" || lower == "female") {
+            return Pair(lower, if (isLfm3) "en" else null)
+        }
+
+        // Case 4: LFM3 model with other text containing male/female or "Default (US)"
+        if (isLfm3) {
+            val gender = if (lower.contains("male") && !lower.contains("female")) "male" else "female"
+            return Pair(gender, "en")
+        }
+
+        // Case 5: Standard OpenAI voices ("alloy", "echo", "fable", "onyx", "nova", "shimmer") or custom voice name
+        return Pair(raw, null)
+    }
+
     internal fun buildPayload(
         protocol: ApiProtocol,
         modelId: String,
@@ -597,10 +650,14 @@ class CloudStreamer(
     ): JSONObject {
         val isTts = modality.equals("TTS", ignoreCase = true) || modality.equals("TEXT_TO_SPEECH", ignoreCase = true)
         if (protocol == ApiProtocol.OPENAI_CHAT && isTts) {
+            val (resolvedVoice, resolvedLang) = resolveTtsVoiceAndLang(modelId, systemPrompt)
             return JSONObject().apply {
                 put("model", modelId)
                 put("input", prompt)
-                put("voice", "female")
+                put("voice", resolvedVoice)
+                if (!resolvedLang.isNullOrBlank()) {
+                    put("lang", resolvedLang)
+                }
                 put("response_format", "wav")
             }
         }
