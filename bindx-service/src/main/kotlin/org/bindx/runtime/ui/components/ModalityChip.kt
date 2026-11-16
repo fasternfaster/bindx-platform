@@ -28,6 +28,9 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.runtime.R
+import org.bindx.runtime.common.ui.CommonModalityBadge
+import org.bindx.runtime.common.ui.ModalityFilter
+import org.bindx.runtime.common.ui.ModalityTags
 
 /** Special UI tag for omni / any-to-any models (distinct chip; primary modality still routes). */
 const val MODALITY_ANY_TO_ANY = "ANY_TO_ANY"
@@ -45,7 +48,8 @@ const val MODALITY_ANY_TO_ANY = "ANY_TO_ANY"
  *   Hub supports multi-capability routing.
  */
 fun mapToHuggingFaceTask(modality: String, compact: Boolean = false): Pair<String, Color> {
-    val key = modality.trim().uppercase().replace('-', '_').replace(' ', '_')
+    val clean = ModalityTags.canonical(modality) ?: modality.trim()
+    val key = clean.trim().uppercase().replace('-', '_').replace(' ', '_')
     return when (key) {
         "MULTIMODAL" ->
             "Multimodal" to Color(0xFF8B5CF6)
@@ -53,13 +57,13 @@ fun mapToHuggingFaceTask(modality: String, compact: Boolean = false): Pair<Strin
         "TEXT_LLM", "TEXT_GENERATION", "TEXTGENERATION", "TEXT", "LLM" ->
             (if (compact) "Text Gen" else "Text Generation") to Color(0xFFF59E0B)
 
-        "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE_GEN", "IMAGE" ->
+        "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE_GEN" ->
             (if (compact) "Image Gen" else "Image Gen") to Color(0xFFEC4899)
 
         "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" ->
             (if (compact) "Img Edit" else "Image Edit") to Color(0xFFFF8A65)
 
-        "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" ->
+        "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR", "AUDIO" ->
             // Compact Models-tab rows: short "STT"; default chip: "Speech Recognition"
             // (not the wide HF "Automatic Speech Recognition").
             (if (compact) "STT" else "Speech Recognition") to Color(0xFF3B82F6)
@@ -67,7 +71,7 @@ fun mapToHuggingFaceTask(modality: String, compact: Boolean = false): Pair<Strin
         "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO", "SPEECH_SYNTHESIS" ->
             (if (compact) "TTS" else "Text-to-Speech") to Color(0xFF10B981)
 
-        "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" ->
+        "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING", "IMAGE" ->
             (if (compact) "Vision" else "Image-Text-to-Text") to Color(0xFF8B5CF6)
 
         "EMBEDDINGS", "FEATURE_EXTRACTION" ->
@@ -79,7 +83,7 @@ fun mapToHuggingFaceTask(modality: String, compact: Boolean = false): Pair<Strin
         "ANY_TO_ANY", "ANY2ANY", "OMNI", "MULTIMODAL_OMNI", "ANY_ANY" ->
             "Any ↔ Any" to Color(0xFFE879F9)
 
-        else -> modality.trim().ifBlank { "Unknown" } to Color(0xFF6B7280)
+        else -> clean.trim().ifBlank { "Unknown" } to Color(0xFF6B7280)
     }
 }
 
@@ -146,28 +150,30 @@ fun isMultimodal(tags: List<String>): Boolean = tags.size > 1
 val MultimodalBadgeColor = Color(0xFFF5F5F5)
 
 private fun normalizeModalityTag(raw: String): String? {
-    val key = raw.trim().uppercase().replace('-', '_').replace(' ', '_')
+    val clean = ModalityTags.canonical(raw) ?: raw.trim()
+    val key = clean.trim().uppercase().replace('-', '_').replace(' ', '_')
     return when (key) {
         "MULTIMODAL" -> "MULTIMODAL"
         "TEXT_LLM", "TEXT", "TEXT_GENERATION", "TEXTGENERATION", "LLM" -> "TEXT_LLM"
-        "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> "STT"
+        "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR", "AUDIO" -> "STT"
         "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO", "SPEECH_SYNTHESIS" -> "TTS"
-        "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" -> "VISION"
-        "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE_GEN", "IMAGE" -> "TEXT_TO_IMAGE"
+        "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING", "IMAGE" -> "VISION"
+        "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE_GEN" -> "TEXT_TO_IMAGE"
         "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" -> "IMAGE_EDIT"
         "ANY_TO_ANY", "ANY2ANY", "OMNI", "MULTIMODAL_OMNI", "ANY_ANY" -> MODALITY_ANY_TO_ANY
         "EMBEDDINGS", "FEATURE_EXTRACTION" -> "EMBEDDINGS"
-        else -> raw.trim().takeIf { it.isNotBlank() }
+        else -> clean.trim().takeIf { it.isNotBlank() }
     }
 }
 
 fun mapToModalityIcon(modality: String): Int {
-    val key = modality.trim().uppercase().replace('-', '_').replace(' ', '_')
+    val clean = ModalityTags.canonical(modality) ?: modality.trim()
+    val key = clean.trim().uppercase().replace('-', '_').replace(' ', '_')
     return when (key) {
-        "MULTIMODAL", "VISION", "VIDEO", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" -> R.drawable.ic_task_vision
+        "MULTIMODAL", "VISION", "VIDEO", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING", "IMAGE" -> R.drawable.ic_task_vision
         "TEXT_LLM", "TEXT", "TEXT_GENERATION", "TEXTGENERATION", "LLM" -> R.drawable.ic_task_text
-        "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE_GEN", "IMAGE", "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" -> R.drawable.ic_task_image
-        "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> R.drawable.ic_task_stt
+        "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE_GEN", "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" -> R.drawable.ic_task_image
+        "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR", "AUDIO" -> R.drawable.ic_task_stt
         "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO", "SPEECH_SYNTHESIS" -> R.drawable.ic_task_tts
         "ANY_TO_ANY", "ANY2ANY", "OMNI", "MULTIMODAL_OMNI", "ANY_ANY" -> R.drawable.ic_task_omni
         else -> R.drawable.ic_task_text
@@ -182,9 +188,11 @@ fun ModalityChip(
     fontSize: TextUnit = if (compact) 10.sp else 12.sp,
     horizontalPadding: Dp = if (compact) 6.dp else 10.dp,
     verticalPadding: Dp = if (compact) 2.dp else 5.dp,
+    status: ModalityTags.ModalityStatus = ModalityTags.statusOf(modality),
 ) {
-    val (title, color) = mapToHuggingFaceTask(modality, compact = compact)
-    val iconRes = mapToModalityIcon(modality)
+    val clean = ModalityTags.canonical(modality) ?: modality.trim()
+    val (title, color) = mapToHuggingFaceTask(clean, compact = compact)
+    val iconRes = mapToModalityIcon(clean)
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = color.copy(alpha = 0.18f),
@@ -210,6 +218,25 @@ fun ModalityChip(
                 maxLines = 1,
                 softWrap = false,
             )
+            when (status) {
+                ModalityTags.ModalityStatus.UNCONFIRMED -> {
+                    Text(
+                        text = " ?",
+                        color = Color(0xFFFFD54F),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = fontSize,
+                    )
+                }
+                ModalityTags.ModalityStatus.FAILED -> {
+                    Text(
+                        text = " ✗",
+                        color = Color(0xFFEF5350),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = fontSize,
+                    )
+                }
+                else -> {}
+            }
         }
     }
 }
@@ -224,6 +251,7 @@ fun MultimodalBadge(
     modifier: Modifier = Modifier,
     compact: Boolean = true,
     showLabel: Boolean = true,
+    statuses: Map<String, ModalityTags.ModalityStatus> = emptyMap(),
 ) {
     val names = tags.joinToString(", ") { mapToHuggingFaceTask(it, compact = true).first }
     Surface(
@@ -250,14 +278,40 @@ fun MultimodalBadge(
                 Spacer(modifier = Modifier.width(4.dp))
             }
             tags.forEach { tag ->
-                Icon(
-                    painter = painterResource(id = mapToModalityIcon(tag)),
-                    contentDescription = null,
-                    tint = mapToHuggingFaceTask(tag, compact = true).second,
-                    modifier = Modifier
-                        .padding(horizontal = 1.dp)
-                        .size(if (compact) 12.dp else 15.dp),
-                )
+                val cleanTag = ModalityTags.canonical(tag) ?: tag.trim()
+                val status = statuses[cleanTag] ?: ModalityTags.statusOf(tag)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 1.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(id = mapToModalityIcon(cleanTag)),
+                        contentDescription = null,
+                        tint = mapToHuggingFaceTask(cleanTag, compact = true).second,
+                        modifier = Modifier.size(if (compact) 12.dp else 15.dp),
+                    )
+                    when (status) {
+                        ModalityTags.ModalityStatus.UNCONFIRMED -> {
+                            Text(
+                                text = "?",
+                                color = Color(0xFFFFD54F),
+                                fontSize = if (compact) 9.sp else 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(start = 1.dp),
+                            )
+                        }
+                        ModalityTags.ModalityStatus.FAILED -> {
+                            Text(
+                                text = "✗",
+                                color = Color(0xFFEF5350),
+                                fontSize = if (compact) 9.sp else 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(start = 1.dp),
+                            )
+                        }
+                        else -> {}
+                    }
+                }
             }
         }
     }
@@ -337,18 +391,25 @@ fun ModalityChipsRow(
     compact: Boolean = true,
     grouped: Boolean = true,
 ) {
-    val tags = resolveDisplayModalities(primaryModality, modalitiesCsv)
-    if (grouped && isMultimodal(tags)) {
-        MultimodalBadge(tags = tags, modifier = modifier, compact = compact)
+    if (grouped) {
+        CommonModalityBadge(
+            modalityCode = primaryModality,
+            modalitiesCsv = modalitiesCsv.orEmpty(),
+            modifier = modifier,
+        )
         return
     }
+    val tags = resolveDisplayModalities(primaryModality, modalitiesCsv)
+    val statuses = ModalityTags.statuses(primaryModality, modalitiesCsv.orEmpty())
     FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         tags.forEach { tag ->
-            ModalityChip(modality = tag, compact = compact)
+            val cleanTag = ModalityTags.canonical(tag) ?: tag.trim()
+            val status = statuses[cleanTag] ?: ModalityTags.statusOf(tag)
+            ModalityChip(modality = cleanTag, compact = compact, status = status)
         }
     }
 }

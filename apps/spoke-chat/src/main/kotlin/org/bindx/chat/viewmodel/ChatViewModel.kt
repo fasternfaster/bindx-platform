@@ -118,6 +118,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             selectedImageGenModelIdProvider = { hubCoordinator.selectedImageGenModelId },
             visionLinkedProvider = { hubCoordinator.visionLinked },
             selectedVisionModelIdProvider = { hubCoordinator.selectedVisionModelId },
+            onModelsRefresh = { hubCoordinator.refreshAvailableModels() },
         )
     }
 

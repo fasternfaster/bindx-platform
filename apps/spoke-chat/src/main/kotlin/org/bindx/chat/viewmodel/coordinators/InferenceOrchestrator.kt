@@ -50,6 +50,7 @@ class InferenceOrchestrator(
     private val selectedImageGenModelIdProvider: () -> String? = { null },
     private val visionLinkedProvider: () -> Boolean = { true },
     private val selectedVisionModelIdProvider: () -> String? = { null },
+    private val onModelsRefresh: (() -> Unit)? = null,
 ) {
     private val streamingSentenceBuffer: StreamingSentenceBuffer = StreamingSentenceBuffer()
     private val voiceAnswerGate: VoiceAnswerGate = VoiceAnswerGate()
@@ -426,6 +427,7 @@ class InferenceOrchestrator(
                 autoSpeakThinkingBuffer.reset()
                 streamingSentenceBuffer.reset()
                 if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.onBindXInferenceFailed(message)
+                onModelsRefresh?.invoke()
             },
             onGenerationStateChanged = onGenerationStateChanged,
             selectedImageGenModelId = selectedImageGenModelIdProvider(),

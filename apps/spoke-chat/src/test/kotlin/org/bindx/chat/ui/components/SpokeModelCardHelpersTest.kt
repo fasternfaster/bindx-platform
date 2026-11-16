@@ -70,4 +70,63 @@ class SpokeModelCardHelpersTest {
         // TTS is NOT in active set -> greyed out
         assertEquals(SpokeInactiveModalityColor, resolveSpokeTagIconColor("TTS", naturalTtsColor, null, active))
     }
+
+    @Test
+    fun resolveSpokeCloudBadgeReturnsBlueForAvailableAndRedCrossForInaccessible() {
+        val availableCloud = ModelOption(
+            id = "gpt-4o",
+            name = "GPT-4o",
+            modality = "TEXT_LLM",
+            tier = "LARGE",
+            sizeText = "",
+            isCloud = true,
+            isAvailable = true,
+            classificationError = null,
+        )
+        val (text1, color1) = resolveSpokeCloudBadge(availableCloud)
+        assertEquals("☁️ API", text1)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF80D8FF), color1)
+
+        val disconnectedCloud = ModelOption(
+            id = "unsloth-model",
+            name = "LFM3-Omni-2B",
+            modality = "TEXT_LLM",
+            tier = "LARGE",
+            sizeText = "",
+            isCloud = true,
+            isAvailable = false,
+            classificationError = "Connection timeout",
+        )
+        val (text2, color2) = resolveSpokeCloudBadge(disconnectedCloud)
+        assertEquals("☁️❌ API", text2)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFFF5252), color2)
+
+        val errorCloud = ModelOption(
+            id = "unsloth-model-2",
+            name = "LFM3-Omni-2B",
+            modality = "TEXT_LLM",
+            tier = "LARGE",
+            sizeText = "",
+            isCloud = true,
+            isAvailable = true,
+            classificationError = "API key not configured",
+        )
+        val (text3, color3) = resolveSpokeCloudBadge(errorCloud)
+        assertEquals("☁️❌ API", text3)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFFF5252), color3)
+
+        val checkingCloud = ModelOption(
+            id = "checking-model",
+            name = "LFM3-Omni-2B",
+            modality = "TEXT_LLM",
+            tier = "LARGE",
+            sizeText = "",
+            isCloud = true,
+            isAvailable = false,
+            classificationError = "Connectivity check in progress",
+        )
+        val (text4, color4) = resolveSpokeCloudBadge(checkingCloud)
+        assertEquals("☁️⏳ API", text4)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFFFB74D), color4)
+    }
 }

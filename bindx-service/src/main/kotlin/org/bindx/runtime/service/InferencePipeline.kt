@@ -150,12 +150,24 @@ class InferencePipeline(
         val allIndexed = indexedModels.filter { it.isAvailable && Modality.isUsable(it.modality) && (appInfo.allowWebApi || !isWebApi(it)) }
         val targetModality = request.modality.trim().uppercase()
         var availableModels = allIndexed.filter { m ->
+            val isTextRequest = targetModality in listOf(Modality.TEXT_LLM, "TEXT")
+            val hasTextCapability = m.modality.contains("TEXT", ignoreCase = true) ||
+                m.modalitiesCsv.split(',', ';', '|').any { tag ->
+                    val clean = tag.trim().removeSuffix("?")
+                    clean.equals(Modality.TEXT_LLM, ignoreCase = true) || clean.equals("TEXT", ignoreCase = true)
+                }
             m.modality.equals(request.modality, ignoreCase = true) ||
-                (targetModality in listOf("TEXT_LLM", "TEXT") && m.modality.contains("TEXT", ignoreCase = true)) ||
-                m.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }.contains(targetModality)
+                (isTextRequest && hasTextCapability) ||
+                m.modalitiesCsv.split(',', ';', '|').map { it.trim().removeSuffix("?").uppercase() }.contains(targetModality)
         }
-        if (availableModels.isEmpty() && request.modality.contains("TEXT", ignoreCase = true)) {
-            availableModels = allIndexed.filter { it.modality.contains("TEXT", ignoreCase = true) }
+        if (availableModels.isEmpty() && (request.modality.contains("TEXT", ignoreCase = true) || request.modality.equals(Modality.TEXT_LLM, ignoreCase = true))) {
+            availableModels = allIndexed.filter { m ->
+                m.modality.contains("TEXT", ignoreCase = true) ||
+                    m.modalitiesCsv.split(',', ';', '|').any { tag ->
+                        val clean = tag.trim()
+                        clean.equals(Modality.TEXT_LLM, ignoreCase = true) || clean.equals("TEXT", ignoreCase = true)
+                    }
+            }
         }
 
         if (availableModels.isEmpty() && !request.allowWebApi && request.modality != Modality.TTS && request.modality != Modality.TEXT_TO_IMAGE) {
@@ -296,7 +308,7 @@ class InferencePipeline(
                         completedNormally = true
                         return@launch
                     }
-                    if (selectedModel != null && SpeechOutGate.speaksThroughLlama(selectedModel)) {
+                    if (selectedModel != null && (SpeechOutGate.speaksThroughLlama(selectedModel) || SpeechOutGate.speaksThroughWebApi(selectedModel))) {
                         SpeechOutGate.switchFrom(
                             selectedModel,
                             app.lifecycleManager.loadedModelId,

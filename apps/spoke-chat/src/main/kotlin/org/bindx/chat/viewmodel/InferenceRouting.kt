@@ -92,6 +92,23 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
         else -> isImageSlash || ModalityIntentRouter.isImageGenIntent(prompt)
     }
 
+    val primaryModel = if (isImageGen) chosenImageGenModel else chosenTextModel
+    if (primaryModel != null && (!primaryModel.isAvailable || primaryModel.classificationError != null)) {
+        val isChecking = primaryModel.classificationError?.startsWith("Connectivity check", ignoreCase = true) == true
+        aiNode.isError = true
+        aiNode.isGenerating = false
+        aiNode.text = if (isChecking) {
+            "${primaryModel.name} connectivity check is currently in progress. Please wait for endpoint verification or select a different model in the Models pipeline."
+        } else {
+            val err = primaryModel.classificationError?.takeIf { it.isNotBlank() } ?: "Model server is disconnected or unreachable."
+            "${primaryModel.name} is currently disconnected ($err). Please select a different model in the Models pipeline."
+        }
+        onDisplayRefresh()
+        onInferenceFailed?.invoke(503, aiNode.text)
+        setGenerating(false)
+        return null
+    }
+
     val turnImageUris = if (isImageGen) emptyList() else thisTurnImageUris(conversationTree, aiNodeId)
     // Every picture on the active branch since the last anchor, this turn's last. A native model gets all of
     // them on every turn, so a follow-up about earlier photos still sees them after a cold reload.
@@ -107,6 +124,21 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
         aiNode.text = "No vision model is installed to describe pictures."
         onDisplayRefresh()
         onInferenceFailed?.invoke(404, aiNode.text)
+        setGenerating(false)
+        return null
+    }
+    if (describer != null && (!describer.isAvailable || describer.classificationError != null)) {
+        val isChecking = describer.classificationError?.startsWith("Connectivity check", ignoreCase = true) == true
+        aiNode.isError = true
+        aiNode.isGenerating = false
+        aiNode.text = if (isChecking) {
+            "${describer.name} connectivity check is currently in progress. Please wait for endpoint verification or select a different vision model in the Models pipeline."
+        } else {
+            val err = describer.classificationError?.takeIf { it.isNotBlank() } ?: "Model server is disconnected or unreachable."
+            "${describer.name} is currently disconnected ($err). Please select a different vision model in the Models pipeline."
+        }
+        onDisplayRefresh()
+        onInferenceFailed?.invoke(503, aiNode.text)
         setGenerating(false)
         return null
     }

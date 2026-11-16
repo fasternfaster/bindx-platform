@@ -22,9 +22,10 @@ data class EndpointLiveness(
 class EndpointLivenessChecker(
     private val repo: WebApiRepository,
     private val vault: KeyStoreVault,
+    private val context: android.content.Context? = null,
     private val baseClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS)
+        .connectTimeout(2500, TimeUnit.MILLISECONDS)
+        .readTimeout(3000, TimeUnit.MILLISECONDS)
         .eventListenerFactory(LocalOrTailnetCleartextGuardListener.factory())
         .build(),
 ) {
@@ -34,17 +35,34 @@ class EndpointLivenessChecker(
         const val TTL_MS = 30_000L // 30 seconds cache TTL
     }
 
+    fun notifyCloudModelsChanged() {
+        val ctx = context ?: return
+        listOf("org.bindx.runtime", "org.bindx.chat", "org.bindx.notes").forEach { pkg ->
+            try {
+                val intent = android.content.Intent("org.bindx.runtime.action.SYNC_CLOUD_MODELS").apply {
+                    setPackage(pkg)
+                }
+                ctx.sendBroadcast(intent)
+            } catch (_: Exception) {}
+        }
+    }
+
     fun invalidate(endpointId: String) {
         cache.remove(endpointId)
+        notifyCloudModelsChanged()
     }
 
     fun invalidateAll() {
         cache.clear()
+        notifyCloudModelsChanged()
     }
 
     fun setCachedLiveness(endpointId: String, liveness: EndpointLiveness) {
         cache[endpointId] = liveness
+        notifyCloudModelsChanged()
     }
+
+    fun getCachedLiveness(endpointId: String): EndpointLiveness? = cache[endpointId]
 
     suspend fun getOrCheckLiveness(endpoint: WebApiEndpoint, force: Boolean = false): EndpointLiveness {
         val cached = cache[endpoint.id]
@@ -68,6 +86,7 @@ class EndpointLivenessChecker(
                 checkedAtMs = System.currentTimeMillis(),
             )
             cache[endpoint.id] = res
+            notifyCloudModelsChanged()
             return@withContext res
         }
 
@@ -80,6 +99,7 @@ class EndpointLivenessChecker(
                 checkedAtMs = System.currentTimeMillis(),
             )
             cache[endpoint.id] = res
+            notifyCloudModelsChanged()
             return@withContext res
         }
 
@@ -118,6 +138,7 @@ class EndpointLivenessChecker(
                     checkedAtMs = System.currentTimeMillis(),
                 )
                 cache[endpoint.id] = res
+                notifyCloudModelsChanged()
                 return@withContext res
             }
 
@@ -132,6 +153,7 @@ class EndpointLivenessChecker(
                 checkedAtMs = System.currentTimeMillis(),
             )
             cache[endpoint.id] = res
+            notifyCloudModelsChanged()
             res
         } catch (e: SecurityException) {
             val res = EndpointLiveness(
@@ -141,6 +163,7 @@ class EndpointLivenessChecker(
                 checkedAtMs = System.currentTimeMillis(),
             )
             cache[endpoint.id] = res
+            notifyCloudModelsChanged()
             res
         } catch (e: Exception) {
             val res = EndpointLiveness(
@@ -150,6 +173,7 @@ class EndpointLivenessChecker(
                 checkedAtMs = System.currentTimeMillis(),
             )
             cache[endpoint.id] = res
+            notifyCloudModelsChanged()
             res
         }
     }

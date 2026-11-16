@@ -1,8 +1,13 @@
 package org.bindx.chat.viewmodel.coordinators
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.content.SharedPreferences
+import android.os.Build
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -28,6 +33,24 @@ class HubConnectionCoordinator(
     private val onHubClientReady: (BindXClient) -> Unit,
     private val onHubClientError: () -> Unit,
 ) {
+    private val cloudSyncReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == "org.bindx.runtime.action.SYNC_CLOUD_MODELS") {
+                Log.i("HubConnectionCoordinator", "SYNC_CLOUD_MODELS received; refreshing available models")
+                refreshAvailableModels()
+            }
+        }
+    }
+
+    init {
+        val syncFilter = IntentFilter("org.bindx.runtime.action.SYNC_CLOUD_MODELS")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            application.registerReceiver(cloudSyncReceiver, syncFilter, Context.RECEIVER_EXPORTED)
+        } else {
+            application.registerReceiver(cloudSyncReceiver, syncFilter)
+        }
+    }
+
     /** Main thread, after a model list has been applied and the text selection is settled. */
     var onModelsReady: (() -> Unit)? = null
     var hubClient: BindXClient? by mutableStateOf<BindXClient?>(null)
@@ -193,6 +216,8 @@ class HubConnectionCoordinator(
                             sttMode = m.sttMode, // every row: an all-in-one TEXT_LLM row must be able to say it streams (STT-05.2)
                             voices = m.voices,
                             acceleration = m.acceleration,
+                            isAvailable = m.isAvailable,
+                            classificationError = m.classificationError,
                         ),
                     )
                 }
@@ -475,6 +500,9 @@ class HubConnectionCoordinator(
     }
 
     fun unbind() {
+        try {
+            application.unregisterReceiver(cloudSyncReceiver)
+        } catch (_: Exception) {}
         disposeConnection()
     }
 

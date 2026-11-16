@@ -936,6 +936,20 @@ Comprehensive Web API model integration across Model Manager and BindX Hub:
         *   **Sampling:** Keeps `Temperature` and `Top-P` across all protocols; hides `Top-K` for OpenAI Chat Completions and OpenAI Responses (which do not accept `top_k`) while keeping `Top-K` for Anthropic and Gemini.
         *   **Parameter Locks (`Important!`):** Hub `Important!` locks on `Max Tokens`, `Temperature`, `Thinking Budget`, and System Instructions ([`AST-06.1`](#req-ast-06-1)) govern Web API requests identically to on-device models.
 
+#### AST-05.10.6 Web API Connection Lifecycle, Disconnect Badging & Endpoint Polling
+###### req-ast-05-10-6
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-05-10-6) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Red X badge tooltips on Hub and Spoke cards, reactive timeout liveness verification, API tab connection tracking, and Settings endpoint polling with refresh.
+**Summary:** Web API Connection Lifecycle, Disconnect Badging & Endpoint Polling
+*   **Web API Connection Lifecycle & Badging ([`AST-05.10.6`](#req-ast-05-10-6)):**
+    *   *Hub Badge Diagnostics Tooltip:* In `ModelItemRow`, tapping the `☁️❌ API` badge displays an info tooltip dialog explaining why the model is inaccessible (rendering `model.classificationError`, such as connection timeout, offline host, or HTTP failure). Tapping the blue `☁️ API` badge displays provider connection status.
+    *   *Reactive Inference Timeout Liveness Check:* When a Web API inference request in `CloudStreamer` fails due to socket timeout (`SocketTimeoutException`, `InterruptedIOException`) or connection error, `CloudGatewayService` triggers a liveness check against the endpoint's discovery path (`/v1/models`). When unreachable, the endpoint and associated models are marked disconnected (`isAvailable = false`) with the diagnostic error, and the daemon model index is invalidated.
+    *   *Spoke-Chat Model Disconnect Badging:* In Spoke Chat model selectors (`SpokeModelCard`), disconnected Web API models are retained in the list (not removed) and visually marked with a red `☁️❌ API` badge (`0xFFFF5252`). Tapping the badge surfaces a diagnostic tooltip explaining the disconnection.
+    *   *Model Manager API Tab Live Connection State:* The API tab continues to display all registered Web API models, dynamically reflecting their live connection status (`☁️ API` in blue vs `☁️❌ API` in red) with interactive tooltips.
+    *   *Settings Configured Endpoints Polling & Manual Refresh:* Each registered endpoint card in Model Manager Settings displays a connection status badge (`Connected` vs `Disconnected`), polls endpoint liveness in the background (every 20s while the Settings screen is active), and includes an explicit **Refresh** button to immediately re-verify endpoint connectivity.
+    *   *Modality Pipeline Error Display & Zero Silent Fallback:* In Spoke Chat's modality pipeline panel (`PipelinePanel`), any slot whose assigned model is disconnected or has an error displays a warning outline (`0xFFFF5252`) and an interactive error prompt banner directing the user to select an alternate model. The inference router strictly forbids silent fallback to different models; requesting inference while an assigned model is disconnected aborts immediately with an actionable error.
+
 ---
 
 ## AST-06 System Prompt Override Governance

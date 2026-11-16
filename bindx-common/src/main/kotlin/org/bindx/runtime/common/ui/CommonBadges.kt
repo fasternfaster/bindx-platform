@@ -117,18 +117,53 @@ fun CommonModalityBadge(
                     fontSize = 10.sp,
                 )
                 Spacer(modifier = Modifier.width(3.dp))
+                val statuses = ModalityTags.statuses(modalityCode, modalitiesCsv)
                 tags.forEach { tag ->
-                    Icon(
-                        painter = painterResource(id = commonModalityIcon(tag)),
-                        contentDescription = null,
-                        tint = commonModalityColor(tag),
-                        modifier = Modifier.padding(horizontal = 1.dp).size(11.dp),
-                    )
+                    val status = statuses[tag] ?: ModalityTags.ModalityStatus.CONFIRMED
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 1.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(id = commonModalityIcon(tag)),
+                            contentDescription = null,
+                            tint = commonModalityColor(tag),
+                            modifier = Modifier.size(11.dp),
+                        )
+                        when (status) {
+                            ModalityTags.ModalityStatus.UNCONFIRMED -> {
+                                Text(
+                                    text = "?",
+                                    color = Color(0xFFFFD54F),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(start = 1.dp),
+                                )
+                            }
+                            ModalityTags.ModalityStatus.FAILED -> {
+                                Text(
+                                    text = "✗",
+                                    color = Color(0xFFEF5350),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(start = 1.dp),
+                                )
+                            }
+                            ModalityTags.ModalityStatus.CONFIRMED -> {}
+                        }
+                    }
                 }
             }
         }
     } else {
         val effectiveColor = if (taskColor != MultimodalWhite) taskColor else commonModalityColor(modalityCode)
+        val statuses = ModalityTags.statuses(modalityCode, modalitiesCsv)
+        val singleStatus = statuses[modalityCode] ?: ModalityTags.statusOf(modalityCode)
+        val statusSuffix = when (singleStatus) {
+            ModalityTags.ModalityStatus.UNCONFIRMED -> " ?"
+            ModalityTags.ModalityStatus.FAILED -> " ✗"
+            ModalityTags.ModalityStatus.CONFIRMED -> ""
+        }
         Surface(
             shape = RoundedCornerShape(6.dp),
             color = effectiveColor.copy(alpha = 0.18f),
@@ -149,7 +184,7 @@ fun CommonModalityBadge(
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(
-                    text = if (taskTag.isNotBlank() && taskTag != "Multimodal") taskTag else commonModalityFace(modalityCode).first,
+                    text = (if (taskTag.isNotBlank() && taskTag != "Multimodal") taskTag else commonModalityFace(modalityCode).first) + statusSuffix,
                     color = effectiveColor,
                     fontWeight = FontWeight.Bold,
                     fontSize = 10.sp,
@@ -159,10 +194,19 @@ fun CommonModalityBadge(
     }
 
     if (showDialog && onClick == null) {
+        val statuses = ModalityTags.statuses(modalityCode, modalitiesCsv)
+        val hasUnconfirmed = statuses.values.any { it == ModalityTags.ModalityStatus.UNCONFIRMED }
+        val hasFailed = statuses.values.any { it == ModalityTags.ModalityStatus.FAILED }
+        val statusNote = when {
+            hasFailed -> "\n\n❌ Capability Probe Failed: One or more modalities failed an active capability test on this endpoint. Check that companion weights (e.g. mmproj) are loaded on your server and re-probe in Model Tuning."
+            hasUnconfirmed -> "\n\n⚠️ Unconfirmed Modality (?): Detected from Hugging Face model repository or architecture, but the Web API server has not confirmed that companion projector/audio weights are loaded. Test capability in Model Tuning to verify."
+            else -> ""
+        }
         val (title, desc) = if (isMulti) {
-            "Multimodal Architecture" to ("Processes and correlates multiple modalities (" + tags.joinToString(", ") { commonModalityFace(it).first } + ") in a unified local neural network pipeline.")
+            "Multimodal Architecture" to ("Processes and correlates multiple modalities (" + tags.joinToString(", ") { commonModalityFace(it).first } + ") in a unified local neural network pipeline." + statusNote)
         } else {
-            modalityExplainer(modalityCode, taskTag)
+            val (t, d) = modalityExplainer(modalityCode, taskTag)
+            t to (d + statusNote)
         }
         InfoTooltipDialog(title = title, infoText = desc, onDismiss = { showDialog = false })
     }

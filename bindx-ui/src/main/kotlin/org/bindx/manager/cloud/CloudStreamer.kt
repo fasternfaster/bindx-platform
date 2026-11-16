@@ -24,6 +24,11 @@ data class ImagePayload(
     val base64Data: String,
 )
 
+data class AudioPayload(
+    val format: String = "wav",
+    val base64Data: String,
+)
+
 class CloudStreamer(
     private val client: OkHttpClient,
     private val vault: KeyStoreVault,
@@ -40,6 +45,7 @@ class CloudStreamer(
         modality: String = "TEXT_LLM",
         onCallCreated: (Call) -> Unit = {},
         onCallFinished: () -> Unit = {},
+        onTimeoutOrFailure: (() -> Unit)? = null,
     ) {
         val apiKey = vault.getApiKey("GEMINI")
         streamInference(
@@ -81,10 +87,12 @@ class CloudStreamer(
         topP: Double? = null,
         topK: Int? = null,
         images: List<ImagePayload> = emptyList(),
+        audios: List<AudioPayload> = emptyList(),
         thoughtTier: String? = null,
         maxThoughtTokens: Int? = null,
         onCallCreated: (Call) -> Unit = {},
         onCallFinished: () -> Unit = {},
+        onTimeoutOrFailure: (() -> Unit)? = null,
     ) {
         val writer = TokenPipeHelper.openWriter(writePipe)
         val startTime = System.currentTimeMillis()
@@ -116,7 +124,8 @@ class CloudStreamer(
             callback.onStatusUpdate(InferenceStatus.WARMING_UP, statusDetail, 0L)
         } catch (_: Exception) {}
 
-        val fullUrl = buildInferenceUrl(baseUrl, protocol, modelId, apiKey)
+        val isTts = modality.equals("TTS", ignoreCase = true) || modality.equals("TEXT_TO_SPEECH", ignoreCase = true)
+        val fullUrl = buildInferenceUrl(baseUrl, protocol, modelId, apiKey, modality)
         val payload = buildPayload(
             protocol = protocol,
             modelId = modelId,
@@ -127,6 +136,8 @@ class CloudStreamer(
             topP = topP,
             topK = topK,
             images = images,
+            audios = audios,
+            modality = modality,
             thoughtTier = thoughtTier,
             maxThoughtTokens = maxThoughtTokens,
         )
@@ -134,7 +145,7 @@ class CloudStreamer(
         val reqBuilder = Request.Builder()
             .url(fullUrl)
             .addHeader("Content-Type", "application/json")
-            .addHeader("Accept", "text/event-stream")
+            .addHeader("Accept", if (isTts) "audio/wav, audio/*, text/event-stream, application/json" else "text/event-stream")
 
         if (!apiKey.isNullOrBlank()) {
             when (protocol) {
@@ -173,6 +184,7 @@ class CloudStreamer(
                         return
                     }
                     val errorMsg = e.localizedMessage ?: "Cloud gateway network failure."
+                    onTimeoutOrFailure?.invoke()
                     try {
                         writer.writeError(BindXError.ERROR_INTERNAL, errorMsg)
                         writer.close()
@@ -195,6 +207,9 @@ class CloudStreamer(
                         return
                     }
                     if (!response.isSuccessful) {
+                        if (response.code in listOf(502, 503, 504)) {
+                            onTimeoutOrFailure?.invoke()
+                        }
                         val errorBody = try { response.body?.string() } catch (_: Exception) { null }
                         val errorMsg = parseHttpError(response.code, response.message, errorBody)
                         try {
@@ -204,6 +219,35 @@ class CloudStreamer(
                         }
                         TokenPipeHelper.closePipe(writePipe)
                         callback.onError(response.code, errorMsg)
+                        return
+                    }
+
+                    val contentType = response.header("Content-Type", "")?.lowercase() ?: ""
+                    if (contentType.contains("audio") || contentType.contains("octet-stream")) {
+                        val durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
+                        try {
+                            val audioBytes = response.body?.bytes() ?: ByteArray(0)
+                            if (audioBytes.isNotEmpty()) {
+                                try {
+                                    callback.onAudioChunk(audioBytes, 16000)
+                                } catch (_: Exception) {}
+                                val b64Audio = java.util.Base64.getEncoder().encodeToString(audioBytes)
+                                writer.writeRaw("data:audio/wav;base64,$b64Audio")
+                            }
+                            writer.close()
+                        } catch (e: Exception) {
+                            try { writer.close() } catch (_: Exception) {}
+                            TokenPipeHelper.closePipe(writePipe)
+                            callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "Audio stream error")
+                            return
+                        } finally {
+                            TokenPipeHelper.closePipe(writePipe)
+                        }
+                        try {
+                            callback.onStatusUpdate(InferenceStatus.IDLE, statusDetail, durationMs)
+                        } catch (_: Exception) {}
+                        val stats = InferenceStats("STOP", (prompt.length / 4).coerceAtLeast(1), 1, durationMs, ttftMs = durationMs)
+                        callback.onComplete(stats)
                         return
                     }
 
@@ -298,6 +342,7 @@ class CloudStreamer(
         protocol: ApiProtocol,
         modelId: String,
         apiKey: String?,
+        modality: String = "TEXT_LLM",
     ): String {
         val trimmed = baseUrl.trim().removeSuffix("/")
         val cleanBase = if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
@@ -322,7 +367,11 @@ class CloudStreamer(
             }
             ApiProtocol.OPENAI_CHAT -> {
                 val base = if (cleanBase.endsWith("/v1")) cleanBase.removeSuffix("/v1") else cleanBase
-                "$base/v1/chat/completions"
+                if (modality.equals("TTS", ignoreCase = true) || modality.equals("TEXT_TO_SPEECH", ignoreCase = true)) {
+                    "$base/v1/audio/speech"
+                } else {
+                    "$base/v1/chat/completions"
+                }
             }
             ApiProtocol.OPENAI_RESPONSES -> {
                 val base = if (cleanBase.endsWith("/v1")) cleanBase.removeSuffix("/v1") else cleanBase
@@ -375,6 +424,7 @@ class CloudStreamer(
         prompt: String,
         systemPrompt: String?,
         images: List<ImagePayload> = emptyList(),
+        audios: List<AudioPayload> = emptyList(),
     ): JSONArray {
         val array = JSONArray()
         val effectiveSystem = systemPrompt?.trim()
@@ -480,6 +530,50 @@ class CloudStreamer(
                     })
                 })
             }
+            for (audio in audios) {
+                contentArray.put(JSONObject().apply {
+                    put("type", "input_audio")
+                    put("input_audio", JSONObject().apply {
+                        put("data", audio.base64Data)
+                        put("format", audio.format)
+                    })
+                })
+            }
+            targetObj.put("content", contentArray)
+        } else if (audios.isNotEmpty()) {
+            var targetIdx = -1
+            for (i in array.length() - 1 downTo 0) {
+                val role = array.optJSONObject(i)?.optString("role")
+                if (role != "system") {
+                    targetIdx = i
+                    break
+                }
+            }
+            if (targetIdx == -1) {
+                targetIdx = array.length()
+                array.put(JSONObject().apply {
+                    put("role", "user")
+                    put("content", "")
+                })
+            }
+            val targetObj = array.getJSONObject(targetIdx)
+            val existingContent = targetObj.optString("content", "")
+            val contentArray = JSONArray()
+            if (existingContent.isNotEmpty()) {
+                contentArray.put(JSONObject().apply {
+                    put("type", "text")
+                    put("text", existingContent)
+                })
+            }
+            for (audio in audios) {
+                contentArray.put(JSONObject().apply {
+                    put("type", "input_audio")
+                    put("input_audio", JSONObject().apply {
+                        put("data", audio.base64Data)
+                        put("format", audio.format)
+                    })
+                })
+            }
             targetObj.put("content", contentArray)
         }
 
@@ -496,27 +590,40 @@ class CloudStreamer(
         topP: Double?,
         topK: Int?,
         images: List<ImagePayload> = emptyList(),
+        audios: List<AudioPayload> = emptyList(),
+        modality: String = "TEXT_LLM",
         thoughtTier: String? = null,
         maxThoughtTokens: Int? = null,
-    ): JSONObject = when (protocol) {
-        ApiProtocol.OPENAI_CHAT -> JSONObject().apply {
-            put("model", modelId)
-            put("stream", true)
-            put("stream_options", JSONObject().apply { put("include_usage", true) })
-            put("messages", formatOpenAiMessages(prompt, systemPrompt, images))
-            if (maxTokens != null && maxTokens > 0) put("max_tokens", maxTokens)
-            if (temperature != null) put("temperature", temperature)
-            if (topP != null) put("top_p", topP)
-            if (thoughtTier != null) {
-                val effort = when (thoughtTier.lowercase()) {
-                    "low" -> "low"
-                    "med", "medium" -> "medium"
-                    "high" -> "high"
-                    else -> null
-                }
-                if (effort != null) put("reasoning_effort", effort)
+    ): JSONObject {
+        val isTts = modality.equals("TTS", ignoreCase = true) || modality.equals("TEXT_TO_SPEECH", ignoreCase = true)
+        if (protocol == ApiProtocol.OPENAI_CHAT && isTts) {
+            return JSONObject().apply {
+                put("model", modelId)
+                put("input", prompt)
+                put("voice", "female")
+                put("response_format", "wav")
             }
         }
+
+        return when (protocol) {
+            ApiProtocol.OPENAI_CHAT -> JSONObject().apply {
+                put("model", modelId)
+                put("stream", true)
+                put("stream_options", JSONObject().apply { put("include_usage", true) })
+                put("messages", formatOpenAiMessages(prompt, systemPrompt, images, audios))
+                if (maxTokens != null && maxTokens > 0) put("max_tokens", maxTokens)
+                if (temperature != null) put("temperature", temperature)
+                if (topP != null) put("top_p", topP)
+                if (thoughtTier != null) {
+                    val effort = when (thoughtTier.lowercase()) {
+                        "low" -> "low"
+                        "med", "medium" -> "medium"
+                        "high" -> "high"
+                        else -> null
+                    }
+                    if (effort != null) put("reasoning_effort", effort)
+                }
+            }
         ApiProtocol.OPENAI_RESPONSES -> JSONObject().apply {
             put("model", modelId)
             put("stream", true)
@@ -684,6 +791,7 @@ class CloudStreamer(
             }
         }
     }
+}
 
     data class ParsedTokenDelta(
         val text: String,
@@ -692,7 +800,7 @@ class CloudStreamer(
         val finishReason: String? = null,
     )
 
-    private fun parseSseData(protocol: ApiProtocol, data: String): ParsedTokenDelta = try {
+    internal fun parseSseData(protocol: ApiProtocol, data: String): ParsedTokenDelta = try {
         val json = JSONObject(data)
         when (protocol) {
             ApiProtocol.OPENAI_CHAT -> {
@@ -702,7 +810,9 @@ class CloudStreamer(
                 if (choices != null && choices.length() > 0) {
                     val choice = choices.getJSONObject(0)
                     val delta = choice.optJSONObject("delta")
-                    text = delta?.optString("content", "") ?: ""
+                    if (delta != null && !delta.isNull("content")) {
+                        text = delta.optString("content", "")
+                    }
                     if (choice.has("finish_reason") && !choice.isNull("finish_reason")) {
                         finishReason = choice.optString("finish_reason")
                     }

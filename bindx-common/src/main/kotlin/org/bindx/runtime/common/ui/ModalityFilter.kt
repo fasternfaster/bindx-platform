@@ -48,16 +48,54 @@ val MultimodalWhite = Color(0xFFF5F5F5)
 object ModalityTags {
     val ORDER = listOf("TEXT_LLM", "VISION", "VIDEO", "STT", "TTS", "TEXT_TO_IMAGE", "IMAGE_EDIT", "EMBEDDINGS")
 
-    fun canonical(raw: String): String? = when (raw.trim().uppercase().replace('-', '_').replace(' ', '_')) {
-        "TEXT_LLM", "TEXT", "LLM", "TEXT_GENERATION" -> "TEXT_LLM"
-        "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" -> "VISION"
-        "VIDEO" -> "VIDEO"
-        "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> "STT"
-        "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO" -> "TTS"
-        "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE", "IMAGE_GEN" -> "TEXT_TO_IMAGE"
-        "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" -> "IMAGE_EDIT"
-        "EMBEDDINGS", "FEATURE_EXTRACTION" -> "EMBEDDINGS"
-        else -> null
+    enum class ModalityStatus {
+        CONFIRMED,
+        UNCONFIRMED,
+        FAILED;
+    }
+
+    fun statusOf(raw: String): ModalityStatus {
+        val trimmed = raw.trim()
+        return when {
+            trimmed.endsWith("?") || trimmed.contains(":UNCONFIRMED", ignoreCase = true) -> ModalityStatus.UNCONFIRMED
+            trimmed.endsWith("✗") || trimmed.endsWith("!") || trimmed.contains(":FAILED", ignoreCase = true) -> ModalityStatus.FAILED
+            else -> ModalityStatus.CONFIRMED
+        }
+    }
+
+    fun statuses(primary: String, modalitiesCsv: String = ""): Map<String, ModalityStatus> {
+        val result = mutableMapOf<String, ModalityStatus>()
+        (listOf(primary) + modalitiesCsv.split(',', ';', '|')).forEach { token ->
+            val clean = token.trim()
+            if (clean.isNotBlank()) {
+                val canon = canonical(clean)
+                if (canon != null) {
+                    val status = statusOf(clean)
+                    val existing = result[canon]
+                    if (existing == null || existing == ModalityStatus.CONFIRMED) {
+                        result[canon] = status
+                    } else if (existing == ModalityStatus.UNCONFIRMED && status == ModalityStatus.FAILED) {
+                        result[canon] = status
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    fun canonical(raw: String): String? {
+        val clean = raw.trim().removeSuffix("?").removeSuffix("✗").removeSuffix("!").substringBefore(":")
+        return when (clean.uppercase().replace('-', '_').replace(' ', '_')) {
+            "TEXT_LLM", "TEXT", "LLM", "TEXT_GENERATION" -> "TEXT_LLM"
+            "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING", "IMAGE" -> "VISION"
+            "VIDEO" -> "VIDEO"
+            "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR", "AUDIO", "SPEECH" -> "STT"
+            "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO" -> "TTS"
+            "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE_GEN", "SD", "DIFFUSION" -> "TEXT_TO_IMAGE"
+            "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" -> "IMAGE_EDIT"
+            "EMBEDDINGS", "FEATURE_EXTRACTION" -> "EMBEDDINGS"
+            else -> null
+        }
     }
 
     /**

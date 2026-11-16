@@ -8,7 +8,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import org.bindx.manager.ModelManagerApp
+import org.bindx.manager.cloud.EndpointLiveness
 import org.bindx.manager.cloud.RegisteredApiModel
 import org.bindx.manager.cloud.WebApiEndpoint
 import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
@@ -28,6 +33,20 @@ fun ApiCatalogSection(
 ) {
     val listState = rememberLazyListState()
     val endpointMap = remember(endpoints) { endpoints.associateBy { it.id } }
+    var livenessMap by remember { mutableStateOf<Map<String, EndpointLiveness>>(emptyMap()) }
+
+    LaunchedEffect(endpoints) {
+        if (endpoints.isEmpty()) return@LaunchedEffect
+        while (isActive) {
+            val updated = withContext(Dispatchers.IO) {
+                endpoints.associate { ep ->
+                    ep.id to app.livenessChecker.getOrCheckLiveness(ep)
+                }
+            }
+            livenessMap = updated
+            delay(20_000L)
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -41,9 +60,11 @@ fun ApiCatalogSection(
         ) {
             items(registeredModels, key = { "${it.endpointId}_${it.modelId}" }) { model ->
                 val endpoint = endpointMap[model.endpointId]
+                val liveness = endpoint?.let { livenessMap[it.id] ?: app.livenessChecker.getCachedLiveness(it.id) }
                 ApiModelCatalogCard(
                     model = model,
                     endpoint = endpoint,
+                    liveness = liveness,
                     onOpenDetails = { onOpenDetails(model) },
                 )
             }

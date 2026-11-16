@@ -34,8 +34,26 @@ fun ApiModelCatalogCard(
     endpoint: WebApiEndpoint?,
     onOpenDetails: () -> Unit,
     modifier: Modifier = Modifier,
+    liveness: org.bindx.manager.cloud.EndpointLiveness? = null,
 ) {
     val authorLabel = endpoint?.name ?: model.author
+    val isChecking = liveness == null
+    val isDisconnected = liveness != null && (!liveness.isAccessible || liveness.error != null)
+    val badgeText = when {
+        isDisconnected -> "☁️❌ API"
+        isChecking -> "☁️⏳ API"
+        else -> "☁️ API"
+    }
+    val badgeColor = when {
+        isDisconnected -> Color(0xFFFF5252)
+        isChecking -> Color(0xFFFFB74D)
+        else -> Color(0xFF80D8FF)
+    }
+    val badgeBg = when {
+        isDisconnected -> Color(0xFFFF5252).copy(alpha = 0.15f)
+        isChecking -> Color(0xFFFFB74D).copy(alpha = 0.15f)
+        else -> Color(0xFF1E2836)
+    }
     val displayContext = when {
         model.contextWindow >= 1_000_000 -> "${model.contextWindow / 1_000_000}M"
         model.contextWindow >= 1000 -> "${model.contextWindow / 1000}k"
@@ -154,18 +172,18 @@ fun ApiModelCatalogCard(
                     }
                 }
 
-                // 3rd row right: Interactive blue Cloud API target chip
+                // 3rd row right: Interactive Cloud API target chip
                 Surface(
                     shape = RoundedCornerShape(4.dp),
-                    color = Color(0xFF1E2836),
-                    border = BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.5f)),
+                    color = badgeBg,
+                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.5f)),
                     modifier = Modifier.clickable { showApiExplainer = true },
                 ) {
                     Text(
-                        text = "☁️ API",
+                        text = badgeText,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF80D8FF),
+                        color = badgeColor,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
@@ -248,9 +266,26 @@ fun ApiModelCatalogCard(
 
     if (showApiExplainer) {
         val epName = endpoint?.name ?: model.author
+        val title = when {
+            isDisconnected -> "Web API Disconnected"
+            isChecking -> "Checking Connectivity"
+            else -> "Web API Model"
+        }
+        val infoText = when {
+            isDisconnected -> {
+                val err = liveness?.error?.takeIf { it.isNotBlank() } ?: "Endpoint server is unreachable or timed out."
+                "Failed to communicate with $epName:\n\n$err\n\nPlease check that the endpoint URL is correct and the server is running."
+            }
+            isChecking -> {
+                "Connectivity check in progress for $epName. Verifying endpoint reachability and model availability..."
+            }
+            else -> {
+                "This model is hosted remotely and accessed over $epName (${endpoint?.protocol?.displayName ?: "API"}). All prompt requests and token streams pass securely through the Model Manager gateway without giving internet permissions to the core BindX daemon."
+            }
+        }
         InfoTooltipDialog(
-            title = "Web API Model",
-            infoText = "This model is hosted remotely and accessed over $epName (${endpoint?.protocol?.displayName ?: "API"}). All prompt requests and token streams pass securely through the Model Manager gateway without giving internet permissions to the core BindX daemon.",
+            title = title,
+            infoText = infoText,
             onDismiss = { showApiExplainer = false },
         )
     }

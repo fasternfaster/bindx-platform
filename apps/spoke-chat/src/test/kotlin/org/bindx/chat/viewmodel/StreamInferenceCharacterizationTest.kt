@@ -373,6 +373,28 @@ class StreamInferenceCharacterizationTest {
         assertEquals("Inference Error (500): fail", node.text)
     }
 
+    @Test
+    fun disconnectedModelHaltsWith503AndPromptsUserWithoutSilentFallback() {
+        val disconnectedModel = textModel().copy(
+            isAvailable = false,
+            classificationError = "Connection refused to remote server",
+        )
+        val harness = harness(script())
+        val node = harness.run(
+            prompt = "hello",
+            system = "Be brief",
+            models = listOf(disconnectedModel),
+        )
+
+        assertTrue(node.isError)
+        assertFalse(node.isGenerating)
+        assertTrue(node.text.contains("currently disconnected"))
+        assertTrue(node.text.contains("Please select a different model in the Models pipeline."))
+        assertTrue(harness.requests.isEmpty())
+        assertEquals(1, harness.failed.size)
+        assertEquals(503, harness.failed[0].first)
+    }
+
     private fun complete() = InferenceEvent.Complete(
         finishReason = "STOP",
         promptTokens = 1,

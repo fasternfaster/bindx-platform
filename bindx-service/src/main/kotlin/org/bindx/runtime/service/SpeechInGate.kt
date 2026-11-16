@@ -9,7 +9,10 @@ import org.bindx.core.Modality
  * Anything else is a bad request; the daemon never drops the clips and answers from the text alone.
  */
 internal object SpeechInGate {
-    fun hears(modalitiesCsv: String): Boolean = modalitiesCsv.split(',', ';', '|').any { it.trim().equals(Modality.STT, ignoreCase = true) }
+    fun hears(modalitiesCsv: String): Boolean = modalitiesCsv.split(',', ';', '|').any {
+        val tag = it.trim().removeSuffix("?").uppercase(java.util.Locale.US)
+        tag == Modality.STT || tag == "AUDIO"
+    }
 
     /** Problem with a request that carries [clipCount] clips for [modality], or null. */
     fun modalityProblem(modality: String, clipCount: Int): String? {

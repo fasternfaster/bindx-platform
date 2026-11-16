@@ -170,7 +170,7 @@ class BindXApplication : Application() {
         lastIndexScanAtMs = 0L
     }
 
-    private val appScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
+    internal val appScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
 
     override fun onCreate() {
         super.onCreate()

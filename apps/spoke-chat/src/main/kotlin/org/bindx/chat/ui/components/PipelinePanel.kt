@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -391,6 +392,7 @@ private fun SlotCard(
     line2Extra: @Composable (() -> Unit)? = null,
     below: @Composable (() -> Unit)? = null,
 ) {
+    val isDisconnected = model != null && (!model.isAvailable || model.classificationError != null)
     val hint: @Composable (() -> Unit)? = if (linkHint) {
         {
             Text(
@@ -443,7 +445,7 @@ private fun SlotCard(
         onClick = onClick,
         activeModality = modality,
         activeModalities = activeModalities,
-        outlineColor = modality.tint,
+        outlineColor = if (isDisconnected) Color(0xFFFF5252) else modality.tint,
         line1Extra = line1Extra,
         line2Note = effectiveLine2Note,
         line2Extra = line2Extra,
@@ -555,12 +557,16 @@ fun PipelinePickList(
         }
         // EPIC_MULTIMODAL_UX: same modality filter / sort bar as the Hub (shown from 4 models up).
         val filterState = org.bindx.runtime.common.ui.rememberModalityListState()
-        val available = org.bindx.runtime.common.ui.availableModalityFilters(models.map { pickListKeys(it).tags })
+        val keyedModels = remember(models) { models.map(::pickListKeys) }
+        val available = remember(keyedModels) {
+            org.bindx.runtime.common.ui.availableModalityFilters(keyedModels.map { it.tags })
+        }
+        val pickListOpenedAt = remember { System.currentTimeMillis() }
         org.bindx.runtime.common.ui.ModalityFilterBar(
             state = filterState,
             available = available,
             modelCount = models.size,
-            keyedModels = models.map(::pickListKeys),
+            keyedModels = keyedModels,
         )
         val pickListContext = androidx.compose.ui.platform.LocalContext.current
         val isTtsPicker = activeModality == ParkingModality.TTS || title.equals("Speech out", ignoreCase = true)
@@ -672,7 +678,11 @@ fun PipelinePickList(
                 },
                 detailColor = if (included) outlineColor else Color(0xFFAAAAAA),
                 detailFontWeight = if (included) FontWeight.SemiBold else FontWeight.Normal,
-                onClick = { onSelect(model) },
+                onClick = {
+                    if (System.currentTimeMillis() - pickListOpenedAt >= 250L) {
+                        onSelect(model)
+                    }
+                },
             )
         }
     }

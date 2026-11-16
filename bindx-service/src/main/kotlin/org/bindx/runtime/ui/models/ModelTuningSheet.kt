@@ -116,8 +116,15 @@ fun ModelTuningSheet(
     val apiCsvTokens = remember(model.modalitiesCsv) {
         model.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }
     }
-    var apiVision by remember(model.modelId) { mutableStateOf("IMAGE" in apiCsvTokens || Modality.VISION in apiCsvTokens) }
-    var apiAudio by remember(model.modelId) { mutableStateOf("AUDIO" in apiCsvTokens) }
+    var apiVision by remember(model.modelId) {
+        mutableStateOf(apiCsvTokens.any { it.startsWith("IMAGE") || it.startsWith("VISION") } || model.modality == Modality.VISION)
+    }
+    var apiAudio by remember(model.modelId) {
+        mutableStateOf(apiCsvTokens.any { it.startsWith("AUDIO") || it.startsWith("STT") } || model.modality == Modality.STT)
+    }
+    var apiTts by remember(model.modelId) {
+        mutableStateOf(apiCsvTokens.any { it.startsWith("TTS") || it.startsWith("TEXT_TO_SPEECH") } || model.modality == Modality.TTS)
+    }
     var apiReasoning by remember(model.modelId) { mutableStateOf(model.supportsReasoning) }
     val unclassified = !Modality.isUsable(model.modality)
 
@@ -485,13 +492,31 @@ fun ModelTuningSheet(
                             .padding(end = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        // Lev 2026-10-28 20:30: modality graphic first (moved from the metadata card).
-                        if (Modality.isUsable(model.modality) || model.modalitiesCsv.isNotBlank()) {
+                        // Modality graphic updates immediately when capabilities or selections change.
+                        val dynamicModalities = remember(isCloud, selectedModality, model.modality, model.modalitiesCsv, apiVision, apiAudio, apiTts) {
+                            if (isCloud) {
+                                val list = mutableListOf("TEXT_LLM")
+                                if (apiVision) list.add("VISION")
+                                if (apiAudio) list.add("STT")
+                                if (apiTts) list.add("TTS")
+                                if (Modality.isUsable(selectedModality)) {
+                                    val canon = org.bindx.runtime.common.ui.ModalityTags.canonical(selectedModality) ?: selectedModality
+                                    if (!list.contains(canon)) list.add(0, canon)
+                                }
+                                org.bindx.runtime.ui.components.resolveDisplayModalities(
+                                    primaryModality = selectedModality.ifBlank { model.modality },
+                                    modalitiesCsv = list.distinct().joinToString(","),
+                                )
+                            } else {
+                                org.bindx.runtime.ui.components.resolveDisplayModalities(
+                                    primaryModality = selectedModality.ifBlank { model.modality },
+                                    modalitiesCsv = model.modalitiesCsv.ifBlank { null },
+                                )
+                            }
+                        }
+                        if (dynamicModalities.isNotEmpty()) {
                             org.bindx.runtime.ui.components.ModalityFlowGraphic(
-                                tags = org.bindx.runtime.ui.components.resolveDisplayModalities(
-                                    model.modality,
-                                    model.modalitiesCsv.ifBlank { null },
-                                ),
+                                tags = dynamicModalities,
                             )
                         }
                         val optReport = remember(model.fileUriString, model.hasSidecar, model.modality, selectedAccel) {
@@ -548,6 +573,9 @@ fun ModelTuningSheet(
                                 onAudioChange = { apiAudio = it },
                                 reasoning = apiReasoning,
                                 onReasoningChange = { apiReasoning = it },
+                                tts = apiTts,
+                                onTtsChange = { apiTts = it },
+                                app = app,
                             )
                         } else {
                             ModelModalityField(
@@ -1035,7 +1063,7 @@ fun ModelTuningSheet(
                             }
                             editor.apply()
                             if (isCloud) {
-                                ApiModelOverrides.setCapabilities(app, model.modelId, selectedModality, apiVision, apiAudio, apiReasoning)
+                                ApiModelOverrides.setCapabilities(app, model.modelId, selectedModality, apiVision, apiAudio, apiReasoning, apiTts)
                             }
 
                             app.getSharedPreferences(SafModelLoader.PREFS_DISABLED_MODELS, Context.MODE_PRIVATE)
@@ -1044,22 +1072,36 @@ fun ModelTuningSheet(
                                 .apply()
 
                             scope.launch(Dispatchers.IO) {
+                                val newModalitiesCsv = if (isCloud) {
+                                    val vStatus = ApiModelOverrides.getProbeStatus(app, model.modelId, "VISION")
+                                    val aStatus = ApiModelOverrides.getProbeStatus(app, model.modelId, "STT")
+                                    val tStatus = ApiModelOverrides.getProbeStatus(app, model.modelId, "TTS")
+                                    val effVStatus = vStatus ?: if (apiVision) {
+                                        if (model.modalitiesCsv.contains("VISION?") || model.modalitiesCsv.contains("IMAGE?")) "UNCONFIRMED" else "CONFIRMED"
+                                    } else "UNCONFIRMED"
+                                    val effAStatus = aStatus ?: if (apiAudio) {
+                                        if (model.modalitiesCsv.contains("STT?") || model.modalitiesCsv.contains("AUDIO?")) "UNCONFIRMED" else "CONFIRMED"
+                                    } else "UNCONFIRMED"
+                                    val effTStatus = tStatus ?: if (apiTts) {
+                                        if (model.modalitiesCsv.contains("TTS?")) "UNCONFIRMED" else "CONFIRMED"
+                                    } else "UNCONFIRMED"
+                                    apiModalitiesCsv(apiVision, apiAudio, effVStatus, effAStatus, apiTts, effTStatus)
+                                } else {
+                                    model.modalitiesCsv
+                                }
+                                val targetModality = if (Modality.isUsable(selectedModality)) selectedModality else model.modality
                                 if (Modality.isUsable(selectedModality)) {
                                     app.getSharedPreferences(SafModelLoader.PREFS_MODEL_CLASSIFICATIONS, Context.MODE_PRIVATE)
                                         .edit()
                                         .putString("modality_${model.modelId}", selectedModality)
                                         .apply()
-                                    app.database.localModelDao().updateModality(
-                                        model.modelId,
-                                        selectedModality,
-                                        available = isModelEnabled,
-                                    )
-                                } else {
-                                    app.database.localModelDao().updateAvailability(
-                                        model.modelId,
-                                        available = isModelEnabled,
-                                    )
                                 }
+                                app.database.localModelDao().updateModalityAndModalities(
+                                    modelId = model.modelId,
+                                    modality = targetModality,
+                                    modalitiesCsv = newModalitiesCsv,
+                                    available = isModelEnabled,
+                                )
                             }
                             onToggleEnabled?.invoke(model, isModelEnabled)
                             onDismiss()

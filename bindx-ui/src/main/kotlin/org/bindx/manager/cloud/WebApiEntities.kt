@@ -1,5 +1,6 @@
 package org.bindx.manager.cloud
 
+import org.bindx.core.Modality
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -73,10 +74,11 @@ data class RegisteredApiModel(
             val modArray = obj.optJSONArray("supportedModalities")
             if (modArray != null) {
                 for (i in 0 until modArray.length()) {
-                    modalities.add(modArray.getString(i))
+                    val raw = modArray.getString(i)
+                    modalities.add(if (raw.equals("TEXT", ignoreCase = true)) Modality.TEXT_LLM else raw)
                 }
             } else {
-                modalities.add("TEXT")
+                modalities.add(Modality.TEXT_LLM)
             }
 
             val extra = mutableMapOf<String, String>()

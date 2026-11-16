@@ -82,6 +82,14 @@ interface LocalModelDao {
         available: Boolean,
     )
 
+    @Query("UPDATE local_models SET modality = :modality, modalitiesCsv = :modalitiesCsv, isAvailable = :available WHERE modelId = :modelId")
+    suspend fun updateModalityAndModalities(
+        modelId: String,
+        modality: String,
+        modalitiesCsv: String,
+        available: Boolean,
+    )
+
     @Query("UPDATE local_models SET isAvailable = :available WHERE modelId = :modelId")
     suspend fun updateAvailability(
         modelId: String,

@@ -9,7 +9,11 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import okhttp3.Call
 import okhttp3.OkHttpClient
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.bindx.core.BindXError
 import org.bindx.core.IAudioStreamCallback
@@ -24,6 +28,7 @@ import org.bindx.core.TokenPipeHelper
 import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.cloud.ApiProtocol
 import org.bindx.manager.cloud.CloudStreamer
+import org.bindx.manager.cloud.EndpointLiveness
 import org.bindx.manager.cloud.EndpointLivenessChecker
 import org.bindx.manager.cloud.KeyStoreVault
 import org.bindx.manager.cloud.WebApiRepository
@@ -43,9 +48,12 @@ class CloudGatewayService : Service() {
     private val streamer by lazy { CloudStreamer(httpClient, vault) }
     val livenessChecker by lazy {
         val app = applicationContext as? ModelManagerApp
-        val repo = app?.webApiRepo ?: WebApiRepository(this, vault)
-        EndpointLivenessChecker(repo, vault, httpClient)
+        app?.livenessChecker ?: run {
+            val repo = app?.webApiRepo ?: WebApiRepository(this, vault)
+            EndpointLivenessChecker(repo, vault, context = this, baseClient = httpClient)
+        }
     }
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeCalls = ConcurrentHashMap<String, Call>()
 
     private val binder =
@@ -77,9 +85,10 @@ class CloudGatewayService : Service() {
                         (liveness.availableModelIds.isEmpty() || liveness.availableModelIds.any {
                             it.equals(m.modelId, ignoreCase = true) || it.equals(m.displayName, ignoreCase = true)
                         })
+                    val isTextMatch = (targetModality in listOf(Modality.TEXT_LLM, "TEXT")) &&
+                        m.supportedModalities.any { it.equals(Modality.TEXT_LLM, ignoreCase = true) || it.equals("TEXT", ignoreCase = true) }
                     isAccessible && (
-                        m.supportedModalities.any { it.equals(targetModality, ignoreCase = true) } ||
-                            (targetModality in listOf("TEXT_LLM", "TEXT") && m.supportedModalities.any { it.equals("TEXT", ignoreCase = true) })
+                        m.supportedModalities.any { it.equals(targetModality, ignoreCase = true) } || isTextMatch
                     )
                 }
             }
@@ -90,35 +99,51 @@ class CloudGatewayService : Service() {
                 val endpoints = app.webApiRepo.endpoints.value.associateBy { it.id }
                 val targetModality = modality.trim().uppercase()
                 val filtered = registered.filter { m ->
+                    val isTextMatch = (targetModality in listOf(Modality.TEXT_LLM, "TEXT")) &&
+                        m.supportedModalities.any { it.equals(Modality.TEXT_LLM, ignoreCase = true) || it.equals("TEXT", ignoreCase = true) }
                     targetModality.isEmpty() ||
                         m.supportedModalities.any { it.equals(targetModality, ignoreCase = true) } ||
-                        (targetModality in listOf("TEXT_LLM", "TEXT") && m.supportedModalities.any { it.equals("TEXT", ignoreCase = true) })
-                }
-
-                val livenessMap = runBlocking(Dispatchers.IO) {
-                    endpoints.values.associate { ep ->
-                        ep.id to livenessChecker.getOrCheckLiveness(ep)
-                    }
+                        isTextMatch
                 }
 
                 val array = JSONArray()
                 for (m in filtered) {
                     val ep = endpoints[m.endpointId]
-                    val liveness = ep?.let { livenessMap[it.id] }
+                    val liveness = ep?.let { livenessChecker.getCachedLiveness(it.id) }
                     val provider = ep?.name ?: m.author
 
-                    val isAccessible = liveness?.isAccessible == true &&
+                    val isChecking = liveness == null
+                    val isAccessible = !isChecking && liveness!!.isAccessible &&
                         (liveness.availableModelIds.isEmpty() || liveness.availableModelIds.any {
                             it.equals(m.modelId, ignoreCase = true) || it.equals(m.displayName, ignoreCase = true)
                         })
-                    val errorMsg = if (!isAccessible) {
-                        liveness?.error ?: "Model is not accessible from provider endpoint"
-                    } else null
+                    val errorMsg = when {
+                        isChecking -> "Connectivity check in progress"
+                        !isAccessible -> liveness?.error ?: "Model is not accessible from provider endpoint"
+                        else -> null
+                    }
+
+                    if (isChecking && ep != null) {
+                        serviceScope.launch(Dispatchers.IO) {
+                            livenessChecker.getOrCheckLiveness(ep)
+                        }
+                    }
+
+                    val normalizedModalities = m.supportedModalities.map {
+                        if (it.equals("TEXT", ignoreCase = true)) Modality.TEXT_LLM else it
+                    }
 
                     val obj = JSONObject().apply {
                         put("id", m.modelId)
                         put("displayName", m.displayName)
-                        put("modality", if (m.supportedModalities.any { it.equals("IMAGE", ignoreCase = true) }) "VISION" else "TEXT_LLM")
+                        put("modality", when {
+                            normalizedModalities.any { it.equals(Modality.TEXT_LLM, ignoreCase = true) } -> Modality.TEXT_LLM
+                            normalizedModalities.any { it.equals(Modality.VISION, ignoreCase = true) } -> Modality.VISION
+                            normalizedModalities.any { it.equals(Modality.TEXT_TO_IMAGE, ignoreCase = true) } -> Modality.TEXT_TO_IMAGE
+                            normalizedModalities.any { it.equals(Modality.STT, ignoreCase = true) } -> Modality.STT
+                            normalizedModalities.any { it.equals(Modality.TTS, ignoreCase = true) } -> Modality.TTS
+                            else -> Modality.TEXT_LLM
+                        })
                         put("tier", "LARGE")
                         put("sizeBytes", 0L)
                         put("format", "API")
@@ -129,7 +154,7 @@ class CloudGatewayService : Service() {
                         put("protocol", ep?.protocol?.name ?: "")
                         put("supportsReasoning", m.supportsReasoning)
                         put("modalitySource", m.modalitySource.name)
-                        put("modalitiesCsv", m.supportedModalities.joinToString(","))
+                        put("modalitiesCsv", normalizedModalities.joinToString(","))
                         put("isAvailable", isAccessible)
                         if (errorMsg != null) {
                             put("classificationError", errorMsg)
@@ -222,6 +247,7 @@ class CloudGatewayService : Service() {
                 }
 
                 val images = extractFrameImages(request.frameMemories)
+                val audios = extractAudioClips(request.audioMemories)
 
                 streamer.streamInference(
                     prompt = request.prompt,
@@ -239,10 +265,23 @@ class CloudGatewayService : Service() {
                     topP = request.textParams?.topP?.toDouble(),
                     topK = request.textParams?.topK,
                     images = images,
+                    audios = audios,
                     thoughtTier = request.textParams?.thoughtTier,
                     maxThoughtTokens = request.maxThoughtTokens ?: request.textParams?.maxThoughtTokens,
                     onCallCreated = { call -> activeCalls[request.requestId] = call },
                     onCallFinished = { activeCalls.remove(request.requestId) },
+                    onTimeoutOrFailure = {
+                        if (endpoint != null) {
+                            livenessChecker.setCachedLiveness(
+                                endpoint.id,
+                                EndpointLiveness(isAccessible = false, error = "Connection failed or timed out"),
+                            )
+                            serviceScope.launch {
+                                val liveness = livenessChecker.checkLiveness(endpoint)
+                                livenessChecker.setCachedLiveness(endpoint.id, liveness)
+                            }
+                        }
+                    },
                 )
 
                 return pipe[0]
@@ -356,5 +395,53 @@ class CloudGatewayService : Service() {
         return list
     }
 
+    private fun extractAudioClips(memories: List<SharedMemory>): List<org.bindx.manager.cloud.AudioPayload> {
+        if (memories.isEmpty()) return emptyList()
+        val list = mutableListOf<org.bindx.manager.cloud.AudioPayload>()
+        for (memory in memories) {
+            try {
+                org.bindx.core.AudioMemoryHelper.map(memory, closeOnRelease = false).use { clip ->
+                    val floatSamples = clip.toFloatArray()
+                    val numSamples = floatSamples.size
+                    val dataSize = numSamples * 2
+                    val totalSize = 36 + dataSize
+                    val out = java.io.ByteArrayOutputStream(44 + dataSize)
+                    val header = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    header.put("RIFF".toByteArray())
+                    header.putInt(totalSize)
+                    header.put("WAVE".toByteArray())
+                    header.put("fmt ".toByteArray())
+                    header.putInt(16)
+                    header.putShort(1.toShort()) // PCM
+                    header.putShort(1.toShort()) // Mono
+                    header.putInt(16000)
+                    header.putInt(32000)
+                    header.putShort(2.toShort())
+                    header.putShort(16.toShort())
+                    header.put("data".toByteArray())
+                    header.putInt(dataSize)
+                    out.write(header.array())
+
+                    val buf = java.nio.ByteBuffer.allocate(dataSize).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    for (f in floatSamples) {
+                        val s = (f.coerceIn(-1.0f, 1.0f) * 32767.0f).toInt().toShort()
+                        buf.putShort(s)
+                    }
+                    out.write(buf.array())
+                    val b64 = java.util.Base64.getEncoder().encodeToString(out.toByteArray())
+                    list.add(org.bindx.manager.cloud.AudioPayload(format = "wav", base64Data = b64))
+                }
+            } catch (e: Throwable) {
+                android.util.Log.w("CloudGatewayService", "Failed to extract audio clip: ${e.message}")
+            }
+        }
+        return list
+    }
+
     override fun onBind(intent: Intent?): IBinder = binder
+
+    override fun onDestroy() {
+        super.onDestroy()
+        serviceScope.cancel()
+    }
 }

@@ -275,7 +275,7 @@ fun TtsPlaygroundHarness(
                 modality = Modality.TTS,
                 preferredModelId = selectedModel.id,
                 executionMode = ExecutionMode.INTERACTIVE,
-                allowWebApi = false,
+                allowWebApi = true,
                 textParams = TextGenerationParams(maxTokens = 2048),
             )
 

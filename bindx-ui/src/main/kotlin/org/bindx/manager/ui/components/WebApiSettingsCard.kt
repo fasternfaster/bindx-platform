@@ -19,9 +19,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.cloud.*
+import org.bindx.runtime.common.ui.InfoTooltipDialog
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import java.util.UUID
 
@@ -55,6 +60,22 @@ fun WebApiSettingsCard(
     var protocolDropdownExpanded by remember { mutableStateOf(false) }
     var showModelsModal by remember { mutableStateOf(false) }
     var showModalityInfoDialog by remember { mutableStateOf(false) }
+    var endpointLivenessMap by remember { mutableStateOf<Map<String, EndpointLiveness>>(emptyMap()) }
+    var isRefreshingEndpoints by remember { mutableStateOf(false) }
+    var selectedErrorEndpoint by remember { mutableStateOf<Pair<WebApiEndpoint, String>?>(null) }
+
+    LaunchedEffect(endpoints, expanded) {
+        if (!expanded || endpoints.isEmpty()) return@LaunchedEffect
+        while (isActive) {
+            val updated = withContext(Dispatchers.IO) {
+                endpoints.associate { ep ->
+                    ep.id to app.livenessChecker.getOrCheckLiveness(ep)
+                }
+            }
+            endpointLivenessMap = updated
+            delay(20_000L)
+        }
+    }
 
     fun resetForm() {
         editingEndpointId = null
@@ -99,10 +120,50 @@ fun WebApiSettingsCard(
 
                 // Existing Endpoints List
                 if (endpoints.isNotEmpty()) {
-                    Text("Configured Endpoints", fontWeight = FontWeight.SemiBold, color = Color(0xFF00B0FF), fontSize = 12.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Configured Endpoints", fontWeight = FontWeight.SemiBold, color = Color(0xFF00B0FF), fontSize = 12.sp)
+                        IconButton(
+                            onClick = {
+                                scope.launch {
+                                    isRefreshingEndpoints = true
+                                    val updated = withContext(Dispatchers.IO) {
+                                        endpoints.associate { ep ->
+                                            ep.id to app.livenessChecker.getOrCheckLiveness(ep, force = true)
+                                        }
+                                    }
+                                    endpointLivenessMap = updated
+                                    isRefreshingEndpoints = false
+                                }
+                            },
+                            modifier = Modifier.size(24.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Refresh,
+                                contentDescription = "Refresh connection status",
+                                tint = if (isRefreshingEndpoints) Color(0xFF00B0FF) else Color.LightGray,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(6.dp))
                     endpoints.forEach { ep ->
                         val epModels = registeredModels.filter { it.endpointId == ep.id }
+                        val liveness = endpointLivenessMap[ep.id] ?: app.livenessChecker.getCachedLiveness(ep.id)
+                        val isConnected = liveness?.isAccessible == true
+                        val statusColor = when {
+                            liveness == null -> Color(0xFF757575)
+                            isConnected -> Color(0xFF00E676)
+                            else -> Color(0xFFFF5252)
+                        }
+                        val statusText = when {
+                            liveness == null -> "Checking..."
+                            isConnected -> "Connected"
+                            else -> "Disconnected"
+                        }
                         Card(
                             colors = CardDefaults.cardColors(containerColor = Color(0xFF252525)),
                             shape = RoundedCornerShape(8.dp),
@@ -116,7 +177,30 @@ fun WebApiSettingsCard(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(ep.name, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 13.sp)
                                     Text("${ep.baseUrl} (${ep.protocol.displayName})", color = Color(0xFFAAAAAA), fontSize = 11.sp)
-                                    Text("${epModels.size} models registered", color = Color(0xFF81C784), fontSize = 10.sp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text("${epModels.size} models registered", color = Color(0xFF81C784), fontSize = 10.sp)
+                                        Surface(
+                                            shape = RoundedCornerShape(4.dp),
+                                            color = statusColor.copy(alpha = 0.15f),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, statusColor.copy(alpha = 0.5f)),
+                                            modifier = if (!isConnected && liveness?.error != null) {
+                                                Modifier.clickable { selectedErrorEndpoint = ep to liveness.error }
+                                            } else {
+                                                Modifier
+                                            },
+                                        ) {
+                                            Text(
+                                                text = statusText,
+                                                color = statusColor,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                            )
+                                        }
+                                    }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     IconButton(
@@ -499,6 +583,15 @@ fun WebApiSettingsCard(
                 }
             },
             containerColor = Color(0xFF222222),
+        )
+    }
+
+    if (selectedErrorEndpoint != null) {
+        val (ep, err) = selectedErrorEndpoint!!
+        InfoTooltipDialog(
+            title = "${ep.name} Disconnected",
+            infoText = "Failed to communicate with ${ep.baseUrl}:\n\n$err\n\nPlease verify that your server is running and accessible.",
+            onDismiss = { selectedErrorEndpoint = null },
         )
     }
 }

@@ -8,6 +8,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -144,7 +145,10 @@ internal class TextInferencePath(
         // Modality capability validation (AST-05.10.2: honest default, fail-fast on unverified modality)
         if (request.frameMemories.isNotEmpty()) {
             val supportsVision = selectedModel.modality.equals("VISION", ignoreCase = true) ||
-                selectedModel.modalitiesCsv.split(",").any { it.trim().equals("IMAGE", ignoreCase = true) || it.trim().equals("VISION", ignoreCase = true) }
+                selectedModel.modalitiesCsv.split(',', ';', '|').any {
+                    val tag = it.trim().removeSuffix("?").uppercase(java.util.Locale.US)
+                    tag == "IMAGE" || tag == "VISION"
+                }
             if (!supportsVision) {
                 val errorMsg = "Model \"${selectedModel.displayName}\" does not support vision/image input."
                 callback.onError(BindXError.ERROR_BAD_REQUEST, errorMsg)
@@ -154,7 +158,8 @@ internal class TextInferencePath(
             }
         }
         if (request.audioMemories.isNotEmpty()) {
-            val supportsAudio = selectedModel.modalitiesCsv.split(",").any { it.trim().equals("AUDIO", ignoreCase = true) }
+            val supportsAudio = selectedModel.modality.equals(Modality.STT, ignoreCase = true) ||
+                SpeechInGate.hears(selectedModel.modalitiesCsv)
             if (!supportsAudio) {
                 val errorMsg = "Model \"${selectedModel.displayName}\" does not support audio input."
                 callback.onError(BindXError.ERROR_BAD_REQUEST, errorMsg)
@@ -222,6 +227,10 @@ internal class TextInferencePath(
             override fun onError(errorCode: Int, errorMessage: String?) {
                 bridgeCompletionSlot.complete(null)
                 callback.onError(errorCode, errorMessage ?: "Cloud inference error")
+                app.appScope.launch(Dispatchers.IO) {
+                    app.invalidateModelIndex()
+                    app.syncIndexedModels(force = true)
+                }
             }
 
             override fun onConsentRequired(consentIntent: android.content.Intent) {}
@@ -232,7 +241,9 @@ internal class TextInferencePath(
             override fun onContextTokens(contextTokens: Int) {
                 callback.onContextTokens(contextTokens)
             }
-            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {
+                callback.onAudioChunk(pcm, sampleRate)
+            }
         }
 
         val readPipe = try {

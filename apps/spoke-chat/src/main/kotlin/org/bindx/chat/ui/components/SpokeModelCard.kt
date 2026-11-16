@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +37,22 @@ import org.bindx.runtime.common.ui.BindXModelCard
 import org.bindx.runtime.common.ui.modalityOutlineColor
 import org.bindx.runtime.common.ui.modelTierLevel
 
+fun resolveSpokeCloudBadge(model: ModelOption): Pair<String, Color> {
+    val isChecking = model.classificationError?.startsWith("Connectivity check", ignoreCase = true) == true
+    val isInaccessible = (!model.isAvailable || model.classificationError != null) && !isChecking
+    val text = when {
+        isInaccessible -> "☁️❌ API"
+        isChecking -> "☁️⏳ API"
+        else -> "☁️ API"
+    }
+    val color = when {
+        isInaccessible -> Color(0xFFFF5252)
+        isChecking -> Color(0xFFFFB74D)
+        else -> Color(0xFF80D8FF)
+    }
+    return text to color
+}
+
 @Composable
 fun SpokeModelCard(
     model: ModelOption,
@@ -58,6 +75,7 @@ fun SpokeModelCard(
     val platform = SpeechInCatalog.isPlatformRow(model)
     // Platform rows: no size/tier badge (Lev UX) — privacy detail via (i) info.
     var showPlatformInfo by remember(model.id) { mutableStateOf(false) }
+    var showCloudErrorTooltip by remember(model.id) { mutableStateOf(false) }
     val platformInfoText = when (model.id) {
         SpeechInCatalog.PLATFORM_STT_ID -> SpeechInCatalog.INFO_PLATFORM_STT
         SpeechInCatalog.PLATFORM_TTS_ID -> SpeechInCatalog.INFO_PLATFORM_TTS
@@ -106,12 +124,57 @@ fun SpokeModelCard(
 
         else -> null
     }
+    val isChecking = model.classificationError?.startsWith("Connectivity check", ignoreCase = true) == true
+    val isDisconnected = (!model.isAvailable || model.classificationError != null) && !isChecking
+    val effectiveOutlineColor = when {
+        isDisconnected -> Color(0xFFFF5252)
+        isChecking -> Color(0xFFFFB74D)
+        else -> outlineColor
+    }
+
+    val cloudBadgeContent: (@Composable () -> Unit)? = if (model.isCloud) {
+        {
+            val (text, color) = resolveSpokeCloudBadge(model)
+            val isConnected = model.isAvailable && model.classificationError == null
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = if (isConnected) Color(0xFF10283A) else color.copy(alpha = 0.15f),
+                border = BorderStroke(1.dp, color.copy(alpha = 0.5f)),
+                modifier = Modifier.clickable { showCloudErrorTooltip = true },
+            ) {
+                Text(
+                    text = text,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = color,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+            }
+        }
+    } else null
+
+    val effectiveLine2Extra: (@Composable () -> Unit)? = when {
+        line2Extra != null && cloudBadgeContent != null -> {
+            {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    cloudBadgeContent()
+                    line2Extra()
+                }
+            }
+        }
+        line2Extra != null -> line2Extra
+        else -> cloudBadgeContent
+    }
+
     BindXModelCard(
         name = model.name,
         detail = detailOverride ?: spokeCardDetail(model),
         formatLabel = formatLabel,
         formatIcon = if (model.isCloud || formatLabel.isBlank()) null else painterResource(mapFormatToIcon(formatLabel)),
-        outlineColor = outlineColor,
+        outlineColor = effectiveOutlineColor,
         onClick = onClick,
         modifier = modifier,
         selected = isSelected,
@@ -121,25 +184,53 @@ fun SpokeModelCard(
         modality = { SpokeModalityBadge(badgeTitle, badgeColor, spokeModalityTags(model), activeModality, activeModalities) },
         line1Extra = line1Extra,
         line2Note = effectiveLine2Note,
-        line2Extra = line2Extra ?: if (model.isCloud) {
-            {
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = Color(0xFF10283A),
-                    border = BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.5f)),
-                ) {
-                    Text(
-                        text = "☁️ API",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF80D8FF),
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                    )
-                }
-            }
-        } else null,
+        line2Extra = effectiveLine2Extra,
         below = below,
     )
+    if (showCloudErrorTooltip) {
+        val title = when {
+            isDisconnected -> "Web API Disconnected"
+            isChecking -> "Checking Connectivity"
+            else -> "Web API Model"
+        }
+        val infoText = when {
+            isDisconnected -> {
+                val err = model.classificationError?.takeIf { it.isNotBlank() } ?: "Endpoint server is unreachable or timed out."
+                "Failed to communicate with remote endpoint:\n\n$err\n\nPlease check that your server is running and accessible."
+            }
+            isChecking -> {
+                "Connectivity check in progress for ${model.name}. Verifying endpoint reachability and model availability..."
+            }
+            else -> {
+                "This model is hosted remotely on ${model.name} and accessed over Web API."
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showCloudErrorTooltip = false },
+            icon = {
+                Icon(
+                    when {
+                        isDisconnected -> Icons.Default.Warning
+                        isChecking -> Icons.Default.Info
+                        else -> Icons.Default.Info
+                    },
+                    contentDescription = null,
+                    tint = when {
+                        isDisconnected -> Color(0xFFFF5252)
+                        isChecking -> Color(0xFFFFB74D)
+                        else -> Color(0xFF80D8FF)
+                    },
+                )
+            },
+            title = { Text(title) },
+            text = { Text(infoText) },
+            confirmButton = {
+                TextButton(onClick = { showCloudErrorTooltip = false }) {
+                    Text("OK")
+                }
+            },
+        )
+    }
     if (showPlatformInfo && platformInfoText != null) {
         AlertDialog(
             onDismissRequest = { showPlatformInfo = false },

@@ -1,6 +1,7 @@
 package org.bindx.manager.cloud
 
 import kotlinx.coroutines.runBlocking
+import org.bindx.core.Modality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -41,13 +42,13 @@ class ApiModelMetadataParserTest {
 
         val gpt4o = models.find { it.id == "gpt-4o" }!!
         assertEquals("gpt-4o", gpt4o.displayName)
-        assertTrue(gpt4o.supportedModalities.contains("TEXT"))
+        assertTrue(gpt4o.supportedModalities.contains(Modality.TEXT_LLM))
         assertTrue(gpt4o.supportedModalities.contains("VISION"))
         assertEquals(128_000, gpt4o.contextWindow)
         assertEquals("system", gpt4o.extraMetadata["owned_by"])
 
         val custom = models.find { it.id == "my-custom-private-model-xyz" }!!
-        assertEquals(setOf("TEXT"), custom.supportedModalities)
+        assertEquals(setOf(Modality.TEXT_LLM), custom.supportedModalities)
         assertEquals(ModalitySource.DEFAULT_TEXT, custom.modalitySource)
         assertEquals(8_192, custom.contextWindow)
     }
@@ -127,5 +128,62 @@ class ApiModelMetadataParserTest {
 
         val ptqQueries = HuggingFaceModalityResolver.extractSearchQueries("Ternary-Bonsai-2-9B-PTQ1_0")
         assertTrue(ptqQueries.contains("Ternary-Bonsai-2-9B"))
+    }
+
+    @Test
+    fun testGemmaAndAlpieResolution() = runBlocking {
+        val json = """
+            {
+                "data": [
+                    { "id": "Gemma-4-E2B-it-GGUF" },
+                    { "id": "Alpie_Seed" }
+                ]
+            }
+        """.trimIndent()
+        val models = ApiModelMetadataParser.parseModelsResponse(json, "unsloth", ApiProtocol.OPENAI_CHAT)
+        assertEquals(2, models.size)
+
+        val gemma = models.find { it.id == "Gemma-4-E2B-it-GGUF" }!!
+        assertTrue(gemma.supportedModalities.contains(Modality.TEXT_LLM))
+        // Gemma 4 Omni model must have vision and audio/stt capability (marked unconfirmed '?' awaiting probe)
+        assertTrue(
+            gemma.supportedModalities.contains("VISION?") || gemma.supportedModalities.contains("VISION")
+        )
+        assertTrue(
+            gemma.supportedModalities.contains("STT?") || gemma.supportedModalities.contains("STT")
+        )
+        // Must NEVER be falsely classified as Image Generation (diffusion)
+        assertFalse(gemma.supportedModalities.contains("IMAGE_GEN"))
+        assertFalse(gemma.supportedModalities.contains("TEXT_TO_IMAGE"))
+
+        val alpie = models.find { it.id == "Alpie_Seed" }!!
+        assertTrue(alpie.supportedModalities.contains(Modality.TEXT_LLM))
+        // Alpie Seed from Unsloth is a text model without loaded mmproj; must not have confirmed VISION
+        assertFalse(alpie.supportedModalities.contains("VISION"))
+        assertFalse(alpie.supportedModalities.contains("IMAGE_GEN"))
+        assertFalse(alpie.supportedModalities.contains("TEXT_TO_IMAGE"))
+    }
+
+    @Test
+    fun testLfmAudioAndOmniResolution() = runBlocking {
+        val json = """
+            {
+                "data": [
+                    { "id": "LFM3-Audio" },
+                    { "id": "LFM3-Omni" }
+                ]
+            }
+        """.trimIndent()
+        val models = ApiModelMetadataParser.parseModelsResponse(json, "Liquid", ApiProtocol.OPENAI_CHAT)
+        val audio = models.find { it.id == "LFM3-Audio" }!!
+        val omni = models.find { it.id == "LFM3-Omni" }!!
+        assertTrue(audio.supportedModalities.contains(Modality.TEXT_LLM))
+        assertTrue(audio.supportedModalities.contains("STT?"))
+        assertTrue(audio.supportedModalities.contains("TTS?"))
+        assertFalse(audio.supportedModalities.contains("VISION"))
+        assertTrue(omni.supportedModalities.contains(Modality.TEXT_LLM))
+        assertTrue(omni.supportedModalities.contains("VISION?"))
+        assertTrue(omni.supportedModalities.contains("STT?"))
+        assertTrue(omni.supportedModalities.contains("TTS?"))
     }
 }

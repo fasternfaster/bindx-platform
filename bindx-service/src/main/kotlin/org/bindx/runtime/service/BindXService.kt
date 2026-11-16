@@ -68,6 +68,18 @@ class BindXService : Service() {
         }
     }
 
+    private val cloudSyncReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == "org.bindx.runtime.action.SYNC_CLOUD_MODELS") {
+                Log.i(TAG, "SYNC_CLOUD_MODELS broadcast received, refreshing cloud models")
+                app.appScope.launch(Dispatchers.IO) {
+                    app.invalidateModelIndex()
+                    app.syncCloudModels()
+                }
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         TurnHeartbeat.listener = TurnHeartbeat.Listener { caller -> mainHandler.post { onTurnChanged(caller) } }
@@ -77,7 +89,13 @@ class BindXService : Service() {
             addAction(Intent.ACTION_SCREEN_ON)
         }
         registerReceiver(screenReceiver, screenFilter)
-        Log.i(TAG, "BindXService initialized and registered screenReceiver")
+        val syncFilter = IntentFilter("org.bindx.runtime.action.SYNC_CLOUD_MODELS")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(cloudSyncReceiver, syncFilter, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(cloudSyncReceiver, syncFilter)
+        }
+        Log.i(TAG, "BindXService initialized and registered screenReceiver and cloudSyncReceiver")
     }
 
     override fun onDestroy() {
@@ -85,6 +103,9 @@ class BindXService : Service() {
         mainHandler.removeCallbacks(leaseCheck)
         try {
             unregisterReceiver(screenReceiver)
+        } catch (_: Exception) {}
+        try {
+            unregisterReceiver(cloudSyncReceiver)
         } catch (_: Exception) {}
         super.onDestroy()
     }
@@ -145,8 +166,14 @@ class BindXService : Service() {
                 val all = app.syncIndexedModels().filter { it.isAvailable && Modality.isUsable(it.modality) && (webApiAllowed || !(it.isCloud || it.fileUriString.startsWith("webapi://"))) }
                 val target = modality.trim().uppercase()
                 val models = all.filter { m ->
+                    val isTextRequest = target in listOf(Modality.TEXT_LLM, "TEXT")
+                    val hasTextCapability = m.modality.contains("TEXT", ignoreCase = true) ||
+                        m.modalitiesCsv.split(',', ';', '|').any { tag ->
+                            val clean = tag.trim()
+                            clean.equals(Modality.TEXT_LLM, ignoreCase = true) || clean.equals("TEXT", ignoreCase = true)
+                        }
                     m.modality.equals(modality, ignoreCase = true) ||
-                        (target in listOf("TEXT_LLM", "TEXT") && m.modality.equals("TEXT", ignoreCase = true)) ||
+                        (isTextRequest && hasTextCapability) ||
                         m.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }.contains(target)
                 }
                 val match = models.any { ModelTier.satisfies(it.tier, minTier) }
@@ -170,11 +197,17 @@ class BindXService : Service() {
             val array = JSONArray()
             val models = runBlocking(Dispatchers.IO) {
                 val webApiAllowed = (auth as? AppAuthenticator.AuthResult.Approved)?.app?.allowWebApi ?: true
-                val all = app.syncIndexedModels().filter { it.isAvailable && Modality.isUsable(it.modality) && (webApiAllowed || !(it.isCloud || it.fileUriString.startsWith("webapi://"))) }
+                val all = app.syncIndexedModels().filter { (it.isAvailable || it.isCloud || it.fileUriString.startsWith("webapi://")) && Modality.isUsable(it.modality) && (webApiAllowed || !(it.isCloud || it.fileUriString.startsWith("webapi://"))) }
                 val target = modality.trim().uppercase()
                 all.filter { m ->
+                    val isTextRequest = target in listOf(Modality.TEXT_LLM, "TEXT")
+                    val hasTextCapability = m.modality.contains("TEXT", ignoreCase = true) ||
+                        m.modalitiesCsv.split(',', ';', '|').any { tag ->
+                            val clean = tag.trim()
+                            clean.equals(Modality.TEXT_LLM, ignoreCase = true) || clean.equals("TEXT", ignoreCase = true)
+                        }
                     m.modality.equals(modality, ignoreCase = true) ||
-                        (target in listOf("TEXT_LLM", "TEXT") && m.modality.equals("TEXT", ignoreCase = true)) ||
+                        (isTextRequest && hasTextCapability) ||
                         m.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }.contains(target)
                 }
             }
@@ -207,6 +240,10 @@ class BindXService : Service() {
                         val isCloud = m.isCloud || m.fileUriString.startsWith("webapi://")
                         put("isCloud", isCloud)
                         put("providerName", m.providerName)
+                        put("isAvailable", m.isAvailable)
+                        if (!m.classificationError.isNullOrBlank()) {
+                            put("classificationError", m.classificationError)
+                        }
                         val format = if (isCloud) "API" else org.bindx.runtime.ui.models.detectModelFormat(m.fileUriString, m.modality)
                         put("format", format)
                         // Saved acceleration setting as the concrete backend a load runs on (GPU / NPU / CPU, never AUTO).

@@ -92,6 +92,13 @@ class PipedCallback(
         } catch (_: Exception) {}
     }
 
+    fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {
+        TurnHeartbeat.beat()
+        try {
+            callback.onAudioChunk(pcm, sampleRate)
+        } catch (_: Exception) {}
+    }
+
     fun onComplete(
         finishReason: String,
         promptTokens: Int,

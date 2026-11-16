@@ -13,6 +13,9 @@ class SpeechInGateTest {
     fun hearsOnlyWithTheSttTag() {
         assertTrue(SpeechInGate.hears("TEXT_LLM,VISION,STT"))
         assertTrue(SpeechInGate.hears("text_llm; stt"))
+        assertTrue(SpeechInGate.hears("TEXT_LLM,STT?"))
+        assertTrue(SpeechInGate.hears("TEXT_LLM,AUDIO"))
+        assertTrue(SpeechInGate.hears("TEXT_LLM,AUDIO?"))
         assertFalse(SpeechInGate.hears("TEXT_LLM,VISION"))
         assertFalse(SpeechInGate.hears(""))
     }

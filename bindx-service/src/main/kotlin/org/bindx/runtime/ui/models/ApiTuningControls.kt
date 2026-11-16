@@ -6,9 +6,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -16,33 +18,57 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.os.ParcelFileDescriptor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.bindx.core.AudioMemoryHelper
+import org.bindx.core.DiffusionPreview
+import org.bindx.core.DiffusionProgress
+import org.bindx.core.FrameMemoryHelper
+import org.bindx.core.GeneratedImage
+import org.bindx.core.IInferenceCallback
+import org.bindx.core.InferenceAck
+import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceStats
 import org.bindx.core.Modality
+import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.InfoIconButton
+import org.bindx.runtime.common.ui.InfoTooltipDialog
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.ui.components.ModalityChip
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Collapsible Capabilities & Modality panel for Web API models (AST-05.10.5, Tier 4).
  * - Modality dropdown to override scanned headers/HF classification, displaying detected multi-tier source.
  * - Standard CompactSwitch toggles for Vision, Audio Input, and Reasoning with ModalityChip badges.
+ * - Active on-demand capability probe with '?' (unconfirmed) and 'X' (failed/retry) states.
  * - Modality-aware filtering: vision/reasoning toggles are hidden for dedicated audio/diffusion endpoints (STT/TTS).
  * - (i) InfoIconButton for clean help dialogs with zero form-field prose clutter.
  */
@@ -57,9 +83,53 @@ internal fun ApiCapabilitiesSection(
     onAudioChange: (Boolean) -> Unit,
     reasoning: Boolean,
     onReasoningChange: (Boolean) -> Unit,
+    tts: Boolean = false,
+    onTtsChange: ((Boolean) -> Unit)? = null,
+    app: BindXApplication? = null,
 ) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     var expanded by remember { mutableStateOf(false) }
     var modalityExpanded by remember { mutableStateOf(false) }
+
+    val initialVisionStatus = remember(model.modelId) {
+        ApiModelOverrides.getProbeStatus(context, model.modelId, "VISION")
+            ?: if (model.modalitiesCsv.contains("VISION?")) "UNCONFIRMED"
+            else if (model.modalitiesCsv.contains("VISION✗") || model.modalitiesCsv.contains("VISION!")) "FAILED"
+            else if (vision) "CONFIRMED"
+            else "UNCONFIRMED"
+    }
+    var visionStatus by remember(model.modelId) { mutableStateOf(initialVisionStatus) }
+    var probeVisionError by remember(model.modelId) {
+        mutableStateOf(ApiModelOverrides.getProbeError(context, model.modelId, "VISION"))
+    }
+    var isProbingVision by remember { mutableStateOf(false) }
+
+    val initialAudioStatus = remember(model.modelId) {
+        ApiModelOverrides.getProbeStatus(context, model.modelId, "STT")
+            ?: if (model.modalitiesCsv.contains("STT?") || model.modalitiesCsv.contains("AUDIO?")) "UNCONFIRMED"
+            else if (model.modalitiesCsv.contains("STT✗") || model.modalitiesCsv.contains("AUDIO✗") || model.modalitiesCsv.contains("STT!")) "FAILED"
+            else if (audio) "CONFIRMED"
+            else "UNCONFIRMED"
+    }
+    var audioStatus by remember(model.modelId) { mutableStateOf(initialAudioStatus) }
+    var probeAudioError by remember(model.modelId) {
+        mutableStateOf(ApiModelOverrides.getProbeError(context, model.modelId, "STT"))
+    }
+    var isProbingAudio by remember { mutableStateOf(false) }
+
+    val initialTtsStatus = remember(model.modelId) {
+        ApiModelOverrides.getProbeStatus(context, model.modelId, "TTS")
+            ?: if (model.modalitiesCsv.contains("TTS?")) "UNCONFIRMED"
+            else if (model.modalitiesCsv.contains("TTS✗") || model.modalitiesCsv.contains("TTS!")) "FAILED"
+            else if (tts) "CONFIRMED"
+            else "UNCONFIRMED"
+    }
+    var ttsStatus by remember(model.modelId) { mutableStateOf(initialTtsStatus) }
+    var probeTtsError by remember(model.modelId) {
+        mutableStateOf(ApiModelOverrides.getProbeError(context, model.modelId, "TTS"))
+    }
+    var isProbingTts by remember { mutableStateOf(false) }
 
     val detectedSourceLabel = when (model.modalitySource) {
         "API_SCHEMA" -> "Tier 1: Upstream API Schema"
@@ -127,9 +197,9 @@ internal fun ApiCapabilitiesSection(
                         )
                     }
 
-                    // Modality-aware extended capability toggles (vision/reasoning only make sense for Text/Vision endpoints)
-                    val isTextOrVision = selectedModality == Modality.TEXT_LLM || selectedModality == Modality.VISION || selectedModality.isBlank()
-                    if (isTextOrVision) {
+                    // Extended modalities & capabilities (vision/audio/tts/reasoning for LLMs and Multimodal endpoints)
+                    val isDiffusion = selectedModality == Modality.TEXT_TO_IMAGE || selectedModality == Modality.IMAGE_EDIT
+                    if (!isDiffusion) {
                         HorizontalDivider(color = Color(0xFF334155))
 
                         Row(
@@ -137,41 +207,366 @@ internal fun ApiCapabilitiesSection(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                "Extended Inputs & Reasoning",
+                                "Extended Modalities & Capabilities",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White,
                             )
                             InfoIconButton(
                                 title = "Extended Capabilities",
-                                infoText = "Turn on optional modalities supported by this model. Toggling Reasoning displays the thinking budget slider in Core Generation.",
+                                infoText = "Turn on optional modalities supported by this model. For unconfirmed modalities (marked with ?), probe the endpoint to verify companion weights (e.g. mmproj or audio encoder) are loaded.",
                             )
                         }
 
-                        // Vision toggle
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ModalityChip(modality = Modality.VISION, compact = true)
-                                Text("Vision / Image Input", fontSize = 13.sp, color = Color.White)
-                            }
-                            CompactSwitch(checked = vision, onCheckedChange = onVisionChange)
+                        var showVisionExplainer by remember { mutableStateOf(false) }
+                        var showAudioExplainer by remember { mutableStateOf(false) }
+                        var showTtsExplainer by remember { mutableStateOf(false) }
+
+                        if (showVisionExplainer) {
+                            InfoTooltipDialog(
+                                title = if (visionStatus == "FAILED") "Vision Capability Failed" else "Unconfirmed Vision Capability",
+                                infoText = if (visionStatus == "FAILED") {
+                                    "A capability probe was sent to the model server with an image payload, but the server failed or refused the request:\n\n${probeVisionError ?: "Server returned error or does not support vision input."}\n\nIf you add an mmproj file to the server at a later point, you can tap Re-probe to test again."
+                                } else {
+                                    "Remote Hugging Face model metadata indicates that this model architecture may support vision input, but the server provider has not confirmed whether companion multimodal projector weights (such as an mmproj file) are loaded.\n\nTap 'Probe' to send a 1x1 test image probe to verify if the server can process vision requests."
+                                },
+                                onDismiss = { showVisionExplainer = false },
+                            )
                         }
 
-                        // Audio Input toggle
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ModalityChip(modality = Modality.STT, compact = true)
-                                Text("Audio Input", fontSize = 13.sp, color = Color.White)
+                        if (showAudioExplainer) {
+                            InfoTooltipDialog(
+                                title = if (audioStatus == "FAILED") "Audio Input (STT) Failed" else "Unconfirmed Audio Input (STT)",
+                                infoText = if (audioStatus == "FAILED") {
+                                    "Audio capability probe failed on the model server:\n\n${probeAudioError ?: "Server returned error or does not support audio input."}\n\nIf you add an audio projector or whisper encoder to the server at a later point, you can tap Re-probe to test again."
+                                } else {
+                                    "Remote model metadata indicates speech-to-text input may be supported, but the server provider has not confirmed whether companion audio projector weights are loaded.\n\nTap 'Probe' to send a short audio clip to verify if the server can process speech."
+                                },
+                                onDismiss = { showAudioExplainer = false },
+                            )
+                        }
+
+                        if (showTtsExplainer) {
+                            InfoTooltipDialog(
+                                title = if (ttsStatus == "FAILED") "TTS Capability Failed" else "Unconfirmed TTS Capability",
+                                infoText = if (ttsStatus == "FAILED") {
+                                    "Audio speech generation probe failed on the model server:\n\n${probeTtsError ?: "Server returned error or does not support TTS output."}\n\nTap Re-probe to test again."
+                                } else {
+                                    "Remote model metadata indicates text-to-speech output may be supported, but the server provider has not confirmed whether companion audio generation weights or endpoints are loaded.\n\nTap 'Probe' to send a test text prompt to verify if the server can synthesize audio."
+                                },
+                                onDismiss = { showTtsExplainer = false },
+                            )
+                        }
+
+                        // Vision toggle with probe button
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    ModalityChip(modality = Modality.VISION, compact = true)
+                                    when (visionStatus) {
+                                        "UNCONFIRMED" -> {
+                                            Surface(
+                                                shape = RoundedCornerShape(4.dp),
+                                                color = Color(0xFFFFD54F).copy(alpha = 0.2f),
+                                                border = BorderStroke(1.dp, Color(0xFFFFD54F)),
+                                                modifier = Modifier.clickable { showVisionExplainer = true },
+                                            ) {
+                                                Text(
+                                                    "?",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFFFFD54F),
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                        "FAILED" -> {
+                                            Surface(
+                                                shape = RoundedCornerShape(4.dp),
+                                                color = Color(0xFFEF5350).copy(alpha = 0.2f),
+                                                border = BorderStroke(1.dp, Color(0xFFEF5350)),
+                                                modifier = Modifier.clickable { showVisionExplainer = true },
+                                            ) {
+                                                Text(
+                                                    "✗ Failed",
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFFEF5350),
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                        else -> {}
+                                    }
+                                }
+
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (app != null) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                coroutineScope.launch {
+                                                    isProbingVision = true
+                                                    probeVisionError = null
+                                                    val (ok, err) = probeVisionEndpoint(context, app, model)
+                                                    isProbingVision = false
+                                                    if (ok) {
+                                                        onVisionChange(true)
+                                                        visionStatus = "CONFIRMED"
+                                                        probeVisionError = null
+                                                    } else {
+                                                        visionStatus = "FAILED"
+                                                        probeVisionError = err
+                                                    }
+                                                }
+                                            },
+                                            enabled = !isProbingVision,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier.height(26.dp),
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                contentColor = if (visionStatus == "FAILED") Color(0xFFEF5350) else Color(0xFF80D8FF)
+                                            ),
+                                            border = BorderStroke(1.dp, if (visionStatus == "FAILED") Color(0xFFEF5350) else Color(0xFF80D8FF).copy(alpha = 0.5f)),
+                                            shape = RoundedCornerShape(6.dp),
+                                        ) {
+                                            if (isProbingVision) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(10.dp),
+                                                    strokeWidth = 1.5.dp,
+                                                    color = Color(0xFF80D8FF),
+                                                )
+                                            } else {
+                                                Text(
+                                                    if (visionStatus == "FAILED" || visionStatus == "CONFIRMED") "Re-probe" else "Probe",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    CompactSwitch(
+                                        checked = vision,
+                                        onCheckedChange = onVisionChange,
+                                    )
+                                }
                             }
-                            CompactSwitch(checked = audio, onCheckedChange = onAudioChange)
+                            if (probeVisionError != null) {
+                                Text(
+                                    text = "Probe error: $probeVisionError",
+                                    fontSize = 10.sp,
+                                    color = Color(0xFFEF5350),
+                                    modifier = Modifier.padding(start = 4.dp),
+                                )
+                            }
+                        }
+
+                        // Audio Input (STT) toggle with probe button
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    ModalityChip(modality = Modality.STT, compact = true)
+                                    when (audioStatus) {
+                                        "UNCONFIRMED" -> {
+                                            Surface(
+                                                shape = RoundedCornerShape(4.dp),
+                                                color = Color(0xFFFFD54F).copy(alpha = 0.2f),
+                                                border = BorderStroke(1.dp, Color(0xFFFFD54F)),
+                                                modifier = Modifier.clickable { showAudioExplainer = true },
+                                            ) {
+                                                Text(
+                                                    "?",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFFFFD54F),
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                        "FAILED" -> {
+                                            Surface(
+                                                shape = RoundedCornerShape(4.dp),
+                                                color = Color(0xFFEF5350).copy(alpha = 0.2f),
+                                                border = BorderStroke(1.dp, Color(0xFFEF5350)),
+                                                modifier = Modifier.clickable { showAudioExplainer = true },
+                                            ) {
+                                                Text(
+                                                    "✗ Failed",
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFFEF5350),
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                        else -> {}
+                                    }
+                                }
+
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (app != null) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                coroutineScope.launch {
+                                                    isProbingAudio = true
+                                                    probeAudioError = null
+                                                    val (ok, err) = probeAudioEndpoint(context, app, model)
+                                                    isProbingAudio = false
+                                                    if (ok) {
+                                                        onAudioChange(true)
+                                                        audioStatus = "CONFIRMED"
+                                                        probeAudioError = null
+                                                    } else {
+                                                        audioStatus = "FAILED"
+                                                        probeAudioError = err
+                                                    }
+                                                }
+                                            },
+                                            enabled = !isProbingAudio,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier.height(26.dp),
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                contentColor = if (audioStatus == "FAILED") Color(0xFFEF5350) else Color(0xFF80D8FF)
+                                            ),
+                                            border = BorderStroke(1.dp, if (audioStatus == "FAILED") Color(0xFFEF5350) else Color(0xFF80D8FF).copy(alpha = 0.5f)),
+                                            shape = RoundedCornerShape(6.dp),
+                                        ) {
+                                            if (isProbingAudio) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(10.dp),
+                                                    strokeWidth = 1.5.dp,
+                                                    color = Color(0xFF80D8FF),
+                                                )
+                                            } else {
+                                                Text(
+                                                    if (audioStatus == "FAILED" || audioStatus == "CONFIRMED") "Re-probe" else "Probe",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    CompactSwitch(checked = audio, onCheckedChange = onAudioChange)
+                                }
+                            }
+                            if (probeAudioError != null) {
+                                Text(
+                                    text = "Probe error: $probeAudioError",
+                                    fontSize = 10.sp,
+                                    color = Color(0xFFEF5350),
+                                    modifier = Modifier.padding(start = 4.dp),
+                                )
+                            }
+                        }
+
+                        // Speech Output (TTS) toggle with probe button
+                        if (onTtsChange != null) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        ModalityChip(modality = Modality.TTS, compact = true)
+                                        when (ttsStatus) {
+                                            "UNCONFIRMED" -> {
+                                                Surface(
+                                                    shape = RoundedCornerShape(4.dp),
+                                                    color = Color(0xFFFFD54F).copy(alpha = 0.2f),
+                                                    border = BorderStroke(1.dp, Color(0xFFFFD54F)),
+                                                    modifier = Modifier.clickable { showTtsExplainer = true },
+                                                ) {
+                                                    Text(
+                                                        "?",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFFFFD54F),
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                            "FAILED" -> {
+                                                Surface(
+                                                    shape = RoundedCornerShape(4.dp),
+                                                    color = Color(0xFFEF5350).copy(alpha = 0.2f),
+                                                    border = BorderStroke(1.dp, Color(0xFFEF5350)),
+                                                    modifier = Modifier.clickable { showTtsExplainer = true },
+                                                ) {
+                                                    Text(
+                                                        "✗ Failed",
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFFEF5350),
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                            else -> {}
+                                        }
+                                    }
+
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (app != null) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    coroutineScope.launch {
+                                                        isProbingTts = true
+                                                        probeTtsError = null
+                                                        val (ok, err) = probeTtsEndpoint(context, app, model)
+                                                        isProbingTts = false
+                                                        if (ok) {
+                                                            onTtsChange(true)
+                                                            ttsStatus = "CONFIRMED"
+                                                            probeTtsError = null
+                                                        } else {
+                                                            ttsStatus = "FAILED"
+                                                            probeTtsError = err
+                                                        }
+                                                    }
+                                                },
+                                                enabled = !isProbingTts,
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                modifier = Modifier.height(26.dp),
+                                                colors = ButtonDefaults.outlinedButtonColors(
+                                                    contentColor = if (ttsStatus == "FAILED") Color(0xFFEF5350) else Color(0xFF80D8FF)
+                                                ),
+                                                border = BorderStroke(1.dp, if (ttsStatus == "FAILED") Color(0xFFEF5350) else Color(0xFF80D8FF).copy(alpha = 0.5f)),
+                                                shape = RoundedCornerShape(6.dp),
+                                            ) {
+                                                if (isProbingTts) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(10.dp),
+                                                        strokeWidth = 1.5.dp,
+                                                        color = Color(0xFF80D8FF),
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        if (ttsStatus == "FAILED" || ttsStatus == "CONFIRMED") "Re-probe" else "Probe",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        CompactSwitch(checked = tts, onCheckedChange = onTtsChange)
+                                    }
+                                }
+                                if (probeTtsError != null) {
+                                    Text(
+                                        text = "Probe error: $probeTtsError",
+                                        fontSize = 10.sp,
+                                        color = Color(0xFFEF5350),
+                                        modifier = Modifier.padding(start = 4.dp),
+                                    )
+                                }
+                            }
                         }
 
                         // Reasoning toggle
@@ -180,21 +575,18 @@ internal fun ApiCapabilitiesSection(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = Color(0xFF7E57C2).copy(alpha = 0.2f),
-                                    border = BorderStroke(1.dp, Color(0xFFB39DDB)),
-                                ) {
-                                    Text(
-                                        "Thinking",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFD1C4E9),
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
-                                }
-                                Text("Reasoning / Thinking", fontSize = 13.sp, color = Color.White)
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = Color(0xFF7E57C2).copy(alpha = 0.2f),
+                                border = BorderStroke(1.dp, Color(0xFFB39DDB)),
+                            ) {
+                                Text(
+                                    "Thinking",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFD1C4E9),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
                             }
                             CompactSwitch(checked = reasoning, onCheckedChange = onReasoningChange)
                         }
@@ -205,11 +597,304 @@ internal fun ApiCapabilitiesSection(
     }
 }
 
-internal fun apiModalitiesCsv(vision: Boolean, audio: Boolean): String =
+suspend fun probeVisionEndpoint(
+    context: Context,
+    app: BindXApplication,
+    model: LocalModelEntity,
+): Pair<Boolean, String?> = withContext(Dispatchers.IO) {
+    try {
+        val pngBytes = java.util.Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        )
+        val frameInput = FrameMemoryHelper.FrameInput(
+            bytes = pngBytes,
+            width = 1,
+            height = 1,
+            format = FrameMemoryHelper.FORMAT_PNG,
+        )
+        val baseReq = InferenceRequest(
+            requestId = "probe-vision-" + UUID.randomUUID().toString(),
+            prompt = "What color is this? Answer in one word.",
+            preferredModelId = model.modelId,
+            modality = Modality.TEXT_LLM,
+        )
+        val req = FrameMemoryHelper.attachFrames(baseReq, listOf(frameInput))
+
+        var succeeded = false
+        var errorMsg: String? = null
+        val latch = CountDownLatch(1)
+
+        val callback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String?) {}
+            override fun onComplete(stats: InferenceStats?) {
+                succeeded = true
+                latch.countDown()
+            }
+            override fun onError(code: Int, message: String?) {
+                errorMsg = message ?: "Error $code"
+                succeeded = false
+                latch.countDown()
+            }
+            override fun onConsentRequired(consentIntent: android.content.Intent?) {
+                latch.countDown()
+            }
+            override fun onParamsAcknowledged(ack: InferenceAck?) {}
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
+            override fun onDiffusionProgress(progress: DiffusionProgress?) {}
+            override fun onDiffusionPreview(preview: DiffusionPreview?) {}
+            override fun onImageGenerated(image: GeneratedImage?) {}
+            override fun onContextTokens(contextTokens: Int) {}
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+        }
+
+        val pfd = app.cloudGatewayBridge.streamInference(req, callback)
+        if (pfd == null) {
+            return@withContext Pair(false, "Could not connect to Cloud Gateway Service")
+        }
+
+        val readerThread = Thread {
+            try {
+                ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
+                    val buf = ByteArray(1024)
+                    while (input.read(buf) != -1) {
+                        // Drain pipe
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+        readerThread.start()
+
+        val completed = latch.await(45, TimeUnit.SECONDS)
+        try { pfd.close() } catch (_: Exception) {}
+
+        if (!completed) {
+            return@withContext Pair(false, "Probe request timed out after 45s")
+        }
+
+        if (succeeded && errorMsg == null) {
+            ApiModelOverrides.setProbeStatus(context, model.modelId, "VISION", "CONFIRMED")
+            Pair(true, null)
+        } else {
+            val err = errorMsg ?: "Server refused image input"
+            ApiModelOverrides.setProbeStatus(context, model.modelId, "VISION", "FAILED", err)
+            Pair(false, err)
+        }
+    } catch (e: Exception) {
+        val err = e.message ?: "Probe error"
+        ApiModelOverrides.setProbeStatus(context, model.modelId, "VISION", "FAILED", err)
+        Pair(false, err)
+    }
+}
+
+suspend fun probeAudioEndpoint(
+    context: Context,
+    app: BindXApplication,
+    model: LocalModelEntity,
+): Pair<Boolean, String?> = withContext(Dispatchers.IO) {
+    var req: InferenceRequest? = null
+    try {
+        val sampleRate = 16000
+        val numSamples = 16000
+        val samples = FloatArray(numSamples) { i ->
+            (0.5 * Math.sin(2.0 * Math.PI * 440.0 * i / sampleRate)).toFloat()
+        }
+        val audioInput = AudioMemoryHelper.AudioInput(
+            samples = samples,
+            sampleRate = sampleRate,
+            channels = 1,
+        )
+        val baseReq = InferenceRequest(
+            requestId = "probe-stt-" + UUID.randomUUID().toString(),
+            prompt = "Transcribe the audio in one word.",
+            preferredModelId = model.modelId,
+            modality = Modality.TEXT_LLM,
+        )
+        req = AudioMemoryHelper.attachAudio(baseReq, listOf(audioInput))
+
+        var succeeded = false
+        var errorMsg: String? = null
+        val latch = CountDownLatch(1)
+
+        val callback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String?) {}
+            override fun onComplete(stats: InferenceStats?) {
+                succeeded = true
+                latch.countDown()
+            }
+            override fun onError(code: Int, message: String?) {
+                errorMsg = message ?: "Error $code"
+                succeeded = false
+                latch.countDown()
+            }
+            override fun onConsentRequired(consentIntent: android.content.Intent?) {
+                latch.countDown()
+            }
+            override fun onParamsAcknowledged(ack: InferenceAck?) {}
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
+            override fun onDiffusionProgress(progress: DiffusionProgress?) {}
+            override fun onDiffusionPreview(preview: DiffusionPreview?) {}
+            override fun onImageGenerated(image: GeneratedImage?) {}
+            override fun onContextTokens(contextTokens: Int) {}
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+        }
+
+        val pfd = app.cloudGatewayBridge.streamInference(req, callback)
+        if (pfd == null) {
+            return@withContext Pair(false, "Could not connect to Cloud Gateway Service")
+        }
+
+        val readerThread = Thread {
+            try {
+                ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
+                    val buf = ByteArray(1024)
+                    while (input.read(buf) != -1) {
+                        // Drain pipe
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+        readerThread.start()
+
+        val completed = latch.await(45, TimeUnit.SECONDS)
+        try { pfd.close() } catch (_: Exception) {}
+
+        if (!completed) {
+            return@withContext Pair(false, "Probe request timed out after 45s")
+        }
+
+        if (succeeded && errorMsg == null) {
+            ApiModelOverrides.setProbeStatus(context, model.modelId, "STT", "CONFIRMED")
+            Pair(true, null)
+        } else {
+            val err = errorMsg ?: "Server refused audio input"
+            ApiModelOverrides.setProbeStatus(context, model.modelId, "STT", "FAILED", err)
+            Pair(false, err)
+        }
+    } catch (e: Exception) {
+        val err = e.message ?: "Probe error"
+        ApiModelOverrides.setProbeStatus(context, model.modelId, "STT", "FAILED", err)
+        Pair(false, err)
+    } finally {
+        req?.audioMemories?.forEach { runCatching { it.close() } }
+    }
+}
+
+suspend fun probeTtsEndpoint(
+    context: Context,
+    app: BindXApplication,
+    model: LocalModelEntity,
+): Pair<Boolean, String?> = withContext(Dispatchers.IO) {
+    try {
+        val req = InferenceRequest(
+            requestId = "probe-tts-" + UUID.randomUUID().toString(),
+            prompt = "Hello",
+            preferredModelId = model.modelId,
+            modality = Modality.TTS,
+        )
+
+        var succeeded = false
+        var errorMsg: String? = null
+        val latch = CountDownLatch(1)
+
+        val callback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String?) {}
+            override fun onComplete(stats: InferenceStats?) {
+                succeeded = true
+                latch.countDown()
+            }
+            override fun onError(code: Int, message: String?) {
+                errorMsg = message ?: "Error $code"
+                succeeded = false
+                latch.countDown()
+            }
+            override fun onConsentRequired(consentIntent: android.content.Intent?) {
+                latch.countDown()
+            }
+            override fun onParamsAcknowledged(ack: InferenceAck?) {}
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
+            override fun onDiffusionProgress(progress: DiffusionProgress?) {}
+            override fun onDiffusionPreview(preview: DiffusionPreview?) {}
+            override fun onImageGenerated(image: GeneratedImage?) {}
+            override fun onContextTokens(contextTokens: Int) {}
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+        }
+
+        val pfd = app.cloudGatewayBridge.streamInference(req, callback)
+        if (pfd == null) {
+            return@withContext Pair(false, "Could not connect to Cloud Gateway Service")
+        }
+
+        val readerThread = Thread {
+            try {
+                ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
+                    val buf = ByteArray(1024)
+                    while (input.read(buf) != -1) {
+                        // Drain pipe
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+        readerThread.start()
+
+        val completed = latch.await(45, TimeUnit.SECONDS)
+        try { pfd.close() } catch (_: Exception) {}
+
+        if (!completed) {
+            return@withContext Pair(false, "Probe request timed out after 45s")
+        }
+
+        if (succeeded && errorMsg == null) {
+            ApiModelOverrides.setProbeStatus(context, model.modelId, "TTS", "CONFIRMED")
+            Pair(true, null)
+        } else {
+            val err = errorMsg ?: "Server refused TTS output"
+            ApiModelOverrides.setProbeStatus(context, model.modelId, "TTS", "FAILED", err)
+            Pair(false, err)
+        }
+    } catch (e: Exception) {
+        val err = e.message ?: "Probe error"
+        ApiModelOverrides.setProbeStatus(context, model.modelId, "TTS", "FAILED", err)
+        Pair(false, err)
+    }
+}
+
+internal fun apiModalitiesCsv(
+    vision: Boolean,
+    audio: Boolean,
+    visionStatus: String = "CONFIRMED",
+    audioStatus: String = "CONFIRMED",
+    tts: Boolean = false,
+    ttsStatus: String = "CONFIRMED",
+): String =
     buildList {
         add("TEXT")
-        if (vision) add("IMAGE")
-        if (audio) add("AUDIO")
+        if (vision) {
+            val suffix = when (visionStatus) {
+                "UNCONFIRMED" -> "?"
+                "FAILED" -> "✗"
+                else -> ""
+            }
+            add("VISION$suffix")
+        }
+        if (audio) {
+            val suffix = when (audioStatus) {
+                "UNCONFIRMED" -> "?"
+                "FAILED" -> "✗"
+                else -> ""
+            }
+            add("STT$suffix")
+        }
+        if (tts) {
+            val suffix = when (ttsStatus) {
+                "UNCONFIRMED" -> "?"
+                "FAILED" -> "✗"
+                else -> ""
+            }
+            add("TTS$suffix")
+        }
     }.joinToString(",")
 
 /**
@@ -228,14 +913,47 @@ internal object ApiModelOverrides {
         vision: Boolean,
         audio: Boolean,
         reasoning: Boolean,
+        tts: Boolean = false,
     ) {
         prefs(context).edit()
             .putString("modality_$modelId", modality)
             .putBoolean("vision_$modelId", vision)
             .putBoolean("audio_$modelId", audio)
+            .putBoolean("tts_$modelId", tts)
             .putBoolean("reasoning_$modelId", reasoning)
             .apply()
     }
+
+    fun setProbeStatus(
+        context: Context,
+        modelId: String,
+        modality: String,
+        status: String,
+        errorReason: String? = null,
+    ) {
+        prefs(context).edit()
+            .putString("probe_${modality}_$modelId", status)
+            .apply {
+                if (errorReason != null) {
+                    putString("probe_err_${modality}_$modelId", errorReason)
+                } else {
+                    remove("probe_err_${modality}_$modelId")
+                }
+            }
+            .apply()
+    }
+
+    fun getProbeStatus(
+        context: Context,
+        modelId: String,
+        modality: String,
+    ): String? = prefs(context).getString("probe_${modality}_$modelId", null)
+
+    fun getProbeError(
+        context: Context,
+        modelId: String,
+        modality: String,
+    ): String? = prefs(context).getString("probe_err_${modality}_$modelId", null)
 
     fun apply(context: Context, models: List<LocalModelEntity>): List<LocalModelEntity> {
         val p = prefs(context)
@@ -249,15 +967,53 @@ internal object ApiModelOverrides {
             names.getString("name_${m.modelId}", null)?.takeIf { it.isNotBlank() }?.let { out = out.copy(displayName = it) }
             if (disabled.contains(m.modelId)) out = out.copy(isAvailable = !disabled.getBoolean(m.modelId, false))
             val id = m.modelId
-            if (p.contains("vision_$id") || p.contains("modality_$id")) {
+            val vStatus = getProbeStatus(context, id, "VISION")
+            val aStatus = getProbeStatus(context, id, "STT")
+            val tStatus = getProbeStatus(context, id, "TTS")
+
+            if (p.contains("vision_$id") || p.contains("modality_$id") || p.contains("tts_$id")) {
                 val customMod = p.getString("modality_$id", m.modality) ?: m.modality
                 val vision = p.getBoolean("vision_$id", false)
                 val audio = p.getBoolean("audio_$id", false)
+                val tts = p.getBoolean("tts_$id", false)
+                val effVStatus = vStatus ?: if (vision) {
+                    if (m.modalitiesCsv.contains("VISION?") || m.modalitiesCsv.contains("IMAGE?")) "UNCONFIRMED" else "CONFIRMED"
+                } else "UNCONFIRMED"
+                val effAStatus = aStatus ?: if (audio) {
+                    if (m.modalitiesCsv.contains("STT?") || m.modalitiesCsv.contains("AUDIO?")) "UNCONFIRMED" else "CONFIRMED"
+                } else "UNCONFIRMED"
+                val effTStatus = tStatus ?: if (tts) {
+                    if (m.modalitiesCsv.contains("TTS?")) "UNCONFIRMED" else "CONFIRMED"
+                } else "UNCONFIRMED"
                 out = out.copy(
                     modality = customMod,
-                    modalitiesCsv = apiModalitiesCsv(vision, audio),
+                    modalitiesCsv = apiModalitiesCsv(vision, audio, effVStatus, effAStatus, tts, effTStatus),
                     supportsReasoning = p.getBoolean("reasoning_$id", false),
                 )
+            } else if (m.isCloud) {
+                // If no user override yet, apply saved probe status to scanned modalitiesCsv
+                if (vStatus != null || aStatus != null || tStatus != null) {
+                    val tokens = m.modalitiesCsv.split(',', ';', '|').map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
+                    if (vStatus != null) {
+                        tokens.removeAll { it.startsWith("VISION", ignoreCase = true) || it.startsWith("IMAGE", ignoreCase = true) }
+                        if (vStatus == "CONFIRMED") tokens.add("VISION")
+                        else if (vStatus == "FAILED") tokens.add("VISION✗")
+                        else tokens.add("VISION?")
+                    }
+                    if (aStatus != null) {
+                        tokens.removeAll { it.startsWith("STT", ignoreCase = true) || it.startsWith("AUDIO", ignoreCase = true) }
+                        if (aStatus == "CONFIRMED") tokens.add("STT")
+                        else if (aStatus == "FAILED") tokens.add("STT✗")
+                        else tokens.add("STT?")
+                    }
+                    if (tStatus != null) {
+                        tokens.removeAll { it.startsWith("TTS", ignoreCase = true) }
+                        if (tStatus == "CONFIRMED") tokens.add("TTS")
+                        else if (tStatus == "FAILED") tokens.add("TTS✗")
+                        else tokens.add("TTS?")
+                    }
+                    out = out.copy(modalitiesCsv = tokens.joinToString(","))
+                }
             }
             out
         }

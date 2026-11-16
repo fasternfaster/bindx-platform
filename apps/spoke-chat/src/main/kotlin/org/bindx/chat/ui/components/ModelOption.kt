@@ -20,4 +20,6 @@ data class ModelOption(
     val voices: List<String> = emptyList(),
     /** Resolved active acceleration backend ("GPU", "NPU", "CPU") from the daemon (`AST-05.3.2`). */
     val acceleration: String = "",
+    val isAvailable: Boolean = true,
+    val classificationError: String? = null,
 )

@@ -6,6 +6,7 @@ import org.bindx.core.Modality
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.worker.Lfm3Voice
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -34,6 +35,15 @@ class SpeechOutGateTest {
         assertNull(SpeechOutGate.modelProblem(omni))
         assertTrue(SpeechOutGate.speaksThroughLlama(omni))
         assertTrue(!SpeechOutGate.speaksThroughLlama(piper))
+    }
+
+    @Test
+    fun webApiModelWithTtsSpeaksThroughWebApi() {
+        val webApiOmni = model("LFM3-Omni-Web", Modality.TEXT_LLM, "TEXT_LLM,TTS", file = "webapi://test-ep/LFM3-Omni", mmproj = null)
+        every { webApiOmni.isCloud } returns true
+        assertNull(SpeechOutGate.modelProblem(webApiOmni))
+        assertTrue(SpeechOutGate.speaksThroughWebApi(webApiOmni))
+        assertFalse(SpeechOutGate.speaksThroughLlama(webApiOmni))
     }
 
     @Test

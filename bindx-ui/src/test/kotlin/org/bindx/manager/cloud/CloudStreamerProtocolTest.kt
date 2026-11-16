@@ -322,4 +322,74 @@ class CloudStreamerProtocolTest {
         assertEquals(429, errorCodeReported)
         assertTrue(errorMessageReported!!.contains("Monthly token cap reached for Google Gemini free tier"))
     }
+
+    @Test
+    fun streamInferenceTriggersOnTimeoutOrFailureCallbackOnNetworkFailure() {
+        val failingClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                throw java.net.SocketTimeoutException("Simulated connection timeout to remote unsloth server")
+            }
+            .build()
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val streamer = CloudStreamer(failingClient, vault)
+        val pipe = TokenPipeHelper.createPipe()
+        var failureTriggered = false
+        val latch = java.util.concurrent.CountDownLatch(1)
+
+        val callback = object : IInferenceCallback.Stub() {
+            override fun onComplete(stats: org.bindx.core.InferenceStats?) {}
+            override fun onError(errorCode: Int, errorMessage: String?) {}
+            override fun onConsentRequired(consentIntent: android.content.Intent?) {}
+            override fun onParamsAcknowledged(ack: org.bindx.core.InferenceAck?) {}
+            override fun onRoutingDecided(routingDecision: String?) {}
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
+            override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
+            override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
+            override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
+            override fun onContextTokens(contextTokens: Int) {}
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+        }
+
+        streamer.streamInference(
+            prompt = "Test prompt",
+            systemPrompt = null,
+            callback = callback,
+            writePipe = pipe[1],
+            protocol = ApiProtocol.OPENAI_CHAT,
+            baseUrl = "http://127.0.0.1:8000/v1",
+            modelId = "unsloth-model",
+            onTimeoutOrFailure = {
+                failureTriggered = true
+                latch.countDown()
+            },
+        )
+
+        latch.await(3, java.util.concurrent.TimeUnit.SECONDS)
+        TokenPipeHelper.closePipe(pipe[0])
+        assertTrue("onTimeoutOrFailure must be invoked on network/timeout failure", failureTriggered)
+    }
+
+    @Test
+    fun openAiChatInitialChunkWithNullContentDoesNotEmitLiteralNull() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val streamer = CloudStreamer(OkHttpClient(), vault)
+
+        // llama-server sends role chunk with content: null
+        val chunk = """{"choices":[{"delta":{"content":null,"role":"assistant"},"finish_reason":null,"index":0}],"created":1731718800,"id":"chatcmpl-123","model":"LFM3-1.7B","object":"chat.completion.chunk"}"""
+        val delta = streamer.parseSseData(ApiProtocol.OPENAI_CHAT, chunk)
+
+        assertEquals("", delta.text)
+    }
+
+    @Test
+    fun openAiChatTokenChunkWithValidContentEmitsText() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val streamer = CloudStreamer(OkHttpClient(), vault)
+
+        val chunk = """{"choices":[{"delta":{"content":"Hello world"},"finish_reason":null,"index":0}],"created":1731718800,"id":"chatcmpl-123","model":"LFM3-1.7B","object":"chat.completion.chunk"}"""
+        val delta = streamer.parseSseData(ApiProtocol.OPENAI_CHAT, chunk)
+
+        assertEquals("Hello world", delta.text)
+    }
 }

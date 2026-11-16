@@ -1,5 +1,6 @@
 package org.bindx.manager.cloud
 
+import org.bindx.core.Modality
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -199,36 +200,47 @@ object ApiModelMetadataParser {
 
         // Tier 1: Authoritative API Schema
         val arch = item.optJSONObject("architecture")
-        if (arch != null && arch.has("input_modalities")) {
+        if (arch != null && (arch.has("input_modalities") || arch.has("output_modalities"))) {
             val inputMods = arch.optJSONArray("input_modalities")
+            val outputMods = arch.optJSONArray("output_modalities")
+            val set = mutableSetOf<String>()
             if (inputMods != null) {
-                val set = mutableSetOf<String>()
                 for (j in 0 until inputMods.length()) {
                     val mod = inputMods.optString(j).uppercase(Locale.US)
                     when (mod) {
-                        "TEXT" -> set.add("TEXT")
-                        "IMAGE" -> set.add("VISION")
-                        "AUDIO" -> { set.add("STT"); set.add("TTS") }
+                        "TEXT" -> set.add(Modality.TEXT_LLM)
+                        "IMAGE" -> set.add(Modality.VISION)
+                        "AUDIO" -> set.add(Modality.STT)
                     }
                 }
-                if (set.isNotEmpty()) {
-                    return Pair(set, ModalitySource.API_SCHEMA)
+            }
+            if (outputMods != null) {
+                for (j in 0 until outputMods.length()) {
+                    val mod = outputMods.optString(j).uppercase(Locale.US)
+                    when (mod) {
+                        "TEXT" -> set.add(Modality.TEXT_LLM)
+                        "IMAGE" -> set.add(Modality.TEXT_TO_IMAGE)
+                        "AUDIO" -> set.add(Modality.TTS)
+                    }
                 }
+            }
+            if (set.isNotEmpty()) {
+                return Pair(set, ModalitySource.API_SCHEMA)
             }
         }
 
         // Schema task detection (e.g. Unsloth / Hugging Face / LM Studio)
         val task = item.optString("task").lowercase(Locale.US)
         if (task.contains("speech-recognition") || task.contains("stt") || item.has("audio_workflows")) {
-            return Pair(setOf("STT"), ModalitySource.API_SCHEMA)
+            return Pair(setOf(Modality.STT), ModalitySource.API_SCHEMA)
         }
         if (task.contains("image-generation") || task.contains("text-to-image") || task.contains("diffusion")) {
-            return Pair(setOf("IMAGE_GEN"), ModalitySource.API_SCHEMA)
+            return Pair(setOf(Modality.TEXT_TO_IMAGE), ModalitySource.API_SCHEMA)
         }
 
         // LM Studio extended schema: type == "vlm"
         if (item.optString("type").equals("vlm", ignoreCase = true)) {
-            return Pair(setOf("TEXT", "VISION"), ModalitySource.API_SCHEMA)
+            return Pair(setOf(Modality.TEXT_LLM, Modality.VISION), ModalitySource.API_SCHEMA)
         }
 
         // Tier 2: Dynamic Hugging Face Hub Lookup (for open-source / non-proprietary models)
@@ -241,17 +253,25 @@ object ApiModelMetadataParser {
 
         // Tier 2b: Fallback canonical family prefix map
         if (lowerId.contains("whisper")) {
-            return Pair(setOf("STT"), ModalitySource.KNOWN_REGISTRY)
+            return Pair(setOf(Modality.STT), ModalitySource.KNOWN_REGISTRY)
         }
         if (lowerId.contains("sd-") || lowerId.contains("diffusion") || lowerId.contains("flux") || lowerId.contains("dall-e")) {
-            return Pair(setOf("IMAGE_GEN"), ModalitySource.KNOWN_REGISTRY)
+            return Pair(setOf(Modality.TEXT_TO_IMAGE), ModalitySource.KNOWN_REGISTRY)
         }
-        if (KNOWN_VISION_PREFIXES.any { lowerId.contains(it) } || lowerId.contains("-vl") || lowerId.contains("omni")) {
-            return Pair(setOf("TEXT", "VISION"), ModalitySource.KNOWN_REGISTRY)
+        if (lowerId.contains("omni") || lowerId.contains("gemma-4") || lowerId.contains("gemma4")) {
+            return Pair(setOf(Modality.TEXT_LLM, "VISION?", "STT?", "TTS?"), ModalitySource.KNOWN_REGISTRY)
+        }
+        if (lowerId.contains("audio") || lowerId.contains("speech")) {
+            return Pair(setOf(Modality.TEXT_LLM, "STT?", "TTS?"), ModalitySource.KNOWN_REGISTRY)
+        }
+        if (KNOWN_VISION_PREFIXES.any { lowerId.contains(it) } || lowerId.contains("-vl")) {
+            val isExplicitVl = lowerId.contains("-vl") || lowerId.contains("-vlm") || lowerId.contains("vision") || isProprietaryCloudModel(modelId)
+            val visionTag = if (isExplicitVl) Modality.VISION else "VISION?"
+            return Pair(setOf(Modality.TEXT_LLM, visionTag), ModalitySource.KNOWN_REGISTRY)
         }
 
-        // Tier 3: Honest Default strictly to TEXT
-        return Pair(setOf("TEXT"), ModalitySource.DEFAULT_TEXT)
+        // Tier 3: Honest Default strictly to TEXT_LLM
+        return Pair(setOf(Modality.TEXT_LLM), ModalitySource.DEFAULT_TEXT)
     }
 
     private fun resolveContextWindow(item: JSONObject, lowerId: String): Int {

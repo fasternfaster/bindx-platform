@@ -22,7 +22,7 @@ fun commonModalityFace(tag: String): Pair<String, Int> = when (tag.trim().upperc
     "TEXT_LLM", "TEXT", "TEXT_GENERATION", "LLM" -> "Text Gen" to R.drawable.ic_task_text
     "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" -> "Vision" to R.drawable.ic_task_vision
     "VIDEO" -> "Video" to R.drawable.ic_task_vision
-    "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> "STT" to R.drawable.ic_task_stt
+    "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR", "AUDIO", "SPEECH" -> "STT" to R.drawable.ic_task_stt
     "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO" -> "TTS" to R.drawable.ic_task_tts
     "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE", "IMAGE_GEN" -> "Image Gen" to R.drawable.ic_task_image
     "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" -> "Img Edit" to R.drawable.ic_task_image
@@ -45,7 +45,7 @@ fun commonModalityColor(tag: String): Color = when (tag.trim().uppercase().repla
     "TEXT_LLM", "TEXT", "TEXT_GENERATION", "LLM" -> Color(0xFFF59E0B)
     "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" -> Color(0xFF8B5CF6)
     "VIDEO" -> Color(0xFFF97316)
-    "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> Color(0xFF3B82F6)
+    "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR", "AUDIO", "SPEECH" -> Color(0xFF3B82F6)
     "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO" -> Color(0xFF10B981)
     "TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE", "IMAGE_GEN" -> Color(0xFFEC4899)
     "IMAGE_EDIT", "INPAINT", "IMAGE_INPAINT", "IMG_EDIT" -> Color(0xFFFF8A65)

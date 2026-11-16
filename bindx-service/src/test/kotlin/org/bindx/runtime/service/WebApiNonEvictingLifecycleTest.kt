@@ -499,4 +499,178 @@ class WebApiNonEvictingLifecycleTest {
         assertTrue(insertedAudit!!.appliedParamsJson!!.contains("\"finishReason\":\"STOP\""))
         assertTrue(insertedAudit!!.appliedParamsJson!!.contains("\"coldLoad\":false"))
     }
+
+    @Test
+    fun multimodalWebApiModelWithTextCapabilityMatchesTextLlmTurn() = runBlocking {
+        val app = mockk<BindXApplication>(relaxed = true)
+        val context = mockk<Context>(relaxed = true)
+        every { context.applicationContext } returns app
+
+        val cloudBridge = mockk<CloudGatewayBridge>(relaxed = true)
+        every { app.cloudGatewayBridge } returns cloudBridge
+
+        val lfmAudio = LocalModelEntity(
+            modelId = "LFM3-Audio-2B-Q4_K_M",
+            displayName = "LFM3 Audio",
+            modality = Modality.STT,
+            modalitiesCsv = "${Modality.TEXT_LLM},${Modality.STT},${Modality.TTS}",
+            tier = "LARGE",
+            contextWindow = 8192,
+            fileUriString = "webapi://default/LFM3-Audio-2B-Q4_K_M",
+            sizeBytes = 0L,
+            isCloud = true,
+            isAvailable = true,
+            providerName = "llama-server",
+            apiProtocol = "OPENAI_CHAT",
+        )
+
+        coEvery { app.syncIndexedModels() } returns listOf(lfmAudio)
+        every { app.lifecycleManager.checkModalityAllowed(any()) } returns true
+
+        val pipeline = InferencePipeline(
+            context = context,
+            consentManager = mockk(relaxed = true),
+        )
+
+        val request = InferenceRequest(
+            requestId = "req-lfm3-audio-text",
+            prompt = "Hello",
+            modality = Modality.TEXT_LLM,
+            preferredModelId = "LFM3-Audio-2B-Q4_K_M",
+        )
+
+        val clientCallback = mockk<IInferenceCallback>(relaxed = true)
+        pipeline.executeApprovedInference(
+            appInfo = appInfo(),
+            request = request,
+            callback = clientCallback,
+            scope = this,
+        )
+
+        // Must not be rejected with "Model 'LFM3-Audio-2B-Q4_K_M' is not installed."
+        verify(exactly = 0) { clientCallback.onError(any(), match { it?.contains("not installed") == true }) }
+    }
+
+    @Test
+    fun multimodalWebApiModelSupportsTtsRequestWithout404() = runBlocking {
+        val app = mockk<BindXApplication>(relaxed = true)
+        val context = mockk<Context>(relaxed = true)
+        every { context.applicationContext } returns app
+
+        val cloudBridge = mockk<CloudGatewayBridge>(relaxed = true)
+        every { app.cloudGatewayBridge } returns cloudBridge
+
+        val lfmOmni = LocalModelEntity(
+            modelId = "LFM3-Omni-2B-Q4_K_M",
+            displayName = "LFM3 Omni",
+            modality = Modality.TEXT_LLM,
+            modalitiesCsv = "${Modality.TEXT_LLM},${Modality.VISION},${Modality.STT},${Modality.TTS}",
+            tier = "LARGE",
+            contextWindow = 8192,
+            fileUriString = "webapi://default/LFM3-Omni-2B-Q4_K_M",
+            sizeBytes = 0L,
+            isCloud = true,
+            isAvailable = true,
+            providerName = "llama-server",
+            apiProtocol = "OPENAI_CHAT",
+        )
+
+        coEvery { app.syncIndexedModels() } returns listOf(lfmOmni)
+        every { app.lifecycleManager.checkModalityAllowed(any()) } returns true
+
+        val pipeline = InferencePipeline(
+            context = context,
+            consentManager = mockk(relaxed = true),
+        )
+
+        val request = InferenceRequest(
+            requestId = "req-lfm3-omni-tts",
+            prompt = "Hello world",
+            modality = Modality.TTS,
+            preferredModelId = "LFM3-Omni-2B-Q4_K_M",
+            allowWebApi = true,
+        )
+
+        val clientCallback = mockk<IInferenceCallback>(relaxed = true)
+        pipeline.executeApprovedInference(
+            appInfo = appInfo(),
+            request = request,
+            callback = clientCallback,
+            scope = this,
+        )
+
+        // Must not be rejected with 404 (BindXError.ERROR_NOT_FOUND) speechOutProblem
+        verify(exactly = 0) { clientCallback.onError(org.bindx.core.BindXError.ERROR_NOT_FOUND, any()) }
+    }
+
+    @Test
+    fun multimodalWebApiModelSupportsAudioInputWithout400() = runBlocking {
+        val memory = mockk<InferenceMemoryStaging>(relaxed = true)
+        val app = mockk<BindXApplication>(relaxed = true)
+        val cloudBridge = mockk<CloudGatewayBridge>(relaxed = true)
+
+        val pipe = TokenPipeHelper.createPipe()
+        coEvery { cloudBridge.streamInference(any(), any()) } answers {
+            val bridgeCb = invocation.args[1] as IInferenceCallback
+            val writer = TokenPipeHelper.openWriter(pipe[1])
+            writer.writeRaw("Transcript")
+            writer.close()
+            bridgeCb.onComplete(InferenceStats("STOP", 5, 1, 50L))
+            pipe[0]
+        }
+
+        val path = TextInferencePath(
+            context = mockk(relaxed = true),
+            app = app,
+            memory = memory,
+            activeJobs = ConcurrentHashMap<String, Job>(),
+            ttsWarm = TtsWarmState(),
+            openWorker = { mockk<IInferenceWorker>(relaxed = true) },
+            cloudBridge = cloudBridge,
+        )
+
+        val lfmOmni = LocalModelEntity(
+            modelId = "LFM3-Omni-2B-Q4_K_M",
+            displayName = "LFM3 Omni",
+            modality = Modality.TEXT_LLM,
+            modalitiesCsv = "${Modality.TEXT_LLM},${Modality.STT},${Modality.TTS}",
+            tier = "LARGE",
+            contextWindow = 8192,
+            fileUriString = "webapi://default/LFM3-Omni-2B-Q4_K_M",
+            sizeBytes = 0L,
+            isCloud = true,
+            isAvailable = true,
+        )
+
+        val sampleRate = 16000
+        val samples = FloatArray(sampleRate) { 0.1f }
+        val audioInput = org.bindx.core.AudioMemoryHelper.AudioInput(
+            samples = samples,
+            sampleRate = sampleRate,
+            channels = 1,
+        )
+        val baseReq = InferenceRequest(
+            requestId = "req-audio-stt",
+            prompt = "Transcribe audio",
+            preferredModelId = "LFM3-Omni-2B-Q4_K_M",
+            modality = Modality.TEXT_LLM,
+            allowWebApi = true,
+        )
+        val reqWithAudio = org.bindx.core.AudioMemoryHelper.attachAudio(baseReq, listOf(audioInput))
+
+        val clientCallback = mockk<IInferenceCallback>(relaxed = true)
+        val piped = PipedCallback(clientCallback, null)
+
+        path.execute(
+            request = reqWithAudio,
+            selectedModel = lfmOmni,
+            appInfo = appInfo(),
+            callback = piped,
+            startTime = 0L,
+            tokenWriteEnd = null,
+        )
+
+        // Must not be rejected with 400 (ERROR_BAD_REQUEST - "does not support audio input")
+        verify(exactly = 0) { clientCallback.onError(org.bindx.core.BindXError.ERROR_BAD_REQUEST, match { it?.contains("audio input") == true }) }
+    }
 }

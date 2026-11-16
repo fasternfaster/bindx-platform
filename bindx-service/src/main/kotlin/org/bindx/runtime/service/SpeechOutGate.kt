@@ -12,18 +12,28 @@ import org.bindx.runtime.data.db.LocalModelEntity
 internal object SpeechOutGate {
     fun isVoiceEngine(model: LocalModelEntity): Boolean = model.modality.equals(Modality.TTS, ignoreCase = true)
 
+    fun hasSpeechOut(model: LocalModelEntity): Boolean = model.modalitiesCsv.orEmpty().split(',', ';', '|').any {
+        val tag = it.trim().removeSuffix("?").uppercase(java.util.Locale.US)
+        tag == Modality.TTS || tag == "AUDIO"
+    }
+
     /** True for a GGUF text model whose mmproj has a speech-out decoder (TTS in its modalities). */
     fun speaksThroughLlama(model: LocalModelEntity): Boolean = !isVoiceEngine(model) &&
-        model.modalitiesCsv.orEmpty().split(',').any { it.trim().equals(Modality.TTS, ignoreCase = true) } &&
+        hasSpeechOut(model) &&
         model.pairedProjectorUriString != null &&
         model.fileUriString.substringBefore('?').lowercase().endsWith(".gguf")
+
+    /** True for a Web API model that supports speech-out. */
+    fun speaksThroughWebApi(model: LocalModelEntity): Boolean = !isVoiceEngine(model) &&
+        hasSpeechOut(model) &&
+        (model.isCloud || model.fileUriString.startsWith("webapi://"))
 
     /** The model to use when the app named none: voice engines first, so a tagged text model is never picked over a voice. */
     fun autoPick(candidates: List<LocalModelEntity>): LocalModelEntity? = candidates.firstOrNull { isVoiceEngine(it) } ?: candidates.firstOrNull()
 
     /** Problem with speaking through [model], or null when it can speak (or none was found). */
     fun modelProblem(model: LocalModelEntity?): String? {
-        if (model == null || isVoiceEngine(model) || speaksThroughLlama(model)) return null
+        if (model == null || isVoiceEngine(model) || speaksThroughLlama(model) || speaksThroughWebApi(model)) return null
         return "${model.displayName} has no speech-out: pick a voice model (Piper, Phonon) or LFM3-Audio / LFM3-Omni with its mmproj."
     }
 

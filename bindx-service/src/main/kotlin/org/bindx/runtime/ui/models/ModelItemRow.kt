@@ -37,6 +37,7 @@ import org.bindx.runtime.common.ui.BindXModelCard
 import org.bindx.runtime.common.ui.modalityOutlineColor
 import org.bindx.runtime.common.ui.modelTierLevel
 import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.common.ui.CommonModalityBadge
 import org.bindx.runtime.engine.AccelerationPreference
 import org.bindx.runtime.engine.HardwareAssetMatrix
 import org.bindx.runtime.engine.OptimizationReport
@@ -116,6 +117,7 @@ fun ModelItemRow(
         )
     }
     var showCacheExplanation by remember { mutableStateOf(false) }
+    var showCloudExplanation by remember { mutableStateOf(false) }
 
     val sizeText = if (isCloud) "" else "${model.sizeBytes / (1024 * 1024)} MB"
     val cacheText = if (!isCloud && cacheBytes > 0) " • ${cacheBytes / (1024 * 1024)} MB cache" else ""
@@ -129,7 +131,8 @@ fun ModelItemRow(
     } else {
         ""
     }
-    val isCloudInaccessible = isCloud && (!model.isAvailable || model.classificationError != null)
+    val isChecking = isCloud && model.classificationError?.startsWith("Connectivity check", ignoreCase = true) == true
+    val isCloudInaccessible = isCloud && (!model.isAvailable || model.classificationError != null) && !isChecking
     val (cloudBadgeText, cloudBadgeColor) = resolveCloudBadge(model.isAvailable, model.classificationError)
     val targetBadgeText = if (isCloud) {
         cloudBadgeText
@@ -147,6 +150,7 @@ fun ModelItemRow(
     }
     val stateStroke = when {
         isCloudInaccessible -> Color(0xFFFF5252).copy(alpha = 0.5f)
+        isChecking -> Color(0xFFFFB74D).copy(alpha = 0.5f)
         unclassified -> Color(0xFFFFB74D).copy(alpha = 0.5f)
         isDisabled -> Color(0xFF2E2E2E)
         else -> null
@@ -154,7 +158,7 @@ fun ModelItemRow(
 
     val displayDetail = if (isCloud) {
         val providerPart = if (model.providerName.isNotBlank()) model.providerName else "Web API"
-        val errorPart = if (isCloudInaccessible && !model.classificationError.isNullOrBlank()) " • ${model.classificationError}" else ""
+        val errorPart = if ((isCloudInaccessible || isChecking) && !model.classificationError.isNullOrBlank()) " • ${model.classificationError}" else ""
         if (ctxText.isNotBlank()) "$providerPart$errorPart • $ctxText" else "$providerPart$errorPart"
     } else {
         model.classificationError ?: "$sizeText$cacheText$ctxText"
@@ -215,10 +219,9 @@ fun ModelItemRow(
                     )
                 }
             } else {
-                ModalityChipsRow(
-                    primaryModality = model.modality,
-                    modalitiesCsv = model.modalitiesCsv.ifBlank { null },
-                    compact = true,
+                CommonModalityBadge(
+                    modalityCode = model.modality,
+                    modalitiesCsv = model.modalitiesCsv,
                 )
             }
         },
@@ -265,6 +268,7 @@ fun ModelItemRow(
                         1.dp,
                         if (isDisabled) Color(0xFF424242) else targetBadgeColor.copy(alpha = 0.4f),
                     ),
+                    modifier = if (isCloud) Modifier.clickable { showCloudExplanation = true } else Modifier,
                 ) {
                     Text(
                         text = targetBadgeText,
@@ -274,6 +278,31 @@ fun ModelItemRow(
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                     )
                 }
+            }
+            if (showCloudExplanation) {
+                val epProvider = if (model.providerName.isNotBlank()) model.providerName else "Remote Endpoint"
+                val title = when {
+                    isCloudInaccessible -> "Web API Disconnected"
+                    isChecking -> "Checking Connectivity"
+                    else -> "Web API Model"
+                }
+                val infoText = when {
+                    isCloudInaccessible -> {
+                        val err = model.classificationError?.takeIf { it.isNotBlank() } ?: "Endpoint server is unreachable or timed out."
+                        "Failed to communicate with $epProvider:\n\n$err\n\nPlease verify that your server is running, the host address is accessible, and your API key (if required) is valid."
+                    }
+                    isChecking -> {
+                        "Connectivity check in progress for $epProvider. Verifying endpoint reachability and model availability..."
+                    }
+                    else -> {
+                        "This model is hosted remotely on $epProvider and accessed over Web API. Prompt tokens and streaming responses pass securely through the Model Manager gateway without granting network permissions to the BindX daemon."
+                    }
+                }
+                org.bindx.runtime.common.ui.InfoTooltipDialog(
+                    title = title,
+                    infoText = infoText,
+                    onDismiss = { showCloudExplanation = false },
+                )
             }
             if (showCacheExplanation) {
                 org.bindx.runtime.common.ui.InfoTooltipDialog(
@@ -305,9 +334,18 @@ fun ModelItemRow(
 }
 
 internal fun resolveCloudBadge(isAvailable: Boolean, classificationError: String?): Pair<String, Color> {
-    val isInaccessible = !isAvailable || classificationError != null
-    val text = if (isInaccessible) "☁️❌ API" else "☁️ API"
-    val color = if (isInaccessible) Color(0xFFFF5252) else Color(0xFF80D8FF)
+    val isChecking = classificationError?.startsWith("Connectivity check", ignoreCase = true) == true
+    val isInaccessible = (!isAvailable || classificationError != null) && !isChecking
+    val text = when {
+        isInaccessible -> "☁️❌ API"
+        isChecking -> "☁️⏳ API"
+        else -> "☁️ API"
+    }
+    val color = when {
+        isInaccessible -> Color(0xFFFF5252)
+        isChecking -> Color(0xFFFFB74D)
+        else -> Color(0xFF80D8FF)
+    }
     return text to color
 }
 

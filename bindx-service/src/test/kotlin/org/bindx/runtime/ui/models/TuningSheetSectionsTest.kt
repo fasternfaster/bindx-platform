@@ -57,7 +57,12 @@ class TuningSheetSectionsTest {
     @Test
     fun apiModalitiesCsvAlwaysKeepsText() {
         assertEquals("TEXT", apiModalitiesCsv(vision = false, audio = false))
-        assertEquals("TEXT,IMAGE,AUDIO", apiModalitiesCsv(vision = true, audio = true))
+        assertEquals("TEXT,VISION,STT", apiModalitiesCsv(vision = true, audio = true))
+        assertEquals("TEXT,VISION?,STT", apiModalitiesCsv(vision = true, audio = true, visionStatus = "UNCONFIRMED"))
+        assertEquals("TEXT,VISION✗,STT", apiModalitiesCsv(vision = true, audio = true, visionStatus = "FAILED"))
+        assertEquals("TEXT,VISION,STT,TTS", apiModalitiesCsv(vision = true, audio = true, tts = true))
+        assertEquals("TEXT,STT,TTS?", apiModalitiesCsv(vision = false, audio = true, tts = true, ttsStatus = "UNCONFIRMED"))
+        assertEquals("TEXT,STT,TTS✗", apiModalitiesCsv(vision = false, audio = true, tts = true, ttsStatus = "FAILED"))
     }
 
     @Test

@@ -71,5 +71,8 @@ class EndpointLivenessCheckerTest {
         checker.invalidate("ep-test")
         val liveness3 = checker.getOrCheckLiveness(endpoint)
         assertFalse("After invalidation, fresh check runs", liveness3.isAccessible)
+
+        // getCachedLiveness reflects current cache
+        assertEquals(liveness3, checker.getCachedLiveness("ep-test"))
     }
 }

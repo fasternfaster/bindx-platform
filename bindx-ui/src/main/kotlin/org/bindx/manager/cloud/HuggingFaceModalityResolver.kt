@@ -1,5 +1,6 @@
 package org.bindx.manager.cloud
 
+import org.bindx.core.Modality
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.bindx.manager.marketplace.GgufMetadata
@@ -253,10 +254,11 @@ object HuggingFaceModalityResolver {
                 val mmprojUrl = HubSearch.resolveUrl(repoId, mmprojFilename)
                 val header = HuggingFaceMarketplace.readProjectorHeader(mmprojUrl)
                 if (header != null) {
-                    val result = mutableSetOf<String>("TEXT")
-                    if (header.vision) result.add("VISION")
-                    if (header.audio) result.add("STT")
-                    if (header.genAudio) result.add("TTS")
+                    val result = mutableSetOf<String>(Modality.TEXT_LLM)
+                    // For Web API models, remote mmproj companion weights might not be loaded on the host server
+                    if (header.vision) result.add("VISION?")
+                    if (header.audio) result.add("STT?")
+                    if (header.genAudio) result.add("TTS?")
                     return@withContext result
                 }
             }
@@ -283,7 +285,7 @@ object HuggingFaceModalityResolver {
         if (pipelineTag == "text-to-image" || pipelineTag == "image-to-image" ||
             tags.contains("text-to-image") || tags.contains("diffusers")
         ) {
-            result.add("IMAGE_GEN")
+            result.add("TEXT_TO_IMAGE")
             return result
         }
 
@@ -300,13 +302,27 @@ object HuggingFaceModalityResolver {
         }
 
         // Default to Text LLM
-        result.add("TEXT")
+        result.add(Modality.TEXT_LLM)
+
+        // Omni / Any-to-Any (e.g. Gemma 4, Omni models)
+        if (pipelineTag == "any-to-any" || tags.contains("any-to-any") || tags.contains("omni") || tags.contains("gemma4")) {
+            result.add("VISION?")
+            result.add("STT?")
+            result.add("TTS?")
+            return result
+        }
+
+        // Multimodal audio / speech tags
+        if (tags.contains("audio") || tags.contains("speech") || pipelineTag.contains("audio") || pipelineTag.contains("speech")) {
+            result.add("STT?")
+            result.add("TTS?")
+        }
 
         // Multimodal vision tags
         if (pipelineTag == "image-text-to-text" || pipelineTag == "visual-question-answering" ||
-            tags.contains("vision") || tags.contains("image-text-to-text")
+            tags.contains("vision") || tags.contains("image-text-to-text") || tags.contains("vlm")
         ) {
-            result.add("VISION")
+            result.add("VISION?")
         }
 
         return result
