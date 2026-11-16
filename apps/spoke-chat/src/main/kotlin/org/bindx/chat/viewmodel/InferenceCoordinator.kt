@@ -1,6 +1,7 @@
 package org.bindx.chat.viewmodel
 
 import android.content.Context
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -14,10 +15,13 @@ import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.components.beginBubbleLoad
+import org.bindx.chat.tools.ChatSearch
+import org.bindx.chat.tools.RememberedFacts
 import org.bindx.chat.tools.SpokeToolRunner
 import org.bindx.chat.tools.ToolLoop
 import org.bindx.chat.tools.ToolLoopDecision
 import org.bindx.chat.tools.ToolRound
+import org.bindx.chat.tools.ToolTurnContext
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.viewmodel.InferenceTurnText.buildFullContextPrompt
 import org.bindx.client.BindXClient
@@ -189,7 +193,14 @@ open class InferenceCoordinator(internal val context: Context) {
                         ToolLoopDecision.Answer, ToolLoopDecision.Cap -> break
                         is ToolLoopDecision.Run -> {
                             if (!isActive) throw CancellationException()
-                            val outcome = SpokeToolRunner.run(decision.call.name, decision.call.arguments)
+                            val outcome = SpokeToolRunner.run(
+                                decision.call.name,
+                                decision.call.arguments,
+                                ToolTurnContext(
+                                    turns = ChatSearch.earlierTurns(conversationTree, aiNodeId),
+                                    facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
+                                ),
+                            )
                             if (!isActive) throw CancellationException()
                             val preface = stream.textBuffer.toString().trim()
                             stream.textBuffer.clear()

@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.chat.tools.RememberedFact
+import org.bindx.chat.tools.RememberedFactDraft
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.rememberMultiLineEntry
@@ -20,7 +22,7 @@ import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatSettingsSheet(
+internal fun ChatSettingsSheet(
     showMetrics: Boolean,
     onShowMetricsChange: (Boolean) -> Unit,
     backgroundAnimations: Boolean,
@@ -34,6 +36,8 @@ fun ChatSettingsSheet(
     toolSettings: SpokeToolSettings,
     onToolSettingsChange: (SpokeToolSettings) -> Unit,
     toolsSupported: Boolean = true,
+    onReadRememberedFacts: () -> List<RememberedFact> = { emptyList() },
+    onWriteRememberedFacts: (List<RememberedFactDraft>) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -131,6 +135,8 @@ fun ChatSettingsSheet(
                 settings = toolSettings,
                 onSettingsChange = onToolSettingsChange,
                 toolsSupported = toolsSupported,
+                onReadRememberedFacts = onReadRememberedFacts,
+                onWriteRememberedFacts = onWriteRememberedFacts,
             )
 
             // 4. Custom System Prompt

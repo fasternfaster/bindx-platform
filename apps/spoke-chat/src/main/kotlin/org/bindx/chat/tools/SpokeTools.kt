@@ -2,22 +2,31 @@ package org.bindx.chat.tools
 
 import android.content.SharedPreferences
 
-/** One built-in tool the model may call. Phase 1 is Clock and Calculator. */
+/** One built-in tool the model may call. */
 internal enum class SpokeToolId {
     CLOCK,
     CALCULATOR,
+    SEARCH_CHAT,
+    REMEMBER,
+    RECALL_ALL,
+    RECALL_ITEM,
 }
 
 /**
  * Saved Tools section. The master switch defaults off, so a turn sends no schemas
- * until the user turns tools on. Clock and Calculator default on and are offered
- * only while the master switch is on.
+ * until the user turns tools on. Clock, Calculator, and Search this chat default on
+ * and are offered only while the master switch is on. Remember, Recall all, and
+ * Recall item default off.
  */
 data class SpokeToolSettings(
     val master: Boolean = false,
     val maxRounds: Int = 8,
     val clock: Boolean = true,
     val calculator: Boolean = true,
+    val searchChat: Boolean = true,
+    val remember: Boolean = false,
+    val recallAll: Boolean = false,
+    val recallItem: Boolean = false,
 )
 
 /** Schema and the short description the info icon shows. */
@@ -42,6 +51,10 @@ internal object SpokeTools {
     const val KEY_MAX_ROUNDS = "tools_max_rounds"
     const val KEY_CLOCK = "tools_clock"
     const val KEY_CALCULATOR = "tools_calculator"
+    const val KEY_SEARCH_CHAT = "tools_search_chat"
+    const val KEY_REMEMBER = "tools_remember"
+    const val KEY_RECALL_ALL = "tools_recall_all"
+    const val KEY_RECALL_ITEM = "tools_recall_item"
 
     const val DEFAULT_MAX_ROUNDS = 8
     const val MIN_ROUNDS = 1
@@ -74,7 +87,52 @@ internal object SpokeTools {
         defaultEnabled = true,
     )
 
-    val PHASE_1 = listOf(CLOCK, CALCULATOR)
+    val SEARCH_CHAT = SpokeTool(
+        id = SpokeToolId.SEARCH_CHAT,
+        title = "Search this chat",
+        functionName = "search_chat",
+        description = "Finds earlier turns in the open conversation by text.",
+        touches = "Reads this chat's open path, including turns a memory anchor has summarized. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"Words to find in earlier turns of this chat."}},"required":["query"],"additionalProperties":false}""",
+        defaultEnabled = true,
+    )
+
+    val REMEMBER = SpokeTool(
+        id = SpokeToolId.REMEMBER,
+        title = "Remember",
+        functionName = "remember",
+        description = "Call this when the user tells you something about themselves, their life, or their past, or asks you to remember it. Save it even if they do not say the word remember. The name is a short label such as name, birthday, job, or hometown. The text is the fact. Saving an existing name replaces that fact.",
+        touches = "Writes one plain-text file in app storage. Each row has a name, a fact, and the day it last changed. This row shows the name and the fact. It does not change the chat.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"name":{"type":"string","description":"Short label for this fact about the user, such as name, birthday, job, or hometown."},"text":{"type":"string","description":"The fact about the user to keep."}},"required":["name","text"],"additionalProperties":false}""",
+        defaultEnabled = false,
+    )
+
+    val RECALL_ALL = SpokeTool(
+        id = SpokeToolId.RECALL_ALL,
+        title = "Recall all",
+        functionName = "recall_all",
+        description = "Call this before you answer when the user asks about themselves, who they are, their past, or what you know about them. Also call this when they ask what you remember. It lists every saved fact and takes no arguments.",
+        touches = "Reads the saved-fact file. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{},"additionalProperties":false}""",
+        defaultEnabled = false,
+    )
+
+    val RECALL_ITEM = SpokeTool(
+        id = SpokeToolId.RECALL_ITEM,
+        title = "Recall item",
+        functionName = "recall_item",
+        description = "Call this when the user asks about one detail of themselves or their past and you know the label, such as their name, birthday, job, or a preference. It returns that one saved fact. If you are not sure which label to use, call recall_all instead.",
+        touches = "Reads the saved-fact file. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"name":{"type":"string","description":"The label to look up, such as name, birthday, or job. Use the same label the fact was saved under."}},"required":["name"],"additionalProperties":false}""",
+        defaultEnabled = false,
+    )
+
+    /** Rows in the Tools section, in catalog order. */
+    val CATALOG = listOf(CLOCK, CALCULATOR, SEARCH_CHAT, REMEMBER, RECALL_ALL, RECALL_ITEM)
 
     fun clampRounds(value: Int): Int = value.coerceIn(MIN_ROUNDS, MAX_ROUNDS)
 
@@ -87,23 +145,26 @@ internal object SpokeTools {
      */
     fun offered(settings: SpokeToolSettings, templateSupportsTools: Boolean): List<SpokeTool> {
         if (!templateSupportsTools || !settings.master) return emptyList()
-        return PHASE_1.filter { tool ->
-            when (tool.id) {
-                SpokeToolId.CLOCK -> settings.clock
-                SpokeToolId.CALCULATOR -> settings.calculator
-            }
-        }
+        return CATALOG.filter { tool -> enabled(settings, tool.id) }
     }
 
     fun enabled(settings: SpokeToolSettings, id: SpokeToolId): Boolean = when (id) {
         SpokeToolId.CLOCK -> settings.clock
         SpokeToolId.CALCULATOR -> settings.calculator
+        SpokeToolId.SEARCH_CHAT -> settings.searchChat
+        SpokeToolId.REMEMBER -> settings.remember
+        SpokeToolId.RECALL_ALL -> settings.recallAll
+        SpokeToolId.RECALL_ITEM -> settings.recallItem
     }
 
     fun withEnabled(settings: SpokeToolSettings, id: SpokeToolId, enabled: Boolean): SpokeToolSettings =
         when (id) {
             SpokeToolId.CLOCK -> settings.copy(clock = enabled)
             SpokeToolId.CALCULATOR -> settings.copy(calculator = enabled)
+            SpokeToolId.SEARCH_CHAT -> settings.copy(searchChat = enabled)
+            SpokeToolId.REMEMBER -> settings.copy(remember = enabled)
+            SpokeToolId.RECALL_ALL -> settings.copy(recallAll = enabled)
+            SpokeToolId.RECALL_ITEM -> settings.copy(recallItem = enabled)
         }
 
     fun read(prefs: SharedPreferences): SpokeToolSettings = normalize(
@@ -112,6 +173,10 @@ internal object SpokeTools {
             maxRounds = prefs.getInt(KEY_MAX_ROUNDS, DEFAULT_MAX_ROUNDS),
             clock = prefs.getBoolean(KEY_CLOCK, true),
             calculator = prefs.getBoolean(KEY_CALCULATOR, true),
+            searchChat = prefs.getBoolean(KEY_SEARCH_CHAT, true),
+            remember = prefs.getBoolean(KEY_REMEMBER, false),
+            recallAll = prefs.getBoolean(KEY_RECALL_ALL, false),
+            recallItem = prefs.getBoolean(KEY_RECALL_ITEM, false),
         ),
     )
 
@@ -122,6 +187,10 @@ internal object SpokeTools {
             .putInt(KEY_MAX_ROUNDS, next.maxRounds)
             .putBoolean(KEY_CLOCK, next.clock)
             .putBoolean(KEY_CALCULATOR, next.calculator)
+            .putBoolean(KEY_SEARCH_CHAT, next.searchChat)
+            .putBoolean(KEY_REMEMBER, next.remember)
+            .putBoolean(KEY_RECALL_ALL, next.recallAll)
+            .putBoolean(KEY_RECALL_ITEM, next.recallItem)
             .apply()
     }
 }

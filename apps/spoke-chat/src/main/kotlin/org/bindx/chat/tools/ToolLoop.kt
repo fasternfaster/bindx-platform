@@ -19,6 +19,13 @@ internal sealed class ToolLoopDecision {
 
 internal data class ToolRun(val text: String, val error: Boolean)
 
+/** What a tool may read on this turn. Clock and Calculator use [now] only. */
+internal data class ToolTurnContext(
+    val now: ZonedDateTime = ZonedDateTime.now(),
+    val turns: List<ChatSearch.Turn> = emptyList(),
+    val facts: RememberedFacts? = null,
+)
+
 /**
  * [roundsAlreadyRun] is how many calls this turn already executed.
  * A call on the generation that reaches the cap still runs. Another generation does not.
@@ -43,9 +50,9 @@ internal object ToolLoop {
 }
 
 internal object SpokeToolRunner {
-    fun run(name: String, arguments: String, now: ZonedDateTime = ZonedDateTime.now()): ToolRun {
+    fun run(name: String, arguments: String, context: ToolTurnContext = ToolTurnContext()): ToolRun {
         return when (name) {
-            SpokeTools.CLOCK.functionName -> ToolRun(ClockTool.run(now), error = false)
+            SpokeTools.CLOCK.functionName -> ToolRun(ClockTool.run(context.now), error = false)
             SpokeTools.CALCULATOR.functionName -> {
                 val expr = expressionOf(arguments)
                 CalculatorTool.run(expr).fold(
@@ -53,18 +60,39 @@ internal object SpokeToolRunner {
                     onFailure = { ToolRun(it.message ?: "Not a math expression.", error = true) },
                 )
             }
+            SpokeTools.SEARCH_CHAT.functionName -> ChatSearch.run(context.turns, arguments)
+            SpokeTools.REMEMBER.functionName -> withFacts(context) { facts ->
+                RememberTool.save(arguments, facts, context.now.toLocalDate().toString())
+            }
+            SpokeTools.RECALL_ALL.functionName -> withFacts(context) { facts ->
+                RecallTool.all(facts)
+            }
+            SpokeTools.RECALL_ITEM.functionName -> withFacts(context) { facts ->
+                RecallTool.item(arguments, facts)
+            }
             else -> ToolRun("Unknown tool: $name", error = true)
         }
     }
 
     /** Calculator arguments are a JSON object. Anything else is the expression itself. */
     fun expressionOf(arguments: String): String {
+        val field = stringField(arguments, "expression")
+        if (field != null) return field
+        return arguments.trim()
+    }
+
+    private fun withFacts(context: ToolTurnContext, run: (RememberedFacts) -> ToolRun): ToolRun {
+        val facts = context.facts ?: return ToolRun("Saved facts are not available.", error = true)
+        return run(facts)
+    }
+
+    /** A string property of a JSON object, or null when the arguments are not that object. */
+    fun stringField(arguments: String, key: String): String? {
         val trimmed = arguments.trim()
-        if (trimmed.startsWith("{")) {
-            val obj = runCatching { JSONObject(trimmed) }.getOrNull()
-            if (obj != null && obj.has("expression")) return obj.optString("expression")
-        }
-        return trimmed
+        if (!trimmed.startsWith("{")) return null
+        val obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: return null
+        if (!obj.has(key) || obj.isNull(key)) return null
+        return obj.optString(key)
     }
 }
 
@@ -90,12 +118,25 @@ internal object ToolSupport {
 
 internal object ToolRoundText {
     fun title(name: String): String =
-        SpokeTools.PHASE_1.firstOrNull { it.functionName == name }?.title ?: name
+        SpokeTools.CATALOG.firstOrNull { it.functionName == name }?.title ?: name
 
     fun summary(name: String, arguments: String): String = when (name) {
         SpokeTools.CLOCK.functionName -> "date, time, and time zone"
         SpokeTools.CALCULATOR.functionName -> oneLine(SpokeToolRunner.expressionOf(arguments))
+        SpokeTools.SEARCH_CHAT.functionName -> oneLine(ChatSearch.queryOf(arguments))
+        SpokeTools.REMEMBER.functionName -> namedFact(arguments)
+        SpokeTools.RECALL_ALL.functionName -> "every saved fact"
+        SpokeTools.RECALL_ITEM.functionName -> oneLine(
+            SpokeToolRunner.stringField(arguments, "name").orEmpty().ifBlank { arguments },
+        )
         else -> oneLine(arguments)
+    }
+
+    private fun namedFact(arguments: String): String {
+        val name = SpokeToolRunner.stringField(arguments, "name").orEmpty().trim()
+        val text = SpokeToolRunner.stringField(arguments, "text").orEmpty().trim()
+        val body = listOf(name, text).filter { it.isNotEmpty() }.joinToString(": ")
+        return oneLine(body.ifEmpty { arguments })
     }
 
     fun oneLine(text: String): String {

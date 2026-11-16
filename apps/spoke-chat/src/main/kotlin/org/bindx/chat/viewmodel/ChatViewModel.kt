@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.util.Log
 import android.widget.Toast
+import java.io.File
+import java.time.LocalDate
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -32,6 +34,9 @@ import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.ui.statuschrome.ParkingModality
+import org.bindx.chat.tools.RememberedFact
+import org.bindx.chat.tools.RememberedFactDraft
+import org.bindx.chat.tools.RememberedFacts
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolSupport
@@ -1018,6 +1023,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         toolSettings = next
         SpokeTools.write(prefs, next)
     }
+
+    internal fun readRememberedFacts(): List<RememberedFact> = rememberedFacts().readRows()
+
+    internal fun writeRememberedFacts(drafts: List<RememberedFactDraft>) {
+        rememberedFacts().replaceAll(drafts, LocalDate.now().toString())
+    }
+
+    private fun rememberedFacts(): RememberedFacts =
+        RememberedFacts(File(getApplication<Application>().filesDir, RememberedFacts.FILE_NAME))
 
     fun openSettings() {
         refreshToolsSupported()

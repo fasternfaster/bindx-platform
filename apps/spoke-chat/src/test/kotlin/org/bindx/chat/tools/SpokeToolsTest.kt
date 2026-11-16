@@ -17,22 +17,46 @@ class SpokeToolsTest {
         assertEquals(8, saved.maxRounds)
         assertTrue(saved.clock)
         assertTrue(saved.calculator)
+        assertTrue(saved.searchChat)
+        assertFalse(saved.remember)
+        assertFalse(saved.recallAll)
+        assertFalse(saved.recallItem)
         assertTrue(SpokeTools.offered(saved, templateSupportsTools = true).isEmpty())
     }
 
     @Test
-    fun masterOnOffersClockAndCalculator() {
+    fun masterOnOffersTheToolsThatDefaultOn() {
         val offered = SpokeTools.offered(SpokeToolSettings(master = true), templateSupportsTools = true)
-        assertEquals(listOf("clock", "calculator"), offered.map { it.functionName })
+        assertEquals(listOf("clock", "calculator", "search_chat"), offered.map { it.functionName })
     }
 
     @Test
     fun anOffToolIsNotOffered() {
         val offered = SpokeTools.offered(
-            SpokeToolSettings(master = true, calculator = false),
+            SpokeToolSettings(master = true, calculator = false, searchChat = false),
             templateSupportsTools = true,
         )
         assertEquals(listOf("clock"), offered.map { it.functionName })
+    }
+
+    @Test
+    fun rememberIsOfferedOnlyWhenItsSwitchIsOn() {
+        val offered = SpokeTools.offered(
+            SpokeToolSettings(master = true, remember = true),
+            templateSupportsTools = true,
+        )
+        assertEquals(
+            listOf("clock", "calculator", "search_chat", "remember"),
+            offered.map { it.functionName },
+        )
+        val recall = SpokeTools.offered(
+            SpokeToolSettings(master = true, recallAll = true, recallItem = true),
+            templateSupportsTools = true,
+        )
+        assertEquals(
+            listOf("clock", "calculator", "search_chat", "recall_all", "recall_item"),
+            recall.map { it.functionName },
+        )
     }
 
     @Test
@@ -53,7 +77,7 @@ class SpokeToolsTest {
 
     @Test
     fun schemasAreObjectsTheTemplateCanPrint() {
-        SpokeTools.PHASE_1.forEach { tool ->
+        SpokeTools.CATALOG.forEach { tool ->
             val schema = JSONObject(tool.parametersJson)
             assertEquals("object", schema.getString("type"))
             assertFalse(tool.leavesPhone)
@@ -61,6 +85,21 @@ class SpokeToolsTest {
         }
         val calculator = JSONObject(SpokeTools.CALCULATOR.parametersJson)
         assertEquals("expression", calculator.getJSONArray("required").getString(0))
+        val search = JSONObject(SpokeTools.SEARCH_CHAT.parametersJson)
+        assertEquals("query", search.getJSONArray("required").getString(0))
+        val remember = JSONObject(SpokeTools.REMEMBER.parametersJson)
+        assertEquals("name", remember.getJSONArray("required").getString(0))
+        assertEquals("text", remember.getJSONArray("required").getString(1))
+        assertFalse(remember.has("action"))
+        val recallItem = JSONObject(SpokeTools.RECALL_ITEM.parametersJson)
+        assertEquals("name", recallItem.getJSONArray("required").getString(0))
+        assertFalse(JSONObject(SpokeTools.RECALL_ALL.parametersJson).has("required"))
+        assertFalse(SpokeTools.REMEMBER.defaultEnabled)
+        assertFalse(SpokeTools.RECALL_ALL.defaultEnabled)
+        assertFalse(SpokeTools.RECALL_ITEM.defaultEnabled)
+        assertTrue(SpokeTools.REMEMBER.description.contains("about themselves"))
+        assertTrue(SpokeTools.RECALL_ALL.description.contains("their past"))
+        assertTrue(SpokeTools.RECALL_ITEM.description.contains("recall_all"))
     }
 }
 

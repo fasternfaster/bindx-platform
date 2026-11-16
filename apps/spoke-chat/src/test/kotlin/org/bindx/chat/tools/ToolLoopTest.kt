@@ -52,7 +52,7 @@ class ToolLoopTest {
     @Test
     fun clockUsesTheGivenTime() {
         val now = ZonedDateTime.of(2026, 11, 16, 15, 4, 2, 0, ZoneId.of("America/New_York"))
-        val ran = SpokeToolRunner.run("clock", "{}", now)
+        val ran = SpokeToolRunner.run("clock", "{}", ToolTurnContext(now = now))
         assertFalse(ran.error)
         assertEquals(
             "Date: 2026-11-16. Time: 15:04:02. Time zone: America/New_York.",
@@ -75,7 +75,18 @@ class ToolLoopTest {
         assertEquals(80, ToolRoundText.oneLine(long).length)
         assertTrue(ToolRoundText.oneLine(long).endsWith("…"))
         assertEquals("Clock", ToolRoundText.title("clock"))
+        assertEquals("Search this chat", ToolRoundText.title("search_chat"))
+        assertEquals("Remember", ToolRoundText.title("remember"))
+        assertEquals("Recall all", ToolRoundText.title("recall_all"))
+        assertEquals("Recall item", ToolRoundText.title("recall_item"))
         assertEquals("other", ToolRoundText.title("other"))
+        assertEquals("blue heron", ToolRoundText.summary("search_chat", """{"query":"blue heron"}"""))
+        assertEquals(
+            "cat: The cat is named Miso",
+            ToolRoundText.summary("remember", """{"name":"cat","text":"The cat is named Miso"}"""),
+        )
+        assertEquals("every saved fact", ToolRoundText.summary("recall_all", "{}"))
+        assertEquals("cat", ToolRoundText.summary("recall_item", """{"name":"cat"}"""))
     }
 
     @Test
@@ -161,7 +172,10 @@ class ToolLoopTest {
         assertTrue(ToolSupport.sheetEnabled(cloud, resident = 0))
         assertTrue(ToolSupport.toolsForTurn(gguf, settings, resident = 0).isEmpty())
         assertFalse(ToolSupport.sheetEnabled(gguf, resident = 0))
-        assertEquals(listOf("clock", "calculator"), ToolSupport.toolsForTurn(gguf, settings, resident = -1).map { it.functionName })
+        assertEquals(
+            listOf("clock", "calculator", "search_chat"),
+            ToolSupport.toolsForTurn(gguf, settings, resident = -1).map { it.functionName },
+        )
         assertTrue(ToolSupport.toolsForTurn(litert, settings, resident = -1).isEmpty())
         assertFalse(ToolSupport.sheetEnabled(litert, resident = -1))
         assertNull(ToolLoop.firstCall("not-json"))

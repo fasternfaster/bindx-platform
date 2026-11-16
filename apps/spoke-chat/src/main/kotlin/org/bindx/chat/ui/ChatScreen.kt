@@ -809,6 +809,8 @@ fun ChatScreen(
                         toolSettings = viewModel.toolSettings,
                         onToolSettingsChange = { viewModel.updateToolSettings(it) },
                         toolsSupported = viewModel.toolsSupported,
+                        onReadRememberedFacts = { viewModel.readRememberedFacts() },
+                        onWriteRememberedFacts = { viewModel.writeRememberedFacts(it) },
                         onDismiss = { viewModel.showSettingsSheet = false },
                     )
                 }
