@@ -280,6 +280,7 @@ class CloudStreamer(
                     var promptTokens = (prompt.length / 4).coerceAtLeast(1)
                     var finishReason = "STOP"
                     var inReasoningBlock = false
+                    val contextCount = WebApiContextCount(promptTokens)
 
                     response.body?.source()?.let { source ->
                         val durationMs: Long
@@ -297,6 +298,7 @@ class CloudStreamer(
                                     if (delta.promptTokens > 0) promptTokens = delta.promptTokens
                                     if (delta.completionTokens > 0) totalTokens = delta.completionTokens
                                     if (delta.finishReason != null) finishReason = delta.finishReason
+                                    publishContext(callback, contextCount.onDelta(delta))
 
                                     if (delta.reasoning.isNotEmpty() || delta.text.isNotEmpty()) {
                                         if (!firstTokenEmitted) {
@@ -366,7 +368,16 @@ class CloudStreamer(
                                 vault.addGeminiTokens(currentMonth, (promptTokens + totalTokens).toLong())
                             } catch (_: Exception) {}
                         }
-                        val stats = InferenceStats(finishReason, promptTokens, totalTokens, durationMs, ttftMs = ttftMs)
+                        val contextTokens = contextCount.finalCount()
+                        publishContext(callback, contextCount.finish())
+                        val stats = InferenceStats(
+                            finishReason = finishReason,
+                            promptTokens = promptTokens,
+                            completionTokens = totalTokens,
+                            durationMs = durationMs,
+                            ttftMs = ttftMs,
+                            contextTokens = contextTokens,
+                        )
                         callback.onComplete(stats)
                     } ?: run {
                         try {
@@ -1029,6 +1040,8 @@ class CloudStreamer(
         val completionTokens: Int = 0,
         val finishReason: String? = null,
         val reasoning: String = "",
+        /** Provider total for this request, including thoughts. 0 when the event does not carry one. */
+        val contextTokens: Int = 0,
     )
 
     internal fun parseSseData(protocol: ApiProtocol, data: String): ParsedTokenDelta = try {
@@ -1058,12 +1071,14 @@ class CloudStreamer(
                 }
                 var pTokens = 0
                 var cTokens = 0
+                var contextTokens = 0
                 val usage = json.optJSONObject("usage")
                 if (usage != null) {
                     pTokens = usage.optInt("prompt_tokens", 0)
                     cTokens = usage.optInt("completion_tokens", 0)
+                    contextTokens = webApiUsageContext(usage.optInt("total_tokens", 0), pTokens, cTokens)
                 }
-                ParsedTokenDelta(text, pTokens, cTokens, finishReason, reasoning = reasoning)
+                ParsedTokenDelta(text, pTokens, cTokens, finishReason, reasoning = reasoning, contextTokens = contextTokens)
             }
 
             ApiProtocol.OPENAI_RESPONSES -> {
@@ -1077,7 +1092,8 @@ class CloudStreamer(
                     val usage = resp?.optJSONObject("usage")
                     val pTokens = usage?.optInt("input_tokens", 0) ?: 0
                     val cTokens = usage?.optInt("output_tokens", 0) ?: 0
-                    ParsedTokenDelta("", pTokens, cTokens, "STOP")
+                    val contextTokens = webApiUsageContext(usage?.optInt("total_tokens", 0) ?: 0, pTokens, cTokens)
+                    ParsedTokenDelta("", pTokens, cTokens, "STOP", contextTokens = contextTokens)
                 } else {
                     ParsedTokenDelta("")
                 }
@@ -1117,12 +1133,15 @@ class CloudStreamer(
                 val (text, reasoning) = extractGeminiParts(data)
                 var pTokens = 0
                 var cTokens = 0
+                var contextTokens = 0
                 val usage = json.optJSONObject("usageMetadata")
                 if (usage != null) {
                     pTokens = usage.optInt("promptTokenCount", 0)
                     cTokens = usage.optInt("candidatesTokenCount", 0)
+                    val thoughts = usage.optInt("thoughtsTokenCount", 0)
+                    contextTokens = webApiUsageContext(usage.optInt("totalTokenCount", 0), pTokens, cTokens, thoughts)
                 }
-                ParsedTokenDelta(text, pTokens, cTokens, reasoning = reasoning)
+                ParsedTokenDelta(text, pTokens, cTokens, reasoning = reasoning, contextTokens = contextTokens)
             }
         }
     } catch (_: Exception) {
@@ -1157,6 +1176,14 @@ class CloudStreamer(
         }
     } catch (_: Exception) {
         Pair("", "")
+    }
+
+    private fun publishContext(callback: IInferenceCallback, count: Int?) {
+        if (count == null || count <= 0) return
+        try {
+            callback.onContextTokens(count)
+        } catch (_: Exception) {
+        }
     }
 
     private fun parseHttpError(code: Int, message: String, errorBody: String?): String {

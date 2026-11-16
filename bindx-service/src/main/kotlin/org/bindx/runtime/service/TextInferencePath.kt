@@ -267,6 +267,7 @@ internal class TextInferencePath(
         var promptTokens = (request.prompt.length / 4).coerceAtLeast(1)
         var streamedTokens = 0
         var completionTokensFromStats = 0
+        var contextTokens = 0
         var ttftMs = 0L
         var finishReason = "STOP"
         val responseBuilder = StringBuilder()
@@ -291,6 +292,7 @@ internal class TextInferencePath(
                 finishReason = stats.finishReason
                 if (stats.promptTokens > 0) promptTokens = stats.promptTokens
                 if (stats.completionTokens > 0) completionTokensFromStats = stats.completionTokens
+                if (stats.contextTokens > 0) contextTokens = stats.contextTokens
                 if (stats.ttftMs > 0L) ttftMs = stats.ttftMs
                 bridgeCompletionSlot.complete(stats)
             }
@@ -309,8 +311,9 @@ internal class TextInferencePath(
             override fun onDiffusionProgress(progress: DiffusionProgress?) {}
             override fun onDiffusionPreview(preview: DiffusionPreview?) {}
             override fun onImageGenerated(image: GeneratedImage?) {}
-            override fun onContextTokens(contextTokens: Int) {
-                callback.onContextTokens(contextTokens)
+            override fun onContextTokens(count: Int) {
+                if (count > 0) contextTokens = count
+                callback.onContextTokens(count)
             }
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {
                 callback.onAudioChunk(pcm, sampleRate)
@@ -442,6 +445,13 @@ internal class TextInferencePath(
         val totalTokens = if (completionTokensFromStats > 0) completionTokensFromStats else streamedTokens
         val durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
         val generationMs = bridgeStats?.generationMs?.takeIf { it > 0L } ?: (durationMs - ttftMs).coerceAtLeast(0L)
+        val reportedContext = bridgeStats?.contextTokens?.takeIf { it > 0 } ?: contextTokens
+        Log.i(
+            tag,
+            "CONTEXT_TURN_DAEMON source=webapi contextTokens=$reportedContext nCtx=$nCtx " +
+                "promptTokens=$promptTokens completionTokens=$totalTokens modality=$modality model=$modelId " +
+                "requestId=${request.requestId}",
+        )
         callback.status?.onTerminal()
         callback.onComplete(
             finishReason = finishReason,
@@ -450,6 +460,7 @@ internal class TextInferencePath(
             durationMs = durationMs,
             ttftMs = ttftMs,
             generationMs = generationMs,
+            contextTokens = reportedContext,
         )
 
         // Hub Room audit logging parity (SEC-04.9, SEC-04.10)

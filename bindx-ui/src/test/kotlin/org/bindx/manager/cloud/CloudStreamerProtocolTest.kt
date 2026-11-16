@@ -640,4 +640,135 @@ class CloudStreamerProtocolTest {
         assertEquals("Step by step...", responsesDelta.reasoning)
         assertEquals("", responsesDelta.text)
     }
+
+    @Test
+    fun parseSseDataReadsContextOccupancyFromUsage() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val streamer = CloudStreamer(OkHttpClient(), vault)
+
+        val openai = streamer.parseSseData(
+            ApiProtocol.OPENAI_CHAT,
+            """{"choices":[],"usage":{"prompt_tokens":11,"completion_tokens":4,"total_tokens":15}}""",
+        )
+        assertEquals(11, openai.promptTokens)
+        assertEquals(4, openai.completionTokens)
+        assertEquals(15, openai.contextTokens)
+
+        val openaiSum = streamer.parseSseData(
+            ApiProtocol.OPENAI_CHAT,
+            """{"choices":[],"usage":{"prompt_tokens":11,"completion_tokens":4}}""",
+        )
+        assertEquals(15, openaiSum.contextTokens)
+
+        val responses = streamer.parseSseData(
+            ApiProtocol.OPENAI_RESPONSES,
+            """{"type":"response.completed","response":{"usage":{"input_tokens":8,"output_tokens":3,"total_tokens":11}}}""",
+        )
+        assertEquals(11, responses.contextTokens)
+
+        val gemini = streamer.parseSseData(
+            ApiProtocol.GEMINI,
+            """{"candidates":[{"content":{"parts":[{"text":"Hi"}]}}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":2,"thoughtsTokenCount":15,"totalTokenCount":27}}""",
+        )
+        assertEquals(27, gemini.contextTokens)
+
+        val geminiNoTotal = streamer.parseSseData(
+            ApiProtocol.GEMINI,
+            """{"candidates":[{"content":{"parts":[{"text":"Hi"}]}}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":2,"thoughtsTokenCount":15}}""",
+        )
+        assertEquals(27, geminiNoTotal.contextTokens)
+
+        val promptOnly = streamer.parseSseData(
+            ApiProtocol.ANTHROPIC_MESSAGES,
+            """{"type":"message_start","message":{"usage":{"input_tokens":9}}}""",
+        )
+        assertEquals(9, promptOnly.promptTokens)
+        assertEquals(0, promptOnly.contextTokens)
+    }
+
+    @Test
+    fun openAiStreamPublishesContextWhileGeneratingAndOnComplete() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val sse = """
+            data: {"choices":[{"delta":{"content":"Hello"}}]}
+
+            data: {"choices":[{"delta":{"content":" world"}}]}
+
+            data: {"choices":[],"usage":{"prompt_tokens":11,"completion_tokens":4,"total_tokens":15}}
+
+            data: [DONE]
+
+        """.trimIndent()
+        val mockHttpClient = okhttp3.OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                okhttp3.Response.Builder()
+                    .request(request)
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .header("Content-Type", "text/event-stream")
+                    .body(sse.toResponseBody("text/event-stream".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val streamer = CloudStreamer(mockHttpClient, vault)
+        val pipe = TokenPipeHelper.createPipe()
+        val beats = mutableListOf<Int>()
+        var completedStats: org.bindx.core.InferenceStats? = null
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val callback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String?) {}
+            override fun onComplete(stats: org.bindx.core.InferenceStats?) {
+                completedStats = stats
+                latch.countDown()
+            }
+            override fun onError(errorCode: Int, errorMessage: String?) {
+                latch.countDown()
+            }
+            override fun onConsentRequired(consentIntent: android.content.Intent?) {}
+            override fun onParamsAcknowledged(ack: org.bindx.core.InferenceAck?) {}
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
+            override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
+            override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
+            override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
+            override fun onContextTokens(contextTokens: Int) {
+                beats.add(contextTokens)
+            }
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+        }
+
+        val readerThread = Thread {
+            try {
+                val input = TokenPipeHelper.openInputStream(pipe[0])
+                val reader = java.io.InputStreamReader(input, Charsets.UTF_8)
+                val buf = CharArray(1024)
+                while (true) {
+                    if (reader.read(buf) == -1) break
+                }
+            } catch (_: Exception) {
+            }
+        }
+        readerThread.start()
+
+        streamer.streamInference(
+            prompt = "Hi there",
+            callback = callback,
+            writePipe = pipe[1],
+            protocol = ApiProtocol.OPENAI_CHAT,
+            baseUrl = "http://127.0.0.1:8080/v1",
+            modelId = "gpt-4o",
+            apiKey = "test-key",
+        )
+
+        latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        readerThread.join(2000)
+        TokenPipeHelper.closePipe(pipe[0])
+
+        assertTrue("context beats while generating: $beats", beats.any { it > 0 })
+        assertEquals(15, completedStats?.contextTokens)
+        assertEquals(15, beats.last())
+    }
 }

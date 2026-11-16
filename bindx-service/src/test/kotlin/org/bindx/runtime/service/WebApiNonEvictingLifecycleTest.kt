@@ -143,11 +143,13 @@ class WebApiNonEvictingLifecycleTest {
         coEvery { cloudBridge.streamInference(any(), any()) } answers {
             val bridgeCb = invocation.args[1] as IInferenceCallback
             bridgeCb.onPrefill(5, 42L)
+            bridgeCb.onContextTokens(8)
             val writer = TokenPipeHelper.openWriter(pipe[1])
             writer.writeRaw("Hello")
             writer.writeRaw(" world")
             writer.close()
-            bridgeCb.onComplete(InferenceStats("STOP", 5, 2, 100L, ttftMs = 42L))
+            bridgeCb.onContextTokens(15)
+            bridgeCb.onComplete(InferenceStats("STOP", 5, 2, 100L, ttftMs = 42L, contextTokens = 15))
             pipe[0]
         }
 
@@ -165,6 +167,7 @@ class WebApiNonEvictingLifecycleTest {
         val clientPipe = TokenPipeHelper.createPipe()
         val completedStats = CompletableDeferred<InferenceStats>()
         val routed = CompletableDeferred<String>()
+        val contextBeats = mutableListOf<Int>()
         val clientCallback = object : IInferenceCallback.Stub() {
             override fun onRoutingDecided(route: String) {
                 routed.complete(route)
@@ -179,7 +182,9 @@ class WebApiNonEvictingLifecycleTest {
             override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
             override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
             override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
-            override fun onContextTokens(contextTokens: Int) {}
+            override fun onContextTokens(contextTokens: Int) {
+                contextBeats.add(contextTokens)
+            }
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
         }
@@ -207,6 +212,8 @@ class WebApiNonEvictingLifecycleTest {
         val stats = completedStats.await()
         assertEquals("STOP", stats.finishReason)
         assertEquals(2, stats.completionTokens)
+        assertEquals(15, stats.contextTokens)
+        assertEquals(listOf(8, 15), contextBeats)
 
         val routeUsed = routed.await()
         assertTrue(routeUsed.contains("☁️ OpenAI (GPT-4o)"))
