@@ -233,7 +233,7 @@ Each status code (`0` through `4`) is dispatched at most once per turn. Downward
 ###### req-rt-04-4
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-rt-04-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-015`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Unexpected death emits 510; RECYCLING state suppresses duplicate error; daemon connection stays up. A text model swap kills `:inference_worker` before the next load so the kernel reclaims GPU and native allocations. Closing the engine in-process does not.
+**Notes:** Unexpected death emits 510; RECYCLING state suppresses duplicate error; daemon connection stays up. A text model swap kills `:inference_worker` before the next load so the kernel reclaims GPU and native allocations. Closing the engine in-process does not. A text preload waits for that kill, including when the next model fails classification.
 **Summary:** Crash Containment, Error 510 & Hardware Recycle Engine
 ```mermaid
 stateDiagram-v2
@@ -276,6 +276,8 @@ stateDiagram-v2
 #### Model Swap Recycle
 
 Loading a different text model kills `:inference_worker` with `recycleWorker(forceKill = true)` before the new load, then binds a fresh process. The kill is the memory release. `Engine.close()` inside the old process does not return Adreno or Hexagon allocations to the kernel. The same model keeps the living worker. The recycle is not a turn failure: state is `RECYCLING`, so the death does not emit 510.
+
+A text preload does not start until that kill has finished. The check uses the loaded model id, or the id of a load that has entered the worker and not finished. A worker that is up with neither id still dies before the next text preload. The kill runs before a classification failure is returned, so a model that cannot load still releases the previous worker. Cancelling a text preload releases the worker when that preload is the model the worker is loading or holding. Cancelling speech-in or speech-out does not. Two releases wait on one lock, and a second release finds the worker already gone.
 
 #### Load-Death Context Retry
 

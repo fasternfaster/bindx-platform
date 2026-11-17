@@ -25,6 +25,7 @@ import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.LifecycleManager
+import org.bindx.runtime.engine.WorkerConnectionState
 import org.bindx.runtime.engine.WorkerProcessManager
 import org.bindx.runtime.internal.IInferenceWorker
 import org.junit.Assert.assertEquals
@@ -131,6 +132,7 @@ class WebApiNonEvictingLifecycleTest {
         every { lifecycle.loadedModelId } returns residentId
 
         val workerManager = mockk<WorkerProcessManager>(relaxed = true)
+        every { workerManager.state() } returns WorkerConnectionState.READY
         val app = mockk<BindXApplication>(relaxed = true)
         every { app.lifecycleManager } returns lifecycle
         every { app.workerProcessManager } returns workerManager
@@ -218,16 +220,12 @@ class WebApiNonEvictingLifecycleTest {
         val routeUsed = routed.await()
         assertTrue(routeUsed.contains("☁️ OpenAI (GPT-4o)"))
 
-        // Memory staging must NOT be called
+        // The Web API call does not stage RAM or take the native execution mutex.
         verify(exactly = 0) { memory.planTextLoad(any(), any()) }
 
-        // Native worker must NOT be killed or evicted
-        coVerify(exactly = 0) { workerManager.recycleWorker(any()) }
-        verify(exactly = 0) { lifecycle.evictModel() }
-
-        // Resident model remains resident and untouched
-        assertEquals(residentId, lifecycle.loadedModelId)
-        assertTrue(lifecycle.isModelLoaded.get())
+        // A Web API text model drops the local worker that was holding text.
+        coVerify(exactly = 1) { workerManager.recycleWorker(true) }
+        verify(exactly = 1) { lifecycle.evictModel() }
 
         // Audit row was persisted
         assertEquals(1, audits.size)
@@ -319,6 +317,46 @@ class WebApiNonEvictingLifecycleTest {
         assertEquals(InferenceStatus.WARMING_UP, emittedCodes.first())
         // Last status code should be IDLE (0)
         assertEquals(InferenceStatus.IDLE, emittedCodes.last())
+    }
+
+    @Test
+    fun misclassifiedWebPreloadReleasesTheWorkerBeforeThe404() = runBlocking {
+        val app = mockk<BindXApplication>(relaxed = true)
+        val context = mockk<Context>(relaxed = true)
+        every { context.applicationContext } returns app
+
+        val lifecycle = mockk<LifecycleManager>(relaxed = true)
+        every { lifecycle.checkModalityAllowed(any()) } returns true
+        every { lifecycle.loadedModelId } returns "gemma-4-E4B-it"
+        every { lifecycle.inflightTextModelId } returns null
+        val workerManager = mockk<WorkerProcessManager>(relaxed = true)
+        every { workerManager.state() } returns WorkerConnectionState.READY
+        every { app.lifecycleManager } returns lifecycle
+        every { app.workerProcessManager } returns workerManager
+
+        val lfm = cloudModel(id = "LFM3-1.7B", provider = "llama-server").copy(
+            displayName = "LFM3-1.7B-QAD-Q4_0",
+            fileUriString = "webapi://649a31d2/LFM3-1.7B",
+            classificationError = "failed to connect",
+        )
+        coEvery { app.syncIndexedModels() } returns listOf(lfm)
+
+        val order = mutableListOf<String>()
+        coEvery { workerManager.recycleWorker(any()) } coAnswers { order += "kill" }
+        val clientCallback = mockk<IInferenceCallback>(relaxed = true)
+        every { clientCallback.onError(any(), any()) } answers { order += "error" }
+
+        val pipeline = InferencePipeline(context, mockk(relaxed = true))
+        pipeline.executeApprovedInference(
+            appInfo = appInfo(),
+            request = modelLoadRequest("req-lfm", lfm.modelId, Modality.TEXT_LLM, voice = null),
+            callback = clientCallback,
+            scope = this,
+        )
+
+        assertEquals(listOf("kill", "error"), order)
+        verify { clientCallback.onError(org.bindx.core.BindXError.ERROR_NOT_FOUND, match { it!!.contains("LFM3-1.7B-QAD-Q4_0") }) }
+        verify(exactly = 1) { lifecycle.evictModel() }
     }
 
     @Test

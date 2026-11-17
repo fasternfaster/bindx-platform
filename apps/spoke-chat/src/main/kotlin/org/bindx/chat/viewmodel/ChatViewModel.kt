@@ -280,10 +280,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         },
     )
 
+    private var modalityPipelineOpen = false
+    private var preloadDeferred = false
+
+    /**
+     * The modality pipeline is the model picker. While it is open, a selection is saved and
+     * no load starts. Closing it loads the selection that was left on screen.
+     */
+    fun setModalityPipelineOpen(open: Boolean) {
+        modalityPipelineOpen = open
+        if (open || !preloadDeferred) return
+        preloadDeferred = false
+        scheduleModelPreload(force = true)
+    }
+
     /**
      * Loads the selected text model, then its coupled speech-in, then an auto-speak voice.
-     * [force] reruns a plan that already finished. Open, resume, and a model change pass true,
-     * because keep-warm may have dropped the weights. The end of a chat turn passes false.
+     * [force] reruns a plan that already finished. Open, resume, and leaving the modality
+     * pipeline pass true, because keep-warm may have dropped the weights. The end of a chat
+     * turn passes false. A change while the pipeline is open waits until it closes.
      */
     fun scheduleModelPreload(force: Boolean = false) {
         val text = selectedTextModel ?: return
@@ -291,7 +306,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val opts = ttsId?.let { TtsOptionsPrefs.load(getApplication(), it) }
         val auto = opts?.autoSpeak ?: TtsRuleOptions.AUTO_SPEAK_OFF
         val voice = Lfm3Voices.promptFor(ttsId, opts?.voicePrompt)
-        modelPreload.start(ModelPreload.plan(text, auto, ttsId), voice, auto, force)
+        val steps = ModelPreload.plan(text, auto, ttsId)
+        if (steps.isEmpty()) return
+        val key = ModelPreload.key(steps, auto)
+        when (gatePreload(modalityPipelineOpen, modelPreload.covers(key))) {
+            PreloadGate.DeferCancel -> {
+                modelPreload.cancel()
+                preloadDeferred = true
+            }
+            PreloadGate.Keep -> preloadDeferred = false
+            PreloadGate.Start -> {
+                preloadDeferred = false
+                modelPreload.start(steps, voice, auto, force)
+            }
+        }
     }
 
     /** Modalities with an engine loaded in a live Hub inference worker (parking strip). */

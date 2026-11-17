@@ -35,3 +35,21 @@ internal object ModelPreload {
 
     fun key(steps: List<PreloadStep>, autoSpeak: String): String = steps.joinToString("|") { "${it.modality}:${it.modelId}" } + "|$autoSpeak"
 }
+
+/** What to do with a preload while the modality pipeline may be open. */
+internal enum class PreloadGate {
+    /** Pipeline is closed. Start the plan. */
+    Start,
+
+    /** The open pipeline changed the plan. Cancel the running load and wait until it closes. */
+    DeferCancel,
+
+    /** The open pipeline still shows the model that is loaded or loading. Leave that load alone. */
+    Keep,
+}
+
+internal fun gatePreload(pipelineOpen: Boolean, covered: Boolean): PreloadGate = when {
+    !pipelineOpen -> PreloadGate.Start
+    covered -> PreloadGate.Keep
+    else -> PreloadGate.DeferCancel
+}

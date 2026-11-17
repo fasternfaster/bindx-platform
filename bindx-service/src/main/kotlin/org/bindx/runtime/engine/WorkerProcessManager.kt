@@ -10,6 +10,8 @@ import android.os.Process
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.bindx.core.BindXError
 import org.bindx.core.TokenPipeWriter
@@ -64,6 +66,7 @@ class WorkerProcessManager(
     private val turnListeners = ArrayList<WorkerTurnListener>()
     private val turnPipes = ArrayList<TrackedPipe>()
     private val recycleBarrier = AtomicReference<CompletableDeferred<Unit>?>(null)
+    private val recycleMutex = Mutex()
     private val pendingHardwareFailure = AtomicReference<Pair<Int, String>?>(null)
     private var appContext: Context? = null
     private var bound = false
@@ -280,10 +283,22 @@ class WorkerProcessManager(
     }
 
     suspend fun recycleWorker(forceKill: Boolean) {
+        recycleMutex.withLock {
+            recycleWorkerLocked(forceKill)
+        }
+    }
+
+    private suspend fun recycleWorkerLocked(forceKill: Boolean) {
         val pid: Int
         val barrier = CompletableDeferred<Unit>()
         val reported: Pair<Int, String>?
         val listeners: List<WorkerTurnListener>
+        val alreadyDown = synchronized(gate) {
+            val current = state.get()
+            val livePid = session.get()?.pid ?: -1
+            current == WorkerConnectionState.DISCONNECTED && livePid <= 0 && worker.get() == null
+        }
+        if (alreadyDown) return
         synchronized(gate) {
             pid = session.get()?.pid ?: -1
             recycleBarrier.set(barrier)

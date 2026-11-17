@@ -68,6 +68,22 @@ internal class ModelPreloadRunner(
         }
     }
 
+    /** True when this plan is already loaded, or is the load that is running now. */
+    fun covers(key: String): Boolean = key == completedKey || (key == activeKey && job?.isActive == true)
+
+    /**
+     * Stop the running plan and do not start another. Closing the client call cancels that
+     * one Hub request. It does not by itself unload a worker the request already started.
+     */
+    fun cancel() {
+        if (job?.isActive == true) {
+            Log.i(TAG, "TEST_SPOKE_PRELOAD cancel")
+            job?.cancel()
+        }
+        activeKey = null
+        currentModality = null
+    }
+
     /** Drop a speech preload so a chat turn can use the worker. A text load is left running. */
     fun yieldToChat() {
         val modality = currentModality

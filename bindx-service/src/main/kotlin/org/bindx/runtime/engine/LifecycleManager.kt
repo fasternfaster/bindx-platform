@@ -68,6 +68,10 @@ class LifecycleManager(
     }
 
     var loadedModelId: String? = null
+
+    /** Text model whose load has entered the worker and has not reached [setModelLoaded]. */
+    @Volatile var inflightTextModelId: String? = null
+
     var loadedModelTier: String? = null
     var loadedModelModality: String? = null
     var loadedAccelerationPreference: AccelerationPreference? = null
@@ -361,6 +365,7 @@ class LifecycleManager(
         }
         isModelLoaded.set(false)
         loadedModelId = null
+        inflightTextModelId = null
         loadedModelTier = null
         loadedModelModality = null
         loadedAccelerationPreference = null

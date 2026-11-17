@@ -94,6 +94,10 @@ fun ChatScreen(
         }
     }
 
+    LaunchedEffect(showModelSheet) {
+        viewModel.setModalityPipelineOpen(showModelSheet)
+    }
+
     val currentClipboard = LocalClipboardManager.current
     val conversationalClipboard = remember(currentClipboard) {
         ConversationalClipboardManager(currentClipboard)

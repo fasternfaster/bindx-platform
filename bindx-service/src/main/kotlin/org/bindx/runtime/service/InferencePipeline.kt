@@ -118,6 +118,22 @@ class InferencePipeline(
 
         // 3. Check if any compatible local models are available
         val indexedModels = app.syncIndexedModels()
+        // A different text model, including a Web API model that is about to fail classification,
+        // waits until the previous worker is dead. Speech preload does not take this path.
+        val nextModelId = canonicalRequest.preferredModelId?.takeIf { it.isNotBlank() }
+        if (nextModelId != null) {
+            val nextEntity = indexedModels.firstOrNull { it.modelId == nextModelId }
+            val nextIsWebApi = nextEntity != null &&
+                (nextEntity.isCloud || nextEntity.fileUriString.startsWith("webapi://"))
+            releaseLocalTextWorkerIfNeeded(
+                app = app,
+                modality = canonicalRequest.modality,
+                executionMode = canonicalRequest.executionMode,
+                nextModelId = nextModelId,
+                nextIsWebApi = nextIsWebApi,
+                clearTtsWarm = { ttsWarm.modelId = null },
+            )
+        }
         // A model the scan could not classify (e.g. two mmproj files in its folder) fails by name, never by fallback.
         val misclassified =
             canonicalRequest.preferredModelId
@@ -373,6 +389,13 @@ class InferencePipeline(
                 completedNormally = true
             } catch (e: CancellationException) {
                 if (!completedNormally) {
+                    releaseCancelledTextPreload(
+                        app = app,
+                        modality = request.modality,
+                        executionMode = request.executionMode,
+                        cancelledModelId = request.preferredModelId,
+                        clearTtsWarm = { ttsWarm.modelId = null },
+                    )
                     // Top-level abort logging safety net - ensures Inspector sees aborted prompt + partial tokens
                     Log.i(TAG, "Inference job cancelled requestId=${request.requestId} session=${request.sessionId} - logging with NonCancellable")
                     if (request.writesInspectorRow()) {

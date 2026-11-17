@@ -68,4 +68,20 @@ class ModelPreloadTest {
     fun noTextModelLoadsNothing() {
         assertEquals(emptyList<PreloadStep>(), ModelPreload.plan(null, TtsRuleOptions.AUTO_SPEAK_ANSWER_ONLY, "piper"))
     }
+
+    @Test
+    fun openPipelineDoesNotStartADifferentPlan() {
+        assertEquals(PreloadGate.DeferCancel, gatePreload(pipelineOpen = true, covered = false))
+    }
+
+    @Test
+    fun openPipelineLeavesTheCurrentLoadAlone() {
+        assertEquals(PreloadGate.Keep, gatePreload(pipelineOpen = true, covered = true))
+    }
+
+    @Test
+    fun closedPipelineStartsThePlan() {
+        assertEquals(PreloadGate.Start, gatePreload(pipelineOpen = false, covered = false))
+        assertEquals(PreloadGate.Start, gatePreload(pipelineOpen = false, covered = true))
+    }
 }

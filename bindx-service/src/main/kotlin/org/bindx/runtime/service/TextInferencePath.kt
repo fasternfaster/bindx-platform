@@ -5,6 +5,7 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -97,9 +98,52 @@ internal class TextInferencePath(
     ) {
         val isWebApi = selectedModel != null && (selectedModel.isCloud || selectedModel.fileUriString.startsWith("webapi://"))
         if (isWebApi) {
-            executeWebApi(request, selectedModel!!, appInfo, callback, startTime, tokenWriteEnd)
+            // The Web API call itself does not stage RAM. The local worker for this text modality
+            // is released first, including when the caller did not come through InferencePipeline.
+            releaseLocalTextWorkerIfNeeded(
+                app = app,
+                modality = request.modality,
+                executionMode = request.executionMode,
+                nextModelId = selectedModel!!.modelId,
+                nextIsWebApi = true,
+                clearTtsWarm = { ttsWarm.modelId = null },
+            )
+            executeWebApi(request, selectedModel, appInfo, callback, startTime, tokenWriteEnd)
             return
         }
+        val trackInflight = selectedModel != null &&
+            !usesSpeechLane(request, selectedModel) &&
+            isTextModality(request.modality)
+        if (trackInflight) {
+            try {
+                app.lifecycleManager.inflightTextModelId = selectedModel!!.modelId
+            } catch (_: Exception) {
+            }
+        }
+        try {
+            executeLocal(request, selectedModel, appInfo, callback, startTime, tokenWriteEnd)
+        } finally {
+            // A cancel leaves the id so the pipeline can release this load's worker.
+            // The release clears it. A finished load drops it here.
+            if (trackInflight && coroutineContext.isActive) {
+                try {
+                    if (app.lifecycleManager.inflightTextModelId == selectedModel!!.modelId) {
+                        app.lifecycleManager.inflightTextModelId = null
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private suspend fun executeLocal(
+        request: InferenceRequest,
+        selectedModel: LocalModelEntity?,
+        appInfo: AuthorizedApp,
+        callback: PipedCallback,
+        startTime: Long,
+        tokenWriteEnd: ParcelFileDescriptor?,
+    ) {
         // The text turn holds [executionMutex] until the worker returns. A llama TTS request
         // that takes that lock waits out the whole reply. Resident speech skips it. A cold
         // load publishes the model on the first token; until then speech waits and retries
@@ -129,7 +173,7 @@ internal class TextInferencePath(
         val provider = selectedModel.providerName.ifBlank { "API" }
         val route = "☁️ $provider (${selectedModel.displayName})"
 
-        // Preload request handling (SEC-04.10: BindXClient.load() / loadModel() is an immediate no-op)
+        // The Web API call is a no-op. A resident local text worker was released before this.
         if (request.executionMode == ExecutionMode.PRELOAD) {
             Log.i(tag, "WEB_API_PRELOAD requestId=${request.requestId} model=$modelId modality=$modality")
             try {
