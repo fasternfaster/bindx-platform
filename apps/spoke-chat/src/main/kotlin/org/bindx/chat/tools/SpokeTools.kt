@@ -115,7 +115,8 @@ internal object SpokeTools {
     const val MAX_ROUNDS = 32
 
     const val ROUNDS_INFO =
-        "This is the safety stop. A turn still ends earlier when the model stops calling tools."
+        "This is the safety stop. A turn still ends earlier when the model stops calling tools. " +
+            "After the last call, one more pass writes the answer and cannot call a tool."
 
     const val WEB_ACCESS_INFO =
         "Lets Web search, Open page, and Web request run. Each of those calls leaves the phone. Android granted internet at install and shows no permission dialog. This switch is the gate. The three tools stay off until you turn them on."

@@ -33,6 +33,44 @@ class ToolLoopTest {
     }
 
     @Test
+    fun theAnswerPassKeepsTheLastResultAndForbidsAnotherCall() {
+        val tree = ConversationTree()
+        val user = tree.addRootMessage("USER", "What time is it?")
+        val reply = tree.appendChild(user.id, "AI", "")
+        reply.toolRounds = listOf(
+            ToolRound(
+                id = "c1",
+                name = "clock",
+                arguments = "{}",
+                result = "Date: 2026-11-16. Time: 15:04:02. Time zone: America/New_York.",
+                error = false,
+                preface = "Checking.",
+            ),
+        )
+        val messages = JSONArray(
+            ChatToolTranscript.messagesJson(tree, reply.id, "What time is it?", "", ToolLoop.ANSWER_ONLY_LINE),
+        )
+        val tool = messages.getJSONObject(messages.length() - 2)
+        assertEquals("tool", tool.getString("role"))
+        assertTrue(tool.getString("content").contains("15:04:02"))
+        val close = messages.getJSONObject(messages.length() - 1)
+        assertEquals("user", close.getString("role"))
+        assertEquals(ToolLoop.ANSWER_ONLY_LINE, close.getString("content"))
+        assertEquals("What time is it?", user.text)
+    }
+
+    @Test
+    fun aBlankAnswerPassUsesTheLastToolResult() {
+        val round = ToolRound("c1", "clock", "{}", "Date: 2026-11-16.", false, "")
+        val text = ToolLoop.cappedAnswer(listOf(round))
+        assertTrue(text.startsWith(ToolLoop.CAP_NOTICE))
+        assertTrue(text.contains("Date: 2026-11-16."))
+        assertEquals(ToolLoop.CAP_NOTICE, ToolLoop.cappedAnswer(emptyList()))
+        val failed = ToolRound("c2", "clock", "{}", "Clock failed.", true, "")
+        assertTrue(ToolLoop.cappedAnswer(listOf(failed)).contains("Clock failed."))
+    }
+
+    @Test
     fun onlyTheFirstCallIsTaken() {
         val json = """[{"id":"a","name":"clock","arguments":"{}"},{"id":"b","name":"calculator","arguments":"{\"expression\":\"1+1\"}"}]"""
         val call = (ToolLoop.decide(json, 0, 8) as ToolLoopDecision.Run).call

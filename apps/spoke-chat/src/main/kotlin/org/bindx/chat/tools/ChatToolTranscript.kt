@@ -36,6 +36,7 @@ internal object ChatToolTranscript {
         aiNodeId: String,
         currentPrompt: String,
         customSystemPrompt: String,
+        closingUserLine: String = "",
     ): String {
         val arr = JSONArray()
         if (customSystemPrompt.isNotBlank()) {
@@ -58,6 +59,10 @@ internal object ChatToolTranscript {
         for (node in history) appendHistory(arr, node)
         arr.put(role("user", InferenceTurnText.sanitizeContextText(currentPrompt).trim()))
         aiNode?.toolRounds?.forEach { appendRound(arr, it) }
+        // The answer pass only. This line is not stored on the tree.
+        if (closingUserLine.isNotBlank()) {
+            arr.put(role("user", closingUserLine.trim()))
+        }
         return arr.toString()
     }
 

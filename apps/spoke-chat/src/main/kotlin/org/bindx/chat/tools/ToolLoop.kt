@@ -31,9 +31,22 @@ internal data class ToolTurnContext(
 
 /**
  * [roundsAlreadyRun] is how many calls this turn already executed.
- * A call on the generation that reaches the cap still runs. Another generation does not.
+ * A call before the cap runs. A call once the cap is reached does not.
+ * The generation after the last call is the answer, and it is not offered tools.
  */
 internal object ToolLoop {
+    const val ANSWER_ONLY_LINE =
+        "You cannot call any more tools. Answer the question from the results you already have."
+
+    const val CAP_NOTICE = "The tool limit was reached."
+
+    /** Visible answer when the pass after the cap produced none. */
+    fun cappedAnswer(rounds: List<ToolRound>): String {
+        val result = rounds.lastOrNull()?.result?.trim().orEmpty()
+        if (result.isEmpty()) return CAP_NOTICE
+        return "$CAP_NOTICE\n\n$result"
+    }
+
     fun decide(toolCallsJson: String, roundsAlreadyRun: Int, maxRounds: Int): ToolLoopDecision {
         val call = firstCall(toolCallsJson) ?: return ToolLoopDecision.Answer
         if (roundsAlreadyRun >= maxRounds) return ToolLoopDecision.Cap

@@ -25,6 +25,7 @@ import org.bindx.chat.tools.ChatToolTranscript
 import org.bindx.chat.tools.PictureAvailability
 import org.bindx.chat.tools.SpokeTool
 import org.bindx.chat.tools.SpokeTools
+import org.bindx.chat.tools.ToolLoop
 import org.bindx.chat.tools.ToolSupport
 import org.bindx.chat.ui.statuschrome.reduceHubParkingOnToken
 import org.bindx.chat.ui.statuschrome.reduceHubParkingStatus
@@ -107,6 +108,8 @@ internal class InferenceStream(
     var offeredTools: List<SpokeTool> = emptyList()
     var maxToolRounds: Int = SpokeTools.DEFAULT_MAX_ROUNDS
     var pendingToolCallsJson: String = ""
+    /** The pass after the last allowed tool call. Schemas stay off, and a blank reply is filled in. */
+    var answerOnly: Boolean = false
     private var answerClosed = false
     var imageGenProgressLabel: String? = null
     var lastImagePreviewMarkdown: String? = null
@@ -176,6 +179,12 @@ internal class InferenceStream(
     /** Closes the visible turn once. A tool round leaves it open until the loop stops. */
     fun completeAnswer() {
         if (answerClosed) return
+        if (answerOnly && textBuffer.isBlank() && aiNode.toolRounds.isNotEmpty()) {
+            val fallback = ToolLoop.cappedAnswer(aiNode.toolRounds)
+            textBuffer.append(fallback)
+            aiNode.text = fallback
+            onVoiceTranscriptUpdated(fallback)
+        }
         answerClosed = true
         freezeWorkClock()
         aiNode.isGenerating = false
@@ -185,7 +194,8 @@ internal class InferenceStream(
         onInferenceCompleted(aiNode, textBuffer.toString())
     }
 
-    suspend fun prepareRequest() {
+    suspend fun prepareRequest(answerOnly: Boolean = false) {
+        this.answerOnly = answerOnly
         val spokeChatPrefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
         val modelThoughtTier = chosenModel?.id?.let { id ->
             spokeChatPrefs.getString("thought_tier_$id", null)
@@ -203,10 +213,16 @@ internal class InferenceStream(
         } else {
             turnSystemPrompt.takeIf { it.isNotBlank() }
         }
-        val messagesJson = if (offeredTools.isEmpty()) {
-            null
-        } else {
-            ChatToolTranscript.messagesJson(conversationTree, aiNode.id, prompt, turnSystemPrompt)
+        val messagesJson = when {
+            answerOnly -> ChatToolTranscript.messagesJson(
+                conversationTree,
+                aiNode.id,
+                prompt,
+                turnSystemPrompt,
+                ToolLoop.ANSWER_ONLY_LINE,
+            )
+            offeredTools.isEmpty() -> null
+            else -> ChatToolTranscript.messagesJson(conversationTree, aiNode.id, prompt, turnSystemPrompt)
         }
         val flatPrompt = if (messagesJson == null) {
             cleanedPrompt
@@ -227,7 +243,11 @@ internal class InferenceStream(
                 pipeMessages -> InferenceRequest.CHAT_MESSAGES_IN_PROMPT
                 else -> messagesJson
             },
-            toolsJson = if (offeredTools.isEmpty()) null else ChatToolTranscript.toolsJson(offeredTools),
+            toolsJson = if (answerOnly || offeredTools.isEmpty()) {
+                null
+            } else {
+                ChatToolTranscript.toolsJson(offeredTools)
+            },
             modality = effectiveModality,
             preferredModelId = chosenModel?.id,
             allowWebApi = chosenModel?.isCloud == true,

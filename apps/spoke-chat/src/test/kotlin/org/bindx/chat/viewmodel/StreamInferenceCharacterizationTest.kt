@@ -13,7 +13,9 @@ import kotlinx.coroutines.withTimeout
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
+import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolAudit
+import org.bindx.chat.tools.ToolLoop
 import org.bindx.chat.tools.ToolRun
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.client.BindXClient
@@ -46,11 +48,12 @@ class StreamInferenceCharacterizationTest {
 
     private lateinit var context: Context
     private lateinit var client: BindXClient
+    private lateinit var service: IBindXService
 
     @Before
     fun setUp() {
         context = SpokeStreamContext(tempFolder.newFolder("spoke-cache"))
-        val service = java.lang.reflect.Proxy.newProxyInstance(
+        service = java.lang.reflect.Proxy.newProxyInstance(
             IBindXService::class.java.classLoader,
             arrayOf(IBindXService::class.java),
         ) { _, method, _ ->
@@ -147,6 +150,99 @@ class StreamInferenceCharacterizationTest {
         assertEquals("Tool / clock", row.routeUsed)
         assertTrue(row.durationMs >= 0L)
         assertEquals(harness.sessionId, harness.auditedSessionId)
+        assertNull(harness.requests[1].toolsJson)
+        assertFalse(harness.requests[1].prompt.contains(ToolLoop.ANSWER_ONLY_LINE))
+    }
+
+    @Test
+    fun theToolCapAsksForAnAnswerWithoutSchemas() {
+        val calls = """[{"id":"c1","name":"clock","arguments":"{}"}]"""
+        val harness = harness(
+            script(
+                InferenceEvent.Token("Checking"),
+                InferenceEvent.Complete(
+                    finishReason = "STOP",
+                    promptTokens = 1,
+                    completionTokens = 1,
+                    durationMs = 20L,
+                    stats = InferenceStats(toolCallsJson = calls),
+                ),
+            ),
+            script(InferenceEvent.Token("It is afternoon."), complete()),
+            maxRounds = 1,
+        )
+        val node = harness.run(prompt = "what time is it")
+
+        assertEquals("It is afternoon.", node.text)
+        assertEquals(1, node.toolRounds.size)
+        assertEquals(2, harness.requests.size)
+        assertTrue(harness.requests[0].toolsJson!!.contains("clock"))
+        assertNull(harness.requests[1].toolsJson)
+        val messages = harness.requests[1].chatMessagesJson!!
+        assertTrue(messages.contains("Date:"))
+        assertTrue(messages.contains(ToolLoop.ANSWER_ONLY_LINE))
+        assertFalse(harness.requests[0].chatMessagesJson!!.contains(ToolLoop.ANSWER_ONLY_LINE))
+        val users = harness.tree.nodes.values.filter { it.sender == "USER" }
+        assertEquals(listOf("what time is it"), users.map { it.text })
+    }
+
+    @Test
+    fun theToolCapFillsABlankAnswerFromTheLastResult() {
+        val calls = """[{"id":"c1","name":"clock","arguments":"{}"}]"""
+        val harness = harness(
+            script(
+                InferenceEvent.Complete(
+                    finishReason = "STOP",
+                    promptTokens = 1,
+                    completionTokens = 1,
+                    durationMs = 20L,
+                    stats = InferenceStats(toolCallsJson = calls),
+                ),
+            ),
+            script(complete()),
+            maxRounds = 1,
+        )
+        val node = harness.run(prompt = "what time is it")
+
+        assertTrue(node.text.startsWith(ToolLoop.CAP_NOTICE))
+        assertTrue(node.text.contains("Date:"))
+        assertFalse(node.isGenerating)
+        assertEquals(1, node.toolRounds.size)
+        assertEquals(listOf(node.text), harness.completed)
+    }
+
+    @Test
+    fun theToolCapIgnoresAnotherCallAndStillAnswers() {
+        val calls = """[{"id":"c1","name":"clock","arguments":"{}"}]"""
+        val again = """[{"id":"c2","name":"calculator","arguments":"{\"expression\":\"1+1\"}"}]"""
+        val harness = harness(
+            script(
+                InferenceEvent.Complete(
+                    finishReason = "STOP",
+                    promptTokens = 1,
+                    completionTokens = 1,
+                    durationMs = 20L,
+                    stats = InferenceStats(toolCallsJson = calls),
+                ),
+            ),
+            script(
+                InferenceEvent.Complete(
+                    finishReason = "STOP",
+                    promptTokens = 1,
+                    completionTokens = 1,
+                    durationMs = 20L,
+                    stats = InferenceStats(toolCallsJson = again),
+                ),
+            ),
+            maxRounds = 1,
+        )
+        val node = harness.run(prompt = "what time is it")
+
+        assertEquals("clock", node.toolRounds.single().name)
+        assertTrue(node.text.startsWith(ToolLoop.CAP_NOTICE))
+        assertTrue(node.text.contains("Date:"))
+        assertEquals(2, harness.requests.size)
+        assertNull(harness.requests[1].toolsJson)
     }
 
     @Test
@@ -659,7 +755,19 @@ class StreamInferenceCharacterizationTest {
         if (end != null) throw end
     }
 
-    private fun harness(vararg scripts: Flow<InferenceEvent>): Harness = Harness(context, client, ArrayDeque(scripts.toList()))
+    private fun harness(vararg scripts: Flow<InferenceEvent>, maxRounds: Int = SpokeTools.DEFAULT_MAX_ROUNDS): Harness {
+        val ctx = if (maxRounds == SpokeTools.DEFAULT_MAX_ROUNDS) {
+            context
+        } else {
+            SpokeStreamContext(
+                tempFolder.newFolder("rounds-$maxRounds"),
+                ints = mapOf(SpokeTools.KEY_MAX_ROUNDS to maxRounds),
+                bools = mapOf(SpokeTools.KEY_MASTER to true),
+            )
+        }
+        val bound = if (ctx === context) client else BindXClient(ctx, service)
+        return Harness(ctx, bound, ArrayDeque(scripts.toList()))
+    }
 
     private fun textModel() = ModelOption(
         id = "qwen",
@@ -794,12 +902,33 @@ class StreamInferenceCharacterizationTest {
     }
 }
 
-private class SpokeStreamContext(private val dir: File) : android.app.Activity() {
-    override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = EmptySpokePrefs
+private class SpokeStreamContext(
+    private val dir: File,
+    private val ints: Map<String, Int> = emptyMap(),
+    private val bools: Map<String, Boolean> = emptyMap(),
+) : android.app.Activity() {
+    private val prefs: SharedPreferences = if (ints.isEmpty() && bools.isEmpty()) {
+        EmptySpokePrefs
+    } else {
+        MappedSpokePrefs(ints, bools)
+    }
+
+    override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = prefs
 
     override fun getCacheDir(): File = dir
 
     override fun getFilesDir(): File = dir
+}
+
+private class MappedSpokePrefs(
+    private val ints: Map<String, Int>,
+    private val bools: Map<String, Boolean>,
+) : SharedPreferences by EmptySpokePrefs {
+    override fun getInt(key: String?, defValue: Int): Int =
+        if (key == null) defValue else ints[key] ?: defValue
+
+    override fun getBoolean(key: String?, defValue: Boolean): Boolean =
+        if (key == null) defValue else bools[key] ?: defValue
 }
 
 private object EmptySpokePrefs : SharedPreferences {

@@ -194,6 +194,7 @@ open class InferenceCoordinator(internal val context: Context) {
             )
             try {
                 var executed = 0
+                var answerOnly = false
                 while (true) {
                     // A later tool round is not retried. A retry would run the same call again.
                     val maxAttempts = if (executed > 0 || stream.effectiveModality == Modality.TEXT_TO_IMAGE) {
@@ -217,7 +218,7 @@ open class InferenceCoordinator(internal val context: Context) {
                             delay(LlmRetryPolicy.delayMsBeforeRetry(retryIndex))
                         }
                         stream.prepareAttempt(conversationTree, aiNodeId)
-                        stream.prepareRequest()
+                        stream.prepareRequest(answerOnly)
                         val idleTimeoutMs = SpokeTurnWatch.idleTimeoutMs(stream.effectiveModality)
                         try {
                             openStream(client, stream.request).timeoutAfterIdle(idleTimeoutMs).collect { event ->
@@ -362,7 +363,8 @@ open class InferenceCoordinator(internal val context: Context) {
                             }
                             stream.onDisplayRefresh()
                             executed++
-                            if (executed >= stream.maxToolRounds) break
+                            // One more generation writes the answer. It does not count as a tool round.
+                            answerOnly = executed >= stream.maxToolRounds
                         }
                     }
                 }
