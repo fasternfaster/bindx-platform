@@ -54,6 +54,12 @@ class PictureToolsTest {
     @Test
     fun promptAndQuestionReadTheJsonField() {
         assertEquals("a red barn", PictureTools.promptOf("""{"prompt":"a red barn"}"""))
+        assertEquals("a red barn", PictureTools.imageDescription("draw a red barn"))
+        assertEquals("a red barn", PictureTools.imageDescription("create an image of a red barn"))
+        val image = model("img", Modality.TEXT_TO_IMAGE)
+        val drawn = PictureTools.imageRequest("draw a red barn", image, "s", null, null)
+        assertEquals("a red barn", drawn.prompt)
+        assertEquals(Modality.TEXT_TO_IMAGE, drawn.modality)
         assertEquals("what color", PictureTools.questionOf("""{"question":"what color"}"""))
         assertEquals("", PictureTools.promptOf("{}"))
         assertEquals("Generated an image for: a red barn", PictureTools.generatedResult("a red barn"))

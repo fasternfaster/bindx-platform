@@ -206,10 +206,10 @@ internal object SpokeTools {
         id = SpokeToolId.GENERATE_IMAGE,
         title = "Generate image",
         functionName = "generate_image",
-        description = "Draws a picture from a prompt by calling the installed image model. /image and /draw still work when typed. Offered only while an image model is installed. The engine unloads the text model or keeps both, using the existing memory policy.",
+        description = "Draws a picture by calling the installed image model. The prompt is the picture. The words draw and create an image are the request and stay out of the prompt. /image and /draw still work when typed. Offered only while an image model is installed. The engine unloads the text model or keeps both, using the existing memory policy.",
         touches = "Runs the image model and saves the picture in this chat. Does not change other files.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"prompt":{"type":"string","description":"What the picture should show."}},"required":["prompt"],"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{"prompt":{"type":"string","description":"The picture to generate. The words draw and create an image are the request and stay out of this text."}},"required":["prompt"],"additionalProperties":false}""",
         defaultEnabled = false,
     )
 

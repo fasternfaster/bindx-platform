@@ -2,6 +2,7 @@ package org.bindx.chat.tools
 
 import java.util.UUID
 import org.bindx.chat.engine.ConversationEngine
+import org.bindx.chat.routing.ImageGenTurn
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
@@ -49,6 +50,9 @@ internal object PictureTools {
 
     fun promptOf(arguments: String): String = fieldOrPlain(arguments, "prompt")
 
+    /** Picture text the image model receives. Leading request words stay out. */
+    fun imageDescription(prompt: String): String = ImageGenTurn.imageDescription(prompt)
+
     fun questionOf(arguments: String): String = fieldOrPlain(arguments, "question")
 
     /** A JSON object uses the named field. Anything else is the text itself. */
@@ -73,7 +77,7 @@ internal object PictureTools {
         sessionId = sessionId,
         parentSessionId = parentSessionId,
         branchId = branchId,
-        prompt = prompt,
+        prompt = imageDescription(prompt),
         modality = Modality.TEXT_TO_IMAGE,
         preferredModelId = model.id,
         allowWebApi = model.isCloud,

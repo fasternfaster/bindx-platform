@@ -146,7 +146,8 @@ internal object ToolRoundText {
             SpokeToolRunner.stringField(arguments, "url").orEmpty().ifBlank { arguments },
         )
         SpokeTools.WEB_REQUEST.functionName -> webRequestSummary(arguments)
-        SpokeTools.GENERATE_IMAGE.functionName -> oneLine(PictureTools.promptOf(arguments))
+        SpokeTools.GENERATE_IMAGE.functionName ->
+            oneLine(PictureTools.imageDescription(PictureTools.promptOf(arguments)))
         SpokeTools.ASK_PICTURE.functionName -> oneLine(PictureTools.questionOf(arguments))
         else -> oneLine(arguments)
     }

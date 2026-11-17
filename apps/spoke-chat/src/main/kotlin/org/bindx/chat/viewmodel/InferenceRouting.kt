@@ -407,7 +407,8 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
     )
 
     val cleanedPrompt = if (isImageGen) {
-        if (isImageSlash) ImageGenTurn.stripSlashPrefix(prompt) else prompt
+        val withoutSlash = if (isImageSlash) ImageGenTurn.stripSlashPrefix(prompt) else prompt
+        ImageGenTurn.imageDescription(withoutSlash)
     } else if (descriptions != null) {
         ConversationEngine.withPictureDescriptions(effectivePrompt, descriptions)
     } else {
@@ -528,9 +529,10 @@ internal suspend fun InferenceCoordinator.runGenerateImageTool(
     onActiveInferenceModality: ((String?) -> Unit)?,
     onHubParkingStatus: ((HubParkingStatus?) -> Unit)?,
 ): ToolRun {
-    if (prompt.isBlank()) return ToolRun(PictureTools.MISSING_PROMPT, error = true)
+    val picture = PictureTools.imageDescription(prompt)
+    if (picture.isBlank()) return ToolRun(PictureTools.MISSING_PROMPT, error = true)
     onActiveInferenceModality?.invoke(Modality.TEXT_TO_IMAGE)
-    val request = PictureTools.imageRequest(prompt, model, sessionId, parentSessionId, branchId)
+    val request = PictureTools.imageRequest(picture, model, sessionId, parentSessionId, branchId)
     var parking: HubParkingStatus? = null
     return try {
         val collected = collectGeneratedImage(
@@ -553,7 +555,7 @@ internal suspend fun InferenceCoordinator.runGenerateImageTool(
         if (uri.isNullOrBlank()) {
             ToolRun(collected.error ?: PictureTools.IMAGE_FAILED, error = true)
         } else {
-            ToolRun(PictureTools.generatedResult(prompt), error = false, imageUri = uri)
+            ToolRun(PictureTools.generatedResult(picture), error = false, imageUri = uri)
         }
     } catch (_: TimeoutCancellationException) {
         ToolRun("Image generation timed out.", error = true)

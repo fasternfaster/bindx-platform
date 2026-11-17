@@ -94,6 +94,10 @@ class ToolLoopTest {
             "POST https://example.com/v1/items",
             ToolRoundText.summary("web_request", """{"method":"POST","url":"https://example.com/v1/items"}"""),
         )
+        assertEquals(
+            "a red barn",
+            ToolRoundText.summary("generate_image", """{"prompt":"create an image of a red barn"}"""),
+        )
     }
 
     @Test

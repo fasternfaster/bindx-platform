@@ -131,7 +131,7 @@ class StreamInferenceCharacterizationTest {
     fun aGenerateImageCallSavesThePictureAndContinuesTheAnswer() {
         val src = tempFolder.newFile("hub.png")
         src.writeBytes(byteArrayOf(1, 2, 3, 4))
-        val calls = """[{"id":"c1","name":"generate_image","arguments":"{\"prompt\":\"a red barn\"}"}]"""
+        val calls = """[{"id":"c1","name":"generate_image","arguments":"{\"prompt\":\"create an image of a red barn\"}"}]"""
         val harness = harness(
             script(
                 InferenceEvent.Token("Drawing"),
@@ -479,6 +479,21 @@ class StreamInferenceCharacterizationTest {
         assertEquals("a cat", request.prompt)
         assertEquals(Modality.TEXT_TO_IMAGE, request.modality)
         assertNull(request.systemPrompt)
+    }
+
+    @Test
+    fun aDrawOrCreateImageRequestSendsOnlyThePicture() {
+        val draw = harness(script(InferenceEvent.Error(500, "later")))
+        draw.run(prompt = "draw a red barn", models = listOf(textModel(), imageModel()))
+        assertEquals("a red barn", draw.requests.single().prompt)
+        assertEquals(Modality.TEXT_TO_IMAGE, draw.requests.single().modality)
+
+        val created = harness(script(InferenceEvent.Error(500, "later")))
+        created.run(
+            prompt = "create an image of a red barn at dusk",
+            models = listOf(textModel(), imageModel()),
+        )
+        assertEquals("a red barn at dusk", created.requests.single().prompt)
     }
 
     @Test
