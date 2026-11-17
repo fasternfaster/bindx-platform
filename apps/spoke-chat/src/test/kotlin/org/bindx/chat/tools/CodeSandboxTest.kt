@@ -1,6 +1,7 @@
 package org.bindx.chat.tools
 
 import java.io.File
+import org.bindx.chat.sandbox.CodeSandboxHost
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -141,6 +142,22 @@ class CodeSandboxTest {
         assertTrue(manifest.contains("""android:exported="false""""))
         assertTrue(manifest.contains("""android:isolatedProcess="true""""))
         assertTrue(manifest.contains("""android:process=":code_sandbox""""))
+    }
+
+    @Test
+    fun hostRunsAProgramAfterTheInterpreterIsLoaded() {
+        val python = CodeResult.decode(
+            CodeSandboxHost.execute(CodeJob(CodeJob.PYTHON, "print(6*7)", emptyList()).encode()),
+        )
+        assertFalse(python.text, python.error)
+        assertTrue(python.text.contains("42"))
+        val javascript = CodeResult.decode(
+            CodeSandboxHost.execute(
+                CodeJob(CodeJob.JAVASCRIPT, "console.log(String(6*7))", emptyList()).encode(),
+            ),
+        )
+        assertFalse(javascript.text, javascript.error)
+        assertTrue(javascript.text.contains("42"))
     }
 
     @Test

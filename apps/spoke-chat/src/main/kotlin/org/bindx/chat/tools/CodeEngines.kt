@@ -1,9 +1,11 @@
 package org.bindx.chat.tools
 
+import io.roastedroot.quickjs4j.core.Engine
 import io.roastedroot.quickjs4j.core.Runner
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import org.json.JSONObject
+import run.endive.log.BasicLogger
 import run.endive.runtime.ExecutionCompletedException
 import run.endive.runtime.HostFunction
 import run.endive.runtime.ImportValues
@@ -47,6 +49,16 @@ internal object CodeEngines : CodeSandbox {
         Parser.parse(bytes)
     }
 
+    /**
+     * Loads MicroPython. The sandbox calls this before it records resident memory,
+     * so the parse is not counted as the program's growth.
+     */
+    fun loadInterpreter(language: String) {
+        if (language == CodeJob.PYTHON) loadPythonModule()
+    }
+
+    private fun loadPythonModule(): WasmModule = pythonModule
+
     override fun run(job: CodeJob): CodeResult {
         val result = when (job.language) {
             CodeJob.JAVASCRIPT -> javascript(job)
@@ -58,7 +70,10 @@ internal object CodeEngines : CodeSandbox {
 
     private fun javascript(job: CodeJob): CodeResult {
         return try {
+            // Android has no System.getLogger. The default engine logger calls it and the process dies.
+            val engine = Engine.builder().withLogger(BasicLogger()).build()
             Runner.builder()
+                .withEngine(engine)
                 .withTimeoutMs(CodeLimits.TIMEOUT_MS)
                 .withCompilationTimeoutMs(CodeLimits.TIMEOUT_MS)
                 .build()

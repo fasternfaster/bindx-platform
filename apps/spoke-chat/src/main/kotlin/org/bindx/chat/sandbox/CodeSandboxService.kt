@@ -39,6 +39,14 @@ internal object CodeSandboxHost {
     fun execute(jobJson: String): String {
         val job = CodeJob.decode(jobJson)
             ?: return CodeResult("The sandbox request was not valid.", error = true).encode()
+        val failed = runCatching { CodeEngines.loadInterpreter(job.language) }.exceptionOrNull()
+        if (failed != null) {
+            val detail = failed.message?.lineSequence()?.firstOrNull().orEmpty()
+            return CodeResult(
+                CodeLimits.cap(detail.ifBlank { "The program could not be run." }),
+                error = true,
+            ).encode()
+        }
         val start = System.currentTimeMillis()
         val baseline = CodeLimits.liveRssKb()
         val result = AtomicReference<CodeResult?>(null)
