@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,9 +49,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import org.bindx.chat.tools.PictureAvailability
 import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
 import org.bindx.chat.tools.SafWorkspace
+import org.bindx.chat.tools.SchemaDelivery
 import org.bindx.chat.tools.SpokeTool
 import org.bindx.chat.tools.SpokeToolId
 import org.bindx.chat.tools.SpokeToolSettings
@@ -60,7 +63,8 @@ import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 
 /**
  * Tools block in Chat & Model Settings. Each tool is a name, an info icon, and a switch.
- * The row has no subtitle. The info icon holds what the tool does.
+ * The row has no subtitle. The info icon holds what the tool does, and how this model receives it.
+ * An amber mark appears when the loaded model does not get the full schema.
  */
 @Composable
 internal fun ToolsSettingsSection(
@@ -71,9 +75,15 @@ internal fun ToolsSettingsSection(
     onWriteRememberedFacts: (List<RememberedFactDraft>) -> Unit,
     onChooseWorkspace: () -> Unit,
     onClearWorkspace: () -> Unit,
+    modelLoaded: Boolean = false,
+    contextTokens: Int = 0,
+    localModel: Boolean = false,
+    factsInPrompt: Boolean = false,
+    pictures: PictureAvailability = PictureAvailability(),
 ) {
     var infoTitle by remember { mutableStateOf<String?>(null) }
     var infoBody by remember { mutableStateOf("") }
+    var infoReason by remember { mutableStateOf<String?>(null) }
     var roundsText by remember(settings.maxRounds) { mutableStateOf(settings.maxRounds.toString()) }
     var editingFacts by remember { mutableStateOf(false) }
     var explainingWeb by remember { mutableStateOf(false) }
@@ -112,6 +122,7 @@ internal fun ToolsSettingsSection(
             onInfo = {
                 infoTitle = "Max tool rounds"
                 infoBody = SpokeTools.ROUNDS_INFO
+                infoReason = null
             },
             onRoundsText = { digits ->
                 roundsText = digits
@@ -120,14 +131,26 @@ internal fun ToolsSettingsSection(
             },
         )
         SpokeTools.CATALOG.filter { !it.leavesPhone && !it.needsWorkspace }.forEach { tool ->
+            val delivery = contextDelivery(
+                tool,
+                settings,
+                toolsSupported,
+                modelLoaded,
+                contextTokens,
+                localModel,
+                factsInPrompt,
+                pictures,
+            )
             ToolRow(
                 tool = tool,
                 checked = SpokeTools.enabled(settings, tool.id),
                 enabled = toolsSupported,
+                contextMark = contextMarkLabel(delivery),
                 onCheckedChange = { onSettingsChange(SpokeTools.withEnabled(settings, tool.id, it)) },
                 onInfo = {
                     infoTitle = tool.title
-                    infoBody = tool.infoBody()
+                    infoBody = SpokeTools.infoWithContext(tool, delivery)
+                    infoReason = omissionNote(tool, settings, delivery, factsInPrompt, contextTokens, localModel)
                 },
                 onEditFacts = if (tool.id == SpokeToolId.REMEMBER) {
                     {
@@ -157,18 +180,31 @@ internal fun ToolsSettingsSection(
             onInfo = {
                 infoTitle = "Workspace"
                 infoBody = SpokeTools.WORKSPACE_INFO
+                infoReason = null
             },
         )
         SpokeTools.CATALOG.filter { it.needsWorkspace }.forEach { tool ->
+            val delivery = contextDelivery(
+                tool,
+                settings,
+                toolsSupported,
+                modelLoaded,
+                contextTokens,
+                localModel,
+                factsInPrompt,
+                pictures,
+            )
             ToolRow(
                 tool = tool,
                 checked = SpokeTools.saved(settings, tool.id),
                 enabled = toolsSupported && settings.workspaceUri.isNotBlank(),
                 indent = true,
+                contextMark = contextMarkLabel(delivery),
                 onCheckedChange = { onSettingsChange(SpokeTools.withEnabled(settings, tool.id, it)) },
                 onInfo = {
                     infoTitle = tool.title
-                    infoBody = tool.infoBody()
+                    infoBody = SpokeTools.infoWithContext(tool, delivery)
+                    infoReason = omissionNote(tool, settings, delivery, factsInPrompt, contextTokens, localModel)
                 },
             )
         }
@@ -187,18 +223,31 @@ internal fun ToolsSettingsSection(
             onInfo = {
                 infoTitle = "Web access"
                 infoBody = SpokeTools.WEB_ACCESS_INFO
+                infoReason = null
             },
         )
         SpokeTools.CATALOG.filter { it.leavesPhone }.forEach { tool ->
+            val delivery = contextDelivery(
+                tool,
+                settings,
+                toolsSupported,
+                modelLoaded,
+                contextTokens,
+                localModel,
+                factsInPrompt,
+                pictures,
+            )
             ToolRow(
                 tool = tool,
                 checked = SpokeTools.saved(settings, tool.id),
                 enabled = toolsSupported && settings.webAccess,
                 indent = true,
+                contextMark = contextMarkLabel(delivery),
                 onCheckedChange = { onSettingsChange(SpokeTools.withEnabled(settings, tool.id, it)) },
                 onInfo = {
                     infoTitle = tool.title
-                    infoBody = tool.infoBody()
+                    infoBody = SpokeTools.infoWithContext(tool, delivery)
+                    infoReason = omissionNote(tool, settings, delivery, factsInPrompt, contextTokens, localModel)
                 },
             )
         }
@@ -234,7 +283,15 @@ internal fun ToolsSettingsSection(
             onDismissRequest = { infoTitle = null },
             containerColor = Color(0xFF2A2A2A),
             title = { Text(title, color = Color.White, fontWeight = FontWeight.Medium) },
-            text = { Text(infoBody, color = Color(0xFFDDDDDD), fontSize = 14.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(infoBody, color = Color(0xFFDDDDDD), fontSize = 14.sp)
+                    val reason = infoReason
+                    if (reason != null) {
+                        Text(reason, color = Color(0xFFFFB74D), fontSize = 14.sp)
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(onClick = { infoTitle = null }) {
                     Text("Close", color = Color(0xFF64B5F6))
@@ -377,6 +434,41 @@ private fun WebAccessRow(
     }
 }
 
+private fun contextDelivery(
+    tool: SpokeTool,
+    settings: SpokeToolSettings,
+    toolsSupported: Boolean,
+    modelLoaded: Boolean,
+    contextTokens: Int,
+    localModel: Boolean,
+    factsInPrompt: Boolean,
+    pictures: PictureAvailability,
+): SchemaDelivery? = SpokeTools.contextDelivery(
+    tool,
+    settings,
+    toolsSupported,
+    pictures,
+    factsInPrompt,
+    contextTokens,
+    localModel,
+    modelLoaded,
+)
+
+private fun omissionNote(
+    tool: SpokeTool,
+    settings: SpokeToolSettings,
+    delivery: SchemaDelivery?,
+    factsInPrompt: Boolean,
+    contextTokens: Int,
+    localModel: Boolean,
+): String? {
+    if (delivery != SchemaDelivery.OMITTED) return null
+    return SpokeTools.omissionReason(tool, settings, factsInPrompt, contextTokens, localModel)
+}
+
+private fun contextMarkLabel(delivery: SchemaDelivery?): String? =
+    delivery?.takeIf { SpokeTools.showsContextMark(it) }?.let { SpokeTools.contextMark(it) }
+
 @Composable
 private fun ToolRow(
     tool: SpokeTool,
@@ -385,6 +477,7 @@ private fun ToolRow(
     onCheckedChange: (Boolean) -> Unit,
     onInfo: () -> Unit,
     indent: Boolean = false,
+    contextMark: String? = null,
     onEditFacts: (() -> Unit)? = null,
 ) {
     Row(
@@ -394,6 +487,16 @@ private fun ToolRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         InfoLabel(tool.title, "About ${tool.title}", onInfo)
+        if (contextMark != null) {
+            IconButton(onClick = onInfo, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Filled.Warning,
+                    contentDescription = contextMark,
+                    tint = Color(0xFFFFB74D),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
         if (onEditFacts != null) {
             IconButton(onClick = onEditFacts, modifier = Modifier.size(32.dp)) {
                 Icon(

@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.tools.SpokeToolSettings
+import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.ui.statuschrome.ModelStatusParkingStrip
 import org.bindx.chat.ui.statuschrome.ResidentModalitySlot
 
@@ -61,9 +62,7 @@ fun ChatTopAppBar(
                 horizontalArrangement = Arrangement.Center,
             ) {
                 Box {
-                    val armed = toolSettings?.let {
-                        it.categoryWorkspace || it.categoryWeb || it.categoryCode
-                    } == true
+                    val armed = toolSettings?.let { SpokeTools.anyCategoryOn(it) } == true
                     IconButton(
                         onClick = onToolboxClick,
                         modifier = Modifier.size(40.dp),

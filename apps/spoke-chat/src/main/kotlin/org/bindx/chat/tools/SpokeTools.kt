@@ -87,6 +87,13 @@ data class PictureAvailability(
     val visionModelSelected: Boolean = false,
 )
 
+/** How the loaded model receives one enabled tool. */
+internal enum class SchemaDelivery {
+    FULL,
+    COMPACT,
+    OMITTED,
+}
+
 /** Schema for the model, and the longer text the info icon shows. */
 internal data class SpokeTool(
     val id: SpokeToolId,
@@ -212,7 +219,7 @@ internal object SpokeTools {
         id = SpokeToolId.RECALL_ALL,
         title = "Recall all",
         functionName = "recall_all",
-        userDescription = "Lists every saved fact. Takes no arguments.",
+        userDescription = "Lists every saved fact. No name is required.",
         modelDescription = "Call this before you answer when the user asks about themselves, who they are, their past, or what you know about them. Also call this when they ask what you remember. Lists every saved fact. No arguments.",
         compactSignature = "recall_all()",
         touches = "Reads the saved-fact file. Changes nothing.",
@@ -454,28 +461,36 @@ internal object SpokeTools {
     fun toolsIn(category: ToolboxCategory): List<SpokeTool> =
         CATALOG.filter { toolboxCategory(it.id) == category }
 
-    fun categoryOn(settings: SpokeToolSettings, category: ToolboxCategory): Boolean = when (category) {
-        ToolboxCategory.WORKSPACE -> settings.categoryWorkspace
-        ToolboxCategory.WEB -> settings.categoryWeb
-        ToolboxCategory.CODE -> settings.categoryCode
-    }
+    /** A category is on when one of its tools is on. The badge and the settings switches are one choice. */
+    fun categoryOn(settings: SpokeToolSettings, category: ToolboxCategory): Boolean =
+        toolsIn(category).any { saved(settings, it.id) }
 
-    fun withCategory(settings: SpokeToolSettings, category: ToolboxCategory, on: Boolean): SpokeToolSettings =
-        when (category) {
-            ToolboxCategory.WORKSPACE -> settings.copy(categoryWorkspace = on)
-            ToolboxCategory.WEB -> settings.copy(categoryWeb = on)
-            ToolboxCategory.CODE -> settings.copy(categoryCode = on)
+    /** Turning a category on turns its tools on. Turning it off turns those tools off. */
+    fun withCategory(settings: SpokeToolSettings, category: ToolboxCategory, on: Boolean): SpokeToolSettings {
+        val switched = toolsIn(category).fold(settings) { acc, tool ->
+            withEnabled(acc, tool.id, on)
         }
+        return syncCategories(switched)
+    }
 
     /** The Tools badge is on only when Workspace, Web, and Code are all on. */
     fun allCategoriesOn(settings: SpokeToolSettings): Boolean =
-        settings.categoryWorkspace && settings.categoryWeb && settings.categoryCode
+        ToolboxCategory.entries.all { categoryOn(settings, it) }
+
+    fun anyCategoryOn(settings: SpokeToolSettings): Boolean =
+        ToolboxCategory.entries.any { categoryOn(settings, it) }
 
     fun withAllCategories(settings: SpokeToolSettings, on: Boolean): SpokeToolSettings =
-        settings.copy(categoryWorkspace = on, categoryWeb = on, categoryCode = on)
+        ToolboxCategory.entries.fold(settings) { acc, category -> withCategory(acc, category, on) }
 
     fun normalize(settings: SpokeToolSettings): SpokeToolSettings =
-        settings.copy(maxRounds = clampRounds(settings.maxRounds))
+        syncCategories(settings.copy(maxRounds = clampRounds(settings.maxRounds)))
+
+    private fun syncCategories(settings: SpokeToolSettings): SpokeToolSettings = settings.copy(
+        categoryWorkspace = categoryOn(settings, ToolboxCategory.WORKSPACE),
+        categoryWeb = categoryOn(settings, ToolboxCategory.WEB),
+        categoryCode = categoryOn(settings, ToolboxCategory.CODE),
+    )
 
     /** A local model at or under this window keeps Calculator and skips Python for that turn. */
     const val SMALL_CONTEXT = 16_384
@@ -486,7 +501,7 @@ internal object SpokeTools {
      * On a local model, Python and JavaScript are not both offered. Python wins when
      * both switches are on, and it takes Calculator's place. At or under [SMALL_CONTEXT],
      * that turn keeps Calculator and omits Python.
-     * A toolbox category that is off keeps its tools out, even when their own switches are on.
+     * A toolbox category is on when one of its tools is on, and that is the same choice as the badge.
      */
     fun offered(
         settings: SpokeToolSettings,
@@ -531,6 +546,93 @@ internal object SpokeTools {
                 else -> true
             }
         }
+    }
+
+    /**
+     * How [tool] reaches the loaded model, or null when this row is not a context decision.
+     * Null covers no loaded model, the master switch off, a template that cannot call tools,
+     * a switch that is off, and a category, web, workspace, or picture gate.
+     * [compactNames] are tools the model receives only as a compact signature on `use_extra_tool`.
+     * That set is empty until tool tiers. Saved switches are not changed.
+     */
+    fun contextDelivery(
+        tool: SpokeTool,
+        settings: SpokeToolSettings,
+        templateSupportsTools: Boolean,
+        pictures: PictureAvailability = PictureAvailability(),
+        factsInPrompt: Boolean = false,
+        contextTokens: Int = 0,
+        localModel: Boolean = false,
+        modelLoaded: Boolean = false,
+        compactNames: Set<String> = emptySet(),
+    ): SchemaDelivery? {
+        if (!modelLoaded || !templateSupportsTools || !settings.master) return null
+        if (!saved(settings, tool.id)) return null
+        val category = toolboxCategory(tool.id)
+        if (category != null && !categoryOn(settings, category)) return null
+        if (tool.leavesPhone && !settings.webAccess) return null
+        if (tool.needsWorkspace && settings.workspaceUri.isBlank()) return null
+        val included = offered(
+            settings,
+            templateSupportsTools = true,
+            pictures,
+            factsInPrompt,
+            contextTokens,
+            localModel,
+        ).any { it.id == tool.id }
+        if (!included) {
+            if (tool.id == SpokeToolId.GENERATE_IMAGE || tool.id == SpokeToolId.ASK_PICTURE) return null
+            return SchemaDelivery.OMITTED
+        }
+        if (tool.functionName in compactNames) return SchemaDelivery.COMPACT
+        return SchemaDelivery.FULL
+    }
+
+    /** The info dialog sentence for how this model receives the tool. */
+    fun contextMark(delivery: SchemaDelivery): String = when (delivery) {
+        SchemaDelivery.FULL ->
+            "This model is given the full instructions for how to call this tool."
+        SchemaDelivery.COMPACT ->
+            "This model is given only a one-line signature for this tool. It calls the tool by name through Use extra tool."
+        SchemaDelivery.OMITTED ->
+            "This model is not offered this tool for the current chat. The switch stays where you set it."
+    }
+
+    /**
+     * Why an omitted tool is left out, in the words the info dialog shows in amber.
+     * Null when this tool is not omitted for context.
+     */
+    fun omissionReason(
+        tool: SpokeTool,
+        settings: SpokeToolSettings,
+        factsInPrompt: Boolean = false,
+        contextTokens: Int = 0,
+        localModel: Boolean = false,
+    ): String? {
+        if (factsInPrompt && (tool.id == SpokeToolId.RECALL_ALL || tool.id == SpokeToolId.RECALL_ITEM)) {
+            return "Your saved facts are short enough to include with every message, so this model already has them and does not need to look them up. Remember can still save a new fact, and Forget can still delete one. If the list grows too long to include, Recall all and Recall item are offered again."
+        }
+        val pythonOn = settings.runPython && categoryOn(settings, ToolboxCategory.CODE)
+        if (!pythonOn) return null
+        if (tool.id == SpokeToolId.RUN_PYTHON && localModel && contextTokens <= SMALL_CONTEXT) {
+            return "This on-device model's context window is 16k or smaller. That is how much text it can hold in one chat. Python is left out so Calculator can stay. A model with a larger context window offers Python instead."
+        }
+        if (tool.id == SpokeToolId.RUN_JAVASCRIPT && localModel) {
+            return "An on-device model is offered one code tool. Python is turned on, so JavaScript is left out. Turn Python off to offer JavaScript."
+        }
+        val pythonOffered = if (localModel) contextTokens > SMALL_CONTEXT else true
+        if (tool.id == SpokeToolId.CALCULATOR && pythonOffered) {
+            return "Python is offered for this model, and it can do this math, so Calculator is left out. Turn Python off to offer Calculator again."
+        }
+        return null
+    }
+
+    /** The row icon is for a schema this model does not receive in full. */
+    fun showsContextMark(delivery: SchemaDelivery): Boolean = delivery != SchemaDelivery.FULL
+
+    fun infoWithContext(tool: SpokeTool, delivery: SchemaDelivery?): String {
+        if (delivery == null) return tool.infoBody()
+        return tool.infoBody() + "\n\n" + contextMark(delivery)
     }
 
     /** The stored switch, including a web tool whose gate is off. */

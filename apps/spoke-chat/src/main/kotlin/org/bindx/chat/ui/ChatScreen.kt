@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
+import org.bindx.chat.tools.PictureTools
 import org.bindx.chat.ui.components.*
 import org.bindx.chat.ui.statuschrome.rememberSpokeParkingSlots
 import org.bindx.chat.viewmodel.ChatViewModel
@@ -822,6 +823,7 @@ fun ChatScreen(
 
                 // Full-screen settings.
                 if (viewModel.showSettingsSheet) {
+                    val textModel = viewModel.selectedTextModel
                     ChatSettingsSheet(
                         showMetrics = viewModel.showMetrics,
                         onShowMetricsChange = { viewModel.updateMetrics(it) },
@@ -842,6 +844,15 @@ fun ChatScreen(
                         onWriteRememberedFacts = { viewModel.writeRememberedFacts(it) },
                         onChooseWorkspace = onChooseWorkspace,
                         onClearWorkspace = { viewModel.clearWorkspace() },
+                        modelLoaded = textModel != null,
+                        contextTokens = textModel?.contextWindow ?: 0,
+                        localModel = textModel != null && !textModel.isCloud,
+                        factsInPrompt = viewModel.factsInPrompt,
+                        pictures = PictureTools.availability(
+                            viewModel.availableModels,
+                            textModel,
+                            viewModel.selectedVisionModelId,
+                        ),
                         onDismiss = { viewModel.showSettingsSheet = false },
                     )
                 }

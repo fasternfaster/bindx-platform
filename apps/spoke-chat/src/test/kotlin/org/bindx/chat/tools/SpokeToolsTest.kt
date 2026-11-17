@@ -166,7 +166,7 @@ class SpokeToolsTest {
     }
 
     @Test
-    fun toolboxCategoriesDefaultOffAndGateTheirTools() {
+    fun toolboxCategoriesFollowTheirToolSwitches() {
         val armed = SpokeToolSettings(
             master = true,
             webAccess = true,
@@ -186,26 +186,27 @@ class SpokeToolsTest {
             askPicture = true,
         )
         val pictures = PictureAvailability(imageModelInstalled = true, visionModelSelected = true)
-        val held = names(armed, pictures)
-        assertEquals(
-            listOf("clock", "calculator", "search_chat", "remember", "generate_image", "ask_about_picture"),
-            held,
-        )
+        val offered = names(armed, pictures)
+        assertTrue(offered.contains("read_file"))
+        assertTrue(offered.contains("web_search"))
+        assertTrue(offered.contains("run_python"))
+        assertTrue(offered.contains("run_javascript"))
+        assertFalse(offered.contains("calculator"))
         assertTrue(armed.readFile)
         assertTrue(armed.webSearch)
         assertTrue(armed.runPython)
-        val workspace = names(SpokeTools.withCategory(armed, ToolboxCategory.WORKSPACE, true), pictures)
-        assertTrue(workspace.contains("read_file"))
-        assertTrue(workspace.contains("edit_file"))
-        assertFalse(workspace.contains("web_search"))
-        assertFalse(workspace.contains("run_python"))
-        val web = names(armed.copy(categoryWeb = true), pictures)
-        assertTrue(web.contains("web_search"))
-        assertTrue(web.contains("open_page"))
-        assertTrue(web.contains("web_request"))
-        assertFalse(web.contains("read_file"))
+        val workspace = names(SpokeTools.withCategory(armed, ToolboxCategory.WORKSPACE, false), pictures)
+        assertFalse(workspace.contains("read_file"))
+        assertFalse(workspace.contains("edit_file"))
+        assertTrue(workspace.contains("web_search"))
+        assertTrue(workspace.contains("run_python"))
+        val web = names(SpokeTools.withCategory(armed, ToolboxCategory.WEB, false), pictures)
+        assertFalse(web.contains("web_search"))
+        assertFalse(web.contains("open_page"))
+        assertFalse(web.contains("web_request"))
+        assertTrue(web.contains("read_file"))
         val code = SpokeTools.offered(
-            armed.copy(categoryCode = true),
+            SpokeTools.withCategory(armed, ToolboxCategory.CODE, true),
             templateSupportsTools = true,
             pictures = pictures,
             contextTokens = 32_768,
@@ -243,14 +244,41 @@ class SpokeToolsTest {
             "Generate image",
             "Ask about a picture",
         ).forEach { title -> assertFalse(listed.contains(title)) }
-        assertFalse(SpokeTools.allCategoriesOn(armed))
+        assertTrue(SpokeTools.allCategoriesOn(armed))
         val every = SpokeTools.withAllCategories(armed, true)
         assertTrue(SpokeTools.allCategoriesOn(every))
+        assertTrue(every.runJavascript && every.webSearch && every.readFile)
         assertTrue(names(every, pictures).contains("read_file"))
         assertTrue(names(every, pictures).contains("web_search"))
         val none = SpokeTools.withAllCategories(every, false)
         assertFalse(none.categoryWorkspace || none.categoryWeb || none.categoryCode)
+        assertFalse(none.runPython || none.webSearch || none.readFile)
+        assertTrue(none.calculator)
         assertFalse(names(none, pictures).contains("read_file"))
+    }
+
+    @Test
+    fun aSettingsSwitchAndItsToolboxCategoryAreTheSameChoice() {
+        val off = SpokeToolSettings(master = true)
+        val python = SpokeTools.normalize(SpokeTools.withEnabled(off, SpokeToolId.RUN_PYTHON, true))
+        assertTrue(python.runPython)
+        assertTrue(python.categoryCode)
+        assertFalse(python.runJavascript)
+        assertTrue(SpokeTools.categoryOn(python, ToolboxCategory.CODE))
+        val both = SpokeTools.withCategory(python, ToolboxCategory.CODE, true)
+        assertTrue(both.runJavascript && both.runPython && both.categoryCode)
+        val javascript = SpokeTools.normalize(SpokeTools.withEnabled(both, SpokeToolId.RUN_PYTHON, false))
+        assertTrue(javascript.runJavascript && javascript.categoryCode)
+        assertFalse(javascript.runPython)
+        val cleared = SpokeTools.withCategory(both, ToolboxCategory.CODE, false)
+        assertFalse(cleared.runJavascript || cleared.runPython || cleared.categoryCode)
+        val stale = SpokeToolSettings(master = true, runPython = true, categoryCode = false)
+        assertTrue(SpokeTools.categoryOn(stale, ToolboxCategory.CODE))
+        val web = SpokeTools.withCategory(off, ToolboxCategory.WEB, true)
+        assertTrue(web.webSearch && web.openPage && web.webRequest && web.categoryWeb)
+        assertFalse(web.webAccess)
+        val folder = SpokeTools.withCategory(off, ToolboxCategory.WORKSPACE, true)
+        assertTrue(folder.listFolder && folder.readFile && folder.editFile && folder.categoryWorkspace)
     }
 
     private fun names(settings: SpokeToolSettings, pictures: PictureAvailability = PictureAvailability()): List<String> =

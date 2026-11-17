@@ -41,6 +41,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.chat.tools.PictureAvailability
 import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
 import org.bindx.chat.tools.SpokeToolSettings
@@ -71,6 +72,11 @@ internal fun ChatSettingsSheet(
     onWriteRememberedFacts: (List<RememberedFactDraft>) -> Unit = {},
     onChooseWorkspace: () -> Unit = {},
     onClearWorkspace: () -> Unit = {},
+    modelLoaded: Boolean = false,
+    contextTokens: Int = 0,
+    localModel: Boolean = false,
+    factsInPrompt: Boolean = false,
+    pictures: PictureAvailability = PictureAvailability(),
     onDismiss: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
@@ -168,6 +174,11 @@ internal fun ChatSettingsSheet(
                         onWriteRememberedFacts = onWriteRememberedFacts,
                         onChooseWorkspace = onChooseWorkspace,
                         onClearWorkspace = onClearWorkspace,
+                        modelLoaded = modelLoaded,
+                        contextTokens = contextTokens,
+                        localModel = localModel,
+                        factsInPrompt = factsInPrompt,
+                        pictures = pictures,
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))

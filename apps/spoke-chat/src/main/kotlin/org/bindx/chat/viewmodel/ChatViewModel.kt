@@ -355,6 +355,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var toolsSupported: Boolean by mutableStateOf(true)
         private set
 
+    /** True when the saved fact list is short enough to sit in the system prompt. */
+    var factsInPrompt: Boolean by mutableStateOf(false)
+        private set
+
     // Capability Dialog - explicit types
     var missingCapabilityModality: String? by mutableStateOf<String?>(null)
     var missingCapabilityReason: String? by mutableStateOf<String?>(null)
@@ -1105,6 +1109,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     internal fun writeRememberedFacts(drafts: List<RememberedFactDraft>) {
         rememberedFacts().replaceAll(drafts, LocalDate.now().toString())
+        refreshFactsInPrompt()
     }
 
     private fun rememberedFacts(): RememberedFacts =
@@ -1112,7 +1117,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openSettings() {
         refreshToolsSupported()
+        refreshFactsInPrompt()
         showSettingsSheet = true
+    }
+
+    private fun refreshFactsInPrompt() {
+        factsInPrompt = rememberedFacts().promptBlock() != null
     }
 
     /** The Tools rows disable only when a resident template reports that it cannot call tools. */
