@@ -96,7 +96,7 @@ static bool resolveDiffusionStageFiles(const std::string& metadataJson, Diffusio
         filesPos = metadataJson.find("\"model_files\"");
     }
     if (filesPos == std::string::npos) {
-        error = "bindx.json has no entry_points or model_files";
+        error = "manifest has no entry_points or model_files";
         return false;
     }
     static const std::regex entryPointVal(":\\s*\"([^\"/\\\\]+\\.bin)\"");

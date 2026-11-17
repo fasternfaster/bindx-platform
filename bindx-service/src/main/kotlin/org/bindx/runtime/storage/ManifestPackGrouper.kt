@@ -224,15 +224,7 @@ internal object ManifestPackGrouper {
             }
 
             val complete = missing.isEmpty()
-            val directoryUri = when {
-                manifestFile.uriString.contains("://") && manifestFile.uriString.contains("/") -> {
-                    manifestFile.uriString.substringBeforeLast('/')
-                }
-
-                else -> {
-                    manifestFile.uriString.substringBeforeLast('\\').substringBeforeLast('/')
-                }
-            }
+            val directoryUri = ModelFolderUris.parentDirectoryUri(manifestFile.uriString)
             val totalSize = inside.sumOf { it.length }
 
             val info = ManifestPackInfo(

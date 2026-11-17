@@ -44,7 +44,7 @@ internal object EpContextFolderGrouper {
                 dirKey = root,
                 folderName = root.substringAfterLast('/'),
                 kind = kind,
-                directoryUri = kindFile.uriString.substringBeforeLast('/'),
+                directoryUri = ModelFolderUris.parentDirectoryUri(kindFile.uriString),
                 totalSize = inside.sumOf { it.length },
                 missing = missing,
                 componentUris = inside.map { it.uriString }.toSet(),

@@ -204,4 +204,29 @@ internal object ModelFolderUris {
         val lastSlash = decoded.lastIndexOf('/')
         return if (lastSlash > 0) decoded.substring(0, lastSlash) else ""
     }
+
+    /**
+     * Folder URI for one scanned file.
+     *
+     * A storage-framework document id percent-encodes its slashes
+     * (`primary%3A…%2Ffolder%2Ffile.bin`). Cutting on the raw `/` stops at `/document`,
+     * so every pack in the tree was stored as the same URI. Drop the file segment of the
+     * document id and leave the encoding intact.
+     */
+    fun parentDirectoryUri(uriOrPath: String): String {
+        val trimmed = uriOrPath.trim().trimEnd('/', '\\')
+        if (trimmed.isEmpty()) return trimmed
+        val marker = "/document/"
+        val documentAt = trimmed.lastIndexOf(marker)
+        if (documentAt >= 0) {
+            val docId = trimmed.substring(documentAt + marker.length)
+            val cut = docId.lowercase().lastIndexOf("%2f")
+            if (cut > 0) {
+                return trimmed.substring(0, documentAt + marker.length) + docId.substring(0, cut)
+            }
+        }
+        val slash = maxOf(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
+        if (slash <= 0) return trimmed
+        return trimmed.substring(0, slash)
+    }
 }

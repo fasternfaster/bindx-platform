@@ -387,7 +387,7 @@ internal object ScannedModelAssembler {
 
             val bundleUriString =
                 if (genieFile.uriString.endsWith("genie_config.json", ignoreCase = true)) {
-                    genieFile.uriString.substringBeforeLast('/')
+                    ModelFolderUris.parentDirectoryUri(genieFile.uriString)
                 } else {
                     genieFile.uriString
                 }

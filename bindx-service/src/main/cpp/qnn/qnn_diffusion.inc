@@ -21,15 +21,26 @@
 
         __android_log_print(ANDROID_LOG_INFO, TAG, "Loading QNN Stable Diffusion model from directory: %s", dir.c_str());
 
+        // bindx.json is the directory envelope. Packs installed before that file existed
+        // still describe the three graphs in metadata.json model_files.
+        auto readDiffusionManifest = [](const std::string& path, std::string& out) -> bool {
+            std::ifstream in(path);
+            if (!in.is_open()) return false;
+            out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            return !out.empty();
+        };
         std::string metadataJson;
-        {
-            std::ifstream metaIn(dir + "/bindx.json");
-            if (!metaIn.is_open()) {
-                __android_log_print(ANDROID_LOG_ERROR, TAG, "Missing bindx.json in %s", dir.c_str());
+        std::string manifestName;
+        if (!readDiffusionManifest(dir + "/bindx.json", metadataJson)) {
+            if (!readDiffusionManifest(dir + "/metadata.json", metadataJson)) {
+                __android_log_print(ANDROID_LOG_ERROR, TAG, "Missing bindx.json or metadata.json in %s", dir.c_str());
                 return false;
             }
-            metadataJson.assign((std::istreambuf_iterator<char>(metaIn)), std::istreambuf_iterator<char>());
+            manifestName = "metadata.json";
+        } else {
+            manifestName = "bindx.json";
         }
+        __android_log_print(ANDROID_LOG_INFO, TAG, "QNN diffusion manifest %s/%s", dir.c_str(), manifestName.c_str());
         DiffusionStageFiles stageFiles;
         std::string stageError;
         if (!resolveDiffusionStageFiles(metadataJson, stageFiles, stageError)) {

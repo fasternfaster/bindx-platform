@@ -40,16 +40,7 @@ internal object SherpaPackGrouper {
 
             val components = enc + dec + joi + tok
             val anchor = components.firstOrNull() ?: return@forEach
-            val directoryUri =
-                when {
-                    anchor.uriString.contains("://") && anchor.uriString.contains("/") -> {
-                        anchor.uriString.substringBeforeLast('/')
-                    }
-
-                    else -> {
-                        anchor.uriString.substringBeforeLast('\\').substringBeforeLast('/')
-                    }
-                }
+            val directoryUri = ModelFolderUris.parentDirectoryUri(anchor.uriString)
             val totalSize = components.sumOf { it.length }
             val info =
                 SherpaPackInfo(

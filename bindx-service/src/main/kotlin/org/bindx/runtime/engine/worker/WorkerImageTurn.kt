@@ -21,6 +21,7 @@ import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
 import org.bindx.runtime.data.db.AppliedImageGenSettings
+import org.bindx.runtime.engine.DiffusionPackPath
 import org.bindx.runtime.engine.DiffusionProgressListener
 import org.bindx.runtime.engine.EpContextInpaintPipeline
 import org.bindx.runtime.engine.EpContextUNetResidency
@@ -68,9 +69,13 @@ internal class WorkerImageTurn(
             heldFd = opened.second
             val resolvedPath = opened.first
             stages.mark("model_open")
-            if (resolvedPath == null ||
-                (!resolvedPath.startsWith("/proc/self/fd/") && !File(resolvedPath).canRead())
-            ) {
+            // A folder content URI does not open as a file. The pack on shared storage is enough,
+            // including a catalog row whose URI was cut off at `/document`.
+            val packDir = DiffusionPackPath.resolve(spec.modelUri, spec.modelId, spec.displayName)
+            val pack = packDir?.let { File(it) }?.takeIf { it.isDirectory }
+            val openedOk = resolvedPath != null &&
+                (resolvedPath.startsWith("/proc/self/fd/") || File(resolvedPath).canRead())
+            if (pack == null && !openedOk) {
                 fail(writer, events, BindXError.ERROR_NOT_FOUND, "Could not open image model '${spec.displayName}'.")
                 writer = null
                 return
@@ -85,21 +90,27 @@ internal class WorkerImageTurn(
             }
             val negativePrompt = spec.negativePrompt.orEmpty()
             val inspectAllSteps = spec.inspectAllSteps
-            val isQnn = spec.modelUri.endsWith(".bin", ignoreCase = true) ||
-                spec.modelUri.contains("qnn", ignoreCase = true) ||
-                spec.modelId.contains("qnn", ignoreCase = true) ||
-                spec.displayName.contains("qnn", ignoreCase = true) ||
-                File(resolvedPath).isDirectory ||
-                File(resolvedPath).name == "text_encoder.bin"
             val imageGenStartedAt = System.currentTimeMillis()
             var imageLoadDurationMs = 0L
             var imageTtftMs = -1L
             var sawOutput = false
-            val inpaintDir = File(resolvedPath).takeIf { dir ->
-                dir.isDirectory && File(dir, EpContextFolderGrouper.KIND_FILE).let {
-                    it.isFile && it.readText().trim().lowercase() == EpContextFolderGrouper.KIND_INPAINT
+            val inpaintDir = when {
+                pack != null && DiffusionPackPath.isInpaintPack(pack) -> pack
+                resolvedPath != null -> File(resolvedPath).takeIf { dir ->
+                    dir.isDirectory && File(dir, EpContextFolderGrouper.KIND_FILE).let {
+                        it.isFile && it.readText().trim().lowercase() == EpContextFolderGrouper.KIND_INPAINT
+                    }
                 }
+                else -> null
             }
+            val isQnn = inpaintDir == null && (
+                (pack != null && DiffusionPackPath.isDiffusionPack(pack)) ||
+                    spec.modelUri.endsWith(".bin", ignoreCase = true) ||
+                    spec.modelUri.contains("qnn", ignoreCase = true) ||
+                    spec.modelId.contains("qnn", ignoreCase = true) ||
+                    spec.displayName.contains("qnn", ignoreCase = true) ||
+                    (resolvedPath != null && (File(resolvedPath).isDirectory || File(resolvedPath).name == "text_encoder.bin"))
+                )
             val strength = request.imageParams?.strength?.takeIf { it > 0f }?.coerceAtMost(1f) ?: 1f
             // Inpaint/img2img inputs as the pipeline saw them (512x512), kept for the Inspector.
             var editSource: IntArray? = null
@@ -154,11 +165,21 @@ internal class WorkerImageTurn(
                 stages.mark("pipeline")
                 Bitmap.createBitmap(result.argb, InpaintConditioning.SIZE, InpaintConditioning.SIZE, Bitmap.Config.ARGB_8888)
             } else if (isQnn) {
-                val modelDir = if (File(resolvedPath).isDirectory) {
-                    resolvedPath
-                } else {
-                    File(resolvedPath).parent ?: resolvedPath
+                // The opened path is /proc/self/fd/N for a content URI. The pack lives beside that
+                // file on shared storage, and older AI Hub folders still use metadata.json.
+                val modelDir = pack?.takeIf { DiffusionPackPath.isDiffusionPack(it) }?.path
+                    ?: DiffusionPackPath.directory(spec.modelUri)
+                if (modelDir == null || !File(modelDir).isDirectory) {
+                    fail(
+                        writer,
+                        events,
+                        BindXError.ERROR_NOT_FOUND,
+                        "Could not find the image model folder for '${spec.displayName}'.",
+                    )
+                    writer = null
+                    return
                 }
+                Log.i(tag, "diffusion dir=$modelDir")
                 val engine = qnn()
                 val alreadyWarm = try {
                     engine.isDiffusionResident()
