@@ -156,25 +156,24 @@ internal object WorkspaceTools {
         if (old.isEmpty()) return@guardPlan WorkspacePlan.Failed(fail("Say the passage to replace."))
         val replacement = SpokeToolRunner.stringField(arguments, "new")
             ?: return@guardPlan WorkspacePlan.Failed(fail("Say the replacement text."))
+        passageCap(old, replacement)?.let { return@guardPlan WorkspacePlan.Failed(fail(it)) }
         when (val located = locate(root, path)) {
             is Located.Bad -> WorkspacePlan.Failed(fail(located.message))
             is Located.Absent -> WorkspacePlan.Failed(fail("That file is not in the workspace."))
             is Located.At -> {
                 if (located.entry.isDirectory) return@guardPlan WorkspacePlan.Failed(fail("That path is a folder."))
-                when (val text = readCapped(located.entry)) {
+                when (val text = readSource(located.entry)) {
                     FileText.Binary -> WorkspacePlan.Failed(fail("That file is not text."))
                     is FileText.Ok -> {
-                        if (text.cut) return@guardPlan WorkspacePlan.Failed(fail("This file is too large to edit."))
+                        if (text.cut) {
+                            return@guardPlan WorkspacePlan.Failed(fail("This file is longer than $READ_BYTES bytes."))
+                        }
                         val count = count(text.body, old)
                         if (count == 0) return@guardPlan WorkspacePlan.Failed(fail("That passage is not in the file."))
                         if (count > 1) {
                             return@guardPlan WorkspacePlan.Failed(
                                 fail("That passage occurs more than once. Include more of the file."),
                             )
-                        }
-                        val updated = replaceOnce(text.body, old, replacement)
-                        if (updated.length > WRITE_CAP) {
-                            return@guardPlan WorkspacePlan.Failed(fail("The text is longer than $WRITE_CAP characters."))
                         }
                         val shown = canonical(path)
                         WorkspacePlan.Ready(
@@ -245,10 +244,11 @@ internal object WorkspaceTools {
             is Located.Absent -> return fail("That file is not in the workspace.")
             is Located.At -> {
                 if (located.entry.isDirectory) return fail("That path is a folder.")
-                when (val text = readCapped(located.entry)) {
+                passageCap(proposal.old, proposal.replacement)?.let { return fail(it) }
+                when (val text = readSource(located.entry)) {
                     FileText.Binary -> return fail("That file is not text.")
                     is FileText.Ok -> {
-                        if (text.cut) return fail("This file is too large to edit.")
+                        if (text.cut) return fail("This file is longer than $READ_BYTES bytes.")
                         if (count(text.body, proposal.old) != 1) {
                             return fail("That passage is not in the file once.")
                         }
@@ -302,16 +302,11 @@ internal object WorkspaceTools {
         return FileText.Ok(String(data, Charsets.UTF_8), overBytes)
     }
 
-    /** The edit preview. A file over [READ_CAP] stays uneditable. */
-    private fun readCapped(entry: WorkspaceEntry): FileText {
-        return when (val text = readSource(entry)) {
-            FileText.Binary -> FileText.Binary
-            is FileText.Ok -> {
-                val cut = text.cut || text.body.length > READ_CAP
-                val body = if (text.body.length > READ_CAP) text.body.take(READ_CAP) else text.body
-                FileText.Ok(body, cut)
-            }
-        }
+    /** `old` and `new` stay inside [WRITE_CAP]. The surrounding file is not rewritten as a new document. */
+    private fun passageCap(old: String, replacement: String): String? {
+        if (old.length > WRITE_CAP) return "The passage is longer than $WRITE_CAP characters."
+        if (replacement.length > WRITE_CAP) return "The replacement is longer than $WRITE_CAP characters."
+        return null
     }
 
     private fun pageOf(text: String, offset: Int, maxLines: Int?, sourceCut: Boolean): ToolRun {

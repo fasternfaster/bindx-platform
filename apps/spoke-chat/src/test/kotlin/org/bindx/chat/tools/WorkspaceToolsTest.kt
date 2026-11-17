@@ -165,6 +165,46 @@ class WorkspaceToolsTest {
     }
 
     @Test
+    fun editSplicesALongFileAndKeepsThePassageCap() {
+        val root = folder("root")
+        val head = "a".repeat(WorkspaceTools.READ_CAP)
+        val tail = "tail"
+        val note = file(root, "long.txt", head + "NEEDLE" + tail)
+        val plan = WorkspaceTools.proposeEdit(
+            root,
+            """{"path":"long.txt","old":"NEEDLE","new":"DONE"}""",
+        )
+        assertTrue(plan is WorkspacePlan.Ready)
+        assertEquals("Updated long.txt.", WorkspaceTools.apply(root, (plan as WorkspacePlan.Ready).proposal).text)
+        assertEquals(head + "DONE" + tail, note.text)
+
+        val cleared = WorkspaceTools.proposeEdit(root, """{"path":"long.txt","old":"DONE","new":""}""")
+        WorkspaceTools.apply(root, (cleared as WorkspacePlan.Ready).proposal)
+        assertEquals(head + tail, note.text)
+
+        val hugeOld = "q".repeat(WorkspaceTools.WRITE_CAP + 1)
+        val overOld = WorkspaceTools.proposeEdit(root, """{"path":"long.txt","old":"$hugeOld","new":"a"}""")
+        assertTrue(overOld is WorkspacePlan.Failed)
+        assertEquals(
+            "The passage is longer than ${WorkspaceTools.WRITE_CAP} characters.",
+            (overOld as WorkspacePlan.Failed).run.text,
+        )
+        val hugeNew = "r".repeat(WorkspaceTools.WRITE_CAP + 1)
+        val overNew = WorkspaceTools.proposeEdit(root, """{"path":"long.txt","old":"tail","new":"$hugeNew"}""")
+        assertTrue(overNew is WorkspacePlan.Failed)
+        assertEquals(head + tail, note.text)
+
+        val huge = file(root, "huge.txt", "HEAD" + "z".repeat(WorkspaceTools.READ_BYTES))
+        val refused = WorkspaceTools.proposeEdit(root, """{"path":"huge.txt","old":"HEAD","new":"NO"}""")
+        assertTrue(refused is WorkspacePlan.Failed)
+        assertEquals(
+            "This file is longer than ${WorkspaceTools.READ_BYTES} bytes.",
+            (refused as WorkspacePlan.Failed).run.text,
+        )
+        assertTrue(huge.text.startsWith("HEAD"))
+    }
+
+    @Test
     fun writeOverTheCapAndAPathThatLeavesAreRefused() {
         val root = folder("root")
         val huge = "y".repeat(WorkspaceTools.WRITE_CAP + 1)
