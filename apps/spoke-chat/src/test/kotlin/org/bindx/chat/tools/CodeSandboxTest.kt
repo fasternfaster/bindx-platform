@@ -2,6 +2,8 @@ package org.bindx.chat.tools
 
 import java.io.File
 import org.bindx.chat.sandbox.CodeSandboxHost
+import org.bindx.chat.ui.components.ModelOption
+import org.bindx.core.Modality
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,12 +25,60 @@ class CodeSandboxTest {
             templateSupportsTools = true,
         ).map { it.functionName }
         assertEquals(
-            listOf("clock", "calculator", "search_chat", "run_javascript", "run_python"),
+            listOf("clock", "search_chat", "run_javascript", "run_python"),
             offered,
         )
         assertEquals("Ran JavaScript", ToolRoundText.summary("run_javascript", """{"code":"1"}"""))
         assertEquals("Ran Python", ToolRoundText.summary("run_python", """{"code":"1"}"""))
     }
+
+    @Test
+    fun aLocalModelOffersOneCodeTool() {
+        val both = SpokeToolSettings(master = true, runJavascript = true, runPython = true)
+        val wide = names(both, contextTokens = 32_768)
+        assertEquals(listOf("clock", "search_chat", "run_python"), wide)
+        val javascript = names(both.copy(runPython = false), contextTokens = 32_768)
+        assertEquals(listOf("clock", "calculator", "search_chat", "run_javascript"), javascript)
+        val small = names(both, contextTokens = SpokeTools.SMALL_CONTEXT)
+        assertEquals(listOf("clock", "calculator", "search_chat"), small)
+        val smallJavascript = names(both.copy(runPython = false), contextTokens = SpokeTools.SMALL_CONTEXT)
+        assertEquals(listOf("clock", "calculator", "search_chat", "run_javascript"), smallJavascript)
+
+        val local = ModelOption(
+            id = "local",
+            name = "Local",
+            modality = Modality.TEXT_LLM,
+            tier = "",
+            sizeText = "",
+            note = "",
+            format = "GGUF",
+            contextWindow = 32_768,
+        )
+        assertEquals(
+            wide,
+            ToolSupport.toolsForTurn(local, both, resident = 1).map { it.functionName },
+        )
+        assertEquals(
+            small,
+            ToolSupport.toolsForTurn(local.copy(contextWindow = SpokeTools.SMALL_CONTEXT), both, resident = 1)
+                .map { it.functionName },
+        )
+        val cloud = local.copy(isCloud = true, contextWindow = 8_192)
+        assertEquals(
+            listOf("clock", "search_chat", "run_javascript", "run_python"),
+            ToolSupport.toolsForTurn(cloud, both, resident = 0).map { it.functionName },
+        )
+        assertTrue(both.runJavascript)
+        assertTrue(both.runPython)
+    }
+
+    private fun names(settings: SpokeToolSettings, contextTokens: Int): List<String> =
+        SpokeTools.offered(
+            settings,
+            templateSupportsTools = true,
+            contextTokens = contextTokens,
+            localModel = true,
+        ).map { it.functionName }
 
     @Test
     fun aJobCarriesCopiedTextAndNoUri() {

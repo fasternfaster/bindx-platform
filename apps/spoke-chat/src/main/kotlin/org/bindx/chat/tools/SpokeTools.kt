@@ -421,18 +421,26 @@ internal object SpokeTools {
     fun normalize(settings: SpokeToolSettings): SpokeToolSettings =
         settings.copy(maxRounds = clampRounds(settings.maxRounds))
 
+    /** A local model at or under this window keeps Calculator and skips Python for that turn. */
+    const val SMALL_CONTEXT = 16_384
+
     /**
      * Tools this turn may offer. Empty when the master switch is off, or when the
      * loaded template reports that it cannot call tools. Saved switches are unchanged.
+     * On a local model, Python and JavaScript are not both offered. Python wins when
+     * both switches are on, and it takes Calculator's place. At or under [SMALL_CONTEXT],
+     * that turn keeps Calculator and omits Python.
      */
     fun offered(
         settings: SpokeToolSettings,
         templateSupportsTools: Boolean,
         pictures: PictureAvailability = PictureAvailability(),
         factsInPrompt: Boolean = false,
+        contextTokens: Int = 0,
+        localModel: Boolean = false,
     ): List<SpokeTool> {
         if (!templateSupportsTools || !settings.master) return emptyList()
-        return CATALOG.filter { tool ->
+        val enabled = CATALOG.filter { tool ->
             if (factsInPrompt && (tool.id == SpokeToolId.RECALL_ALL || tool.id == SpokeToolId.RECALL_ITEM)) {
                 return@filter false
             }
@@ -441,6 +449,27 @@ internal object SpokeTools {
                 SpokeToolId.ASK_PICTURE ->
                     settings.askPicture && !pictures.centerSeesImages && pictures.visionModelSelected
                 else -> enabled(settings, tool.id)
+            }
+        }
+        return dietCode(enabled, contextTokens, localModel)
+    }
+
+    /**
+     * One code tool on a local model. A Web API turn keeps every enabled code tool.
+     * Calculator is omitted only while Python is actually offered.
+     */
+    private fun dietCode(tools: List<SpokeTool>, contextTokens: Int, localModel: Boolean): List<SpokeTool> {
+        val pythonOn = tools.any { it.id == SpokeToolId.RUN_PYTHON }
+        if (!localModel) {
+            return if (pythonOn) tools.filter { it.id != SpokeToolId.CALCULATOR } else tools
+        }
+        val offerPython = pythonOn && contextTokens > SMALL_CONTEXT
+        return tools.filter { tool ->
+            when (tool.id) {
+                SpokeToolId.RUN_JAVASCRIPT -> !pythonOn
+                SpokeToolId.RUN_PYTHON -> offerPython
+                SpokeToolId.CALCULATOR -> !offerPython
+                else -> true
             }
         }
     }

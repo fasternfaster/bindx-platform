@@ -155,12 +155,27 @@ internal object ToolSupport {
         pictures: PictureAvailability = PictureAvailability(),
         factsInPrompt: Boolean = false,
     ): List<SpokeTool> {
+        val contextTokens = model?.contextWindow ?: 0
         if (model?.isCloud == true) {
-            return SpokeTools.offered(settings, templateSupportsTools = true, pictures, factsInPrompt)
+            return SpokeTools.offered(
+                settings,
+                templateSupportsTools = true,
+                pictures,
+                factsInPrompt,
+                contextTokens,
+                localModel = false,
+            )
         }
         if (model != null && model.format.isNotBlank() && !isGguf(model)) return emptyList()
         if (resident == 0) return emptyList()
-        return SpokeTools.offered(settings, templateSupportsTools = true, pictures, factsInPrompt)
+        return SpokeTools.offered(
+            settings,
+            templateSupportsTools = true,
+            pictures,
+            factsInPrompt,
+            contextTokens,
+            localModel = true,
+        )
     }
 }
 
