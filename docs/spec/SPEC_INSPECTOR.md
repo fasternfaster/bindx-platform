@@ -36,7 +36,7 @@ flowchart TD
     subgraph Level3["Level 3: Turn Audit Transcript (INSP-V3 - INSP-V6)"]
         direction TB
         Spine["Primary TEXT_LLM Transcript Spine (INSP-01.2)"]
-        FilterChips["Compact filters drawer (Think, System, Voice, Images, Fmt/Raw)"]
+        FilterChips["Compact filters drawer (Think, System, Voice, Tools, Images, Fmt/Raw)"]
         UnifiedUI["Fixed turn metrics dock + disclosure UI (INSP-01.3.1, INSP-04.1)"]
         MarkdownMath["Common Markdown & Inline Math Parity (INSP-01.2.3)"]
         RawToggle["Fmt/Raw in filters drawer (INSP-01.2.6 docking)"]
@@ -83,6 +83,7 @@ The deepest inspection level displays full multi-modal conversation turns:
 *   **Transcript chrome docking (Sprint 9 / [`INSP-01.3.1`](#req-insp-01-3-1)):** Fixed header (← session title · msg count · copy · delete · filters drawer). Only the turns `LazyColumn` scrolls; ≤1 bubble surface nesting. Fixed dock holds turn metrics / delete for the focused turn. Image media row keeps chevron / Info / copy / download ([`INSP-06.1`](#req-insp-06-1)).
 *   **Layer Filters (drawer, not horizontal chip strip):** Filters that do not fit the header move into a compact drawer, including **Fmt/Raw** ([`INSP-01.2.6`](#req-insp-01-2-6) docking).
     *   **Think (`#FFD54F`):** Toggles visibility of native `<think>` reasoning traces.
+    *   **Tools:** Shows or hides a tool-call turn, including its arguments and its result. Default shown. A tool row is its own turn. A later model round of the same question does not repeat that question, and the question stops before the following `Assistant:` lines.
     *   **System (`#80D8FF`):** Toggles system instructions. Consecutive identical system prompts within a session are deduplicated ([`INSP-01.2.1`](#req-insp-01-2-1)).
     *   **Voice (`#81C784`):** Default **OFF** (hides timing panels and model tags; playback/speak controls remain visible). **ON** expands full spoken chunks, WAV file paths, and chunk durations.
     *   **Images (`#CE93D8` / [`INSP-01.2.2`](#req-insp-01-2-2)):** Toggles visibility of inline generated and attached images. When collapsed, renders a compact thumbnail or single-line badge with tap-to-expand chevron, preventing large images from dominating vertical transcript scroll.

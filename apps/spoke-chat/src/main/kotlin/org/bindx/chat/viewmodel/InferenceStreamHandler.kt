@@ -141,6 +141,15 @@ internal class InferenceStream(
             aiNode.generatedImageUri = null
             aiNode.imageSettingsJson = null
         }
+        if (aiNode.toolRounds.isNotEmpty()) {
+            // This pass reads the tool result. Read starts here, not at the original send.
+            val now = System.currentTimeMillis()
+            aiNode.bubbleReadStartedAtMs = now
+            aiNode.bubbleReadEndedAtMs = 0L
+            aiNode.bubbleGenerateStartedAtMs = 0L
+            aiNode.bubbleHadLoad = false
+            aiNode.bubbleAnswered = true
+        }
     }
 
     fun configureTools(client: BindXClient) {
@@ -164,6 +173,7 @@ internal class InferenceStream(
     fun completeAnswer() {
         if (answerClosed) return
         answerClosed = true
+        freezeWorkClock()
         aiNode.isGenerating = false
         aiNode.isError = false
         setGenerating(false)
@@ -520,8 +530,19 @@ internal class InferenceStream(
                     onDisplayRefresh()
                     return true
                 }
+                val stats = event.stats
+                val toolCalls = if (isImageGen || effectiveModality == Modality.TEXT_TO_IMAGE) {
+                    ""
+                } else {
+                    stats?.toolCallsJson.orEmpty()
+                }
                 if (inThinking || textBuffer.isBlank()) {
-                    val salvaged = salvageAnswerFromBuffers(thinkingBuffer.toString(), textBuffer.toString())
+                    // A tool call is the reply. Do not turn the whole think block into preface text.
+                    val salvaged = salvageAnswerFromBuffers(
+                        thinkingBuffer.toString(),
+                        textBuffer.toString(),
+                        allowWholeBlock = toolCalls.isBlank(),
+                    )
                     thinkingBuffer.clear()
                     thinkingBuffer.append(salvaged.first)
                     textBuffer.clear()
@@ -533,7 +554,6 @@ internal class InferenceStream(
                 }
                 val nowMs = System.currentTimeMillis()
                 val wallMs = (nowMs - startTime).coerceAtLeast(1)
-                val stats = event.stats
                 val liveShownBeforeFinal = gauge.value
                 finishReason = stats?.finishReason
                 if (effectiveModality != Modality.TEXT_TO_IMAGE) aiNode.finishReason = finishReason
@@ -606,10 +626,13 @@ internal class InferenceStream(
                     else -> stats?.prefillMs ?: 0L
                 }
                 if (enginePublished) {
-                    val parent = aiNode.parentId?.let { conversationTree.nodes[it] }
-                    if (parent != null && parent.sender == "USER") {
-                        parent.promptTokens = aiNode.promptTokens
-                        parent.prefillMs = aiNode.prefillMs
+                    if (aiNode.toolRounds.isEmpty()) {
+                        // Later rounds read the tool result. That Read stays on the assistant pass.
+                        val parent = aiNode.parentId?.let { conversationTree.nodes[it] }
+                        if (parent != null && parent.sender == "USER") {
+                            parent.promptTokens = aiNode.promptTokens
+                            parent.prefillMs = aiNode.prefillMs
+                        }
                     }
                     val finalContext = stats?.contextTokens ?: 0
                     if (finalContext > 0) {
@@ -651,9 +674,11 @@ internal class InferenceStream(
                     // The rate above stays the answer pass alone.
                     aiNode.promptTokens += describePromptTokens
                     aiNode.completionTokens += describeCompletionTokens
-                    val parent = aiNode.parentId?.let { conversationTree.nodes[it] }
-                    if (parent != null && parent.sender == "USER") {
-                        parent.promptTokens = aiNode.promptTokens
+                    if (aiNode.toolRounds.isEmpty()) {
+                        val parent = aiNode.parentId?.let { conversationTree.nodes[it] }
+                        if (parent != null && parent.sender == "USER") {
+                            parent.promptTokens = aiNode.promptTokens
+                        }
                     }
                 }
                 aiNode.route = speechInHeading ?: if (stampVisionHeading && visionHeadingName != null) {
@@ -661,7 +686,7 @@ internal class InferenceStream(
                 } else {
                     aiNode.route?.trim()?.ifBlank { null }
                 }
-                if (descriptions != null) {
+                if (descriptions != null && aiNode.toolRounds.isEmpty()) {
                     val modelThinking = aiNode.thinkingText?.trim().orEmpty()
                     aiNode.thinkingText = if (modelThinking.isEmpty() || modelThinking == descriptions) {
                         descriptions
@@ -670,14 +695,9 @@ internal class InferenceStream(
                     }
                 }
 
-                val calls = if (isImageGen || effectiveModality == Modality.TEXT_TO_IMAGE) {
-                    ""
-                } else {
-                    stats?.toolCallsJson.orEmpty()
-                }
-                pendingToolCallsJson = calls
+                pendingToolCallsJson = toolCalls
                 gotComplete = true
-                if (calls.isBlank()) {
+                if (toolCalls.isBlank()) {
                     completeAnswer()
                 } else {
                     onDisplayRefresh()

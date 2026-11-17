@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -55,6 +56,8 @@ fun NormalChatTurnItem(
     showRawTokens: Boolean = false,
     /** When true, metrics/delete/Fmt-Raw live in transcript dock + filters drawer. */
     dockedChrome: Boolean = false,
+    /** A later tool-loop round repeats the same question. Show only the new assistant text. */
+    hideUserBubble: Boolean = false,
 ) {
     // 0. Raw / Unformatted Response Inspection Toggle (INSP-01.2.6)
     var isRawMode by remember(showRawTokens) { mutableStateOf(showRawTokens) }
@@ -71,7 +74,8 @@ fun NormalChatTurnItem(
         scaffoldSystem
     }
 
-    val (previousContext, currentPrompt) = parsePromptContext(rawUserPrompt)
+    val previousContext = parsePromptContext(rawUserPrompt).first
+    val currentPrompt = inspectorCurrentUser(rawPrompt)
 
     // 2. Separate Thinking Traces from AI Response (tolerates mangled/unclosed Gemma tags)
     var isThinkingExpanded by remember(hideThinkingTraces) { mutableStateOf(!hideThinkingTraces) }
@@ -213,6 +217,7 @@ fun NormalChatTurnItem(
         val hasAttachedImage = log.attachmentUri != null ||
             currentPrompt.contains("![") ||
             (log.promptText?.contains("![") == true)
+        if (!hideUserBubble) {
         val userPromptToRender = if (log.attachmentUri != null && !currentPrompt.contains("![")) {
             if (currentPrompt.isBlank() || currentPrompt == "(No prompt text recorded)") {
                 "![Attached Image](${log.attachmentUri})"
@@ -271,6 +276,7 @@ fun NormalChatTurnItem(
                     }
                 }
             }
+        }
         }
 
         // C. Assistant Response Bubble (Left-biased normal chat bubble)
@@ -642,6 +648,62 @@ fun NormalChatTurnItem(
  * Compact TTS/STT row when not attached to a text turn.
  * Text-first: transcript/spoken text + chat-style speaker + optional details.
  */
+/** One tool call and its result. Hiding the Tools filter omits the whole turn. */
+@Composable
+internal fun ToolAuditTurnItem(
+    log: InferenceAuditLog,
+    sessionId: String? = null,
+    sessionHeader: String? = null,
+) {
+    val name = log.routeUsed.removePrefix("Tool / ").ifBlank { "tool" }
+    val arguments = log.promptText.orEmpty().trim()
+    val result = log.responseText.orEmpty().trim()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF10151C), RoundedCornerShape(10.dp))
+            .border(BorderStroke(1.dp, Color(0xFF1E2836)), RoundedCornerShape(10.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        DisableSelection {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Build, contentDescription = null, tint = Color(0xFF4FC3F7), modifier = Modifier.size(13.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Tool · $name", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = Color(0xFF4FC3F7))
+                if (log.durationMs > 0L) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("${log.durationMs} ms", fontSize = 11.sp, color = Color(0xFF78909C))
+                }
+            }
+        }
+        if (arguments.isNotBlank()) {
+            val taggedArgs = remember(log.id, arguments, sessionId) {
+                ConversationalClipboardManager.tagBubbleText(
+                    bubbleId = "tool_args_${log.id}",
+                    speakerLabel = "Tool $name",
+                    sessionId = sessionId,
+                    sessionHeader = sessionHeader,
+                    text = inspectorSafeText(arguments),
+                )
+            }
+            Text(taggedArgs, fontSize = 12.sp, color = Color(0xFFB0BEC5))
+        }
+        if (result.isNotBlank()) {
+            val taggedResult = remember(log.id, result, sessionId) {
+                ConversationalClipboardManager.tagBubbleText(
+                    bubbleId = "tool_result_${log.id}",
+                    speakerLabel = "Tool result $name",
+                    sessionId = sessionId,
+                    sessionHeader = sessionHeader,
+                    text = inspectorSafeText(result),
+                )
+            }
+            Text(taggedResult, fontSize = 13.sp, color = Color(0xFFE0E0E0))
+        }
+    }
+}
+
 @Composable
 fun CompactVoiceTurnItem(
     chunks: List<InferenceAuditLog>,

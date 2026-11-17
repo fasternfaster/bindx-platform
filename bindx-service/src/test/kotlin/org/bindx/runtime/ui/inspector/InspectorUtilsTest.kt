@@ -1,9 +1,11 @@
 package org.bindx.runtime.ui.inspector
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.bindx.runtime.data.db.InferenceAuditLog
 
 class InspectorUtilsTest {
     @Test
@@ -173,6 +175,83 @@ class InspectorUtilsTest {
         assertEquals("What is in this photo?", session.sessionTitle)
         assertTrue(formatInspectorTranscript(listOf(log)).startsWith("Session: What is in this photo? (ID"))
     }
+
+    @Test
+    fun `a tool round is its own turn and the question stops before Assistant`() {
+        val question = "User: what time is it?\nAssistant: Checking.\n\nAssistant: clock: Date: 2026-11-16."
+        assertEquals("what time is it?", inspectorCurrentUser(question))
+
+        val first = auditLog(
+            requestId = "req-q",
+            prompt = "what time is it?",
+            response = "<think>first</think>\nChecking",
+            route = "Local Qwen",
+            timestamp = 1L,
+        )
+        val tool = auditLog(
+            requestId = "req-tool",
+            prompt = "clock\n{}",
+            response = "Date: 2026-11-16.",
+            route = "Tool / clock",
+            timestamp = 2L,
+        )
+        val second = auditLog(
+            requestId = "req-a",
+            prompt = question,
+            response = "<think>second</think>\nIt is today.",
+            route = "Local Qwen",
+            timestamp = 3L,
+        )
+        val sameQuestionAgain = auditLog(
+            requestId = "req-again",
+            prompt = "what time is it?",
+            response = "Again.",
+            route = "Local Qwen",
+            timestamp = 4L,
+        )
+
+        val turns = coalesceSessionLogsForChat(listOf(first, tool, second, sameQuestionAgain))
+        assertEquals(4, turns.size)
+        assertTrue(turns[0] is ChatDisplayTurn.TextTurn)
+        assertTrue(turns[1] is ChatDisplayTurn.ToolTurn)
+        assertEquals("clock\n{}", (turns[1] as ChatDisplayTurn.ToolTurn).log.promptText)
+        assertTrue(turns[2] is ChatDisplayTurn.TextTurn)
+        assertTrue(hidesContinuationUser(first.promptText, second.promptText))
+        assertFalse(hidesContinuationUser(second.promptText, sameQuestionAgain.promptText))
+
+        val hidden = coalesceSessionLogsForChat(listOf(first, tool, second), hideToolCalls = true)
+        assertEquals(2, hidden.size)
+        assertTrue(hidden.none { it is ChatDisplayTurn.ToolTurn })
+
+        val copied = formatInspectorTranscript(listOf(first, tool, second))
+        assertTrue(copied.contains("User:\nwhat time is it?"))
+        assertFalse(copied.contains("User:\nwhat time is it?\nAssistant:"))
+        assertTrue(copied.contains("Tool: clock"))
+        assertTrue(copied.contains("Date: 2026-11-16."))
+        assertTrue(copied.contains("It is today."))
+        assertEquals(1, Regex("User:").findAll(copied).count())
+    }
+
+    private fun auditLog(
+        requestId: String,
+        prompt: String,
+        response: String,
+        route: String,
+        timestamp: Long,
+    ) = InferenceAuditLog(
+        requestId = requestId,
+        sessionId = "session-tools",
+        packageName = "org.bindx.chat",
+        appName = "Spoke Chat",
+        modality = "TEXT_LLM",
+        promptText = prompt,
+        responseText = response,
+        promptTokens = 1,
+        completionTokens = 1,
+        routeUsed = route,
+        durationMs = 10L,
+        timestamp = timestamp,
+    )
 
     @Test
     fun `stripLeadingThinkingHeader strips redundant thinking process header and blank lines`() {

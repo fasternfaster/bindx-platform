@@ -98,6 +98,38 @@ class MessageNodeTurnClockTest {
     }
 
     @Test
+    fun pauseClearsTheSegmentClockAndKeepsTheWait() {
+        val node = MessageNode(sender = "AI", text = "partial")
+        node.beginBubbleLoad(1_000L)
+        node.bubbleGenerateStartedAtMs = 1_400L
+        node.bubbleReadStartedAtMs = 1_200L
+        node.bubbleReadEndedAtMs = 1_400L
+        node.bubbleTokensSent = 8
+        node.latencyMs = 500L
+        node.loadDurationMs = 100L
+        node.tokensPerSec = 12f
+        node.prefillMs = 40L
+        node.promptTokens = 9
+        node.completionTokens = 8
+        node.bubbleHadLoad = true
+        node.workStartedAtMs = 1_000L
+        node.pauseGenerationClock()
+        assertEquals(1_000L, node.bubbleWaitStartedAtMs)
+        assertEquals(1_000L, node.workStartedAtMs)
+        assertEquals(0L, node.bubbleGenerateStartedAtMs)
+        assertEquals(0L, node.bubbleReadStartedAtMs)
+        assertEquals(0L, node.bubbleReadEndedAtMs)
+        assertEquals(0, node.bubbleTokensSent)
+        assertEquals(0L, node.latencyMs)
+        assertEquals(0L, node.loadDurationMs)
+        assertEquals(0f, node.tokensPerSec, 0f)
+        assertEquals(0L, node.prefillMs)
+        assertEquals(0, node.promptTokens)
+        assertEquals(0, node.completionTokens)
+        assertFalse(node.bubbleHadLoad)
+    }
+
+    @Test
     fun runtimeClockIsFalseWhenTheRuntimePublishedNoWindow() {
         val node = MessageNode(sender = "AI", text = "hi")
         assertFalse(node.applyRuntimeClock(0L, 0L, 0L, 10))

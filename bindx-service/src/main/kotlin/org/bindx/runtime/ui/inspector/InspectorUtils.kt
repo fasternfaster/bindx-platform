@@ -5,6 +5,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import org.bindx.runtime.data.db.InferenceAuditLog
+import org.bindx.runtime.privacy.AuditRetention
 
 private val systemScaffold =
     Regex("""^((?:\s*!\[[^\]]*]\([^)]*\))*)\s*System: (.*?)(?:\n\n|$)""", RegexOption.DOT_MATCHES_ALL)
@@ -26,6 +27,35 @@ internal fun splitSystemScaffold(raw: String): Pair<String?, String> {
     }
     if (rest.isBlank()) return null to raw
     return system to (if (images.isEmpty()) rest else "$images\n\n$rest")
+}
+
+/**
+ * The question on this audit row. Tool-loop prompts append `Assistant:` lines after the last
+ * `User:`; those lines already have their own rows, so they are not part of the question.
+ */
+internal fun inspectorCurrentUser(rawPrompt: String): String {
+    val afterSystem = splitSystemScaffold(rawPrompt).second
+    val current = parsePromptContext(afterSystem).second
+    val cut = current.indexOf("\nAssistant:")
+    return (if (cut >= 0) current.substring(0, cut) else current).trim()
+}
+
+/** A later model round of the same question. A fresh send of the same words still shows. */
+internal fun hidesContinuationUser(earlierPrompt: String?, thisPrompt: String?): Boolean {
+    if (earlierPrompt == null || thisPrompt == null) return false
+    if (!thisPrompt.contains("\nAssistant:")) return false
+    val current = inspectorCurrentUser(thisPrompt)
+    return current.isNotBlank() && current == inspectorCurrentUser(earlierPrompt)
+}
+
+internal fun previousTextTurn(turns: List<ChatDisplayTurn>, index: Int): ChatDisplayTurn.TextTurn? {
+    var cursor = index - 1
+    while (cursor >= 0) {
+        val turn = turns[cursor]
+        if (turn is ChatDisplayTurn.TextTurn) return turn
+        cursor--
+    }
+    return null
 }
 
 fun parsePromptContext(rawUserPrompt: String): Pair<String?, String> {
@@ -126,7 +156,7 @@ fun groupAuditLogs(logs: List<InferenceAuditLog>): List<AppAuditRollup> {
                         }
                     val cleanPrompt = splitSystemScaffold(rawPrompt).second
 
-                    val (_, cleanTurnPrompt) = parsePromptContext(stripAttachedImageMarkdown(cleanPrompt))
+                    val cleanTurnPrompt = inspectorCurrentUser(stripAttachedImageMarkdown(cleanPrompt))
                     val fullPrompt =
                         firstSentence(cleanTurnPrompt.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim())
                             .let { if (it.startsWith("data:audio", ignoreCase = true)) "" else it }
@@ -204,6 +234,11 @@ sealed class ChatDisplayTurn {
     data class VoiceTurn(
         val chunks: List<InferenceAuditLog>,
     ) : ChatDisplayTurn()
+
+    /** One `Tool / …` audit row: the call and its result, not a user bubble. */
+    data class ToolTurn(
+        val log: InferenceAuditLog,
+    ) : ChatDisplayTurn()
 }
 
 /** Barge-confirm / harness STT — kept in DB, optional to hide in UI.
@@ -224,6 +259,7 @@ fun coalesceSessionLogsForChat(
     logs: List<InferenceAuditLog>,
     hideVoiceChrome: Boolean = false,
     hideNonTurnStt: Boolean = false,
+    hideToolCalls: Boolean = false,
 ): List<ChatDisplayTurn> {
     if (logs.isEmpty()) return emptyList()
     val sorted = logs.sortedBy { it.timestamp }
@@ -232,6 +268,11 @@ fun coalesceSessionLogsForChat(
     var i = 0
     while (i < sorted.size) {
         val log = sorted[i]
+        if (log.routeUsed.startsWith(AuditRetention.TOOL_ROUTE_PREFIX)) {
+            if (!hideToolCalls) out.add(ChatDisplayTurn.ToolTurn(log))
+            i++
+            continue
+        }
         val mod = log.modality.trim().uppercase()
         when (mod) {
             "STT" -> {
@@ -327,7 +368,7 @@ fun formatInspectorTranscript(
         sessionTitle?.ifBlank { null } ?: run {
             val rawPrompt = firstLog.promptText.orEmpty()
             val cleanPrompt = splitSystemScaffold(rawPrompt).second
-            val (_, curr) = parsePromptContext(stripAttachedImageMarkdown(cleanPrompt))
+            val curr = inspectorCurrentUser(stripAttachedImageMarkdown(cleanPrompt))
             firstSentence(curr.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim()).ifBlank { "Session ${sId.take(8)}" }
         }
     val sessionHeader = "Session: $sTitle (ID: ${sId.take(8)}, $sTime)"
@@ -337,13 +378,13 @@ fun formatInspectorTranscript(
         append("\n\n")
 
         var first = true
+        var lastUser: String? = null
         for (turn in turns) {
             when (turn) {
                 is ChatDisplayTurn.TextTurn -> {
                     val rawPrompt = turn.log.promptText.orEmpty()
-                    val rawUserPrompt = splitSystemScaffold(rawPrompt).second
-                    val (_, currentPrompt) = parsePromptContext(rawUserPrompt)
-                    val prompt = currentPrompt.trim()
+                    val prompt = inspectorCurrentUser(rawPrompt)
+                    val repeated = hidesContinuationUser(lastUser?.let { "User: $it" }, rawPrompt)
 
                     val rawResponse = redactInlineDataPayloads(turn.log.responseText.orEmpty())
                     val response = if (rawTokens) {
@@ -362,16 +403,28 @@ fun formatInspectorTranscript(
                             .trim()
                             .ifBlank { "Assistant" }
 
-                    if (prompt.isNotBlank()) {
+                    if (prompt.isNotBlank() && !repeated) {
                         if (!first) append("\n\n")
                         append("User:\n$prompt")
                         first = false
+                        lastUser = prompt
                     }
                     if (response.isNotBlank()) {
                         if (!first) append("\n\n")
                         append("$modelSpeaker:\n$response")
                         first = false
                     }
+                }
+
+                is ChatDisplayTurn.ToolTurn -> {
+                    val name = turn.log.routeUsed.removePrefix(AuditRetention.TOOL_ROUTE_PREFIX).ifBlank { "tool" }
+                    val call = turn.log.promptText.orEmpty().trim()
+                    val result = redactInlineDataPayloads(turn.log.responseText.orEmpty()).trim()
+                    if (!first) append("\n\n")
+                    append("Tool: $name")
+                    if (call.isNotBlank()) append("\n").append(call)
+                    if (result.isNotBlank()) append("\n").append(result)
+                    first = false
                 }
 
                 is ChatDisplayTurn.VoiceTurn -> {

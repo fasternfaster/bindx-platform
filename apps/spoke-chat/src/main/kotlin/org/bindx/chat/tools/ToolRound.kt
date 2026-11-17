@@ -2,7 +2,11 @@ package org.bindx.chat.tools
 
 import org.json.JSONObject
 
-/** One tool call on an assistant bubble. [preface] is text the model wrote before the call. */
+/**
+ * One tool call on an assistant bubble. [preface] is text the model wrote before the call.
+ * [thinking] is that pass's reasoning, kept so a later pass does not replace it.
+ * The clock fields are that pass only: reading the tool result is the next pass.
+ */
 data class ToolRound(
     val id: String,
     val name: String,
@@ -10,6 +14,13 @@ data class ToolRound(
     val result: String,
     val error: Boolean,
     val preface: String,
+    val thinking: String = "",
+    val genMs: Long = 0L,
+    val tokensPerSec: Float = 0f,
+    val completionTokens: Int = 0,
+    val prefillMs: Long = 0L,
+    val promptTokens: Int = 0,
+    val loadMs: Long = 0L,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -18,6 +29,13 @@ data class ToolRound(
         .put("result", result)
         .put("error", error)
         .put("preface", preface)
+        .put("thinking", thinking)
+        .put("genMs", genMs)
+        .put("tokensPerSec", tokensPerSec.toDouble())
+        .put("completionTokens", completionTokens)
+        .put("prefillMs", prefillMs)
+        .put("promptTokens", promptTokens)
+        .put("loadMs", loadMs)
 
     companion object {
         fun fromJson(obj: JSONObject): ToolRound = ToolRound(
@@ -27,6 +45,13 @@ data class ToolRound(
             result = obj.optString("result"),
             error = obj.optBoolean("error", false),
             preface = obj.optString("preface"),
+            thinking = obj.optString("thinking"),
+            genMs = obj.optLong("genMs", 0L),
+            tokensPerSec = obj.optDouble("tokensPerSec", 0.0).toFloat(),
+            completionTokens = obj.optInt("completionTokens", 0),
+            prefillMs = obj.optLong("prefillMs", 0L),
+            promptTokens = obj.optInt("promptTokens", 0),
+            loadMs = obj.optLong("loadMs", 0L),
         )
     }
 }

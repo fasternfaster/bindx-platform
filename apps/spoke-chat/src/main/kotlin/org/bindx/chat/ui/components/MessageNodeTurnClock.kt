@@ -65,3 +65,22 @@ fun MessageNode.beginBubbleLoad(nowMs: Long) {
     tokensPerSec = 0f
     shiftBubbleTimer(TurnPhases.begin(nowMs))
 }
+
+/**
+ * Stops the live Gen clock between tool rounds.
+ * The next prefill starts a new Read, and the next token starts a new Gen.
+ * The original wait stays, so the Working timer keeps the send time.
+ */
+fun MessageNode.pauseGenerationClock() {
+    bubbleGenerateStartedAtMs = 0L
+    bubbleReadStartedAtMs = 0L
+    bubbleReadEndedAtMs = 0L
+    bubbleTokensSent = 0
+    latencyMs = 0L
+    tokensPerSec = 0f
+    loadDurationMs = 0L
+    prefillMs = 0L
+    promptTokens = 0
+    completionTokens = 0
+    bubbleHadLoad = false
+}

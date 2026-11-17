@@ -18,6 +18,7 @@ import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.components.beginBubbleLoad
+import org.bindx.chat.ui.components.pauseGenerationClock
 import org.bindx.chat.tools.ChatSearch
 import org.bindx.chat.tools.RememberedFacts
 import org.bindx.chat.tools.SpokeToolRunner
@@ -234,6 +235,21 @@ open class InferenceCoordinator(internal val context: Context) {
                         ToolLoopDecision.Answer, ToolLoopDecision.Cap -> break
                         is ToolLoopDecision.Run -> {
                             if (!isActive) throw CancellationException()
+                            // This pass's reasoning and Gen clock belong on the tool row.
+                            // The next pass must not overwrite them, and the tool's wall time is not Gen.
+                            val thinking = stream.aiNode.thinkingText?.takeIf { it.isNotBlank() }
+                                ?: stream.thinkingBuffer.toString()
+                            val roundGenMs = (stream.aiNode.latencyMs - stream.aiNode.loadDurationMs).coerceAtLeast(0L)
+                            val roundLoadMs = stream.aiNode.loadDurationMs
+                            val roundTps = stream.aiNode.tokensPerSec
+                            val roundCompletion = stream.aiNode.completionTokens
+                            val roundPrefillMs = stream.aiNode.prefillMs
+                            val roundPromptTokens = stream.aiNode.promptTokens
+                            if (stream.aiNode.workStartedAtMs == 0L) {
+                                stream.aiNode.workStartedAtMs = stream.startTime
+                            }
+                            stream.aiNode.pauseGenerationClock()
+                            stream.onDisplayRefresh()
                             if (SpokeTools.leavesPhone(decision.call.name)) {
                                 stream.aiNode.usedWeb = true
                                 stream.onDisplayRefresh()
@@ -254,7 +270,9 @@ open class InferenceCoordinator(internal val context: Context) {
                             if (!isActive) throw CancellationException()
                             val preface = stream.textBuffer.toString().trim()
                             stream.textBuffer.clear()
+                            stream.thinkingBuffer.clear()
                             stream.aiNode.text = ""
+                            stream.aiNode.thinkingText = null
                             stream.onVoiceTranscriptUpdated("")
                             val roundId = if (
                                 decision.call.id.isBlank() ||
@@ -271,6 +289,13 @@ open class InferenceCoordinator(internal val context: Context) {
                                 result = outcome.text,
                                 error = outcome.error,
                                 preface = preface,
+                                thinking = thinking,
+                                genMs = roundGenMs,
+                                tokensPerSec = roundTps,
+                                completionTokens = roundCompletion,
+                                prefillMs = roundPrefillMs,
+                                promptTokens = roundPromptTokens,
+                                loadMs = roundLoadMs,
                             )
                             withContext(Dispatchers.IO) {
                                 recordToolAudit(

@@ -111,6 +111,13 @@ data class MessageNode(
     var videoProgress: Pair<Int, Int>? = null,
     /** Tool calls this reply made, in order. Empty on older saved messages. */
     var toolRounds: List<ToolRound> = emptyList(),
+    /**
+     * Wall clock of a reply that called tools, from the original send until the answer finishes.
+     * 0 when this reply made no tool call. [workStartedAtMs] is the same origin while the job runs.
+     */
+    var workDurationMs: Long = 0L,
+    /** Not persisted. 0 until the first tool call of this reply. */
+    var workStartedAtMs: Long = 0L,
 ) {
     /** Set while a web tool is running. Saved tool rounds keep the chip after the call. Not persisted. */
     var usedWeb: Boolean = false
@@ -136,6 +143,7 @@ data class MessageNode(
         put("prefillMs", prefillMs)
         put("contextTokens", contextTokens)
         put("finishReason", finishReason ?: JSONObject.NULL)
+        put("workDurationMs", workDurationMs)
         val rounds = JSONArray()
         for (round in toolRounds) rounds.put(round.toJson())
         put("toolRounds", rounds)
@@ -191,6 +199,7 @@ data class MessageNode(
                 contextTokens = obj.optInt("contextTokens", 0),
                 finishReason = if (obj.isNull("finishReason")) null else obj.optString("finishReason").ifBlank { null },
                 toolRounds = readToolRounds(obj),
+                workDurationMs = obj.optLong("workDurationMs", 0L),
             )
         }
 

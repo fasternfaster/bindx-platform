@@ -55,8 +55,15 @@ internal fun InferenceStream.recordStreamException(e: Exception) {
     }
 }
 
+internal fun InferenceStream.freezeWorkClock() {
+    val started = aiNode.workStartedAtMs
+    if (started <= 0L || aiNode.workDurationMs > 0L) return
+    aiNode.workDurationMs = (System.currentTimeMillis() - started).coerceAtLeast(1L)
+}
+
 internal fun InferenceStream.applyUnsuccessfulTurn() {
     if (!succeeded) {
+        freezeWorkClock()
         aiNode.isGenerating = false
         if (lastErrorCode == BindXError.ERROR_CANCELLED) {
             aiNode.isError = false
@@ -79,6 +86,7 @@ internal fun InferenceStream.applyUnsuccessfulTurn() {
 }
 
 internal fun InferenceStream.applyCancellation() {
+    freezeWorkClock()
     aiNode.isGenerating = false
     aiNode.isError = false
     // Image turns drop the cache-backed preview link; those files are deleted below.

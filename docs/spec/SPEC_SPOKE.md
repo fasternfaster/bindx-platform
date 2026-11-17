@@ -200,6 +200,7 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 *   **Streaming Bold Step Extraction ([`SPOKE-02.12`](#req-spoke-02-12)):** When the thinking process disclosure bubble is collapsed (`!isExpanded`), the UI extracts the active reasoning step from the streaming `<think>` buffer deltas rather than displaying generic cycling phrases:
     *   *Markdown Heading / Bold Step Parsing:* Detects Markdown bold delimiters (`**...**`) or leading bold step phrases (e.g. `**Analyze the Request**`, `**Assess the Content**`, `**Formulate Strategy**`) emitted by reasoning models.
     *   *Dynamic Status Header:* Displays the most recently extracted step title in real-time in the collapsed thinking header row alongside the spinner. Users maintain continuous, high-level visibility into the model's structured cognitive workflow without expanding the full, verbose chain-of-thought transcript.
+*   **Tool-loop passes:** Each thinking pass in a tool loop is its own disclosure, below the previous pass and that pass's tool row. A later `<think>` does not replace the earlier one. Each pass keeps its own Gen time and tok/s. Reading a tool result is Read, not Gen. The first tool call starts a Working timer from the original send. When the answer finishes, that timer reads Worked and is the wall clock of the whole job. JVM only. The phone was not used.
 
 ---
 

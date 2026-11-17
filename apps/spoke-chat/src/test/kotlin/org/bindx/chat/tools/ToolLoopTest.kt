@@ -153,12 +153,38 @@ class ToolLoopTest {
     @Test
     fun aSavedRoundRoundTripsAndAnOldMessageHasNone() {
         val node = MessageNode(sender = "AI", text = "ok")
-        node.toolRounds = listOf(ToolRound("c1", "calculator", """{"expression":"1+1"}""", "2", false, ""))
+        node.workDurationMs = 1_500L
+        node.toolRounds = listOf(
+            ToolRound(
+                id = "c1",
+                name = "calculator",
+                arguments = """{"expression":"1+1"}""",
+                result = "2",
+                error = false,
+                preface = "",
+                thinking = "first",
+                genMs = 300L,
+                tokensPerSec = 13.3f,
+                completionTokens = 4,
+                prefillMs = 40L,
+                promptTokens = 11,
+                loadMs = 100L,
+            ),
+        )
         val restored = MessageNode.fromJson(JSONObject(node.toJson().toString()))
         assertEquals("calculator", restored.toolRounds.single().name)
         assertEquals("2", restored.toolRounds.single().result)
+        assertEquals("first", restored.toolRounds.single().thinking)
+        assertEquals(300L, restored.toolRounds.single().genMs)
+        assertEquals(13.3f, restored.toolRounds.single().tokensPerSec, 0.01f)
+        assertEquals(1_500L, restored.workDurationMs)
+        assertEquals(0L, restored.workStartedAtMs)
+        val olderRound = ToolRound.fromJson(JSONObject().put("id", "old").put("name", "clock"))
+        assertEquals("", olderRound.thinking)
+        assertEquals(0L, olderRound.genMs)
         val older = MessageNode.fromJson(JSONObject().put("sender", "AI").put("text", "hi"))
         assertTrue(older.toolRounds.isEmpty())
+        assertEquals(0L, older.workDurationMs)
     }
 
     @Test

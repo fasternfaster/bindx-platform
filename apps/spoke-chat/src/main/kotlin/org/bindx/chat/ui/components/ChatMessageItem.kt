@@ -315,7 +315,25 @@ fun ChatMessageItem(
                     }
                 }
 
-                // Thinking stays open while it is running, then collapses to the faint row.
+                // Each tool pass keeps its own thinking bubble. The live field is only the pass in flight.
+                node.toolRounds.forEachIndexed { index, round ->
+                    key("round_${node.id}_$index") {
+                        if (round.thinking.isNotBlank()) {
+                            StackedThinkingBubble(
+                                thinkingText = round.thinking,
+                                bubbleId = "think_${node.id}_$index",
+                                isGenerating = false,
+                                answerText = round.preface.ifBlank { round.result }.ifBlank { "done" },
+                            )
+                        }
+                        ToolRoundBlock(
+                            round = round,
+                            showRead = index > 0,
+                            showMetrics = showMetrics,
+                        )
+                    }
+                }
+
                 val disclosureAnswer = if (answerHidesThinking(node.text)) node.text else ""
                 val stillThinking = node.isGenerating && disclosureAnswer.isBlank()
                 var disclosure by remember(node.id) {
@@ -325,29 +343,27 @@ fun ChatMessageItem(
                 if (framed != disclosure) disclosure = framed
                 val thinkingOpen = stillThinking || disclosure.expanded
                 if (!node.thinkingText.isNullOrBlank()) {
-                    if (thinkingOpen) {
-                        ThinkingBubble(
-                            thinkingText = node.thinkingText!!,
-                            initiallyExpanded = true,
-                            isStillThinking = stillThinking,
-                            bubbleId = "think_${node.id}",
-                            speakerLabel = "Thinking Process",
-                            expanded = true,
-                            onToggleExpand = {
-                                if (!stillThinking) disclosure = disclosure.toggle()
-                            },
-                        )
-                    } else {
-                        FaintChevronRow(
-                            label = "Thinking Process",
-                            contentDescription = "Show thinking",
-                            onClick = { disclosure = disclosure.toggle() },
-                        )
+                    key("think_${node.id}_live") {
+                        if (thinkingOpen) {
+                            ThinkingBubble(
+                                thinkingText = node.thinkingText!!,
+                                initiallyExpanded = true,
+                                isStillThinking = stillThinking,
+                                bubbleId = "think_${node.id}_live",
+                                speakerLabel = "Thinking Process",
+                                expanded = true,
+                                onToggleExpand = {
+                                    if (!stillThinking) disclosure = disclosure.toggle()
+                                },
+                            )
+                        } else {
+                            FaintChevronRow(
+                                label = "Thinking Process",
+                                contentDescription = "Show thinking",
+                                onClick = { disclosure = disclosure.toggle() },
+                            )
+                        }
                     }
-                }
-
-                node.toolRounds.forEach { round ->
-                    ToolRoundBlock(round)
                 }
 
                 // Main Answer Content
@@ -435,10 +451,36 @@ fun ChatMessageItem(
                         }
                     }
                 }
+                val continuationRead = if (showMetrics && node.toolRounds.isNotEmpty()) {
+                    TurnPhases.readFinishedLabel(node.promptTokens, node.prefillMs)
+                } else {
+                    null
+                }
+                if (continuationRead != null) {
+                    DisableSelection {
+                        Text(
+                            text = continuationRead,
+                            fontSize = 11.sp,
+                            color = Color(0xFF78909C),
+                            modifier = Modifier.padding(top = 4.dp, start = 2.dp),
+                        )
+                    }
+                }
+                val workedLabel = if (!node.isGenerating && node.workDurationMs > 0L) {
+                    "Worked: ${TurnPhases.seconds(node.workDurationMs)}"
+                } else {
+                    null
+                }
+                val workingLabel = if (node.isGenerating && node.workStartedAtMs > 0L) {
+                    "Working: ${TurnPhases.seconds((sample.nowMs - node.workStartedAtMs).coerceAtLeast(0L))}"
+                } else {
+                    null
+                }
+                val liveClock = listOfNotNull(timerLabel, workingLabel).joinToString(" • ").ifBlank { null }
                 // Live Load / Gen line. Same type style as the finished metrics.
                 // The finished line stays hidden while this turn is generating.
                 val showEmptyLoadingRow = node.isGenerating && node.text.isBlank() && node.thinkingText.isNullOrBlank()
-                if (showEmptyLoadingRow || timerLabel != null) {
+                if (showEmptyLoadingRow || liveClock != null) {
                     val isImage = cleanRoute.contains("image", ignoreCase = true) ||
                         cleanRoute.contains("diffusion", ignoreCase = true) ||
                         cleanRoute.contains("sdm", ignoreCase = true)
@@ -468,10 +510,10 @@ fun ChatMessageItem(
                                     modifier = Modifier.weight(1f),
                                 )
                             }
-                            if (timerLabel != null) {
+                            if (liveClock != null) {
                                 if (showEmptyLoadingRow) Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = timerLabel,
+                                    text = liveClock,
                                     fontSize = 11.sp,
                                     color = Color(0xFF78909C),
                                     fontWeight = FontWeight.Normal,
@@ -479,6 +521,16 @@ fun ChatMessageItem(
                                 )
                             }
                         }
+                    }
+                }
+                if (workedLabel != null) {
+                    DisableSelection {
+                        Text(
+                            text = workedLabel,
+                            fontSize = 11.sp,
+                            color = Color(0xFF78909C),
+                            modifier = Modifier.padding(top = 4.dp, start = 2.dp),
+                        )
                     }
                 }
 
@@ -628,6 +680,42 @@ internal fun liveReplySpeakVisible(isAnchor: Boolean, isGenerating: Boolean, raw
 
 /** Restart sits beside the speaker on a live reply, and on a finished reply while that bubble is playing. */
 internal fun speakRestartVisible(liveReply: Boolean, playbackActive: Boolean): Boolean = liveReply || playbackActive
+
+/** One finished thinking pass. Its disclosure is not the live pass. */
+@Composable
+private fun StackedThinkingBubble(
+    thinkingText: String,
+    bubbleId: String,
+    isGenerating: Boolean,
+    answerText: String,
+) {
+    val disclosureAnswer = if (answerHidesThinking(answerText)) answerText else ""
+    val stillThinking = isGenerating && disclosureAnswer.isBlank()
+    var disclosure by remember(bubbleId) {
+        mutableStateOf(initialThinkingDisclosure(isGenerating, disclosureAnswer))
+    }
+    val framed = disclosure.onFrame(isGenerating, disclosureAnswer)
+    if (framed != disclosure) disclosure = framed
+    if (stillThinking || disclosure.expanded) {
+        ThinkingBubble(
+            thinkingText = thinkingText,
+            initiallyExpanded = true,
+            isStillThinking = stillThinking,
+            bubbleId = bubbleId,
+            speakerLabel = "Thinking Process",
+            expanded = true,
+            onToggleExpand = {
+                if (!stillThinking) disclosure = disclosure.toggle()
+            },
+        )
+    } else {
+        FaintChevronRow(
+            label = "Thinking Process",
+            contentDescription = "Show thinking",
+            onClick = { disclosure = disclosure.toggle() },
+        )
+    }
+}
 
 @Composable
 private fun FaintChevronRow(

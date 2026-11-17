@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MicOff
@@ -129,7 +130,7 @@ internal fun InspectorSessionTurnList(
     spacedBy: Dp = 10.dp,
 ) {
     // Always coalesce with voice attachment; Voice chip toggles details only.
-    val displayTurns = remember(logs) {
+    val displayTurns = remember(logs, hideNonTurnStt) {
         coalesceSessionLogsForChat(logs, hideVoiceChrome = false, hideNonTurnStt = hideNonTurnStt)
     }
     val showVoiceDetails = !hideVoiceModalities
@@ -151,6 +152,7 @@ internal fun InspectorSessionTurnList(
                             val isSameSystem = prevTurn != null &&
                                 !turn.log.systemPrompt.isNullOrBlank() &&
                                 turn.log.systemPrompt == prevTurn.log.systemPrompt
+                            val earlier = previousTextTurn(displayTurns, turnIdx)
                             NormalChatTurnItem(
                                 log = turn.log,
                                 hideThinkingTraces = hideThinkingTraces,
@@ -162,6 +164,18 @@ internal fun InspectorSessionTurnList(
                                 sessionHeader = sessionHeader,
                                 isSystemPromptSameAsPrevious = isSameSystem,
                                 showRawTokens = showRawTokens,
+                                hideUserBubble = hidesContinuationUser(
+                                    earlier?.log?.promptText,
+                                    turn.log.promptText,
+                                ),
+                            )
+                        }
+
+                        is ChatDisplayTurn.ToolTurn -> {
+                            ToolAuditTurnItem(
+                                log = turn.log,
+                                sessionId = sessionId,
+                                sessionHeader = sessionHeader,
                             )
                         }
 
@@ -194,6 +208,8 @@ internal fun InspectorFiltersDrawerContent(
     onShowRawTokensChange: (Boolean) -> Unit,
     showImages: Boolean,
     onShowImagesChange: (Boolean) -> Unit,
+    hideToolCalls: Boolean,
+    onHideToolCallsChange: (Boolean) -> Unit,
 ) {
     // Width follows filter chips; tip hard-wrapped to 2 lines so it does not widen the drawer.
     Column(
@@ -224,6 +240,14 @@ internal fun InspectorFiltersDrawerContent(
             onHideSystemPromptsChange = onHideSystemPromptsChange,
             hideVoiceModalities = hideVoiceModalities,
             onHideVoiceModalitiesChange = onHideVoiceModalitiesChange,
+        )
+        InspectorFilterChip(
+            label = "Tools",
+            selected = !hideToolCalls,
+            icon = Icons.Default.Build,
+            selectedContainer = Color(0xFF1A2430),
+            selectedAccent = Color(0xFF4FC3F7),
+            onClick = { onHideToolCallsChange(!hideToolCalls) },
         )
         InspectorFilterChip(
             label = "Images",

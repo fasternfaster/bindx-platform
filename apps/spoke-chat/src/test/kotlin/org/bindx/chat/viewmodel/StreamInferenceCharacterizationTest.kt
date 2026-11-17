@@ -139,6 +139,66 @@ class StreamInferenceCharacterizationTest {
     }
 
     @Test
+    fun aSecondThinkStartsANewPassAndTheToolClockStaysOnTheFirstPass() {
+        val calls = """[{"id":"c1","name":"clock","arguments":"{}"}]"""
+        val harness = harness(
+            script(
+                InferenceEvent.Token("<think>first</think>"),
+                InferenceEvent.Complete(
+                    finishReason = "STOP",
+                    promptTokens = 11,
+                    completionTokens = 4,
+                    durationMs = 500L,
+                    stats = InferenceStats(
+                        promptTokens = 11,
+                        completionTokens = 4,
+                        durationMs = 500L,
+                        loadMs = 100L,
+                        ttftMs = 200L,
+                        prefillMs = 50L,
+                        contextTokens = 11,
+                        toolCallsJson = calls,
+                    ),
+                ),
+            ),
+            script(
+                InferenceEvent.Token("<think>second</think>Done"),
+                InferenceEvent.Complete(
+                    finishReason = "STOP",
+                    promptTokens = 40,
+                    completionTokens = 2,
+                    durationMs = 900L,
+                    stats = InferenceStats(
+                        promptTokens = 40,
+                        completionTokens = 2,
+                        durationMs = 900L,
+                        loadMs = 0L,
+                        ttftMs = 100L,
+                        prefillMs = 80L,
+                        contextTokens = 40,
+                    ),
+                ),
+            ),
+        )
+        val node = harness.run(prompt = "what time is it")
+
+        assertEquals("Done", node.text)
+        assertEquals("second", node.thinkingText)
+        assertEquals("first", node.toolRounds.single().thinking)
+        assertEquals(300L, node.toolRounds.single().genMs)
+        assertEquals(100L, node.toolRounds.single().loadMs)
+        assertEquals(11, node.toolRounds.single().promptTokens)
+        assertEquals(800L, node.latencyMs)
+        assertEquals(0L, node.loadDurationMs)
+        assertTrue(node.workDurationMs > 0L)
+        val user = harness.tree.nodes.values.single { it.sender == "USER" }
+        assertEquals(11, user.promptTokens)
+        val shown = harness.tree.getActiveDisplayThread()
+        assertEquals(11, shown[0].node.promptTokens)
+        assertEquals(40, node.promptTokens)
+    }
+
+    @Test
     fun aCancelledErrorKeepsThePartialAndReportsTheCode() {
         val harness = harness(
             script(
@@ -504,6 +564,7 @@ class StreamInferenceCharacterizationTest {
     ) {
         val requests = mutableListOf<InferenceRequest>()
         val toolAudits = mutableListOf<ToolAudit.Row>()
+        lateinit var tree: ConversationTree
         var sessionId: String? = null
         var auditedSessionId: String? = null
         val generations = mutableListOf<Boolean>()
@@ -543,7 +604,7 @@ class StreamInferenceCharacterizationTest {
             models: List<ModelOption> = listOf(textModel()),
             attachment: AttachmentItem? = null,
         ): MessageNode {
-            val tree = ConversationTree()
+            tree = ConversationTree()
             sessionId = tree.auditSessionId
             val user = tree.addRootMessage(
                 sender = "USER",

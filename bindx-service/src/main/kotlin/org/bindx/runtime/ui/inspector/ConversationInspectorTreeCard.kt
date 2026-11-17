@@ -64,6 +64,7 @@ fun ConversationInspectorTreeCard(
     var hideNonTurnStt by remember { mutableStateOf(false) } // default show barge-confirm / silence rows
     var showRawTokens by remember { mutableStateOf(false) } // default formatting ON (INSP-01.2.6)
     var showImages by remember { mutableStateOf(true) } // INSP-01.2.2: off = compact thumbnail bars
+    var hideToolCalls by remember { mutableStateOf(false) } // Tools chip: shown by default, including the result
     var appSort by remember { mutableStateOf(AppSessionsSort.Latest) }
     var menuExpanded by remember { mutableStateOf(false) }
     var confirmingClearAll by remember { mutableStateOf(false) }
@@ -315,6 +316,8 @@ fun ConversationInspectorTreeCard(
                                         onShowRawTokensChange = { showRawTokens = it },
                                         showImages = showImages,
                                         onShowImagesChange = { showImages = it },
+                                        hideToolCalls = hideToolCalls,
+                                        onHideToolCallsChange = { hideToolCalls = it },
                                         onBackToSessions = {
                                             navState = InspectorNav.Sessions(nav.packageName, nav.appName)
                                         },

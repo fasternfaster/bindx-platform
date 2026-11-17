@@ -251,6 +251,7 @@ internal object InferenceTurnText {
             val childId = thread.getOrNull(index + 1)?.node?.id ?: continue
             val child = conversationTree.nodes[childId] ?: continue
             if (child.sender != "AI") continue
+            if (child.toolRounds.isNotEmpty() && (user.promptTokens > 0 || user.prefillMs > 0L)) continue
             user.promptTokens = child.promptTokens
             user.prefillMs = child.prefillMs
         }
@@ -297,8 +298,15 @@ internal object InferenceTurnText {
         return null
     }
 
-    /** Promote trailing answer buried inside CoT when think block never closed. */
-    fun salvageAnswerFromBuffers(thinking: String, answer: String): Pair<String, String> {
+    /**
+     * Promote a trailing answer buried inside CoT when the think block never closed.
+     * [allowWholeBlock] is off for a tool call: that call is the reply, so the reasoning stays thinking.
+     */
+    fun salvageAnswerFromBuffers(
+        thinking: String,
+        answer: String,
+        allowWholeBlock: Boolean = true,
+    ): Pair<String, String> {
         if (answer.isNotBlank()) return thinking to answer
         if (thinking.isBlank()) return "" to ""
         val markers = Regex("""(?i)(?:^|\n)\s*(?:answer|final(?:\s+answer)?|response)\s*[:\-–—]\s*""")
@@ -315,6 +323,7 @@ internal object InferenceTurnText {
             val head = parts.dropLast(1).joinToString("\n\n").trim()
             if (tail.length >= 24) return head to tail
         }
+        if (!allowWholeBlock) return thinking to answer
         // Last resort: speak the whole block rather than hang silently (some models)
         return "" to thinking.trim()
     }

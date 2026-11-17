@@ -159,8 +159,12 @@ class ConversationTree(
                 val childIndex = node.activeChildIndex.coerceIn(0, node.childrenIds.lastIndex)
                 val child = nodes[node.childrenIds[childIndex]]
                 if (child != null && child.sender == "AI") {
-                    displayNode.promptTokens = child.promptTokens
-                    displayNode.prefillMs = child.prefillMs
+                    val keepFirstRead = (child.toolRounds.isNotEmpty() || child.workStartedAtMs > 0L) &&
+                        (node.promptTokens > 0 || node.prefillMs > 0L)
+                    if (!keepFirstRead) {
+                        displayNode.promptTokens = child.promptTokens
+                        displayNode.prefillMs = child.prefillMs
+                    }
                     // The Read clock lives under the user's bubble but is driven by the reply's phase marks.
                     displayNode.bubbleWaitStartedAtMs = child.bubbleWaitStartedAtMs
                     displayNode.bubbleReadStartedAtMs = child.bubbleReadStartedAtMs

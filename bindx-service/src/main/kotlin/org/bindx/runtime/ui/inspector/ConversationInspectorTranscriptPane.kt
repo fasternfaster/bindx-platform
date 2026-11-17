@@ -68,13 +68,20 @@ internal fun ConversationInspectorTranscriptPane(
     onShowRawTokensChange: (Boolean) -> Unit,
     showImages: Boolean,
     onShowImagesChange: (Boolean) -> Unit,
+    hideToolCalls: Boolean,
+    onHideToolCallsChange: (Boolean) -> Unit,
     onBackToSessions: () -> Unit,
 ) {
     val auditActions = LocalInspectorAuditActions.current
     var filtersOpen by remember { mutableStateOf(false) }
 
-    val displayTurns = remember(session.logs, hideNonTurnStt) {
-        coalesceSessionLogsForChat(session.logs, hideVoiceChrome = false, hideNonTurnStt = hideNonTurnStt)
+    val displayTurns = remember(session.logs, hideNonTurnStt, hideToolCalls) {
+        coalesceSessionLogsForChat(
+            session.logs,
+            hideVoiceChrome = false,
+            hideNonTurnStt = hideNonTurnStt,
+            hideToolCalls = hideToolCalls,
+        )
     }
     val showVoiceDetails = !hideVoiceModalities
     val displayId = org.bindx.runtime.service.CanonicalSessionId.extractDisplaySessionId(session.sessionId)
@@ -188,6 +195,8 @@ internal fun ConversationInspectorTranscriptPane(
                         onShowRawTokensChange = onShowRawTokensChange,
                         showImages = showImages,
                         onShowImagesChange = onShowImagesChange,
+                        hideToolCalls = hideToolCalls,
+                        onHideToolCallsChange = onHideToolCallsChange,
                     )
                 }
             }
@@ -246,7 +255,8 @@ internal fun ConversationInspectorTranscriptPane(
                                                 .fillMaxWidth()
                                                 .clickable { focusedKey = turnKey },
                                         ) {
-                                            NormalChatTurnItem(
+                                            val earlier = previousTextTurn(displayTurns, turnIdx)
+                                        NormalChatTurnItem(
                                                 log = turn.log,
                                                 hideThinkingTraces = hideThinkingTraces,
                                                 hideSystemPrompts = hideSystemPrompts,
@@ -258,6 +268,31 @@ internal fun ConversationInspectorTranscriptPane(
                                                 isSystemPromptSameAsPrevious = isSameSystem,
                                                 showRawTokens = showRawTokens,
                                                 dockedChrome = true,
+                                                hideUserBubble = hidesContinuationUser(
+                                                    earlier?.log?.promptText,
+                                                    turn.log.promptText,
+                                                ),
+                                            )
+                                        }
+                                    }
+
+                                    is ChatDisplayTurn.ToolTurn -> {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = Color.Transparent,
+                                            border = if (isFocused) {
+                                                BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.45f))
+                                            } else {
+                                                null
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { focusedKey = turnKey },
+                                        ) {
+                                            ToolAuditTurnItem(
+                                                log = turn.log,
+                                                sessionId = session.sessionId,
+                                                sessionHeader = sessionHeaderLabel,
                                             )
                                         }
                                     }
@@ -349,6 +384,8 @@ private fun FocusedTurnDock(focusedTurn: ChatDisplayTurn?) {
 internal fun turnFocusKey(turn: ChatDisplayTurn, index: Int): String = when (turn) {
     is ChatDisplayTurn.TextTurn -> "t-${turn.log.id}"
 
+    is ChatDisplayTurn.ToolTurn -> "tool-${turn.log.id}"
+
     is ChatDisplayTurn.VoiceTurn ->
         "v-${turn.chunks.firstOrNull()?.id ?: index}"
 }
@@ -357,11 +394,14 @@ internal fun logsForDisplayTurn(turn: ChatDisplayTurn): List<InferenceAuditLog> 
     is ChatDisplayTurn.TextTurn ->
         listOf(turn.log) + turn.ttsChunks + listOfNotNull(turn.precedingStt)
 
+    is ChatDisplayTurn.ToolTurn -> listOf(turn.log)
+
     is ChatDisplayTurn.VoiceTurn -> turn.chunks
 }
 
 internal fun formatDisplayTurnDockMetrics(turn: ChatDisplayTurn): String = when (turn) {
     is ChatDisplayTurn.TextTurn -> formatTurnDockMetrics(turn.log)
+    is ChatDisplayTurn.ToolTurn -> formatTurnDockMetrics(turn.log)
     is ChatDisplayTurn.VoiceTurn -> formatVoiceTurnDockMetrics(turn.chunks)
 }
 

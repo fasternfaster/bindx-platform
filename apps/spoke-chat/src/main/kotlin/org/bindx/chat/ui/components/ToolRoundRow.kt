@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.tools.ToolRound
 import org.bindx.chat.tools.ToolRoundText
+import org.bindx.runtime.common.stats.TurnPhases
 
 /** Amber mark on a reply that called a tool which leaves the phone. */
 @Composable
@@ -53,7 +54,11 @@ internal fun WebLeftChip() {
 
 /** Collapsed tool row above the answer. Expanded state stays on this bubble. */
 @Composable
-internal fun ToolRoundBlock(round: ToolRound) {
+internal fun ToolRoundBlock(
+    round: ToolRound,
+    showRead: Boolean = false,
+    showMetrics: Boolean = false,
+) {
     if (round.preface.isNotBlank()) {
         Text(
             text = round.preface,
@@ -117,6 +122,24 @@ internal fun ToolRoundBlock(round: ToolRound) {
                 color = if (round.error) Color(0xFFFF8A80) else Color(0xFFE0E0E0),
                 fontSize = 13.sp,
                 modifier = Modifier.padding(start = 22.dp, top = 4.dp),
+            )
+        }
+        if (showMetrics && showRead) {
+            TurnPhases.readFinishedLabel(round.promptTokens, round.prefillMs)?.let { line ->
+                Text(
+                    text = line,
+                    fontSize = 11.sp,
+                    color = Color(0xFF78909C),
+                    modifier = Modifier.padding(start = 22.dp, top = 2.dp),
+                )
+            }
+        }
+        if (showMetrics && (round.genMs > 0L || round.loadMs > 0L)) {
+            Text(
+                text = TurnPhases.finishedLabel(round.loadMs, round.loadMs + round.genMs, round.tokensPerSec),
+                fontSize = 11.sp,
+                color = Color(0xFF78909C),
+                modifier = Modifier.padding(start = 22.dp, top = 2.dp),
             )
         }
     }
