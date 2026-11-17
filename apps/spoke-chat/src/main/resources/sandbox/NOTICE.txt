@@ -1,0 +1,5 @@
+MicroPython WASI build, MIT license.
+Copyright (c) Damien P. George and the MicroPython contributors.
+The binary is the WASI artifact published with simonw/micropython-wasm.
+It runs inside Spoke's isolated code sandbox. No host directory is mounted, and the WASI socket calls are not implemented.
+The guest host.call import is answered with failure. import os may exist in the module.

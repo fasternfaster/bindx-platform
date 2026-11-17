@@ -27,6 +27,7 @@ internal data class ToolTurnContext(
     val web: WebHop = HttpWebHop,
     val cancelled: () -> Boolean = { false },
     val workspace: WorkspaceEntry? = null,
+    val sandbox: CodeSandbox = CodeEngines,
 )
 
 /**
@@ -89,6 +90,9 @@ internal object SpokeToolRunner {
             SpokeTools.WEB_SEARCH.functionName -> WebTools.search(arguments, context.web, context.cancelled)
             SpokeTools.OPEN_PAGE.functionName -> WebTools.openPage(arguments, context.web, context.cancelled)
             SpokeTools.WEB_REQUEST.functionName -> WebTools.request(arguments, context.web, context.cancelled)
+            SpokeTools.RUN_JAVASCRIPT.functionName,
+            SpokeTools.RUN_PYTHON.functionName,
+            -> CodeTools.run(name, arguments, context.workspace, context.sandbox)
             SpokeTools.LIST_FOLDER.functionName -> withWorkspace(context) { WorkspaceTools.list(it, arguments) }
             SpokeTools.READ_FILE.functionName -> withWorkspace(context) { WorkspaceTools.read(it, arguments) }
             SpokeTools.SEARCH_FILES.functionName -> withWorkspace(context) { WorkspaceTools.search(it, arguments) }
@@ -177,6 +181,8 @@ internal object ToolRoundText {
         SpokeTools.GENERATE_IMAGE.functionName ->
             oneLine(PictureTools.imageDescription(PictureTools.promptOf(arguments)))
         SpokeTools.ASK_PICTURE.functionName -> oneLine(PictureTools.questionOf(arguments))
+        SpokeTools.RUN_JAVASCRIPT.functionName -> "Ran JavaScript"
+        SpokeTools.RUN_PYTHON.functionName -> "Ran Python"
         SpokeTools.LIST_FOLDER.functionName -> oneLine(WorkspaceTools.pathOf(arguments).ifBlank { "workspace" })
         SpokeTools.READ_FILE.functionName,
         SpokeTools.WRITE_FILE.functionName,

@@ -20,6 +20,7 @@ import org.bindx.chat.data.MessageNode
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.components.beginBubbleLoad
 import org.bindx.chat.ui.components.pauseGenerationClock
+import org.bindx.chat.sandbox.IsolatedCodeSandbox
 import org.bindx.chat.tools.ChatSearch
 import org.bindx.chat.tools.PictureTools
 import org.bindx.chat.tools.RememberedFacts
@@ -312,6 +313,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                             facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
                                             cancelled = { !isActive },
                                             workspace = openWorkspace(),
+                                            sandbox = IsolatedCodeSandbox(context),
                                         ),
                                     )
                                 }

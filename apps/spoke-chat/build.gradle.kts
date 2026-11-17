@@ -19,6 +19,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
 
     compileOptions {
@@ -33,6 +34,13 @@ android {
     testOptions {
         unitTests {
             isReturnDefaultValues = true
+        }
+    }
+
+    // Endive's jars each ship the same THIRD-PARTY.txt. The license is in THIRD_PARTY_NOTICES.md.
+    packaging {
+        resources {
+            excludes += "THIRD-PARTY.txt"
         }
     }
 }
@@ -60,6 +68,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.evalex)
+    implementation(libs.quickjs4j)
 
     testImplementation(libs.junit)
     testImplementation(libs.org.json)

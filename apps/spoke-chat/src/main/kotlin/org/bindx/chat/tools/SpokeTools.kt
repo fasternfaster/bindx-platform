@@ -15,6 +15,8 @@ internal enum class SpokeToolId {
     WEB_REQUEST,
     GENERATE_IMAGE,
     ASK_PICTURE,
+    RUN_JAVASCRIPT,
+    RUN_PYTHON,
     LIST_FOLDER,
     READ_FILE,
     SEARCH_FILES,
@@ -29,6 +31,7 @@ internal enum class SpokeToolId {
  * Recall item default off. Generate image and Ask about a picture default off.
  * List folder, Read file, Search in files, Write file, and Edit file default off
  * and stay off until a workspace folder is chosen.
+ * JavaScript and Python default off. They run in an isolated process with no network.
  * Web access defaults off. Web search, Open page, and
  * Web request stay off until that gate is on, and each of those switches defaults off.
  */
@@ -55,6 +58,8 @@ data class SpokeToolSettings(
     val searchFiles: Boolean = false,
     val writeFile: Boolean = false,
     val editFile: Boolean = false,
+    val runJavascript: Boolean = false,
+    val runPython: Boolean = false,
 )
 
 /**
@@ -109,6 +114,8 @@ internal object SpokeTools {
     const val KEY_SEARCH_FILES = "tools_search_files"
     const val KEY_WRITE_FILE = "tools_write_file"
     const val KEY_EDIT_FILE = "tools_edit_file"
+    const val KEY_RUN_JAVASCRIPT = "tools_run_javascript"
+    const val KEY_RUN_PYTHON = "tools_run_python"
 
     const val DEFAULT_MAX_ROUNDS = 8
     const val MIN_ROUNDS = 1
@@ -250,6 +257,28 @@ internal object SpokeTools {
         defaultEnabled = false,
     )
 
+    val RUN_JAVASCRIPT = SpokeTool(
+        id = SpokeToolId.RUN_JAVASCRIPT,
+        title = "JavaScript",
+        functionName = "run_javascript",
+        description = "Runs one JavaScript program. Read a copied file with inputs[path]. Set outputs[path] to the text of a scratch file. Print with console.log. There is no network and no filesystem. A scratch file is not saved until write file confirms.",
+        touches = "Runs a JavaScript program in an isolated process. Changes nothing until write file confirms.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"code":{"type":"string","description":"The JavaScript program. Read inputs[path]. Set outputs[path] to text you want back. Print with console.log. No network and no filesystem."},"files":{"type":"array","items":{"type":"string"},"description":"Workspace paths to copy in as inputs. Omit when the program needs no files."}},"required":["code"],"additionalProperties":false}""",
+        defaultEnabled = false,
+    )
+
+    val RUN_PYTHON = SpokeTool(
+        id = SpokeToolId.RUN_PYTHON,
+        title = "Python",
+        functionName = "run_python",
+        description = "Runs one Python program. Read a copied file with inputs[path]. Set outputs[path] to the text of a scratch file. Print with print. There is no network and no filesystem. A scratch file is not saved until write file confirms.",
+        touches = "Runs a Python program in an isolated process. Changes nothing until write file confirms.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"code":{"type":"string","description":"The Python program. Read inputs[path]. Set outputs[path] to text you want back. Print with print. No network and no filesystem."},"files":{"type":"array","items":{"type":"string"},"description":"Workspace paths to copy in as inputs. Omit when the program needs no files."}},"required":["code"],"additionalProperties":false}""",
+        defaultEnabled = false,
+    )
+
     val LIST_FOLDER = SpokeTool(
         id = SpokeToolId.LIST_FOLDER,
         title = "List folder",
@@ -320,6 +349,8 @@ internal object SpokeTools {
         RECALL_ITEM,
         GENERATE_IMAGE,
         ASK_PICTURE,
+        RUN_JAVASCRIPT,
+        RUN_PYTHON,
         LIST_FOLDER,
         READ_FILE,
         SEARCH_FILES,
@@ -368,6 +399,8 @@ internal object SpokeTools {
         SpokeToolId.WEB_REQUEST -> settings.webRequest
         SpokeToolId.GENERATE_IMAGE -> settings.generateImage
         SpokeToolId.ASK_PICTURE -> settings.askPicture
+        SpokeToolId.RUN_JAVASCRIPT -> settings.runJavascript
+        SpokeToolId.RUN_PYTHON -> settings.runPython
         SpokeToolId.LIST_FOLDER -> settings.listFolder
         SpokeToolId.READ_FILE -> settings.readFile
         SpokeToolId.SEARCH_FILES -> settings.searchFiles
@@ -387,6 +420,8 @@ internal object SpokeTools {
         SpokeToolId.WEB_REQUEST -> settings.webAccess && settings.webRequest
         SpokeToolId.GENERATE_IMAGE -> settings.generateImage
         SpokeToolId.ASK_PICTURE -> settings.askPicture
+        SpokeToolId.RUN_JAVASCRIPT -> settings.runJavascript
+        SpokeToolId.RUN_PYTHON -> settings.runPython
         SpokeToolId.LIST_FOLDER -> settings.workspaceUri.isNotBlank() && settings.listFolder
         SpokeToolId.READ_FILE -> settings.workspaceUri.isNotBlank() && settings.readFile
         SpokeToolId.SEARCH_FILES -> settings.workspaceUri.isNotBlank() && settings.searchFiles
@@ -410,6 +445,8 @@ internal object SpokeTools {
             SpokeToolId.WEB_REQUEST -> settings.copy(webRequest = enabled)
             SpokeToolId.GENERATE_IMAGE -> settings.copy(generateImage = enabled)
             SpokeToolId.ASK_PICTURE -> settings.copy(askPicture = enabled)
+            SpokeToolId.RUN_JAVASCRIPT -> settings.copy(runJavascript = enabled)
+            SpokeToolId.RUN_PYTHON -> settings.copy(runPython = enabled)
             SpokeToolId.LIST_FOLDER -> settings.copy(listFolder = enabled)
             SpokeToolId.READ_FILE -> settings.copy(readFile = enabled)
             SpokeToolId.SEARCH_FILES -> settings.copy(searchFiles = enabled)
@@ -441,6 +478,8 @@ internal object SpokeTools {
             searchFiles = prefs.getBoolean(KEY_SEARCH_FILES, false),
             writeFile = prefs.getBoolean(KEY_WRITE_FILE, false),
             editFile = prefs.getBoolean(KEY_EDIT_FILE, false),
+            runJavascript = prefs.getBoolean(KEY_RUN_JAVASCRIPT, false),
+            runPython = prefs.getBoolean(KEY_RUN_PYTHON, false),
         ),
     )
 
@@ -469,6 +508,8 @@ internal object SpokeTools {
             .putBoolean(KEY_SEARCH_FILES, next.searchFiles)
             .putBoolean(KEY_WRITE_FILE, next.writeFile)
             .putBoolean(KEY_EDIT_FILE, next.editFile)
+            .putBoolean(KEY_RUN_JAVASCRIPT, next.runJavascript)
+            .putBoolean(KEY_RUN_PYTHON, next.runPython)
             .apply()
     }
 }

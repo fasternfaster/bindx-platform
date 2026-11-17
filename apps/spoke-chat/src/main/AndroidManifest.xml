@@ -64,6 +64,12 @@
             </intent-filter>
         </receiver>
 
+        <service
+            android:name=".sandbox.CodeSandboxService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":code_sandbox" />
+
     </application>
 </manifest>
 
