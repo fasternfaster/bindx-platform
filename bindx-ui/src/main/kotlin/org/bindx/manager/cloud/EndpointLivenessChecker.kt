@@ -158,6 +158,10 @@ class EndpointLivenessChecker(
             val body = response.body?.string() ?: ""
             val discovered = ApiModelMetadataParser.parseModelsResponse(body, endpoint.name, endpoint.protocol, null)
             val modelIds = discovered.map { it.id }.toSet()
+            repo.applyAudioStream(
+                endpoint.id,
+                discovered.associate { it.id to WebApiAudioStream.marked(it.extraMetadata) },
+            )
 
             val res = EndpointLiveness(
                 isAccessible = true,

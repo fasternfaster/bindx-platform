@@ -3,9 +3,11 @@ package org.bindx.manager.cloud
 import android.os.ParcelFileDescriptor
 import java.io.IOException
 import java.util.Locale
+import java.util.Base64
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -96,6 +98,7 @@ class CloudStreamer(
         onCallCreated: (Call) -> Unit = {},
         onCallFinished: () -> Unit = {},
         onTimeoutOrFailure: (() -> Unit)? = null,
+        transcribe: Boolean = false,
     ) {
         val writer = TokenPipeHelper.openWriter(writePipe)
         val startTime = System.currentTimeMillis()
@@ -126,6 +129,34 @@ class CloudStreamer(
         try {
             callback.onStatusUpdate(InferenceStatus.WARMING_UP, statusDetail, 0L)
         } catch (_: Exception) {}
+
+        if (transcribe) {
+            if (protocol != ApiProtocol.OPENAI_CHAT) {
+                val errorMsg = "Silent transcription is not available for this Web API protocol."
+                try {
+                    writer.writeError(BindXError.ERROR_BAD_REQUEST, errorMsg)
+                    writer.close()
+                } catch (_: Exception) {}
+                TokenPipeHelper.closePipe(writePipe)
+                callback.onError(BindXError.ERROR_BAD_REQUEST, errorMsg)
+                return
+            }
+            transcribeOpenAi(
+                baseUrl = baseUrl,
+                modelId = modelId,
+                apiKey = apiKey,
+                audios = audios,
+                callback = callback,
+                writer = writer,
+                writePipe = writePipe,
+                startTime = startTime,
+                statusDetail = statusDetail,
+                onCallCreated = onCallCreated,
+                onCallFinished = onCallFinished,
+                onTimeoutOrFailure = onTimeoutOrFailure,
+            )
+            return
+        }
 
         val isTts = modality.equals("TTS", ignoreCase = true) || modality.equals("TEXT_TO_SPEECH", ignoreCase = true)
         val fullUrl = buildInferenceUrl(baseUrl, protocol, modelId, apiKey, modality)
@@ -399,6 +430,143 @@ class CloudStreamer(
                         TokenPipeHelper.closePipe(writePipe)
                         callback.onError(BindXError.ERROR_INTERNAL, "Empty response body from cloud.")
                     }
+                }
+            },
+        )
+    }
+
+    /**
+     * A silent clip is a transcription, not a chat completion. The pipe carries only the
+     * transcript text, so the composer does not receive an answer to the speech.
+     */
+    private fun transcribeOpenAi(
+        baseUrl: String,
+        modelId: String,
+        apiKey: String?,
+        audios: List<AudioPayload>,
+        callback: IInferenceCallback,
+        writer: org.bindx.core.TokenPipeWriter,
+        writePipe: ParcelFileDescriptor,
+        startTime: Long,
+        statusDetail: String,
+        onCallCreated: (Call) -> Unit,
+        onCallFinished: () -> Unit,
+        onTimeoutOrFailure: (() -> Unit)?,
+    ) {
+        val wavs = audios.mapNotNull { payload ->
+            runCatching { Base64.getDecoder().decode(payload.base64Data) }.getOrNull()
+        }
+        if (wavs.isEmpty()) {
+            val errorMsg = "Silent transcription has no audio."
+            try {
+                writer.writeError(BindXError.ERROR_BAD_REQUEST, errorMsg)
+                writer.close()
+            } catch (_: Exception) {}
+            TokenPipeHelper.closePipe(writePipe)
+            callback.onError(BindXError.ERROR_BAD_REQUEST, errorMsg)
+            return
+        }
+        val wav = WebApiTranscription.concatWav(wavs)
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", "speech.wav", wav.toRequestBody("audio/wav".toMediaType()))
+            .addFormDataPart("model", modelId)
+            .addFormDataPart("language", "en")
+            .addFormDataPart("response_format", "json")
+            .build()
+        val reqBuilder = Request.Builder()
+            .url(WebApiSpeechUrls.transcription(baseUrl))
+            .addHeader("Accept", "application/json")
+            .post(body)
+        if (!apiKey.isNullOrBlank()) {
+            reqBuilder.addHeader("Authorization", "Bearer $apiKey")
+        }
+        val call = client.newCall(reqBuilder.build())
+        onCallCreated(call)
+        call.enqueue(
+            object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    onCallFinished()
+                    if (call.isCanceled()) {
+                        try {
+                            writer.close()
+                        } catch (_: Exception) {}
+                        TokenPipeHelper.closePipe(writePipe)
+                        return
+                    }
+                    onTimeoutOrFailure?.invoke()
+                    val errorMsg = e.localizedMessage ?: "Cloud gateway network failure."
+                    try {
+                        writer.writeError(BindXError.ERROR_INTERNAL, errorMsg)
+                        writer.close()
+                    } catch (_: Exception) {}
+                    TokenPipeHelper.closePipe(writePipe)
+                    callback.onError(BindXError.ERROR_INTERNAL, errorMsg)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    onCallFinished()
+                    if (call.isCanceled()) {
+                        try {
+                            writer.close()
+                        } catch (_: Exception) {}
+                        TokenPipeHelper.closePipe(writePipe)
+                        return
+                    }
+                    val raw = try {
+                        response.body?.string().orEmpty()
+                    } catch (_: Exception) {
+                        ""
+                    }
+                    if (!response.isSuccessful) {
+                        if (response.code in listOf(502, 503, 504)) onTimeoutOrFailure?.invoke()
+                        val errorMsg = parseHttpError(response.code, response.message, raw)
+                        try {
+                            writer.writeError(response.code, errorMsg)
+                            writer.close()
+                        } catch (_: Exception) {}
+                        TokenPipeHelper.closePipe(writePipe)
+                        callback.onError(response.code, errorMsg)
+                        return
+                    }
+                    val parsed = WebApiTranscription.parse(raw)
+                    if (parsed == null) {
+                        val errorMsg = "Transcription response had no text."
+                        try {
+                            writer.writeError(BindXError.ERROR_INTERNAL, errorMsg)
+                            writer.close()
+                        } catch (_: Exception) {}
+                        TokenPipeHelper.closePipe(writePipe)
+                        callback.onError(BindXError.ERROR_INTERNAL, errorMsg)
+                        return
+                    }
+                    val durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
+                    try {
+                        writer.writeRaw(parsed.text)
+                        writer.close()
+                    } catch (e: Exception) {
+                        try {
+                            writer.close()
+                        } catch (_: Exception) {}
+                        TokenPipeHelper.closePipe(writePipe)
+                        callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "Pipe stream error")
+                        return
+                    } finally {
+                        TokenPipeHelper.closePipe(writePipe)
+                    }
+                    try {
+                        callback.onStatusUpdate(InferenceStatus.IDLE, statusDetail, durationMs)
+                    } catch (_: Exception) {}
+                    callback.onComplete(
+                        InferenceStats(
+                            finishReason = "STOP",
+                            promptTokens = parsed.inputTokens,
+                            completionTokens = parsed.outputTokens,
+                            durationMs = durationMs,
+                            ttftMs = durationMs,
+                            generationMs = durationMs,
+                        ),
+                    )
                 }
             },
         )

@@ -6,11 +6,13 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import android.os.SharedMemory
 import android.util.Log
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceRequest
@@ -81,6 +83,41 @@ open class CloudGatewayBridge(private val context: Context) {
         } catch (e: Exception) {
             Log.w(TAG, "Failed to loadModel on CloudGatewayService", e)
             null
+        }
+    }
+
+    open suspend fun startAudioStream(
+        request: InferenceRequest,
+        callback: IAudioStreamCallback,
+    ): SharedMemory? {
+        val service = getService() ?: return null
+        return try {
+            service.startAudioStream(request, callback)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to startAudioStream on CloudGatewayService", e)
+            null
+        }
+    }
+
+    open fun advanceAudioWritePointer(requestId: String, bytesWritten: Long) {
+        try {
+            val service = boundService
+            if (service != null && service.asBinder().isBinderAlive) {
+                service.advanceAudioWritePointer(requestId, bytesWritten)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to advanceAudioWritePointer on CloudGatewayService: ${e.message}")
+        }
+    }
+
+    open fun endAudioStream(requestId: String) {
+        try {
+            val service = boundService
+            if (service != null && service.asBinder().isBinderAlive) {
+                service.endAudioStream(requestId)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to endAudioStream on CloudGatewayService: ${e.message}")
         }
     }
 
@@ -158,6 +195,7 @@ open class CloudGatewayBridge(private val context: Context) {
                         apiProtocol = obj.optString("protocol", ""),
                         supportsReasoning = obj.optBoolean("supportsReasoning", false),
                         modalitySource = obj.optString("modalitySource", "DEFAULT_TEXT"),
+                        liveSpeechIn = obj.optBoolean("audioStream", false),
                     ),
                 )
             }

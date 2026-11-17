@@ -281,9 +281,11 @@ class BindXService : Service() {
                         probeMs += android.os.SystemClock.elapsedRealtime() - stageMs
                         // Also for a text row: an all-in-one pack that streams still needs to say so, or the
                         // picker cannot offer it for the microphone no matter what its files declare
-                        // (SPEC STT-05.2). STT rows keep asking, and a row whose files do not say is omitted.
-                        if (m.modality == Modality.STT || sttEngine != null) {
-                            sttEngine?.let { put("sttMode", it.sttMode) }
+                        // (SPEC STT-05.2). A Web API row has no projector. It is live only when the
+                        // provider model list reported architecture.audio_stream (SPEC STT-05.3).
+                        val sttMode = sttEngine?.sttMode ?: if (isCloud && m.liveSpeechIn) "streaming" else null
+                        if (m.modality == Modality.STT || sttMode != null) {
+                            sttMode?.let { put("sttMode", it) }
                         }
                         if (m.modality == Modality.TTS || m.modalitiesCsv.split(',', ';', '|').any { it.trim().equals(Modality.TTS, ignoreCase = true) }) {
                             stageMs = android.os.SystemClock.elapsedRealtime()

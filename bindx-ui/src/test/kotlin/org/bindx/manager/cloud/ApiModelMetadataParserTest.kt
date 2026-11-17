@@ -115,6 +115,24 @@ class ApiModelMetadataParserTest {
         assertTrue(claude.supportsReasoning)
         assertEquals(200_000, claude.contextWindow)
         assertEquals("\$0.000003 / \$0.000015 per 1M", claude.extraMetadata["pricing"])
+        assertTrue(claude.extraMetadata["audio_stream"] == null)
+    }
+
+    @Test
+    fun audioStreamIsTheArchitectureBit() = runBlocking {
+        val json = """
+            {
+                "data": [
+                    {"id": "live", "architecture": {"input_modalities": ["text", "audio"], "audio_stream": true}},
+                    {"id": "clip", "architecture": {"input_modalities": ["text", "audio"], "audio_stream": false}},
+                    {"id": "text", "architecture": {"input_modalities": ["text"]}}
+                ]
+            }
+        """.trimIndent()
+        val models = ApiModelMetadataParser.parseModelsResponse(json, "llama", ApiProtocol.OPENAI_CHAT)
+        assertEquals("true", models.first { it.id == "live" }.extraMetadata["audio_stream"])
+        assertTrue(models.first { it.id == "clip" }.extraMetadata["audio_stream"] == null)
+        assertTrue(models.first { it.id == "text" }.extraMetadata["audio_stream"] == null)
     }
 
     @Test

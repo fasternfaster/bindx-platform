@@ -165,6 +165,9 @@ object ApiModelMetadataParser {
             if (lowerId.endsWith(":free") || lowerId.contains("-free")) {
                 extra["is_free_tier"] = "true"
             }
+            if (WebApiAudioStream.declared(item.optJSONObject("architecture"))) {
+                extra[WebApiAudioStream.KEY] = "true"
+            }
 
             item.optJSONObject("pricing")?.let { pricing ->
                 val promptPrice = pricing.optString("prompt")

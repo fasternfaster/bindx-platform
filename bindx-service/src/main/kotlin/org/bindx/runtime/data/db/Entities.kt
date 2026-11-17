@@ -73,6 +73,8 @@ data class LocalModelEntity(
     val supportsReasoning: Boolean = false,
     /** Multi-tier source that resolved this model's modality (API_SCHEMA, HF_HUB, KNOWN_REGISTRY, DEFAULT_TEXT, USER_OVERRIDE). */
     val modalitySource: String = "",
+    /** Provider model list reported llama.cpp streaming audio (`architecture.audio_stream`). */
+    val liveSpeechIn: Boolean = false,
 )
 
 /**

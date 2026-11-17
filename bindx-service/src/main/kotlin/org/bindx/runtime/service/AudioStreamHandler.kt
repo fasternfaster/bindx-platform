@@ -16,6 +16,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.bindx.core.AudioRingMemoryHelper
 import org.bindx.core.BindXError
 import org.bindx.core.IAudioStreamCallback
@@ -35,7 +36,8 @@ import org.json.JSONObject
 /**
  * Lane 4 audio ingress. Audio samples are streamed via SharedMemory circular ring buffer.
  * PCM stays in this process only for the Room/WAV audit (when voice retention is enabled).
- * Sherpa runs in `:inference_worker`.
+ * Sherpa and on-device live speech-in run in `:inference_worker`. A Web API row whose
+ * provider reported streaming audio is proxied to the cloud gateway, which owns the realtime socket.
  */
 class AudioStreamHandler(
     private val context: Context,
@@ -73,6 +75,7 @@ class AudioStreamHandler(
         val retainVoice: Boolean = false,
         @Volatile var ready: Boolean = false,
         @Volatile var readySignaled: Boolean = false,
+        @Volatile var cloud: Boolean = false,
         var parentSessionId: String? = null,
         var branchId: String? = null,
     )
@@ -214,9 +217,16 @@ class AudioStreamHandler(
         } catch (_: Exception) {
         }
         session.pointerChannel.close()
-        try {
-            app.workerProcessManager.getWorker()?.cancel(requestId)
-        } catch (_: Exception) {
+        if (session.cloud) {
+            try {
+                app.cloudGatewayBridge.cancelInference(requestId)
+            } catch (_: Exception) {
+            }
+        } else {
+            try {
+                app.workerProcessManager.getWorker()?.cancel(requestId)
+            } catch (_: Exception) {
+            }
         }
         session.workerJob?.cancel()
         try {
@@ -228,6 +238,11 @@ class AudioStreamHandler(
     }
 
     private suspend fun processSessionAudio(session: ActiveAudioSession, request: InferenceRequest) {
+        if (isCloudLiveSpeech(request)) {
+            session.cloud = true
+            processCloudAudio(session, request)
+            return
+        }
         val done = CompletableDeferred<WorkerTurnEnd>()
         val crash = crashListener(done)
         val workerCallback = object : IInferenceWorkerCallback.Stub() {
@@ -381,6 +396,203 @@ class AudioStreamHandler(
                 app.workerProcessManager.removeTurnListener(crash)
             } catch (_: Exception) {
             }
+            try {
+                session.callback.asBinder().unlinkToDeath(session.deathRecipient, 0)
+            } catch (_: Exception) {
+            }
+            try {
+                session.mappedBuffer.close()
+            } catch (_: Exception) {
+            }
+            AudioRingMemoryHelper.discard(session.audioMemory)
+            activeSessions.remove(session.requestId)
+        }
+    }
+
+    private suspend fun isCloudLiveSpeech(request: InferenceRequest): Boolean {
+        val id = request.preferredModelId?.takeIf { it.isNotBlank() } ?: return false
+        if (!org.bindx.runtime.common.WebApiModelIds.isWebApiUri(id)) return false
+        val row = try {
+            app.database.localModelDao().getAllIndexedModels().firstOrNull { it.modelId == id }
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        val cloud = row.isCloud || org.bindx.runtime.common.WebApiModelIds.isWebApiUri(row.fileUriString)
+        return cloud && row.liveSpeechIn
+    }
+
+    private sealed class CloudAudioEnd {
+        data class Final(val text: String) : CloudAudioEnd()
+        data class Failed(val code: Int, val message: String) : CloudAudioEnd()
+    }
+
+    /**
+     * Copy the Spoke ring into the gateway ring. The gateway reads that ring into the
+     * realtime transcription socket. Partials are the full transcript so far.
+     */
+    private suspend fun processCloudAudio(session: ActiveAudioSession, request: InferenceRequest) {
+        val bridge = app.cloudGatewayBridge
+        val outcome = CompletableDeferred<CloudAudioEnd>()
+        val gatewayCallback = object : IAudioStreamCallback.Stub() {
+            override fun onPartialToken(token: String?) {
+                val partial = token?.trim().orEmpty()
+                if (partial.isEmpty() || partial == session.lastPartial) return
+                session.lastPartial = partial
+                try {
+                    session.callback.onPartialToken(partial)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to dispatch onPartialToken: ${e.message}")
+                }
+            }
+
+            override fun onFinalTranscript(transcript: String?) {
+                if (!outcome.isCompleted) outcome.complete(CloudAudioEnd.Final(transcript.orEmpty()))
+            }
+
+            override fun onError(errorCode: Int, errorMessage: String?) {
+                if (!outcome.isCompleted) {
+                    outcome.complete(
+                        CloudAudioEnd.Failed(errorCode, errorMessage ?: "Web API live speech-in failed."),
+                    )
+                }
+                session.pointerChannel.close()
+            }
+
+            override fun onReady() {
+                if (session.readySignaled) return
+                session.readySignaled = true
+                session.ready = true
+                try {
+                    session.callback.onReady()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to dispatch onReady: ${e.message}")
+                }
+            }
+
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {
+                try {
+                    session.callback.onStatusUpdate(statusCode, detailMessage.orEmpty(), elapsedMillis)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to dispatch onStatusUpdate: ${e.message}")
+                }
+                if ((statusCode == 3 || statusCode == 4) && !session.readySignaled) {
+                    session.readySignaled = true
+                    session.ready = true
+                    try {
+                        session.callback.onReady()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+        var remoteMemory: SharedMemory? = null
+        var remoteMapped: AudioRingMemoryHelper.MappedBuffer? = null
+        try {
+            remoteMemory = bridge.startAudioStream(request, gatewayCallback)
+            if (remoteMemory == null && !outcome.isCompleted) {
+                outcome.complete(
+                    CloudAudioEnd.Failed(BindXError.ERROR_INTERNAL, "Web API live speech-in did not open."),
+                )
+            }
+            if (remoteMemory != null) {
+                remoteMapped = AudioRingMemoryHelper.mapReadWrite(remoteMemory)
+                var remoteWrite = 0L
+                for (bytesWritten in session.pointerChannel) {
+                    if (outcome.isCompleted) break
+                    var available = (bytesWritten - session.totalBytesRead).toInt()
+                    if (available <= 0) continue
+                    if (available > AudioRingMemoryHelper.BUFFER_SIZE) {
+                        val skipped = available - AudioRingMemoryHelper.BUFFER_SIZE
+                        Log.w(TAG, "Audio ring buffer overrun (service): skipping $skipped bytes")
+                        session.totalBytesRead = bytesWritten - AudioRingMemoryHelper.BUFFER_SIZE
+                        available = AudioRingMemoryHelper.BUFFER_SIZE
+                    }
+                    val pcm = ByteArray(available)
+                    AudioRingMemoryHelper.readCircular(
+                        buffer = session.mappedBuffer.byteBuffer,
+                        dest = pcm,
+                        destOffset = 0,
+                        length = available,
+                        readOffset = session.totalBytesRead,
+                    )
+                    session.totalBytesReceived = bytesWritten
+                    session.chunkCount++
+                    if (session.retainVoice) session.pcmOutputStream.write(pcm)
+                    session.totalBytesRead = bytesWritten
+                    remoteWrite = AudioRingMemoryHelper.writeCircular(
+                        buffer = remoteMapped.byteBuffer,
+                        pcmData = pcm,
+                        writeOffset = remoteWrite,
+                    )
+                    bridge.advanceAudioWritePointer(session.requestId, remoteWrite)
+                }
+                if (!outcome.isCompleted) {
+                    bridge.endAudioStream(session.requestId)
+                    withTimeoutOrNull(20_000) { outcome.await() }
+                }
+            }
+            val end = if (outcome.isCompleted) {
+                outcome.await()
+            } else {
+                CloudAudioEnd.Failed(
+                    BindXError.ERROR_TIMEOUT,
+                    "Web API live speech-in did not return a transcript.",
+                )
+            }
+            when (end) {
+                is CloudAudioEnd.Failed -> {
+                    withContext(NonCancellable) {
+                        finalizeSessionAudit(
+                            session,
+                            "[ERROR] ${end.message}",
+                            "Web API live speech-in [failed]",
+                            0,
+                            1,
+                            (System.currentTimeMillis() - session.startTimeMs).coerceAtLeast(1L),
+                        )
+                    }
+                    try {
+                        session.callback.onError(end.code, end.message)
+                    } catch (_: Exception) {
+                    }
+                }
+
+                is CloudAudioEnd.Final -> {
+                    withContext(NonCancellable) {
+                        finalizeSessionAudit(
+                            session,
+                            end.text,
+                            "Web API live speech-in",
+                            0,
+                            0,
+                            (System.currentTimeMillis() - session.startTimeMs).coerceAtLeast(1L),
+                        )
+                    }
+                    try {
+                        session.callback.onFinalTranscript(end.text)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to dispatch onFinalTranscript: ${e.message}")
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            try {
+                bridge.cancelInference(session.requestId)
+            } catch (_: Exception) {
+            }
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Exception during cloud audio stream: ${e.message}", e)
+            try {
+                session.callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "STT streaming error")
+            } catch (_: Exception) {
+            }
+        } finally {
+            try {
+                remoteMapped?.close()
+            } catch (_: Exception) {
+            }
+            remoteMemory?.let { runCatching { AudioRingMemoryHelper.discard(it) } }
             try {
                 session.callback.asBinder().unlinkToDeath(session.deathRecipient, 0)
             } catch (_: Exception) {

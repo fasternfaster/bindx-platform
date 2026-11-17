@@ -112,4 +112,22 @@ class WebApiRepository(
         val current = _registeredModels.value.filterNot { it.endpointId == endpointId && it.modelId == modelId }
         saveRegisteredModels(current)
     }
+
+    /** Writes the provider's audio_stream bit onto rows this endpoint listed. An id the list omits is left as it was. */
+    fun applyAudioStream(endpointId: String, listed: Map<String, Boolean>) {
+        if (listed.isEmpty()) return
+        var changed = false
+        val next = _registeredModels.value.map { model ->
+            if (model.endpointId != endpointId) return@map model
+            val flag = WebApiAudioStream.flagFor(model.modelId, model.displayName, listed)
+            val extra = WebApiAudioStream.apply(model.extraMetadata, flag)
+            if (extra === model.extraMetadata) {
+                model
+            } else {
+                changed = true
+                model.copy(extraMetadata = extra)
+            }
+        }
+        if (changed) saveRegisteredModels(next)
+    }
 }

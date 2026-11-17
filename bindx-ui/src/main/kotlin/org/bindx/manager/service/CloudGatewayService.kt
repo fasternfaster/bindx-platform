@@ -31,6 +31,7 @@ import org.bindx.manager.cloud.CloudStreamer
 import org.bindx.manager.cloud.EndpointLiveness
 import org.bindx.manager.cloud.EndpointLivenessChecker
 import org.bindx.manager.cloud.KeyStoreVault
+import org.bindx.manager.cloud.WebApiAudioStream
 import org.bindx.manager.cloud.WebApiRepository
 import org.bindx.manager.cloud.WebApiTools
 import org.json.JSONArray
@@ -56,6 +57,13 @@ class CloudGatewayService : Service() {
     }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeCalls = ConcurrentHashMap<String, Call>()
+    private val realtimeSessions = ConcurrentHashMap<String, org.bindx.manager.cloud.WebApiRealtimeTranscriber>()
+    private val realtimeClient by lazy {
+        httpClient.newBuilder()
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .pingInterval(15, TimeUnit.SECONDS)
+            .build()
+    }
 
     private val binder =
         object : IBindXService.Stub() {
@@ -163,6 +171,7 @@ class CloudGatewayService : Service() {
                         put("supportsReasoning", m.supportsReasoning)
                         put("modalitySource", m.modalitySource.name)
                         put("modalitiesCsv", normalizedModalities.joinToString(","))
+                        put("audioStream", WebApiAudioStream.marked(m.extraMetadata))
                         put("isAvailable", isAccessible)
                         if (errorMsg != null) {
                             put("classificationError", errorMsg)
@@ -294,6 +303,7 @@ class CloudGatewayService : Service() {
                     toolsJson = request.toolsJson,
                     onCallCreated = { call -> activeCalls[request.requestId] = call },
                     onCallFinished = { activeCalls.remove(request.requestId) },
+                    transcribe = request.silent && audios.isNotEmpty(),
                     onTimeoutOrFailure = {
                         if (endpoint != null) {
                             livenessChecker.setCachedLiveness(
@@ -341,6 +351,7 @@ class CloudGatewayService : Service() {
                     android.util.Log.i("CloudGatewayService", "Cancelling active HTTP call for requestId=$requestId")
                     call.cancel()
                 }
+                realtimeSessions.remove(requestId)?.cancel()
             }
 
             override fun recordSpokeAudit(
@@ -359,17 +370,55 @@ class CloudGatewayService : Service() {
                 request: InferenceRequest,
                 callback: IAudioStreamCallback,
             ): SharedMemory? {
-                callback.onError(501, "Audio streaming not supported via Cloud Gateway")
-                return null
+                val route = resolveLiveRoute(request.preferredModelId.orEmpty())
+                if (route.errorCode != 0) {
+                    callback.onError(route.errorCode, route.errorMessage)
+                    return null
+                }
+                if (route.protocol != ApiProtocol.OPENAI_CHAT) {
+                    callback.onError(
+                        BindXError.ERROR_BAD_REQUEST,
+                        "Streaming speech-in is not available for this Web API protocol.",
+                    )
+                    return null
+                }
+                if (!route.audioStream) {
+                    callback.onError(
+                        BindXError.ERROR_BAD_REQUEST,
+                        "This Web API model is not a live speech-in source.",
+                    )
+                    return null
+                }
+                val session = org.bindx.manager.cloud.WebApiRealtimeTranscriber(
+                    client = realtimeClient,
+                    modelId = route.modelId,
+                    callback = callback,
+                    scope = serviceScope,
+                    onClosed = { realtimeSessions.remove(request.requestId) },
+                )
+                realtimeSessions[request.requestId] = session
+                return try {
+                    session.open(
+                        org.bindx.manager.cloud.WebApiSpeechUrls.realtime(route.baseUrl, route.modelId),
+                        route.apiKey,
+                    )
+                } catch (e: Exception) {
+                    realtimeSessions.remove(request.requestId)
+                    session.cancel()
+                    callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "Web API live speech-in failed to open.")
+                    null
+                }
             }
 
             override fun advanceAudioWritePointer(
                 requestId: String,
                 bytesWritten: Long,
             ) {
+                realtimeSessions[requestId]?.advance(bytesWritten)
             }
 
             override fun endAudioStream(requestId: String) {
+                realtimeSessions[requestId]?.end()
             }
 
             override fun countContextSuffix(text: String?): Int = -1
@@ -468,7 +517,73 @@ class CloudGatewayService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onDestroy() {
+        realtimeSessions.values.forEach { it.cancel() }
+        realtimeSessions.clear()
         super.onDestroy()
         serviceScope.cancel()
+    }
+
+    private data class LiveRoute(
+        val protocol: ApiProtocol = ApiProtocol.OPENAI_CHAT,
+        val baseUrl: String = "",
+        val modelId: String = "",
+        val displayName: String = "",
+        val apiKey: String? = null,
+        val audioStream: Boolean = false,
+        val errorCode: Int = 0,
+        val errorMessage: String = "",
+    )
+
+    /** Same endpoint and key lookup as a chat turn, for the live speech-in socket. */
+    private fun resolveLiveRoute(requestedModelId: String): LiveRoute {
+        val app = applicationContext as? ModelManagerApp
+        val repo = app?.webApiRepo
+        val providerModelId = org.bindx.runtime.common.WebApiModelIds.providerModelId(requestedModelId)
+        val endpointHint = org.bindx.runtime.common.WebApiModelIds.endpointId(requestedModelId)
+        val registeredModel = repo?.registeredModels?.value?.let { models ->
+            val hinted = if (endpointHint == null) models else models.filter { it.endpointId == endpointHint }
+            hinted.find { it.modelId.equals(providerModelId, ignoreCase = true) }
+                ?: hinted.find { it.displayName.equals(providerModelId, ignoreCase = true) }
+                ?: if (endpointHint != null) {
+                    null
+                } else {
+                    models.find { m ->
+                        m.modelId.equals(providerModelId, ignoreCase = true) ||
+                            m.displayName.equals(providerModelId, ignoreCase = true) ||
+                            providerModelId.contains(m.modelId, ignoreCase = true) ||
+                            m.modelId.contains(providerModelId, ignoreCase = true)
+                    }
+                }
+        }
+        val endpoint = registeredModel?.let { m ->
+            repo.endpoints.value.find { it.id == m.endpointId }
+        } ?: repo?.endpoints?.value?.find { ep ->
+            ep.name.equals(requestedModelId, ignoreCase = true) ||
+                ep.id.equals(requestedModelId, ignoreCase = true) ||
+                requestedModelId.startsWith(ep.name, ignoreCase = true)
+        } ?: repo?.endpoints?.value?.firstOrNull()
+        if (endpoint == null) {
+            return LiveRoute(
+                errorCode = BindXError.ERROR_NOT_FOUND,
+                errorMessage = "Web API model \"$requestedModelId\" not found in Model Manager.",
+            )
+        }
+        val apiKey = repo?.getEndpointApiKey(endpoint.id)?.takeIf { it.isNotBlank() }
+            ?: vault.getApiKey(endpoint.name)?.takeIf { it.isNotBlank() }
+            ?: vault.getApiKey(endpoint.id)?.takeIf { it.isNotBlank() }
+        if (endpoint.hasApiKey && apiKey.isNullOrBlank()) {
+            return LiveRoute(
+                errorCode = BindXError.ERROR_UNAUTHORIZED,
+                errorMessage = "API key for \"${endpoint.name}\" is not configured in Model Manager.",
+            )
+        }
+        return LiveRoute(
+            protocol = endpoint.protocol,
+            baseUrl = endpoint.baseUrl,
+            modelId = registeredModel?.modelId ?: providerModelId,
+            displayName = registeredModel?.displayName ?: requestedModelId,
+            apiKey = apiKey,
+            audioStream = registeredModel?.let { WebApiAudioStream.marked(it.extraMetadata) } == true,
+        )
     }
 }
