@@ -98,7 +98,7 @@ fun ChatScreen(
     CompositionLocalProvider(LocalFullscreenImageHost provides fullscreenHost) {
         ModalNavigationDrawer(
             drawerState = drawerState,
-            gesturesEnabled = !viewModel.showVoiceOverlay && fullscreenHost.request == null,
+            gesturesEnabled = !viewModel.showVoiceOverlay && fullscreenHost.request == null && !viewModel.showSettingsSheet,
             drawerContent = {
                 ChatDrawerContent(
                     sessions = viewModel.sessionsList,
@@ -122,8 +122,8 @@ fun ChatScreen(
                     },
                     onOpenBindX = onOpenBindXApp,
                     onOpenSettings = {
-                        scope.launch { drawerState.close() }
                         viewModel.openSettings()
+                        scope.launch { drawerState.snapTo(DrawerValue.Closed) }
                     },
                 )
             },
@@ -803,7 +803,7 @@ fun ChatScreen(
                     )
                 }
 
-                // Settings Bottom Sheet
+                // Full-screen settings.
                 if (viewModel.showSettingsSheet) {
                     ChatSettingsSheet(
                         showMetrics = viewModel.showMetrics,

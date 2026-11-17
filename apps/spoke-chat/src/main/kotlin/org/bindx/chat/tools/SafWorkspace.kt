@@ -42,6 +42,75 @@ internal object SafWorkspace {
 
     fun displayName(context: Context, uri: Uri): String =
         DocumentFile.fromTreeUri(context, uri)?.name?.takeIf { it.isNotBlank() } ?: "Folder"
+
+    /**
+     * Folder under the picked volume, such as `Documents/Notes`.
+     * The internal-storage root is left off. Blank when [uriString] is blank or the
+     * pick is the volume root. A tree this cannot map is returned decoded.
+     */
+    fun folderPath(uriString: String): String {
+        if (uriString.isBlank()) return ""
+        val docId = treeDocumentId(uriString) ?: return uriString
+        return absolutePath(docId)
+    }
+
+    private fun treeDocumentId(uriString: String): String? {
+        val marker = "/tree/"
+        val start = uriString.indexOf(marker)
+        if (start < 0) return null
+        val encoded = uriString.substring(start + marker.length).substringBefore('/').substringBefore('?')
+        if (encoded.isBlank()) return null
+        return percentDecode(encoded)
+    }
+
+    private fun absolutePath(docId: String): String {
+        val colon = docId.indexOf(':')
+        if (colon < 0) return docId
+        val volume = docId.substring(0, colon)
+        val relative = docId.substring(colon + 1)
+        if (volume == "raw") {
+            val absolute = when {
+                relative.startsWith("/") -> relative
+                relative.isEmpty() -> ""
+                else -> "/$relative"
+            }
+            return stripPrimaryRoot(absolute)
+        }
+        if (volume == "home") {
+            val trimmed = relative.trim('/')
+            return if (trimmed.isEmpty()) "Home" else "Home/$trimmed"
+        }
+        if (volume != "primary" && !SD_VOLUME.matches(volume)) return docId
+        return relative.trim('/')
+    }
+
+    private fun stripPrimaryRoot(path: String): String {
+        if (path == PRIMARY_ROOT) return ""
+        val prefix = "$PRIMARY_ROOT/"
+        return if (path.startsWith(prefix)) path.removePrefix(prefix) else path
+    }
+
+    private fun percentDecode(raw: String): String {
+        val bytes = java.io.ByteArrayOutputStream()
+        var i = 0
+        while (i < raw.length) {
+            val c = raw[i]
+            if (c == '%' && i + 2 < raw.length) {
+                val hex = raw.substring(i + 1, i + 3).toIntOrNull(16)
+                if (hex != null) {
+                    bytes.write(hex)
+                    i += 3
+                    continue
+                }
+            }
+            bytes.write(c.toString().toByteArray(Charsets.UTF_8))
+            i++
+        }
+        return bytes.toByteArray().toString(Charsets.UTF_8)
+    }
+
+    private const val PRIMARY_ROOT = "/storage/emulated/0"
+    private val SD_VOLUME = Regex("^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$")
 }
 
 internal class SafWorkspaceEntry(

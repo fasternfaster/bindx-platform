@@ -1,15 +1,26 @@
 package org.bindx.chat.ui.components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -35,14 +46,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
+import org.bindx.chat.tools.SafWorkspace
 import org.bindx.chat.tools.SpokeTool
 import org.bindx.chat.tools.SpokeToolId
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.runtime.common.ui.CompactSwitch
-import org.bindx.runtime.common.ui.verticalScrollWithIndicator
+import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 
 /**
  * Tools block in Chat & Model Settings. Each tool is a name, an info icon, and a switch.
@@ -136,7 +150,8 @@ internal fun ToolsSettingsSection(
             )
         }
         WorkspaceRow(
-            name = settings.workspaceName,
+            path = workspaceFolderPath(settings),
+            chosen = settings.workspaceUri.isNotBlank(),
             onChoose = onChooseWorkspace,
             onClear = if (settings.workspaceUri.isBlank()) null else onClearWorkspace,
             onInfo = {
@@ -149,6 +164,7 @@ internal fun ToolsSettingsSection(
                 tool = tool,
                 checked = SpokeTools.saved(settings, tool.id),
                 enabled = toolsSupported && settings.workspaceUri.isNotBlank(),
+                indent = true,
                 onCheckedChange = { onSettingsChange(SpokeTools.withEnabled(settings, tool.id, it)) },
                 onInfo = {
                     infoTitle = tool.title
@@ -178,6 +194,7 @@ internal fun ToolsSettingsSection(
                 tool = tool,
                 checked = SpokeTools.saved(settings, tool.id),
                 enabled = toolsSupported && settings.webAccess,
+                indent = true,
                 onCheckedChange = { onSettingsChange(SpokeTools.withEnabled(settings, tool.id, it)) },
                 onInfo = {
                     infoTitle = tool.title
@@ -227,7 +244,7 @@ internal fun ToolsSettingsSection(
     }
 
     if (editingFacts) {
-        FactsEditorDialog(
+        FactsEditorScreen(
             rows = factRows,
             error = factsError,
             onName = { index, value ->
@@ -274,15 +291,8 @@ private fun RoundsRow(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            "Max tool rounds",
-            color = Color.White,
-            fontWeight = FontWeight.Medium,
-            fontSize = 14.sp,
-            modifier = Modifier.weight(1f),
-        )
-        InfoIcon(contentDescription = "About max tool rounds", onClick = onInfo)
-        Spacer(modifier = Modifier.width(8.dp))
+        InfoLabel("Max tool rounds", "About max tool rounds", onInfo)
+        Spacer(modifier = Modifier.weight(1f))
         OutlinedTextField(
             value = roundsText,
             onValueChange = { raw -> onRoundsText(raw.filter { it.isDigit() }.take(2)) },
@@ -304,9 +314,15 @@ private fun RoundsRow(
     }
 }
 
+private fun workspaceFolderPath(settings: SpokeToolSettings): String {
+    val decoded = SafWorkspace.folderPath(settings.workspaceUri)
+    return decoded.ifBlank { settings.workspaceName }
+}
+
 @Composable
 private fun WorkspaceRow(
-    name: String,
+    path: String,
+    chosen: Boolean,
     onChoose: () -> Unit,
     onClear: (() -> Unit)?,
     onInfo: () -> Unit,
@@ -316,24 +332,20 @@ private fun WorkspaceRow(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                "Workspace",
-                color = Color.White,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp,
-                modifier = Modifier.weight(1f),
-            )
-            InfoIcon(contentDescription = "About the workspace", onClick = onInfo)
+            InfoLabel("Workspace", "About the workspace", onInfo)
+            Spacer(modifier = Modifier.weight(1f))
         }
         Text(
-            text = name.ifBlank { "No folder" },
-            color = Color(0xFF9E9E9E),
-            fontSize = 12.sp,
-            maxLines = 1,
+            text = path.ifBlank { "No folder" }.replace("/", "/\u200b"),
+            color = Color(0xFFB0BEC5),
+            fontSize = 13.sp,
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onChoose) {
-                Text(if (name.isBlank()) "Choose folder" else "Change folder", color = Color(0xFF64B5F6))
+            TextButton(
+                onClick = onChoose,
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
+            ) {
+                Text(if (chosen) "Change folder" else "Choose folder", color = Color(0xFF64B5F6))
             }
             if (onClear != null) {
                 TextButton(onClick = onClear) {
@@ -355,15 +367,8 @@ private fun WebAccessRow(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            "Web access",
-            color = Color.White,
-            fontWeight = FontWeight.Medium,
-            fontSize = 14.sp,
-            modifier = Modifier.weight(1f),
-        )
-        InfoIcon(contentDescription = "About web access", onClick = onInfo)
-        Spacer(modifier = Modifier.width(4.dp))
+        InfoLabel("Web access", "About web access", onInfo)
+        Spacer(modifier = Modifier.weight(1f))
         CompactSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -379,19 +384,16 @@ private fun ToolRow(
     enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     onInfo: () -> Unit,
+    indent: Boolean = false,
     onEditFacts: (() -> Unit)? = null,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = if (indent) 24.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            tool.title,
-            color = Color.White,
-            fontWeight = FontWeight.Medium,
-            fontSize = 14.sp,
-            modifier = Modifier.weight(1f),
-        )
+        InfoLabel(tool.title, "About ${tool.title}", onInfo)
         if (onEditFacts != null) {
             IconButton(onClick = onEditFacts, modifier = Modifier.size(32.dp)) {
                 Icon(
@@ -402,8 +404,7 @@ private fun ToolRow(
                 )
             }
         }
-        InfoIcon(contentDescription = "About ${tool.title}", onClick = onInfo)
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.weight(1f))
         CompactSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -422,7 +423,7 @@ private data class FactEditorRow(
 )
 
 @Composable
-private fun FactsEditorDialog(
+private fun FactsEditorScreen(
     rows: List<FactEditorRow>,
     error: String?,
     onName: (Int, String) -> Unit,
@@ -439,83 +440,133 @@ private fun FactsEditorDialog(
         unfocusedBorderColor = Color(0xFF444444),
         cursorColor = Color.White,
     )
-    AlertDialog(
+    val listState = rememberLazyListState()
+    Dialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF2A2A2A),
-        title = { Text("Remembered facts", color = Color.White, fontWeight = FontWeight.Medium) },
-        text = {
-            Column {
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF121212))
+                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime)),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 8.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    "Each row is a name and a fact. The saved day updates when a row changes. This table is shared by every chat.",
-                    color = Color(0xFFDDDDDD),
-                    fontSize = 14.sp,
+                    "Remembered facts",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Name", color = Color(0xFF9E9E9E), fontSize = 12.sp, modifier = Modifier.weight(0.4f))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Fact", color = Color(0xFF9E9E9E), fontSize = 12.sp, modifier = Modifier.weight(0.6f))
-                    Spacer(modifier = Modifier.width(32.dp))
+                TextButton(onClick = onSave) {
+                    Text("Save", color = Color(0xFF64B5F6), fontWeight = FontWeight.SemiBold)
                 }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 280.dp)
-                        .verticalScrollWithIndicator(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    rows.forEachIndexed { index, row ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedTextField(
-                                value = row.name,
-                                onValueChange = { onName(index, it) },
-                                singleLine = true,
-                                textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
-                                modifier = Modifier.weight(0.4f),
-                                colors = fieldColors,
+                TextButton(onClick = onDismiss) {
+                    Text("Back", color = Color(0xFFB0BEC5), fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Text(
+                "Each row is a name and a fact. The saved day updates when a row changes. This table is shared by every chat.",
+                color = Color(0xFFDDDDDD),
+                fontSize = 14.sp,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Name", color = Color(0xFF9E9E9E), fontSize = 12.sp, modifier = Modifier.weight(0.4f))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Fact", color = Color(0xFF9E9E9E), fontSize = 12.sp, modifier = Modifier.weight(0.6f))
+                Spacer(modifier = Modifier.width(32.dp))
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .lazyScrollPositionIndicator(listState),
+                contentPadding = PaddingValues(start = 20.dp, end = 12.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = row.name,
+                            onValueChange = { onName(index, it) },
+                            singleLine = true,
+                            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                            modifier = Modifier.weight(0.4f),
+                            colors = fieldColors,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedTextField(
+                            value = row.fact,
+                            onValueChange = { onFact(index, it) },
+                            singleLine = true,
+                            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                            modifier = Modifier.weight(0.6f),
+                            colors = fieldColors,
+                        )
+                        IconButton(onClick = { onDelete(index) }, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = "Delete row",
+                                tint = Color(0xFF9E9E9E),
+                                modifier = Modifier.size(18.dp),
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            OutlinedTextField(
-                                value = row.fact,
-                                onValueChange = { onFact(index, it) },
-                                singleLine = true,
-                                textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
-                                modifier = Modifier.weight(0.6f),
-                                colors = fieldColors,
-                            )
-                            IconButton(onClick = { onDelete(index) }, modifier = Modifier.size(32.dp)) {
-                                Icon(
-                                    Icons.Filled.Delete,
-                                    contentDescription = "Delete row",
-                                    tint = Color(0xFF9E9E9E),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
                         }
                     }
                 }
-                TextButton(onClick = onAdd) {
-                    Text("Add row", color = Color(0xFF64B5F6))
-                }
-                if (error != null) {
-                    Text(error, color = Color(0xFFFFB74D), fontSize = 12.sp)
-                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onSave) {
-                Text("Save", color = Color(0xFF64B5F6))
+            TextButton(
+                onClick = onAdd,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            ) {
+                Text("Add row", color = Color(0xFF64B5F6))
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = Color(0xFF9E9E9E))
+            if (error != null) {
+                Text(
+                    error,
+                    color = Color(0xFFFFB74D),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
             }
-        },
-    )
+        }
+    }
+}
+
+@Composable
+private fun InfoLabel(text: String, contentDescription: String, onInfo: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text,
+            color = Color.White,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            modifier = Modifier
+                .clickable(onClick = onInfo)
+                .padding(vertical = 8.dp),
+        )
+        InfoIcon(contentDescription = contentDescription, onClick = onInfo)
+    }
 }
 
 @Composable

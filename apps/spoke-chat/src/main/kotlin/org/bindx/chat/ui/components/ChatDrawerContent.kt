@@ -89,16 +89,33 @@ fun ChatDrawerContent(
                 .fillMaxSize()
                 .padding(start = 16.dp, top = 16.dp, bottom = 16.dp),
         ) {
-            // New Chat Button
-            Button(
-                onClick = onNewChatClick,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF263238)),
-                shape = RoundedCornerShape(12.dp),
+            Row(
                 modifier = Modifier.fillMaxWidth().padding(end = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFF80D8FF))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("New Chat", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Button(
+                    onClick = onNewChatClick,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF263238)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFF80D8FF), modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("New Chat", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                Button(
+                    onClick = onOpenSettings,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF263238)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Icon(Icons.Default.Tune, contentDescription = null, tint = Color(0xFF81C784), modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Settings", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
             }
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -224,26 +241,6 @@ fun ChatDrawerContent(
             }
 
             HorizontalDivider(color = Color(0xFF2A2A2A), modifier = Modifier.padding(vertical = 12.dp))
-
-            // Settings Sheet link
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color(0xFF212121),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenSettings() },
-            ) {
-                Row(
-                    modifier = Modifier.padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Default.Tune, contentDescription = null, tint = Color(0xFF81C784), modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text("Chat & Model Settings", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
 
             // BindX Management link
             Surface(

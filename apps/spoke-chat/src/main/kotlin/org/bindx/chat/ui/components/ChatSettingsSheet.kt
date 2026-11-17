@@ -1,15 +1,43 @@
 package org.bindx.chat.ui.components
 
-import androidx.compose.foundation.layout.*
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -20,7 +48,8 @@ import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.rememberMultiLineEntry
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val SETTINGS_TABS = listOf("Display", "Chat", "Tools")
+
 @Composable
 internal fun ChatSettingsSheet(
     showMetrics: Boolean,
@@ -42,137 +71,197 @@ internal fun ChatSettingsSheet(
     onClearWorkspace: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1E1E1E),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-    ) {
+    BackHandler(onBack = onDismiss)
+    var tab by rememberSaveable { mutableStateOf(0) }
+    val scroll = rememberScrollState()
+    LaunchedEffect(tab) { scroll.scrollTo(0) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(Color(0xFF121212))
+                .pointerInput(Unit) { detectTapGestures(onTap = {}) },
+        )
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp)
-                .verticalScrollWithIndicator(rememberScrollState())
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime)),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Tune, contentDescription = null, tint = Color(0xFF64B5F6), modifier = Modifier.size(24.dp))
-                Spacer(modifier = Modifier.width(10.dp))
-                Text("Chat & Model Settings", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            }
-
-            HorizontalDivider(color = Color(0xFF333333))
-
-            // 1. Performance Metrics Toggle
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Show Performance Metrics", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                    Text("Display response latency (ms/s) and generation speed (t/s) below responses.", color = Color.Gray, fontSize = 12.sp)
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                CompactSwitch(
-                    checked = showMetrics,
-                    onCheckedChange = onShowMetricsChange,
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 8.dp, top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "Background animations",
+                    "Settings",
                     color = Color.White,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 14.sp,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
-                Spacer(modifier = Modifier.width(12.dp))
-                CompactSwitch(
-                    checked = backgroundAnimations,
-                    onCheckedChange = onBackgroundAnimationsChange,
-                )
-            }
-
-            // 2. Auto Compress Context Toggle
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Auto-Compress Context", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                    Text("Automatically compacts historical turns into a memory anchor when approaching context limits.", color = Color.Gray, fontSize = 12.sp)
+                TextButton(onClick = onDismiss) {
+                    Text("Back", color = Color(0xFFB0BEC5), fontWeight = FontWeight.SemiBold)
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                CompactSwitch(
-                    checked = autoCompress,
-                    onCheckedChange = onAutoCompressChange,
-                )
             }
-
-            // 3. Privacy Warning for Cloud Speech Fallback
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            TabRow(
+                selectedTabIndex = tab,
+                containerColor = Color(0xFF121212),
+                contentColor = Color.White,
+                indicator = { positions ->
+                    if (tab < positions.size) {
+                        TabRowDefaults.SecondaryIndicator(
+                            Modifier.tabIndicatorOffset(positions[tab]),
+                            color = Color(0xFF64B5F6),
+                        )
+                    }
+                },
+                divider = { HorizontalDivider(color = Color(0xFF333333)) },
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Warn on Cloud Speech Fallback", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                    Text("Prompt for privacy confirmation when audio recording/TTS falls back to device cloud services.", color = Color.Gray, fontSize = 12.sp)
+                SETTINGS_TABS.forEachIndexed { index, label ->
+                    Tab(
+                        selected = tab == index,
+                        onClick = { tab = index },
+                        text = {
+                            Text(
+                                label,
+                                fontWeight = if (tab == index) FontWeight.SemiBold else FontWeight.Normal,
+                            )
+                        },
+                        selectedContentColor = Color.White,
+                        unselectedContentColor = Color(0xFF9E9E9E),
+                    )
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                CompactSwitch(
-                    checked = warnCloudSpeechFallback,
-                    onCheckedChange = onWarnCloudSpeechFallbackChange,
-                )
             }
-
-            ToolsSettingsSection(
-                settings = toolSettings,
-                onSettingsChange = onToolSettingsChange,
-                toolsSupported = toolsSupported,
-                onReadRememberedFacts = onReadRememberedFacts,
-                onWriteRememberedFacts = onWriteRememberedFacts,
-                onChooseWorkspace = onChooseWorkspace,
-                onClearWorkspace = onClearWorkspace,
-            )
-
-            // 4. Custom System Prompt
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text("Custom System Instructions", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                Text("Persona and rules applied to every inference turn.", color = Color.Gray, fontSize = 12.sp)
-                Spacer(modifier = Modifier.height(8.dp))
-                val entry = rememberMultiLineEntry(
-                    maxLines = 8,
-                    minHeight = 90.dp,
-                    maxHeight = 150.dp,
-                    shape = OutlinedTextFieldDefaults.shape,
-                    focusedBorderColor = Color(0xFF4285F4),
-                    unfocusedBorderColor = Color(0xFF444444),
-                )
-                OutlinedTextField(
-                    value = systemPrompt,
-                    onValueChange = onSystemPromptChange,
-                    modifier = Modifier.fillMaxWidth().then(entry.modifier),
-                    interactionSource = entry.interactionSource,
-                    maxLines = entry.fieldMaxLines,
-                    placeholder = { Text("E.g. You are a helpful, concise AI assistant...") },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color.Transparent,
-                        unfocusedBorderColor = Color.Transparent,
-                    ),
-                )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScrollWithIndicator(scroll)
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                when (tab) {
+                    0 -> DisplaySettings(
+                        showMetrics = showMetrics,
+                        onShowMetricsChange = onShowMetricsChange,
+                        backgroundAnimations = backgroundAnimations,
+                        onBackgroundAnimationsChange = onBackgroundAnimationsChange,
+                        warnCloudSpeechFallback = warnCloudSpeechFallback,
+                        onWarnCloudSpeechFallbackChange = onWarnCloudSpeechFallbackChange,
+                    )
+                    1 -> ChatBehaviorSettings(
+                        autoCompress = autoCompress,
+                        onAutoCompressChange = onAutoCompressChange,
+                        systemPrompt = systemPrompt,
+                        onSystemPromptChange = onSystemPromptChange,
+                    )
+                    else -> ToolsSettingsSection(
+                        settings = toolSettings,
+                        onSettingsChange = onToolSettingsChange,
+                        toolsSupported = toolsSupported,
+                        onReadRememberedFacts = onReadRememberedFacts,
+                        onWriteRememberedFacts = onWriteRememberedFacts,
+                        onChooseWorkspace = onChooseWorkspace,
+                        onClearWorkspace = onClearWorkspace,
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
             }
-
-            Spacer(modifier = Modifier.height(20.dp))
         }
+    }
+}
+
+@Composable
+private fun DisplaySettings(
+    showMetrics: Boolean,
+    onShowMetricsChange: (Boolean) -> Unit,
+    backgroundAnimations: Boolean,
+    onBackgroundAnimationsChange: (Boolean) -> Unit,
+    warnCloudSpeechFallback: Boolean,
+    onWarnCloudSpeechFallbackChange: (Boolean) -> Unit,
+) {
+    SwitchRow(
+        title = "Show Performance Metrics",
+        subtitle = "Display response latency (ms/s) and generation speed (t/s) below responses.",
+        checked = showMetrics,
+        onCheckedChange = onShowMetricsChange,
+    )
+    SwitchRow(
+        title = "Background animations",
+        subtitle = null,
+        checked = backgroundAnimations,
+        onCheckedChange = onBackgroundAnimationsChange,
+    )
+    SwitchRow(
+        title = "Warn on Cloud Speech Fallback",
+        subtitle = "Prompt for privacy confirmation when audio recording/TTS falls back to device cloud services.",
+        checked = warnCloudSpeechFallback,
+        onCheckedChange = onWarnCloudSpeechFallbackChange,
+    )
+}
+
+@Composable
+private fun ChatBehaviorSettings(
+    autoCompress: Boolean,
+    onAutoCompressChange: (Boolean) -> Unit,
+    systemPrompt: String,
+    onSystemPromptChange: (String) -> Unit,
+) {
+    SwitchRow(
+        title = "Auto-Compress Context",
+        subtitle = "Automatically compacts historical turns into a memory anchor when approaching context limits.",
+        checked = autoCompress,
+        onCheckedChange = onAutoCompressChange,
+    )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text("Custom System Instructions", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+        Text("Persona and rules applied to every inference turn.", color = Color.Gray, fontSize = 12.sp)
+        Spacer(modifier = Modifier.height(8.dp))
+        val entry = rememberMultiLineEntry(
+            maxLines = 8,
+            minHeight = 90.dp,
+            maxHeight = 150.dp,
+            shape = OutlinedTextFieldDefaults.shape,
+            focusedBorderColor = Color(0xFF4285F4),
+            unfocusedBorderColor = Color(0xFF444444),
+        )
+        OutlinedTextField(
+            value = systemPrompt,
+            onValueChange = onSystemPromptChange,
+            modifier = Modifier.fillMaxWidth().then(entry.modifier),
+            interactionSource = entry.interactionSource,
+            maxLines = entry.fieldMaxLines,
+            placeholder = { Text("E.g. You are a helpful, concise AI assistant...") },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedBorderColor = Color.Transparent,
+                unfocusedBorderColor = Color.Transparent,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    title: String,
+    subtitle: String?,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+            if (subtitle != null) {
+                Text(subtitle, color = Color.Gray, fontSize = 12.sp)
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        CompactSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
