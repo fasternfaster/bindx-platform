@@ -15,6 +15,11 @@ internal enum class SpokeToolId {
     WEB_REQUEST,
     GENERATE_IMAGE,
     ASK_PICTURE,
+    LIST_FOLDER,
+    READ_FILE,
+    SEARCH_FILES,
+    WRITE_FILE,
+    EDIT_FILE,
 }
 
 /**
@@ -22,6 +27,8 @@ internal enum class SpokeToolId {
  * until the user turns tools on. Clock, Calculator, and Search this chat default on
  * and are offered only while the master switch is on. Remember, Recall all, and
  * Recall item default off. Generate image and Ask about a picture default off.
+ * List folder, Read file, Search in files, Write file, and Edit file default off
+ * and stay off until a workspace folder is chosen.
  * Web access defaults off. Web search, Open page, and
  * Web request stay off until that gate is on, and each of those switches defaults off.
  */
@@ -41,6 +48,13 @@ data class SpokeToolSettings(
     val webRequest: Boolean = false,
     val generateImage: Boolean = false,
     val askPicture: Boolean = false,
+    val workspaceUri: String = "",
+    val workspaceName: String = "",
+    val listFolder: Boolean = false,
+    val readFile: Boolean = false,
+    val searchFiles: Boolean = false,
+    val writeFile: Boolean = false,
+    val editFile: Boolean = false,
 )
 
 /**
@@ -64,6 +78,7 @@ internal data class SpokeTool(
     val leavesPhone: Boolean,
     val parametersJson: String,
     val defaultEnabled: Boolean,
+    val needsWorkspace: Boolean = false,
 ) {
     fun infoBody(): String {
         val where = if (leavesPhone) "A call leaves the phone." else "A call stays on the phone."
@@ -87,6 +102,13 @@ internal object SpokeTools {
     const val KEY_WEB_REQUEST = "tools_web_request"
     const val KEY_GENERATE_IMAGE = "tools_generate_image"
     const val KEY_ASK_PICTURE = "tools_ask_picture"
+    const val KEY_WORKSPACE_URI = "tools_workspace_uri"
+    const val KEY_WORKSPACE_NAME = "tools_workspace_name"
+    const val KEY_LIST_FOLDER = "tools_list_folder"
+    const val KEY_READ_FILE = "tools_read_file"
+    const val KEY_SEARCH_FILES = "tools_search_files"
+    const val KEY_WRITE_FILE = "tools_write_file"
+    const val KEY_EDIT_FILE = "tools_edit_file"
 
     const val DEFAULT_MAX_ROUNDS = 8
     const val MIN_ROUNDS = 1
@@ -100,6 +122,9 @@ internal object SpokeTools {
 
     const val WEB_ACCESS_EXPLAINER =
         "Calls leave the phone. Web search, Open page, and Web request send the query or the address to a site. A reply that uses them shows an amber chip."
+
+    const val WORKSPACE_INFO =
+        "A folder you pick. The model sees paths inside that folder only. List folder, Read file, and Search in files do not change files. Write file and Edit file ask before every change. A call stays on the phone."
 
     const val UNSUPPORTED_REASON = "This model cannot call tools."
 
@@ -224,6 +249,66 @@ internal object SpokeTools {
         defaultEnabled = false,
     )
 
+    val LIST_FOLDER = SpokeTool(
+        id = SpokeToolId.LIST_FOLDER,
+        title = "List folder",
+        functionName = "list_folder",
+        description = "Lists one folder inside the workspace. The path is relative to the folder the user picked, such as notes or notes/2026. An empty path lists the workspace root. A directory name ends with a slash. At most ${WorkspaceTools.LIST_CAP} names.",
+        touches = "Reads the folder the user picked. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"path":{"type":"string","description":"Folder relative to the workspace, such as notes. Empty lists the workspace root."}},"additionalProperties":false}""",
+        defaultEnabled = false,
+        needsWorkspace = true,
+    )
+
+    val READ_FILE = SpokeTool(
+        id = SpokeToolId.READ_FILE,
+        title = "Read file",
+        functionName = "read_file",
+        description = "Reads one text file inside the workspace. The path is relative, such as notes/today.txt. The text is cut to ${WorkspaceTools.READ_CAP} characters.",
+        touches = "Reads one file in the folder the user picked. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"path":{"type":"string","description":"File relative to the workspace, such as notes/today.txt."}},"required":["path"],"additionalProperties":false}""",
+        defaultEnabled = false,
+        needsWorkspace = true,
+    )
+
+    val SEARCH_FILES = SpokeTool(
+        id = SpokeToolId.SEARCH_FILES,
+        title = "Search in files",
+        functionName = "search_files",
+        description = "Finds a word or phrase in text files inside the workspace. The path limits the search to one folder. An empty path searches the whole workspace. Each file is cut to ${WorkspaceTools.READ_CAP} characters.",
+        touches = "Reads files in the folder the user picked. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"The word or phrase to find."},"path":{"type":"string","description":"Folder relative to the workspace. Empty searches the whole workspace."}},"required":["query"],"additionalProperties":false}""",
+        defaultEnabled = false,
+        needsWorkspace = true,
+    )
+
+    val WRITE_FILE = SpokeTool(
+        id = SpokeToolId.WRITE_FILE,
+        title = "Write file",
+        functionName = "write_file",
+        description = "Writes one text file inside the workspace. The path is relative. This creates the file or replaces it. The text is at most ${WorkspaceTools.WRITE_CAP} characters. The user confirms before the file changes.",
+        touches = "Changes one file in the folder the user picked, after they confirm.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"path":{"type":"string","description":"File relative to the workspace, such as notes/today.txt."},"content":{"type":"string","description":"The full new text of the file."}},"required":["path","content"],"additionalProperties":false}""",
+        defaultEnabled = false,
+        needsWorkspace = true,
+    )
+
+    val EDIT_FILE = SpokeTool(
+        id = SpokeToolId.EDIT_FILE,
+        title = "Edit file",
+        functionName = "edit_file",
+        description = "Replaces one exact passage in a text file inside the workspace. old must occur once. new is the replacement and may be empty. The file must be at most ${WorkspaceTools.WRITE_CAP} characters. The user confirms before the file changes.",
+        touches = "Changes one file in the folder the user picked, after they confirm.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"path":{"type":"string","description":"File relative to the workspace."},"old":{"type":"string","description":"The exact passage to replace. It must occur once."},"new":{"type":"string","description":"The replacement text. Empty removes the passage."}},"required":["path","old","new"],"additionalProperties":false}""",
+        defaultEnabled = false,
+        needsWorkspace = true,
+    )
+
     /** Rows in the Tools section, in catalog order. */
     val CATALOG = listOf(
         CLOCK,
@@ -234,6 +319,11 @@ internal object SpokeTools {
         RECALL_ITEM,
         GENERATE_IMAGE,
         ASK_PICTURE,
+        LIST_FOLDER,
+        READ_FILE,
+        SEARCH_FILES,
+        WRITE_FILE,
+        EDIT_FILE,
         WEB_SEARCH,
         OPEN_PAGE,
         WEB_REQUEST,
@@ -277,6 +367,11 @@ internal object SpokeTools {
         SpokeToolId.WEB_REQUEST -> settings.webRequest
         SpokeToolId.GENERATE_IMAGE -> settings.generateImage
         SpokeToolId.ASK_PICTURE -> settings.askPicture
+        SpokeToolId.LIST_FOLDER -> settings.listFolder
+        SpokeToolId.READ_FILE -> settings.readFile
+        SpokeToolId.SEARCH_FILES -> settings.searchFiles
+        SpokeToolId.WRITE_FILE -> settings.writeFile
+        SpokeToolId.EDIT_FILE -> settings.editFile
     }
 
     fun enabled(settings: SpokeToolSettings, id: SpokeToolId): Boolean = when (id) {
@@ -291,6 +386,11 @@ internal object SpokeTools {
         SpokeToolId.WEB_REQUEST -> settings.webAccess && settings.webRequest
         SpokeToolId.GENERATE_IMAGE -> settings.generateImage
         SpokeToolId.ASK_PICTURE -> settings.askPicture
+        SpokeToolId.LIST_FOLDER -> settings.workspaceUri.isNotBlank() && settings.listFolder
+        SpokeToolId.READ_FILE -> settings.workspaceUri.isNotBlank() && settings.readFile
+        SpokeToolId.SEARCH_FILES -> settings.workspaceUri.isNotBlank() && settings.searchFiles
+        SpokeToolId.WRITE_FILE -> settings.workspaceUri.isNotBlank() && settings.writeFile
+        SpokeToolId.EDIT_FILE -> settings.workspaceUri.isNotBlank() && settings.editFile
     }
 
     fun leavesPhone(functionName: String): Boolean =
@@ -309,6 +409,11 @@ internal object SpokeTools {
             SpokeToolId.WEB_REQUEST -> settings.copy(webRequest = enabled)
             SpokeToolId.GENERATE_IMAGE -> settings.copy(generateImage = enabled)
             SpokeToolId.ASK_PICTURE -> settings.copy(askPicture = enabled)
+            SpokeToolId.LIST_FOLDER -> settings.copy(listFolder = enabled)
+            SpokeToolId.READ_FILE -> settings.copy(readFile = enabled)
+            SpokeToolId.SEARCH_FILES -> settings.copy(searchFiles = enabled)
+            SpokeToolId.WRITE_FILE -> settings.copy(writeFile = enabled)
+            SpokeToolId.EDIT_FILE -> settings.copy(editFile = enabled)
         }
 
     fun read(prefs: SharedPreferences): SpokeToolSettings = normalize(
@@ -328,6 +433,13 @@ internal object SpokeTools {
             webRequest = prefs.getBoolean(KEY_WEB_REQUEST, false),
             generateImage = prefs.getBoolean(KEY_GENERATE_IMAGE, false),
             askPicture = prefs.getBoolean(KEY_ASK_PICTURE, false),
+            workspaceUri = prefs.getString(KEY_WORKSPACE_URI, "").orEmpty(),
+            workspaceName = prefs.getString(KEY_WORKSPACE_NAME, "").orEmpty(),
+            listFolder = prefs.getBoolean(KEY_LIST_FOLDER, false),
+            readFile = prefs.getBoolean(KEY_READ_FILE, false),
+            searchFiles = prefs.getBoolean(KEY_SEARCH_FILES, false),
+            writeFile = prefs.getBoolean(KEY_WRITE_FILE, false),
+            editFile = prefs.getBoolean(KEY_EDIT_FILE, false),
         ),
     )
 
@@ -349,6 +461,13 @@ internal object SpokeTools {
             .putBoolean(KEY_WEB_REQUEST, next.webRequest)
             .putBoolean(KEY_GENERATE_IMAGE, next.generateImage)
             .putBoolean(KEY_ASK_PICTURE, next.askPicture)
+            .putString(KEY_WORKSPACE_URI, next.workspaceUri)
+            .putString(KEY_WORKSPACE_NAME, next.workspaceName)
+            .putBoolean(KEY_LIST_FOLDER, next.listFolder)
+            .putBoolean(KEY_READ_FILE, next.readFile)
+            .putBoolean(KEY_SEARCH_FILES, next.searchFiles)
+            .putBoolean(KEY_WRITE_FILE, next.writeFile)
+            .putBoolean(KEY_EDIT_FILE, next.editFile)
             .apply()
     }
 }

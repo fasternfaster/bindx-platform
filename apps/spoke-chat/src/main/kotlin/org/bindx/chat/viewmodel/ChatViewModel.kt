@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.net.Uri
 import android.util.Log
 import android.widget.Toast
 import java.io.File
@@ -16,8 +17,10 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -29,6 +32,7 @@ import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.DisplayMessage
 import org.bindx.chat.data.SessionSummary
 import org.bindx.chat.engine.ConversationEngine
+import org.bindx.chat.engine.TextModelPick
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.chat.ui.components.ModelOption
@@ -37,9 +41,11 @@ import org.bindx.chat.ui.statuschrome.ParkingModality
 import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
 import org.bindx.chat.tools.RememberedFacts
+import org.bindx.chat.tools.SafWorkspace
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolSupport
+import org.bindx.chat.tools.WorkspaceProposal
 import org.bindx.chat.ui.statuschrome.applyStreamHubPhase
 import org.bindx.chat.ui.statuschrome.applyVoiceHubStatus
 import org.bindx.chat.viewmodel.coordinators.*
@@ -105,7 +111,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             inferenceCoordinator = inferenceCoordinator,
             voiceCoordinator = voiceCoordinator,
             promptProvider = { promptCoordinator.effectiveSystemPromptForRequest() },
-            currentModelNameProvider = { hubCoordinator.currentModelName },
+            currentModelNameProvider = {
+                hubCoordinator.selectedTextModelId ?: hubCoordinator.currentModelName
+            },
             availableModelsProvider = { hubCoordinator.availableModels },
             hasLocalTtsProvider = { hasLocalTts },
             ttsStreamOverrideReader = { sp: SharedPreferences ->
@@ -146,6 +154,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var currentModelName: String
         get() = hubCoordinator.currentModelName
         private set(value) { /* owned by hubCoordinator, use selectTextModel */ }
+    val selectedTextModelId: String?
+        get() = hubCoordinator.selectedTextModelId
     val engineDropdownLabel: String
         get() {
             val model = selectedTextModel
@@ -168,7 +178,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         get() = hubCoordinator.ttsLinked
 
     val selectedTextModel: ModelOption?
-        get() = hubCoordinator.availableModels.find { it.name == hubCoordinator.currentModelName || it.id == hubCoordinator.currentModelName }
+        get() = TextModelPick.resolve(hubCoordinator.availableModels, hubCoordinator.selectedTextModelId)
     val selectedVisionModel: ModelOption?
         get() = hubCoordinator.availableModels.find { it.id == hubCoordinator.selectedVisionModelId }
             ?: hubCoordinator.availableModels.find {
@@ -335,6 +345,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var customSystemPrompt: String by mutableStateOf("")
     var warnCloudSpeechFallback: Boolean by mutableStateOf(false)
     var toolSettings: SpokeToolSettings by mutableStateOf(SpokeToolSettings())
+    internal var pendingWorkspace: WorkspaceProposal? by mutableStateOf(null)
+        private set
+    private var workspaceDecision: CompletableDeferred<Boolean>? = null
         private set
 
     /** False only when the selected on-device model cannot call tools. Cloud stays enabled. */
@@ -421,13 +434,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val isCloudAudioDegraded: Boolean get() = !hasLocalTts || !hasLocalStt
 
     init {
+        inferenceCoordinator.confirmWorkspace = { proposal -> awaitWorkspaceConfirm(proposal) }
         voiceCoordinator.bindSelectedTtsVoice { hubCoordinator.preferredTtsVoice }
         showMetrics = prefs.getBoolean("show_metrics", false)
         backgroundAnimations = prefs.getBoolean("background_animations", true)
         autoCompress = prefs.getBoolean("auto_compress", false)
         customSystemPrompt = promptCoordinator.customSystemPrompt
         warnCloudSpeechFallback = privacyCoordinator.warnCloudSpeechFallback
-        toolSettings = SpokeTools.read(prefs)
+        toolSettings = dropStaleWorkspace(SpokeTools.read(prefs))
         // preferredTtsVoice is now getter to hubCoordinator, which reads from prefs in checkHubInstallationAndConnect
 
         voiceCoordinator.initialize(
@@ -1022,6 +1036,63 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val next = SpokeTools.normalize(settings)
         toolSettings = next
         SpokeTools.write(prefs, next)
+    }
+
+    /** Keeps the picked tree and drops the previous grant when the folder changes. */
+    fun keepWorkspace(uri: Uri) {
+        val app = getApplication<Application>()
+        if (!SafWorkspace.take(app, uri)) {
+            Toast.makeText(app, "Could not keep that folder.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val previous = toolSettings.workspaceUri
+        val next = uri.toString()
+        if (previous.isNotBlank() && previous != next) SafWorkspace.release(app, previous)
+        updateToolSettings(
+            toolSettings.copy(
+                workspaceUri = next,
+                workspaceName = SafWorkspace.displayName(app, uri),
+            ),
+        )
+    }
+
+    fun clearWorkspace() {
+        SafWorkspace.release(getApplication(), toolSettings.workspaceUri)
+        updateToolSettings(toolSettings.copy(workspaceUri = "", workspaceName = ""))
+    }
+
+    fun allowWorkspaceChange() {
+        workspaceDecision?.complete(true)
+    }
+
+    fun declineWorkspaceChange() {
+        workspaceDecision?.complete(false)
+    }
+
+    internal suspend fun awaitWorkspaceConfirm(proposal: WorkspaceProposal): Boolean {
+        val gate = CompletableDeferred<Boolean>()
+        withContext(Dispatchers.Main) {
+            workspaceDecision = gate
+            pendingWorkspace = proposal
+        }
+        return try {
+            gate.await()
+        } finally {
+            withContext(NonCancellable + Dispatchers.Main) {
+                if (workspaceDecision === gate) {
+                    workspaceDecision = null
+                    pendingWorkspace = null
+                }
+            }
+        }
+    }
+
+    private fun dropStaleWorkspace(saved: SpokeToolSettings): SpokeToolSettings {
+        if (saved.workspaceUri.isBlank()) return saved
+        if (SafWorkspace.held(getApplication(), saved.workspaceUri)) return saved
+        val cleared = saved.copy(workspaceUri = "", workspaceName = "")
+        SpokeTools.write(prefs, cleared)
+        return cleared
     }
 
     internal fun readRememberedFacts(): List<RememberedFact> = rememberedFacts().readRows()

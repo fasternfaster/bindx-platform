@@ -26,6 +26,7 @@ internal data class ToolTurnContext(
     val facts: RememberedFacts? = null,
     val web: WebHop = HttpWebHop,
     val cancelled: () -> Boolean = { false },
+    val workspace: WorkspaceEntry? = null,
 )
 
 /**
@@ -75,6 +76,12 @@ internal object SpokeToolRunner {
             SpokeTools.WEB_SEARCH.functionName -> WebTools.search(arguments, context.web, context.cancelled)
             SpokeTools.OPEN_PAGE.functionName -> WebTools.openPage(arguments, context.web, context.cancelled)
             SpokeTools.WEB_REQUEST.functionName -> WebTools.request(arguments, context.web, context.cancelled)
+            SpokeTools.LIST_FOLDER.functionName -> withWorkspace(context) { WorkspaceTools.list(it, arguments) }
+            SpokeTools.READ_FILE.functionName -> withWorkspace(context) { WorkspaceTools.read(it, arguments) }
+            SpokeTools.SEARCH_FILES.functionName -> withWorkspace(context) { WorkspaceTools.search(it, arguments) }
+            SpokeTools.WRITE_FILE.functionName,
+            SpokeTools.EDIT_FILE.functionName,
+            -> ToolRun(WorkspaceTools.NEEDS_CONFIRM, error = true)
             else -> ToolRun("Unknown tool: $name", error = true)
         }
     }
@@ -84,6 +91,11 @@ internal object SpokeToolRunner {
         val field = stringField(arguments, "expression")
         if (field != null) return field
         return arguments.trim()
+    }
+
+    private fun withWorkspace(context: ToolTurnContext, run: (WorkspaceEntry) -> ToolRun): ToolRun {
+        val root = context.workspace ?: return ToolRun(WorkspaceTools.NO_FOLDER, error = true)
+        return run(root)
     }
 
     private fun withFacts(context: ToolTurnContext, run: (RememberedFacts) -> ToolRun): ToolRun {
@@ -149,6 +161,12 @@ internal object ToolRoundText {
         SpokeTools.GENERATE_IMAGE.functionName ->
             oneLine(PictureTools.imageDescription(PictureTools.promptOf(arguments)))
         SpokeTools.ASK_PICTURE.functionName -> oneLine(PictureTools.questionOf(arguments))
+        SpokeTools.LIST_FOLDER.functionName -> oneLine(WorkspaceTools.pathOf(arguments).ifBlank { "workspace" })
+        SpokeTools.READ_FILE.functionName,
+        SpokeTools.WRITE_FILE.functionName,
+        SpokeTools.EDIT_FILE.functionName,
+        -> oneLine(WorkspaceTools.pathOf(arguments).ifBlank { arguments })
+        SpokeTools.SEARCH_FILES.functionName -> oneLine(WorkspaceTools.queryOf(arguments).ifBlank { arguments })
         else -> oneLine(arguments)
     }
 

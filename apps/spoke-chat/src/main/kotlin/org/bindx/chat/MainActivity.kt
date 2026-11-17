@@ -115,6 +115,12 @@ class MainActivity : ComponentActivity() {
     // Attachment & Permission Launchers
     private var cameraUri: Uri? = null
 
+    private val openWorkspaceLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri == null) return@registerForActivityResult
+            viewModel.keepWorkspace(uri)
+        }
+
     private val openDocumentLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@registerForActivityResult
@@ -191,6 +197,9 @@ class MainActivity : ComponentActivity() {
                     onTakePhotoClick = { launchCamera() },
                     onAttachFileClick = {
                         leaveForCapture { openDocumentLauncher.launch(arrayOf("*/*")) }
+                    },
+                    onChooseWorkspace = {
+                        leaveForCapture { openWorkspaceLauncher.launch(null) }
                     },
                     onAttachVideoClick = {
                         leaveForCapture { openDocumentLauncher.launch(arrayOf("video/*")) }

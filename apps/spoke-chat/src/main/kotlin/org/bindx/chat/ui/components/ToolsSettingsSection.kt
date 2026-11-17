@@ -55,6 +55,8 @@ internal fun ToolsSettingsSection(
     toolsSupported: Boolean,
     onReadRememberedFacts: () -> List<RememberedFact>,
     onWriteRememberedFacts: (List<RememberedFactDraft>) -> Unit,
+    onChooseWorkspace: () -> Unit,
+    onClearWorkspace: () -> Unit,
 ) {
     var infoTitle by remember { mutableStateOf<String?>(null) }
     var infoBody by remember { mutableStateOf("") }
@@ -103,7 +105,7 @@ internal fun ToolsSettingsSection(
                 onSettingsChange(settings.copy(maxRounds = SpokeTools.clampRounds(parsed)))
             },
         )
-        SpokeTools.CATALOG.filter { !it.leavesPhone }.forEach { tool ->
+        SpokeTools.CATALOG.filter { !it.leavesPhone && !it.needsWorkspace }.forEach { tool ->
             ToolRow(
                 tool = tool,
                 checked = SpokeTools.enabled(settings, tool.id),
@@ -130,6 +132,27 @@ internal fun ToolsSettingsSection(
                     }
                 } else {
                     null
+                },
+            )
+        }
+        WorkspaceRow(
+            name = settings.workspaceName,
+            onChoose = onChooseWorkspace,
+            onClear = if (settings.workspaceUri.isBlank()) null else onClearWorkspace,
+            onInfo = {
+                infoTitle = "Workspace"
+                infoBody = SpokeTools.WORKSPACE_INFO
+            },
+        )
+        SpokeTools.CATALOG.filter { it.needsWorkspace }.forEach { tool ->
+            ToolRow(
+                tool = tool,
+                checked = SpokeTools.saved(settings, tool.id),
+                enabled = toolsSupported && settings.workspaceUri.isNotBlank(),
+                onCheckedChange = { onSettingsChange(SpokeTools.withEnabled(settings, tool.id, it)) },
+                onInfo = {
+                    infoTitle = tool.title
+                    infoBody = tool.infoBody()
                 },
             )
         }
@@ -278,6 +301,46 @@ private fun RoundsRow(
                 cursorColor = Color.White,
             ),
         )
+    }
+}
+
+@Composable
+private fun WorkspaceRow(
+    name: String,
+    onChoose: () -> Unit,
+    onClear: (() -> Unit)?,
+    onInfo: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Workspace",
+                color = Color.White,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp,
+                modifier = Modifier.weight(1f),
+            )
+            InfoIcon(contentDescription = "About the workspace", onClick = onInfo)
+        }
+        Text(
+            text = name.ifBlank { "No folder" },
+            color = Color(0xFF9E9E9E),
+            fontSize = 12.sp,
+            maxLines = 1,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onChoose) {
+                Text(if (name.isBlank()) "Choose folder" else "Change folder", color = Color(0xFF64B5F6))
+            }
+            if (onClear != null) {
+                TextButton(onClick = onClear) {
+                    Text("Clear", color = Color(0xFF9E9E9E))
+                }
+            }
+        }
     }
 }
 

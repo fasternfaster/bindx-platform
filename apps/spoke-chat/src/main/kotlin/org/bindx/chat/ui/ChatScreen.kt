@@ -52,6 +52,7 @@ fun ChatScreen(
     onAttachVideoClick: () -> Unit,
     onTakePhotoClick: () -> Unit,
     onAttachFileClick: () -> Unit,
+    onChooseWorkspace: () -> Unit = {},
     onMicClick: () -> Unit,
     onOpenBindXApp: () -> Unit,
     onInstallHubApp: () -> Unit,
@@ -186,6 +187,15 @@ fun ChatScreen(
                         )
                     },
                     bottomBar = {
+                        Column(modifier = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
+                        val pendingWorkspace = viewModel.pendingWorkspace
+                        if (pendingWorkspace != null) {
+                            WorkspaceConfirmCard(
+                                proposal = pendingWorkspace,
+                                onAllow = { viewModel.allowWorkspaceChange() },
+                                onDecline = { viewModel.declineWorkspaceChange() },
+                            )
+                        }
                         ChatInputDock(
                             inputField = viewModel.composerField,
                             sttInitializing = viewModel.sttInitializing,
@@ -232,8 +242,8 @@ fun ChatScreen(
                             isTranscribing = viewModel.isTranscribingDictation,
                             dictationElapsedMs = viewModel.dictationElapsedMs,
                             recordingCapSec = if (viewModel.isBatchStt) 30 else 0,
-                            modifier = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
                         )
+                        }
                     },
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     containerColor = Color.Transparent,
@@ -554,7 +564,7 @@ fun ChatScreen(
                             }
                         }
                         val selectedId = when (slot) {
-                            PipelineSlot.TEXT -> viewModel.currentModelName
+                            PipelineSlot.TEXT -> viewModel.selectedTextModelId
 
                             PipelineSlot.VISION -> if (viewModel.visionLinked) includedId else viewModel.selectedVisionModelId
 
@@ -811,6 +821,8 @@ fun ChatScreen(
                         toolsSupported = viewModel.toolsSupported,
                         onReadRememberedFacts = { viewModel.readRememberedFacts() },
                         onWriteRememberedFacts = { viewModel.writeRememberedFacts(it) },
+                        onChooseWorkspace = onChooseWorkspace,
+                        onClearWorkspace = { viewModel.clearWorkspace() },
                         onDismiss = { viewModel.showSettingsSheet = false },
                     )
                 }

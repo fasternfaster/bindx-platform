@@ -38,6 +38,8 @@ internal fun ChatSettingsSheet(
     toolsSupported: Boolean = true,
     onReadRememberedFacts: () -> List<RememberedFact> = { emptyList() },
     onWriteRememberedFacts: (List<RememberedFactDraft>) -> Unit = {},
+    onChooseWorkspace: () -> Unit = {},
+    onClearWorkspace: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -137,6 +139,8 @@ internal fun ChatSettingsSheet(
                 toolsSupported = toolsSupported,
                 onReadRememberedFacts = onReadRememberedFacts,
                 onWriteRememberedFacts = onWriteRememberedFacts,
+                onChooseWorkspace = onChooseWorkspace,
+                onClearWorkspace = onClearWorkspace,
             )
 
             // 4. Custom System Prompt

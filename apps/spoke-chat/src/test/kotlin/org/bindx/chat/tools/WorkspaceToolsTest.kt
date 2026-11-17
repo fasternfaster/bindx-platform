@@ -1,0 +1,240 @@
+package org.bindx.chat.tools
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WorkspaceToolsTest {
+    @Test
+    fun pathsStayInsideTheWorkspace() {
+        assertNull(WorkspacePaths.segments("../secret"))
+        assertNull(WorkspacePaths.segments("/etc/passwd"))
+        assertNull(WorkspacePaths.segments("notes/../../secret"))
+        assertNull(WorkspacePaths.segments("C:/Windows"))
+        assertNull(WorkspacePaths.segments("notes/\u0000secret"))
+        assertEquals(listOf("notes", "today.txt"), WorkspacePaths.segments("notes\\today.txt"))
+        assertEquals(listOf("notes", "today.txt"), WorkspacePaths.segments("./notes/./today.txt"))
+        assertEquals(emptyList<String>(), WorkspacePaths.segments("."))
+    }
+
+    @Test
+    fun aParentPathDoesNotReadASibling() {
+        val root = folder("root")
+        file(root, "secret.txt", "hidden")
+        val notes = root.subdir("notes")
+        file(notes, "a.txt", "visible")
+        val ran = WorkspaceTools.read(root, """{"path":"notes/../secret.txt"}""")
+        assertTrue(ran.error)
+        assertEquals(WorkspaceTools.LEAVES, ran.text)
+    }
+
+    @Test
+    fun listIsOneFolderAndPutsDirectoriesFirst() {
+        val root = folder("root")
+        file(root, "b.txt", "b")
+        root.subdir("a")
+        assertEquals("a/\nb.txt", WorkspaceTools.list(root, "{}").text)
+        assertEquals("This folder is empty.", WorkspaceTools.list(root, """{"path":"a"}""").text)
+        val fileList = WorkspaceTools.list(root, """{"path":"b.txt"}""")
+        assertTrue(fileList.error)
+        assertEquals("That path is a file.", fileList.text)
+    }
+
+    @Test
+    fun readCutsALongFileAndRefusesBinary() {
+        val root = folder("root")
+        file(root, "long.txt", "x".repeat(WorkspaceTools.READ_CAP + 1))
+        val cut = WorkspaceTools.read(root, """{"path":"long.txt"}""")
+        assertFalse(cut.error)
+        assertTrue(cut.text.endsWith("Cut to ${WorkspaceTools.READ_CAP} characters."))
+        assertEquals(WorkspaceTools.READ_CAP, cut.text.substringBefore("\n\n").length)
+        file(root, "bin.dat", "hello\u0000")
+        val binary = WorkspaceTools.read(root, """{"path":"bin.dat"}""")
+        assertTrue(binary.error)
+        assertEquals("That file is not text.", binary.text)
+    }
+
+    @Test
+    fun searchFindsALineAndSkipsBinary() {
+        val root = folder("root")
+        val notes = root.subdir("notes")
+        file(notes, "a.txt", "before\nhello world")
+        file(notes, "bin.dat", "hello\u0000world")
+        val hit = WorkspaceTools.search(root, """{"query":"hello","path":"notes"}""")
+        assertFalse(hit.error)
+        assertEquals("notes/a.txt:2: hello world", hit.text)
+        val none = WorkspaceTools.search(root, """{"query":"missing"}""")
+        assertFalse(none.error)
+        assertTrue(none.text.contains("No file in the workspace"))
+    }
+
+    @Test
+    fun searchStopsAfterTheFileCap() {
+        val root = folder("root")
+        repeat(WorkspaceTools.SEARCH_FILES + 1) { index ->
+            file(root, "f%03d.txt".format(index), if (index == WorkspaceTools.SEARCH_FILES) "needle" else "no")
+        }
+        val ran = WorkspaceTools.search(root, """{"query":"needle"}""")
+        assertFalse(ran.text.contains("f200.txt"))
+        assertTrue(ran.text.contains("Stopped after ${WorkspaceTools.SEARCH_FILES} files."))
+    }
+
+    @Test
+    fun aProposalDoesNotChangeTheFileUntilApply() {
+        val root = folder("root")
+        val plan = WorkspaceTools.proposeWrite(root, """{"path":"notes/today.txt","content":"hello"}""")
+        assertTrue(plan is WorkspacePlan.Ready)
+        assertNull(root.child("notes"))
+        val ready = plan as WorkspacePlan.Ready
+        assertEquals("Creates notes/today.txt.", ready.proposal.detail)
+        val wrote = WorkspaceTools.apply(root, ready.proposal)
+        assertFalse(wrote.error)
+        assertEquals("Created notes/today.txt.", wrote.text)
+        val notes = root.child("notes") as MemoryEntry
+        assertEquals("hello", (notes.child("today.txt") as MemoryEntry).text)
+
+        val replace = WorkspaceTools.proposeWrite(root, """{"path":"notes/today.txt","content":"next"}""")
+        assertEquals("Replaces notes/today.txt.", (replace as WorkspacePlan.Ready).proposal.detail)
+        assertEquals("hello", (notes.child("today.txt") as MemoryEntry).text)
+        WorkspaceTools.apply(root, replace.proposal)
+        assertEquals("next", (notes.child("today.txt") as MemoryEntry).text)
+    }
+
+    @Test
+    fun editReplacesOnePassageAndRefusesTwo() {
+        val root = folder("root")
+        val note = file(root, "a.txt", "hello world")
+        val plan = WorkspaceTools.proposeEdit(
+            root,
+            """{"path":"a.txt","old":"world","new":"there"}""",
+        )
+        assertEquals("hello world", note.text)
+        val ready = plan as WorkspacePlan.Ready
+        assertTrue(ready.proposal.preview.contains("world"))
+        assertEquals("Updated a.txt.", WorkspaceTools.apply(root, ready.proposal).text)
+        assertEquals("hello there", note.text)
+
+        file(root, "twice.txt", "a a")
+        val twice = WorkspaceTools.proposeEdit(root, """{"path":"twice.txt","old":"a","new":"b"}""")
+        assertTrue(twice is WorkspacePlan.Failed)
+        assertEquals("a a", (root.child("twice.txt") as MemoryEntry).text)
+    }
+
+    @Test
+    fun writeOverTheCapAndAPathThatLeavesAreRefused() {
+        val root = folder("root")
+        val huge = "y".repeat(WorkspaceTools.WRITE_CAP + 1)
+        val over = WorkspaceTools.proposeWrite(root, """{"path":"a.txt","content":"$huge"}""")
+        assertTrue(over is WorkspacePlan.Failed)
+        assertNull(root.child("a.txt"))
+        val escaped = WorkspaceTools.proposeWrite(root, """{"path":"../a.txt","content":"x"}""")
+        assertTrue(escaped is WorkspacePlan.Failed)
+        assertEquals(WorkspaceTools.LEAVES, (escaped as WorkspacePlan.Failed).run.text)
+    }
+
+    @Test
+    fun theRunnerListsAndDoesNotWrite() {
+        val root = folder("root")
+        val notes = root.subdir("notes")
+        file(notes, "a.txt", "hello")
+        val context = ToolTurnContext(workspace = root)
+        val listed = SpokeToolRunner.run("list_folder", """{"path":"notes"}""", context)
+        assertEquals("a.txt", listed.text)
+        val blocked = SpokeToolRunner.run(
+            "write_file",
+            """{"path":"notes/b.txt","content":"x"}""",
+            context,
+        )
+        assertTrue(blocked.error)
+        assertEquals(WorkspaceTools.NEEDS_CONFIRM, blocked.text)
+        assertNull(notes.child("b.txt"))
+        val missing = SpokeToolRunner.run("read_file", """{"path":"a.txt"}""")
+        assertEquals(WorkspaceTools.NO_FOLDER, missing.text)
+    }
+
+    @Test
+    fun workspaceToolsAreOfferedOnlyWithAFolderAndTheirSwitches() {
+        val switches = SpokeToolSettings(
+            master = true,
+            listFolder = true,
+            readFile = true,
+            searchFiles = true,
+            writeFile = true,
+            editFile = true,
+        )
+        assertFalse(names(switches).contains("read_file"))
+        assertTrue(switches.readFile)
+        assertEquals(
+            listOf(
+                "clock",
+                "calculator",
+                "search_chat",
+                "list_folder",
+                "read_file",
+                "search_files",
+                "write_file",
+                "edit_file",
+            ),
+            names(switches.copy(workspaceUri = "content://tree")),
+        )
+        assertEquals("notes/a.txt", ToolRoundText.summary("read_file", """{"path":"notes/a.txt"}"""))
+        assertEquals("hello", ToolRoundText.summary("search_files", """{"query":"hello"}"""))
+        assertFalse(SpokeTools.READ_FILE.defaultEnabled)
+        assertTrue(SpokeTools.WRITE_FILE.infoBody().contains("stays on the phone"))
+    }
+
+    private fun names(settings: SpokeToolSettings): List<String> =
+        SpokeTools.offered(settings, templateSupportsTools = true).map { it.functionName }
+
+    private fun folder(name: String): MemoryEntry = MemoryEntry(name, true)
+
+    private fun MemoryEntry.subdir(name: String): MemoryEntry =
+        MemoryEntry(name, true).also { add(it) }
+
+    private fun file(parent: MemoryEntry, name: String, text: String): MemoryEntry {
+        val file = MemoryEntry(name, false, text)
+        parent.add(file)
+        return file
+    }
+}
+
+private class MemoryEntry(
+    override val name: String,
+    override val isDirectory: Boolean,
+    var text: String = "",
+) : WorkspaceEntry {
+    private val kids = mutableListOf<MemoryEntry>()
+
+    fun add(child: MemoryEntry) {
+        kids.add(child)
+    }
+
+    override fun children(): List<WorkspaceEntry> = kids.toList()
+
+    override fun child(name: String): WorkspaceEntry? = kids.firstOrNull { it.name == name }
+
+    override fun byteLength(): Long = if (isDirectory) 0L else text.toByteArray(Charsets.UTF_8).size.toLong()
+
+    override fun readBytes(maxBytes: Int): ByteArray {
+        val all = text.toByteArray(Charsets.UTF_8)
+        return if (all.size <= maxBytes) all else all.copyOf(maxBytes)
+    }
+
+    override fun writeText(text: String): Boolean {
+        if (isDirectory) return false
+        this.text = text
+        return true
+    }
+
+    override fun addFile(name: String): WorkspaceEntry? {
+        if (!isDirectory || child(name) != null) return null
+        return MemoryEntry(name, false).also { kids.add(it) }
+    }
+
+    override fun addDirectory(name: String): WorkspaceEntry? {
+        if (!isDirectory || child(name) != null) return null
+        return MemoryEntry(name, true).also { kids.add(it) }
+    }
+}

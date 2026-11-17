@@ -3,6 +3,7 @@ package org.bindx.chat.viewmodel
 import android.content.Context
 import android.util.Log
 import java.io.File
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +23,7 @@ import org.bindx.chat.ui.components.pauseGenerationClock
 import org.bindx.chat.tools.ChatSearch
 import org.bindx.chat.tools.PictureTools
 import org.bindx.chat.tools.RememberedFacts
+import org.bindx.chat.tools.SafWorkspace
 import org.bindx.chat.tools.SpokeToolRunner
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolAudit
@@ -30,6 +32,10 @@ import org.bindx.chat.tools.ToolRun
 import org.bindx.chat.tools.ToolLoopDecision
 import org.bindx.chat.tools.ToolRound
 import org.bindx.chat.tools.ToolTurnContext
+import org.bindx.chat.tools.WorkspaceEntry
+import org.bindx.chat.tools.WorkspacePlan
+import org.bindx.chat.tools.WorkspaceProposal
+import org.bindx.chat.tools.WorkspaceTools
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.viewmodel.InferenceTurnText.buildFullContextPrompt
 import org.bindx.client.BindXClient
@@ -42,6 +48,9 @@ open class InferenceCoordinator(internal val context: Context) {
 
     var activeJob: Job? = null
         private set
+
+    /** The chat screen completes this when the user allows or declines a write. */
+    internal var confirmWorkspace: suspend (WorkspaceProposal) -> Boolean = { false }
 
     fun cancelActiveJob() {
         activeJob?.cancel()
@@ -290,6 +299,9 @@ open class InferenceCoordinator(internal val context: Context) {
                                     onActiveInferenceModality = onActiveInferenceModality,
                                     onHubParkingStatus = onHubParkingStatus,
                                 )
+                                SpokeTools.WRITE_FILE.functionName,
+                                SpokeTools.EDIT_FILE.functionName,
+                                -> runWorkspaceChange(decision.call.name, decision.call.arguments)
                                 else -> withContext(Dispatchers.IO) {
                                     SpokeToolRunner.run(
                                         decision.call.name,
@@ -298,6 +310,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                             turns = ChatSearch.earlierTurns(conversationTree, aiNodeId),
                                             facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
                                             cancelled = { !isActive },
+                                            workspace = openWorkspace(),
                                         ),
                                     )
                                 }
@@ -361,5 +374,34 @@ open class InferenceCoordinator(internal val context: Context) {
                 stream.finishTurn(scope)
             }
         }
+    }
+
+    private suspend fun runWorkspaceChange(name: String, arguments: String): ToolRun {
+        val root = withContext(Dispatchers.IO) { openWorkspace() }
+            ?: return ToolRun(WorkspaceTools.NO_FOLDER, error = true)
+        val plan = withContext(Dispatchers.IO) {
+            if (name == SpokeTools.WRITE_FILE.functionName) {
+                WorkspaceTools.proposeWrite(root, arguments)
+            } else {
+                WorkspaceTools.proposeEdit(root, arguments)
+            }
+        }
+        val proposal = when (plan) {
+            is WorkspacePlan.Failed -> return plan.run
+            is WorkspacePlan.Ready -> plan.proposal
+        }
+        if (!coroutineContext.isActive) throw CancellationException()
+        val allowed = confirmWorkspace(proposal)
+        if (!coroutineContext.isActive) throw CancellationException()
+        if (!allowed) return ToolRun(WorkspaceTools.DECLINED, error = true)
+        return withContext(Dispatchers.IO) {
+            val again = openWorkspace() ?: return@withContext ToolRun(WorkspaceTools.NO_FOLDER, error = true)
+            WorkspaceTools.apply(again, proposal)
+        }
+    }
+
+    private fun openWorkspace(): WorkspaceEntry? {
+        val prefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
+        return SafWorkspace.open(context, SpokeTools.read(prefs).workspaceUri)
     }
 }
