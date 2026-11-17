@@ -245,6 +245,7 @@ class WorkspaceToolsTest {
             searchFiles = true,
             writeFile = true,
             editFile = true,
+            categoryWorkspace = true,
         )
         assertFalse(names(switches).contains("read_file"))
         assertTrue(switches.readFile)

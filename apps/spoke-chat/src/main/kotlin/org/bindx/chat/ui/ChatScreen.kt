@@ -27,7 +27,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,6 +62,7 @@ fun ChatScreen(
 ) {
     val context = LocalContext.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val toolboxDrawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
 
@@ -67,6 +70,9 @@ fun ChatScreen(
     LaunchedEffect(configuration.orientation) {
         if (drawerState.isOpen) {
             drawerState.snapTo(DrawerValue.Closed)
+        }
+        if (toolboxDrawerState.isOpen) {
+            toolboxDrawerState.snapTo(DrawerValue.Closed)
         }
     }
 
@@ -96,9 +102,22 @@ fun ChatScreen(
     val fullscreenHost = remember { FullscreenImageHostState() }
 
     CompositionLocalProvider(LocalFullscreenImageHost provides fullscreenHost) {
+        val drawerBlocked = viewModel.showVoiceOverlay || fullscreenHost.request != null || viewModel.showSettingsSheet
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        ModalNavigationDrawer(
+            drawerState = toolboxDrawerState,
+            gesturesEnabled = !drawerBlocked && !drawerState.isOpen,
+            drawerContent = {
+                ToolboxDrawerContent(
+                    settings = viewModel.toolSettings,
+                    onSettingsChange = { viewModel.updateToolSettings(it) },
+                )
+            },
+        ) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         ModalNavigationDrawer(
             drawerState = drawerState,
-            gesturesEnabled = !viewModel.showVoiceOverlay && fullscreenHost.request == null && !viewModel.showSettingsSheet,
+            gesturesEnabled = !drawerBlocked && !toolboxDrawerState.isOpen,
             drawerContent = {
                 ChatDrawerContent(
                     sessions = viewModel.sessionsList,
@@ -123,7 +142,10 @@ fun ChatScreen(
                     onOpenBindX = onOpenBindXApp,
                     onOpenSettings = {
                         viewModel.openSettings()
-                        scope.launch { drawerState.snapTo(DrawerValue.Closed) }
+                        scope.launch {
+                            drawerState.snapTo(DrawerValue.Closed)
+                            if (toolboxDrawerState.isOpen) toolboxDrawerState.snapTo(DrawerValue.Closed)
+                        }
                     },
                 )
             },
@@ -160,7 +182,20 @@ fun ChatScreen(
                                 coupled = viewModel.coupledModalities,
                                 webApi = viewModel.webApiModalities,
                             ),
-                            onMenuClick = { scope.launch { drawerState.open() } },
+                            onMenuClick = {
+                                scope.launch {
+                                    if (toolboxDrawerState.isOpen) toolboxDrawerState.close()
+                                    drawerState.open()
+                                }
+                            },
+                            onToolboxClick = {
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
+                                scope.launch {
+                                    if (drawerState.isOpen) drawerState.close()
+                                    toolboxDrawerState.open()
+                                }
+                            },
                             onModelPillClick = {
                                 keyboardController?.hide()
                                 focusManager.clearFocus()
@@ -888,6 +923,9 @@ fun ChatScreen(
                     )
                 }
             }
+        }
+        }
+        }
         }
     } // CompositionLocalProvider LocalFullscreenImageHost
 }

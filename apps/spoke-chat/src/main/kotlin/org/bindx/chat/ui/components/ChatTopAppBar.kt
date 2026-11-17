@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.HomeRepairService
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -33,6 +34,7 @@ fun ChatTopAppBar(
     isLoadingModels: Boolean = false,
     parkingSlots: List<ResidentModalitySlot> = emptyList(),
     onMenuClick: () -> Unit,
+    onToolboxClick: () -> Unit,
     onModelPillClick: () -> Unit,
     onCompressContext: () -> Unit,
     onNewChatClick: () -> Unit,
@@ -53,6 +55,17 @@ fun ChatTopAppBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
+                IconButton(
+                    onClick = onToolboxClick,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        Icons.Default.HomeRepairService,
+                        contentDescription = "Toolbox",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
                 // Model pill = name + dropdown only (shield slot reserved for future cloud escalate).
                 // SPOKE-07.1 parking strip sits in actions, between this picker and the speedometer.
                 Surface(

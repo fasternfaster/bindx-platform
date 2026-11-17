@@ -29,6 +29,9 @@ class SpokeToolsTest {
         assertFalse(saved.webSearch)
         assertFalse(saved.openPage)
         assertFalse(saved.webRequest)
+        assertFalse(saved.categoryWorkspace)
+        assertFalse(saved.categoryWeb)
+        assertFalse(saved.categoryCode)
         assertTrue(SpokeTools.offered(saved, templateSupportsTools = true).isEmpty())
     }
 
@@ -141,6 +144,7 @@ class SpokeToolsTest {
             webSearch = true,
             openPage = true,
             webRequest = true,
+            categoryWeb = true,
         )
         assertEquals(
             listOf("clock", "calculator", "search_chat", "web_search", "open_page", "web_request"),
@@ -161,8 +165,88 @@ class SpokeToolsTest {
         }
     }
 
-    private fun names(settings: SpokeToolSettings): List<String> =
-        SpokeTools.offered(settings, templateSupportsTools = true).map { it.functionName }
+    @Test
+    fun toolboxCategoriesDefaultOffAndGateTheirTools() {
+        val armed = SpokeToolSettings(
+            master = true,
+            webAccess = true,
+            webSearch = true,
+            openPage = true,
+            webRequest = true,
+            listFolder = true,
+            readFile = true,
+            searchFiles = true,
+            writeFile = true,
+            editFile = true,
+            workspaceUri = "content://tree",
+            runJavascript = true,
+            runPython = true,
+            remember = true,
+            generateImage = true,
+            askPicture = true,
+        )
+        val pictures = PictureAvailability(imageModelInstalled = true, visionModelSelected = true)
+        val held = names(armed, pictures)
+        assertEquals(
+            listOf("clock", "calculator", "search_chat", "remember", "generate_image", "ask_about_picture"),
+            held,
+        )
+        assertTrue(armed.readFile)
+        assertTrue(armed.webSearch)
+        assertTrue(armed.runPython)
+        val workspace = names(SpokeTools.withCategory(armed, ToolboxCategory.WORKSPACE, true), pictures)
+        assertTrue(workspace.contains("read_file"))
+        assertTrue(workspace.contains("edit_file"))
+        assertFalse(workspace.contains("web_search"))
+        assertFalse(workspace.contains("run_python"))
+        val web = names(armed.copy(categoryWeb = true), pictures)
+        assertTrue(web.contains("web_search"))
+        assertTrue(web.contains("open_page"))
+        assertTrue(web.contains("web_request"))
+        assertFalse(web.contains("read_file"))
+        val code = SpokeTools.offered(
+            armed.copy(categoryCode = true),
+            templateSupportsTools = true,
+            pictures = pictures,
+            contextTokens = 32_768,
+            localModel = true,
+        ).map { it.functionName }
+        assertTrue(code.contains("run_python"))
+        assertFalse(code.contains("run_javascript"))
+        assertFalse(code.contains("calculator"))
+        val listed = ToolboxCategory.entries.flatMap { category ->
+            SpokeTools.toolsIn(category).map { it.title }
+        }
+        assertEquals(
+            listOf(
+                "List folder",
+                "Read file",
+                "Search in files",
+                "Write file",
+                "Edit file",
+                "Web search",
+                "Open page",
+                "Web request",
+                "JavaScript",
+                "Python",
+            ),
+            listed,
+        )
+        listOf(
+            "Clock",
+            "Calculator",
+            "Search this chat",
+            "Remember",
+            "Recall all",
+            "Recall item",
+            "Forget",
+            "Generate image",
+            "Ask about a picture",
+        ).forEach { title -> assertFalse(listed.contains(title)) }
+    }
+
+    private fun names(settings: SpokeToolSettings, pictures: PictureAvailability = PictureAvailability()): List<String> =
+        SpokeTools.offered(settings, templateSupportsTools = true, pictures = pictures).map { it.functionName }
 }
 
 class ClockToolTest {

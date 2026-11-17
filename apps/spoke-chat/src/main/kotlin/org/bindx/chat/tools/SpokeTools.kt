@@ -25,6 +25,13 @@ internal enum class SpokeToolId {
     EDIT_FILE,
 }
 
+/** The three gates in the toolbox drawer. Other tools have no category. */
+internal enum class ToolboxCategory(val title: String) {
+    WORKSPACE("Workspace"),
+    WEB("Web"),
+    CODE("Code"),
+}
+
 /**
  * Saved Tools section. The master switch defaults off, so a turn sends no schemas
  * until the user turns tools on. Clock, Calculator, and Search this chat default on
@@ -35,6 +42,8 @@ internal enum class SpokeToolId {
  * JavaScript and Python default off. They run in an isolated process with no network.
  * Web access defaults off. Web search, Open page, and
  * Web request stay off until that gate is on, and each of those switches defaults off.
+ * Workspace, Web, and Code in the toolbox drawer default off. A category that is off
+ * is not offered, even when a tool's own switch is on.
  */
 data class SpokeToolSettings(
     val master: Boolean = false,
@@ -62,6 +71,9 @@ data class SpokeToolSettings(
     val editFile: Boolean = false,
     val runJavascript: Boolean = false,
     val runPython: Boolean = false,
+    val categoryWorkspace: Boolean = false,
+    val categoryWeb: Boolean = false,
+    val categoryCode: Boolean = false,
 )
 
 /**
@@ -121,6 +133,9 @@ internal object SpokeTools {
     const val KEY_EDIT_FILE = "tools_edit_file"
     const val KEY_RUN_JAVASCRIPT = "tools_run_javascript"
     const val KEY_RUN_PYTHON = "tools_run_python"
+    const val KEY_CATEGORY_WORKSPACE = "tools_category_workspace"
+    const val KEY_CATEGORY_WEB = "tools_category_web"
+    const val KEY_CATEGORY_CODE = "tools_category_code"
 
     const val DEFAULT_MAX_ROUNDS = 8
     const val MIN_ROUNDS = 1
@@ -418,6 +433,40 @@ internal object SpokeTools {
 
     fun clampRounds(value: Int): Int = value.coerceIn(MIN_ROUNDS, MAX_ROUNDS)
 
+    /** Workspace, Web, or Code. Clock and the other chat tools have none, so the drawer does not list them. */
+    fun toolboxCategory(id: SpokeToolId): ToolboxCategory? = when (id) {
+        SpokeToolId.LIST_FOLDER,
+        SpokeToolId.READ_FILE,
+        SpokeToolId.SEARCH_FILES,
+        SpokeToolId.WRITE_FILE,
+        SpokeToolId.EDIT_FILE,
+        -> ToolboxCategory.WORKSPACE
+        SpokeToolId.WEB_SEARCH,
+        SpokeToolId.OPEN_PAGE,
+        SpokeToolId.WEB_REQUEST,
+        -> ToolboxCategory.WEB
+        SpokeToolId.RUN_JAVASCRIPT,
+        SpokeToolId.RUN_PYTHON,
+        -> ToolboxCategory.CODE
+        else -> null
+    }
+
+    fun toolsIn(category: ToolboxCategory): List<SpokeTool> =
+        CATALOG.filter { toolboxCategory(it.id) == category }
+
+    fun categoryOn(settings: SpokeToolSettings, category: ToolboxCategory): Boolean = when (category) {
+        ToolboxCategory.WORKSPACE -> settings.categoryWorkspace
+        ToolboxCategory.WEB -> settings.categoryWeb
+        ToolboxCategory.CODE -> settings.categoryCode
+    }
+
+    fun withCategory(settings: SpokeToolSettings, category: ToolboxCategory, on: Boolean): SpokeToolSettings =
+        when (category) {
+            ToolboxCategory.WORKSPACE -> settings.copy(categoryWorkspace = on)
+            ToolboxCategory.WEB -> settings.copy(categoryWeb = on)
+            ToolboxCategory.CODE -> settings.copy(categoryCode = on)
+        }
+
     fun normalize(settings: SpokeToolSettings): SpokeToolSettings =
         settings.copy(maxRounds = clampRounds(settings.maxRounds))
 
@@ -430,6 +479,7 @@ internal object SpokeTools {
      * On a local model, Python and JavaScript are not both offered. Python wins when
      * both switches are on, and it takes Calculator's place. At or under [SMALL_CONTEXT],
      * that turn keeps Calculator and omits Python.
+     * A toolbox category that is off keeps its tools out, even when their own switches are on.
      */
     fun offered(
         settings: SpokeToolSettings,
@@ -441,6 +491,8 @@ internal object SpokeTools {
     ): List<SpokeTool> {
         if (!templateSupportsTools || !settings.master) return emptyList()
         val enabled = CATALOG.filter { tool ->
+            val category = toolboxCategory(tool.id)
+            if (category != null && !categoryOn(settings, category)) return@filter false
             if (factsInPrompt && (tool.id == SpokeToolId.RECALL_ALL || tool.id == SpokeToolId.RECALL_ITEM)) {
                 return@filter false
             }
@@ -572,6 +624,9 @@ internal object SpokeTools {
             editFile = prefs.getBoolean(KEY_EDIT_FILE, false),
             runJavascript = prefs.getBoolean(KEY_RUN_JAVASCRIPT, false),
             runPython = prefs.getBoolean(KEY_RUN_PYTHON, false),
+            categoryWorkspace = prefs.getBoolean(KEY_CATEGORY_WORKSPACE, false),
+            categoryWeb = prefs.getBoolean(KEY_CATEGORY_WEB, false),
+            categoryCode = prefs.getBoolean(KEY_CATEGORY_CODE, false),
         ),
     )
 
@@ -603,6 +658,9 @@ internal object SpokeTools {
             .putBoolean(KEY_EDIT_FILE, next.editFile)
             .putBoolean(KEY_RUN_JAVASCRIPT, next.runJavascript)
             .putBoolean(KEY_RUN_PYTHON, next.runPython)
+            .putBoolean(KEY_CATEGORY_WORKSPACE, next.categoryWorkspace)
+            .putBoolean(KEY_CATEGORY_WEB, next.categoryWeb)
+            .putBoolean(KEY_CATEGORY_CODE, next.categoryCode)
             .apply()
     }
 }
