@@ -39,6 +39,7 @@ import org.bindx.chat.tools.WorkspaceProposal
 import org.bindx.chat.tools.WorkspaceTools
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.viewmodel.InferenceTurnText.buildFullContextPrompt
+import org.bindx.chat.viewmodel.coordinators.PromptCoordinator
 import org.bindx.client.BindXClient
 import org.bindx.client.BindXException
 import org.bindx.client.InferenceEvent
@@ -132,13 +133,15 @@ open class InferenceCoordinator(internal val context: Context) {
         onAudioChunk: ((ByteArray, Int) -> Unit)? = null,
     ) {
         val startTime = System.currentTimeMillis()
-        val clockEnabled = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
-            .getBoolean(SpokeTools.KEY_CLOCK, SpokeTools.CLOCK.defaultEnabled)
+        val spokePrefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
+        val clockEnabled = PromptCoordinator.includeTime(spokePrefs)
+        val systemForModel = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME))
+            .appendPrompt(customSystemPrompt)
         val effectivePrompt = buildFullContextPrompt(
             conversationTree,
             aiNodeId,
             prompt,
-            customSystemPrompt,
+            systemForModel,
             clockEnabled,
         )
         // INSP-04.2: the in-bubble line starts counting as soon as the turn is waiting.

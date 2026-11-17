@@ -173,7 +173,10 @@ internal class InferenceStream(
         } else {
             runCatching { client.templateSupportsTools() }.getOrDefault(-1)
         }
-        offeredTools = ToolSupport.toolsForTurn(model, settings, resident, pictures)
+        val factsInPrompt = java.io.File(context.filesDir, org.bindx.chat.tools.RememberedFacts.FILE_NAME).let { file ->
+            org.bindx.chat.tools.RememberedFacts(file).promptBlock() != null
+        }
+        offeredTools = ToolSupport.toolsForTurn(model, settings, resident, pictures, factsInPrompt)
     }
 
     /** Closes the visible turn once. A tool round leaves it open until the loop stops. */
@@ -208,18 +211,25 @@ internal class InferenceStream(
         val voicePrompt = chosenModelId?.let { org.bindx.runtime.common.ui.TtsOptionsPrefs.load(context, it).voicePrompt }
         val parsedVoice = chosenModelId?.let { org.bindx.chat.audio.Lfm3Voices.promptFor(it, voicePrompt) } ?: voicePrompt
 
+        val modelSystem = if (isImageGen) {
+            turnSystemPrompt
+        } else {
+            org.bindx.chat.tools.RememberedFacts(
+                java.io.File(context.filesDir, org.bindx.chat.tools.RememberedFacts.FILE_NAME),
+            ).appendPrompt(turnSystemPrompt)
+        }
         val effectiveSystemPrompt = if (isImageGen) {
             null
         } else {
-            turnSystemPrompt.takeIf { it.isNotBlank() }
+            modelSystem.takeIf { it.isNotBlank() }
         }
-        val clockEnabled = spokeChatPrefs.getBoolean(SpokeTools.KEY_CLOCK, SpokeTools.CLOCK.defaultEnabled)
+        val clockEnabled = org.bindx.chat.viewmodel.coordinators.PromptCoordinator.includeTime(spokeChatPrefs)
         val messagesJson = when {
             answerOnly -> ChatToolTranscript.messagesJson(
                 conversationTree,
                 aiNode.id,
                 prompt,
-                turnSystemPrompt,
+                modelSystem,
                 ToolLoop.ANSWER_ONLY_LINE,
                 clockEnabled,
             )
@@ -228,14 +238,14 @@ internal class InferenceStream(
                 conversationTree,
                 aiNode.id,
                 prompt,
-                turnSystemPrompt,
+                modelSystem,
                 clockEnabled = clockEnabled,
             )
         }
         val flatPrompt = if (messagesJson == null) {
             cleanedPrompt
         } else {
-            buildFullContextPrompt(conversationTree, aiNode.id, prompt, turnSystemPrompt, clockEnabled)
+            buildFullContextPrompt(conversationTree, aiNode.id, prompt, modelSystem, clockEnabled)
         }
         val pipeMessages = messagesJson != null && TextPipeHelper.shouldUsePipe(messagesJson)
 

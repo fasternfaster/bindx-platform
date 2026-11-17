@@ -812,6 +812,8 @@ fun ChatScreen(
                         onBackgroundAnimationsChange = { viewModel.updateBackgroundAnimations(it) },
                         autoCompress = viewModel.autoCompress,
                         onAutoCompressChange = { viewModel.updateAutoCompress(it) },
+                        includeTime = viewModel.includeTime,
+                        onIncludeTimeChange = { viewModel.updateIncludeTime(it) },
                         systemPrompt = viewModel.customSystemPrompt,
                         onSystemPromptChange = { viewModel.updateCustomSystemPrompt(it) },
                         warnCloudSpeechFallback = viewModel.warnCloudSpeechFallback,

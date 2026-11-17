@@ -342,6 +342,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var showMetrics: Boolean by mutableStateOf(false)
     var backgroundAnimations: Boolean by mutableStateOf(true)
     var autoCompress: Boolean by mutableStateOf(false)
+    var includeTime: Boolean by mutableStateOf(true)
     var customSystemPrompt: String by mutableStateOf("")
     var warnCloudSpeechFallback: Boolean by mutableStateOf(false)
     var toolSettings: SpokeToolSettings by mutableStateOf(SpokeToolSettings())
@@ -439,6 +440,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         showMetrics = prefs.getBoolean("show_metrics", false)
         backgroundAnimations = prefs.getBoolean("background_animations", true)
         autoCompress = prefs.getBoolean("auto_compress", false)
+        includeTime = PromptCoordinator.includeTime(prefs)
         customSystemPrompt = promptCoordinator.customSystemPrompt
         warnCloudSpeechFallback = privacyCoordinator.warnCloudSpeechFallback
         toolSettings = dropStaleWorkspace(SpokeTools.read(prefs))
@@ -1026,6 +1028,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun updateAutoCompress(enabled: Boolean) {
         autoCompress = enabled
         prefs.edit().putBoolean("auto_compress", enabled).apply()
+    }
+    fun updateIncludeTime(enabled: Boolean) {
+        includeTime = enabled
+        prefs.edit().putBoolean(PromptCoordinator.INCLUDE_TIME, enabled).apply()
     }
     fun updateCustomSystemPrompt(prompt: String) {
         promptCoordinator.updateCustomSystemPrompt(prompt)

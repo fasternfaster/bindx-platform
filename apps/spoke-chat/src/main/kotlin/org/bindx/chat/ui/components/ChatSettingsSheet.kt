@@ -58,6 +58,8 @@ internal fun ChatSettingsSheet(
     onBackgroundAnimationsChange: (Boolean) -> Unit,
     autoCompress: Boolean,
     onAutoCompressChange: (Boolean) -> Unit,
+    includeTime: Boolean,
+    onIncludeTimeChange: (Boolean) -> Unit,
     systemPrompt: String,
     onSystemPromptChange: (String) -> Unit,
     warnCloudSpeechFallback: Boolean = true,
@@ -153,6 +155,8 @@ internal fun ChatSettingsSheet(
                     1 -> ChatBehaviorSettings(
                         autoCompress = autoCompress,
                         onAutoCompressChange = onAutoCompressChange,
+                        includeTime = includeTime,
+                        onIncludeTimeChange = onIncludeTimeChange,
                         systemPrompt = systemPrompt,
                         onSystemPromptChange = onSystemPromptChange,
                     )
@@ -205,6 +209,8 @@ private fun DisplaySettings(
 private fun ChatBehaviorSettings(
     autoCompress: Boolean,
     onAutoCompressChange: (Boolean) -> Unit,
+    includeTime: Boolean,
+    onIncludeTimeChange: (Boolean) -> Unit,
     systemPrompt: String,
     onSystemPromptChange: (String) -> Unit,
 ) {
@@ -213,6 +219,12 @@ private fun ChatBehaviorSettings(
         subtitle = "Automatically compacts historical turns into a memory anchor when approaching context limits.",
         checked = autoCompress,
         onCheckedChange = onAutoCompressChange,
+    )
+    SwitchRow(
+        title = "Include time",
+        subtitle = "Puts the device time on each message the model sees. A later message shows that time moved.",
+        checked = includeTime,
+        onCheckedChange = onIncludeTimeChange,
     )
     Column(modifier = Modifier.fillMaxWidth()) {
         Text("Custom System Instructions", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)

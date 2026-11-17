@@ -172,6 +172,49 @@ class ChatMemoryToolsTest {
         assertEquals("A row needs a name.", ran.text)
     }
 
+    @Test
+    fun forgetDeletesOneName() {
+        val facts = RememberedFacts(tempFile())
+        val context = ToolTurnContext(facts = facts)
+        SpokeToolRunner.run("remember", """{"name":"cat","text":"Miso"}""", context)
+        SpokeToolRunner.run("remember", """{"name":"job","text":"baker"}""", context)
+        val forgot = SpokeToolRunner.run("forget", """{"name":" Cat "}""", context)
+        assertFalse(forgot.error)
+        assertEquals("Forgot.", forgot.text)
+        assertEquals(listOf("job"), facts.readRows().map { it.name })
+        assertEquals("No fact is saved under \"cat\".", facts.forget("cat").text)
+        assertEquals("Say the name to forget.", facts.forget("  ").text)
+        assertFalse(SpokeToolSettings().forget)
+    }
+
+    @Test
+    fun aShortFactListGoesInThePromptAndDropsRecall() {
+        val facts = RememberedFacts(tempFile())
+        facts.save("cat", "Miso", "2026-11-16")
+        val block = facts.promptBlock()
+        assertEquals("Saved facts:\ncat: Miso (2026-11-16)", block)
+        assertEquals("Be brief.\n\nSaved facts:\ncat: Miso (2026-11-16)", facts.appendPrompt("Be brief."))
+        val settings = SpokeToolSettings(master = true, remember = true, recallAll = true, recallItem = true, forget = true)
+        val names = SpokeTools.offered(settings, templateSupportsTools = true, factsInPrompt = true).map { it.functionName }
+        assertTrue(names.contains("remember"))
+        assertTrue(names.contains("forget"))
+        assertFalse(names.contains("recall_all"))
+        assertFalse(names.contains("recall_item"))
+        val kept = SpokeTools.offered(settings, templateSupportsTools = true).map { it.functionName }
+        assertTrue(kept.contains("recall_all"))
+        assertTrue(kept.contains("recall_item"))
+    }
+
+    @Test
+    fun aLongFactListStaysOutOfThePrompt() {
+        val facts = RememberedFacts(tempFile())
+        repeat(8) { index ->
+            facts.save("name$index", "x".repeat(RememberedFacts.MAX_FACT), "2026-11-16")
+        }
+        assertEquals(null, facts.promptBlock())
+        assertEquals("Be brief.", facts.appendPrompt("Be brief."))
+    }
+
     private fun tempFile(): File {
         val dir = Files.createTempDirectory("spoke-remember").toFile()
         dir.deleteOnExit()

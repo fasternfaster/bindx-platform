@@ -10,6 +10,7 @@ internal enum class SpokeToolId {
     REMEMBER,
     RECALL_ALL,
     RECALL_ITEM,
+    FORGET,
     WEB_SEARCH,
     OPEN_PAGE,
     WEB_REQUEST,
@@ -44,6 +45,7 @@ data class SpokeToolSettings(
     val remember: Boolean = false,
     val recallAll: Boolean = false,
     val recallItem: Boolean = false,
+    val forget: Boolean = false,
     val webAccess: Boolean = false,
     val webAccessExplained: Boolean = false,
     val webSearch: Boolean = false,
@@ -102,6 +104,7 @@ internal object SpokeTools {
     const val KEY_REMEMBER = "tools_remember"
     const val KEY_RECALL_ALL = "tools_recall_all"
     const val KEY_RECALL_ITEM = "tools_recall_item"
+    const val KEY_FORGET = "tools_forget"
     const val KEY_WEB_ACCESS = "tools_web_access"
     const val KEY_WEB_ACCESS_EXPLAINED = "tools_web_access_explained"
     const val KEY_WEB_SEARCH = "tools_web_search"
@@ -213,6 +216,19 @@ internal object SpokeTools {
         touches = "Reads the saved-fact file. Changes nothing.",
         leavesPhone = false,
         parametersJson = """{"type":"object","properties":{"name":{"type":"string","description":"The label to look up, such as name, birthday, or job. Use the same label the fact was saved under."}},"required":["name"],"additionalProperties":false}""",
+        defaultEnabled = false,
+    )
+
+    val FORGET = SpokeTool(
+        id = SpokeToolId.FORGET,
+        title = "Forget",
+        functionName = "forget",
+        userDescription = "Deletes one saved fact by its name. The Remember screen can also delete a row.",
+        modelDescription = "Deletes one saved fact. name is the label it was saved under.",
+        compactSignature = "forget(name)",
+        touches = "Removes one row from the saved-fact file. Does not change the chat.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"name":{"type":"string","description":"The label of the fact to delete."}},"required":["name"],"additionalProperties":false}""",
         defaultEnabled = false,
     )
 
@@ -385,6 +401,7 @@ internal object SpokeTools {
         REMEMBER,
         RECALL_ALL,
         RECALL_ITEM,
+        FORGET,
         GENERATE_IMAGE,
         ASK_PICTURE,
         RUN_JAVASCRIPT,
@@ -412,9 +429,13 @@ internal object SpokeTools {
         settings: SpokeToolSettings,
         templateSupportsTools: Boolean,
         pictures: PictureAvailability = PictureAvailability(),
+        factsInPrompt: Boolean = false,
     ): List<SpokeTool> {
         if (!templateSupportsTools || !settings.master) return emptyList()
         return CATALOG.filter { tool ->
+            if (factsInPrompt && (tool.id == SpokeToolId.RECALL_ALL || tool.id == SpokeToolId.RECALL_ITEM)) {
+                return@filter false
+            }
             when (tool.id) {
                 SpokeToolId.GENERATE_IMAGE -> settings.generateImage && pictures.imageModelInstalled
                 SpokeToolId.ASK_PICTURE ->
@@ -432,6 +453,7 @@ internal object SpokeTools {
         SpokeToolId.REMEMBER -> settings.remember
         SpokeToolId.RECALL_ALL -> settings.recallAll
         SpokeToolId.RECALL_ITEM -> settings.recallItem
+        SpokeToolId.FORGET -> settings.forget
         SpokeToolId.WEB_SEARCH -> settings.webSearch
         SpokeToolId.OPEN_PAGE -> settings.openPage
         SpokeToolId.WEB_REQUEST -> settings.webRequest
@@ -453,6 +475,7 @@ internal object SpokeTools {
         SpokeToolId.REMEMBER -> settings.remember
         SpokeToolId.RECALL_ALL -> settings.recallAll
         SpokeToolId.RECALL_ITEM -> settings.recallItem
+        SpokeToolId.FORGET -> settings.forget
         SpokeToolId.WEB_SEARCH -> settings.webAccess && settings.webSearch
         SpokeToolId.OPEN_PAGE -> settings.webAccess && settings.openPage
         SpokeToolId.WEB_REQUEST -> settings.webAccess && settings.webRequest
@@ -478,6 +501,7 @@ internal object SpokeTools {
             SpokeToolId.REMEMBER -> settings.copy(remember = enabled)
             SpokeToolId.RECALL_ALL -> settings.copy(recallAll = enabled)
             SpokeToolId.RECALL_ITEM -> settings.copy(recallItem = enabled)
+            SpokeToolId.FORGET -> settings.copy(forget = enabled)
             SpokeToolId.WEB_SEARCH -> settings.copy(webSearch = enabled)
             SpokeToolId.OPEN_PAGE -> settings.copy(openPage = enabled)
             SpokeToolId.WEB_REQUEST -> settings.copy(webRequest = enabled)
@@ -502,6 +526,7 @@ internal object SpokeTools {
             remember = prefs.getBoolean(KEY_REMEMBER, false),
             recallAll = prefs.getBoolean(KEY_RECALL_ALL, false),
             recallItem = prefs.getBoolean(KEY_RECALL_ITEM, false),
+            forget = prefs.getBoolean(KEY_FORGET, false),
             webAccess = prefs.getBoolean(KEY_WEB_ACCESS, false),
             webAccessExplained = prefs.getBoolean(KEY_WEB_ACCESS_EXPLAINED, false),
             webSearch = prefs.getBoolean(KEY_WEB_SEARCH, false),
@@ -532,6 +557,7 @@ internal object SpokeTools {
             .putBoolean(KEY_REMEMBER, next.remember)
             .putBoolean(KEY_RECALL_ALL, next.recallAll)
             .putBoolean(KEY_RECALL_ITEM, next.recallItem)
+            .putBoolean(KEY_FORGET, next.forget)
             .putBoolean(KEY_WEB_ACCESS, next.webAccess)
             .putBoolean(KEY_WEB_ACCESS_EXPLAINED, next.webAccessExplained)
             .putBoolean(KEY_WEB_SEARCH, next.webSearch)

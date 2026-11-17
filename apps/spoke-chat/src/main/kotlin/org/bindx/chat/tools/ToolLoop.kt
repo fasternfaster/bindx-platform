@@ -87,6 +87,9 @@ internal object SpokeToolRunner {
             SpokeTools.RECALL_ITEM.functionName -> withFacts(context) { facts ->
                 RecallTool.item(arguments, facts)
             }
+            SpokeTools.FORGET.functionName -> withFacts(context) { facts ->
+                ForgetTool.forget(arguments, facts)
+            }
             SpokeTools.WEB_SEARCH.functionName -> WebTools.search(arguments, context.web, context.cancelled)
             SpokeTools.OPEN_PAGE.functionName -> WebTools.openPage(arguments, context.web, context.cancelled)
             SpokeTools.WEB_REQUEST.functionName -> WebTools.request(arguments, context.web, context.cancelled)
@@ -150,11 +153,14 @@ internal object ToolSupport {
         settings: SpokeToolSettings,
         resident: Int,
         pictures: PictureAvailability = PictureAvailability(),
+        factsInPrompt: Boolean = false,
     ): List<SpokeTool> {
-        if (model?.isCloud == true) return SpokeTools.offered(settings, templateSupportsTools = true, pictures)
+        if (model?.isCloud == true) {
+            return SpokeTools.offered(settings, templateSupportsTools = true, pictures, factsInPrompt)
+        }
         if (model != null && model.format.isNotBlank() && !isGguf(model)) return emptyList()
         if (resident == 0) return emptyList()
-        return SpokeTools.offered(settings, templateSupportsTools = true, pictures)
+        return SpokeTools.offered(settings, templateSupportsTools = true, pictures, factsInPrompt)
     }
 }
 
@@ -169,6 +175,9 @@ internal object ToolRoundText {
         SpokeTools.REMEMBER.functionName -> namedFact(arguments)
         SpokeTools.RECALL_ALL.functionName -> "every saved fact"
         SpokeTools.RECALL_ITEM.functionName -> oneLine(
+            SpokeToolRunner.stringField(arguments, "name").orEmpty().ifBlank { arguments },
+        )
+        SpokeTools.FORGET.functionName -> oneLine(
             SpokeToolRunner.stringField(arguments, "name").orEmpty().ifBlank { arguments },
         )
         SpokeTools.WEB_SEARCH.functionName -> oneLine(

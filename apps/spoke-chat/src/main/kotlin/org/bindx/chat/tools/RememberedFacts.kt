@@ -42,6 +42,39 @@ internal class RememberedFacts(private val file: File) {
         return writeResult(rows, "Saved.")
     }
 
+    /** Deletes the one row whose name matches [name], ignoring case. */
+    fun forget(name: String): ToolRun {
+        val clean = normalize(name)
+        if (clean.isEmpty()) return ToolRun("Say the name to forget.", error = true)
+        val rows = readRows()
+        val kept = rows.filterNot { it.name.equals(clean, ignoreCase = true) }
+        if (kept.size == rows.size) {
+            return ToolRun("No fact is saved under \"${ToolRoundText.oneLine(clean)}\".", error = false)
+        }
+        return writeResult(kept, "Forgot.")
+    }
+
+    /**
+     * The fact list for the system prompt, or null when there are no rows or the list
+     * is over [PROMPT_TOKEN_BUDGET] tokens. A token is four characters.
+     */
+    fun promptBlock(): String? {
+        val rows = readRows()
+        if (rows.isEmpty()) return null
+        val lines = rows.joinToString("\n") { row ->
+            val whenSaved = if (row.savedOn.isBlank()) "" else " (${row.savedOn})"
+            "${row.name}: ${row.fact}$whenSaved"
+        }
+        val block = "Saved facts:\n$lines"
+        val tokens = (block.length + 3) / 4
+        return if (tokens <= PROMPT_TOKEN_BUDGET) block else null
+    }
+
+    fun appendPrompt(system: String): String {
+        val block = promptBlock() ?: return system
+        return if (system.isBlank()) block else system.trim() + "\n\n" + block
+    }
+
     /** The one row whose name matches [name], ignoring case. */
     fun recallItem(name: String): ToolRun {
         val clean = normalize(name)
@@ -153,6 +186,7 @@ internal class RememberedFacts(private val file: File) {
         const val MAX_NAME = 80
         const val MAX_FACT = 240
         const val MAX_SHOWN = 20
+        const val PROMPT_TOKEN_BUDGET = 300
     }
 }
 
@@ -170,5 +204,12 @@ internal object RecallTool {
     fun item(arguments: String, facts: RememberedFacts): ToolRun {
         val name = SpokeToolRunner.stringField(arguments, "name").orEmpty()
         return facts.recallItem(name)
+    }
+}
+
+internal object ForgetTool {
+    fun forget(arguments: String, facts: RememberedFacts): ToolRun {
+        val name = SpokeToolRunner.stringField(arguments, "name").orEmpty()
+        return facts.forget(name)
     }
 }

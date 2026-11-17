@@ -7,6 +7,10 @@ class PromptCoordinator(
     private val voiceOverlayProvider: () -> Boolean,
 ) {
     companion object {
+        const val INCLUDE_TIME = "include_time"
+
+        fun includeTime(prefs: SharedPreferences): Boolean = prefs.getBoolean(INCLUDE_TIME, true)
+
         const val VOICE_MODE_SYSTEM_HINT: String =
             "You are in a live voice conversation. Reply in 1-3 short spoken sentences and stop. " +
                 "Natural spoken prose only — no markdown, lists, code, or role labels like Assistant:."
