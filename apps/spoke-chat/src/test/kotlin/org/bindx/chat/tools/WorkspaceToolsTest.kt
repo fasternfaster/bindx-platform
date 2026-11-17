@@ -48,12 +48,54 @@ class WorkspaceToolsTest {
         file(root, "long.txt", "x".repeat(WorkspaceTools.READ_CAP + 1))
         val cut = WorkspaceTools.read(root, """{"path":"long.txt"}""")
         assertFalse(cut.error)
+        assertTrue(cut.text.startsWith("1|"))
         assertTrue(cut.text.endsWith("Cut to ${WorkspaceTools.READ_CAP} characters."))
         assertEquals(WorkspaceTools.READ_CAP, cut.text.substringBefore("\n\n").length)
         file(root, "bin.dat", "hello\u0000")
         val binary = WorkspaceTools.read(root, """{"path":"bin.dat"}""")
         assertTrue(binary.error)
         assertEquals("That file is not text.", binary.text)
+    }
+
+    @Test
+    fun readNumbersLinesAndTurnsThePage() {
+        val root = folder("root")
+        file(root, "note.txt", "alpha\nbeta\ngamma\n")
+        val start = WorkspaceTools.read(root, """{"path":"note.txt"}""")
+        assertFalse(start.error)
+        assertEquals("1|alpha\n2|beta\n3|gamma", start.text)
+        val page = WorkspaceTools.read(root, """{"path":"note.txt","offset_line":2,"max_lines":1}""")
+        assertFalse(page.error)
+        assertEquals("2|beta", page.text)
+        val past = WorkspaceTools.read(root, """{"path":"note.txt","offset_line":4}""")
+        assertFalse(past.error)
+        assertEquals("That file ends before line 4.", past.text)
+        val badOffset = WorkspaceTools.read(root, """{"path":"note.txt","offset_line":0}""")
+        assertTrue(badOffset.error)
+        assertEquals("offset_line starts at 1.", badOffset.text)
+        val badLines = WorkspaceTools.read(root, """{"path":"note.txt","max_lines":"two"}""")
+        assertTrue(badLines.error)
+        assertEquals("max_lines is a positive number.", badLines.text)
+        val edit = WorkspaceTools.proposeEdit(root, """{"path":"note.txt","old":"beta","new":"BETA"}""")
+        assertTrue(edit is WorkspacePlan.Ready)
+
+        val huge = "y".repeat(WorkspaceTools.READ_BYTES + 1)
+        file(root, "huge.txt", huge)
+        val beyond = WorkspaceTools.read(root, """{"path":"huge.txt","offset_line":2}""")
+        assertFalse(beyond.error)
+        assertEquals(
+            "This read stops at line 1. The file is longer than ${WorkspaceTools.READ_BYTES} bytes.",
+            beyond.text,
+        )
+    }
+
+    @Test
+    fun searchFindsALinePastTheOldCharacterCap() {
+        val root = folder("root")
+        file(root, "deep.txt", "x".repeat(WorkspaceTools.READ_CAP) + "\nneedle")
+        val hit = WorkspaceTools.search(root, """{"query":"needle"}""")
+        assertFalse(hit.error)
+        assertEquals("deep.txt:2: needle", hit.text)
     }
 
     @Test

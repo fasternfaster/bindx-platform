@@ -41,17 +41,26 @@ internal object WorkspaceTools {
     fun read(root: WorkspaceEntry, arguments: String): ToolRun = guard {
         val path = pathOf(arguments)
         if (path.isEmpty()) return@guard fail("Say which file to read.")
+        val offset = when (val parsed = argInt(arguments, "offset_line")) {
+            ArgInt.Absent -> 1
+            is ArgInt.Ok -> parsed.value
+            ArgInt.Bad -> return@guard fail("offset_line starts at 1.")
+        }
+        val maxLines = when (val parsed = argInt(arguments, "max_lines")) {
+            ArgInt.Absent -> null
+            is ArgInt.Ok -> parsed.value
+            ArgInt.Bad -> return@guard fail("max_lines is a positive number.")
+        }
         when (val located = locate(root, path)) {
             is Located.Bad -> fail(located.message)
             is Located.Absent -> fail("That file is not in the workspace.")
             is Located.At -> {
                 if (located.entry.isDirectory) return@guard fail("That path is a folder.")
-                when (val text = readCapped(located.entry)) {
+                when (val text = readSource(located.entry)) {
                     FileText.Binary -> fail("That file is not text.")
                     is FileText.Ok -> {
                         if (text.body.isEmpty()) return@guard ToolRun("This file is empty.", error = false)
-                        val note = if (text.cut) "\n\nCut to $READ_CAP characters." else ""
-                        ToolRun(text.body + note, error = false)
+                        pageOf(text.body, offset, maxLines, text.cut)
                     }
                 }
             }
@@ -87,7 +96,7 @@ internal object WorkspaceTools {
             }
             files++
             val text = try {
-                readCapped(entry)
+                readSource(entry)
             } catch (_: IOException) {
                 return
             }
@@ -284,15 +293,69 @@ internal object WorkspaceTools {
         return Located.At(root)
     }
 
-    private fun readCapped(entry: WorkspaceEntry): FileText {
+    /** Text through [READ_BYTES]. [FileText.Ok.cut] means the file continues past that. */
+    private fun readSource(entry: WorkspaceEntry): FileText {
         val bytes = entry.readBytes(READ_BYTES + 1)
         val overBytes = bytes.size > READ_BYTES
         val data = if (overBytes) bytes.copyOf(READ_BYTES) else bytes
         if (data.any { it == 0.toByte() }) return FileText.Binary
-        val text = String(data, Charsets.UTF_8)
-        val cut = overBytes || text.length > READ_CAP
-        val body = if (text.length > READ_CAP) text.take(READ_CAP) else text
-        return FileText.Ok(body, cut)
+        return FileText.Ok(String(data, Charsets.UTF_8), overBytes)
+    }
+
+    /** The edit preview. A file over [READ_CAP] stays uneditable. */
+    private fun readCapped(entry: WorkspaceEntry): FileText {
+        return when (val text = readSource(entry)) {
+            FileText.Binary -> FileText.Binary
+            is FileText.Ok -> {
+                val cut = text.cut || text.body.length > READ_CAP
+                val body = if (text.body.length > READ_CAP) text.body.take(READ_CAP) else text.body
+                FileText.Ok(body, cut)
+            }
+        }
+    }
+
+    private fun pageOf(text: String, offset: Int, maxLines: Int?, sourceCut: Boolean): ToolRun {
+        val raw = text.split('\n')
+        val lines = if (text.endsWith('\n') && raw.last().isEmpty()) raw.dropLast(1) else raw
+        if (offset > lines.size) {
+            val message = if (sourceCut) {
+                "This read stops at line ${lines.size}. The file is longer than $READ_BYTES bytes."
+            } else {
+                "That file ends before line $offset."
+            }
+            return ToolRun(message, error = false)
+        }
+        val stop = if (maxLines == null) lines.size else (offset - 1 + maxLines).coerceAtMost(lines.size)
+        val out = StringBuilder()
+        var index = offset - 1
+        var truncated = false
+        while (index < stop) {
+            val row = "${index + 1}|${lines[index]}"
+            val extra = row.length + if (out.isEmpty()) 0 else 1
+            if (out.length + extra > READ_CAP) {
+                if (out.isEmpty()) out.append(row.take(READ_CAP))
+                truncated = true
+                break
+            }
+            if (out.isNotEmpty()) out.append('\n')
+            out.append(row)
+            index++
+        }
+        val note = when {
+            truncated -> "\n\nCut to $READ_CAP characters."
+            index >= lines.size && sourceCut ->
+                "\n\nThis read stops at line ${lines.size}. The file is longer than $READ_BYTES bytes."
+            else -> ""
+        }
+        return ToolRun(out.toString() + note, error = false)
+    }
+
+    /** A positive JSON integer, or [ArgInt.Absent] when the field is missing. */
+    private fun argInt(arguments: String, key: String): ArgInt {
+        val raw = SpokeToolRunner.stringField(arguments, key)?.trim() ?: return ArgInt.Absent
+        val value = raw.toIntOrNull() ?: return ArgInt.Bad
+        if (value < 1) return ArgInt.Bad
+        return ArgInt.Ok(value)
     }
 
     private fun count(text: String, needle: String): Int {
@@ -375,6 +438,12 @@ internal sealed class Located {
 private sealed class FileText {
     data class Ok(val body: String, val cut: Boolean) : FileText()
     data object Binary : FileText()
+}
+
+private sealed class ArgInt {
+    data object Absent : ArgInt()
+    data object Bad : ArgInt()
+    data class Ok(val value: Int) : ArgInt()
 }
 
 internal sealed class WorkspacePlan {
