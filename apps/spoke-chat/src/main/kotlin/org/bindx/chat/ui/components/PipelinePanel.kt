@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
+import org.bindx.chat.engine.TextModelPick
 import org.bindx.chat.ui.statuschrome.ParkingModality
 import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.BindXModelCard
@@ -593,7 +594,7 @@ fun PipelinePickList(
             else -> available
         }
         filterPickList(models, filterState, availableFilters).forEach { model ->
-            val isCurrentTextModel = referenceTextModel != null && (model.id.equals(referenceTextModel.id, ignoreCase = true) || model.name.equals(referenceTextModel.name, ignoreCase = true))
+            val isCurrentTextModel = referenceTextModel != null && model.id == referenceTextModel.id
             val candidateActiveModalities: Set<ParkingModality>? = when {
                 isTextPicker -> buildSet {
                     add(ParkingModality.TEXT)
@@ -652,7 +653,7 @@ fun PipelinePickList(
             } else {
                 null
             }
-            val selected = model.id == selectedId || model.name == selectedId
+            val selected = TextModelPick.rowSelected(model, selectedId, models)
             val included = includedModelId != null && model.id == includedModelId
             val concurrencyBadge: (@Composable () -> Unit)? = when {
                 ttsConcurrency?.mode == org.bindx.chat.audio.PipelineExecutionMode.SERIAL || ttsConcurrency?.mode == org.bindx.chat.audio.PipelineExecutionMode.PARALLEL -> {

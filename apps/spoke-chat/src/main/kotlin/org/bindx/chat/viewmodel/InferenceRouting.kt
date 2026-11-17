@@ -12,6 +12,7 @@ import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
 import org.bindx.chat.engine.ConversationEngine
+import org.bindx.chat.engine.TextModelPick
 import org.bindx.chat.frame.ImageFrameLoader
 import org.bindx.chat.frame.RgbaFrame
 import org.bindx.chat.frame.RgbaImage
@@ -78,7 +79,8 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
     onHubParkingStatus: ((HubParkingStatus?) -> Unit)?,
     setGenerating: (Boolean) -> Unit,
 ): RoutedTurn? {
-    val chosenTextModel = availableModels.find { it.name == currentModelName || it.id == currentModelName }
+    // The key is the catalog id. A display name still matches when no id does.
+    val chosenTextModel = TextModelPick.resolve(availableModels, currentModelName)
     val engineSeesImages = chosenTextModel?.let { ConversationEngine.seesImages(it) } == true
     val chosenImageGenModel = availableModels.find { it.id == selectedImageGenModelId }
         ?: availableModels.find {

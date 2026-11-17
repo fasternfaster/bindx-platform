@@ -98,6 +98,28 @@ class StreamInferenceCharacterizationTest {
     }
 
     @Test
+    fun aWebApiModelWithTheSameNameAsAnInstalledFileIsTheOneRequested() {
+        val installed = textModel().copy(id = "LFM3-1.7B", name = "LFM3-1.7B")
+        val web = textModel().copy(
+            id = "webapi://ep/LFM3-1.7B",
+            name = "LFM3-1.7B",
+            isCloud = true,
+            format = "API",
+        )
+        val harness = harness(script(InferenceEvent.Token("hi"), complete()))
+        harness.run(
+            prompt = "hello",
+            models = listOf(installed, web),
+            modelKey = web.id,
+        )
+
+        val request = harness.requests.single()
+        assertEquals(web.id, request.preferredModelId)
+        assertTrue(request.allowWebApi)
+        assertEquals("hi", harness.completed.single())
+    }
+
+    @Test
     fun aFinishedToolCallWritesOneInspectorRowOnTheChatSession() {
         val calls = """[{"id":"c1","name":"clock","arguments":"{}"}]"""
         val harness = harness(
@@ -715,6 +737,7 @@ class StreamInferenceCharacterizationTest {
             earlierPicture: AttachmentItem? = null,
             selectedImageGenModelId: String? = null,
             selectedVisionModelId: String? = null,
+            modelKey: String = "Qwen",
         ): MessageNode {
             tree = ConversationTree()
             sessionId = tree.auditSessionId
@@ -746,7 +769,7 @@ class StreamInferenceCharacterizationTest {
                     conversationTree = tree,
                     aiNodeId = ai.id,
                     prompt = prompt,
-                    currentModelName = "Qwen",
+                    currentModelName = modelKey,
                     availableModels = models,
                     customSystemPrompt = system,
                     onDisplayRefresh = {},

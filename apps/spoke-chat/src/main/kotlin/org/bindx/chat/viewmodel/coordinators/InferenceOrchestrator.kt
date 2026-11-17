@@ -18,6 +18,7 @@ import org.bindx.chat.audio.VoiceAnswerGate
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.engine.ConversationEngine
+import org.bindx.chat.engine.TextModelPick
 import org.bindx.chat.routing.ModalityIntentRouter
 import org.bindx.chat.routing.RoutingDecision
 import org.bindx.chat.ui.components.LiveVoiceState
@@ -102,11 +103,7 @@ class InferenceOrchestrator(
         val mi: ActivityManager.MemoryInfo = ActivityManager.MemoryInfo()
         am.getMemoryInfo(mi)
         val allModels = availableModelsProvider()
-        val llm: ModelOption? =
-            allModels.find {
-                it.name == currentModelNameProvider() ||
-                    it.id == currentModelNameProvider()
-            }
+        val llm: ModelOption? = TextModelPick.resolve(allModels, currentModelNameProvider())
         val ttsVoiceId = voiceCoordinator.currentSelectedTtsVoice()
         val tts: ModelOption? = if (ttsVoiceId != null) {
             allModels.find { it.id == ttsVoiceId || it.name == ttsVoiceId }
@@ -186,9 +183,7 @@ class InferenceOrchestrator(
             else -> org.bindx.core.Modality.TEXT_LLM
         }
 
-        val center = availableModelsProvider().find {
-            it.name == currentModelNameProvider() || it.id == currentModelNameProvider()
-        }
+        val center = TextModelPick.resolve(availableModelsProvider(), currentModelNameProvider())
         val gemmaAudio = center != null && ConversationEngine.canLinkSpeechIn(center)
         val expandedAttachments = expandDictationClips(pendingAttachments.toList(), gemmaAudio)
 

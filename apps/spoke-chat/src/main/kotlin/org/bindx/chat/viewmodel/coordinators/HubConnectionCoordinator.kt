@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
+import org.bindx.chat.engine.TextModelPick
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.client.BindXClient
 import org.bindx.client.BindXReconnectExhaustedException
@@ -63,6 +64,10 @@ class HubConnectionCoordinator(
     var currentModelName: String by mutableStateOf("No AI Engine")
         private set
 
+    /** Catalog id of the text engine. A legacy value may still be a display name until the next refresh. */
+    var selectedTextModelId: String? by mutableStateOf<String?>(null)
+        private set
+
     var serviceConnection: ServiceConnection? = null
     var preferredTtsVoice: String? by mutableStateOf<String?>(null)
         private set
@@ -91,7 +96,9 @@ class HubConnectionCoordinator(
         sttLinked = prefs.getBoolean("stt_linked", false)
         ttsLinked = prefs.getBoolean("tts_linked", false)
         val savedTextModel = prefs.getString("preferred_text_model", null)
-        if (!savedTextModel.isNullOrBlank()) {
+        selectedTextModelId = savedTextModel
+        // A catalog URI is not a label. A legacy display name can show until the list resolves.
+        if (!savedTextModel.isNullOrBlank() && !savedTextModel.startsWith("webapi://")) {
             currentModelName = savedTextModel
         }
         isHubInstalled = BindXClient.isInstalled(application)
@@ -255,11 +262,16 @@ class HubConnectionCoordinator(
                     }
                 val sttModels: List<ModelOption> = availableModels.filter { it.modality == Modality.STT }
 
-                // 1. Text LLM selection
+                // 1. Text LLM selection. The saved key is the catalog id. A shared display name is not.
                 val chosenChatModel: ModelOption?
                 if (chatModels.isNotEmpty()) {
-                    val matching: ModelOption? = chatModels.find { it.name == currentModelName || it.id == currentModelName }
+                    val savedKey = selectedTextModelId
+                    val matching: ModelOption? = TextModelPick.resolve(chatModels, savedKey)
                     val selected = matching ?: (chatModels.find { it.note.contains("Active in RAM") } ?: chatModels.first())
+                    if (matching != null && savedKey != matching.id) {
+                        storedPrefs?.edit()?.putString("preferred_text_model", matching.id)?.apply()
+                    }
+                    selectedTextModelId = selected.id
                     currentModelName = selected.name
                     chosenChatModel = selected
                 } else {
@@ -354,8 +366,9 @@ class HubConnectionCoordinator(
         model: ModelOption,
         prefs: SharedPreferences? = null,
     ): String? {
+        selectedTextModelId = model.id
         currentModelName = model.name
-        val edit = prefs?.edit()?.putString("preferred_text_model", model.name)
+        val edit = prefs?.edit()?.putString("preferred_text_model", model.id)
         if (ConversationEngine.seesImages(model)) {
             selectedVisionModelId = model.id
             visionLinked = true
@@ -396,7 +409,7 @@ class HubConnectionCoordinator(
         selectedVisionModelId = model.id
         prefs?.edit()?.putString("preferred_vision_model", model.id)?.apply()
         if (visionLinked) return null
-        val text = availableModels.find { it.name == currentModelName || it.id == currentModelName } ?: return null
+        val text = selectedTextModel() ?: return null
         return noticeIfNew(text, model, prefs)
     }
 
@@ -404,7 +417,7 @@ class HubConnectionCoordinator(
         linked: Boolean,
         prefs: SharedPreferences? = null,
     ): String? {
-        val center = availableModels.find { it.name == currentModelName || it.id == currentModelName }
+        val center = selectedTextModel()
         if (linked) {
             if (center == null || !ConversationEngine.seesImages(center)) return null
             visionLinked = true
@@ -429,13 +442,13 @@ class HubConnectionCoordinator(
     }
 
     fun setSttLinked(linked: Boolean, prefs: SharedPreferences? = null) {
-        val center = availableModels.find { it.name == currentModelName || it.id == currentModelName }
+        val center = selectedTextModel()
         sttLinked = linked && center != null && ConversationEngine.canLinkSpeechIn(center)
         prefs?.edit()?.putBoolean("stt_linked", sttLinked)?.apply()
     }
 
     fun setTtsLinked(linked: Boolean, prefs: SharedPreferences? = null) {
-        val center = availableModels.find { it.name == currentModelName || it.id == currentModelName }
+        val center = selectedTextModel()
         ttsLinked = linked && center != null && ConversationEngine.canLinkSpeechOut(center)
         val edit = prefs?.edit()?.putBoolean("tts_linked", ttsLinked)
         if (ttsLinked && center != null) {
@@ -463,7 +476,7 @@ class HubConnectionCoordinator(
         prefs: SharedPreferences? = null,
     ) {
         selectedSttModelId = model.id
-        val center = availableModels.find { it.name == currentModelName || it.id == currentModelName }
+        val center = selectedTextModel()
         // Selecting a decoupled STT model unlinks multimodal speech-in on the center card.
         if (model.id != center?.id && model.id != SpeechInCatalog.PLATFORM_STT_ID) {
             sttLinked = false
@@ -489,7 +502,7 @@ class HubConnectionCoordinator(
         prefs: SharedPreferences,
     ) {
         preferredTtsVoice = voiceId
-        val center = availableModels.find { it.name == currentModelName || it.id == currentModelName }
+        val center = selectedTextModel()
         if (center == null || voiceId == null || !voiceId.equals(center.id, ignoreCase = true)) {
             ttsLinked = false
         }
@@ -518,6 +531,8 @@ class HubConnectionCoordinator(
             }
         }
     }
+
+    private fun selectedTextModel(): ModelOption? = TextModelPick.resolve(availableModels, selectedTextModelId)
 
     private fun formatBytes(bytes: Long): String {
         if (bytes <= 0) return "0 MB"
