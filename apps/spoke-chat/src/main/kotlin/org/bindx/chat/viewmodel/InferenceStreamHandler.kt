@@ -213,6 +213,7 @@ internal class InferenceStream(
         } else {
             turnSystemPrompt.takeIf { it.isNotBlank() }
         }
+        val clockEnabled = spokeChatPrefs.getBoolean(SpokeTools.KEY_CLOCK, SpokeTools.CLOCK.defaultEnabled)
         val messagesJson = when {
             answerOnly -> ChatToolTranscript.messagesJson(
                 conversationTree,
@@ -220,14 +221,21 @@ internal class InferenceStream(
                 prompt,
                 turnSystemPrompt,
                 ToolLoop.ANSWER_ONLY_LINE,
+                clockEnabled,
             )
             offeredTools.isEmpty() -> null
-            else -> ChatToolTranscript.messagesJson(conversationTree, aiNode.id, prompt, turnSystemPrompt)
+            else -> ChatToolTranscript.messagesJson(
+                conversationTree,
+                aiNode.id,
+                prompt,
+                turnSystemPrompt,
+                clockEnabled = clockEnabled,
+            )
         }
         val flatPrompt = if (messagesJson == null) {
             cleanedPrompt
         } else {
-            buildFullContextPrompt(conversationTree, aiNode.id, prompt, turnSystemPrompt)
+            buildFullContextPrompt(conversationTree, aiNode.id, prompt, turnSystemPrompt, clockEnabled)
         }
         val pipeMessages = messagesJson != null && TextPipeHelper.shouldUsePipe(messagesJson)
 

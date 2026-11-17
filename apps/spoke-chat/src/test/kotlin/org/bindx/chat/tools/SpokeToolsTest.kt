@@ -3,6 +3,9 @@ package org.bindx.chat.tools
 import java.math.BigDecimal
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import org.bindx.chat.data.ConversationTree
+import org.bindx.chat.data.MessageNode
+import org.bindx.chat.viewmodel.InferenceTurnText
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -170,6 +173,70 @@ class ClockToolTest {
             "Date: 2026-11-16. Time: 15:04:02. Time zone: America/New_York.",
             ClockTool.run(now),
         )
+    }
+
+    @Test
+    fun lineCarriesDateTimeZoneAndWeekday() {
+        val now = ZonedDateTime.of(2026, 11, 16, 15, 4, 2, 900_000_000, ZoneId.of("America/New_York"))
+        assertEquals("Current time: 2026-11-16 15:04:02 EST (Monday)", ClockTool.line(now))
+    }
+}
+
+class ClockLineTest {
+    @Test
+    fun eachUserMessageKeepsItsOwnTimeAndTheBubbleStaysPlain() {
+        val zone = ZoneId.systemDefault()
+        val firstAt = ZonedDateTime.of(2026, 11, 16, 15, 4, 2, 0, zone).toInstant().toEpochMilli()
+        val secondAt = ZonedDateTime.of(2026, 11, 16, 18, 10, 0, 0, zone).toInstant().toEpochMilli()
+        val tree = ConversationTree()
+        val first = MessageNode(sender = "USER", text = "What time is it?", timestamp = firstAt)
+        val earlier = MessageNode(id = "ai1", parentId = first.id, sender = "AI", text = "It is afternoon.")
+        val second = MessageNode(id = "u2", parentId = earlier.id, sender = "USER", text = "And tomorrow?", timestamp = secondAt)
+        val reply = MessageNode(id = "ai2", parentId = second.id, sender = "AI", text = "")
+        tree.nodes[first.id] = first
+        tree.nodes[earlier.id] = earlier
+        tree.nodes[second.id] = second
+        tree.nodes[reply.id] = reply
+        first.childrenIds.add(earlier.id)
+        earlier.childrenIds.add(second.id)
+        second.childrenIds.add(reply.id)
+        tree.rootIds.add(first.id)
+
+        val messages = JSONArray(
+            ChatToolTranscript.messagesJson(tree, reply.id, "And tomorrow?", "", clockEnabled = true),
+        )
+        assertEquals(ClockTool.stamp("What time is it?", firstAt, zone), messages.getJSONObject(0).getString("content"))
+        assertEquals("It is afternoon.", messages.getJSONObject(1).getString("content"))
+        assertEquals(ClockTool.stamp("And tomorrow?", secondAt, zone), messages.getJSONObject(2).getString("content"))
+        assertEquals("What time is it?", first.text)
+        assertEquals("And tomorrow?", second.text)
+        assertTrue(messages.getJSONObject(0).getString("content").contains("15:04:02"))
+        assertTrue(messages.getJSONObject(2).getString("content").contains("18:10:00"))
+
+        val prompt = InferenceTurnText.buildFullContextPrompt(tree, reply.id, "And tomorrow?", "", true)
+        assertTrue(prompt.contains(ClockTool.line(firstAt, zone)))
+        assertTrue(prompt.contains(ClockTool.line(secondAt, zone)))
+        assertTrue(prompt.indexOf(ClockTool.line(firstAt, zone)) < prompt.indexOf(ClockTool.line(secondAt, zone)))
+
+        val plain = JSONArray(ChatToolTranscript.messagesJson(tree, reply.id, "And tomorrow?", ""))
+        assertEquals("What time is it?", plain.getJSONObject(0).getString("content"))
+
+        val answer = JSONArray(
+            ChatToolTranscript.messagesJson(
+                tree,
+                reply.id,
+                "And tomorrow?",
+                "",
+                ToolLoop.ANSWER_ONLY_LINE,
+                true,
+            ),
+        )
+        val last = answer.getJSONObject(answer.length() - 1).getString("content")
+        assertEquals(ToolLoop.ANSWER_ONLY_LINE, last)
+        assertTrue(answer.getJSONObject(answer.length() - 2).getString("content").contains("18:10:00"))
+
+        val offered = SpokeTools.offered(SpokeToolSettings(master = true), templateSupportsTools = true)
+        assertTrue(offered.any { it.functionName == "clock" })
     }
 }
 

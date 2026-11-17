@@ -6,6 +6,7 @@ import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.routing.ImageGenTurn
+import org.bindx.chat.tools.ClockTool
 import org.bindx.chat.tools.ToolRound
 import org.bindx.core.FrameMemoryHelper
 
@@ -16,6 +17,7 @@ internal object InferenceTurnText {
         aiNodeId: String,
         currentPrompt: String,
         customSystemPrompt: String,
+        clockEnabled: Boolean = false,
     ): String {
         val aiNode = conversationTree.nodes[aiNodeId]
         val ancestors = mutableListOf<MessageNode>()
@@ -24,6 +26,10 @@ internal object InferenceTurnText {
             ancestors.add(0, curr)
             curr = curr.parentId?.let { conversationTree.nodes[it] }
         }
+        val currentAt = aiNode?.parentId?.let { conversationTree.nodes[it] }
+            ?.takeIf { it.sender == "USER" }
+            ?.timestamp
+            ?: System.currentTimeMillis()
 
         val sb = StringBuilder()
         if (customSystemPrompt.isNotBlank()) {
@@ -37,17 +43,17 @@ internal object InferenceTurnText {
                 if (node.route == "Context Memory Anchor") {
                     sb.append(node.text.trim()).append("\n\n")
                 } else if (node.sender == "USER") {
-                    sb.append("User: ").append(sanitizeContextText(node.text).trim()).append("\n")
+                    sb.append("User: ").append(userText(node.text, node.timestamp, clockEnabled)).append("\n")
                 } else if (node.sender == "AI") {
                     sb.append(assistantWithToolNotes(node))
                 }
             }
-            sb.append("User: ").append(currentPrompt.trim())
+            sb.append("User: ").append(userText(currentPrompt, currentAt, clockEnabled))
         } else if (contextNodes.isNotEmpty() && contextNodes[0].route == "Context Memory Anchor") {
             sb.append(contextNodes[0].text.trim()).append("\n\n")
-            sb.append("User: ").append(currentPrompt.trim())
+            sb.append("User: ").append(userText(currentPrompt, currentAt, clockEnabled))
         } else {
-            sb.append(currentPrompt.trim())
+            sb.append(userText(currentPrompt, currentAt, clockEnabled))
         }
         val rounds = aiNode?.toolRounds.orEmpty()
         if (rounds.isNotEmpty()) {
@@ -55,6 +61,12 @@ internal object InferenceTurnText {
             rounds.forEach { sb.append(toolRoundTranscript(it)) }
         }
         return sb.toString()
+    }
+
+    /** User text for the model. With the Clock switch on, the message's own time sits above it. */
+    internal fun userText(text: String, epochMs: Long, clockEnabled: Boolean): String {
+        val clean = sanitizeContextText(text).trim()
+        return if (clockEnabled) ClockTool.stamp(clean, epochMs) else clean
     }
 
     /** Assistant text plus any tool rounds, so a later tools-off turn still sees the results. */

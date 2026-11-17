@@ -132,7 +132,15 @@ open class InferenceCoordinator(internal val context: Context) {
         onAudioChunk: ((ByteArray, Int) -> Unit)? = null,
     ) {
         val startTime = System.currentTimeMillis()
-        val effectivePrompt = buildFullContextPrompt(conversationTree, aiNodeId, prompt, customSystemPrompt)
+        val clockEnabled = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
+            .getBoolean(SpokeTools.KEY_CLOCK, SpokeTools.CLOCK.defaultEnabled)
+        val effectivePrompt = buildFullContextPrompt(
+            conversationTree,
+            aiNodeId,
+            prompt,
+            customSystemPrompt,
+            clockEnabled,
+        )
         // INSP-04.2: the in-bubble line starts counting as soon as the turn is waiting.
         conversationTree.nodes[aiNodeId]?.beginBubbleLoad(startTime)
 

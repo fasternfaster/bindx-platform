@@ -37,6 +37,7 @@ internal object ChatToolTranscript {
         currentPrompt: String,
         customSystemPrompt: String,
         closingUserLine: String = "",
+        clockEnabled: Boolean = false,
     ): String {
         val arr = JSONArray()
         if (customSystemPrompt.isNotBlank()) {
@@ -56,8 +57,12 @@ internal object ChatToolTranscript {
             contextNodes.isNotEmpty() && contextNodes[0].route == "Context Memory Anchor" -> listOf(contextNodes[0])
             else -> emptyList()
         }
-        for (node in history) appendHistory(arr, node)
-        arr.put(role("user", InferenceTurnText.sanitizeContextText(currentPrompt).trim()))
+        for (node in history) appendHistory(arr, node, clockEnabled)
+        val currentAt = aiNode?.parentId?.let { tree.nodes[it] }
+            ?.takeIf { it.sender == "USER" }
+            ?.timestamp
+            ?: System.currentTimeMillis()
+        arr.put(role("user", InferenceTurnText.userText(currentPrompt, currentAt, clockEnabled)))
         aiNode?.toolRounds?.forEach { appendRound(arr, it) }
         // The answer pass only. This line is not stored on the tree.
         if (closingUserLine.isNotBlank()) {
@@ -66,10 +71,12 @@ internal object ChatToolTranscript {
         return arr.toString()
     }
 
-    private fun appendHistory(arr: JSONArray, node: MessageNode) {
+    private fun appendHistory(arr: JSONArray, node: MessageNode, clockEnabled: Boolean) {
         when {
             node.route == "Context Memory Anchor" -> arr.put(role("user", node.text.trim()))
-            node.sender == "USER" -> arr.put(role("user", InferenceTurnText.sanitizeContextText(node.text).trim()))
+            node.sender == "USER" -> arr.put(
+                role("user", InferenceTurnText.userText(node.text, node.timestamp, clockEnabled)),
+            )
             node.sender == "AI" -> {
                 node.toolRounds.forEach { appendRound(arr, it) }
                 val answer = plain(node.text)
