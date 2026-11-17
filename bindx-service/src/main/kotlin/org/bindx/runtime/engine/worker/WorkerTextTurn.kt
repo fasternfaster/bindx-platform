@@ -455,9 +455,9 @@ internal class WorkerTextTurn(
                 ),
             )
             lastTurnWarm = false
-            val structured = structuredTurn(request, prompt, activeLlama)
+            val structured = structuredTurn(request, prompt, activeLlama, liteRt = activeLiteRt != null)
             if (structured.unsupported) {
-                fail(pipe, events, BindXError.ERROR_BAD_REQUEST, "This model cannot call tools.")
+                fail(pipe, events, BindXError.ERROR_BAD_REQUEST, "This model's chat template does not include tool calls.")
                 return
             }
             val success = try {

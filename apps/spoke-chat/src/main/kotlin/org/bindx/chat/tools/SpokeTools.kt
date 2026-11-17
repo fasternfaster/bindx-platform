@@ -161,7 +161,8 @@ internal object SpokeTools {
     const val WORKSPACE_INFO =
         "A folder you pick. The model sees paths inside that folder only. List folder, Read file, and Search in files do not change files. Write file and Edit file ask before every change. A call stays on the phone."
 
-    const val UNSUPPORTED_REASON = "This model cannot call tools."
+    const val TEMPLATE_REASON = "This model's chat template does not include tool calls."
+    const val FORMAT_REASON = "Tool calls are not available for this model format."
 
     val CLOCK = SpokeTool(
         id = SpokeToolId.CLOCK,

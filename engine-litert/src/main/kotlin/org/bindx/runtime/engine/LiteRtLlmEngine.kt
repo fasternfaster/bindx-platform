@@ -9,6 +9,11 @@ import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.OpenApiTool
+import com.google.ai.edge.litertlm.ToolCall
+import com.google.ai.edge.litertlm.ToolProvider
+import com.google.ai.edge.litertlm.tool
 import com.google.ai.edge.litertlm.EngineConfig as LiteRtEngineConfig
 import com.google.ai.edge.litertlm.ExperimentalApi
 import com.google.ai.edge.litertlm.ExperimentalFlags
@@ -393,6 +398,102 @@ class LiteRtLlmEngine(
         maxTokens: Int = 0,
     ): Boolean = stream(prompt, emptyList(), callback, system, sessionKey, warmUserText, silent, allowPark, maxTokens = maxTokens)
 
+    /**
+     * One tool round. Schemas are registered with automatic execution off, so a call comes back
+     * for Spoke to run. The transcript is the whole history, so this turn opens a new conversation.
+     */
+    fun streamStructured(
+        messagesJson: String,
+        toolsJson: String?,
+        system: String?,
+        callback: TokenListener,
+        maxTokens: Int = 0,
+    ): Boolean {
+        val engine = activeEngine ?: throw InferenceException("LiteRtLlmEngine is not ready: activeEngine is null.")
+        val config = activeConfig ?: EngineConfig()
+        val plan = try {
+            LiteRtTranscript.plan(messagesJson, toolsJson, system)
+        } catch (t: Throwable) {
+            throw InferenceException("LiteRT could not read the tool transcript: ${t.message}", t)
+        }
+        dropSessions()
+        val providers = plan.toolSpecs.map { schemaTool(it.descriptionJson) }
+        val history = plan.history.map { toLitertMessage(it) }
+        val outgoing = toLitertMessage(plan.outgoing)
+        fun open(topKOverride: Int?) = createConversationWithConfig(
+            engine,
+            config,
+            plan.system,
+            topKOverride = topKOverride,
+            maxTokens = maxTokens,
+            initialMessages = history,
+            tools = providers,
+        )
+        val conversation = open(null)
+        activeConversation = conversation
+        Log.i(TAG, "TEST_LITERT_TOOLS specs=${providers.size} history=${history.size}")
+        return try {
+            collectFromConversation(
+                conversation,
+                prompt = "",
+                imagesJpeg = emptyList(),
+                callback = callback,
+                maxTokens = maxTokens,
+                outgoing = outgoing,
+            )
+        } catch (e: Exception) {
+            if (e is CancellationException || e is JvmCancellationException) throw e
+            val samplerError = e.message?.contains("OpenCL", ignoreCase = true) == true ||
+                e.message?.contains("sampler", ignoreCase = true) == true
+            if (!samplerError) {
+                throw acceleratorFaultOrInference("LiteRT-LM inference failed: ${e.message}", e)
+            }
+            Log.w(TAG, "GPU sampler encountered OpenCL error (${e.message}). Falling back to greedy decoding (topK=1)...")
+            try {
+                val greedy = open(1)
+                closeConversation(conversation)
+                activeConversation = greedy
+                collectFromConversation(
+                    greedy,
+                    prompt = "",
+                    imagesJpeg = emptyList(),
+                    callback = callback,
+                    maxTokens = maxTokens,
+                    outgoing = outgoing,
+                )
+            } catch (fallback: Exception) {
+                if (fallback is CancellationException || fallback is JvmCancellationException) throw fallback
+                throw acceleratorFaultOrInference(
+                    "LiteRT-LM stream failed on both custom and greedy sampler: ${fallback.message}",
+                    fallback,
+                )
+            }
+        }
+    }
+
+    private fun schemaTool(descriptionJson: String): ToolProvider = tool(
+        object : OpenApiTool {
+            override fun getToolDescriptionJsonString(): String = descriptionJson
+
+            override fun execute(paramsJsonString: String): String = """{"error":"Spoke runs this tool."}"""
+        },
+    )
+
+    private fun toLitertMessage(turn: LiteRtTranscript.Turn): Message = when (turn) {
+        is LiteRtTranscript.Turn.User -> Message.user(turn.text.ifBlank { " " })
+        is LiteRtTranscript.Turn.Model -> {
+            val calls = turn.calls.map { ToolCall(it.name, it.arguments) }
+            if (turn.text.isBlank()) {
+                Message.model(toolCalls = calls)
+            } else {
+                Message.model(Contents.of(turn.text), toolCalls = calls)
+            }
+        }
+        is LiteRtTranscript.Turn.Tool -> Message.tool(
+            Contents.of(Content.ToolResponse(turn.name, turn.result)),
+        )
+    }
+
     /** Drop parked text sessions. The loaded weights stay. */
     fun dropSessions() {
         parkedConversations.values.forEach { closeConversation(it) }
@@ -512,6 +613,7 @@ class LiteRtLlmEngine(
         callback: TokenListener,
         audioWav: List<ByteArray> = emptyList(),
         maxTokens: Int = 0,
+        outgoing: Message? = null,
     ): Boolean {
         var shouldContinue = true
         var receivedTokens = 0
@@ -529,18 +631,18 @@ class LiteRtLlmEngine(
         }
         turnCounts = null
         val text = prompt.ifBlank { if (audioWav.isNotEmpty()) "Answer what I said." else "Describe this image." }
-        val messages =
-            if (imagesJpeg.isEmpty() && audioWav.isEmpty()) {
-                conv.sendMessageAsync(text)
-            } else {
-                conv.sendMessageAsync(
-                    Contents.of(
-                        imagesJpeg.map { Content.ImageBytes(it) } +
-                            audioWav.map { Content.AudioBytes(it) } +
-                            Content.Text(text),
-                    ),
-                )
-            }
+        val capturedCalls = ArrayList<LiteRtTranscript.Call>()
+        val messages = when {
+            outgoing != null -> conv.sendMessageAsync(outgoing)
+            imagesJpeg.isEmpty() && audioWav.isEmpty() -> conv.sendMessageAsync(text)
+            else -> conv.sendMessageAsync(
+                Contents.of(
+                    imagesJpeg.map { Content.ImageBytes(it) } +
+                        audioWav.map { Content.AudioBytes(it) } +
+                        Content.Text(text),
+                ),
+            )
+        }
         val thoughts = ThoughtChannelEncoder()
         val rendered = StringBuilder()
         val started = System.currentTimeMillis()
@@ -555,6 +657,12 @@ class LiteRtLlmEngine(
             runBlocking(Dispatchers.IO) {
                 messages.collect { message ->
                     if (shouldContinue) {
+                        if (message.toolCalls.isNotEmpty()) {
+                            capturedCalls.clear()
+                            message.toolCalls.forEach { call ->
+                                capturedCalls.add(LiteRtTranscript.Call(call.name, call.arguments))
+                            }
+                        }
                         val answer =
                             message.contents.contents
                                 .filterIsInstance<Content.Text>()
@@ -621,17 +729,22 @@ class LiteRtLlmEngine(
                 "preview=${rendered.toString().replace("\n", " ").take(180)}",
         )
         val finalHitMaxTokens = hitMaxTokens || thoughtCutByMaxTokens
-        recordTurn(conv, finalHitMaxTokens)
+        val callsJson = LiteRtTranscript.callsJson(capturedCalls)
+        recordTurn(conv, finalHitMaxTokens, callsJson)
         turnCounts?.contextTokens?.takeIf { it > 0 }?.let { contextBeat?.invoke(it) }
-        return receivedTokens > 0
+        return receivedTokens > 0 || callsJson.isNotEmpty()
     }
 
     /** Milliseconds of the "audio_executor" benchmark mark; 0 when the turn encoded no audio. */
     private fun audioEncodeMs(marks: Map<String, Double>): Long = marks[AUDIO_ENCODE_MARK]?.takeIf { it > 0.0 }?.let { Math.round(it * 1000.0).coerceAtLeast(1L) } ?: 0L
 
     @OptIn(ExperimentalApi::class)
-    private fun recordTurn(conv: Conversation, hitMaxTokens: Boolean = false) {
-        val reason = if (hitMaxTokens) EngineTurnCounts.FINISH_LENGTH else EngineTurnCounts.FINISH_STOP
+    private fun recordTurn(conv: Conversation, hitMaxTokens: Boolean = false, toolCallsJson: String = "") {
+        val reason = when {
+            toolCallsJson.isNotBlank() -> EngineTurnCounts.FINISH_TOOL_CALL
+            hitMaxTokens -> EngineTurnCounts.FINISH_LENGTH
+            else -> EngineTurnCounts.FINISH_STOP
+        }
         val info = try {
             conv.getBenchmarkInfo()
         } catch (_: Throwable) {
@@ -651,6 +764,7 @@ class LiteRtLlmEngine(
                 contextTokens = residentContextTokens,
                 prefillMs = 0L,
                 finishReason = reason,
+                toolCallsJson = toolCallsJson,
             )
             Log.i(TAG, "LiteRT counts without benchmarkInfo: context=$residentContextTokens finishReason=$reason")
             return
@@ -666,6 +780,7 @@ class LiteRtLlmEngine(
             prefillMs = prefillMs,
             finishReason = reason,
             media = if (audioEncodeMs > 0L) MediaReadCounts(audioEncodeMs = audioEncodeMs) else MediaReadCounts.NONE,
+            toolCallsJson = toolCallsJson,
         )
         Log.i(
             TAG,
@@ -873,6 +988,8 @@ class LiteRtLlmEngine(
         system: String?,
         topKOverride: Int? = null,
         maxTokens: Int = 0,
+        initialMessages: List<Message> = emptyList(),
+        tools: List<ToolProvider> = emptyList(),
     ): Conversation {
         val topK = topKOverride ?: if (params.topK > 0) params.topK else 40
         val sampler =
@@ -890,17 +1007,25 @@ class LiteRtLlmEngine(
         } else {
             requestedBudget
         }
-        return try {
-            engine.createConversation(
-                com.google.ai.edge.litertlm.ConversationConfig(
-                    systemInstruction = instruction,
-                    samplerConfig = sampler,
-                    thinkingConfig = com.google.ai.edge.litertlm.ThinkingConfig(
+        val structured = tools.isNotEmpty() || initialMessages.isNotEmpty()
+        fun conversationConfig(withThinking: Boolean, withSampler: Boolean) =
+            com.google.ai.edge.litertlm.ConversationConfig(
+                systemInstruction = instruction,
+                initialMessages = initialMessages,
+                tools = tools,
+                samplerConfig = if (withSampler) sampler else null,
+                automaticToolCalling = tools.isEmpty(),
+                thinkingConfig = if (withThinking) {
+                    com.google.ai.edge.litertlm.ThinkingConfig(
                         enableThinking = enableThinking,
                         thinkingTokenBudget = thinkingBudget,
-                    ),
-                ),
+                    )
+                } else {
+                    null
+                },
             )
+        return try {
+            engine.createConversation(conversationConfig(withThinking = true, withSampler = true))
         } catch (t: Throwable) {
             if (!enableThinking) {
                 // Without ThinkingConfig the model would think: thinking off is not dropped silently.
@@ -908,13 +1033,11 @@ class LiteRtLlmEngine(
             }
             Log.w(TAG, "createConversation with thinking failed (${t.message}). Retrying without it.", t)
             try {
-                engine.createConversation(
-                    com.google.ai.edge.litertlm.ConversationConfig(
-                        systemInstruction = instruction,
-                        samplerConfig = sampler,
-                    ),
-                )
+                engine.createConversation(conversationConfig(withThinking = false, withSampler = true))
             } catch (fallback: Throwable) {
+                if (structured) {
+                    throw InferenceException("LiteRT refused a tool conversation: ${fallback.message}", fallback)
+                }
                 Log.w(TAG, "createConversation with SamplerConfig failed (${fallback.message}). Using default conversation.", fallback)
                 engine.createConversation()
             }

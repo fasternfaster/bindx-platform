@@ -417,6 +417,8 @@ internal fun WorkerTextTurn.generate(
     toolsJson: String? = null,
 ): Boolean = if (liteRt != null && images.isNotEmpty()) {
     liteRt.streamWithImages(prompt, images, listener, system, maxTokens = spec.maxTokens)
+} else if (liteRt != null && !chatMessagesJson.isNullOrBlank()) {
+    liteRt.streamStructured(chatMessagesJson, toolsJson, system, listener, maxTokens = spec.maxTokens)
 } else if (liteRt != null) {
     liteRt.streamText(
         prompt,
@@ -459,9 +461,10 @@ internal fun WorkerTextTurn.generate(
 }
 
 /**
- * OpenAI messages for one llama turn.
+ * OpenAI messages for one turn.
  * [unsupported] is a messages body that rode in the prompt pipe for a model that cannot call tools:
- * there is no flattened prompt to fall back to.
+ * there is no flattened prompt to fall back to. A LiteRT turn keeps the messages and runs them
+ * through the conversation tool API.
  */
 internal data class StructuredTurn(
     val messagesJson: String?,
@@ -469,7 +472,12 @@ internal data class StructuredTurn(
     val unsupported: Boolean,
 )
 
-internal fun structuredTurn(request: InferenceRequest, prompt: String, llama: LlamaEngine?): StructuredTurn {
+internal fun structuredTurn(
+    request: InferenceRequest,
+    prompt: String,
+    llama: LlamaEngine?,
+    liteRt: Boolean = false,
+): StructuredTurn {
     val sentinel = request.chatMessagesJson == InferenceRequest.CHAT_MESSAGES_IN_PROMPT
     val messages = when {
         sentinel -> prompt.takeIf { it.isNotBlank() }
@@ -477,6 +485,7 @@ internal fun structuredTurn(request: InferenceRequest, prompt: String, llama: Ll
     }
     val tools = request.toolsJson?.takeIf { it.isNotBlank() }
     if (messages == null) return StructuredTurn(null, null, false)
+    if (liteRt) return StructuredTurn(messages, tools, false)
     val caps = llama?.templateSupportsTools() ?: -1
     if (llama == null || caps == 0) {
         return StructuredTurn(null, null, unsupported = sentinel)

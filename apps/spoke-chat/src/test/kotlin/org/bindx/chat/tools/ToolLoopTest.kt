@@ -255,8 +255,17 @@ class ToolLoopTest {
             listOf("clock", "calculator", "search_chat"),
             ToolSupport.toolsForTurn(gguf, settings, resident = -1).map { it.functionName },
         )
-        assertTrue(ToolSupport.toolsForTurn(litert, settings, resident = -1).isEmpty())
-        assertFalse(ToolSupport.sheetEnabled(litert, resident = -1))
+        assertEquals(
+            listOf("clock", "calculator", "search_chat"),
+            ToolSupport.toolsForTurn(litert, settings, resident = -1).map { it.functionName },
+        )
+        assertTrue(ToolSupport.sheetEnabled(litert, resident = -1))
+        assertNull(ToolSupport.unsupportedReason(litert, resident = -1))
+        val onnx = litert.copy(format = "ONNX")
+        assertTrue(ToolSupport.toolsForTurn(onnx, settings, resident = -1).isEmpty())
+        assertFalse(ToolSupport.sheetEnabled(onnx, resident = -1))
+        assertEquals(SpokeTools.FORMAT_REASON, ToolSupport.unsupportedReason(onnx, resident = -1))
+        assertEquals(SpokeTools.TEMPLATE_REASON, ToolSupport.unsupportedReason(gguf, resident = 0))
         assertNull(ToolLoop.firstCall("not-json"))
     }
 }

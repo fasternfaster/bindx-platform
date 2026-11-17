@@ -71,6 +71,7 @@ internal fun ToolsSettingsSection(
     settings: SpokeToolSettings,
     onSettingsChange: (SpokeToolSettings) -> Unit,
     toolsSupported: Boolean,
+    toolsUnsupportedReason: String? = null,
     onReadRememberedFacts: () -> List<RememberedFact>,
     onWriteRememberedFacts: (List<RememberedFactDraft>) -> Unit,
     onChooseWorkspace: () -> Unit,
@@ -114,7 +115,11 @@ internal fun ToolsSettingsSection(
             )
         }
         if (!toolsSupported) {
-            Text(SpokeTools.UNSUPPORTED_REASON, color = Color(0xFFFFB74D), fontSize = 12.sp)
+            Text(
+                toolsUnsupportedReason ?: SpokeTools.TEMPLATE_REASON,
+                color = Color(0xFFFFB74D),
+                fontSize = 12.sp,
+            )
         }
         RoundsRow(
             roundsText = roundsText,

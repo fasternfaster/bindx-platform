@@ -136,16 +136,25 @@ internal object SpokeToolRunner {
 internal object ToolSupport {
     fun isGguf(model: ModelOption): Boolean = model.format.equals("GGUF", ignoreCase = true)
 
-    /** A cloud model uses the provider tool API. A non-GGUF model, or a resident template that cannot call tools, does not. */
-    fun sheetEnabled(model: ModelOption?, resident: Int): Boolean {
-        if (model == null || model.isCloud) return true
-        if (model.format.isNotBlank() && !isGguf(model)) return false
-        if (resident == 0) return false
-        return true
-    }
+    fun isLiteRt(model: ModelOption): Boolean = model.format.equals("LiteRT", ignoreCase = true)
 
     /**
-     * Schemas for this turn. A cloud model gets the provider tools.
+     * Why the Tools rows are disabled, or null when this model can be offered tools.
+     * LiteRT uses the conversation tool API. A GGUF whose template reports no tool support,
+     * and any other on-device format, do not. This is not a context-window limit.
+     */
+    fun unsupportedReason(model: ModelOption?, resident: Int): String? {
+        if (model == null || model.isCloud || isLiteRt(model)) return null
+        if (model.format.isNotBlank() && !isGguf(model)) return SpokeTools.FORMAT_REASON
+        if (resident == 0) return SpokeTools.TEMPLATE_REASON
+        return null
+    }
+
+    fun sheetEnabled(model: ModelOption?, resident: Int): Boolean = unsupportedReason(model, resident) == null
+
+    /**
+     * Schemas for this turn. A cloud model uses the provider tool API. LiteRT uses the
+     * conversation tool API and still counts as a local model for the context diet.
      * A template that cannot call tools sends none.
      */
     fun toolsForTurn(
@@ -156,14 +165,14 @@ internal object ToolSupport {
         factsInPrompt: Boolean = false,
     ): List<SpokeTool> {
         val contextTokens = model?.contextWindow ?: 0
-        if (model?.isCloud == true) {
+        if (model?.isCloud == true || (model != null && isLiteRt(model))) {
             return SpokeTools.offered(
                 settings,
                 templateSupportsTools = true,
                 pictures,
                 factsInPrompt,
                 contextTokens,
-                localModel = false,
+                localModel = model?.isCloud != true,
             )
         }
         if (model != null && model.format.isNotBlank() && !isGguf(model)) return emptyList()

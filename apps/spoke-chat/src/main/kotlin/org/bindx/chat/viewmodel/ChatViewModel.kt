@@ -351,8 +351,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private var workspaceDecision: CompletableDeferred<Boolean>? = null
         private set
 
-    /** False only when the selected on-device model cannot call tools. Cloud stays enabled. */
+    /** False only when the selected on-device model cannot call tools. Cloud and LiteRT stay enabled. */
     var toolsSupported: Boolean by mutableStateOf(true)
+        private set
+
+    /** Shown under the Tools switch when [toolsSupported] is false. */
+    var toolsUnsupportedReason: String? by mutableStateOf(null)
         private set
 
     /** True when the saved fact list is short enough to sit in the system prompt. */
@@ -1125,7 +1129,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         factsInPrompt = rememberedFacts().promptBlock() != null
     }
 
-    /** The Tools rows disable only when a resident template reports that it cannot call tools. */
+    /** The Tools rows disable when a resident GGUF template, or a format other than LiteRT, cannot call tools. */
     fun refreshToolsSupported() {
         val model = selectedTextModel
         val resident = if (model == null || model.isCloud || !ToolSupport.isGguf(model)) {
@@ -1133,7 +1137,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             runCatching { hubCoordinator.hubClient?.templateSupportsTools() ?: -1 }.getOrDefault(-1)
         }
-        toolsSupported = ToolSupport.sheetEnabled(model, resident)
+        toolsUnsupportedReason = ToolSupport.unsupportedReason(model, resident)
+        toolsSupported = toolsUnsupportedReason == null
     }
 
     fun sendMessage(rawPrompt: String) {
