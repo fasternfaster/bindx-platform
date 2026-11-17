@@ -3,6 +3,7 @@ package org.bindx.chat.tools
 import java.math.BigDecimal
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -99,9 +100,25 @@ class SpokeToolsTest {
         assertFalse(SpokeTools.REMEMBER.defaultEnabled)
         assertFalse(SpokeTools.RECALL_ALL.defaultEnabled)
         assertFalse(SpokeTools.RECALL_ITEM.defaultEnabled)
-        assertTrue(SpokeTools.REMEMBER.description.contains("about themselves"))
-        assertTrue(SpokeTools.RECALL_ALL.description.contains("their past"))
-        assertTrue(SpokeTools.RECALL_ITEM.description.contains("recall_all"))
+        assertTrue(SpokeTools.REMEMBER.modelDescription.contains("about themselves"))
+        assertTrue(SpokeTools.RECALL_ALL.modelDescription.contains("their past"))
+        assertTrue(SpokeTools.RECALL_ITEM.modelDescription.contains("recall_all"))
+        val signatures = SpokeTools.CATALOG.map { it.compactSignature }
+        assertEquals(signatures.size, signatures.toSet().size)
+        SpokeTools.CATALOG.forEach { tool ->
+            assertFalse(tool.compactSignature.contains("\n"))
+            assertTrue(tool.compactSignature.startsWith(tool.functionName))
+            assertTrue(tool.modelDescription.isNotBlank())
+            assertTrue(tool.userDescription.isNotBlank())
+            val published = JSONArray(ChatToolTranscript.toolsJson(listOf(tool)))
+                .getJSONObject(0)
+                .getJSONObject("function")
+                .getString("description")
+            assertEquals(tool.modelDescription, published)
+        }
+        assertFalse(SpokeTools.GENERATE_IMAGE.modelDescription.contains("/image"))
+        assertFalse(SpokeTools.GENERATE_IMAGE.modelDescription.contains("unloads"))
+        assertTrue(SpokeTools.GENERATE_IMAGE.infoBody().contains("/image"))
     }
 
     @Test
@@ -131,8 +148,8 @@ class SpokeToolsTest {
             assertFalse(tool.defaultEnabled)
             assertTrue(tool.infoBody().contains("leaves the phone"))
             assertTrue(
-                tool.description.contains(WebTools.RESULT_CAP.toString()) ||
-                    tool.description.contains(WebTools.PAGE_CAP.toString()) ||
+                tool.modelDescription.contains(WebTools.RESULT_CAP.toString()) ||
+                    tool.modelDescription.contains(WebTools.PAGE_CAP.toString()) ||
                     tool.functionName == "web_search",
             )
         }

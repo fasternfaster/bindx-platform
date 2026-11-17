@@ -18,7 +18,7 @@ internal object ChatToolTranscript {
                         "function",
                         JSONObject()
                             .put("name", tool.functionName)
-                            .put("description", tool.description)
+                            .put("description", tool.modelDescription)
                             .put("parameters", JSONObject(tool.parametersJson)),
                     ),
             )
