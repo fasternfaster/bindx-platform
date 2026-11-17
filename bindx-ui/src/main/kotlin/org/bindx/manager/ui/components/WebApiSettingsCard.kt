@@ -28,6 +28,8 @@ import kotlinx.coroutines.withContext
 import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.cloud.*
 import org.bindx.runtime.common.ui.InfoTooltipDialog
+import org.bindx.runtime.common.ui.ModelNameSearchField
+import org.bindx.runtime.common.ui.matchesNameQuery
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,6 +61,7 @@ fun WebApiSettingsCard(
     val selectedModelIds = remember { mutableStateListOf<String>() }
     var protocolDropdownExpanded by remember { mutableStateOf(false) }
     var showModelsModal by remember { mutableStateOf(false) }
+    var discoverNameQuery by remember { mutableStateOf("") }
     var showModalityInfoDialog by remember { mutableStateOf(false) }
     var endpointLivenessMap by remember { mutableStateOf<Map<String, EndpointLiveness>>(emptyMap()) }
     var isRefreshingEndpoints by remember { mutableStateOf(false) }
@@ -92,6 +95,7 @@ fun WebApiSettingsCard(
         successMessage = null
         discoveredModels = emptyList()
         selectedModelIds.clear()
+        discoverNameQuery = ""
         showModelsModal = false
     }
 
@@ -333,6 +337,7 @@ fun WebApiSettingsCard(
                                 when (res) {
                                     is WebApiModelFetcher.FetchResult.Success -> {
                                         discoveredModels = res.models
+                                        discoverNameQuery = ""
                                         selectedModelIds.clear()
                                         selectedModelIds.addAll(res.models.map { it.id })
                                         successMessage = "Found ${res.models.size} models."
@@ -382,7 +387,8 @@ fun WebApiSettingsCard(
 
     // Modal Dialog for Discovered Models Selection
     if (showModelsModal && discoveredModels.isNotEmpty()) {
-        val allSelected = selectedModelIds.size == discoveredModels.size
+        val visibleModels = discoveredModels.filter { matchesNameQuery("${it.displayName} ${it.id}", discoverNameQuery) }
+        val allSelected = visibleModels.isNotEmpty() && visibleModels.all { selectedModelIds.contains(it.id) }
         AlertDialog(
             onDismissRequest = { showModelsModal = false },
             title = {
@@ -407,10 +413,11 @@ fun WebApiSettingsCard(
                     TextButton(
                         onClick = {
                             if (allSelected) {
-                                selectedModelIds.clear()
+                                visibleModels.forEach { selectedModelIds.remove(it.id) }
                             } else {
-                                selectedModelIds.clear()
-                                selectedModelIds.addAll(discoveredModels.map { it.id })
+                                visibleModels.forEach { model ->
+                                    if (!selectedModelIds.contains(model.id)) selectedModelIds.add(model.id)
+                                }
                             }
                         },
                     ) {
@@ -424,15 +431,24 @@ fun WebApiSettingsCard(
                 }
             },
             text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    ModelNameSearchField(
+                        query = discoverNameQuery,
+                        onQueryChange = { discoverNameQuery = it },
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    if (visibleModels.isEmpty()) {
+                        Text("No models match.", color = Color(0xFF94A3B8), fontSize = 13.sp)
+                    }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 380.dp)
+                        .heightIn(max = 340.dp)
                         .verticalScrollWithIndicator(rememberScrollState())
                         .padding(end = 8.dp),
                 ) {
                     Column {
-                        discoveredModels.forEach { model ->
+                        visibleModels.forEach { model ->
                             val isChecked = selectedModelIds.contains(model.id)
                             Row(
                                 modifier = Modifier
@@ -477,6 +493,7 @@ fun WebApiSettingsCard(
                             }
                         }
                     }
+                }
                 }
             },
             confirmButton = {

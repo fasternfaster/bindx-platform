@@ -1,5 +1,6 @@
 package org.bindx.chat.ui.components
 
+import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.runtime.common.ui.FilterCategory
 import org.bindx.runtime.common.ui.ModalityFilter
 import org.bindx.runtime.common.ui.ModalityListState
@@ -58,5 +59,17 @@ class PickListFilterTest {
         state.resetFilters()
         state.toggleChip(ModelFilterChip(FilterCategory.FORMAT, "ONNX", "ONNX", ModalityFilter.ALL.color))
         assertEquals(listOf(voice), filterPickList(all, state))
+    }
+
+    @Test
+    fun nameQueryFiltersInstalledAndPlatformRows() {
+        val platform = SpeechInCatalog.platformTtsOption()
+        val models = listOf(platform, voice, text)
+        val state = ModalityListState(sort = ModelSort.NAME)
+        assertEquals(listOf(platform, text, voice), filterPickList(models, state))
+        state.nameQuery = "voice"
+        assertEquals(listOf(platform, voice), filterPickList(models, state))
+        state.nameQuery = "text"
+        assertEquals(listOf(text), filterPickList(models, state))
     }
 }

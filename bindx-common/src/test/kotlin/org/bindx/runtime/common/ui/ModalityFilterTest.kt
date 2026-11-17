@@ -184,6 +184,23 @@ class ModalityFilterTest {
     }
 
     @Test
+    fun nameQueryKeepsMatchesAndStillSorts() {
+        val state = ModalityListState(sort = ModelSort.NAME, sortAscending = false)
+        state.nameQuery = "  qwen "
+        assertEquals(listOf(qwenLarge, qwenSmall), filterAndSortModels(all, state, ::keys))
+        state.nameQuery = "piper"
+        state.toggleChip(ModelFilterChip.fromModality(ModalityFilter.TEXT))
+        assertEquals(emptyList<M>(), filterAndSortModels(all, state, ::keys))
+        state.resetFilters()
+        assertEquals("piper", state.nameQuery)
+        assertEquals(listOf(piper), filterAndSortModels(all, state, ::keys))
+        state.nameQuery = "   "
+        assertEquals(all.size, filterAndSortModels(all, state, ::keys).size)
+        assertTrue(matchesNameQuery("GPT-4o", "gpt"))
+        assertFalse(matchesNameQuery("GPT-4o", "claude"))
+    }
+
+    @Test
     fun multimodalOutlineIsWhite() {
         assertEquals(MultimodalWhite, modalityOutlineColor("TEXT_LLM", "TEXT_LLM,STT,TTS"))
         assertEquals(MultimodalWhite, modalityOutlineColor("TEXT_LLM", "TEXT_LLM,VISION"))

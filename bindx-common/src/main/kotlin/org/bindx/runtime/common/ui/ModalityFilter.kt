@@ -18,9 +18,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,9 +38,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -316,7 +323,18 @@ data class ModelListKeys(
     val backendTags: Set<HardwareBackendFilter> = emptySet(),
     val tier: String = "",
     val currentAccel: String = "",
-)
+    /** Extra text the name field matches, such as a raw model id. Blank uses [name] only. */
+    val searchText: String = "",
+) {
+    fun nameHaystack(): String = searchText.ifBlank { name }
+}
+
+/** Blank query matches every row. Otherwise [haystack] must contain the trimmed query, ignoring case. */
+fun matchesNameQuery(haystack: String, query: String): Boolean {
+    val needle = query.trim()
+    if (needle.isEmpty()) return true
+    return haystack.contains(needle, ignoreCase = true)
+}
 
 /** Whether [keys] satisfies a single [ModelFilterChip]. */
 fun matchesFilterChip(keys: ModelListKeys, chip: ModelFilterChip): Boolean = when (chip.category) {
@@ -446,6 +464,7 @@ fun <T> filterAndSortModels(
 
     val matching = items.filter { item ->
         val k = keys(item)
+        if (!matchesNameQuery(k.nameHaystack(), state.nameQuery)) return@filter false
         val modalityMatch = if (requiredModalities.isEmpty()) {
             val f = if (availableModalities != null) state.filterIn(availableModalities) else state.filter
             f.matches(k.tags) && state.extra.all { it.matches(k.tags) }
@@ -507,9 +526,13 @@ class ModalityListState(
     hardwareFilter: HardwareBackendFilter = HardwareBackendFilter.ALL,
     sortAscending: Boolean = true,
     activeChips: List<ModelFilterChip> = emptyList(),
+    nameQuery: String = "",
 ) {
     var filter by mutableStateOf(filter)
     var sort by mutableStateOf(sort)
+
+    /** Substring matched against each row's name. Blank keeps every name. */
+    var nameQuery by mutableStateOf(nameQuery)
 
     /** Chips the user added on top of locked ([ModalityFilterBar] `required`) chips; AND-ed together. */
     var extra by mutableStateOf(extra)
@@ -631,6 +654,7 @@ class ModalityListState(
                     state.hardwareFilter.name,
                     state.sortAscending.toString(),
                     state.activeChips.joinToString(";") { c -> "${c.category.name}|${c.id}|${c.label}|${c.color.value}" },
+                    state.nameQuery,
                 )
             },
             restore = { saved ->
@@ -655,6 +679,7 @@ class ModalityListState(
                     } ?: HardwareBackendFilter.ALL,
                     sortAscending = saved.getOrNull(4)?.toBooleanStrictOrNull() ?: true,
                     activeChips = restoredChips,
+                    nameQuery = saved.getOrNull(6).orEmpty(),
                 )
             },
         )
@@ -672,13 +697,13 @@ fun rememberModalityListState(): ModalityListState = rememberSaveable(saver = Mo
 
 /**
  * Hierarchical filter & sort bar shared across BindX Service, Model Manager, and Spoke Chat (`AST-05.3`).
+ * - Name field: case-insensitive substring on the row name. Shown for any non-empty list.
  * - Left side: `"Show: All"` button (or `"Showing: "` followed by active filter chips) that opens a hierarchical
  *   category picker (`Modality`, `Tier`, `Format`, `Accel Capability`, `Current Accel`) with a `Reset` action.
  * - Right side: `"Sort: <Key> ↑/↓"` button that opens a sort popover to toggle ascending/descending order
  *   or select a different sort key.
- * Hidden when the list has fewer than [minModels] models.
+ * The filter and sort row is hidden when the list has fewer than [minModels] models. The name field stays.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ModalityFilterBar(
     state: ModalityListState,
@@ -699,8 +724,96 @@ fun ModalityFilterBar(
     /** Full model keys for populating Tier, Format, Accel Capability, and Current Accel categories. */
     keyedModels: List<ModelListKeys> = emptyList(),
 ) {
-    if (modelCount < minModels) return
+    if (modelCount < 1) return
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ModelNameSearchField(
+            query = state.nameQuery,
+            onQueryChange = { state.nameQuery = it },
+        )
+        if (modelCount >= minModels) {
+            FilterSortRow(
+                state = state,
+                available = available,
+                required = required,
+                availableHardware = availableHardware,
+                keyedModels = keyedModels,
+            )
+        }
+    }
+}
 
+/** Case-insensitive name field shared by every model list (`AST-05.3.3`). */
+@Composable
+fun ModelNameSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = Color(0xFF1A1A1A),
+        border = BorderStroke(1.dp, Color(0xFF333333)),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 10.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Default.Search,
+                contentDescription = null,
+                tint = Color(0xFF90A4AE),
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                cursorBrush = SolidColor(Color(0xFF80D8FF)),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 8.dp)
+                    .semantics { contentDescription = "Search by name" },
+                decorationBox = { inner ->
+                    Box {
+                        if (query.isEmpty()) {
+                            Text("Search by name", color = Color(0xFF757575), fontSize = 13.sp, maxLines = 1)
+                        }
+                        inner()
+                    }
+                },
+            )
+            if (query.isNotEmpty()) {
+                IconButton(
+                    onClick = { onQueryChange("") },
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Clear name search",
+                        tint = Color(0xFF90A4AE),
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterSortRow(
+    state: ModalityListState,
+    available: List<ModalityFilter>,
+    required: Set<ModalityFilter>,
+    availableHardware: List<HardwareBackendFilter>,
+    keyedModels: List<ModelListKeys>,
+) {
     val availableMap = remember(keyedModels, available, availableHardware, required) {
         if (keyedModels.isNotEmpty()) {
             availableHierarchicalFilters(keyedModels, available)
@@ -723,7 +836,7 @@ fun ModalityFilterBar(
     var showSortMenu by remember { mutableStateOf(false) }
 
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {

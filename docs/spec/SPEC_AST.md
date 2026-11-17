@@ -762,6 +762,14 @@ Users can toggle loaded models globally or per calling application. Disabled mod
 **Summary:** Filter Chips Bar (Modality & Backend Chips)
 *   **Filter Chips Bar ([`AST-05.3.2`](#req-ast-05-3-2)):** Left-aligned `"Show: All"` button that opens a hierarchical category menu (`Modality`, `Tier`, `Format`, `Accel Capability`, `Current Accel`). Selecting a value adds it as a removable chip after `"Showing:"` (e.g., `"Showing: STT ×"`), and a top-level `Reset` action clears all active filters back to `"Show: All"`. Shared across BindX Service, Model Manager, and Spoke Chat.
 
+#### AST-05.3.3 Name Search On Model Lists
+###### req-ast-05-3-3
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-3-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+**Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Shipped 2026-11-16. Name field on the shared list bar (`ModalityFilterTest`, `PickListFilterTest`). Screens were not opened.
+**Summary:** Name Search On Hub, Model Manager, And Spoke Model Lists
+*   **Name Search ([`AST-05.3.3`](#req-ast-05-3-3)):** Every model list in BindX Service, Model Manager, and Spoke Chat has a name field above its filters. The match is a case-insensitive substring of the row name. A blank field keeps every row. `Reset` clears filter chips and does not clear the name field. The field stays visible when the list is too short to show the filter and sort row. Spoke platform rows (system speech) are included in the name match and stay at the top when they match. The Model Manager catalog, installed Models tab, Playground picker, benchmark candidate picker, curated-set model list, API tab, and the Web API discovery checklist all use this field. The Hugging Face marketplace keeps its own search box.
+
 ### AST-05.4 Modern Model Card Component
 ###### req-ast-05-4
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
@@ -949,6 +957,14 @@ Comprehensive Web API model integration across Model Manager and BindX Hub:
     *   *Model Manager API Tab Live Connection State:* The API tab continues to display all registered Web API models, dynamically reflecting their live connection status (`☁️ API` in blue vs `☁️❌ API` in red) with interactive tooltips.
     *   *Settings Configured Endpoints Polling & Manual Refresh:* Each registered endpoint card in Model Manager Settings displays a connection status badge (`Connected` vs `Disconnected`), polls endpoint liveness in the background (every 20s while the Settings screen is active), and includes an explicit **Refresh** button to immediately re-verify endpoint connectivity.
     *   *Modality Pipeline Error Display & Zero Silent Fallback:* In Spoke Chat's modality pipeline panel (`PipelinePanel`), any slot whose assigned model is disconnected or has an error displays a warning outline (`0xFFFF5252`) and an interactive error prompt banner directing the user to select an alternate model. The inference router strictly forbids silent fallback to different models; requesting inference while an assigned model is disconnected aborts immediately with an actionable error.
+
+#### AST-05.10.7 API Tab Heading, Filters, And Live Toggle
+###### req-ast-05-10-7
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-10-7) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+**Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Shipped 2026-11-16. Heading, shared filters, and the Live switch (`ApiCatalogFilterTest`). The API screen was not opened. Live defaults off, so the tab still lists every registered model until Live is turned on ([`AST-05.10.6`](#req-ast-05-10-6)).
+**Summary:** API Tab Heading, Filters, Sort, And Live Provider Toggle
+*   **API Tab Heading, Filters, And Live Toggle ([`AST-05.10.7`](#req-ast-05-10-7)):** The API tab opens with the heading **API Models** and an `(i)` explanation of provider connection badges, name search, filters, and the Live switch. Filters and sort are the shared model-list bar ([`AST-05.3`](#req-ast-05-3)), including the name field ([`AST-05.3.3`](#req-ast-05-3-3)). The name field also matches the raw model id and the provider name. **Live** is a separate switch, off by default. While Live is on, models whose provider is not currently connected are omitted. A provider is connected only when its latest liveness check succeeded with no error. Models still being checked, and models from a disconnected provider, stay hidden until Live is turned off or the provider connects. Turning Live off restores the full registered list.
 
 ---
 

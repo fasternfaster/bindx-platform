@@ -8,7 +8,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -17,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.manager.ui.data.CatalogCuratedSet
 import org.bindx.manager.ui.model.CatalogModel
+import org.bindx.runtime.common.ui.ModelNameSearchField
+import org.bindx.runtime.common.ui.matchesNameQuery
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 /**
@@ -39,6 +45,8 @@ fun CuratedSetDetailPanel(
     val theme = remember(curatedSet.id, curatedSet.badge) { resolveCuratedSetColors(curatedSet) }
     val totalSize = remember(curatedSet.models) { curatedSetTotalText(curatedSet.models) }
     val isComplete = remember(curatedSet.models, installedModelIds) { curatedSetIsComplete(curatedSet.models, installedModelIds) }
+    var nameQuery by rememberSaveable(curatedSet.id) { mutableStateOf("") }
+    val shownModels = curatedSet.models.filter { matchesNameQuery(it.name, nameQuery) }
 
     Column(
         modifier = modifier
@@ -105,8 +113,17 @@ fun CuratedSetDetailPanel(
             color = Color(0xFFAAAAAA),
             fontWeight = FontWeight.SemiBold,
         )
+        if (curatedSet.models.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            ModelNameSearchField(query = nameQuery, onQueryChange = { nameQuery = it })
+        }
 
-        curatedSet.models.forEach { model ->
+        if (shownModels.isEmpty() && nameQuery.isNotBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text("No models match.", color = Color(0xFF94A3B8), fontSize = 13.sp)
+        }
+
+        shownModels.forEach { model ->
             Spacer(modifier = Modifier.height(8.dp))
             ModelCatalogCard(
                 model = model,

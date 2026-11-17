@@ -326,7 +326,8 @@ internal fun filterPickList(
     availableModalities: List<org.bindx.runtime.common.ui.ModalityFilter>? = null,
 ): List<ModelOption> {
     val (platform, installed) = models.partition { SpeechInCatalog.isPlatformRow(it) }
-    return platform + org.bindx.runtime.common.ui.filterAndSortModels(installed, state, ::pickListKeys, availableModalities)
+    val namedPlatform = platform.filter { org.bindx.runtime.common.ui.matchesNameQuery(it.name, state.nameQuery) }
+    return namedPlatform + org.bindx.runtime.common.ui.filterAndSortModels(installed, state, ::pickListKeys, availableModalities)
 }
 
 /**
