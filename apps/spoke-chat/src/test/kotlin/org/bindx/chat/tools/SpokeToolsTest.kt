@@ -243,6 +243,14 @@ class SpokeToolsTest {
             "Generate image",
             "Ask about a picture",
         ).forEach { title -> assertFalse(listed.contains(title)) }
+        assertFalse(SpokeTools.allCategoriesOn(armed))
+        val every = SpokeTools.withAllCategories(armed, true)
+        assertTrue(SpokeTools.allCategoriesOn(every))
+        assertTrue(names(every, pictures).contains("read_file"))
+        assertTrue(names(every, pictures).contains("web_search"))
+        val none = SpokeTools.withAllCategories(every, false)
+        assertFalse(none.categoryWorkspace || none.categoryWeb || none.categoryCode)
+        assertFalse(names(none, pictures).contains("read_file"))
     }
 
     private fun names(settings: SpokeToolSettings, pictures: PictureAvailability = PictureAvailability()): List<String> =

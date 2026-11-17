@@ -27,9 +27,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,18 +60,16 @@ fun ChatScreen(
 ) {
     val context = LocalContext.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    val toolboxDrawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    var showToolboxBadges by remember { mutableStateOf(false) }
 
     // Never open drawer automatically on orientation change (e.g. rotating phone to landscape)
     LaunchedEffect(configuration.orientation) {
         if (drawerState.isOpen) {
             drawerState.snapTo(DrawerValue.Closed)
         }
-        if (toolboxDrawerState.isOpen) {
-            toolboxDrawerState.snapTo(DrawerValue.Closed)
-        }
+        showToolboxBadges = false
     }
 
     var showModelSheet by remember { mutableStateOf(false) }
@@ -87,10 +83,13 @@ fun ChatScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 
-    LaunchedEffect(showModelSheet) {
+    LaunchedEffect(showModelSheet, viewModel.showSettingsSheet) {
         if (showModelSheet) {
             keyboardController?.hide()
             focusManager.clearFocus()
+        }
+        if (showModelSheet || viewModel.showSettingsSheet) {
+            showToolboxBadges = false
         }
     }
 
@@ -102,22 +101,9 @@ fun ChatScreen(
     val fullscreenHost = remember { FullscreenImageHostState() }
 
     CompositionLocalProvider(LocalFullscreenImageHost provides fullscreenHost) {
-        val drawerBlocked = viewModel.showVoiceOverlay || fullscreenHost.request != null || viewModel.showSettingsSheet
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        ModalNavigationDrawer(
-            drawerState = toolboxDrawerState,
-            gesturesEnabled = !drawerBlocked && !drawerState.isOpen,
-            drawerContent = {
-                ToolboxDrawerContent(
-                    settings = viewModel.toolSettings,
-                    onSettingsChange = { viewModel.updateToolSettings(it) },
-                )
-            },
-        ) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         ModalNavigationDrawer(
             drawerState = drawerState,
-            gesturesEnabled = !drawerBlocked && !toolboxDrawerState.isOpen,
+            gesturesEnabled = !viewModel.showVoiceOverlay && fullscreenHost.request == null && !viewModel.showSettingsSheet,
             drawerContent = {
                 ChatDrawerContent(
                     sessions = viewModel.sessionsList,
@@ -142,10 +128,7 @@ fun ChatScreen(
                     onOpenBindX = onOpenBindXApp,
                     onOpenSettings = {
                         viewModel.openSettings()
-                        scope.launch {
-                            drawerState.snapTo(DrawerValue.Closed)
-                            if (toolboxDrawerState.isOpen) toolboxDrawerState.snapTo(DrawerValue.Closed)
-                        }
+                        scope.launch { drawerState.snapTo(DrawerValue.Closed) }
                     },
                 )
             },
@@ -183,19 +166,18 @@ fun ChatScreen(
                                 webApi = viewModel.webApiModalities,
                             ),
                             onMenuClick = {
-                                scope.launch {
-                                    if (toolboxDrawerState.isOpen) toolboxDrawerState.close()
-                                    drawerState.open()
-                                }
+                                showToolboxBadges = false
+                                scope.launch { drawerState.open() }
                             },
                             onToolboxClick = {
                                 keyboardController?.hide()
                                 focusManager.clearFocus()
-                                scope.launch {
-                                    if (drawerState.isOpen) drawerState.close()
-                                    toolboxDrawerState.open()
-                                }
+                                showToolboxBadges = true
                             },
+                            toolboxOpen = showToolboxBadges,
+                            toolSettings = viewModel.toolSettings,
+                            onToolSettingsChange = { viewModel.updateToolSettings(it) },
+                            onToolboxDismiss = { showToolboxBadges = false },
                             onModelPillClick = {
                                 keyboardController?.hide()
                                 focusManager.clearFocus()
@@ -923,9 +905,6 @@ fun ChatScreen(
                     )
                 }
             }
-        }
-        }
-        }
         }
     } // CompositionLocalProvider LocalFullscreenImageHost
 }

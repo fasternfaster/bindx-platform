@@ -25,7 +25,7 @@ internal enum class SpokeToolId {
     EDIT_FILE,
 }
 
-/** The three gates in the toolbox drawer. Other tools have no category. */
+/** The three gates on the toolbox badge row. Other tools have no category. */
 internal enum class ToolboxCategory(val title: String) {
     WORKSPACE("Workspace"),
     WEB("Web"),
@@ -42,7 +42,7 @@ internal enum class ToolboxCategory(val title: String) {
  * JavaScript and Python default off. They run in an isolated process with no network.
  * Web access defaults off. Web search, Open page, and
  * Web request stay off until that gate is on, and each of those switches defaults off.
- * Workspace, Web, and Code in the toolbox drawer default off. A category that is off
+ * Workspace, Web, and Code on the toolbox badge row default off. A category that is off
  * is not offered, even when a tool's own switch is on.
  */
 data class SpokeToolSettings(
@@ -466,6 +466,13 @@ internal object SpokeTools {
             ToolboxCategory.WEB -> settings.copy(categoryWeb = on)
             ToolboxCategory.CODE -> settings.copy(categoryCode = on)
         }
+
+    /** The Tools badge is on only when Workspace, Web, and Code are all on. */
+    fun allCategoriesOn(settings: SpokeToolSettings): Boolean =
+        settings.categoryWorkspace && settings.categoryWeb && settings.categoryCode
+
+    fun withAllCategories(settings: SpokeToolSettings, on: Boolean): SpokeToolSettings =
+        settings.copy(categoryWorkspace = on, categoryWeb = on, categoryCode = on)
 
     fun normalize(settings: SpokeToolSettings): SpokeToolSettings =
         settings.copy(maxRounds = clampRounds(settings.maxRounds))

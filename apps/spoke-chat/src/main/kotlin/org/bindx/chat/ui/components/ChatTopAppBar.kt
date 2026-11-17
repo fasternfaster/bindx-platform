@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.ui.statuschrome.ModelStatusParkingStrip
 import org.bindx.chat.ui.statuschrome.ResidentModalitySlot
 
@@ -35,6 +36,10 @@ fun ChatTopAppBar(
     parkingSlots: List<ResidentModalitySlot> = emptyList(),
     onMenuClick: () -> Unit,
     onToolboxClick: () -> Unit,
+    toolboxOpen: Boolean = false,
+    toolSettings: SpokeToolSettings? = null,
+    onToolSettingsChange: ((SpokeToolSettings) -> Unit)? = null,
+    onToolboxDismiss: () -> Unit = {},
     onModelPillClick: () -> Unit,
     onCompressContext: () -> Unit,
     onNewChatClick: () -> Unit,
@@ -55,16 +60,30 @@ fun ChatTopAppBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
-                IconButton(
-                    onClick = onToolboxClick,
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Icon(
-                        Icons.Default.HomeRepairService,
-                        contentDescription = "Toolbox",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp),
-                    )
+                Box {
+                    val armed = toolSettings?.let {
+                        it.categoryWorkspace || it.categoryWeb || it.categoryCode
+                    } == true
+                    IconButton(
+                        onClick = onToolboxClick,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.HomeRepairService,
+                            contentDescription = "Toolbox",
+                            tint = if (toolboxOpen || armed) Color(0xFF80D8FF) else Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    val settings = toolSettings
+                    val change = onToolSettingsChange
+                    if (toolboxOpen && settings != null && change != null) {
+                        ToolboxBadgePopup(
+                            settings = settings,
+                            onSettingsChange = change,
+                            onDismiss = onToolboxDismiss,
+                        )
+                    }
                 }
                 // Model pill = name + dropdown only (shield slot reserved for future cloud escalate).
                 // SPOKE-07.1 parking strip sits in actions, between this picker and the speedometer.
