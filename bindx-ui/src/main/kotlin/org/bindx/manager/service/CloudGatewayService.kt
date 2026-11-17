@@ -32,6 +32,7 @@ import org.bindx.manager.cloud.EndpointLiveness
 import org.bindx.manager.cloud.EndpointLivenessChecker
 import org.bindx.manager.cloud.KeyStoreVault
 import org.bindx.manager.cloud.WebApiRepository
+import org.bindx.manager.cloud.WebApiTools
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -286,6 +287,11 @@ class CloudGatewayService : Service() {
                     audios = audios,
                     thoughtTier = request.textParams?.thoughtTier,
                     maxThoughtTokens = request.maxThoughtTokens ?: request.textParams?.maxThoughtTokens,
+                    messagesJson = WebApiTools.messagesBody(
+                        request.chatMessagesJson,
+                        request.prompt,
+                    ),
+                    toolsJson = request.toolsJson,
                     onCallCreated = { call -> activeCalls[request.requestId] = call },
                     onCallFinished = { activeCalls.remove(request.requestId) },
                     onTimeoutOrFailure = {

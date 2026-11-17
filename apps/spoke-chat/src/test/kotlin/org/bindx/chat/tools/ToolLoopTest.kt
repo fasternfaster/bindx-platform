@@ -192,7 +192,7 @@ class ToolLoopTest {
     }
 
     @Test
-    fun cloudSendsNoSchemasAndAGgufThatCannotCallToolsDisablesTheSheet() {
+    fun cloudSendsSchemasAndAGgufThatCannotCallToolsDisablesTheSheet() {
         val cloud = ModelOption(
             id = "cloud",
             name = "Cloud",
@@ -205,7 +205,11 @@ class ToolLoopTest {
         val gguf = cloud.copy(id = "local", name = "Local", isCloud = false, format = "GGUF")
         val litert = gguf.copy(format = "LiteRT")
         val settings = SpokeToolSettings(master = true)
-        assertTrue(ToolSupport.toolsForTurn(cloud, settings, resident = 1).isEmpty())
+        assertEquals(
+            listOf("clock", "calculator", "search_chat"),
+            ToolSupport.toolsForTurn(cloud, settings, resident = 0).map { it.functionName },
+        )
+        assertTrue(ToolSupport.toolsForTurn(cloud, SpokeToolSettings(master = false), resident = 1).isEmpty())
         assertTrue(ToolSupport.sheetEnabled(cloud, resident = 0))
         assertTrue(ToolSupport.toolsForTurn(gguf, settings, resident = 0).isEmpty())
         assertFalse(ToolSupport.sheetEnabled(gguf, resident = 0))

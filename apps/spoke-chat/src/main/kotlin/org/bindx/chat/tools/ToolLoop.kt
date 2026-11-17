@@ -116,7 +116,7 @@ internal object SpokeToolRunner {
 internal object ToolSupport {
     fun isGguf(model: ModelOption): Boolean = model.format.equals("GGUF", ignoreCase = true)
 
-    /** Cloud stays enabled. A non-GGUF model, or a resident template that cannot call tools, does not. */
+    /** A cloud model uses the provider tool API. A non-GGUF model, or a resident template that cannot call tools, does not. */
     fun sheetEnabled(model: ModelOption?, resident: Int): Boolean {
         if (model == null || model.isCloud) return true
         if (model.format.isNotBlank() && !isGguf(model)) return false
@@ -124,14 +124,17 @@ internal object ToolSupport {
         return true
     }
 
-    /** Schemas for this turn. Cloud and a template that cannot call tools send none. */
+    /**
+     * Schemas for this turn. A cloud model gets the provider tools.
+     * A template that cannot call tools sends none.
+     */
     fun toolsForTurn(
         model: ModelOption?,
         settings: SpokeToolSettings,
         resident: Int,
         pictures: PictureAvailability = PictureAvailability(),
     ): List<SpokeTool> {
-        if (model?.isCloud == true) return emptyList()
+        if (model?.isCloud == true) return SpokeTools.offered(settings, templateSupportsTools = true, pictures)
         if (model != null && model.format.isNotBlank() && !isGguf(model)) return emptyList()
         if (resident == 0) return emptyList()
         return SpokeTools.offered(settings, templateSupportsTools = true, pictures)

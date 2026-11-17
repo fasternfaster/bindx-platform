@@ -91,6 +91,8 @@ class CloudStreamer(
         audios: List<AudioPayload> = emptyList(),
         thoughtTier: String? = null,
         maxThoughtTokens: Int? = null,
+        messagesJson: String? = null,
+        toolsJson: String? = null,
         onCallCreated: (Call) -> Unit = {},
         onCallFinished: () -> Unit = {},
         onTimeoutOrFailure: (() -> Unit)? = null,
@@ -141,6 +143,8 @@ class CloudStreamer(
             modality = modality,
             thoughtTier = thoughtTier,
             maxThoughtTokens = maxThoughtTokens,
+            messagesJson = messagesJson,
+            toolsJson = toolsJson,
         )
 
         val reqBuilder = Request.Builder()
@@ -281,6 +285,7 @@ class CloudStreamer(
                     var finishReason = "STOP"
                     var inReasoningBlock = false
                     val contextCount = WebApiContextCount(promptTokens)
+                    val toolCalls = WebApiToolCalls()
 
                     response.body?.source()?.let { source ->
                         val durationMs: Long
@@ -298,6 +303,7 @@ class CloudStreamer(
                                     if (delta.promptTokens > 0) promptTokens = delta.promptTokens
                                     if (delta.completionTokens > 0) totalTokens = delta.completionTokens
                                     if (delta.finishReason != null) finishReason = delta.finishReason
+                                    toolCalls.add(delta.toolFragments)
                                     publishContext(callback, contextCount.onDelta(delta))
 
                                     if (delta.reasoning.isNotEmpty() || delta.text.isNotEmpty()) {
@@ -370,13 +376,19 @@ class CloudStreamer(
                         }
                         val contextTokens = contextCount.finalCount()
                         publishContext(callback, contextCount.finish())
+                        val toolCallsJson = toolCalls.toJson()
                         val stats = InferenceStats(
-                            finishReason = finishReason,
+                            finishReason = if (toolCallsJson.isNotEmpty()) {
+                                org.bindx.runtime.engine.EngineTurnCounts.FINISH_TOOL_CALL
+                            } else {
+                                finishReason
+                            },
                             promptTokens = promptTokens,
                             completionTokens = totalTokens,
                             durationMs = durationMs,
                             ttftMs = ttftMs,
                             contextTokens = contextTokens,
+                            toolCallsJson = toolCallsJson,
                         )
                         callback.onComplete(stats)
                     } ?: run {
@@ -569,6 +581,15 @@ class CloudStreamer(
             )
         }
 
+        attachOpenAiMedia(array, images, audios)
+        return array
+    }
+
+    private fun attachOpenAiMedia(
+        array: JSONArray,
+        images: List<ImagePayload>,
+        audios: List<AudioPayload>,
+    ) {
         if (images.isNotEmpty()) {
             var targetIdx = -1
             for (i in array.length() - 1 downTo 0) {
@@ -671,8 +692,6 @@ class CloudStreamer(
             }
             targetObj.put("content", contentArray)
         }
-
-        return array
     }
 
     internal fun resolveTtsVoiceAndLang(modelId: String, voicePrompt: String?): Pair<String, String?> {
@@ -741,6 +760,8 @@ class CloudStreamer(
         modality: String = "TEXT_LLM",
         thoughtTier: String? = null,
         maxThoughtTokens: Int? = null,
+        messagesJson: String? = null,
+        toolsJson: String? = null,
     ): JSONObject {
         val isTts = modality.equals("TTS", ignoreCase = true) || modality.equals("TEXT_TO_SPEECH", ignoreCase = true)
         if (protocol == ApiProtocol.OPENAI_CHAT && isTts) {
@@ -761,7 +782,20 @@ class CloudStreamer(
                 put("model", modelId)
                 put("stream", true)
                 put("stream_options", JSONObject().apply { put("include_usage", true) })
-                put("messages", formatOpenAiMessages(prompt, systemPrompt, images, audios))
+                val resolvedMessages = WebApiTools.messagesBody(messagesJson, prompt)
+                val messages = if (resolvedMessages != null) {
+                    val array = JSONArray(resolvedMessages)
+                    attachOpenAiMedia(array, images, audios)
+                    array
+                } else {
+                    formatOpenAiMessages(prompt, systemPrompt, images, audios)
+                }
+                put("messages", messages)
+                WebApiTools.toolsArray(toolsJson)?.let { tools ->
+                    put("tools", tools)
+                    put("tool_choice", "auto")
+                    put("parallel_tool_calls", false)
+                }
                 if (maxTokens != null && maxTokens > 0) put("max_tokens", maxTokens)
                 if (temperature != null) put("temperature", temperature)
                 if (topP != null) put("top_p", topP)
@@ -789,8 +823,18 @@ class CloudStreamer(
             ApiProtocol.OPENAI_RESPONSES -> JSONObject().apply {
                 put("model", modelId)
                 put("stream", true)
-                if (!systemPrompt.isNullOrBlank()) put("instructions", systemPrompt)
-                put("input", formatOpenAiMessages(prompt, null, images))
+                val resolvedMessages = WebApiTools.messagesBody(messagesJson, prompt)
+                if (resolvedMessages != null) {
+                    val instructions = WebApiTools.systemText(resolvedMessages, systemPrompt)
+                    if (!instructions.isNullOrBlank()) put("instructions", instructions)
+                    put("input", WebApiTools.responsesInput(resolvedMessages))
+                } else {
+                    if (!systemPrompt.isNullOrBlank()) put("instructions", systemPrompt)
+                    put("input", formatOpenAiMessages(prompt, null, images))
+                }
+                WebApiTools.toolsArray(toolsJson)?.let { tools ->
+                    put("tools", WebApiTools.responsesTools(tools))
+                }
                 if (maxTokens != null && maxTokens > 0) put("max_output_tokens", maxTokens)
                 if (temperature != null) put("temperature", temperature)
                 if (topP != null) put("top_p", topP)
@@ -824,9 +868,21 @@ class CloudStreamer(
                 put("model", modelId)
                 put("stream", true)
                 val baseMaxTokens = if (maxTokens != null && maxTokens > 0) maxTokens else 4096
-                if (!systemPrompt.isNullOrBlank()) put("system", systemPrompt)
+                val resolvedMessages = WebApiTools.messagesBody(messagesJson, prompt)
+                val converted = resolvedMessages?.let { WebApiTools.anthropic(it, systemPrompt) }
+                val effectiveSystem = if (converted != null) {
+                    converted.system
+                } else {
+                    systemPrompt?.trim()?.takeIf { it.isNotEmpty() }
+                }
+                if (!effectiveSystem.isNullOrBlank()) put("system", effectiveSystem)
                 val messagesArray = JSONArray()
-                val turns = parseSpokeTurns(prompt)
+                if (converted != null) {
+                    for (i in 0 until converted.messages.length()) {
+                        messagesArray.put(converted.messages.getJSONObject(i))
+                    }
+                }
+                val turns = if (converted != null) emptyList() else parseSpokeTurns(prompt)
                 if (turns.isNotEmpty()) {
                     for (turn in turns) {
                         if (turn.first == "user" || turn.first == "assistant") {
@@ -838,7 +894,7 @@ class CloudStreamer(
                             )
                         }
                     }
-                } else {
+                } else if (converted == null) {
                     val clean = prompt.removePrefix("System: ").substringAfter("\n\n", "").trim()
                         .ifEmpty { prompt.trim().ifEmpty { "Hello" } }
                     messagesArray.put(
@@ -848,7 +904,7 @@ class CloudStreamer(
                         },
                     )
                 }
-                if (messagesArray.length() == 0) {
+                if (converted == null && messagesArray.length() == 0) {
                     val fallbackText = prompt.removePrefix("System: ").substringAfter("\n\n", "").trim()
                         .ifEmpty { prompt.trim().ifEmpty { "Hello" } }
                     messagesArray.put(
@@ -898,6 +954,16 @@ class CloudStreamer(
                     }
                 }
                 put("messages", messagesArray)
+                WebApiTools.toolsArray(toolsJson)?.let { tools ->
+                    put("tools", WebApiTools.anthropicTools(tools))
+                    put(
+                        "tool_choice",
+                        JSONObject().apply {
+                            put("type", "auto")
+                            put("disable_parallel_tool_use", true)
+                        },
+                    )
+                }
 
                 val normalizedTier = thoughtTier?.lowercase(Locale.US)
                 val isThinkingOff = normalizedTier == "off" || normalizedTier == "none" || maxThoughtTokens == 0
@@ -928,9 +994,20 @@ class CloudStreamer(
             }
 
             ApiProtocol.GEMINI -> JSONObject().apply {
-                val turns = parseSpokeTurns(prompt)
+                val resolvedMessages = WebApiTools.messagesBody(messagesJson, prompt)
+                val converted = resolvedMessages?.let { WebApiTools.gemini(it, systemPrompt) }
+                val turns = if (converted != null) emptyList() else parseSpokeTurns(prompt)
                 val contentsArray = JSONArray()
-                var extractedSystem: String? = systemPrompt?.trim()?.takeIf { it.isNotEmpty() }
+                var extractedSystem: String? = if (converted != null) {
+                    converted.system
+                } else {
+                    systemPrompt?.trim()?.takeIf { it.isNotEmpty() }
+                }
+                if (converted != null) {
+                    for (i in 0 until converted.contents.length()) {
+                        contentsArray.put(converted.contents.getJSONObject(i))
+                    }
+                }
 
                 if (turns.isNotEmpty()) {
                     for (turn in turns) {
@@ -948,7 +1025,7 @@ class CloudStreamer(
                         }
                     }
                 }
-                if (contentsArray.length() == 0) {
+                if (converted == null && contentsArray.length() == 0) {
                     val clean = prompt.removePrefix("System: ").substringAfter("\n\n", "").trim()
                         .ifEmpty { prompt.trim().ifEmpty { "Hello" } }
                     contentsArray.put(
@@ -990,6 +1067,9 @@ class CloudStreamer(
                     }
                 }
                 put("contents", contentsArray)
+                WebApiTools.toolsArray(toolsJson)?.let { tools ->
+                    put("tools", JSONArray().put(WebApiTools.geminiTool(tools)))
+                }
 
                 if (!extractedSystem.isNullOrBlank()) {
                     put(
@@ -1042,11 +1122,12 @@ class CloudStreamer(
         val reasoning: String = "",
         /** Provider total for this request, including thoughts. 0 when the event does not carry one. */
         val contextTokens: Int = 0,
+        val toolFragments: List<ToolFragment> = emptyList(),
     )
 
     internal fun parseSseData(protocol: ApiProtocol, data: String): ParsedTokenDelta = try {
         val json = JSONObject(data)
-        when (protocol) {
+        val parsed = when (protocol) {
             ApiProtocol.OPENAI_CHAT -> {
                 var text = ""
                 var reasoning = ""
@@ -1144,6 +1225,7 @@ class CloudStreamer(
                 ParsedTokenDelta(text, pTokens, cTokens, reasoning = reasoning, contextTokens = contextTokens)
             }
         }
+        parsed.copy(toolFragments = WebApiTools.fragments(protocol, json))
     } catch (_: Exception) {
         ParsedTokenDelta("")
     }

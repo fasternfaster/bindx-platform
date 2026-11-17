@@ -447,6 +447,12 @@ internal class TextInferencePath(
         val durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
         val generationMs = bridgeStats?.generationMs?.takeIf { it > 0L } ?: (durationMs - ttftMs).coerceAtLeast(0L)
         val reportedContext = bridgeStats?.contextTokens?.takeIf { it > 0 } ?: contextTokens
+        val toolCallsJson = bridgeStats?.toolCallsJson.orEmpty()
+        val reportedFinish = if (toolCallsJson.isNotBlank()) {
+            org.bindx.runtime.engine.EngineTurnCounts.FINISH_TOOL_CALL
+        } else {
+            finishReason
+        }
         Log.i(
             tag,
             "CONTEXT_TURN_DAEMON source=webapi contextTokens=$reportedContext nCtx=$nCtx " +
@@ -455,13 +461,14 @@ internal class TextInferencePath(
         )
         callback.status?.onTerminal()
         callback.onComplete(
-            finishReason = finishReason,
+            finishReason = reportedFinish,
             promptTokens = promptTokens,
             completionTokens = totalTokens,
             durationMs = durationMs,
             ttftMs = ttftMs,
             generationMs = generationMs,
             contextTokens = reportedContext,
+            toolCallsJson = toolCallsJson,
         )
 
         // Hub Room audit logging parity (SEC-04.9, SEC-04.10)
