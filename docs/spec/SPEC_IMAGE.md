@@ -345,6 +345,7 @@ Parent for the Spoke Chat image-generation requirements moved from [`SPOKE-07`](
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Composer slash commands (/image, /draw) and two-stage natural language intent parser.
 **Summary:** Image Generation Intent & Slash Command Dispatch (`/image`, `/draw`)
+*   **Generate image tool:** When Tools is on and Generate image is on, and an image model is installed, the model may call `generate_image` with a prompt. `/image` and `/draw` stay the manual path. The engine unloads the text model or keeps both under the existing memory policy. The picture is saved on that tool row. JVM only. The phone was not used.
 
 #### IMG-02.3.1 Slash Commands & Inline Flags
 ###### req-img-02-3-1

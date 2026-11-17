@@ -4,6 +4,7 @@ import android.net.Uri
 import android.util.Log
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.bindx.chat.audio.SpeechInClips
@@ -15,6 +16,8 @@ import org.bindx.chat.frame.ImageFrameLoader
 import org.bindx.chat.frame.RgbaFrame
 import org.bindx.chat.frame.RgbaImage
 import org.bindx.chat.routing.ImageGenTurn
+import org.bindx.chat.tools.PictureTools
+import org.bindx.chat.tools.ToolRun
 import org.bindx.chat.routing.ModalityIntentRouter
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
@@ -453,20 +456,26 @@ private suspend fun InferenceCoordinator.runDescribe(
     branchId: String?,
     onActiveInferenceModality: ((String?) -> Unit)?,
     onHubParkingStatus: ((HubParkingStatus?) -> Unit)?,
+    prompt: String = "Describe this picture.",
+    systemPrompt: String = ConversationEngine.DESCRIBE_ONE_PICTURE,
 ): Described {
     onActiveInferenceModality?.invoke(Modality.VISION)
-    var request = InferenceRequest(
-        requestId = UUID.randomUUID().toString(),
-        sessionId = sessionId,
-        parentSessionId = parentSessionId,
-        branchId = branchId,
-        prompt = "Describe this picture.",
-        systemPrompt = ConversationEngine.DESCRIBE_ONE_PICTURE,
-        modality = Modality.VISION,
-        preferredModelId = model.id,
-        allowWebApi = false,
-        textParams = TextGenerationParams(maxTokens = 512),
-    )
+    var request = if (systemPrompt == PictureTools.ASK_SYSTEM) {
+        PictureTools.visionRequest(prompt, model, sessionId, parentSessionId, branchId)
+    } else {
+        InferenceRequest(
+            requestId = UUID.randomUUID().toString(),
+            sessionId = sessionId,
+            parentSessionId = parentSessionId,
+            branchId = branchId,
+            prompt = prompt,
+            systemPrompt = systemPrompt,
+            modality = Modality.VISION,
+            preferredModelId = model.id,
+            allowWebApi = false,
+            textParams = TextGenerationParams(maxTokens = 512),
+        )
+    }
     request = FrameMemoryHelper.attachFrames(request, listOf(rgba.toFrameInput()))
     val text = StringBuilder()
     var failed: String? = null
@@ -504,3 +513,95 @@ private suspend fun InferenceCoordinator.runDescribe(
 
 /** One describe pass: the plain description and that request's own token counts. */
 internal class Described(val text: String, val promptTokens: Int, val completionTokens: Int)
+
+/**
+ * Nested image request. The text turn stays open. The engine unloads the text model or keeps both.
+ */
+internal suspend fun InferenceCoordinator.runGenerateImageTool(
+    client: BindXClient,
+    model: ModelOption,
+    prompt: String,
+    sessionId: String,
+    parentSessionId: String?,
+    branchId: String?,
+    onProgress: (String) -> Unit,
+    onActiveInferenceModality: ((String?) -> Unit)?,
+    onHubParkingStatus: ((HubParkingStatus?) -> Unit)?,
+): ToolRun {
+    if (prompt.isBlank()) return ToolRun(PictureTools.MISSING_PROMPT, error = true)
+    onActiveInferenceModality?.invoke(Modality.TEXT_TO_IMAGE)
+    val request = PictureTools.imageRequest(prompt, model, sessionId, parentSessionId, branchId)
+    var parking: HubParkingStatus? = null
+    return try {
+        val collected = collectGeneratedImage(
+            events = openStream(client, request).timeoutAfterIdle(SpokeTurnWatch.idleTimeoutMs(Modality.TEXT_TO_IMAGE)),
+            save = { image ->
+                withContext(Dispatchers.IO) {
+                    val copied = GeneratedImageFiles.importFinal(context.filesDir, image)
+                    if (copied != null) GeneratedImageFiles.deletePreviews(context.cacheDir, request.requestId)
+                    copied?.let { GeneratedImageFiles.fileUri(it) }
+                }
+            },
+            onProgress = onProgress,
+            onStatus = { code, detail ->
+                val decoded = InferenceStatusDetail.decode(detail)
+                parking = reduceHubParkingStatus(parking, code, decoded)
+                onHubParkingStatus?.invoke(parking)
+            },
+        )
+        val uri = collected.uri
+        if (uri.isNullOrBlank()) {
+            ToolRun(collected.error ?: PictureTools.IMAGE_FAILED, error = true)
+        } else {
+            ToolRun(PictureTools.generatedResult(prompt), error = false, imageUri = uri)
+        }
+    } catch (_: TimeoutCancellationException) {
+        ToolRun("Image generation timed out.", error = true)
+    } finally {
+        onActiveInferenceModality?.invoke(Modality.TEXT_LLM)
+    }
+}
+
+/** Nested vision request about the latest picture already in this chat. */
+internal suspend fun InferenceCoordinator.runAskPictureTool(
+    client: BindXClient,
+    model: ModelOption?,
+    arguments: String,
+    tree: ConversationTree,
+    aiNodeId: String,
+    onActiveInferenceModality: ((String?) -> Unit)?,
+    onHubParkingStatus: ((HubParkingStatus?) -> Unit)?,
+): ToolRun {
+    val question = PictureTools.questionOf(arguments)
+    if (question.isBlank()) return ToolRun(PictureTools.MISSING_QUESTION, error = true)
+    val uri = InferenceTurnText.sessionPictureUris(tree, aiNodeId).lastOrNull()
+        ?: return ToolRun(PictureTools.NO_PICTURE, error = true)
+    if (model == null) return ToolRun(PictureTools.NO_VISION, error = true)
+    onActiveInferenceModality?.invoke(Modality.VISION)
+    return try {
+        val frame = loadFrame(uri, model.maxImageEdge)
+        val described = runDescribe(
+            client = client,
+            model = model,
+            rgba = frame,
+            sessionId = tree.auditSessionId,
+            parentSessionId = tree.parentSessionId,
+            branchId = tree.branchId,
+            onActiveInferenceModality = onActiveInferenceModality,
+            onHubParkingStatus = onHubParkingStatus,
+            prompt = question,
+            systemPrompt = PictureTools.ASK_SYSTEM,
+        )
+        val text = described.text.trim()
+        if (text.isBlank()) ToolRun(PictureTools.DESCRIBE_FAILED, error = true) else ToolRun(text, error = false)
+    } catch (_: TimeoutCancellationException) {
+        ToolRun("Asking about the picture timed out.", error = true)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w("SpokeChat", "ask_about_picture failed: ${e.message}")
+        ToolRun(PictureTools.DESCRIBE_FAILED, error = true)
+    } finally {
+        onActiveInferenceModality?.invoke(Modality.TEXT_LLM)
+    }
+}

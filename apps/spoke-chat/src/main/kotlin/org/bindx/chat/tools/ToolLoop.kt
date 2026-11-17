@@ -17,7 +17,7 @@ internal sealed class ToolLoopDecision {
     data object Cap : ToolLoopDecision()
 }
 
-internal data class ToolRun(val text: String, val error: Boolean)
+internal data class ToolRun(val text: String, val error: Boolean, val imageUri: String = "")
 
 /** What a tool may read on this turn. Clock and Calculator use [now] only. */
 internal data class ToolTurnContext(
@@ -113,11 +113,16 @@ internal object ToolSupport {
     }
 
     /** Schemas for this turn. Cloud and a template that cannot call tools send none. */
-    fun toolsForTurn(model: ModelOption?, settings: SpokeToolSettings, resident: Int): List<SpokeTool> {
+    fun toolsForTurn(
+        model: ModelOption?,
+        settings: SpokeToolSettings,
+        resident: Int,
+        pictures: PictureAvailability = PictureAvailability(),
+    ): List<SpokeTool> {
         if (model?.isCloud == true) return emptyList()
         if (model != null && model.format.isNotBlank() && !isGguf(model)) return emptyList()
         if (resident == 0) return emptyList()
-        return SpokeTools.offered(settings, templateSupportsTools = true)
+        return SpokeTools.offered(settings, templateSupportsTools = true, pictures)
     }
 }
 
@@ -141,6 +146,8 @@ internal object ToolRoundText {
             SpokeToolRunner.stringField(arguments, "url").orEmpty().ifBlank { arguments },
         )
         SpokeTools.WEB_REQUEST.functionName -> webRequestSummary(arguments)
+        SpokeTools.GENERATE_IMAGE.functionName -> oneLine(PictureTools.promptOf(arguments))
+        SpokeTools.ASK_PICTURE.functionName -> oneLine(PictureTools.questionOf(arguments))
         else -> oneLine(arguments)
     }
 

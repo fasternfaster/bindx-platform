@@ -20,6 +20,7 @@ import org.bindx.client.BindXClient
 import org.bindx.client.BindXException
 import org.bindx.client.InferenceEvent
 import org.bindx.core.BindXError
+import org.bindx.core.GeneratedImage
 import org.bindx.core.IBindXService
 import org.bindx.core.InferenceAck
 import org.bindx.core.InferenceRequest
@@ -124,6 +125,90 @@ class StreamInferenceCharacterizationTest {
         assertEquals("Tool / clock", row.routeUsed)
         assertTrue(row.durationMs >= 0L)
         assertEquals(harness.sessionId, harness.auditedSessionId)
+    }
+
+    @Test
+    fun aGenerateImageCallSavesThePictureAndContinuesTheAnswer() {
+        val src = tempFolder.newFile("hub.png")
+        src.writeBytes(byteArrayOf(1, 2, 3, 4))
+        val calls = """[{"id":"c1","name":"generate_image","arguments":"{\"prompt\":\"a red barn\"}"}]"""
+        val harness = harness(
+            script(
+                InferenceEvent.Token("Drawing"),
+                InferenceEvent.Complete(
+                    finishReason = "STOP",
+                    promptTokens = 1,
+                    completionTokens = 1,
+                    durationMs = 20L,
+                    stats = InferenceStats(toolCallsJson = calls),
+                ),
+            ),
+            script(
+                InferenceEvent.ImageReady(
+                    GeneratedImage(
+                        filePath = src.absolutePath,
+                        width = 2,
+                        height = 2,
+                        byteSize = src.length(),
+                    ),
+                ),
+                complete(),
+            ),
+            script(InferenceEvent.Token("Here it is."), complete()),
+        )
+        val node = harness.run(
+            prompt = "hello",
+            models = listOf(textModel(), imageModel()),
+            selectedImageGenModelId = "img",
+        )
+
+        assertEquals("Here it is.", node.text)
+        val round = node.toolRounds.single()
+        assertEquals("generate_image", round.name)
+        assertFalse(round.error)
+        assertEquals("Generated an image for: a red barn", round.result)
+        assertTrue(round.imageUri.startsWith("file:"))
+        assertEquals(Modality.TEXT_TO_IMAGE, harness.requests[1].modality)
+        assertEquals("img", harness.requests[1].preferredModelId)
+        assertEquals("a red barn", harness.requests[1].prompt)
+        assertTrue(harness.modalities.contains(Modality.TEXT_TO_IMAGE))
+    }
+
+    @Test
+    fun anUnreadablePictureStaysAToolErrorAndTheAnswerContinues() {
+        val calls = """[{"id":"c1","name":"ask_about_picture","arguments":"{\"question\":\"what color is it\"}"}]"""
+        val harness = harness(
+            script(
+                InferenceEvent.Token("Looking"),
+                InferenceEvent.Complete(
+                    finishReason = "STOP",
+                    promptTokens = 1,
+                    completionTokens = 1,
+                    durationMs = 20L,
+                    stats = InferenceStats(toolCallsJson = calls),
+                ),
+            ),
+            script(InferenceEvent.Token("I could not see it."), complete()),
+        )
+        val node = harness.run(
+            prompt = "hello",
+            models = listOf(textModel(), visionModel()),
+            earlierPicture = AttachmentItem(
+                name = "pic.png",
+                mimeType = "image/png",
+                uriString = "file:///missing.png",
+            ),
+            selectedVisionModelId = "see",
+        )
+
+        assertEquals("I could not see it.", node.text)
+        assertFalse(node.isError)
+        val round = node.toolRounds.single()
+        assertEquals("ask_about_picture", round.name)
+        assertTrue(round.error)
+        assertEquals("Could not answer about the picture.", round.result)
+        assertTrue(harness.modalities.contains(Modality.VISION))
+        assertTrue(harness.requests.none { it.modality == Modality.VISION })
     }
 
     @Test
@@ -548,6 +633,15 @@ class StreamInferenceCharacterizationTest {
         note = "",
     )
 
+    private fun visionModel() = ModelOption(
+        id = "see",
+        name = "See",
+        modality = Modality.VISION,
+        tier = "NANO",
+        sizeText = "0",
+        note = "",
+    )
+
     private fun imageModel() = ModelOption(
         id = "img",
         name = "Image",
@@ -603,14 +697,32 @@ class StreamInferenceCharacterizationTest {
             requestedModality: String? = null,
             models: List<ModelOption> = listOf(textModel()),
             attachment: AttachmentItem? = null,
+            earlierPicture: AttachmentItem? = null,
+            selectedImageGenModelId: String? = null,
+            selectedVisionModelId: String? = null,
         ): MessageNode {
             tree = ConversationTree()
             sessionId = tree.auditSessionId
-            val user = tree.addRootMessage(
-                sender = "USER",
-                text = prompt,
-                attachments = listOfNotNull(attachment),
-            )
+            val user = if (earlierPicture == null) {
+                tree.addRootMessage(
+                    sender = "USER",
+                    text = prompt,
+                    attachments = listOfNotNull(attachment),
+                )
+            } else {
+                val old = tree.addRootMessage(
+                    sender = "USER",
+                    text = "earlier",
+                    attachments = listOf(earlierPicture),
+                )
+                val noted = tree.appendChild(old.id, "AI", "noted")
+                tree.appendChild(
+                    noted.id,
+                    "USER",
+                    prompt,
+                    attachments = listOfNotNull(attachment),
+                )
+            }
             val ai = tree.appendChild(user.id, "AI", "")
             runBlocking {
                 coordinator.streamInference(
@@ -634,6 +746,8 @@ class StreamInferenceCharacterizationTest {
                     },
                     onGenerationStateChanged = { generations += it },
                     requestedModality = requestedModality,
+                    selectedImageGenModelId = selectedImageGenModelId,
+                    selectedVisionModelId = selectedVisionModelId,
                     onActiveInferenceModality = { modalities += it },
                 )
             }

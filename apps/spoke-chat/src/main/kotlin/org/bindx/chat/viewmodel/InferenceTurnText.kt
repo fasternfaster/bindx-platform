@@ -191,6 +191,30 @@ internal object InferenceTurnText {
         return inContext.flatMap { userImageUris(it) }
     }
 
+    /**
+     * Pictures this reply may ask about: attachments and generated images since the last anchor,
+     * then any image this turn's tool rounds already saved. The latest is last.
+     */
+    internal fun sessionPictureUris(tree: ConversationTree, aiNodeId: String): List<String> {
+        val ancestors = mutableListOf<MessageNode>()
+        var curr: MessageNode? = tree.nodes[aiNodeId]?.parentId?.let { tree.nodes[it] }
+        while (curr != null) {
+            ancestors.add(0, curr)
+            curr = curr.parentId?.let { tree.nodes[it] }
+        }
+        val anchorAt = ancestors.indexOfLast { it.route == "Context Memory Anchor" }
+        val inContext = if (anchorAt >= 0) ancestors.subList(anchorAt + 1, ancestors.size) else ancestors
+        val fromHistory = inContext.flatMap { node ->
+            userImageUris(node) +
+                listOfNotNull(node.generatedImageUri?.takeIf { it.isNotBlank() }) +
+                node.toolRounds.mapNotNull { round -> round.imageUri.takeIf { it.isNotBlank() } }
+        }
+        val live = tree.nodes[aiNodeId]?.toolRounds?.mapNotNull { round ->
+            round.imageUri.takeIf { it.isNotBlank() }
+        }.orEmpty()
+        return fromHistory + live
+    }
+
     /** Explains a branch that holds more pictures than the model takes at once; null when it fits. */
     internal fun branchPictureLimitProblem(count: Int): String? {
         if (count <= FrameMemoryHelper.MAX_FRAMES) return null

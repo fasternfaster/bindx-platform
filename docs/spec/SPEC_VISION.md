@@ -164,6 +164,7 @@ flowchart TD
 #### Decoupled Two-Pass Tool Delegation ([`VIS-03`](#req-vis-03))
 
 *   **Photo path `DESCRIBE_THEN_ANSWER`:** Used only when the chat model is text-only (or the user unlinked vision and chose a separate vision model). The chat model itself is never used as the describer. With several pictures, pass 1 runs once per picture on the vision model; the token counts of those passes are added to the answer turn's totals, while the tok/s shown stays the answer pass alone.
+*   **Ask about a picture:** When Tools is on and Ask about a picture is on, the chat model cannot see pictures, and a vision model is selected, the model may call `ask_about_picture`. The question goes to that vision model about the latest picture already in the chat. A chat model that already sees pictures does not get this tool. JVM only. The phone was not used.
 *   **Two-Pass Architecture:** When the active center model is text-only (e.g., Llama 3 8B, Qwen 2.5), an attached image is orchestrated as a two-pass tool delegation:
     1.  **Pass 1 (Vision Extraction):** The attached frame routes first to a standalone vision model (e.g., SmolVLM, Moondream) with instructions to generate a concise, structured textual description of the scene.
     2.  **Pass 2 (Text Reasoning):** The resulting visual description is injected as contextual grounding into the text model's prompt without transferring raw image bytes to the text model.

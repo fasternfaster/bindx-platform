@@ -20,6 +20,7 @@ import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.components.beginBubbleLoad
 import org.bindx.chat.ui.components.pauseGenerationClock
 import org.bindx.chat.tools.ChatSearch
+import org.bindx.chat.tools.PictureTools
 import org.bindx.chat.tools.RememberedFacts
 import org.bindx.chat.tools.SpokeToolRunner
 import org.bindx.chat.tools.SpokeTools
@@ -178,7 +179,10 @@ open class InferenceCoordinator(internal val context: Context) {
                 onContextTokens = onContextTokens,
                 onAudioChunk = onAudioChunk,
             )
-            stream.configureTools(client)
+            stream.configureTools(
+                client,
+                PictureTools.availability(availableModels, turn.chosenTextModel, selectedVisionModelId),
+            )
             try {
                 var executed = 0
                 while (true) {
@@ -255,16 +259,48 @@ open class InferenceCoordinator(internal val context: Context) {
                                 stream.onDisplayRefresh()
                             }
                             val startedAt = System.currentTimeMillis()
-                            val outcome = withContext(Dispatchers.IO) {
-                                SpokeToolRunner.run(
-                                    decision.call.name,
-                                    decision.call.arguments,
-                                    ToolTurnContext(
-                                        turns = ChatSearch.earlierTurns(conversationTree, aiNodeId),
-                                        facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
-                                        cancelled = { !isActive },
-                                    ),
+                            val outcome = when (decision.call.name) {
+                                SpokeTools.GENERATE_IMAGE.functionName -> {
+                                    val imageModel = PictureTools.imageModel(availableModels, selectedImageGenModelId)
+                                    if (imageModel == null) {
+                                        ToolRun(PictureTools.NO_IMAGE_MODEL, error = true)
+                                    } else {
+                                        runGenerateImageTool(
+                                            client = client,
+                                            model = imageModel,
+                                            prompt = PictureTools.promptOf(decision.call.arguments),
+                                            sessionId = conversationTree.auditSessionId,
+                                            parentSessionId = conversationTree.parentSessionId,
+                                            branchId = conversationTree.branchId,
+                                            onProgress = { label ->
+                                                stream.aiNode.text = label
+                                                stream.onDisplayRefresh()
+                                            },
+                                            onActiveInferenceModality = onActiveInferenceModality,
+                                            onHubParkingStatus = onHubParkingStatus,
+                                        )
+                                    }
+                                }
+                                SpokeTools.ASK_PICTURE.functionName -> runAskPictureTool(
+                                    client = client,
+                                    model = PictureTools.visionModel(availableModels, selectedVisionModelId),
+                                    arguments = decision.call.arguments,
+                                    tree = conversationTree,
+                                    aiNodeId = aiNodeId,
+                                    onActiveInferenceModality = onActiveInferenceModality,
+                                    onHubParkingStatus = onHubParkingStatus,
                                 )
+                                else -> withContext(Dispatchers.IO) {
+                                    SpokeToolRunner.run(
+                                        decision.call.name,
+                                        decision.call.arguments,
+                                        ToolTurnContext(
+                                            turns = ChatSearch.earlierTurns(conversationTree, aiNodeId),
+                                            facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
+                                            cancelled = { !isActive },
+                                        ),
+                                    )
+                                }
                             }
                             val durationMs = System.currentTimeMillis() - startedAt
                             if (!isActive) throw CancellationException()
@@ -296,6 +332,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                 prefillMs = roundPrefillMs,
                                 promptTokens = roundPromptTokens,
                                 loadMs = roundLoadMs,
+                                imageUri = outcome.imageUri,
                             )
                             withContext(Dispatchers.IO) {
                                 recordToolAudit(

@@ -13,13 +13,16 @@ internal enum class SpokeToolId {
     WEB_SEARCH,
     OPEN_PAGE,
     WEB_REQUEST,
+    GENERATE_IMAGE,
+    ASK_PICTURE,
 }
 
 /**
  * Saved Tools section. The master switch defaults off, so a turn sends no schemas
  * until the user turns tools on. Clock, Calculator, and Search this chat default on
  * and are offered only while the master switch is on. Remember, Recall all, and
- * Recall item default off. Web access defaults off. Web search, Open page, and
+ * Recall item default off. Generate image and Ask about a picture default off.
+ * Web access defaults off. Web search, Open page, and
  * Web request stay off until that gate is on, and each of those switches defaults off.
  */
 data class SpokeToolSettings(
@@ -36,6 +39,19 @@ data class SpokeToolSettings(
     val webSearch: Boolean = false,
     val openPage: Boolean = false,
     val webRequest: Boolean = false,
+    val generateImage: Boolean = false,
+    val askPicture: Boolean = false,
+)
+
+/**
+ * Whether this turn may offer the picture tools. The saved switches stay as they are.
+ * Generate image also needs an installed image model. Ask about a picture is hidden
+ * when the chat model already sees pictures, and it needs a selected vision model.
+ */
+data class PictureAvailability(
+    val imageModelInstalled: Boolean = false,
+    val centerSeesImages: Boolean = false,
+    val visionModelSelected: Boolean = false,
 )
 
 /** Schema and the short description the info icon shows. */
@@ -69,6 +85,8 @@ internal object SpokeTools {
     const val KEY_WEB_SEARCH = "tools_web_search"
     const val KEY_OPEN_PAGE = "tools_open_page"
     const val KEY_WEB_REQUEST = "tools_web_request"
+    const val KEY_GENERATE_IMAGE = "tools_generate_image"
+    const val KEY_ASK_PICTURE = "tools_ask_picture"
 
     const val DEFAULT_MAX_ROUNDS = 8
     const val MIN_ROUNDS = 1
@@ -184,6 +202,28 @@ internal object SpokeTools {
         defaultEnabled = false,
     )
 
+    val GENERATE_IMAGE = SpokeTool(
+        id = SpokeToolId.GENERATE_IMAGE,
+        title = "Generate image",
+        functionName = "generate_image",
+        description = "Draws a picture from a prompt by calling the installed image model. /image and /draw still work when typed. Offered only while an image model is installed. The engine unloads the text model or keeps both, using the existing memory policy.",
+        touches = "Runs the image model and saves the picture in this chat. Does not change other files.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"prompt":{"type":"string","description":"What the picture should show."}},"required":["prompt"],"additionalProperties":false}""",
+        defaultEnabled = false,
+    )
+
+    val ASK_PICTURE = SpokeTool(
+        id = SpokeToolId.ASK_PICTURE,
+        title = "Ask about a picture",
+        functionName = "ask_about_picture",
+        description = "Answers a question about the latest picture in this chat by calling the selected vision model. Offered only when the chat model cannot see pictures and a vision model is selected. Hidden when the chat model already sees the picture.",
+        touches = "Reads one picture already in this chat. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"question":{"type":"string","description":"What to answer about the latest picture in this chat."}},"required":["question"],"additionalProperties":false}""",
+        defaultEnabled = false,
+    )
+
     /** Rows in the Tools section, in catalog order. */
     val CATALOG = listOf(
         CLOCK,
@@ -192,6 +232,8 @@ internal object SpokeTools {
         REMEMBER,
         RECALL_ALL,
         RECALL_ITEM,
+        GENERATE_IMAGE,
+        ASK_PICTURE,
         WEB_SEARCH,
         OPEN_PAGE,
         WEB_REQUEST,
@@ -206,9 +248,20 @@ internal object SpokeTools {
      * Tools this turn may offer. Empty when the master switch is off, or when the
      * loaded template reports that it cannot call tools. Saved switches are unchanged.
      */
-    fun offered(settings: SpokeToolSettings, templateSupportsTools: Boolean): List<SpokeTool> {
+    fun offered(
+        settings: SpokeToolSettings,
+        templateSupportsTools: Boolean,
+        pictures: PictureAvailability = PictureAvailability(),
+    ): List<SpokeTool> {
         if (!templateSupportsTools || !settings.master) return emptyList()
-        return CATALOG.filter { tool -> enabled(settings, tool.id) }
+        return CATALOG.filter { tool ->
+            when (tool.id) {
+                SpokeToolId.GENERATE_IMAGE -> settings.generateImage && pictures.imageModelInstalled
+                SpokeToolId.ASK_PICTURE ->
+                    settings.askPicture && !pictures.centerSeesImages && pictures.visionModelSelected
+                else -> enabled(settings, tool.id)
+            }
+        }
     }
 
     /** The stored switch, including a web tool whose gate is off. */
@@ -222,6 +275,8 @@ internal object SpokeTools {
         SpokeToolId.WEB_SEARCH -> settings.webSearch
         SpokeToolId.OPEN_PAGE -> settings.openPage
         SpokeToolId.WEB_REQUEST -> settings.webRequest
+        SpokeToolId.GENERATE_IMAGE -> settings.generateImage
+        SpokeToolId.ASK_PICTURE -> settings.askPicture
     }
 
     fun enabled(settings: SpokeToolSettings, id: SpokeToolId): Boolean = when (id) {
@@ -234,6 +289,8 @@ internal object SpokeTools {
         SpokeToolId.WEB_SEARCH -> settings.webAccess && settings.webSearch
         SpokeToolId.OPEN_PAGE -> settings.webAccess && settings.openPage
         SpokeToolId.WEB_REQUEST -> settings.webAccess && settings.webRequest
+        SpokeToolId.GENERATE_IMAGE -> settings.generateImage
+        SpokeToolId.ASK_PICTURE -> settings.askPicture
     }
 
     fun leavesPhone(functionName: String): Boolean =
@@ -250,6 +307,8 @@ internal object SpokeTools {
             SpokeToolId.WEB_SEARCH -> settings.copy(webSearch = enabled)
             SpokeToolId.OPEN_PAGE -> settings.copy(openPage = enabled)
             SpokeToolId.WEB_REQUEST -> settings.copy(webRequest = enabled)
+            SpokeToolId.GENERATE_IMAGE -> settings.copy(generateImage = enabled)
+            SpokeToolId.ASK_PICTURE -> settings.copy(askPicture = enabled)
         }
 
     fun read(prefs: SharedPreferences): SpokeToolSettings = normalize(
@@ -267,6 +326,8 @@ internal object SpokeTools {
             webSearch = prefs.getBoolean(KEY_WEB_SEARCH, false),
             openPage = prefs.getBoolean(KEY_OPEN_PAGE, false),
             webRequest = prefs.getBoolean(KEY_WEB_REQUEST, false),
+            generateImage = prefs.getBoolean(KEY_GENERATE_IMAGE, false),
+            askPicture = prefs.getBoolean(KEY_ASK_PICTURE, false),
         ),
     )
 
@@ -286,6 +347,8 @@ internal object SpokeTools {
             .putBoolean(KEY_WEB_SEARCH, next.webSearch)
             .putBoolean(KEY_OPEN_PAGE, next.openPage)
             .putBoolean(KEY_WEB_REQUEST, next.webRequest)
+            .putBoolean(KEY_GENERATE_IMAGE, next.generateImage)
+            .putBoolean(KEY_ASK_PICTURE, next.askPicture)
             .apply()
     }
 }

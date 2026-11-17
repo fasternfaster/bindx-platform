@@ -21,6 +21,7 @@ data class ToolRound(
     val prefillMs: Long = 0L,
     val promptTokens: Int = 0,
     val loadMs: Long = 0L,
+    val imageUri: String = "",
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -36,6 +37,7 @@ data class ToolRound(
         .put("prefillMs", prefillMs)
         .put("promptTokens", promptTokens)
         .put("loadMs", loadMs)
+        .put("imageUri", imageUri)
 
     companion object {
         fun fromJson(obj: JSONObject): ToolRound = ToolRound(
@@ -52,6 +54,7 @@ data class ToolRound(
             prefillMs = obj.optLong("prefillMs", 0L),
             promptTokens = obj.optInt("promptTokens", 0),
             loadMs = obj.optLong("loadMs", 0L),
+            imageUri = obj.optString("imageUri"),
         )
     }
 }

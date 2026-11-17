@@ -22,6 +22,7 @@ import org.bindx.chat.ui.components.freezeBubbleClock
 import org.bindx.chat.ui.components.shiftBubbleTimer
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.tools.ChatToolTranscript
+import org.bindx.chat.tools.PictureAvailability
 import org.bindx.chat.tools.SpokeTool
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolSupport
@@ -152,7 +153,10 @@ internal class InferenceStream(
         }
     }
 
-    fun configureTools(client: BindXClient) {
+    fun configureTools(
+        client: BindXClient,
+        pictures: PictureAvailability = PictureAvailability(),
+    ) {
         val prefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
         val settings = SpokeTools.read(prefs)
         maxToolRounds = settings.maxRounds
@@ -166,7 +170,7 @@ internal class InferenceStream(
         } else {
             runCatching { client.templateSupportsTools() }.getOrDefault(-1)
         }
-        offeredTools = ToolSupport.toolsForTurn(model, settings, resident)
+        offeredTools = ToolSupport.toolsForTurn(model, settings, resident, pictures)
     }
 
     /** Closes the visible turn once. A tool round leaves it open until the loop stops. */

@@ -124,6 +124,14 @@ internal fun ToolRoundBlock(
                 modifier = Modifier.padding(start = 22.dp, top = 4.dp),
             )
         }
+        if (round.imageUri.isNotBlank()) {
+            Column(modifier = Modifier.padding(start = 22.dp, top = 4.dp)) {
+                ImagePreviewCard(
+                    alt = ToolRoundText.summary(round.name, round.arguments),
+                    url = round.imageUri,
+                )
+            }
+        }
         if (showMetrics && showRead) {
             TurnPhases.readFinishedLabel(round.promptTokens, round.prefillMs)?.let { line ->
                 Text(
