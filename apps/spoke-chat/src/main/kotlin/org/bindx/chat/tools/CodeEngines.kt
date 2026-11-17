@@ -135,12 +135,44 @@ internal object CodeEngines : CodeSandbox {
     private fun jsProgram(job: CodeJob): String = buildString {
         append("var inputs = ").append(filesJson(job)).append(";\n")
         append("var outputs = {};\n")
+        append("var __openFiles = [];\n")
+        append("function open(path, mode) {\n")
+        append("  mode = String(mode || \"r\");\n")
+        append("  var writing = mode.indexOf(\"w\") >= 0 || mode.indexOf(\"a\") >= 0 || mode.indexOf(\"x\") >= 0;\n")
+        append("  var appending = mode.indexOf(\"a\") >= 0;\n")
+        append("  var key = String(path);\n")
+        append("  var buf = \"\";\n")
+        append("  var done = false;\n")
+        append("  var handle = {\n")
+        append("    write: function(data) { var text = String(data); buf += text; return text.length; },\n")
+        append("    read: function(n) {\n")
+        append("      if (!Object.prototype.hasOwnProperty.call(inputs, key)) throw new Error(\"ENOENT\");\n")
+        append("      var body = String(inputs[key]);\n")
+        append("      if (n === undefined || n === null || n < 0) return body;\n")
+        append("      return body.slice(0, n);\n")
+        append("    },\n")
+        append("    close: function() {\n")
+        append("      if (done || !writing) { done = true; return; }\n")
+        append("      done = true;\n")
+        append("      var base = \"\";\n")
+        append("      if (appending) {\n")
+        append("        if (Object.prototype.hasOwnProperty.call(outputs, key)) base = String(outputs[key]);\n")
+        append("        else if (Object.prototype.hasOwnProperty.call(inputs, key)) base = String(inputs[key]);\n")
+        append("      }\n")
+        append("      outputs[key] = base + buf;\n")
+        append("    }\n")
+        append("  };\n")
+        append("  if (!writing && !Object.prototype.hasOwnProperty.call(inputs, key)) throw new Error(\"ENOENT\");\n")
+        append("  __openFiles.push(handle);\n")
+        append("  return handle;\n")
+        append("}\n")
         append("var __error = \"\";\n")
         append("try {\n")
         append(job.code).append('\n')
         append("} catch (e) {\n")
         append("  __error = String(e);\n")
         append("}\n")
+        append("for (var __i = 0; __i < __openFiles.length; __i++) __openFiles[__i].close();\n")
         append("console.log(\"\\n__BINDX_END__\\n\" + JSON.stringify({error: __error, outputs: outputs}));\n")
     }
 
@@ -154,11 +186,64 @@ internal object CodeEngines : CodeSandbox {
             __job = json.loads($quoted)
             inputs = __job["files"]
             outputs = {}
+            __open_files = []
+            def open(path, mode="r", *args, **kwargs):
+                mode = "r" if mode is None else str(mode)
+                writing = ("w" in mode) or ("a" in mode) or ("x" in mode)
+                appending = "a" in mode
+                key = str(path)
+                class _File:
+                    def __init__(self, key=key, writing=writing, appending=appending):
+                        self.key = key
+                        self.writing = writing
+                        self.appending = appending
+                        self._buf = ""
+                        self._done = False
+                        self._pos = 0
+                    def write(self, data):
+                        text = data if isinstance(data, str) else str(data)
+                        self._buf += text
+                        return len(text)
+                    def read(self, n=-1):
+                        if self.key not in inputs:
+                            raise OSError(2, "ENOENT")
+                        body = inputs[self.key]
+                        if n is None or n < 0:
+                            chunk = body[self._pos:]
+                            self._pos = len(body)
+                            return chunk
+                        chunk = body[self._pos:self._pos + n]
+                        self._pos += len(chunk)
+                        return chunk
+                    def close(self):
+                        if self._done or not self.writing:
+                            self._done = True
+                            return
+                        self._done = True
+                        base = ""
+                        if self.appending:
+                            if self.key in outputs:
+                                base = outputs[self.key]
+                            elif self.key in inputs:
+                                base = inputs[self.key]
+                        outputs[self.key] = base + self._buf
+                    def __enter__(self):
+                        return self
+                    def __exit__(self, *exc):
+                        self.close()
+                        return False
+                if (not writing) and (key not in inputs):
+                    raise OSError(2, "ENOENT")
+                opened = _File()
+                __open_files.append(opened)
+                return opened
             __error = ""
             try:
                 exec(__job["code"])
             except Exception as e:
                 __error = str(e)
+            for __f in __open_files:
+                __f.close()
             __out = {}
             for __k in outputs:
                 __out[str(__k)] = str(outputs[__k])

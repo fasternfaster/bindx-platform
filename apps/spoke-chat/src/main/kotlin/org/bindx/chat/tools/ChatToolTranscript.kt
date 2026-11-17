@@ -19,11 +19,35 @@ internal object ChatToolTranscript {
                         JSONObject()
                             .put("name", tool.functionName)
                             .put("description", tool.modelDescription)
-                            .put("parameters", JSONObject(tool.parametersJson)),
+                            .put("parameters", modelParameters(tool.parametersJson)),
                     ),
             )
         }
         return arr.toString()
+    }
+
+    /**
+     * Schema text for the model. additionalProperties false is left out of the prompt.
+     * A typed map, such as string headers, stays.
+     */
+    private fun modelParameters(parametersJson: String): JSONObject {
+        val schema = JSONObject(parametersJson)
+        stripClosedObjectFlag(schema)
+        return schema
+    }
+
+    private fun stripClosedObjectFlag(node: Any?) {
+        when (node) {
+            is JSONObject -> {
+                val flag = node.opt("additionalProperties")
+                if (flag is Boolean && !flag) node.remove("additionalProperties")
+                val keys = node.keys().asSequence().toList()
+                keys.forEach { stripClosedObjectFlag(node.opt(it)) }
+            }
+            is JSONArray -> {
+                for (i in 0 until node.length()) stripClosedObjectFlag(node.opt(i))
+            }
+        }
     }
 
     /**

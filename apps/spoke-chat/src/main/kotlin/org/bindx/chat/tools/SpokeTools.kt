@@ -173,7 +173,7 @@ internal object SpokeTools {
         compactSignature = "clock()",
         touches = "Reads the device clock. Changes nothing.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{},"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{}}""",
         defaultEnabled = true,
     )
 
@@ -186,7 +186,7 @@ internal object SpokeTools {
         compactSignature = "calculator(expression)",
         touches = "Reads the expression only. Changes nothing.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"expression":{"type":"string","description":"One math expression. Operators + - * / ^ %. Functions such as SQRT, SIN, COS, TAN, LOG, LOG10, ABS, and FACT. Constants PI and E. No variables."}},"required":["expression"],"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{"expression":{"type":"string","description":"One math expression. Operators + - * / ^ %. Functions such as SQRT, SIN, COS, TAN, LOG, LOG10, ABS, and FACT. Constants PI and E. No variables."}},"required":["expression"]}""",
         defaultEnabled = true,
     )
 
@@ -199,7 +199,7 @@ internal object SpokeTools {
         compactSignature = "search_chat(query)",
         touches = "Reads this chat's open path, including turns a memory anchor has summarized. Changes nothing.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"Words to find in earlier turns of this chat."}},"required":["query"],"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"Words to find in earlier turns of this chat."}},"required":["query"]}""",
         defaultEnabled = true,
     )
 
@@ -208,11 +208,11 @@ internal object SpokeTools {
         title = "Remember",
         functionName = "remember",
         userDescription = "Saves a short fact under a name. Saving an existing name replaces that fact. The file keeps the name, the fact, and the day.",
-        modelDescription = "Call this when the user tells you something about themselves, their life, or their past, or asks you to remember it. Save it even if they do not say the word remember. name is a short label. text is the fact. Saving an existing name replaces that fact.",
+        modelDescription = "Saves an important long-term personal fact about the user (such as name, family, job, or standing preferences) under a short name. Replaces an existing name.",
         compactSignature = "remember(name, text)",
         touches = "Writes one plain-text file in app storage. Each row has a name, a fact, and the day it last changed. This row shows the name and the fact. It does not change the chat.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"name":{"type":"string","description":"Short label for this fact about the user, such as name, birthday, job, or hometown."},"text":{"type":"string","description":"The fact about the user to keep."}},"required":["name","text"],"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{"name":{"type":"string","description":"Short label for this fact about the user, such as name, birthday, job, or hometown."},"text":{"type":"string","description":"The fact about the user to keep."}},"required":["name","text"]}""",
         defaultEnabled = false,
     )
 
@@ -221,11 +221,11 @@ internal object SpokeTools {
         title = "Recall all",
         functionName = "recall_all",
         userDescription = "Lists every saved fact. No name is required.",
-        modelDescription = "Call this before you answer when the user asks about themselves, who they are, their past, or what you know about them. Also call this when they ask what you remember. Lists every saved fact. No arguments.",
+        modelDescription = "Lists every saved long-term fact about the user. No arguments.",
         compactSignature = "recall_all()",
         touches = "Reads the saved-fact file. Changes nothing.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{},"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{}}""",
         defaultEnabled = false,
     )
 
@@ -234,11 +234,11 @@ internal object SpokeTools {
         title = "Recall item",
         functionName = "recall_item",
         userDescription = "Returns the one saved fact for a name.",
-        modelDescription = "Call this when the user asks about one detail of themselves or their past and you know the label. Returns that one fact. If you are not sure of the label, call recall_all.",
+        modelDescription = "Returns the one saved fact for a name.",
         compactSignature = "recall_item(name)",
         touches = "Reads the saved-fact file. Changes nothing.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"name":{"type":"string","description":"The label to look up, such as name, birthday, or job. Use the same label the fact was saved under."}},"required":["name"],"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{"name":{"type":"string","description":"The label to look up, such as name, birthday, or job. Use the same label the fact was saved under."}},"required":["name"]}""",
         defaultEnabled = false,
     )
 
@@ -251,7 +251,7 @@ internal object SpokeTools {
         compactSignature = "forget(name)",
         touches = "Removes one row from the saved-fact file. Does not change the chat.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"name":{"type":"string","description":"The label of the fact to delete."}},"required":["name"],"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{"name":{"type":"string","description":"The label of the fact to delete."}},"required":["name"]}""",
         defaultEnabled = false,
     )
 
@@ -264,7 +264,7 @@ internal object SpokeTools {
         compactSignature = "web_search(query)",
         touches = "Sends the query to DuckDuckGo. Changes nothing on the phone.",
         leavesPhone = true,
-        parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"What to look up on the web."}},"required":["query"],"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"What to look up on the web."}},"required":["query"]}""",
         defaultEnabled = false,
     )
 
@@ -277,7 +277,7 @@ internal object SpokeTools {
         compactSignature = "open_page(url)",
         touches = "Sends the address to that site. Changes nothing on the phone.",
         leavesPhone = true,
-        parametersJson = """{"type":"object","properties":{"url":{"type":"string","description":"http or https address of one page."}},"required":["url"],"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{"url":{"type":"string","description":"http or https address of one page."}},"required":["url"]}""",
         defaultEnabled = false,
     )
 
@@ -290,7 +290,7 @@ internal object SpokeTools {
         compactSignature = "web_request(url, method, headers, body)",
         touches = "Sends that call off the phone. Changes nothing stored on the phone.",
         leavesPhone = true,
-        parametersJson = """{"type":"object","properties":{"method":{"type":"string","description":"GET, POST, PUT, PATCH, DELETE, or HEAD. Defaults to GET."},"url":{"type":"string","description":"http or https address. Chat-completion addresses are refused."},"headers":{"type":"object","description":"Optional header names and values."},"body":{"type":"string","description":"Optional request body."}},"required":["url"],"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{"method":{"type":"string","enum":["GET","POST","PUT","PATCH","DELETE","HEAD"],"description":"Defaults to GET."},"url":{"type":"string","description":"http or https address. Chat-completion addresses are refused."},"headers":{"type":"object","description":"Optional header names and values.","additionalProperties":{"type":"string"}},"body":{"type":"string","description":"Optional request body."}},"required":["url"]}""",
         defaultEnabled = false,
     )
 
@@ -303,7 +303,7 @@ internal object SpokeTools {
         compactSignature = "generate_image(prompt)",
         touches = "Runs the image model and saves the picture in this chat. Does not change other files.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"prompt":{"type":"string","description":"The picture to generate. The words draw and create an image are the request and stay out of this text."}},"required":["prompt"],"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{"prompt":{"type":"string","description":"The picture to generate. The words draw and create an image are the request and stay out of this text."}},"required":["prompt"]}""",
         defaultEnabled = false,
     )
 
@@ -316,7 +316,7 @@ internal object SpokeTools {
         compactSignature = "ask_about_picture(question)",
         touches = "Reads one picture already in this chat. Changes nothing.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"question":{"type":"string","description":"What to answer about the latest picture in this chat."}},"required":["question"],"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{"question":{"type":"string","description":"What to answer about the latest picture in this chat."}},"required":["question"]}""",
         defaultEnabled = false,
     )
 
@@ -324,12 +324,12 @@ internal object SpokeTools {
         id = SpokeToolId.RUN_JAVASCRIPT,
         title = "JavaScript",
         functionName = "run_javascript",
-        userDescription = "Runs one JavaScript program in an isolated process. Read a copied file with inputs[path]. Set outputs[path] to text you want back. Print with console.log. There is no network and no filesystem. A scratch file is not saved until Write file confirms.",
-        modelDescription = "Runs one JavaScript program. Read inputs[path]. Set outputs[path] to text. Print with console.log. No network and no filesystem.",
+        userDescription = "Runs one JavaScript program in an isolated process. The clock is UTC. Read a copied file with inputs[path] or open(path). Write text back with outputs[path] or open(path, \"w\"). Print with console.log. There is no network. A scratch file is not saved until Write file confirms.",
+        modelDescription = "Runs one JavaScript program. UTC clock. Read inputs[path] or open(path). Write outputs[path] or open(path, \"w\"). Print with console.log. No network.",
         compactSignature = "run_javascript(code, files)",
         touches = "Runs a JavaScript program in an isolated process. Changes nothing until write file confirms.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"code":{"type":"string","description":"The JavaScript program. Read inputs[path]. Set outputs[path] to text you want back. Print with console.log. No network and no filesystem."},"files":{"type":"array","items":{"type":"string"},"description":"Workspace paths to copy in as inputs. Omit when the program needs no files."}},"required":["code"],"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{"code":{"type":"string","description":"The JavaScript program. UTC clock. open(path) reads inputs and writes outputs. Print with console.log. No network."},"files":{"type":"array","items":{"type":"string"},"description":"Workspace paths to copy in as inputs. Omit when the program needs no files."}},"required":["code"]}""",
         defaultEnabled = false,
     )
 
@@ -337,12 +337,12 @@ internal object SpokeTools {
         id = SpokeToolId.RUN_PYTHON,
         title = "Python",
         functionName = "run_python",
-        userDescription = "Runs one Python program in an isolated process. Read a copied file with inputs[path]. Set outputs[path] to text you want back. Print with print. There is no network and no filesystem. A scratch file is not saved until Write file confirms.",
-        modelDescription = "Runs one Python program. Read inputs[path]. Set outputs[path] to text. Print with print. No network and no filesystem.",
+        userDescription = "Runs one MicroPython program in an isolated process. The clock is UTC. math, json, re, collections, and time are available. datetime and random are not. Read a copied file with inputs[path] or open(path). Write text back with outputs[path] or open(path, \"w\"). Print with print. There is no network. A scratch file is not saved until Write file confirms.",
+        modelDescription = "Runs one MicroPython script (UTC clock; stdlib has math, json, re, collections, time; no datetime, random, or network). Read inputs[path] or open(path). Write outputs[path] or open(path, \"w\"). print() for stdout.",
         compactSignature = "run_python(code, files)",
         touches = "Runs a Python program in an isolated process. Changes nothing until write file confirms.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"code":{"type":"string","description":"The Python program. Read inputs[path]. Set outputs[path] to text you want back. Print with print. No network and no filesystem."},"files":{"type":"array","items":{"type":"string"},"description":"Workspace paths to copy in as inputs. Omit when the program needs no files."}},"required":["code"],"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{"code":{"type":"string","description":"One MicroPython script. UTC clock. No datetime, random, or network. open(path) reads inputs and writes outputs. print() for stdout."},"files":{"type":"array","items":{"type":"string"},"description":"Workspace paths to copy in as inputs. Omit when the program needs no files."}},"required":["code"]}""",
         defaultEnabled = false,
     )
 
@@ -355,7 +355,7 @@ internal object SpokeTools {
         compactSignature = "list_folder(path)",
         touches = "Reads the folder the user picked. Changes nothing.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"path":{"type":"string","description":"Folder relative to the workspace, such as notes. Empty lists the workspace root."}},"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{"path":{"type":"string","description":"Folder relative to the workspace, such as notes. Empty lists the workspace root."}}}""",
         defaultEnabled = false,
         needsWorkspace = true,
     )
@@ -365,11 +365,11 @@ internal object SpokeTools {
         title = "Read file",
         functionName = "read_file",
         userDescription = "Reads one text file inside the workspace. The path is relative, such as notes/today.txt. Each line is numbered, as in 3|text. offset_line starts at 1 and reads a later page. max_lines limits the page. The page is cut to ${WorkspaceTools.READ_CAP} characters.",
-        modelDescription = "Reads one workspace text file. Each line is N|text. Copy the text after the first | into edit_file. offset_line starts at 1 and defaults to the start. max_lines limits how many lines. The returned page is cut to ${WorkspaceTools.READ_CAP} characters.",
+        modelDescription = "Reads one workspace text file. Each line is N|text. The N| prefix is not file text. offset_line starts at 1 and defaults to the start. max_lines limits how many lines. The returned page is cut to ${WorkspaceTools.READ_CAP} characters.",
         compactSignature = "read_file(path, offset_line, max_lines)",
         touches = "Reads one file in the folder the user picked. Changes nothing.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"path":{"type":"string","description":"File relative to the workspace, such as notes/today.txt."},"offset_line":{"type":"integer","description":"First line to return. Starts at 1. Omit to read from the start."},"max_lines":{"type":"integer","description":"How many lines to return. Omit to fill the page."}},"required":["path"],"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{"path":{"type":"string","description":"File relative to the workspace, such as notes/today.txt."},"offset_line":{"type":"integer","description":"First line to return. Starts at 1. Omit to read from the start."},"max_lines":{"type":"integer","description":"How many lines to return. Omit to fill the page."}},"required":["path"]}""",
         defaultEnabled = false,
         needsWorkspace = true,
     )
@@ -383,7 +383,7 @@ internal object SpokeTools {
         compactSignature = "search_files(query, path)",
         touches = "Reads files in the folder the user picked. Changes nothing.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"The word or phrase to find."},"path":{"type":"string","description":"Folder relative to the workspace. Empty searches the whole workspace."}},"required":["query"],"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"The word or phrase to find."},"path":{"type":"string","description":"Folder relative to the workspace. Empty searches the whole workspace."}},"required":["query"]}""",
         defaultEnabled = false,
         needsWorkspace = true,
     )
@@ -397,7 +397,7 @@ internal object SpokeTools {
         compactSignature = "write_file(path, content)",
         touches = "Changes one file in the folder the user picked, after they confirm.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"path":{"type":"string","description":"File relative to the workspace, such as notes/today.txt."},"content":{"type":"string","description":"The full new text of the file."}},"required":["path","content"],"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{"path":{"type":"string","description":"File relative to the workspace, such as notes/today.txt."},"content":{"type":"string","description":"The full new text of the file."}},"required":["path","content"]}""",
         defaultEnabled = false,
         needsWorkspace = true,
     )
@@ -407,11 +407,11 @@ internal object SpokeTools {
         title = "Edit file",
         functionName = "edit_file",
         userDescription = "Replaces one exact passage in a text file inside the workspace. The passage must occur once. The replacement may be empty. The passage and the replacement are at most ${WorkspaceTools.WRITE_CAP} characters. The rest of the file stays. A file longer than ${WorkspaceTools.READ_BYTES} bytes is refused. You confirm before the file changes.",
-        modelDescription = "Replaces one exact passage once. old and new are at most ${WorkspaceTools.WRITE_CAP} characters. The rest of a longer file stays. The replacement may be empty. The user confirms before the file changes.",
-        compactSignature = "edit_file(path, old, new)",
+        modelDescription = "Replaces one exact passage once. old_string and new_string are at most ${WorkspaceTools.WRITE_CAP} characters. The rest of a longer file stays. The replacement may be empty. The user confirms before the file changes.",
+        compactSignature = "edit_file(path, old_string, new_string)",
         touches = "Changes one file in the folder the user picked, after they confirm.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"path":{"type":"string","description":"File relative to the workspace."},"old":{"type":"string","description":"The exact passage to replace. It must occur once."},"new":{"type":"string","description":"The replacement text. Empty removes the passage."}},"required":["path","old","new"],"additionalProperties":false}""",
+        parametersJson = """{"type":"object","properties":{"path":{"type":"string","description":"File relative to the workspace."},"old_string":{"type":"string","description":"The exact passage to replace. It must occur once. Omit any N| line prefix from read_file."},"new_string":{"type":"string","description":"The replacement text. Empty removes the passage."}},"required":["path","old_string","new_string"]}""",
         defaultEnabled = false,
         needsWorkspace = true,
     )

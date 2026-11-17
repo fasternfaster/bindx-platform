@@ -106,9 +106,26 @@ class SpokeToolsTest {
         assertFalse(SpokeTools.REMEMBER.defaultEnabled)
         assertFalse(SpokeTools.RECALL_ALL.defaultEnabled)
         assertFalse(SpokeTools.RECALL_ITEM.defaultEnabled)
-        assertTrue(SpokeTools.REMEMBER.modelDescription.contains("about themselves"))
-        assertTrue(SpokeTools.RECALL_ALL.modelDescription.contains("their past"))
-        assertTrue(SpokeTools.RECALL_ITEM.modelDescription.contains("recall_all"))
+        assertTrue(SpokeTools.REMEMBER.modelDescription.contains("long-term"))
+        assertFalse(SpokeTools.REMEMBER.modelDescription.contains("Call this"))
+        assertFalse(SpokeTools.RECALL_ALL.modelDescription.contains("Call this"))
+        assertTrue(SpokeTools.RECALL_ALL.modelDescription.contains("saved"))
+        assertFalse(SpokeTools.RECALL_ITEM.modelDescription.contains("Call this"))
+        assertTrue(SpokeTools.RUN_PYTHON.modelDescription.contains("MicroPython"))
+        assertTrue(SpokeTools.RUN_PYTHON.modelDescription.contains("UTC"))
+        assertTrue(SpokeTools.RUN_JAVASCRIPT.modelDescription.contains("UTC"))
+        val published = ChatToolTranscript.toolsJson(SpokeTools.CATALOG)
+        assertFalse(published.contains("\"additionalProperties\":false"))
+        val web = JSONObject(SpokeTools.WEB_REQUEST.parametersJson).getJSONObject("properties")
+        val methods = web.getJSONObject("method").getJSONArray("enum")
+        assertEquals(
+            listOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"),
+            (0 until methods.length()).map { methods.getString(it) },
+        )
+        assertEquals("string", web.getJSONObject("headers").getJSONObject("additionalProperties").getString("type"))
+        val editRequired = JSONObject(SpokeTools.EDIT_FILE.parametersJson).getJSONArray("required")
+        assertEquals("old_string", editRequired.getString(1))
+        assertEquals("new_string", editRequired.getString(2))
         val signatures = SpokeTools.CATALOG.map { it.compactSignature }
         assertEquals(signatures.size, signatures.toSet().size)
         SpokeTools.CATALOG.forEach { tool ->

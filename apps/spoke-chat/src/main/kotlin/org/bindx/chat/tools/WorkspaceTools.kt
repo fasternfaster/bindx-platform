@@ -151,10 +151,10 @@ internal object WorkspaceTools {
     fun proposeEdit(root: WorkspaceEntry, arguments: String): WorkspacePlan = guardPlan {
         val path = pathOf(arguments)
         if (path.isEmpty()) return@guardPlan WorkspacePlan.Failed(fail("Say which file to edit."))
-        val old = SpokeToolRunner.stringField(arguments, "old")
+        val old = SpokeToolRunner.stringField(arguments, "old_string", "old_str", "old")
             ?: return@guardPlan WorkspacePlan.Failed(fail("Say the passage to replace."))
         if (old.isEmpty()) return@guardPlan WorkspacePlan.Failed(fail("Say the passage to replace."))
-        val replacement = SpokeToolRunner.stringField(arguments, "new")
+        val replacement = SpokeToolRunner.stringField(arguments, "new_string", "new_str", "new")
             ?: return@guardPlan WorkspacePlan.Failed(fail("Say the replacement text."))
         passageCap(old, replacement)?.let { return@guardPlan WorkspacePlan.Failed(fail(it)) }
         when (val located = locate(root, path)) {
@@ -168,9 +168,11 @@ internal object WorkspaceTools {
                         if (text.cut) {
                             return@guardPlan WorkspacePlan.Failed(fail("This file is longer than $READ_BYTES bytes."))
                         }
-                        val count = count(text.body, old)
-                        if (count == 0) return@guardPlan WorkspacePlan.Failed(fail("That passage is not in the file."))
-                        if (count > 1) {
+                        val passage = matchedPassage(text.body, old)
+                        if (passage.count == 0) {
+                            return@guardPlan WorkspacePlan.Failed(fail("That passage is not in the file."))
+                        }
+                        if (passage.count > 1) {
                             return@guardPlan WorkspacePlan.Failed(
                                 fail("That passage occurs more than once. Include more of the file."),
                             )
@@ -179,10 +181,10 @@ internal object WorkspaceTools {
                         WorkspacePlan.Ready(
                             WorkspaceProposal.Edit(
                                 path = shown,
-                                old = old,
+                                old = passage.text,
                                 replacement = replacement,
                                 detail = "Replaces one passage in $shown.",
-                                preview = "Old:\n${clip(old)}\n\nNew:\n${clip(replacement)}",
+                                preview = "Old:\n${clip(passage.text)}\n\nNew:\n${clip(replacement)}",
                             ),
                         )
                     }
@@ -351,6 +353,30 @@ internal object WorkspaceTools {
         val value = raw.toIntOrNull() ?: return ArgInt.Bad
         if (value < 1) return ArgInt.Bad
         return ArgInt.Ok(value)
+    }
+
+    private data class PassageMatch(val text: String, val count: Int)
+
+    private val READ_PREFIX = Regex("""^\d+\|""")
+
+    /**
+     * A read_file line is N|text. When the numbered copy is not itself in the file,
+     * and every line has that prefix, the prefix is not part of the passage.
+     */
+    private fun matchedPassage(body: String, raw: String): PassageMatch {
+        val direct = count(body, raw)
+        if (direct > 0) return PassageMatch(raw, direct)
+        val stripped = stripReadPrefixes(raw)
+        if (stripped.isNullOrEmpty()) return PassageMatch(raw, 0)
+        val strippedCount = count(body, stripped)
+        if (strippedCount == 0) return PassageMatch(raw, 0)
+        return PassageMatch(stripped, strippedCount)
+    }
+
+    private fun stripReadPrefixes(raw: String): String? {
+        val lines = raw.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+        if (lines.isEmpty() || lines.any { !READ_PREFIX.containsMatchIn(it) }) return null
+        return lines.joinToString("\n") { READ_PREFIX.replaceFirst(it, "") }
     }
 
     private fun count(text: String, needle: String): Int {

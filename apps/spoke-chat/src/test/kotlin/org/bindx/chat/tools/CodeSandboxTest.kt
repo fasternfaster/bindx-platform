@@ -258,6 +258,20 @@ class CodeSandboxTest {
         assertTrue(run.text.contains("from-disk"))
         assertTrue(run.text.contains("Wrote note.txt:\nchanged"))
         assertEquals("from-disk", note.text)
+        val opened = CodeEngines.run(
+            CodeJob(
+                CodeJob.JAVASCRIPT,
+                """
+                var text = open("note.txt").read();
+                console.log(text);
+                open("out.txt", "w").write(text.toUpperCase());
+                """.trimIndent(),
+                listOf(ScratchFile("note.txt", "hello")),
+            ),
+        )
+        assertFalse(opened.text, opened.error)
+        assertTrue(opened.text.contains("hello"))
+        assertTrue(opened.text.contains("Wrote out.txt:\nHELLO"))
     }
 
     @Test
@@ -344,6 +358,22 @@ class CodeSandboxTest {
         )
         assertFalse(scratch.error)
         assertTrue(scratch.text.contains("Wrote out.txt:\npy"))
+        val opened = CodeEngines.run(
+            CodeJob(
+                CodeJob.PYTHON,
+                """
+                with open("note.txt") as handle:
+                    text = handle.read()
+                print(text)
+                out = open("out.txt", "w")
+                out.write(text.upper())
+                """.trimIndent(),
+                listOf(ScratchFile("note.txt", "hello")),
+            ),
+        )
+        assertFalse(opened.text, opened.error)
+        assertTrue(opened.text.contains("hello"))
+        assertTrue(opened.text.contains("Wrote out.txt:\nHELLO"))
     }
 
     private fun manifestText(): String {

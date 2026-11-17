@@ -162,6 +162,42 @@ class WorkspaceToolsTest {
         val twice = WorkspaceTools.proposeEdit(root, """{"path":"twice.txt","old":"a","new":"b"}""")
         assertTrue(twice is WorkspacePlan.Failed)
         assertEquals("a a", (root.child("twice.txt") as MemoryEntry).text)
+
+        val aliased = WorkspaceTools.proposeEdit(
+            root,
+            """{"path":"a.txt","old_string":"there","new_string":"world"}""",
+        )
+        WorkspaceTools.apply(root, (aliased as WorkspacePlan.Ready).proposal)
+        assertEquals("hello world", note.text)
+        val short = WorkspaceTools.proposeEdit(
+            root,
+            """{"path":"a.txt","old_str":"world","new_str":"WORLD"}""",
+        )
+        WorkspaceTools.apply(root, (short as WorkspacePlan.Ready).proposal)
+        assertEquals("hello WORLD", note.text)
+    }
+
+    @Test
+    fun editStripsAReadFileLinePrefix() {
+        val root = folder("root")
+        val note = file(root, "a.txt", "hello\nworld")
+        val numbered = WorkspaceTools.proposeEdit(
+            root,
+            """{"path":"a.txt","old_string":"1|hello\n2|world","new_string":"done"}""",
+        )
+        val ready = numbered as WorkspacePlan.Ready
+        assertTrue(ready.proposal.preview.contains("hello\nworld"))
+        assertFalse(ready.proposal.preview.contains("1|hello"))
+        assertEquals("Updated a.txt.", WorkspaceTools.apply(root, ready.proposal).text)
+        assertEquals("done", note.text)
+
+        file(root, "b.txt", "hello\nworld")
+        val mixed = WorkspaceTools.proposeEdit(
+            root,
+            """{"path":"b.txt","old":"1|hello\nworld","new":"no"}""",
+        )
+        assertTrue(mixed is WorkspacePlan.Failed)
+        assertEquals("hello\nworld", (root.child("b.txt") as MemoryEntry).text)
     }
 
     @Test

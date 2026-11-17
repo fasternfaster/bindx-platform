@@ -123,13 +123,19 @@ internal object SpokeToolRunner {
         return run(facts)
     }
 
-    /** A string property of a JSON object, or null when the arguments are not that object. */
-    fun stringField(arguments: String, key: String): String? {
+    /**
+     * The first present string property, or null when the arguments are not that object.
+     * Later keys are aliases for the same value.
+     */
+    fun stringField(arguments: String, vararg keys: String): String? {
         val trimmed = arguments.trim()
         if (!trimmed.startsWith("{")) return null
         val obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: return null
-        if (!obj.has(key) || obj.isNull(key)) return null
-        return obj.optString(key)
+        for (key in keys) {
+            if (!obj.has(key) || obj.isNull(key)) continue
+            return obj.optString(key)
+        }
+        return null
     }
 }
 
