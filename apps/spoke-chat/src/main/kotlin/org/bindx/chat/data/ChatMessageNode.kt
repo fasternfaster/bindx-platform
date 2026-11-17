@@ -112,8 +112,9 @@ data class MessageNode(
     /** Tool calls this reply made, in order. Empty on older saved messages. */
     var toolRounds: List<ToolRound> = emptyList(),
     /**
-     * Wall clock of a reply that called tools, from the original send until the answer finishes.
-     * 0 when this reply made no tool call. [workStartedAtMs] is the same origin while the job runs.
+     * Wall clock of a reply that called tools, from this reply's start until it finishes.
+     * An ask ends that reply when the card is shown. 0 when this reply made no tool call.
+     * [workStartedAtMs] is the same origin while the job runs.
      */
     var workDurationMs: Long = 0L,
     /** Not persisted. 0 until the first tool call of this reply. */

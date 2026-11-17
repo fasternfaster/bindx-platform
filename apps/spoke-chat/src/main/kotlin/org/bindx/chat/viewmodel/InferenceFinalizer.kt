@@ -58,7 +58,24 @@ internal fun InferenceStream.recordStreamException(e: Exception) {
 internal fun InferenceStream.freezeWorkClock() {
     val started = aiNode.workStartedAtMs
     if (started <= 0L || aiNode.workDurationMs > 0L) return
-    aiNode.workDurationMs = (System.currentTimeMillis() - started).coerceAtLeast(1L)
+    aiNode.workDurationMs = askWorkedMs(started, startTime, System.currentTimeMillis())
+}
+
+/** Wall time of the assistant turn that just ended, at least 1 ms. */
+internal fun askWorkedMs(workStartedAtMs: Long, turnStartedAtMs: Long, nowMs: Long): Long {
+    val started = if (workStartedAtMs > 0L) workStartedAtMs else turnStartedAtMs
+    return (nowMs - started).coerceAtLeast(1L)
+}
+
+/** Ask the user ends this assistant turn. Working stops and reads Worked while the card is up. */
+internal fun InferenceStream.finishAskTurn() {
+    if (aiNode.workStartedAtMs == 0L) {
+        aiNode.workStartedAtMs = workOriginMs
+    }
+    freezeWorkClock()
+    aiNode.isGenerating = false
+    setGenerating(false)
+    onDisplayRefresh()
 }
 
 internal fun InferenceStream.applyUnsuccessfulTurn() {

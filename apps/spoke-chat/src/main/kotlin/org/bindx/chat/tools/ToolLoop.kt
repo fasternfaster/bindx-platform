@@ -102,6 +102,7 @@ internal object SpokeToolRunner {
             SpokeTools.WRITE_FILE.functionName,
             SpokeTools.EDIT_FILE.functionName,
             -> ToolRun(WorkspaceTools.NEEDS_CONFIRM, error = true)
+            SpokeTools.ASK_USER.functionName -> ToolRun(AskUser.NEEDS_ANSWER, error = true)
             else -> ToolRun("Unknown tool: $name", error = true)
         }
     }
@@ -198,6 +199,12 @@ internal object ToolRoundText {
     fun title(name: String): String =
         SpokeTools.CATALOG.firstOrNull { it.functionName == name }?.title ?: name
 
+    /** Done or Error. An unanswered ask shows neither, because the card is still up. */
+    fun statusMark(name: String, result: String, error: Boolean): String? {
+        if (name == SpokeTools.ASK_USER.functionName && result.isEmpty()) return null
+        return if (error) "Error" else "Done"
+    }
+
     fun summary(name: String, arguments: String): String = when (name) {
         SpokeTools.CLOCK.functionName -> "date, time, and time zone"
         SpokeTools.CALCULATOR.functionName -> oneLine(SpokeToolRunner.expressionOf(arguments))
@@ -209,6 +216,9 @@ internal object ToolRoundText {
         )
         SpokeTools.FORGET.functionName -> oneLine(
             SpokeToolRunner.stringField(arguments, "name").orEmpty().ifBlank { arguments },
+        )
+        SpokeTools.ASK_USER.functionName -> oneLine(
+            SpokeToolRunner.stringField(arguments, "question").orEmpty().ifBlank { arguments },
         )
         SpokeTools.WEB_SEARCH.functionName -> oneLine(
             SpokeToolRunner.stringField(arguments, "query").orEmpty().ifBlank { arguments },

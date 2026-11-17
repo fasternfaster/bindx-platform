@@ -49,6 +49,8 @@ fun ChatInputDock(
     isListening: Boolean,
     onMicClick: () -> Unit,
     isGenerating: Boolean,
+    /** Ask the user is waiting. The composer send answers that question. */
+    replyInComposer: Boolean = false,
     onSendClick: () -> Unit,
     onStopClick: () -> Unit,
     hasLocalVision: Boolean = true,
@@ -192,11 +194,12 @@ fun ChatInputDock(
             field = inputField,
             onFieldChange = onInputFieldChange,
             state = ComposerState(
-                idlePlaceholder = "Ask anything...",
+                idlePlaceholder = if (replyInComposer) "Or type your own answer" else "Ask anything...",
                 isGenerating = isGenerating,
                 isRecording = isDictating || isListening,
                 isTranscribing = isTranscribing,
                 hasStagedInput = attachments.isNotEmpty(),
+                replyInComposer = replyInComposer,
             ),
             onSend = onSendClick,
             onStop = onStopClick,

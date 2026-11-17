@@ -258,6 +258,7 @@ class SpokeToolsTest {
             "Recall all",
             "Recall item",
             "Forget",
+            "Ask the user",
             "Generate image",
             "Ask about a picture",
         ).forEach { title -> assertFalse(listed.contains(title)) }

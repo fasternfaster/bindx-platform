@@ -16,6 +16,7 @@ import org.bindx.chat.data.MessageNode
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolAudit
 import org.bindx.chat.tools.ToolLoop
+import org.bindx.chat.tools.ToolRoundText
 import org.bindx.chat.tools.ToolRun
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.client.BindXClient
@@ -120,6 +121,109 @@ class StreamInferenceCharacterizationTest {
         assertEquals(web.id, request.preferredModelId)
         assertTrue(request.allowWebApi)
         assertEquals("hi", harness.completed.single())
+    }
+
+    @Test
+    fun anAskAnswerIsAUserTurnAndWorkedStaysOnThatCall() {
+        val calls = """[{"id":"c1","name":"ask_user","arguments":"{\"question\":\"Tea or coffee?\",\"choices\":[\"Tea\",\"Coffee\"]}"}]"""
+        val harness = harness(
+            script(
+                InferenceEvent.Token("Which one?"),
+                InferenceEvent.Complete(
+                    finishReason = "STOP",
+                    promptTokens = 1,
+                    completionTokens = 1,
+                    durationMs = 20L,
+                    stats = InferenceStats(toolCallsJson = calls),
+                ),
+            ),
+            script(InferenceEvent.Token("Tea it is."), complete()),
+            askUser = true,
+        )
+        var frozen = 0L
+        var rowsWhileWaiting = 0
+        harness.coordinator.askUser = {
+            val ask = harness.tree.nodes.values.single { it.sender == "AI" && it.toolRounds.isNotEmpty() }
+            frozen = ask.workDurationMs
+            rowsWhileWaiting = harness.tree.getActiveDisplayThread().size
+            assertFalse(ask.isGenerating)
+            assertEquals("", ask.text)
+            assertEquals("Which one?", ask.toolRounds.single().preface)
+            assertEquals("", ask.toolRounds.single().result)
+            assertNull(ToolRoundText.statusMark(ask.toolRounds.single().name, "", false))
+            delay(150)
+            "Tea"
+        }
+        val ask = harness.run(prompt = "drink?")
+
+        assertEquals(2, rowsWhileWaiting)
+        assertTrue(frozen > 0L)
+        assertEquals(frozen, ask.workDurationMs)
+        assertEquals("", ask.text)
+        assertEquals("Tea", ask.toolRounds.single().result)
+        assertFalse(ask.toolRounds.single().error)
+        val selection = harness.tree.nodes[ask.childrenIds.single()]!!
+        assertEquals("USER", selection.sender)
+        assertEquals("Tea", selection.text)
+        val next = harness.tree.nodes[selection.childrenIds.single()]!!
+        assertEquals("AI", next.sender)
+        assertEquals("Tea it is.", next.text)
+        assertEquals(0L, next.workDurationMs)
+        assertEquals(0L, next.workStartedAtMs)
+        assertTrue(next.toolRounds.isEmpty())
+        val thread = harness.tree.getActiveDisplayThread()
+        assertEquals(listOf("USER", "AI", "USER", "AI"), thread.map { it.node.sender })
+        assertEquals("Tea", thread[2].node.text)
+        assertEquals(listOf("Tea it is."), harness.completed)
+        val followUp = harness.requests[1].prompt + harness.requests[1].chatMessagesJson.orEmpty()
+        assertTrue(followUp.contains("Tea"))
+        assertTrue(followUp.contains("ask_user"))
+    }
+
+    @Test
+    fun aToolAfterTheAskStartsANewWorkingTimer() {
+        val ask = """[{"id":"c1","name":"ask_user","arguments":"{\"question\":\"Tea or coffee?\",\"choices\":[\"Tea\",\"Coffee\"]}"}]"""
+        val calc = """[{"id":"c2","name":"calculator","arguments":"{\"expression\":\"2+2\"}"}]"""
+        val harness = harness(
+            script(
+                InferenceEvent.Complete(
+                    finishReason = "STOP",
+                    promptTokens = 1,
+                    completionTokens = 1,
+                    durationMs = 20L,
+                    stats = InferenceStats(toolCallsJson = ask),
+                ),
+            ),
+            script(
+                InferenceEvent.Complete(
+                    finishReason = "STOP",
+                    promptTokens = 1,
+                    completionTokens = 1,
+                    durationMs = 20L,
+                    stats = InferenceStats(toolCallsJson = calc),
+                ),
+            ),
+            script(InferenceEvent.Token("Four."), complete()),
+            askUser = true,
+        )
+        var frozen = 0L
+        harness.coordinator.askUser = {
+            val waiting = harness.tree.nodes.values.single { it.sender == "AI" }
+            frozen = waiting.workDurationMs
+            delay(150)
+            "Tea"
+        }
+        val asked = harness.run(prompt = "drink?")
+
+        assertEquals(frozen, asked.workDurationMs)
+        val selection = harness.tree.nodes[asked.childrenIds.single()]!!
+        assertEquals("USER", selection.sender)
+        val next = harness.tree.nodes[selection.childrenIds.single()]!!
+        assertEquals("Four.", next.text)
+        assertEquals("calculator", next.toolRounds.single().name)
+        assertTrue(next.workDurationMs > 0L)
+        assertTrue(next.workStartedAtMs - asked.workStartedAtMs >= 100L)
+        assertEquals("4", next.toolRounds.single().result)
     }
 
     @Test
@@ -755,14 +859,22 @@ class StreamInferenceCharacterizationTest {
         if (end != null) throw end
     }
 
-    private fun harness(vararg scripts: Flow<InferenceEvent>, maxRounds: Int = SpokeTools.DEFAULT_MAX_ROUNDS): Harness {
-        val ctx = if (maxRounds == SpokeTools.DEFAULT_MAX_ROUNDS) {
+    private fun harness(
+        vararg scripts: Flow<InferenceEvent>,
+        maxRounds: Int = SpokeTools.DEFAULT_MAX_ROUNDS,
+        askUser: Boolean = false,
+    ): Harness {
+        val customRounds = maxRounds != SpokeTools.DEFAULT_MAX_ROUNDS
+        val ctx = if (!customRounds && !askUser) {
             context
         } else {
             SpokeStreamContext(
-                tempFolder.newFolder("rounds-$maxRounds"),
-                ints = mapOf(SpokeTools.KEY_MAX_ROUNDS to maxRounds),
-                bools = mapOf(SpokeTools.KEY_MASTER to true),
+                tempFolder.newFolder("rounds-$maxRounds-ask-$askUser"),
+                ints = if (customRounds) mapOf(SpokeTools.KEY_MAX_ROUNDS to maxRounds) else emptyMap(),
+                bools = buildMap {
+                    put(SpokeTools.KEY_MASTER, true)
+                    if (askUser) put(SpokeTools.KEY_ASK_USER, true)
+                },
             )
         }
         val bound = if (ctx === context) client else BindXClient(ctx, service)

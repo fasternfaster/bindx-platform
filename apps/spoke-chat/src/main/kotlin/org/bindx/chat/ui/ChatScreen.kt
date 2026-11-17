@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
+import org.bindx.chat.tools.AskUser
+import org.bindx.chat.tools.ComposerDuringAsk
 import org.bindx.chat.tools.PictureTools
 import org.bindx.chat.ui.components.*
 import org.bindx.chat.ui.statuschrome.rememberSpokeParkingSlots
@@ -211,11 +213,17 @@ fun ChatScreen(
                     bottomBar = {
                         Column(modifier = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
                         val pendingWorkspace = viewModel.pendingWorkspace
+                        val pendingAsk = viewModel.pendingAsk
                         if (pendingWorkspace != null) {
                             WorkspaceConfirmCard(
                                 proposal = pendingWorkspace,
                                 onAllow = { viewModel.allowWorkspaceChange() },
                                 onDecline = { viewModel.declineWorkspaceChange() },
+                            )
+                        } else if (pendingAsk != null) {
+                            AskUserCard(
+                                prompt = pendingAsk,
+                                onChoose = { viewModel.chooseAsk(it) },
                             )
                         }
                         ChatInputDock(
@@ -251,11 +259,21 @@ fun ChatScreen(
                             isListening = viewModel.isListening,
                             onMicClick = onMicClick,
                             isGenerating = viewModel.isGenerating,
+                            replyInComposer = viewModel.pendingAsk != null,
                             onSendClick = {
-                                val prompt = viewModel.composerText.trim()
-                                if (prompt.isNotBlank() || viewModel.pendingAttachments.isNotEmpty()) {
-                                    viewModel.updateComposerText("")
-                                    viewModel.sendMessage(prompt)
+                                when (val send = AskUser.composerSend(viewModel.pendingAsk != null, viewModel.composerText)) {
+                                    is ComposerDuringAsk.Answer -> {
+                                        viewModel.updateComposerText("")
+                                        viewModel.chooseAsk(send.text)
+                                    }
+                                    ComposerDuringAsk.Ignore -> Unit
+                                    ComposerDuringAsk.NotAsking -> {
+                                        val prompt = viewModel.composerText.trim()
+                                        if (prompt.isNotBlank() || viewModel.pendingAttachments.isNotEmpty()) {
+                                            viewModel.updateComposerText("")
+                                            viewModel.sendMessage(prompt)
+                                        }
+                                    }
                                 }
                             },
                             onStopClick = { viewModel.stopGeneration() },

@@ -11,6 +11,7 @@ internal enum class SpokeToolId {
     RECALL_ALL,
     RECALL_ITEM,
     FORGET,
+    ASK_USER,
     WEB_SEARCH,
     OPEN_PAGE,
     WEB_REQUEST,
@@ -36,7 +37,7 @@ internal enum class ToolboxCategory(val title: String) {
  * Saved Tools section. The master switch defaults off, so a turn sends no schemas
  * until the user turns tools on. Clock, Calculator, and Search this chat default on
  * and are offered only while the master switch is on. Remember, Recall all, and
- * Recall item default off. Generate image and Ask about a picture default off.
+ * Recall item default off. Ask the user defaults off. Generate image and Ask about a picture default off.
  * List folder, Read file, Search in files, Write file, and Edit file default off
  * and stay off until a workspace folder is chosen.
  * JavaScript and Python default off. They run in an isolated process with no network.
@@ -55,6 +56,7 @@ data class SpokeToolSettings(
     val recallAll: Boolean = false,
     val recallItem: Boolean = false,
     val forget: Boolean = false,
+    val askUser: Boolean = false,
     val webAccess: Boolean = false,
     val webAccessExplained: Boolean = false,
     val webSearch: Boolean = false,
@@ -124,6 +126,7 @@ internal object SpokeTools {
     const val KEY_RECALL_ALL = "tools_recall_all"
     const val KEY_RECALL_ITEM = "tools_recall_item"
     const val KEY_FORGET = "tools_forget"
+    const val KEY_ASK_USER = "tools_ask_user"
     const val KEY_WEB_ACCESS = "tools_web_access"
     const val KEY_WEB_ACCESS_EXPLAINED = "tools_web_access_explained"
     const val KEY_WEB_SEARCH = "tools_web_search"
@@ -252,6 +255,19 @@ internal object SpokeTools {
         touches = "Removes one row from the saved-fact file. Does not change the chat.",
         leavesPhone = false,
         parametersJson = """{"type":"object","properties":{"name":{"type":"string","description":"The label of the fact to delete."}},"required":["name"]}""",
+        defaultEnabled = false,
+    )
+
+    val ASK_USER = SpokeTool(
+        id = SpokeToolId.ASK_USER,
+        title = "Ask the user",
+        functionName = "ask_user",
+        userDescription = "Shows one question and two to five choices on a card above the composer. The reply waits until you pick a choice, or type your own answer in the composer and send it. Your choice appears as your message, and that call ends the assistant turn. A question is at most ${AskUser.QUESTION_CAP} characters. A choice is at most ${AskUser.CHOICE_CAP} characters.",
+        modelDescription = "Asks the user one question of at most ${AskUser.QUESTION_CAP} characters. choices is two to five labels, each at most ${AskUser.CHOICE_CAP} characters. The result is the label the user picks, or the answer they type when none of the labels fits.",
+        compactSignature = "ask_user(question, choices)",
+        touches = "Shows a card in this chat. Changes nothing else.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"question":{"type":"string","description":"The question shown to the user."},"choices":{"type":"array","minItems":${AskUser.MIN_CHOICES},"maxItems":${AskUser.MAX_CHOICES},"items":{"type":"string"},"description":"Two to five short labels. The result is the label the user picks, or their own answer when none fits."}},"required":["question","choices"]}""",
         defaultEnabled = false,
     )
 
@@ -425,6 +441,7 @@ internal object SpokeTools {
         RECALL_ALL,
         RECALL_ITEM,
         FORGET,
+        ASK_USER,
         GENERATE_IMAGE,
         ASK_PICTURE,
         RUN_JAVASCRIPT,
@@ -645,6 +662,7 @@ internal object SpokeTools {
         SpokeToolId.RECALL_ALL -> settings.recallAll
         SpokeToolId.RECALL_ITEM -> settings.recallItem
         SpokeToolId.FORGET -> settings.forget
+        SpokeToolId.ASK_USER -> settings.askUser
         SpokeToolId.WEB_SEARCH -> settings.webSearch
         SpokeToolId.OPEN_PAGE -> settings.openPage
         SpokeToolId.WEB_REQUEST -> settings.webRequest
@@ -667,6 +685,7 @@ internal object SpokeTools {
         SpokeToolId.RECALL_ALL -> settings.recallAll
         SpokeToolId.RECALL_ITEM -> settings.recallItem
         SpokeToolId.FORGET -> settings.forget
+        SpokeToolId.ASK_USER -> settings.askUser
         SpokeToolId.WEB_SEARCH -> settings.webAccess && settings.webSearch
         SpokeToolId.OPEN_PAGE -> settings.webAccess && settings.openPage
         SpokeToolId.WEB_REQUEST -> settings.webAccess && settings.webRequest
@@ -693,6 +712,7 @@ internal object SpokeTools {
             SpokeToolId.RECALL_ALL -> settings.copy(recallAll = enabled)
             SpokeToolId.RECALL_ITEM -> settings.copy(recallItem = enabled)
             SpokeToolId.FORGET -> settings.copy(forget = enabled)
+            SpokeToolId.ASK_USER -> settings.copy(askUser = enabled)
             SpokeToolId.WEB_SEARCH -> settings.copy(webSearch = enabled)
             SpokeToolId.OPEN_PAGE -> settings.copy(openPage = enabled)
             SpokeToolId.WEB_REQUEST -> settings.copy(webRequest = enabled)
@@ -718,6 +738,7 @@ internal object SpokeTools {
             recallAll = prefs.getBoolean(KEY_RECALL_ALL, false),
             recallItem = prefs.getBoolean(KEY_RECALL_ITEM, false),
             forget = prefs.getBoolean(KEY_FORGET, false),
+            askUser = prefs.getBoolean(KEY_ASK_USER, false),
             webAccess = prefs.getBoolean(KEY_WEB_ACCESS, false),
             webAccessExplained = prefs.getBoolean(KEY_WEB_ACCESS_EXPLAINED, false),
             webSearch = prefs.getBoolean(KEY_WEB_SEARCH, false),
@@ -752,6 +773,7 @@ internal object SpokeTools {
             .putBoolean(KEY_RECALL_ALL, next.recallAll)
             .putBoolean(KEY_RECALL_ITEM, next.recallItem)
             .putBoolean(KEY_FORGET, next.forget)
+            .putBoolean(KEY_ASK_USER, next.askUser)
             .putBoolean(KEY_WEB_ACCESS, next.webAccess)
             .putBoolean(KEY_WEB_ACCESS_EXPLAINED, next.webAccessExplained)
             .putBoolean(KEY_WEB_SEARCH, next.webSearch)

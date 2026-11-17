@@ -53,7 +53,7 @@ import org.bindx.runtime.common.stats.TurnPhases
 internal class InferenceStream(
     turn: RoutedTurn,
     val conversationTree: ConversationTree,
-    val prompt: String,
+    var prompt: String,
     val startTime: Long,
     val context: Context,
     val setGenerating: (Boolean) -> Unit,
@@ -68,7 +68,15 @@ internal class InferenceStream(
     val onContextTokens: ((Int) -> Unit)?,
     val onAudioChunk: ((ByteArray, Int) -> Unit)? = null,
 ) {
-    val aiNode = turn.aiNode
+    /** The assistant node this stream opened on. A later ask answer continues on a new node. */
+    private val openedAiNode = turn.aiNode
+    var aiNode = openedAiNode
+
+    /**
+     * When the first tool call of this reply started the Working clock.
+     * An ask answer starts a new reply, so that clock begins when the user answers.
+     */
+    var workOriginMs: Long = startTime
     val chosenTextModel = turn.chosenTextModel
     val chosenModel = turn.chosenModel
     val isImageGen = turn.isImageGen
@@ -242,7 +250,7 @@ internal class InferenceStream(
                 clockEnabled = clockEnabled,
             )
         }
-        val flatPrompt = if (messagesJson == null) {
+        val flatPrompt = if (messagesJson == null && aiNode.id == openedAiNode.id) {
             cleanedPrompt
         } else {
             buildFullContextPrompt(conversationTree, aiNode.id, prompt, modelSystem, clockEnabled)

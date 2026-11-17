@@ -38,6 +38,7 @@ import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.ui.statuschrome.ParkingModality
+import org.bindx.chat.tools.AskUserPrompt
 import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
 import org.bindx.chat.tools.RememberedFacts
@@ -269,7 +270,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val modelPreload = ModelPreloadRunner(
         scope = { viewModelScope },
         client = { hubCoordinator.hubClient },
-        busy = { isGenerating },
+        busy = { isGenerating || inferenceCoordinator.awaitingUser },
         onStatus = { code, detail ->
             hubParkingPhases = applyVoiceHubStatus(
                 hubParkingPhases,
@@ -378,6 +379,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         private set
     private var workspaceDecision: CompletableDeferred<Boolean>? = null
         private set
+    internal var pendingAsk: AskUserPrompt? by mutableStateOf(null)
+        private set
+    private var askDecision: CompletableDeferred<String?>? = null
+        private set
 
     /** False only when the selected on-device model cannot call tools. Cloud and LiteRT stay enabled. */
     var toolsSupported: Boolean by mutableStateOf(true)
@@ -472,6 +477,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         inferenceCoordinator.confirmWorkspace = { proposal -> awaitWorkspaceConfirm(proposal) }
+        inferenceCoordinator.askUser = { prompt -> awaitAskUser(prompt) }
+        inferenceCoordinator.onAskSettled = { pendingAsk = null }
         voiceCoordinator.bindSelectedTtsVoice { hubCoordinator.preferredTtsVoice }
         showMetrics = prefs.getBoolean("show_metrics", false)
         backgroundAnimations = prefs.getBoolean("background_animations", true)
@@ -1109,6 +1116,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun declineWorkspaceChange() {
         workspaceDecision?.complete(false)
+    }
+
+    fun chooseAsk(label: String) {
+        askDecision?.complete(label)
+    }
+
+    internal suspend fun awaitAskUser(prompt: AskUserPrompt): String? {
+        val gate = CompletableDeferred<String?>()
+        withContext(Dispatchers.Main) {
+            askDecision = gate
+            pendingAsk = prompt
+        }
+        return try {
+            gate.await()
+        } finally {
+            withContext(NonCancellable + Dispatchers.Main) {
+                if (askDecision === gate) {
+                    askDecision = null
+                    // A real choice stays on the card until the user message is on the thread.
+                    if (!gate.isCompleted) pendingAsk = null
+                }
+            }
+        }
     }
 
     internal suspend fun awaitWorkspaceConfirm(proposal: WorkspaceProposal): Boolean {

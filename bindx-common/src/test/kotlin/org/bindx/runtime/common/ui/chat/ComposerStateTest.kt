@@ -46,6 +46,9 @@ class ComposerStateTest {
         assertTrue(idle.canSend("hi"))
         assertTrue(idle.copy(hasStagedInput = true).canSend(""))
         assertFalse(idle.copy(isGenerating = true).canSend("hi"))
+        assertTrue(idle.copy(isGenerating = true, replyInComposer = true).canSend("hi"))
+        assertFalse(idle.copy(isGenerating = true, replyInComposer = true).canSend("  "))
+        assertFalse(idle.copy(isGenerating = true, replyInComposer = true, hasStagedInput = true).canSend(""))
         assertFalse(idle.copy(isRecording = true).canSend("hi"))
         assertFalse(idle.copy(isTranscribing = true).canSend("hi"))
     }

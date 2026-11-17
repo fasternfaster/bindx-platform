@@ -318,6 +318,7 @@ class InferenceOrchestrator(
         autoSpeakThinking: Boolean,
     ) {
         val effectiveSystemPrompt = promptProvider()
+        fun replyNodeId(): String = inferenceCoordinator.replyNodeId ?: aiNodeId
 
         inferenceCoordinator.streamInference(
             scope = scope,
@@ -336,7 +337,7 @@ class InferenceOrchestrator(
                 if (autoSpeakThinking && !voiceMode) {
                     val sentences = autoSpeakThinkingBuffer.append(delta)
                     for (s in sentences) {
-                        enqueueVoiceAnswerSentence(aiNodeId, s, onTtsPlayingNodeChanged)
+                        enqueueVoiceAnswerSentence(replyNodeId(), s, onTtsPlayingNodeChanged)
                     }
                 }
             },
@@ -344,12 +345,12 @@ class InferenceOrchestrator(
                 if (autoSpeakThinking && !voiceMode) {
                     val thinkTail = autoSpeakThinkingBuffer.flush()
                     if (thinkTail.isNotBlank()) {
-                        enqueueVoiceAnswerSentence(aiNodeId, thinkTail, onTtsPlayingNodeChanged)
+                        enqueueVoiceAnswerSentence(replyNodeId(), thinkTail, onTtsPlayingNodeChanged)
                     }
                 }
-                val followedSentences = liveReplySpeak.onDelta(aiNodeId, delta)
+                val followedSentences = liveReplySpeak.onDelta(replyNodeId(), delta)
                 if (followedSentences != null) {
-                    for (s in followedSentences) enqueueVoiceAnswerSentence(aiNodeId, s, onTtsPlayingNodeChanged)
+                    for (s in followedSentences) enqueueVoiceAnswerSentence(replyNodeId(), s, onTtsPlayingNodeChanged)
                     return@streamInference
                 }
                 val streamNow: Boolean =
@@ -358,14 +359,14 @@ class InferenceOrchestrator(
                 val sentences: List<String> = streamingSentenceBuffer.append(delta)
                 for (raw in sentences) {
                     val toSpeak: List<String> = if (voiceMode) voiceAnswerGate.accept(raw) else listOf(raw)
-                    for (s in toSpeak) enqueueVoiceAnswerSentence(aiNodeId, s, onTtsPlayingNodeChanged)
+                    for (s in toSpeak) enqueueVoiceAnswerSentence(replyNodeId(), s, onTtsPlayingNodeChanged)
                 }
             },
             onThinkingActiveChanged = { active: Boolean ->
                 if (!active && autoSpeakThinking && !voiceMode) {
                     val thinkTail = autoSpeakThinkingBuffer.flush()
                     if (thinkTail.isNotBlank()) {
-                        enqueueVoiceAnswerSentence(aiNodeId, thinkTail, onTtsPlayingNodeChanged)
+                        enqueueVoiceAnswerSentence(replyNodeId(), thinkTail, onTtsPlayingNodeChanged)
                     }
                 }
                 if (!voiceCoordinator.showVoiceOverlay) return@streamInference
@@ -432,7 +433,7 @@ class InferenceOrchestrator(
                     "SPOKE_TURN_FAILED code=$code connection=${hubClient.connectionState} message='$message'",
                 )
                 onSessionSave()
-                closeLiveReplySpeak(aiNodeId)
+                closeLiveReplySpeak(replyNodeId())
                 autoSpeakThinkingBuffer.reset()
                 streamingSentenceBuffer.reset()
                 if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.onBindXInferenceFailed(message)
@@ -447,7 +448,7 @@ class InferenceOrchestrator(
             onHubParkingStatus = onHubParkingStatus,
             onContextTokens = onContextTokens,
             onAudioChunk = { pcm, sampleRate ->
-                onTtsPlayingNodeChanged(aiNodeId)
+                onTtsPlayingNodeChanged(replyNodeId())
                 voiceCoordinator.pushLivePcm(sampleRate, pcm)
             },
         )

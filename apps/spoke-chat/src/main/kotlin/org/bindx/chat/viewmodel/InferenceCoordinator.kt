@@ -21,7 +21,11 @@ import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.components.beginBubbleLoad
 import org.bindx.chat.ui.components.pauseGenerationClock
 import org.bindx.chat.sandbox.IsolatedCodeSandbox
+import org.bindx.chat.tools.AskUser
+import org.bindx.chat.tools.AskUserPlan
+import org.bindx.chat.tools.AskUserPrompt
 import org.bindx.chat.tools.ChatSearch
+import org.bindx.chat.tools.ParsedToolCall
 import org.bindx.chat.tools.PictureTools
 import org.bindx.chat.tools.RememberedFacts
 import org.bindx.chat.tools.SafWorkspace
@@ -53,6 +57,18 @@ open class InferenceCoordinator(internal val context: Context) {
 
     /** The chat screen completes this when the user allows or declines a write. */
     internal var confirmWorkspace: suspend (WorkspaceProposal) -> Boolean = { false }
+
+    /** The chat screen completes this with the chosen label, or null when the user declines. */
+    internal var askUser: suspend (AskUserPrompt) -> String? = { null }
+
+    /** Clears the ask card after the choice is on the thread. The card stays up until then. */
+    internal var onAskSettled: () -> Unit = {}
+
+    /** The assistant node voice should follow. An ask answer moves this to the next reply. */
+    internal var replyNodeId: String? = null
+
+    /** True while the ask card is up, so ending that turn does not start a model preload. */
+    internal var awaitingUser: Boolean = false
 
     fun cancelActiveJob() {
         activeJob?.cancel()
@@ -133,6 +149,7 @@ open class InferenceCoordinator(internal val context: Context) {
         onAudioChunk: ((ByteArray, Int) -> Unit)? = null,
     ) {
         val startTime = System.currentTimeMillis()
+        replyNodeId = aiNodeId
         val spokePrefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
         val clockEnabled = PromptCoordinator.includeTime(spokePrefs)
         val systemForModel = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME))
@@ -229,7 +246,7 @@ open class InferenceCoordinator(internal val context: Context) {
                             setGenerating(true)
                             delay(LlmRetryPolicy.delayMsBeforeRetry(retryIndex))
                         }
-                        stream.prepareAttempt(conversationTree, aiNodeId)
+                        stream.prepareAttempt(conversationTree, stream.aiNode.id)
                         stream.prepareRequest(answerOnly)
                         val idleTimeoutMs = SpokeTurnWatch.idleTimeoutMs(stream.effectiveModality)
                         try {
@@ -272,7 +289,7 @@ open class InferenceCoordinator(internal val context: Context) {
                             val roundPrefillMs = stream.aiNode.prefillMs
                             val roundPromptTokens = stream.aiNode.promptTokens
                             if (stream.aiNode.workStartedAtMs == 0L) {
-                                stream.aiNode.workStartedAtMs = stream.startTime
+                                stream.aiNode.workStartedAtMs = stream.workOriginMs
                             }
                             stream.aiNode.pauseGenerationClock()
                             stream.onDisplayRefresh()
@@ -281,7 +298,38 @@ open class InferenceCoordinator(internal val context: Context) {
                                 stream.onDisplayRefresh()
                             }
                             val startedAt = System.currentTimeMillis()
-                            val outcome = when (decision.call.name) {
+                            val askFollow = if (decision.call.name == SpokeTools.ASK_USER.functionName) {
+                                askTheUser(
+                                    stream = stream,
+                                    client = client,
+                                    tree = conversationTree,
+                                    call = decision.call,
+                                    executed = executed,
+                                    thinking = thinking,
+                                    roundGenMs = roundGenMs,
+                                    roundTps = roundTps,
+                                    roundCompletion = roundCompletion,
+                                    roundPrefillMs = roundPrefillMs,
+                                    roundPromptTokens = roundPromptTokens,
+                                    roundLoadMs = roundLoadMs,
+                                    startedAt = startedAt,
+                                )
+                            } else {
+                                null
+                            }
+                            when (askFollow) {
+                                AskFollowUp.Continued -> {
+                                    // The choice is a new user turn. The next reply has its own tool budget.
+                                    executed = 0
+                                    answerOnly = false
+                                    continue
+                                }
+                                AskFollowUp.Ended -> break
+                                else -> Unit
+                            }
+                            val outcome = if (askFollow is AskFollowUp.SameTurn) {
+                                askFollow.run
+                            } else when (decision.call.name) {
                                 SpokeTools.GENERATE_IMAGE.functionName -> {
                                     val imageModel = PictureTools.imageModel(availableModels, selectedImageGenModelId)
                                     if (imageModel == null) {
@@ -308,7 +356,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                     model = PictureTools.visionModel(availableModels, selectedVisionModelId),
                                     arguments = decision.call.arguments,
                                     tree = conversationTree,
-                                    aiNodeId = aiNodeId,
+                                    aiNodeId = stream.aiNode.id,
                                     onActiveInferenceModality = onActiveInferenceModality,
                                     onHubParkingStatus = onHubParkingStatus,
                                 )
@@ -320,7 +368,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                         decision.call.name,
                                         decision.call.arguments,
                                         ToolTurnContext(
-                                            turns = ChatSearch.earlierTurns(conversationTree, aiNodeId),
+                                            turns = ChatSearch.earlierTurns(conversationTree, stream.aiNode.id),
                                             facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
                                             cancelled = { !isActive },
                                             workspace = openWorkspace(),
@@ -391,6 +439,99 @@ open class InferenceCoordinator(internal val context: Context) {
         }
     }
 
+    private suspend fun askTheUser(
+        stream: InferenceStream,
+        client: BindXClient,
+        tree: ConversationTree,
+        call: ParsedToolCall,
+        executed: Int,
+        thinking: String,
+        roundGenMs: Long,
+        roundTps: Float,
+        roundCompletion: Int,
+        roundPrefillMs: Long,
+        roundPromptTokens: Int,
+        roundLoadMs: Long,
+        startedAt: Long,
+    ): AskFollowUp {
+        val prompt = when (val plan = AskUser.propose(call.arguments)) {
+            is AskUserPlan.Failed -> return AskFollowUp.SameTurn(plan.run)
+            is AskUserPlan.Ready -> plan.prompt
+        }
+        val roundId = if (call.id.isBlank() || stream.aiNode.toolRounds.any { it.id == call.id }) {
+            "call-$executed"
+        } else {
+            call.id
+        }
+        val pending = ToolRound(
+            id = roundId,
+            name = call.name,
+            arguments = call.arguments,
+            result = "",
+            error = false,
+            preface = stream.textBuffer.toString().trim(),
+            thinking = thinking,
+            genMs = roundGenMs,
+            tokensPerSec = roundTps,
+            completionTokens = roundCompletion,
+            prefillMs = roundPrefillMs,
+            promptTokens = roundPromptTokens,
+            loadMs = roundLoadMs,
+        )
+        stream.textBuffer.clear()
+        stream.thinkingBuffer.clear()
+        stream.aiNode.text = ""
+        stream.aiNode.thinkingText = null
+        stream.onVoiceTranscriptUpdated("")
+        stream.aiNode.toolRounds = stream.aiNode.toolRounds + pending
+        stream.finishAskTurn()
+        awaitingUser = true
+        return try {
+            val outcome = AskUser.answer(prompt, askUser)
+            val asked = stream.aiNode
+            asked.toolRounds = asked.toolRounds.dropLast(1) + pending.copy(
+                result = outcome.text,
+                error = outcome.error,
+            )
+            val durationMs = System.currentTimeMillis() - startedAt
+            withContext(Dispatchers.IO) {
+                recordToolAudit(
+                    client = client,
+                    sessionId = tree.auditSessionId,
+                    parentSessionId = tree.parentSessionId,
+                    branchId = tree.branchId,
+                    name = call.name,
+                    arguments = call.arguments,
+                    outcome = outcome,
+                    durationMs = durationMs,
+                    timestampMs = startedAt,
+                )
+            }
+            if (!outcome.error) stream.openUserTurn(outcome.text)
+            replyNodeId = stream.aiNode.id
+            onAskSettled()
+            stream.onDisplayRefresh()
+            if (outcome.error) AskFollowUp.Ended else AskFollowUp.Continued
+        } finally {
+            awaitingUser = false
+        }
+    }
+
+    /** The choice is a user message. The next assistant reply starts with a fresh Working clock. */
+    private fun InferenceStream.openUserTurn(answer: String) {
+        val asked = aiNode
+        val user = conversationTree.appendChild(asked.id, "USER", answer)
+        val next = conversationTree.appendChild(user.id, "AI", "", route = asked.route)
+        val now = System.currentTimeMillis()
+        next.isGenerating = true
+        next.beginBubbleLoad(now)
+        aiNode = next
+        prompt = answer
+        workOriginMs = now
+        setGenerating(true)
+        onDisplayRefresh()
+    }
+
     private suspend fun runWorkspaceChange(name: String, arguments: String): ToolRun {
         val root = withContext(Dispatchers.IO) { openWorkspace() }
             ?: return ToolRun(WorkspaceTools.NO_FOLDER, error = true)
@@ -418,5 +559,11 @@ open class InferenceCoordinator(internal val context: Context) {
     private fun openWorkspace(): WorkspaceEntry? {
         val prefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
         return SafWorkspace.open(context, SpokeTools.read(prefs).workspaceUri)
+    }
+
+    private sealed class AskFollowUp {
+        data class SameTurn(val run: ToolRun) : AskFollowUp()
+        data object Continued : AskFollowUp()
+        data object Ended : AskFollowUp()
     }
 }

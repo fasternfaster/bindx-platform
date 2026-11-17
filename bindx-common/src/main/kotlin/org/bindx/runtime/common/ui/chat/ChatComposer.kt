@@ -83,6 +83,8 @@ data class ComposerState(
     val isTranscribing: Boolean = false,
     /** Attachments, image chips or audio clips staged for the next send. */
     val hasStagedInput: Boolean = false,
+    /** Ask the user is waiting. Send stays available so the composer text can answer it. */
+    val replyInComposer: Boolean = false,
 ) {
     /** The field's hint; never a recording or transcribing status. */
     val placeholder: String get() = idlePlaceholder
@@ -106,7 +108,12 @@ data class ComposerState(
     /** The scrolling graph shows only while the mic records. */
     val showsWaveform: Boolean get() = isRecording && !isTranscribing
 
-    fun canSend(text: String): Boolean = !isGenerating && !isRecording && !isTranscribing && (text.isNotBlank() || hasStagedInput)
+    fun canSend(text: String): Boolean {
+        if (isRecording || isTranscribing) return false
+        if (isGenerating && !replyInComposer) return false
+        if (replyInComposer) return text.isNotBlank()
+        return text.isNotBlank() || hasStagedInput
+    }
 
     companion object {
         const val TRANSCRIBING_STATUS = "Transcribing, tap to cancel"
@@ -246,6 +253,23 @@ fun ChatComposer(
                         modifier = Modifier.padding(start = 4.dp),
                     ) {
                         if (mic != null) ComposerMicButton(mic, state)
+                        if (state.replyInComposer) {
+                            IconButton(
+                                onClick = onSend,
+                                enabled = sendable,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(if (sendable) accent else Color(0xFF2A2A2A)),
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = "Send",
+                                    tint = if (sendable) accentContent else Color(0xFF616161),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                         if (state.isGenerating) {
                             IconButton(
                                 onClick = onStop,
@@ -253,7 +277,7 @@ fun ChatComposer(
                             ) {
                                 Icon(Icons.Default.Stop, contentDescription = "Stop", tint = Color(0xFFFF5252), modifier = Modifier.size(20.dp))
                             }
-                        } else {
+                        } else if (!state.replyInComposer) {
                             IconButton(
                                 onClick = onSend,
                                 enabled = sendable,

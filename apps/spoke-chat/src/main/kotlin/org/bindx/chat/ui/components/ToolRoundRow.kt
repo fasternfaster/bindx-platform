@@ -70,7 +70,7 @@ internal fun ToolRoundBlock(
         )
     }
     var expanded by remember(round.id) { mutableStateOf(false) }
-    val mark = if (round.error) "Error" else "Done"
+    val mark = ToolRoundText.statusMark(round.name, round.result, round.error)
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         Row(
             modifier = Modifier
@@ -101,12 +101,14 @@ internal fun ToolRoundBlock(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = mark,
-                color = if (round.error) Color(0xFFFF8A80) else Color(0xFF81C784),
-                fontSize = 12.sp,
-            )
+            if (mark != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = mark,
+                    color = if (round.error) Color(0xFFFF8A80) else Color(0xFF81C784),
+                    fontSize = 12.sp,
+                )
+            }
         }
         if (expanded) {
             if (round.arguments.isNotBlank()) {
