@@ -1,0 +1,116 @@
+package org.bindx.chat.tools
+
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionURI
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.text.TextPosition
+
+/**
+ * One PDF page becomes a heading, then its text, then one line per URI link.
+ * A link keeps `anchor (url)` when the annotation covers different text, and the URL alone otherwise.
+ * Encrypted PDFs fail here: BouncyCastle is not packaged.
+ */
+internal object PdfText {
+    fun extract(bytes: ByteArray): String {
+        PDDocument.load(bytes).use { document ->
+            val count = document.numberOfPages
+            if (count == 0) return ""
+            val pages = ArrayList<String>(count)
+            for (index in 0 until count) {
+                pages.add(pageText(document, document.getPage(index), index + 1))
+            }
+            return pages.joinToString("\n")
+        }
+    }
+
+    private fun pageText(document: PDDocument, page: PDPage, pageNo: Int): String {
+        val stripper = PageGlyphs()
+        stripper.startPage = pageNo
+        stripper.endPage = pageNo
+        stripper.sortByPosition = true
+        stripper.setShouldSeparateByBeads(false)
+        val body = lines(stripper.getText(document))
+        val links = linkLines(page, stripper.positions)
+        return buildString {
+            append("# Page ")
+            append(pageNo)
+            if (body.isNotEmpty()) {
+                append('\n')
+                append(body)
+            }
+            for (link in links) {
+                append('\n')
+                append(link)
+            }
+        }
+    }
+
+    /** URI annotations only. A GoTo stays out because the words are already in the page text. */
+    private fun linkLines(page: PDPage, positions: List<TextPosition>): List<String> {
+        val lines = ArrayList<String>()
+        for (annotation in page.annotations) {
+            if (annotation !is PDAnnotationLink) continue
+            val action = annotation.action
+            if (action !is PDActionURI) continue
+            val url = action.uri?.trim().orEmpty()
+            if (url.isEmpty()) continue
+            val anchor = anchor(page, annotation.rectangle, positions)
+            lines.add(if (anchor.isEmpty() || anchor == url) url else "$anchor ($url)")
+        }
+        return lines
+    }
+
+    /**
+     * [TextPosition.getX] and [TextPosition.getY] are crop-box coordinates with the origin at the top.
+     * A PDF rectangle has its origin at the bottom. A rotated page keeps the URL and skips the anchor.
+     */
+    private fun anchor(page: PDPage, rect: PDRectangle?, positions: List<TextPosition>): String {
+        if (rect == null || page.rotation != 0 || positions.isEmpty()) return ""
+        val box = page.cropBox
+        val left = rect.lowerLeftX - box.lowerLeftX
+        val right = rect.upperRightX - box.lowerLeftX
+        val top = box.upperRightY - rect.upperRightY
+        val bottom = box.upperRightY - rect.lowerLeftY
+        if (right <= left || bottom <= top) return ""
+        val hits = positions.filter { pos ->
+            val x = pos.x
+            val y = pos.y
+            x >= left && x < right && y >= top && y < bottom && pos.unicode.isNotEmpty()
+        }.sortedWith(compareBy({ it.y }, { it.x }))
+        if (hits.isEmpty()) return ""
+        val text = StringBuilder()
+        var lastEnd = Float.NEGATIVE_INFINITY
+        var lastY = hits.first().y
+        for (pos in hits) {
+            if (text.isNotEmpty()) {
+                val gap = pos.x - lastEnd
+                if (kotlin.math.abs(pos.y - lastY) > 2f || gap > 1f) text.append(' ')
+            }
+            text.append(pos.unicode)
+            lastEnd = pos.x + pos.width
+            lastY = pos.y
+        }
+        return text.toString().replace(Regex("""\s+"""), " ").trim()
+    }
+
+    private fun lines(raw: String): String =
+        raw.replace("\u0000", "")
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+            .lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
+}
+
+private class PageGlyphs : PDFTextStripper() {
+    val positions = ArrayList<TextPosition>()
+
+    override fun processTextPosition(text: TextPosition) {
+        positions.add(text)
+        super.processTextPosition(text)
+    }
+}

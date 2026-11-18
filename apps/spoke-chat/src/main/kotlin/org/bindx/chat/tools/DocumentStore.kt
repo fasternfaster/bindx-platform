@@ -15,6 +15,7 @@ internal fun interface DocumentLibrary {
  * One attached document under `attachments/docs/<doc_id>/`.
  * `source` is the file bytes. `text.txt` is the extracted text beside it.
  * A DOCX also stores its images under `images/`.
+ * A PDF stores one heading per page in `text.txt`.
  * The folder is removed when that attachment is removed. It is not aged out.
  */
 internal class DocumentStore(filesDir: File) : DocumentLibrary {
@@ -25,10 +26,10 @@ internal class DocumentStore(filesDir: File) : DocumentLibrary {
         dir.mkdirs()
         try {
             File(dir, SOURCE).writeBytes(bytes)
-            val text = if (kind == DocumentKind.DOCX) {
-                DocxText.extract(bytes, File(dir, IMAGES))
-            } else {
-                DocumentText.extract(kind, bytes)
+            val text = when (kind) {
+                DocumentKind.DOCX -> DocxText.extract(bytes, File(dir, IMAGES))
+                DocumentKind.PDF -> PdfText.extract(bytes)
+                else -> DocumentText.extract(kind, bytes)
             }
             File(dir, TEXT).writeText(text, Charsets.UTF_8)
             return DocumentText.linesOf(text).size

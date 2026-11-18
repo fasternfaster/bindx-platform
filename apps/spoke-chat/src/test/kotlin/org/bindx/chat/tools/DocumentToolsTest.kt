@@ -31,8 +31,9 @@ class DocumentToolsTest {
             DocumentKind.DOCX,
             DocumentText.kind("no-extension", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
         )
+        assertEquals(DocumentKind.PDF, DocumentText.kind("scan.pdf", "application/octet-stream"))
+        assertEquals(DocumentKind.PDF, DocumentText.kind("no-extension", "application/pdf"))
         assertNull(DocumentText.kind("book.epub", "application/epub+zip"))
-        assertNull(DocumentText.kind("scan.pdf", "application/pdf"))
         assertNull(DocumentText.kind("memo.doc", ""))
         assertNull(DocumentText.kind("data.json", ""))
         assertNull(DocumentText.kind("run.log", ""))
@@ -125,6 +126,89 @@ class DocumentToolsTest {
             val store = DocumentStore(root)
             assertThrows(Exception::class.java) {
                 store.write("doc-1", DocumentKind.DOCX, "not a zip".toByteArray())
+            }
+            assertFalse(File(root, "attachments/docs/doc-1").exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aPdfKeepsPageHeadingsAndLinkText() {
+        val root = Files.createTempDirectory("pdf").toFile()
+        try {
+            val store = DocumentStore(root)
+            val lines = store.write("doc-1", DocumentKind.PDF, samplePdf())
+            val text = store.text("doc-1").orEmpty()
+            assertTrue(lines > 1)
+            assertTrue(text.contains("# Page 1"))
+            assertTrue(text.contains("# Page 2"))
+            assertTrue(text.contains("Hello"))
+            assertTrue(text.contains("https://bindx.dev/bare"))
+            assertFalse(text.contains("Hello (https://bindx.dev/bare)"))
+            assertTrue(text.contains("Notes (https://bindx.dev/notes)"))
+            assertFalse(text.contains("%PDF"))
+            val section = DocumentText.section(DocumentText.linesOf(text), 1, DocumentText.SECTION_LINES, 4_000)
+            assertTrue(section.text.contains("# Page 1"))
+            assertTrue(section.text.contains("Hello"))
+            assertFalse(section.text.contains("# Page 2"))
+            assertFalse(section.text.contains("Notes"))
+            val attachment = AttachmentItem(
+                name = "notes.pdf",
+                mimeType = DocumentKind.PDF.mime,
+                docId = "doc-1",
+                lineCount = lines,
+            )
+            val tree = ConversationTree()
+            val user = tree.addRootMessage("USER", "summarize", attachments = listOf(attachment))
+            val reply = tree.appendChild(user.id, "AI", "")
+            val pasted = InferenceTurnText.buildFullContextPrompt(
+                tree,
+                reply.id,
+                "summarize",
+                "",
+                documents = store,
+                pasteConverted = true,
+            )
+            assertTrue(pasted.contains("[Attached Document: notes.pdf]"))
+            assertTrue(pasted.contains("Hello"))
+            assertTrue(pasted.contains("Notes (https://bindx.dev/notes)"))
+            assertFalse(pasted.contains("%PDF"))
+            val indexed = InferenceTurnText.buildFullContextPrompt(
+                tree,
+                reply.id,
+                "summarize",
+                "",
+                documents = store,
+            )
+            assertTrue(indexed.contains("Hello"))
+            assertFalse(indexed.contains("Notes"))
+            assertEquals("summarize", user.text)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun anEmptyPdfPageCachesTheHeading() {
+        val root = Files.createTempDirectory("pdf-empty").toFile()
+        try {
+            val store = DocumentStore(root)
+            val lines = store.write("doc-1", DocumentKind.PDF, emptyPagePdf())
+            assertEquals(1, lines)
+            assertEquals("# Page 1", store.text("doc-1"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aBrokenPdfIsNotLeftInTheCache() {
+        val root = Files.createTempDirectory("pdf-bad").toFile()
+        try {
+            val store = DocumentStore(root)
+            assertThrows(Exception::class.java) {
+                store.write("doc-1", DocumentKind.PDF, "not a pdf".toByteArray())
             }
             assertFalse(File(root, "attachments/docs/doc-1").exists())
         } finally {
@@ -666,6 +750,57 @@ class DocumentToolsTest {
 
     private fun search(id: String, text: String, arguments: String, contextTokens: Int = 0) =
         DocumentTools.search(arguments, chat(id, text), contextTokens)
+
+    private fun samplePdf(): ByteArray = pdf(
+        listOf(
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R /Annots [7 0 R 8 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 9 0 R /Annots [10 0 R] >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+            pageStream("Hello"),
+            "<< /Type /Annot /Subtype /Link /Rect [400 40 560 80] /A << /Type /Action /S /URI /URI (https://bindx.dev/bare) >> >>",
+            "<< /Type /Annot /Subtype /Link /Rect [60 680 220 730] /Dest [4 0 R /Fit] >>",
+            pageStream("Notes"),
+            "<< /Type /Annot /Subtype /Link /Rect [60 680 220 730] /A << /Type /Action /S /URI /URI (https://bindx.dev/notes) >> >>",
+        ),
+    )
+
+    private fun emptyPagePdf(): ByteArray = pdf(
+        listOf(
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        ),
+    )
+
+    private fun pageStream(text: String): String {
+        val ops = "BT /F1 12 Tf 72 700 Td ($text) Tj ET\n"
+        return "<< /Length ${ops.length} >>\nstream\n${ops}endstream"
+    }
+
+    /** A hand-built PDF. The xref lines are 20 bytes, which is what a reader counts. */
+    private fun pdf(objects: List<String>): ByteArray {
+        val body = StringBuilder("%PDF-1.4\n")
+        val offsets = IntArray(objects.size + 1)
+        objects.forEachIndexed { index, obj ->
+            offsets[index + 1] = body.length
+            body.append("${index + 1} 0 obj\n")
+            body.append(obj)
+            if (!obj.endsWith("\n")) body.append('\n')
+            body.append("endobj\n")
+        }
+        val xrefAt = body.length
+        val count = objects.size + 1
+        body.append("xref\n0 $count\n")
+        body.append("0000000000 65535 f \n")
+        for (index in 1 until count) {
+            body.append("%010d 00000 n \n".format(offsets[index]))
+        }
+        body.append("trailer\n<< /Size $count /Root 1 0 R >>\n")
+        body.append("startxref\n$xrefAt\n%%EOF\n")
+        return body.toString().toByteArray(Charsets.ISO_8859_1)
+    }
 
     private fun sampleDocx(image: ByteArray): ByteArray = zip(
         mapOf(

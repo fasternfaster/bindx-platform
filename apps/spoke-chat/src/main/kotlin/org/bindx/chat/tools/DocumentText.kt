@@ -1,8 +1,9 @@
 package org.bindx.chat.tools
 
 /**
- * Text extracted from an attached TXT, Markdown, CSV, HTML, or DOCX file.
+ * Text extracted from an attached TXT, Markdown, CSV, HTML, DOCX, or PDF file.
  * HTML uses the current page extractor. A DOCX is converted to HTML first.
+ * A PDF is converted by page.
  * The first section and the read ceiling live here so the prompt and the tools share one cut.
  */
 internal enum class DocumentKind(val mime: String) {
@@ -11,6 +12,7 @@ internal enum class DocumentKind(val mime: String) {
     CSV("text/csv"),
     HTML("text/html"),
     DOCX("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    PDF("application/pdf"),
 }
 
 internal object DocumentText {
@@ -20,7 +22,7 @@ internal object DocumentText {
 
     private val HEADING = Regex("""^#{1,6}\s+\S""")
 
-    /** TXT, MD, CSV, HTML, and DOCX. PDF, DOC, and EPUB stay out of this cache. */
+    /** TXT, MD, CSV, HTML, DOCX, and PDF. DOC and EPUB stay out of this cache. */
     fun kind(name: String, mime: String): DocumentKind? {
         val ext = name.substringAfterLast('.', "").lowercase()
         when (ext) {
@@ -29,7 +31,8 @@ internal object DocumentText {
             "csv" -> return DocumentKind.CSV
             "html", "htm" -> return DocumentKind.HTML
             "docx" -> return DocumentKind.DOCX
-            "pdf", "doc", "epub" -> return null
+            "pdf" -> return DocumentKind.PDF
+            "doc", "epub" -> return null
         }
         return when (mime.lowercase().substringBefore(';').trim()) {
             "text/plain" -> DocumentKind.TEXT
@@ -37,12 +40,14 @@ internal object DocumentText {
             "text/csv", "application/csv" -> DocumentKind.CSV
             "text/html", "application/xhtml+xml" -> DocumentKind.HTML
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> DocumentKind.DOCX
+            "application/pdf" -> DocumentKind.PDF
             else -> null
         }
     }
 
     fun extract(kind: DocumentKind, bytes: ByteArray): String {
         if (kind == DocumentKind.DOCX) error("A DOCX is converted with its images.")
+        if (kind == DocumentKind.PDF) error("A PDF is converted by page.")
         val decoded = String(bytes, Charsets.UTF_8).replace("\u0000", "")
         val normalized = normalize(decoded)
         val text = if (kind == DocumentKind.HTML) PageText.extract(normalized) else normalized

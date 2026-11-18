@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.engine.ConversationEngine
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.bindx.chat.tools.DocumentKind
 import org.bindx.chat.tools.DocumentStore
 import org.bindx.chat.tools.DocumentText
@@ -161,7 +162,7 @@ class AttachmentCoordinator(
     }
 
     /**
-     * Caches a TXT, Markdown, CSV, HTML, or DOCX file and stages it.
+     * Caches a TXT, Markdown, CSV, HTML, DOCX, or PDF file and stages it.
      * The prompt receives an index line, not the file body.
      */
     internal fun stageCachedDocument(
@@ -177,6 +178,7 @@ class AttachmentCoordinator(
             return false
         }
         val id = UUID.randomUUID().toString()
+        if (kind == DocumentKind.PDF) PDFBoxResourceLoader.init(context)
         val lineCount = try {
             DocumentStore(filesDir).write(id, kind, bytes)
         } catch (e: Exception) {

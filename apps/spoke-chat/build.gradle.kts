@@ -37,6 +37,14 @@ android {
         }
     }
 
+    sourceSets {
+        getByName("test") {
+            // PdfBox-Android keeps glyph lists and the fallback font in assets.
+            // JVM tests have no AssetManager, so those files are copied onto this classpath.
+            resources.srcDir(project.layout.buildDirectory.dir("generated/pdfbox-test-resources"))
+        }
+    }
+
     // Endive's jars each ship the same THIRD-PARTY.txt. The license is in THIRD_PARTY_NOTICES.md.
     packaging {
         resources {
@@ -69,10 +77,44 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.evalex)
     implementation(libs.mammoth)
+    // BouncyCastle is an api dependency of PdfBox-Android and is not used for text extraction.
+    implementation(libs.pdfbox.android) {
+        exclude(group = "org.bouncycastle")
+    }
     implementation(libs.quickjs4j)
 
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
+}
+
+val pdfboxAar = configurations.create("pdfboxAar") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+dependencies {
+    add("pdfboxAar", libs.pdfbox.android)
+}
+
+val unpackPdfboxTestResources = tasks.register<Copy>("unpackPdfboxTestResources") {
+    from(zipTree(pdfboxAar.singleFile)) {
+        include(
+            "assets/com/tom_roush/pdfbox/resources/glyphlist/**",
+            "assets/com/tom_roush/pdfbox/resources/afm/**",
+            "assets/com/tom_roush/pdfbox/resources/ttf/LiberationSans-Regular.ttf",
+        )
+        eachFile {
+            val parts = relativePath.segments
+            if (parts.firstOrNull() == "assets") {
+                relativePath = org.gradle.api.file.RelativePath(true, *parts.drop(1).toTypedArray())
+            }
+        }
+        includeEmptyDirs = false
+    }
+    into(layout.buildDirectory.dir("generated/pdfbox-test-resources"))
+}
+
+tasks.matching { it.name.startsWith("process") && it.name.endsWith("UnitTestJavaRes") }.configureEach {
+    dependsOn(unpackPdfboxTestResources)
 }
 
 // Local sideload key, when present. Not a Play upload key. The keystore directory is not in git.

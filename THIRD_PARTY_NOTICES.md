@@ -39,6 +39,7 @@ LiteRT-LM does not compile against those headers. `LiteRtLlmEngine` loads `libQn
 | AndroidX, Kotlin, coroutines, OkHttp, Compose | Gradle version catalog | Apache-2.0 | No |
 | EvalEx 3.8.0 | Maven `com.ezylang:EvalEx`, Spoke Chat calculator | Apache-2.0 | No |
 | Mammoth 1.13.0 | Maven `org.zwobble.mammoth:mammoth`, Spoke Chat DOCX attachments | BSD-2-Clause | No |
+| PdfBox-Android 2.0.27.0 | Maven `com.tom-roush:pdfbox-android`, Spoke Chat PDF attachments. BouncyCastle is not packaged | Apache-2.0 | No |
 | quickjs4j 0.1.1 | Maven `io.roastedroot:quickjs4j`, Spoke Chat JavaScript sandbox | Apache-2.0. Embeds QuickJS (MIT) and runs it with Endive 1.1.0. Endive pulls Jackson | No |
 | MicroPython WASI | `apps/spoke-chat/src/main/resources/sandbox/micropython-wasi.wasm` | MIT. Copyright (c) Damien P. George and the MicroPython contributors. The binary is the WASI artifact from `simonw/micropython-wasm` (MicroPython v1.27.0-preview). The notice sits beside the binary | No |
 | Qualcomm QNN SDK | Local `qnn/include/` and `jniLibs/arm64-v8a/libQnn*.so`. Both gitignored. See `qnn/README.md` | Qualcomm proprietary. Object code may ship inside the APK. Headers stay off git | No |
