@@ -62,8 +62,10 @@ internal object WorkspaceTools {
                 when (val text = readSource(located.entry)) {
                     FileText.Binary -> fail("That file is not text.")
                     is FileText.Ok -> {
-                        if (text.body.isEmpty()) return@guard ToolRun("This file is empty.", error = false)
-                        pageOf(text.body, offset, maxLines, text.cut, budget.textChars)
+                        if (text.body.isEmpty()) {
+                            return@guard ToolRun("[${canonical(path)} \u2014 empty file]", error = false)
+                        }
+                        pageOf(path, text.body, offset, maxLines, text.cut, budget.textChars)
                     }
                 }
             }
@@ -158,10 +160,10 @@ internal object WorkspaceTools {
     fun proposeEdit(root: WorkspaceEntry, arguments: String): WorkspacePlan = guardPlan {
         val path = pathOf(arguments)
         if (path.isEmpty()) return@guardPlan WorkspacePlan.Failed(fail("Say which file to edit."))
-        val old = SpokeToolRunner.stringField(arguments, "old_string", "old_str", "old")
+        val old = SpokeToolRunner.stringField(arguments, "old", "old_string", "old_str")
             ?: return@guardPlan WorkspacePlan.Failed(fail("Say the passage to replace."))
         if (old.isEmpty()) return@guardPlan WorkspacePlan.Failed(fail("Say the passage to replace."))
-        val replacement = SpokeToolRunner.stringField(arguments, "new_string", "new_str", "new")
+        val replacement = SpokeToolRunner.stringField(arguments, "new", "new_string", "new_str")
             ?: return@guardPlan WorkspacePlan.Failed(fail("Say the replacement text."))
         passageCap(old, replacement)?.let { return@guardPlan WorkspacePlan.Failed(fail(it)) }
         when (val located = locate(root, path)) {
@@ -332,40 +334,55 @@ internal object WorkspaceTools {
         return text.take(cap).trimEnd() + "\n\nCut to $cap characters."
     }
 
-    private fun pageOf(text: String, offset: Int, maxLines: Int?, sourceCut: Boolean, cap: Int): ToolRun {
+    /**
+     * One range header, then the file text. The header is outside [cap].
+     * The end line is the last line that contributed text, including a line cut to fit [cap].
+     */
+    private fun pageOf(
+        path: String,
+        text: String,
+        offset: Int,
+        maxLines: Int?,
+        sourceCut: Boolean,
+        cap: Int,
+    ): ToolRun {
         val raw = text.split('\n')
         val lines = if (text.endsWith('\n') && raw.last().isEmpty()) raw.dropLast(1) else raw
-        if (offset > lines.size) {
+        val start = offset.coerceAtLeast(1)
+        if (start > lines.size) {
             val message = if (sourceCut) {
                 "This read stops at line ${lines.size}. The file is longer than $READ_BYTES bytes."
             } else {
-                "That file ends before line $offset."
+                "That file ends before line $start."
             }
             return ToolRun(message, error = false)
         }
-        val stop = if (maxLines == null) lines.size else (offset - 1 + maxLines).coerceAtMost(lines.size)
-        val out = StringBuilder()
-        var index = offset - 1
-        var truncated = false
+        val stop = if (maxLines == null) lines.size else (start - 1 + maxLines).coerceAtMost(lines.size)
+        val body = StringBuilder()
+        var index = start - 1
         while (index < stop) {
-            val row = "${index + 1}|${lines[index]}"
-            val extra = row.length + if (out.isEmpty()) 0 else 1
-            if (out.length + extra > cap) {
-                if (out.isEmpty()) out.append(row.take(cap))
-                truncated = true
+            val row = lines[index]
+            val separator = if (body.isEmpty()) 0 else 1
+            if (body.length + separator + row.length > cap) {
+                val room = cap - body.length - separator
+                if (body.isEmpty() && room > 0) {
+                    body.append(row.take(room))
+                    index++
+                }
                 break
             }
-            if (out.isNotEmpty()) out.append('\n')
-            out.append(row)
+            if (body.isNotEmpty()) body.append('\n')
+            body.append(row)
             index++
         }
-        val note = when {
-            truncated -> "\n\nCut to $cap characters."
-            index >= lines.size && sourceCut ->
-                "\n\nThis read stops at line ${lines.size}. The file is longer than $READ_BYTES bytes."
-            else -> ""
+        val end = index
+        val header = "[${canonical(path)} \u2014 lines $start\u2013$end of ${lines.size}]"
+        val note = if (index >= lines.size && sourceCut) {
+            "\n\nThis read stops at line ${lines.size}. The file is longer than $READ_BYTES bytes."
+        } else {
+            ""
         }
-        return ToolRun(out.toString() + note, error = false)
+        return ToolRun(header + "\n" + body.toString() + note, error = false)
     }
 
     /** A positive JSON integer, or [ArgInt.Absent] when the field is missing. */
@@ -378,36 +395,47 @@ internal object WorkspaceTools {
 
     private data class PassageMatch(val text: String, val replacement: String, val count: Int)
 
-    private val READ_PREFIX = Regex("""^\d+\|""")
+    /** A copied read_file range header. The dashes are the header's em dash and en dash. */
+    private val RANGE_HEADER = Regex("^\\[.+ \u2014 lines \\d+\u2013\\d+ of \\d+]\\r?\\n")
+
+    /** `N|text`, `N: text`, or a tab after the number. Blank lines are allowed around these. */
+    private val LINE_PREFIX = Regex("""^\s*\d+(\||:\s|\t)""")
 
     /**
-     * A read_file line is N|text. When that numbered copy is not in the file and every
-     * line of [raw] has the prefix, the prefix is not part of the passage. The same
-     * prefix is removed from [replacement] before the approval preview.
+     * Header lines are not file text. A line-number prefix is removed only after an exact
+     * match fails, and only when every non-blank line has one. [replacement] loses that
+     * prefix only when its non-blank lines all have it too.
      */
     private fun matchedPassage(body: String, raw: String, replacement: String): PassageMatch {
-        val direct = count(body, raw)
-        if (direct > 0) return PassageMatch(raw, replacement, direct)
-        val stripped = stripReadPrefixes(raw)
-        if (stripped.isNullOrEmpty()) return PassageMatch(raw, replacement, 0)
+        val old = RANGE_HEADER.replaceFirst(raw, "")
+        val updated = RANGE_HEADER.replaceFirst(replacement, "")
+        val direct = count(body, old)
+        if (direct > 0) return PassageMatch(old, updated, direct)
+        if (!numberedCopy(old)) return PassageMatch(old, updated, 0)
+        val stripped = stripLinePrefixes(old)
+        if (stripped.isEmpty()) return PassageMatch(old, updated, 0)
         val strippedCount = count(body, stripped)
-        if (strippedCount == 0) return PassageMatch(raw, replacement, 0)
-        return PassageMatch(stripped, stripPresentPrefixes(replacement), strippedCount)
+        if (strippedCount == 0) return PassageMatch(old, updated, 0)
+        val cleaned = if (numberedCopy(updated)) stripLinePrefixes(updated) else updated
+        return PassageMatch(stripped, cleaned, strippedCount)
     }
 
-    /** Null unless every line matches a read_file line prefix. */
-    private fun stripReadPrefixes(raw: String): String? {
-        val lines = raw.replace("\r\n", "\n").replace('\r', '\n').split('\n')
-        if (lines.isEmpty() || lines.any { !READ_PREFIX.containsMatchIn(it) }) return null
-        return lines.joinToString("\n") { READ_PREFIX.replaceFirst(it, "") }
-    }
-
-    private fun stripPresentPrefixes(raw: String): String {
-        val lines = raw.replace("\r\n", "\n").replace('\r', '\n').split('\n')
-        return lines.joinToString("\n") { line ->
-            if (READ_PREFIX.containsMatchIn(line)) READ_PREFIX.replaceFirst(line, "") else line
+    /** True when there is passage text and every non-blank line starts with [LINE_PREFIX]. */
+    private fun numberedCopy(raw: String): Boolean {
+        var saw = false
+        for (line in splitLines(raw)) {
+            if (line.isBlank()) continue
+            if (!LINE_PREFIX.containsMatchIn(line)) return false
+            saw = true
         }
+        return saw
     }
+
+    private fun stripLinePrefixes(raw: String): String =
+        splitLines(raw).joinToString("\n") { LINE_PREFIX.replaceFirst(it, "") }
+
+    private fun splitLines(raw: String): List<String> =
+        raw.replace("\r\n", "\n").replace('\r', '\n').split('\n')
 
     private fun count(text: String, needle: String): Int {
         if (needle.isEmpty()) return 0

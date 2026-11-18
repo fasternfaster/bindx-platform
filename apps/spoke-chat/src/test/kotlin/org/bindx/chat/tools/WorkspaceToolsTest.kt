@@ -1,5 +1,6 @@
 package org.bindx.chat.tools
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -48,9 +49,10 @@ class WorkspaceToolsTest {
         file(root, "long.txt", "x".repeat(WorkspaceTools.READ_CAP + 1))
         val cut = WorkspaceTools.read(root, """{"path":"long.txt"}""")
         assertFalse(cut.error)
-        assertTrue(cut.text.startsWith("1|"))
-        assertTrue(cut.text.endsWith("Cut to ${WorkspaceTools.READ_CAP} characters."))
-        assertEquals(WorkspaceTools.READ_CAP, cut.text.substringBefore("\n\n").length)
+        val longHeader = rangeHeader("long.txt", 1, 1, 1)
+        assertTrue(cut.text.startsWith(longHeader + "\n"))
+        assertEquals("x".repeat(WorkspaceTools.READ_CAP), cut.text.removePrefix(longHeader + "\n"))
+        assertFalse(cut.text.contains("1|"))
         file(root, "bin.dat", "hello\u0000")
         val binary = WorkspaceTools.read(root, """{"path":"bin.dat"}""")
         assertTrue(binary.error)
@@ -58,15 +60,19 @@ class WorkspaceToolsTest {
     }
 
     @Test
-    fun readNumbersLinesAndTurnsThePage() {
+    fun readReturnsTheFileTextUnderALineRangeHeader() {
         val root = folder("root")
         file(root, "note.txt", "alpha\nbeta\ngamma\n")
         val start = WorkspaceTools.read(root, """{"path":"note.txt"}""")
         assertFalse(start.error)
-        assertEquals("1|alpha\n2|beta\n3|gamma", start.text)
+        assertEquals(rangeHeader("note.txt", 1, 3, 3) + "\nalpha\nbeta\ngamma", start.text)
         val page = WorkspaceTools.read(root, """{"path":"note.txt","offset_line":2,"max_lines":1}""")
         assertFalse(page.error)
-        assertEquals("2|beta", page.text)
+        assertEquals(rangeHeader("note.txt", 2, 2, 3) + "\nbeta", page.text)
+        file(root, "empty.txt", "")
+        val empty = WorkspaceTools.read(root, """{"path":"empty.txt"}""")
+        assertFalse(empty.error)
+        assertEquals("[empty.txt \u2014 empty file]", empty.text)
         val past = WorkspaceTools.read(root, """{"path":"note.txt","offset_line":4}""")
         assertFalse(past.error)
         assertEquals("That file ends before line 4.", past.text)
@@ -121,15 +127,15 @@ class WorkspaceToolsTest {
             """{"path":"long.txt"}""",
             ToolTurnContext(workspace = root, contextTokens = 32_768),
         )
-        assertTrue(full.text.endsWith("Cut to ${WorkspaceTools.READ_CAP} characters."))
+        assertEquals(WorkspaceTools.READ_CAP, pageBody(full.text).length)
         val short = SpokeToolRunner.run(
             "read_file",
             """{"path":"long.txt"}""",
             ToolTurnContext(workspace = root, contextTokens = 8_192),
         )
         assertFalse(short.error)
-        assertTrue(short.text.endsWith("Cut to 6000 characters."))
-        assertEquals(6_000, short.text.substringBefore("\n\n").length)
+        assertTrue(short.text.startsWith("[long.txt \u2014 lines 1\u20131 of 1]\n"))
+        assertEquals(6_000, pageBody(short.text).length)
 
         file(root, "hits.txt", (1..20).joinToString("\n") { "needle $it" })
         val all = WorkspaceTools.search(root, """{"query":"needle"}""", ResultCaps.forWindow(32_768))
@@ -202,6 +208,14 @@ class WorkspaceToolsTest {
         )
         WorkspaceTools.apply(root, (short as WorkspacePlan.Ready).proposal)
         assertEquals("hello WORLD", note.text)
+
+        file(root, "priority.txt", "aaa bbb")
+        val preferred = WorkspaceTools.proposeEdit(
+            root,
+            """{"path":"priority.txt","old":"aaa","old_string":"bbb","new":"AAA","new_string":"BBB"}""",
+        )
+        WorkspaceTools.apply(root, (preferred as WorkspacePlan.Ready).proposal)
+        assertEquals("AAA bbb", (root.child("priority.txt") as MemoryEntry).text)
     }
 
     @Test
@@ -247,6 +261,110 @@ class WorkspaceToolsTest {
         )
         assertTrue(mixed is WorkspacePlan.Failed)
         assertEquals("hello\nworld", (root.child("b.txt") as MemoryEntry).text)
+
+        file(root, "gap.txt", "hello\n\nworld")
+        val gapped = WorkspaceTools.proposeEdit(
+            root,
+            """{"path":"gap.txt","old":"1|hello\n\n2|world","new":"1|done\n\n2|next"}""",
+        )
+        val gapEdit = (gapped as WorkspacePlan.Ready).proposal as WorkspaceProposal.Edit
+        assertEquals("hello\n\nworld", gapEdit.old)
+        assertEquals("done\n\nnext", gapEdit.replacement)
+
+        file(root, "colon.txt", "hello\nworld")
+        val colon = WorkspaceTools.proposeEdit(
+            root,
+            """{"path":"colon.txt","old":"1: hello\n2: world","new":"joined"}""",
+        )
+        val colonEdit = (colon as WorkspacePlan.Ready).proposal as WorkspaceProposal.Edit
+        assertEquals("hello\nworld", colonEdit.old)
+        assertEquals("Updated colon.txt.", WorkspaceTools.apply(root, colonEdit).text)
+        assertEquals("joined", (root.child("colon.txt") as MemoryEntry).text)
+
+        file(root, "tab.txt", "hello\nworld")
+        val tabbed = WorkspaceTools.proposeEdit(
+            root,
+            JSONObject()
+                .put("path", "tab.txt")
+                .put("old", "  1\thello\n2\tworld")
+                .put("new", "kept\nplain")
+                .toString(),
+        )
+        val tabEdit = (tabbed as WorkspacePlan.Ready).proposal as WorkspaceProposal.Edit
+        assertEquals("hello\nworld", tabEdit.old)
+        assertEquals("kept\nplain", tabEdit.replacement)
+
+        file(root, "clock.txt", "hello")
+        val clock = WorkspaceTools.proposeEdit(
+            root,
+            """{"path":"clock.txt","old":"1:hello","new":"no"}""",
+        )
+        assertTrue(clock is WorkspacePlan.Failed)
+
+        file(root, "mixed-new.txt", "hello\nworld")
+        val mixedNew = WorkspaceTools.proposeEdit(
+            root,
+            """{"path":"mixed-new.txt","old":"1|hello\n2|world","new":"3|done\nplain"}""",
+        )
+        val mixedEdit = (mixedNew as WorkspacePlan.Ready).proposal as WorkspaceProposal.Edit
+        assertEquals("hello\nworld", mixedEdit.old)
+        assertEquals("3|done\nplain", mixedEdit.replacement)
+    }
+
+    @Test
+    fun editDropsACopiedReadHeaderBeforeMatching() {
+        val root = folder("root")
+        val notes = root.subdir("notes")
+        val note = file(notes, "today.txt", "alpha\nbeta")
+        val header = rangeHeader("notes/today.txt", 1, 2, 2)
+        val copied = WorkspaceTools.proposeEdit(
+            root,
+            JSONObject()
+                .put("path", "notes/today.txt")
+                .put("old_string", "$header\nalpha\nbeta")
+                .put("new_string", "$header\ndone")
+                .toString(),
+        )
+        val edit = (copied as WorkspacePlan.Ready).proposal as WorkspaceProposal.Edit
+        assertEquals("alpha\nbeta", edit.old)
+        assertEquals("done", edit.replacement)
+        assertFalse(edit.preview.contains(header))
+        assertEquals("Updated notes/today.txt.", WorkspaceTools.apply(root, edit).text)
+        assertEquals("done", note.text)
+
+        file(notes, "numbered.txt", "alpha\nbeta")
+        val both = WorkspaceTools.proposeEdit(
+            root,
+            JSONObject()
+                .put("path", "notes/numbered.txt")
+                .put("old", "$header\n1|alpha\n2|beta")
+                .put("new", "$header\n3|done")
+                .toString(),
+        )
+        val stripped = (both as WorkspacePlan.Ready).proposal as WorkspaceProposal.Edit
+        assertEquals("alpha\nbeta", stripped.old)
+        assertEquals("done", stripped.replacement)
+    }
+
+    @Test
+    fun readStopsOnAFullLineUnlessThePageWouldOtherwiseBeEmpty() {
+        val root = folder("root")
+        file(root, "page.txt", "12345\n67890\nabcde")
+        val two = ResultCaps.Budget(textChars = 11, pageChars = 11, searchHits = 1, webSnippets = 1)
+        assertEquals(
+            rangeHeader("page.txt", 1, 2, 3) + "\n12345\n67890",
+            WorkspaceTools.read(root, """{"path":"page.txt"}""", two).text,
+        )
+        val exact = two.copy(textChars = 5)
+        assertEquals(
+            rangeHeader("page.txt", 1, 1, 3) + "\n12345",
+            WorkspaceTools.read(root, """{"path":"page.txt"}""", exact).text,
+        )
+        val partial = two.copy(textChars = 3)
+        assertEquals(
+            rangeHeader("page.txt", 1, 1, 3) + "\n123",
+            WorkspaceTools.read(root, """{"path":"page.txt"}""", partial).text,
+        )
     }
 
     @Test
@@ -355,6 +473,11 @@ class WorkspaceToolsTest {
 
     private fun names(settings: SpokeToolSettings): List<String> =
         SpokeTools.offered(settings, templateSupportsTools = true).map { it.functionName }
+
+    private fun rangeHeader(path: String, start: Int, end: Int, total: Int): String =
+        "[$path \u2014 lines $start\u2013$end of $total]"
+
+    private fun pageBody(text: String): String = text.substringAfter("\n")
 
     private fun folder(name: String): MemoryEntry = MemoryEntry(name, true)
 
