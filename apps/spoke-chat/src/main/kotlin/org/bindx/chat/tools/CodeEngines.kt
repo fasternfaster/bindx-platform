@@ -79,7 +79,7 @@ internal object CodeEngines : CodeSandbox {
                 .build()
                 .use { runner ->
                     runner.compileAndExec(jsProgram(job))
-                    finish(runner.stdout(), runner.stderr())
+                    finish(runner.stdout(), runner.stderr(), job.outputCap)
                 }
         } catch (e: RuntimeException) {
             val message = e.message.orEmpty()
@@ -87,9 +87,9 @@ internal object CodeEngines : CodeSandbox {
                 return CodeResult(CodeLimits.TIMED_OUT, error = true)
             }
             val stdout = message.substringAfter("stdout:", "")
-            if (stdout.contains(MARK)) return finish(stdout, "")
+            if (stdout.contains(MARK)) return finish(stdout, "", job.outputCap)
             val stderr = message.substringAfter("stderr:", "").substringBefore("\nstdout:").trim()
-            if (stderr.isNotEmpty()) return CodeResult(CodeLimits.cap(stderr), error = true)
+            if (stderr.isNotEmpty()) return CodeResult(CodeLimits.cap(stderr, job.outputCap), error = true)
             CodeResult("The program could not be compiled.", error = true)
         }
     }
@@ -115,18 +115,28 @@ internal object CodeEngines : CodeSandbox {
                 .withImportValues(imports.build())
                 .build()
                 .close()
-            return finish(stdout.toString(StandardCharsets.UTF_8), stderr.toString(StandardCharsets.UTF_8))
+            return finish(
+                stdout.toString(StandardCharsets.UTF_8),
+                stderr.toString(StandardCharsets.UTF_8),
+                job.outputCap,
+            )
         } catch (_: ExecutionCompletedException) {
-            return finish(stdout.toString(StandardCharsets.UTF_8), stderr.toString(StandardCharsets.UTF_8))
+            return finish(
+                stdout.toString(StandardCharsets.UTF_8),
+                stderr.toString(StandardCharsets.UTF_8),
+                job.outputCap,
+            )
         } catch (e: WasiExitException) {
             val err = stderr.toString(StandardCharsets.UTF_8).trim()
             val out = stdout.toString(StandardCharsets.UTF_8)
-            if (out.contains(MARK)) return finish(out, err)
-            return CodeResult(CodeLimits.cap(err.ifBlank { e.message ?: "The program stopped." }), error = true)
+            if (out.contains(MARK)) return finish(out, err, job.outputCap)
+            val stopped = err.ifBlank { e.message ?: "The program stopped." }
+            return CodeResult(CodeLimits.cap(stopped, job.outputCap), error = true)
         } catch (e: Exception) {
             val err = stderr.toString(StandardCharsets.UTF_8).trim()
             val detail = err.ifBlank { e.message?.lineSequence()?.firstOrNull().orEmpty() }
-            return CodeResult(CodeLimits.cap(detail.ifBlank { "The program could not be run." }), error = true)
+            val shown = detail.ifBlank { "The program could not be run." }
+            return CodeResult(CodeLimits.cap(shown, job.outputCap), error = true)
         } finally {
             wasi.close()
         }
@@ -257,12 +267,12 @@ internal object CodeEngines : CodeSandbox {
         return obj.toString()
     }
 
-    private fun finish(stdout: String, stderr: String): CodeResult {
+    private fun finish(stdout: String, stderr: String, cap: Int): CodeResult {
         val mark = stdout.lastIndexOf(MARK)
         if (mark < 0) {
             val err = stderr.trim()
-            val out = CodeLimits.cap(stdout.trim())
-            if (err.isNotEmpty() && out.isEmpty()) return CodeResult(CodeLimits.cap(err), error = true)
+            val out = CodeLimits.cap(stdout.trim(), cap)
+            if (err.isNotEmpty() && out.isEmpty()) return CodeResult(CodeLimits.cap(err, cap), error = true)
             if (out.isEmpty()) return CodeResult(CodeLimits.EMPTY, error = false)
             return CodeResult(out, error = false)
         }
@@ -270,11 +280,11 @@ internal object CodeEngines : CodeSandbox {
         val payload = stdout.substring(mark + MARK.length).trim()
         val obj = runCatching { JSONObject(payload) }.getOrNull()
         val error = obj?.optString("error").orEmpty().trim()
-        val written = readOutputs(obj?.optJSONObject("outputs"))
-        return present(printed, error, written)
+        val written = readOutputs(obj?.optJSONObject("outputs"), cap)
+        return present(printed, error, written, cap)
     }
 
-    private fun readOutputs(obj: JSONObject?): List<ScratchFile> {
+    private fun readOutputs(obj: JSONObject?, cap: Int): List<ScratchFile> {
         if (obj == null) return emptyList()
         val files = ArrayList<ScratchFile>()
         val keys = obj.keys()
@@ -283,13 +293,13 @@ internal object CodeEngines : CodeSandbox {
             if (WorkspacePaths.segments(key).isNullOrEmpty()) continue
             val value = obj.opt(key) ?: continue
             val text = if (value is String) value else value.toString()
-            if (text.length > CodeLimits.FILE_CAP || text.contains('\u0000')) continue
-            files.add(ScratchFile(key, text))
+            if (text.contains('\u0000')) continue
+            files.add(ScratchFile(key, if (text.length > cap) text.take(cap) else text))
         }
         return files
     }
 
-    private fun present(printed: String, error: String, written: List<ScratchFile>): CodeResult {
+    private fun present(printed: String, error: String, written: List<ScratchFile>, cap: Int): CodeResult {
         val body = StringBuilder()
         if (printed.isNotEmpty()) body.append(printed)
         written.forEach { file ->
@@ -298,10 +308,10 @@ internal object CodeEngines : CodeSandbox {
         }
         if (error.isNotEmpty()) {
             val shown = if (body.isEmpty()) error else error + "\n\n" + body
-            return CodeResult(CodeLimits.cap(shown), error = true)
+            return CodeResult(CodeLimits.cap(shown, cap), error = true)
         }
         val text = body.toString().ifBlank { CodeLimits.EMPTY }
-        return CodeResult(CodeLimits.cap(text), error = false)
+        return CodeResult(CodeLimits.cap(text, cap), error = false)
     }
 
     /**
@@ -343,23 +353,25 @@ internal object CodeTools {
         arguments: String,
         workspace: WorkspaceEntry?,
         sandbox: CodeSandbox,
+        outputCap: Int = CodeLimits.OUTPUT_CAP,
     ): ToolRun {
         val language = when (name) {
             SpokeTools.RUN_JAVASCRIPT.functionName -> CodeJob.JAVASCRIPT
             SpokeTools.RUN_PYTHON.functionName -> CodeJob.PYTHON
             else -> return ToolRun("Unknown tool: $name", error = true)
         }
+        val cap = ResultCaps.clampText(outputCap)
         return when (val prepared = CodeJobs.prepare(language, arguments, workspace)) {
             is PreparedCode.Failed -> prepared.run
             is PreparedCode.Ready -> {
-                val result = sandbox.run(prepared.job)
+                val result = sandbox.run(prepared.job.copy(outputCap = cap))
                 val notes = prepared.notes
                 val text = if (notes.isEmpty()) {
                     result.text
                 } else {
                     notes.joinToString("\n") + "\n\n" + result.text
                 }
-                ToolRun(CodeLimits.cap(text), error = result.error)
+                ToolRun(CodeLimits.cap(text, cap), error = result.error)
             }
         }
     }

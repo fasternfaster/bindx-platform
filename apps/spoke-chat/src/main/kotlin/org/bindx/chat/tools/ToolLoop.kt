@@ -28,6 +28,7 @@ internal data class ToolTurnContext(
     val cancelled: () -> Boolean = { false },
     val workspace: WorkspaceEntry? = null,
     val sandbox: CodeSandbox = CodeEngines,
+    val contextTokens: Int = 0,
 )
 
 /**
@@ -68,6 +69,7 @@ internal object ToolLoop {
 
 internal object SpokeToolRunner {
     fun run(name: String, arguments: String, context: ToolTurnContext = ToolTurnContext()): ToolRun {
+        val budget = ResultCaps.forWindow(context.contextTokens)
         return when (name) {
             SpokeTools.CLOCK.functionName -> ToolRun(ClockTool.run(context.now), error = false)
             SpokeTools.CALCULATOR.functionName -> {
@@ -90,15 +92,15 @@ internal object SpokeToolRunner {
             SpokeTools.FORGET.functionName -> withFacts(context) { facts ->
                 ForgetTool.forget(arguments, facts)
             }
-            SpokeTools.WEB_SEARCH.functionName -> WebTools.search(arguments, context.web, context.cancelled)
-            SpokeTools.OPEN_PAGE.functionName -> WebTools.openPage(arguments, context.web, context.cancelled)
-            SpokeTools.WEB_REQUEST.functionName -> WebTools.request(arguments, context.web, context.cancelled)
+            SpokeTools.WEB_SEARCH.functionName -> WebTools.search(arguments, context.web, context.cancelled, budget)
+            SpokeTools.OPEN_PAGE.functionName -> WebTools.openPage(arguments, context.web, context.cancelled, budget)
+            SpokeTools.WEB_REQUEST.functionName -> WebTools.request(arguments, context.web, context.cancelled, budget)
             SpokeTools.RUN_JAVASCRIPT.functionName,
             SpokeTools.RUN_PYTHON.functionName,
-            -> CodeTools.run(name, arguments, context.workspace, context.sandbox)
+            -> CodeTools.run(name, arguments, context.workspace, context.sandbox, budget.textChars)
             SpokeTools.LIST_FOLDER.functionName -> withWorkspace(context) { WorkspaceTools.list(it, arguments) }
-            SpokeTools.READ_FILE.functionName -> withWorkspace(context) { WorkspaceTools.read(it, arguments) }
-            SpokeTools.SEARCH_FILES.functionName -> withWorkspace(context) { WorkspaceTools.search(it, arguments) }
+            SpokeTools.READ_FILE.functionName -> withWorkspace(context) { WorkspaceTools.read(it, arguments, budget) }
+            SpokeTools.SEARCH_FILES.functionName -> withWorkspace(context) { WorkspaceTools.search(it, arguments, budget) }
             SpokeTools.WRITE_FILE.functionName,
             SpokeTools.EDIT_FILE.functionName,
             -> ToolRun(WorkspaceTools.NEEDS_CONFIRM, error = true)

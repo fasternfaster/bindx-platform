@@ -373,6 +373,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                             cancelled = { !isActive },
                                             workspace = openWorkspace(),
                                             sandbox = IsolatedCodeSandbox(context),
+                                            contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
                                         ),
                                     )
                                 }

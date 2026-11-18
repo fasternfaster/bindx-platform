@@ -16,9 +16,10 @@ internal object CodeLimits {
     const val TIMED_OUT = "The program was stopped. It ran too long or used too much memory."
     const val UNAVAILABLE = "The code sandbox is not available."
 
-    fun cap(text: String): String {
-        if (text.length <= OUTPUT_CAP) return text
-        return text.take(OUTPUT_CAP) + "\n\nCut to $OUTPUT_CAP characters."
+    fun cap(text: String, limit: Int = OUTPUT_CAP): String {
+        val max = ResultCaps.clampText(limit)
+        if (text.length <= max) return text
+        return text.take(max) + "\n\nCut to $max characters."
     }
 
     /** Kilobytes from a `/proc/self/status` snapshot, or null when the line is absent. */

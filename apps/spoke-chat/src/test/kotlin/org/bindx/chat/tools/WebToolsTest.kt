@@ -101,6 +101,33 @@ class WebToolsTest {
     }
 
     @Test
+    fun aSmallerContextReturnsAShorterPageAndFewerSnippets() {
+        val short = ResultCaps.forWindow(8_192)
+        val pageHop = ScriptHop {
+            WebHopResult(status = 200, contentType = "text/plain", body = "w".repeat(WebTools.PAGE_CAP + 20))
+        }
+        val page = WebTools.openPage("https://example.com/long", pageHop, cancelled = { false }, short)
+        assertFalse(page.error)
+        assertEquals(short.pageChars, page.text.substringBefore("\n[truncated]").length)
+
+        val html = (1..12).joinToString("\n") { n ->
+            """<a class="result__a" href="https://example.com/$n">Title $n</a>
+               <a class="result__snippet">Snippet $n</a>"""
+        }
+        assertEquals(WebTools.MAX_RESULTS, WebTools.parseResults(html).size)
+        assertEquals(short.webSnippets, WebTools.parseResults(html, short.webSnippets).size)
+        assertEquals(WebTools.MAX_RESULTS, ResultCaps.forWindow(32_768).webSnippets)
+
+        val requestHop = ScriptHop {
+            WebHopResult(status = 200, contentType = "text/plain", body = "q".repeat(30_000))
+        }
+        val request = WebTools.request("https://example.com/q", requestHop, cancelled = { false }, short)
+        val body = request.text.substringBefore("\n[truncated]")
+        assertTrue(body.length < WebTools.RESULT_CAP)
+        assertTrue(body.length <= short.textChars)
+    }
+
+    @Test
     fun openPageRefusesAPictureAndCutsALongPage() {
         val picture = ScriptHop { WebHopResult(status = 200, contentType = "image/png", body = "not text") }
         val refused = WebTools.openPage("https://example.com/a.png", picture, cancelled = { false })

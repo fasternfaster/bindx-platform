@@ -347,7 +347,12 @@ internal object WebTools {
     )
     private val HREF_ATTR = Regex("""(?i)\bhref\s*=\s*["']([^"']*)["']""")
 
-    fun search(arguments: String, hop: WebHop, cancelled: () -> Boolean): ToolRun {
+    fun search(
+        arguments: String,
+        hop: WebHop,
+        cancelled: () -> Boolean,
+        budget: ResultCaps.Budget = ResultCaps.forWindow(0),
+    ): ToolRun {
         val query = queryOf(arguments)
         if (query.isEmpty()) return ToolRun("Say what to look for.", error = true)
         val url = SEARCH_URL + "?q=" + URLEncoder.encode(query, Charsets.UTF_8.name())
@@ -362,12 +367,17 @@ internal object WebTools {
         )
         if (fetched.failure != null) return ToolRun(fetched.failure, error = true)
         if (fetched.status !in 200..299) return ToolRun("Search failed (HTTP ${fetched.status}).", error = true)
-        val hits = parseResults(fetched.body)
+        val hits = parseResults(fetched.body, budget.webSnippets)
         if (hits.isEmpty()) return ToolRun("No results on the search page.", error = false)
-        return ToolRun(present(format(hits), fetched.truncated), error = false)
+        return ToolRun(present(format(hits), fetched.truncated, budget.textChars), error = false)
     }
 
-    fun openPage(arguments: String, hop: WebHop, cancelled: () -> Boolean): ToolRun {
+    fun openPage(
+        arguments: String,
+        hop: WebHop,
+        cancelled: () -> Boolean,
+        budget: ResultCaps.Budget = ResultCaps.forWindow(0),
+    ): ToolRun {
         val url = urlOf(arguments) ?: return ToolRun("Say which address to open.", error = true)
         val fetched = WebExchange.execute(readCall(url, cancelled), hop)
         if (fetched.failure != null) return ToolRun(fetched.failure, error = true)
@@ -377,10 +387,15 @@ internal object WebTools {
         }
         val text = if (isHtml(fetched.contentType, fetched.body)) PageText.extract(fetched.body) else fetched.body.trim()
         if (text.isBlank()) return ToolRun("The page had no readable text.", error = false)
-        return ToolRun(present(text, fetched.truncated, PAGE_CAP), error = false)
+        return ToolRun(present(text, fetched.truncated, budget.pageChars), error = false)
     }
 
-    fun request(arguments: String, hop: WebHop, cancelled: () -> Boolean): ToolRun {
+    fun request(
+        arguments: String,
+        hop: WebHop,
+        cancelled: () -> Boolean,
+        budget: ResultCaps.Budget = ResultCaps.forWindow(0),
+    ): ToolRun {
         val call = parseRequest(arguments, cancelled)
         if (call.error != null) return ToolRun(call.error, error = true)
         val fetched = WebExchange.execute(call.call, hop)
@@ -391,7 +406,7 @@ internal object WebTools {
         val type = fetched.contentType.substringBefore(";").trim()
         val head = if (type.isEmpty()) "HTTP ${fetched.status}" else "HTTP ${fetched.status}\n$type"
         val text = if (fetched.body.isBlank()) head else "$head\n\n${fetched.body.trim()}"
-        return ToolRun(present(text, fetched.truncated), error = fetched.status >= 400)
+        return ToolRun(present(text, fetched.truncated, budget.textChars), error = fetched.status >= 400)
     }
 
     fun present(text: String, truncated: Boolean, cap: Int = RESULT_CAP): String {
@@ -401,7 +416,7 @@ internal object WebTools {
         return trimmed.take(cap).trimEnd() + "\n[truncated]"
     }
 
-    fun parseResults(html: String): List<SearchHit> {
+    fun parseResults(html: String, maxResults: Int = MAX_RESULTS): List<SearchHit> {
         val titles = RESULT_A.findAll(html).map { match ->
             val href = HREF_ATTR.find(match.groupValues[1])?.groupValues?.get(1)
             val title = cleanInline(match.groupValues[2])
@@ -414,7 +429,7 @@ internal object WebTools {
         for ((end, title, url) in titles) {
             val snippet = clip(snippets.firstOrNull { it.first > end }?.second.orEmpty(), SNIPPET_CAP)
             hits.add(SearchHit(clip(title, 160), snippet, url!!))
-            if (hits.size == MAX_RESULTS) break
+            if (hits.size == maxResults) break
         }
         return hits
     }

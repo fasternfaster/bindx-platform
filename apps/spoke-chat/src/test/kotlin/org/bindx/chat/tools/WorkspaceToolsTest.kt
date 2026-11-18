@@ -113,6 +113,33 @@ class WorkspaceToolsTest {
     }
 
     @Test
+    fun aSmallerContextReadsAShorterPageAndFewerSearchHits() {
+        val root = folder("root")
+        file(root, "long.txt", "x".repeat(30_000))
+        val full = SpokeToolRunner.run(
+            "read_file",
+            """{"path":"long.txt"}""",
+            ToolTurnContext(workspace = root, contextTokens = 32_768),
+        )
+        assertTrue(full.text.endsWith("Cut to ${WorkspaceTools.READ_CAP} characters."))
+        val short = SpokeToolRunner.run(
+            "read_file",
+            """{"path":"long.txt"}""",
+            ToolTurnContext(workspace = root, contextTokens = 8_192),
+        )
+        assertFalse(short.error)
+        assertTrue(short.text.endsWith("Cut to 6000 characters."))
+        assertEquals(6_000, short.text.substringBefore("\n\n").length)
+
+        file(root, "hits.txt", (1..20).joinToString("\n") { "needle $it" })
+        val all = WorkspaceTools.search(root, """{"query":"needle"}""", ResultCaps.forWindow(32_768))
+        assertEquals(WorkspaceTools.SEARCH_HITS, all.text.lineSequence().count { it.startsWith("hits.txt:") })
+        val fewer = WorkspaceTools.search(root, """{"query":"needle"}""", ResultCaps.forWindow(8_192))
+        assertEquals(4, fewer.text.lineSequence().count { it.startsWith("hits.txt:") })
+        assertTrue(fewer.text.contains("More lines match."))
+    }
+
+    @Test
     fun searchStopsAfterTheFileCap() {
         val root = folder("root")
         repeat(WorkspaceTools.SEARCH_FILES + 1) { index ->

@@ -14,6 +14,7 @@ internal data class CodeJob(
     val language: String,
     val code: String,
     val files: List<ScratchFile>,
+    val outputCap: Int = CodeLimits.OUTPUT_CAP,
 ) {
     fun encode(): String {
         val filesJson = JSONArray()
@@ -24,6 +25,7 @@ internal data class CodeJob(
             .put("language", language)
             .put("code", code)
             .put("files", filesJson)
+            .put("outputCap", outputCap)
             .toString()
     }
 
@@ -49,7 +51,8 @@ internal data class CodeJob(
                 if (text.length > CodeLimits.FILE_CAP || text.contains('\u0000')) return null
                 files.add(ScratchFile(path, text))
             }
-            return CodeJob(language, code, files)
+            val requested = if (obj.has("outputCap")) obj.optInt("outputCap") else CodeLimits.OUTPUT_CAP
+            return CodeJob(language, code, files, ResultCaps.clampText(requested))
         }
     }
 }

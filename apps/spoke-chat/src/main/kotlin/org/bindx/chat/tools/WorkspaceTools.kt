@@ -38,7 +38,11 @@ internal object WorkspaceTools {
         }
     }
 
-    fun read(root: WorkspaceEntry, arguments: String): ToolRun = guard {
+    fun read(
+        root: WorkspaceEntry,
+        arguments: String,
+        budget: ResultCaps.Budget = ResultCaps.forWindow(0),
+    ): ToolRun = guard {
         val path = pathOf(arguments)
         if (path.isEmpty()) return@guard fail("Say which file to read.")
         val offset = when (val parsed = argInt(arguments, "offset_line")) {
@@ -60,14 +64,18 @@ internal object WorkspaceTools {
                     FileText.Binary -> fail("That file is not text.")
                     is FileText.Ok -> {
                         if (text.body.isEmpty()) return@guard ToolRun("This file is empty.", error = false)
-                        pageOf(text.body, offset, maxLines, text.cut)
+                        pageOf(text.body, offset, maxLines, text.cut, budget.textChars)
                     }
                 }
             }
         }
     }
 
-    fun search(root: WorkspaceEntry, arguments: String): ToolRun = guard {
+    fun search(
+        root: WorkspaceEntry,
+        arguments: String,
+        budget: ResultCaps.Budget = ResultCaps.forWindow(0),
+    ): ToolRun = guard {
         val query = queryOf(arguments)
         if (query.isEmpty()) return@guard fail("Say what to look for.")
         val path = pathOf(arguments)
@@ -106,7 +114,7 @@ internal object WorkspaceTools {
                 if (stopped) return@forEachIndexed
                 val at = line.lowercase().indexOf(needle)
                 if (at < 0) return@forEachIndexed
-                if (hits.size == SEARCH_HITS) {
+                if (hits.size == budget.searchHits) {
                     extra++
                     return@forEachIndexed
                 }
@@ -124,7 +132,7 @@ internal object WorkspaceTools {
         }
         if (extra > 0) hits.add("More lines match. Narrow the words.")
         if (stopped) hits.add("Stopped after $SEARCH_FILES files.")
-        ToolRun(hits.joinToString("\n"), error = false)
+        ToolRun(clipResult(hits.joinToString("\n"), budget.textChars), error = false)
     }
 
     fun proposeWrite(root: WorkspaceEntry, arguments: String): WorkspacePlan = guardPlan {
@@ -311,7 +319,12 @@ internal object WorkspaceTools {
         return null
     }
 
-    private fun pageOf(text: String, offset: Int, maxLines: Int?, sourceCut: Boolean): ToolRun {
+    private fun clipResult(text: String, cap: Int): String {
+        if (text.length <= cap) return text
+        return text.take(cap).trimEnd() + "\n\nCut to $cap characters."
+    }
+
+    private fun pageOf(text: String, offset: Int, maxLines: Int?, sourceCut: Boolean, cap: Int): ToolRun {
         val raw = text.split('\n')
         val lines = if (text.endsWith('\n') && raw.last().isEmpty()) raw.dropLast(1) else raw
         if (offset > lines.size) {
@@ -329,8 +342,8 @@ internal object WorkspaceTools {
         while (index < stop) {
             val row = "${index + 1}|${lines[index]}"
             val extra = row.length + if (out.isEmpty()) 0 else 1
-            if (out.length + extra > READ_CAP) {
-                if (out.isEmpty()) out.append(row.take(READ_CAP))
+            if (out.length + extra > cap) {
+                if (out.isEmpty()) out.append(row.take(cap))
                 truncated = true
                 break
             }
@@ -339,7 +352,7 @@ internal object WorkspaceTools {
             index++
         }
         val note = when {
-            truncated -> "\n\nCut to $READ_CAP characters."
+            truncated -> "\n\nCut to $cap characters."
             index >= lines.size && sourceCut ->
                 "\n\nThis read stops at line ${lines.size}. The file is longer than $READ_BYTES bytes."
             else -> ""

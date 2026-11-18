@@ -243,6 +243,18 @@ class CodeSandboxTest {
         )
         assertTrue(huge.text.contains("Cut to ${CodeLimits.OUTPUT_CAP} characters."))
         assertTrue(huge.text.length < CodeLimits.OUTPUT_CAP + 80)
+        val cap = ResultCaps.forWindow(8_192).textChars
+        val shorter = CodeEngines.run(
+            CodeJob(CodeJob.JAVASCRIPT, "console.log(\"x\".repeat(20000))", emptyList(), outputCap = cap),
+        )
+        assertTrue(shorter.text.contains("Cut to $cap characters."))
+        assertTrue(shorter.text.length < cap + 80)
+        val decoded = CodeJob.decode(CodeJob(CodeJob.JAVASCRIPT, "1", emptyList(), outputCap = cap).encode())
+        assertEquals(cap, decoded!!.outputCap)
+        val kept = CodeJob.decode("""{"language":"javascript","code":"1","outputCap":10}""")
+        assertEquals(10, kept!!.outputCap)
+        val ceiling = CodeJob.decode("""{"language":"javascript","code":"1","outputCap":99999}""")
+        assertEquals(CodeLimits.OUTPUT_CAP, ceiling!!.outputCap)
     }
 
     @Test
