@@ -136,7 +136,7 @@ internal fun ToolsSettingsSection(
                 onSettingsChange(settings.copy(maxRounds = SpokeTools.clampRounds(parsed)))
             },
         )
-        SpokeTools.CATALOG.filter { !it.leavesPhone && !it.needsWorkspace && !it.documentReader }.forEach { tool ->
+        SpokeTools.CATALOG.filter { !it.leavesPhone && !it.needsWorkspace && !it.documentReader && it.inSettings }.forEach { tool ->
             val delivery = contextDelivery(
                 tool,
                 settings,

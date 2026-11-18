@@ -10,6 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -164,17 +165,27 @@ class SpokeToolsTest {
             categoryWeb = true,
         )
         assertEquals(
-            listOf("clock", "calculator", "search_chat", "web_search", "open_page", "web_request"),
+            listOf(
+                "clock",
+                "calculator",
+                "search_chat",
+                "web_search",
+                "open_page",
+                "search_page",
+                "read_page",
+                "web_request",
+            ),
             names(offered),
         )
         assertTrue(SpokeTools.offered(offered.copy(master = false), templateSupportsTools = true).isEmpty())
+        assertFalse(SpokeTools.OPEN_PAGE.modelDescription.contains(WebTools.PAGE_CAP.toString()))
         SpokeTools.CATALOG.filter { it.leavesPhone }.forEach { tool ->
             assertFalse(tool.defaultEnabled)
             assertTrue(tool.infoBody().contains("leaves the phone"))
             assertTrue(
                 tool.modelDescription.contains(WebTools.RESULT_CAP.toString()) ||
-                    tool.modelDescription.contains(WebTools.PAGE_CAP.toString()) ||
-                    tool.functionName == "web_search",
+                    tool.functionName == "web_search" ||
+                    tool.functionName == "open_page",
             )
         }
         SpokeTools.CATALOG.filter { !it.leavesPhone }.forEach { tool ->
@@ -206,6 +217,8 @@ class SpokeToolsTest {
         val offered = names(armed, pictures)
         assertTrue(offered.contains("read_file"))
         assertTrue(offered.contains("web_search"))
+        assertTrue(offered.contains("search_page"))
+        assertTrue(offered.contains("read_page"))
         assertTrue(offered.contains("run_python"))
         assertTrue(offered.contains("run_javascript"))
         assertFalse(offered.contains("calculator"))
@@ -220,6 +233,8 @@ class SpokeToolsTest {
         val web = names(SpokeTools.withCategory(armed, ToolboxCategory.WEB, false), pictures)
         assertFalse(web.contains("web_search"))
         assertFalse(web.contains("open_page"))
+        assertFalse(web.contains("search_page"))
+        assertFalse(web.contains("read_page"))
         assertFalse(web.contains("web_request"))
         assertTrue(web.contains("read_file"))
         val code = SpokeTools.offered(
@@ -261,6 +276,8 @@ class SpokeToolsTest {
             "Ask the user",
             "Generate image",
             "Ask about a picture",
+            "Search page",
+            "Read page",
         ).forEach { title -> assertFalse(listed.contains(title)) }
         assertTrue(SpokeTools.allCategoriesOn(armed))
         val every = SpokeTools.withAllCategories(armed, true)
@@ -297,6 +314,65 @@ class SpokeToolsTest {
         assertFalse(web.webAccess)
         val folder = SpokeTools.withCategory(off, ToolboxCategory.WORKSPACE, true)
         assertTrue(folder.listFolder && folder.readFile && folder.editFile && folder.categoryWorkspace)
+    }
+
+    @Test
+    fun searchPageAndReadPageFollowOpenPage() {
+        val openOnly = SpokeToolSettings(
+            master = true,
+            webAccess = true,
+            openPage = true,
+            categoryWeb = true,
+        )
+        val offered = names(openOnly)
+        assertTrue(offered.contains("open_page"))
+        assertTrue(offered.contains("search_page"))
+        assertTrue(offered.contains("read_page"))
+        assertFalse(offered.contains("web_search"))
+        assertFalse(names(openOnly.copy(openPage = false)).contains("search_page"))
+        assertFalse(names(openOnly.copy(openPage = false)).contains("read_page"))
+        val webOff = SpokeTools.withCategory(openOnly, ToolboxCategory.WEB, false)
+        assertFalse(webOff.openPage)
+        assertFalse(names(webOff).contains("search_page"))
+        assertFalse(names(webOff).contains("read_page"))
+        assertFalse(SpokeTools.SEARCH_PAGE.inSettings)
+        assertFalse(SpokeTools.READ_PAGE.inSettings)
+        assertFalse(SpokeTools.SEARCH_PAGE.defaultEnabled)
+        assertFalse(SpokeTools.READ_PAGE.defaultEnabled)
+        assertNull(SpokeTools.toolboxCategory(SpokeToolId.SEARCH_PAGE))
+        assertNull(SpokeTools.toolboxCategory(SpokeToolId.READ_PAGE))
+        assertEquals(
+            SchemaDelivery.COMPACT,
+            SpokeTools.contextDelivery(
+                SpokeTools.SEARCH_PAGE,
+                openOnly,
+                templateSupportsTools = true,
+                modelLoaded = true,
+                compactNames = setOf("search_page"),
+            ),
+        )
+        assertEquals(
+            SchemaDelivery.FULL,
+            SpokeTools.contextDelivery(
+                SpokeTools.READ_PAGE,
+                openOnly,
+                templateSupportsTools = true,
+                modelLoaded = true,
+            ),
+        )
+        assertNull(
+            SpokeTools.contextDelivery(
+                SpokeTools.SEARCH_PAGE,
+                openOnly.copy(webAccess = false),
+                templateSupportsTools = true,
+                modelLoaded = true,
+            ),
+        )
+        assertFalse(SpokeTools.SEARCH_PAGE.modelDescription.contains("Call this"))
+        assertFalse(SpokeTools.READ_PAGE.modelDescription.contains("Call this"))
+        val fromSearch = SpokeTools.withEnabled(SpokeToolSettings(master = true), SpokeToolId.SEARCH_PAGE, true)
+        assertTrue(fromSearch.openPage)
+        assertTrue(SpokeTools.enabled(fromSearch.copy(webAccess = true), SpokeToolId.READ_PAGE))
     }
 
     private fun names(settings: SpokeToolSettings, pictures: PictureAvailability = PictureAvailability()): List<String> =

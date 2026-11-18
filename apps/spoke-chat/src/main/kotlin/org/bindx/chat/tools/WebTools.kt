@@ -3,6 +3,9 @@ package org.bindx.chat.tools
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
@@ -29,6 +32,7 @@ internal data class WebFetched(
     val body: String = "",
     val truncated: Boolean = false,
     val failure: String? = null,
+    val url: String = "",
 )
 
 /** One hop. Production opens a socket. Tests return a scripted result. */
@@ -143,6 +147,7 @@ internal object WebExchange {
                 contentType = result.contentType,
                 body = result.body,
                 truncated = result.truncated,
+                url = current.url,
             )
         }
     }
@@ -327,7 +332,7 @@ internal object WebTools {
     const val SEARCH_URL = "https://html.duckduckgo.com/html/"
     const val USER_AGENT = "BindXSpoke/1.0"
     const val RESULT_CAP = 12_000
-    /** Open page stays short enough for a small model to read. Web request keeps [RESULT_CAP]. */
+    /** First-section character ceiling. Web request keeps [RESULT_CAP]. */
     const val PAGE_CAP = 4_000
     const val SNIPPET_CAP = 280
     const val DOWNLOAD_CAP = 512 * 1024
@@ -336,6 +341,8 @@ internal object WebTools {
     const val SEARCH_HINT =
         "These are short snippets. To read one page, call open_page with {\"url\": \"<URL>\"}."
 
+    private val FETCHED = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+    private val HEADING = Regex("""^#{1,6}\s+\S""")
     private val METHODS = setOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD")
     private val HEADER_NAME = Regex("""[A-Za-z0-9-]+""")
     private val DROPPED_HEADERS = setOf("host", "content-length", "connection", "transfer-encoding")
@@ -376,18 +383,95 @@ internal object WebTools {
         arguments: String,
         hop: WebHop,
         cancelled: () -> Boolean,
-        budget: ResultCaps.Budget = ResultCaps.forWindow(0),
+        pages: PageCache? = null,
+        chatId: String = "",
+        now: ZonedDateTime = ZonedDateTime.now(),
+        contextTokens: Int = 0,
     ): ToolRun {
-        val url = urlOf(arguments) ?: return ToolRun("Say which address to open.", error = true)
-        val fetched = WebExchange.execute(readCall(url, cancelled), hop)
-        if (fetched.failure != null) return ToolRun(fetched.failure, error = true)
-        if (fetched.status !in 200..299) return ToolRun("The page failed (HTTP ${fetched.status}).", error = true)
-        if (!isReadable(fetched.contentType, fetched.body)) {
-            return ToolRun("This page is not readable text.", error = true)
+        val raw = urlOf(arguments) ?: return ToolRun("Say which address to open.", error = true)
+        val refusal = WebAddress.refusal(raw)
+        if (refusal != null) return ToolRun(refusal, error = true)
+        val requested = PageCache.normalize(raw)
+        val refresh = refreshOf(arguments)
+        val cached = if (!refresh && pages != null && chatId.isNotBlank()) {
+            pages.fresh(chatId, requested, now)
+        } else {
+            null
         }
-        val text = if (isHtml(fetched.contentType, fetched.body)) PageText.extract(fetched.body) else fetched.body.trim()
-        if (text.isBlank()) return ToolRun("The page had no readable text.", error = false)
-        return ToolRun(present(text, fetched.truncated, budget.pageChars), error = false)
+        val page = if (cached != null) {
+            cached
+        } else {
+            when (val downloaded = download(requested, hop, cancelled, pages, chatId, now)) {
+                is FetchedPage.Stop -> return downloaded.run
+                is FetchedPage.Ready -> downloaded.page
+            }
+        }
+        return ToolRun(render(page, contextTokens, now), error = false)
+    }
+
+    fun searchPage(
+        arguments: String,
+        pages: PageCache?,
+        chatId: String,
+        now: ZonedDateTime,
+        contextTokens: Int,
+    ): ToolRun {
+        val raw = urlOf(arguments) ?: return ToolRun("Say which address to open.", error = true)
+        val query = queryOf(arguments)
+        if (query.isEmpty()) return ToolRun("Say what to look for.", error = true)
+        val refusal = WebAddress.refusal(raw)
+        if (refusal != null) return ToolRun(refusal, error = true)
+        val page = when (val loaded = load(pages, chatId, PageCache.normalize(raw), now)) {
+            is Loaded.Fail -> return ToolRun(loaded.message, error = true)
+            is Loaded.Ok -> loaded.page
+        }
+        val limits = DocumentText.limitsFor(contextTokens)
+        val found = DocumentText.search(DocumentText.linesOf(page.text), query, limits.searchHits)
+        val body = if (found.hits.isEmpty()) {
+            "No line contains \"${ToolRoundText.oneLine(query)}\"."
+        } else {
+            val lines = ArrayList(found.hits)
+            if (found.extra > 0) lines.add("More lines match.")
+            lines.joinToString("\n")
+        }
+        return ToolRun(withFetched(page, now, body), error = false)
+    }
+
+    fun readPage(
+        arguments: String,
+        pages: PageCache?,
+        chatId: String,
+        now: ZonedDateTime,
+        contextTokens: Int,
+    ): ToolRun {
+        val raw = urlOf(arguments) ?: return ToolRun("Say which address to open.", error = true)
+        val refusal = WebAddress.refusal(raw)
+        if (refusal != null) return ToolRun(refusal, error = true)
+        val page = when (val loaded = load(pages, chatId, PageCache.normalize(raw), now)) {
+            is Loaded.Fail -> return ToolRun(loaded.message, error = true)
+            is Loaded.Ok -> loaded.page
+        }
+        val lines = DocumentText.linesOf(page.text)
+        if (lines.isEmpty()) return ToolRun(withFetched(page, now, DocumentText.emptyHeader(page.url)), error = false)
+        val offset = when (val parsed = positiveInt(arguments, "offset_line")) {
+            Arg.Absent -> 1
+            is Arg.Ok -> parsed.value
+            Arg.Bad -> return ToolRun("offset_line starts at 1.", error = true)
+        }
+        val limits = DocumentText.limitsFor(contextTokens)
+        val maxLines = when (val parsed = positiveInt(arguments, "max_lines")) {
+            Arg.Absent -> null
+            is Arg.Ok -> parsed.value
+            Arg.Bad -> return ToolRun("max_lines is a positive number.", error = true)
+        }
+        if (offset > lines.size) return ToolRun("That page ends before line $offset.", error = false)
+        val span = if (maxLines == null) {
+            DocumentText.section(lines, offset, limits.sectionLines, limits.readChars)
+        } else {
+            DocumentText.range(lines, offset, maxLines.coerceAtMost(limits.readLines), limits.readChars)
+        }
+        val header = DocumentText.header(page.url, span.start, span.end, lines.size)
+        return ToolRun(withFetched(page, now, header + "\n" + span.text), error = false)
     }
 
     fun request(
@@ -544,5 +628,112 @@ internal object WebTools {
             return !body.contains('\u0000')
         }
         return !body.contains('\u0000')
+    }
+
+    private fun download(
+        requested: String,
+        hop: WebHop,
+        cancelled: () -> Boolean,
+        pages: PageCache?,
+        chatId: String,
+        now: ZonedDateTime,
+    ): FetchedPage {
+        val fetched = WebExchange.execute(readCall(requested, cancelled), hop)
+        if (fetched.failure != null) return FetchedPage.Stop(ToolRun(fetched.failure, error = true))
+        if (fetched.status !in 200..299) {
+            return FetchedPage.Stop(ToolRun("The page failed (HTTP ${fetched.status}).", error = true))
+        }
+        if (!isReadable(fetched.contentType, fetched.body)) {
+            return FetchedPage.Stop(ToolRun("This page is not readable text.", error = true))
+        }
+        val text = if (isHtml(fetched.contentType, fetched.body)) PageText.extract(fetched.body) else fetched.body.trim()
+        if (text.isBlank()) return FetchedPage.Stop(ToolRun("The page had no readable text.", error = false))
+        val finalUrl = PageCache.normalize(fetched.url.ifBlank { requested })
+        val title = titleOf(text)
+        val fetchedAt = now.toInstant().toEpochMilli()
+        val page = if (pages != null && chatId.isNotBlank()) {
+            pages.store(chatId, requested, finalUrl, title, text, fetchedAt, fetched.truncated)
+        } else {
+            PageCache.Page(finalUrl, title, fetchedAt, fetchedAt, fetched.truncated, text)
+        }
+        return FetchedPage.Ready(page)
+    }
+
+    private fun load(pages: PageCache?, chatId: String, url: String, now: ZonedDateTime): Loaded {
+        if (pages == null || chatId.isBlank()) return Loaded.Fail("This chat has not opened that page.")
+        return when (val found = pages.find(chatId, url, now)) {
+            PageCache.Lookup.NotOpened -> Loaded.Fail("This chat has not opened that page.")
+            PageCache.Lookup.Missing -> Loaded.Fail("That page is not stored.")
+            is PageCache.Lookup.Ready -> Loaded.Ok(found.page)
+        }
+    }
+
+    private fun render(page: PageCache.Page, contextTokens: Int, now: ZonedDateTime): String {
+        val lines = DocumentText.linesOf(page.text)
+        val limits = DocumentText.limitsFor(contextTokens)
+        val section = DocumentText.section(lines, 1, limits.sectionLines, limits.sectionChars)
+        val headings = lines.mapIndexedNotNull { index, line ->
+            if (HEADING.containsMatchIn(line)) "${index + 1}: $line" else null
+        }
+        val complete = if (covers(section, lines, page.cut)) "\nThis page is complete." else ""
+        return buildString {
+            append("Title: ").append(page.title).append('\n')
+            append("Lines: ").append(lines.size).append('\n')
+            append("Fetched: ").append(format(page.fetchedAt, now)).append('\n')
+            append("refresh true downloads this page again.\n")
+            append("Headings:\n")
+            append(if (headings.isEmpty()) "none" else headings.joinToString("\n"))
+            append("\n\n")
+            append(section.text)
+            append(complete)
+        }
+    }
+
+    /** A character cut inside the last line is not the whole page. A cut download is not either. */
+    private fun covers(section: DocumentText.Page, lines: List<String>, cut: Boolean): Boolean {
+        if (cut || lines.isEmpty() || section.end < lines.size) return false
+        val exact = lines.subList(section.start - 1, lines.size).joinToString("\n")
+        return section.text == exact
+    }
+
+    private fun withFetched(page: PageCache.Page, now: ZonedDateTime, body: String): String =
+        "Fetched: ${format(page.fetchedAt, now)}\n$body"
+
+    private fun format(epochMillis: Long, now: ZonedDateTime): String =
+        Instant.ofEpochMilli(epochMillis).atZone(now.zone).format(FETCHED)
+
+    private fun titleOf(text: String): String {
+        val line = text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
+        return line.replace(Regex("""\s+"""), " ").trim().take(200)
+    }
+
+    private fun refreshOf(arguments: String): Boolean {
+        val trimmed = arguments.trim()
+        if (!trimmed.startsWith("{")) return false
+        val obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: return false
+        return obj.optBoolean("refresh", false)
+    }
+
+    private fun positiveInt(arguments: String, key: String): Arg {
+        val raw = SpokeToolRunner.stringField(arguments, key)?.trim() ?: return Arg.Absent
+        val value = raw.toIntOrNull() ?: return Arg.Bad
+        if (value < 1) return Arg.Bad
+        return Arg.Ok(value)
+    }
+
+    private sealed class FetchedPage {
+        data class Ready(val page: PageCache.Page) : FetchedPage()
+        data class Stop(val run: ToolRun) : FetchedPage()
+    }
+
+    private sealed class Loaded {
+        data class Ok(val page: PageCache.Page) : Loaded()
+        data class Fail(val message: String) : Loaded()
+    }
+
+    private sealed class Arg {
+        data object Absent : Arg()
+        data object Bad : Arg()
+        data class Ok(val value: Int) : Arg()
     }
 }

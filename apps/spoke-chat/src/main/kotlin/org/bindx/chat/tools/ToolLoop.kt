@@ -35,6 +35,8 @@ internal data class ToolTurnContext(
     val sandbox: CodeSandbox = CodeEngines,
     val contextTokens: Int = 0,
     val documents: ChatDocuments? = null,
+    val pages: PageCache? = null,
+    val chatId: String = "",
 )
 
 /**
@@ -99,7 +101,29 @@ internal object SpokeToolRunner {
                 ForgetTool.forget(arguments, facts)
             }
             SpokeTools.WEB_SEARCH.functionName -> WebTools.search(arguments, context.web, context.cancelled, budget)
-            SpokeTools.OPEN_PAGE.functionName -> WebTools.openPage(arguments, context.web, context.cancelled, budget)
+            SpokeTools.OPEN_PAGE.functionName -> WebTools.openPage(
+                arguments,
+                context.web,
+                context.cancelled,
+                pages = context.pages,
+                chatId = context.chatId,
+                now = context.now,
+                contextTokens = context.contextTokens,
+            )
+            SpokeTools.SEARCH_PAGE.functionName -> WebTools.searchPage(
+                arguments,
+                context.pages,
+                context.chatId,
+                context.now,
+                context.contextTokens,
+            )
+            SpokeTools.READ_PAGE.functionName -> WebTools.readPage(
+                arguments,
+                context.pages,
+                context.chatId,
+                context.now,
+                context.contextTokens,
+            )
             SpokeTools.WEB_REQUEST.functionName -> WebTools.request(arguments, context.web, context.cancelled, budget)
             SpokeTools.RUN_JAVASCRIPT.functionName,
             SpokeTools.RUN_PYTHON.functionName,
@@ -239,7 +263,10 @@ internal object ToolRoundText {
         SpokeTools.WEB_SEARCH.functionName -> oneLine(
             SpokeToolRunner.stringField(arguments, "query").orEmpty().ifBlank { arguments },
         )
-        SpokeTools.OPEN_PAGE.functionName -> oneLine(
+        SpokeTools.OPEN_PAGE.functionName,
+        SpokeTools.SEARCH_PAGE.functionName,
+        SpokeTools.READ_PAGE.functionName,
+        -> oneLine(
             SpokeToolRunner.stringField(arguments, "url").orEmpty().ifBlank { arguments },
         )
         SpokeTools.WEB_REQUEST.functionName -> webRequestSummary(arguments)

@@ -16,6 +16,8 @@ internal enum class SpokeToolId {
     SEARCH_DOCUMENT,
     WEB_SEARCH,
     OPEN_PAGE,
+    SEARCH_PAGE,
+    READ_PAGE,
     WEB_REQUEST,
     GENERATE_IMAGE,
     ASK_PICTURE,
@@ -47,6 +49,7 @@ internal enum class ToolboxCategory(val title: String) {
  * JavaScript and Python default off. They run in an isolated process with no network.
  * Web access defaults off. Web search, Open page, and
  * Web request stay off until that gate is on, and each of those switches defaults off.
+ * Search page and Read page follow Open page and have no switch of their own.
  * Workspace, Web, and Code on the toolbox badge row default off. A category that is off
  * is not offered, even when a tool's own switch is on.
  */
@@ -133,6 +136,7 @@ internal data class SpokeTool(
     val defaultEnabled: Boolean,
     val needsWorkspace: Boolean = false,
     val documentReader: Boolean = false,
+    val inSettings: Boolean = true,
     val approval: ApprovalPolicy = ApprovalPolicy.AUTO,
 ) {
     fun infoBody(): String {
@@ -347,14 +351,42 @@ internal object SpokeTools {
         id = SpokeToolId.OPEN_PAGE,
         title = "Open page",
         functionName = "open_page",
-        userDescription = "Fetches one web page and returns its main text, cut to ${WebTools.PAGE_CAP} characters. Menus and scripts are left out. This is not a general browser. After this turn reads a file, a memory, or the chat, an address with a query or a site not already opened asks before the page loads.",
-        modelDescription = "Fetches one page and returns its main text, cut to ${WebTools.PAGE_CAP} characters.",
-        compactSignature = "open_page(url)",
+        userDescription = "Fetches one web page. The result is the title, the line count, when it was fetched, a heading index, and the first section. A copy fetched earlier today in this chat is reused. refresh true downloads the page again. Menus and scripts are left out. This is not a general browser. After this turn reads a file, a memory, or the chat, an address with a query or a site not already opened asks before the page loads.",
+        modelDescription = "Fetches one page. Returns the title, the line count, the fetch time, a heading index, and the first section. A copy fetched earlier today in this chat is reused. refresh true downloads the page again.",
+        compactSignature = "open_page(url, refresh)",
         touches = "Sends the address to that site. Changes nothing on the phone.",
         leavesPhone = true,
-        parametersJson = """{"type":"object","properties":{"url":{"type":"string","description":"http or https address of one page."}},"required":["url"]}""",
+        parametersJson = """{"type":"object","properties":{"url":{"type":"string","description":"http or https address of one page."},"refresh":{"type":"boolean","description":"When true, downloads the page again and replaces the stored text."}},"required":["url"]}""",
         defaultEnabled = false,
         approval = ApprovalPolicy.DYNAMIC_NETWORK,
+    )
+
+    val SEARCH_PAGE = SpokeTool(
+        id = SpokeToolId.SEARCH_PAGE,
+        title = "Search page",
+        functionName = "search_page",
+        userDescription = "Finds a phrase in a page this chat has already opened. It does not download the page. Each hit is a line number and a snippet.",
+        modelDescription = "Finds a phrase in a page this chat has opened. url is that address. query is the phrase, matched without case. Each hit is line: snippet. At most 8 hits, then a line that more match. The result names when the page was fetched.",
+        compactSignature = "search_page(url, query)",
+        touches = "Reads a page this chat already opened. Does not download. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"url":{"type":"string","description":"Address of a page this chat has opened."},"query":{"type":"string","description":"The phrase to find. The match ignores case. Each hit is line: snippet."}},"required":["url","query"]}""",
+        defaultEnabled = false,
+        inSettings = false,
+    )
+
+    val READ_PAGE = SpokeTool(
+        id = SpokeToolId.READ_PAGE,
+        title = "Read page",
+        functionName = "read_page",
+        userDescription = "Reads one range of a page this chat has already opened. It does not download the page. A missing start reads from line 1. A missing length reads one section.",
+        modelDescription = "Reads one range of a page this chat has opened. url is that address. offset_line starts at 1 and defaults to the start. max_lines limits how many lines. A missing max_lines reads one section. At most ${DocumentText.READ_LINES} lines and ${DocumentText.READ_CHARS} characters. The next offset is the end line plus one. The result names when the page was fetched.",
+        compactSignature = "read_page(url, offset_line, max_lines)",
+        touches = "Reads a page this chat already opened. Does not download. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"url":{"type":"string","description":"Address of a page this chat has opened."},"offset_line":{"type":"integer","description":"First line to return. Starts at 1. Omit to read from the start. The next offset is the end line plus one."},"max_lines":{"type":"integer","description":"How many lines to return. Omit to read one section."}},"required":["url"]}""",
+        defaultEnabled = false,
+        inSettings = false,
     )
 
     val WEB_REQUEST = SpokeTool(
@@ -520,6 +552,8 @@ internal object SpokeTools {
         EDIT_FILE,
         WEB_SEARCH,
         OPEN_PAGE,
+        SEARCH_PAGE,
+        READ_PAGE,
         WEB_REQUEST,
     )
 
@@ -642,8 +676,9 @@ internal object SpokeTools {
      * Null covers no loaded model, the master switch off, a template that cannot call tools,
      * a switch that is off, and a category, web, workspace, or picture gate.
      * [compactNames] are tools the model receives only as a compact signature on `use_extra_tool`.
-     * That set is empty until tool tiers. Read document and Search document use that signature
-     * when their names are in the set. A chat with no cached document is a gate, not a mark.
+     * That set is empty until tool tiers. Read document, Search document, Search page, and Read page
+     * use that signature when their names are in the set. A chat with no cached document is a gate, not a mark.
+     * Web access off is a gate for Search page and Read page, the same as Open page.
      * Saved switches are not changed.
      */
     fun contextDelivery(
@@ -663,6 +698,9 @@ internal object SpokeTools {
         val category = toolboxCategory(tool.id)
         if (category != null && !categoryOn(settings, category)) return null
         if (tool.leavesPhone && !settings.webAccess) return null
+        if ((tool.id == SpokeToolId.SEARCH_PAGE || tool.id == SpokeToolId.READ_PAGE) && !settings.webAccess) {
+            return null
+        }
         if (tool.needsWorkspace && settings.workspaceUri.isBlank()) return null
         if (tool.documentReader && !documentsInChat) return null
         val included = offered(
@@ -743,6 +781,8 @@ internal object SpokeTools {
         SpokeToolId.SEARCH_DOCUMENT -> settings.documents
         SpokeToolId.WEB_SEARCH -> settings.webSearch
         SpokeToolId.OPEN_PAGE -> settings.openPage
+        SpokeToolId.SEARCH_PAGE -> settings.openPage
+        SpokeToolId.READ_PAGE -> settings.openPage
         SpokeToolId.WEB_REQUEST -> settings.webRequest
         SpokeToolId.GENERATE_IMAGE -> settings.generateImage
         SpokeToolId.ASK_PICTURE -> settings.askPicture
@@ -768,6 +808,8 @@ internal object SpokeTools {
         SpokeToolId.SEARCH_DOCUMENT -> settings.documents
         SpokeToolId.WEB_SEARCH -> settings.webAccess && settings.webSearch
         SpokeToolId.OPEN_PAGE -> settings.webAccess && settings.openPage
+        SpokeToolId.SEARCH_PAGE -> settings.webAccess && settings.openPage
+        SpokeToolId.READ_PAGE -> settings.webAccess && settings.openPage
         SpokeToolId.WEB_REQUEST -> settings.webAccess && settings.webRequest
         SpokeToolId.GENERATE_IMAGE -> settings.generateImage
         SpokeToolId.ASK_PICTURE -> settings.askPicture
@@ -797,6 +839,8 @@ internal object SpokeTools {
             SpokeToolId.SEARCH_DOCUMENT -> settings.copy(documents = enabled)
             SpokeToolId.WEB_SEARCH -> settings.copy(webSearch = enabled)
             SpokeToolId.OPEN_PAGE -> settings.copy(openPage = enabled)
+            SpokeToolId.SEARCH_PAGE -> settings.copy(openPage = enabled)
+            SpokeToolId.READ_PAGE -> settings.copy(openPage = enabled)
             SpokeToolId.WEB_REQUEST -> settings.copy(webRequest = enabled)
             SpokeToolId.GENERATE_IMAGE -> settings.copy(generateImage = enabled)
             SpokeToolId.ASK_PICTURE -> settings.copy(askPicture = enabled)

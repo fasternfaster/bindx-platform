@@ -34,6 +34,7 @@ import org.bindx.chat.tools.ChatSearch
 import org.bindx.chat.tools.ChatToolTrust
 import org.bindx.chat.tools.DocumentPrompt
 import org.bindx.chat.tools.DocumentStore
+import org.bindx.chat.tools.PageCache
 import org.bindx.chat.tools.ParsedToolCall
 import org.bindx.chat.tools.PictureTools
 import org.bindx.chat.tools.RememberedFacts
@@ -170,6 +171,7 @@ open class InferenceCoordinator(internal val context: Context) {
             .appendPrompt(customSystemPrompt)
         val contextTokens = TextModelPick.resolve(availableModels, currentModelName)?.contextWindow ?: 0
         val documentStore = DocumentStore(context.filesDir)
+        val pageCache = PageCache(context.filesDir)
         val toolSettings = SpokeTools.read(spokePrefs)
         val effectivePrompt = buildFullContextPrompt(
             conversationTree,
@@ -401,6 +403,8 @@ open class InferenceCoordinator(internal val context: Context) {
                                                         DocumentPrompt.idsIn(conversationTree),
                                                         documentStore,
                                                     ),
+                                                    pages = pageCache,
+                                                    chatId = conversationTree.sessionId,
                                                 ),
                                             )
                                         }
