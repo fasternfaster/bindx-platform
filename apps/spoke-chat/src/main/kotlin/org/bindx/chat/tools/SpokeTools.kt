@@ -12,6 +12,8 @@ internal enum class SpokeToolId {
     RECALL_ITEM,
     FORGET,
     ASK_USER,
+    READ_DOCUMENT,
+    SEARCH_DOCUMENT,
     WEB_SEARCH,
     OPEN_PAGE,
     WEB_REQUEST,
@@ -37,7 +39,9 @@ internal enum class ToolboxCategory(val title: String) {
  * Saved Tools section. The master switch defaults off, so a turn sends no schemas
  * until the user turns tools on. Clock, Calculator, and Search this chat default on
  * and are offered only while the master switch is on. Remember, Recall all, and
- * Recall item default off. Ask the user defaults off. Generate image and Ask about a picture default off.
+ * Recall item default off. Ask the user defaults off. Documents defaults off and
+ * offers Read document and Search document only while this chat has a cached document.
+ * Generate image and Ask about a picture default off.
  * List folder, Read file, Search in files, Write file, and Edit file default off
  * and stay off until a workspace folder is chosen.
  * JavaScript and Python default off. They run in an isolated process with no network.
@@ -57,6 +61,7 @@ data class SpokeToolSettings(
     val recallItem: Boolean = false,
     val forget: Boolean = false,
     val askUser: Boolean = false,
+    val documents: Boolean = false,
     val webAccess: Boolean = false,
     val webAccessExplained: Boolean = false,
     val webSearch: Boolean = false,
@@ -127,6 +132,7 @@ internal data class SpokeTool(
     val parametersJson: String,
     val defaultEnabled: Boolean,
     val needsWorkspace: Boolean = false,
+    val documentReader: Boolean = false,
     val approval: ApprovalPolicy = ApprovalPolicy.AUTO,
 ) {
     fun infoBody(): String {
@@ -146,6 +152,7 @@ internal object SpokeTools {
     const val KEY_RECALL_ITEM = "tools_recall_item"
     const val KEY_FORGET = "tools_forget"
     const val KEY_ASK_USER = "tools_ask_user"
+    const val KEY_DOCUMENTS = "tools_documents"
     const val KEY_WEB_ACCESS = "tools_web_access"
     const val KEY_WEB_ACCESS_EXPLAINED = "tools_web_access_explained"
     const val KEY_WEB_SEARCH = "tools_web_search"
@@ -173,6 +180,9 @@ internal object SpokeTools {
     const val ROUNDS_INFO =
         "This is the safety stop. A turn still ends earlier when the model stops calling tools. " +
             "After the last call, one more pass writes the answer and cannot call a tool."
+
+    const val DOCUMENTS_INFO =
+        "Caches an attached TXT, Markdown, CSV, or HTML file on the phone. Read document returns one line range. Search document finds a phrase. Both are offered while this chat has a cached document. The message that attaches the file sends an index line and the first section. A later message sends the index line. When tools are off, or this switch is off, the converted text is added to the prompt instead. The cache is removed when that attachment is removed. A call stays on the phone."
 
     const val WEB_ACCESS_INFO =
         "Lets Web search, Open page, and Web request run. Each of those calls leaves the phone. Android granted internet at install and shows no permission dialog. This switch is the gate. The three tools stay off until you turn them on."
@@ -290,6 +300,34 @@ internal object SpokeTools {
         leavesPhone = false,
         parametersJson = """{"type":"object","properties":{"question":{"type":"string","description":"The question shown to the user."},"choices":{"type":"array","minItems":${AskUser.MIN_CHOICES},"maxItems":${AskUser.MAX_CHOICES},"items":{"type":"string"},"description":"Two to five short labels. The result is the label the user picks, or their own answer when none fits."}},"required":["question","choices"]}""",
         defaultEnabled = false,
+    )
+
+    val READ_DOCUMENT = SpokeTool(
+        id = SpokeToolId.READ_DOCUMENT,
+        title = "Read document",
+        functionName = "read_document_chunk",
+        userDescription = "Returns one line range of a TXT, Markdown, CSV, or HTML file cached from this chat.",
+        modelDescription = "Returns one line range of a cached document. doc_id is the id from the index line. offset is the first line, starting at 1. limit is how many lines. A missing offset starts at line 1. A missing limit reads one section. The result is a line-range header and then those lines, at most ${DocumentText.READ_LINES} lines and ${DocumentText.READ_CHARS} characters.",
+        compactSignature = "read_document_chunk(doc_id, offset, limit)",
+        touches = "Reads the cached copy of a document attached to this chat. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"doc_id":{"type":"string","description":"Document id from the index line."},"offset":{"type":"integer","description":"First line to return. Line 1 is the start. Omit to start at line 1."},"limit":{"type":"integer","description":"How many lines to return. Omit to read one section."}},"required":["doc_id"]}""",
+        defaultEnabled = false,
+        documentReader = true,
+    )
+
+    val SEARCH_DOCUMENT = SpokeTool(
+        id = SpokeToolId.SEARCH_DOCUMENT,
+        title = "Search document",
+        functionName = "search_document",
+        userDescription = "Finds a phrase in a TXT, Markdown, CSV, or HTML file cached from this chat. Each hit is a line number and a snippet.",
+        modelDescription = "Finds a phrase in a cached document. doc_id is the id from the index line. query is the phrase, matched without case. Each hit is line: snippet. At most 8 hits, then a line that more match.",
+        compactSignature = "search_document(doc_id, query)",
+        touches = "Reads the cached copy of a document attached to this chat. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"doc_id":{"type":"string","description":"Document id from the index line."},"query":{"type":"string","description":"The phrase to find. The match ignores case. Each hit is line: snippet."}},"required":["doc_id","query"]}""",
+        defaultEnabled = false,
+        documentReader = true,
     )
 
     val WEB_SEARCH = SpokeTool(
@@ -469,6 +507,8 @@ internal object SpokeTools {
         RECALL_ITEM,
         FORGET,
         ASK_USER,
+        READ_DOCUMENT,
+        SEARCH_DOCUMENT,
         GENERATE_IMAGE,
         ASK_PICTURE,
         RUN_JAVASCRIPT,
@@ -555,6 +595,7 @@ internal object SpokeTools {
         factsInPrompt: Boolean = false,
         contextTokens: Int = 0,
         localModel: Boolean = false,
+        documentsInChat: Boolean = false,
     ): List<SpokeTool> {
         if (!templateSupportsTools || !settings.master) return emptyList()
         val enabled = CATALOG.filter { tool ->
@@ -567,6 +608,9 @@ internal object SpokeTools {
                 SpokeToolId.GENERATE_IMAGE -> settings.generateImage && pictures.imageModelInstalled
                 SpokeToolId.ASK_PICTURE ->
                     settings.askPicture && !pictures.centerSeesImages && pictures.visionModelSelected
+                SpokeToolId.READ_DOCUMENT,
+                SpokeToolId.SEARCH_DOCUMENT,
+                -> settings.documents && documentsInChat
                 else -> enabled(settings, tool.id)
             }
         }
@@ -598,7 +642,9 @@ internal object SpokeTools {
      * Null covers no loaded model, the master switch off, a template that cannot call tools,
      * a switch that is off, and a category, web, workspace, or picture gate.
      * [compactNames] are tools the model receives only as a compact signature on `use_extra_tool`.
-     * That set is empty until tool tiers. Saved switches are not changed.
+     * That set is empty until tool tiers. Read document and Search document use that signature
+     * when their names are in the set. A chat with no cached document is a gate, not a mark.
+     * Saved switches are not changed.
      */
     fun contextDelivery(
         tool: SpokeTool,
@@ -610,6 +656,7 @@ internal object SpokeTools {
         localModel: Boolean = false,
         modelLoaded: Boolean = false,
         compactNames: Set<String> = emptySet(),
+        documentsInChat: Boolean = false,
     ): SchemaDelivery? {
         if (!modelLoaded || !templateSupportsTools || !settings.master) return null
         if (!saved(settings, tool.id)) return null
@@ -617,6 +664,7 @@ internal object SpokeTools {
         if (category != null && !categoryOn(settings, category)) return null
         if (tool.leavesPhone && !settings.webAccess) return null
         if (tool.needsWorkspace && settings.workspaceUri.isBlank()) return null
+        if (tool.documentReader && !documentsInChat) return null
         val included = offered(
             settings,
             templateSupportsTools = true,
@@ -624,6 +672,7 @@ internal object SpokeTools {
             factsInPrompt,
             contextTokens,
             localModel,
+            documentsInChat,
         ).any { it.id == tool.id }
         if (!included) {
             if (tool.id == SpokeToolId.GENERATE_IMAGE || tool.id == SpokeToolId.ASK_PICTURE) return null
@@ -690,6 +739,8 @@ internal object SpokeTools {
         SpokeToolId.RECALL_ITEM -> settings.recallItem
         SpokeToolId.FORGET -> settings.forget
         SpokeToolId.ASK_USER -> settings.askUser
+        SpokeToolId.READ_DOCUMENT -> settings.documents
+        SpokeToolId.SEARCH_DOCUMENT -> settings.documents
         SpokeToolId.WEB_SEARCH -> settings.webSearch
         SpokeToolId.OPEN_PAGE -> settings.openPage
         SpokeToolId.WEB_REQUEST -> settings.webRequest
@@ -713,6 +764,8 @@ internal object SpokeTools {
         SpokeToolId.RECALL_ITEM -> settings.recallItem
         SpokeToolId.FORGET -> settings.forget
         SpokeToolId.ASK_USER -> settings.askUser
+        SpokeToolId.READ_DOCUMENT -> settings.documents
+        SpokeToolId.SEARCH_DOCUMENT -> settings.documents
         SpokeToolId.WEB_SEARCH -> settings.webAccess && settings.webSearch
         SpokeToolId.OPEN_PAGE -> settings.webAccess && settings.openPage
         SpokeToolId.WEB_REQUEST -> settings.webAccess && settings.webRequest
@@ -740,6 +793,8 @@ internal object SpokeTools {
             SpokeToolId.RECALL_ITEM -> settings.copy(recallItem = enabled)
             SpokeToolId.FORGET -> settings.copy(forget = enabled)
             SpokeToolId.ASK_USER -> settings.copy(askUser = enabled)
+            SpokeToolId.READ_DOCUMENT -> settings.copy(documents = enabled)
+            SpokeToolId.SEARCH_DOCUMENT -> settings.copy(documents = enabled)
             SpokeToolId.WEB_SEARCH -> settings.copy(webSearch = enabled)
             SpokeToolId.OPEN_PAGE -> settings.copy(openPage = enabled)
             SpokeToolId.WEB_REQUEST -> settings.copy(webRequest = enabled)
@@ -766,6 +821,7 @@ internal object SpokeTools {
             recallItem = prefs.getBoolean(KEY_RECALL_ITEM, false),
             forget = prefs.getBoolean(KEY_FORGET, false),
             askUser = prefs.getBoolean(KEY_ASK_USER, false),
+            documents = prefs.getBoolean(KEY_DOCUMENTS, false),
             webAccess = prefs.getBoolean(KEY_WEB_ACCESS, false),
             webAccessExplained = prefs.getBoolean(KEY_WEB_ACCESS_EXPLAINED, false),
             webSearch = prefs.getBoolean(KEY_WEB_SEARCH, false),
@@ -801,6 +857,7 @@ internal object SpokeTools {
             .putBoolean(KEY_RECALL_ITEM, next.recallItem)
             .putBoolean(KEY_FORGET, next.forget)
             .putBoolean(KEY_ASK_USER, next.askUser)
+            .putBoolean(KEY_DOCUMENTS, next.documents)
             .putBoolean(KEY_WEB_ACCESS, next.webAccess)
             .putBoolean(KEY_WEB_ACCESS_EXPLAINED, next.webAccessExplained)
             .putBoolean(KEY_WEB_SEARCH, next.webSearch)

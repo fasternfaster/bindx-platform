@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
+import org.bindx.chat.engine.TextModelPick
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.components.beginBubbleLoad
 import org.bindx.chat.ui.components.pauseGenerationClock
@@ -28,8 +29,11 @@ import org.bindx.chat.tools.CallSignature
 import org.bindx.chat.tools.AskUser
 import org.bindx.chat.tools.AskUserPlan
 import org.bindx.chat.tools.AskUserPrompt
+import org.bindx.chat.tools.ChatDocuments
 import org.bindx.chat.tools.ChatSearch
 import org.bindx.chat.tools.ChatToolTrust
+import org.bindx.chat.tools.DocumentPrompt
+import org.bindx.chat.tools.DocumentStore
 import org.bindx.chat.tools.ParsedToolCall
 import org.bindx.chat.tools.PictureTools
 import org.bindx.chat.tools.RememberedFacts
@@ -164,12 +168,18 @@ open class InferenceCoordinator(internal val context: Context) {
         val clockEnabled = PromptCoordinator.includeTime(spokePrefs)
         val systemForModel = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME))
             .appendPrompt(customSystemPrompt)
+        val contextTokens = TextModelPick.resolve(availableModels, currentModelName)?.contextWindow ?: 0
+        val documentStore = DocumentStore(context.filesDir)
+        val toolSettings = SpokeTools.read(spokePrefs)
         val effectivePrompt = buildFullContextPrompt(
             conversationTree,
             aiNodeId,
             prompt,
             systemForModel,
             clockEnabled,
+            documentStore,
+            contextTokens,
+            pasteConverted = !toolSettings.master || !toolSettings.documents,
         )
         // INSP-04.2: the in-bubble line starts counting as soon as the turn is waiting.
         conversationTree.nodes[aiNodeId]?.beginBubbleLoad(startTime)
@@ -387,6 +397,10 @@ open class InferenceCoordinator(internal val context: Context) {
                                                     workspace = openWorkspace(),
                                                     sandbox = IsolatedCodeSandbox(context),
                                                     contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                                    documents = ChatDocuments(
+                                                        DocumentPrompt.idsIn(conversationTree),
+                                                        documentStore,
+                                                    ),
                                                 ),
                                             )
                                         }

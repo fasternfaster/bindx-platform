@@ -78,6 +78,7 @@ internal fun ChatSettingsSheet(
     localModel: Boolean = false,
     factsInPrompt: Boolean = false,
     pictures: PictureAvailability = PictureAvailability(),
+    documentsInChat: Boolean = false,
     onDismiss: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
@@ -181,6 +182,7 @@ internal fun ChatSettingsSheet(
                         localModel = localModel,
                         factsInPrompt = factsInPrompt,
                         pictures = pictures,
+                        documentsInChat = documentsInChat,
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))

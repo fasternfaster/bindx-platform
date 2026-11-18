@@ -23,6 +23,8 @@ import org.bindx.chat.ui.components.freezeBubbleClock
 import org.bindx.chat.ui.components.shiftBubbleTimer
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.tools.ChatToolTranscript
+import org.bindx.chat.tools.DocumentPrompt
+import org.bindx.chat.tools.DocumentStore
 import org.bindx.chat.tools.PictureAvailability
 import org.bindx.chat.tools.SpokeTool
 import org.bindx.chat.tools.SpokeTools
@@ -185,8 +187,19 @@ internal class InferenceStream(
         val factsInPrompt = java.io.File(context.filesDir, org.bindx.chat.tools.RememberedFacts.FILE_NAME).let { file ->
             org.bindx.chat.tools.RememberedFacts(file).promptBlock() != null
         }
-        offeredTools = ToolSupport.toolsForTurn(model, settings, resident, pictures, factsInPrompt)
+        val store = documentStore()
+        val documentsInChat = DocumentPrompt.idsIn(conversationTree).any { store.exists(it) }
+        offeredTools = ToolSupport.toolsForTurn(
+            model,
+            settings,
+            resident,
+            pictures,
+            factsInPrompt,
+            documentsInChat,
+        )
     }
+
+    private fun documentStore() = DocumentStore(context.filesDir)
 
     /** Closes the visible turn once. A tool round leaves it open until the loop stops. */
     fun completeAnswer() {
@@ -233,6 +246,9 @@ internal class InferenceStream(
             modelSystem.takeIf { it.isNotBlank() }
         }
         val clockEnabled = org.bindx.chat.viewmodel.coordinators.PromptCoordinator.includeTime(spokeChatPrefs)
+        val library = documentStore()
+        val contextTokens = chosenModel?.contextWindow ?: 0
+        val pasteConverted = offeredTools.none { it.documentReader }
         val messagesJson = when {
             answerOnly -> ChatToolTranscript.messagesJson(
                 conversationTree,
@@ -241,6 +257,9 @@ internal class InferenceStream(
                 modelSystem,
                 ToolLoop.ANSWER_ONLY_LINE,
                 clockEnabled,
+                library,
+                contextTokens,
+                pasteConverted,
             )
             offeredTools.isEmpty() -> null
             else -> ChatToolTranscript.messagesJson(
@@ -249,12 +268,31 @@ internal class InferenceStream(
                 prompt,
                 modelSystem,
                 clockEnabled = clockEnabled,
+                documents = library,
+                contextTokens = contextTokens,
+                pasteConverted = pasteConverted,
             )
         }
-        val flatPrompt = if (messagesJson == null && aiNode.id == openedAiNode.id) {
+        val flatPrompt = if (isImageGen) {
+            cleanedPrompt
+        } else if (messagesJson == null && aiNode.id == openedAiNode.id && !pasteConverted) {
             cleanedPrompt
         } else {
-            buildFullContextPrompt(conversationTree, aiNode.id, prompt, modelSystem, clockEnabled)
+            val rebuilt = buildFullContextPrompt(
+                conversationTree,
+                aiNode.id,
+                prompt,
+                modelSystem,
+                clockEnabled,
+                library,
+                contextTokens,
+                pasteConverted,
+            )
+            if (messagesJson == null && aiNode.id == openedAiNode.id && descriptions != null) {
+                org.bindx.chat.engine.ConversationEngine.withPictureDescriptions(rebuilt, descriptions)
+            } else {
+                rebuilt
+            }
         }
         val pipeMessages = messagesJson != null && TextPipeHelper.shouldUsePipe(messagesJson)
 

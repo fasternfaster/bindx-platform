@@ -7,6 +7,8 @@ import org.bindx.chat.data.MessageNode
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.routing.ImageGenTurn
 import org.bindx.chat.tools.ClockTool
+import org.bindx.chat.tools.DocumentLibrary
+import org.bindx.chat.tools.DocumentPrompt
 import org.bindx.chat.tools.ToolRound
 import org.bindx.core.FrameMemoryHelper
 
@@ -18,6 +20,9 @@ internal object InferenceTurnText {
         currentPrompt: String,
         customSystemPrompt: String,
         clockEnabled: Boolean = false,
+        documents: DocumentLibrary = DocumentLibrary.EMPTY,
+        contextTokens: Int = 0,
+        pasteConverted: Boolean = false,
     ): String {
         val aiNode = conversationTree.nodes[aiNodeId]
         val ancestors = mutableListOf<MessageNode>()
@@ -26,10 +31,9 @@ internal object InferenceTurnText {
             ancestors.add(0, curr)
             curr = curr.parentId?.let { conversationTree.nodes[it] }
         }
-        val currentAt = aiNode?.parentId?.let { conversationTree.nodes[it] }
-            ?.takeIf { it.sender == "USER" }
-            ?.timestamp
-            ?: System.currentTimeMillis()
+        val currentUser = aiNode?.parentId?.let { conversationTree.nodes[it] }?.takeIf { it.sender == "USER" }
+        val currentAt = currentUser?.timestamp ?: System.currentTimeMillis()
+        val currentAttachments = currentUser?.attachments.orEmpty()
 
         val sb = StringBuilder()
         if (customSystemPrompt.isNotBlank()) {
@@ -43,17 +47,23 @@ internal object InferenceTurnText {
                 if (node.route == "Context Memory Anchor") {
                     sb.append(node.text.trim()).append("\n\n")
                 } else if (node.sender == "USER") {
-                    sb.append("User: ").append(userText(node.text, node.timestamp, clockEnabled)).append("\n")
+                    sb.append("User: ").append(
+                        modelUserText(node.text, node.timestamp, clockEnabled, node.attachments, false, documents, contextTokens, pasteConverted),
+                    ).append("\n")
                 } else if (node.sender == "AI") {
                     sb.append(assistantWithToolNotes(node))
                 }
             }
-            sb.append("User: ").append(userText(currentPrompt, currentAt, clockEnabled))
+            sb.append("User: ").append(
+                modelUserText(currentPrompt, currentAt, clockEnabled, currentAttachments, true, documents, contextTokens, pasteConverted),
+            )
         } else if (contextNodes.isNotEmpty() && contextNodes[0].route == "Context Memory Anchor") {
             sb.append(contextNodes[0].text.trim()).append("\n\n")
-            sb.append("User: ").append(userText(currentPrompt, currentAt, clockEnabled))
+            sb.append("User: ").append(
+                modelUserText(currentPrompt, currentAt, clockEnabled, currentAttachments, true, documents, contextTokens, pasteConverted),
+            )
         } else {
-            sb.append(userText(currentPrompt, currentAt, clockEnabled))
+            sb.append(modelUserText(currentPrompt, currentAt, clockEnabled, currentAttachments, true, documents, contextTokens, pasteConverted))
         }
         val rounds = aiNode?.toolRounds.orEmpty()
         if (rounds.isNotEmpty()) {
@@ -67,6 +77,31 @@ internal object InferenceTurnText {
     internal fun userText(text: String, epochMs: Long, clockEnabled: Boolean): String {
         val clean = sanitizeContextText(text).trim()
         return if (clockEnabled) ClockTool.stamp(clean, epochMs) else clean
+    }
+
+    /**
+     * User text plus any cached documents on that message.
+     * The attach turn includes the first section when the document tools are offered.
+     * A later turn then sends the index line only. When those tools are off, the
+     * converted text is added instead.
+     */
+    internal fun modelUserText(
+        text: String,
+        epochMs: Long,
+        clockEnabled: Boolean,
+        attachments: List<AttachmentItem>,
+        includeSections: Boolean,
+        documents: DocumentLibrary,
+        contextTokens: Int,
+        pasteConverted: Boolean = false,
+    ): String {
+        val docs = DocumentPrompt.block(attachments, includeSections, documents, contextTokens, pasteConverted)
+        val body = when {
+            docs.isEmpty() -> text
+            text.isBlank() -> docs
+            else -> docs + "\n\n" + text
+        }
+        return userText(body, epochMs, clockEnabled)
     }
 
     /** Assistant text plus any tool rounds, so a later tools-off turn still sees the results. */

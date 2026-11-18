@@ -233,7 +233,7 @@ fun ChatScreen(
                             onInputFieldChange = { viewModel.updateComposerField(it) },
                             rmsLevel = viewModel.rmsLevel,
                             attachments = viewModel.pendingAttachments,
-                            onRemoveAttachment = { id -> viewModel.pendingAttachments.removeAll { it.id == id } },
+                            onRemoveAttachment = { id -> viewModel.removePendingAttachment(id) },
                             onAttachImageClick = {
                                 if (!viewModel.hasLocalVision) {
                                     viewModel.showMissingCapabilityDialog(
@@ -881,6 +881,7 @@ fun ChatScreen(
                             textModel,
                             viewModel.selectedVisionModelId,
                         ),
+                        documentsInChat = viewModel.chatHasCachedDocument(),
                         onDismiss = { viewModel.showSettingsSheet = false },
                     )
                 }

@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ChatSessionManager
+import org.bindx.chat.tools.DocumentPrompt
+import org.bindx.chat.tools.DocumentStore
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.DisplayMessage
 import org.bindx.chat.data.SessionSummary
@@ -36,9 +38,17 @@ class SessionCoordinator(
     }
 
     fun startNewChat() {
+        releaseDocuments(pendingAttachments.mapNotNull { it.docId })
         conversationTree = ConversationTree()
         pendingAttachments.clear()
         refreshDisplayMessages()
+    }
+
+    /** Drops a composer chip and its cache. A sent attachment keeps the cache. */
+    fun removePendingAttachment(id: String) {
+        val docId = pendingAttachments.find { it.id == id }?.docId
+        pendingAttachments.removeAll { it.id == id }
+        if (docId != null) releaseDocuments(listOf(docId))
     }
 
     fun loadSession(sessionId: String) {
@@ -83,11 +93,20 @@ class SessionCoordinator(
         sessionId: String,
         onDeletedCurrent: () -> Unit,
     ) {
+        val current = conversationTree.sessionId == sessionId
+        val tree = if (current) conversationTree else sessionManager.loadSessionTree(sessionId)
+        val ids = DocumentPrompt.idsIn(tree ?: ConversationTree(), if (current) pendingAttachments else emptyList())
         sessionManager.deleteSession(sessionId)
         sessionsList.removeAll { it.id == sessionId }
-        if (conversationTree.sessionId == sessionId) {
+        releaseDocuments(ids)
+        if (current) {
             onDeletedCurrent()
         }
+    }
+
+    private fun releaseDocuments(docIds: Collection<String>) {
+        if (docIds.isEmpty()) return
+        DocumentStore(context.filesDir).deleteAll(docIds)
     }
 
     fun copySessionText(sessionId: String) {

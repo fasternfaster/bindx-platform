@@ -1,0 +1,175 @@
+package org.bindx.chat.tools
+
+/**
+ * Text extracted from an attached TXT, Markdown, CSV, or HTML file.
+ * HTML uses the current page extractor. The first section and the read
+ * ceiling live here so the prompt and the tools share one cut.
+ */
+internal enum class DocumentKind(val mime: String) {
+    TEXT("text/plain"),
+    MARKDOWN("text/markdown"),
+    CSV("text/csv"),
+    HTML("text/html"),
+}
+
+internal object DocumentText {
+    const val SECTION_LINES = 40
+    const val READ_LINES = 80
+    const val READ_CHARS = 2_000
+
+    private val HEADING = Regex("""^#{1,6}\s+\S""")
+
+    /** TXT, MD, CSV, and HTML. PDF, DOCX, and EPUB stay out of this cache. */
+    fun kind(name: String, mime: String): DocumentKind? {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        when (ext) {
+            "txt" -> return DocumentKind.TEXT
+            "md", "markdown" -> return DocumentKind.MARKDOWN
+            "csv" -> return DocumentKind.CSV
+            "html", "htm" -> return DocumentKind.HTML
+            "pdf", "docx", "doc", "epub" -> return null
+        }
+        return when (mime.lowercase().substringBefore(';').trim()) {
+            "text/plain" -> DocumentKind.TEXT
+            "text/markdown", "text/x-markdown" -> DocumentKind.MARKDOWN
+            "text/csv", "application/csv" -> DocumentKind.CSV
+            "text/html", "application/xhtml+xml" -> DocumentKind.HTML
+            else -> null
+        }
+    }
+
+    fun extract(kind: DocumentKind, bytes: ByteArray): String {
+        val decoded = String(bytes, Charsets.UTF_8).replace("\u0000", "")
+        val normalized = normalize(decoded)
+        val text = if (kind == DocumentKind.HTML) PageText.extract(normalized) else normalized
+        return normalize(text)
+    }
+
+    fun linesOf(text: String): List<String> {
+        if (text.isEmpty()) return emptyList()
+        val raw = text.split('\n')
+        return if (text.endsWith('\n') && raw.last().isEmpty()) raw.dropLast(1) else raw
+    }
+
+    fun indexLine(docId: String, name: String, lineCount: Int): String {
+        val label = name.replace(Regex("""\s+"""), " ").trim().ifEmpty { "document" }
+        val noun = if (lineCount == 1) "line" else "lines"
+        return "[$docId \u2014 $label, $lineCount $noun]"
+    }
+
+    /**
+     * Lines from [startLine] through the next heading, or [maxLines], and inside [maxChars].
+     * The next heading is not included. A shorter span comes back whole.
+     */
+    fun section(lines: List<String>, startLine: Int, maxLines: Int, maxChars: Int): Page {
+        return take(lines, startLine, maxLines, maxChars, stopAtHeading = true)
+    }
+
+    /** One explicit range. A heading does not end it. */
+    fun range(lines: List<String>, startLine: Int, maxLines: Int, maxChars: Int): Page {
+        return take(lines, startLine, maxLines, maxChars, stopAtHeading = false)
+    }
+
+    fun header(docId: String, start: Int, end: Int, total: Int): String =
+        "[$docId \u2014 lines $start\u2013$end of $total]"
+
+    fun emptyHeader(docId: String): String = "[$docId \u2014 empty file]"
+
+    /** Case-insensitive phrase search. Each hit is `line: snippet`. */
+    fun search(lines: List<String>, query: String, hitCap: Int): SearchResult {
+        val needle = query.lowercase()
+        val hits = ArrayList<String>()
+        var extra = 0
+        lines.forEachIndexed { index, line ->
+            val at = line.lowercase().indexOf(needle)
+            if (at < 0) return@forEachIndexed
+            if (hits.size == hitCap) {
+                extra++
+                return@forEachIndexed
+            }
+            hits.add("${index + 1}: ${snippet(line, at, needle.length)}")
+        }
+        return SearchResult(hits, extra)
+    }
+
+    data class Page(val text: String, val start: Int, val end: Int)
+
+    data class SearchResult(val hits: List<String>, val extra: Int)
+
+    data class Limits(
+        val sectionLines: Int,
+        val readLines: Int,
+        val readChars: Int,
+        val searchHits: Int,
+        val sectionChars: Int,
+    )
+
+    /** The shipped ceilings. A window under 16k shortens them. An unknown window keeps them. */
+    fun limitsFor(contextTokens: Int): Limits {
+        val budget = ResultCaps.forWindow(contextTokens)
+        val window = contextTokens.coerceAtLeast(0)
+        if (window == 0 || window >= SpokeTools.SMALL_CONTEXT) {
+            return Limits(SECTION_LINES, READ_LINES, READ_CHARS, budget.searchHits, budget.pageChars)
+        }
+        val readLines = scale(READ_LINES, window)
+        return Limits(
+            sectionLines = scale(SECTION_LINES, window).coerceAtMost(readLines),
+            readLines = readLines,
+            readChars = scale(READ_CHARS, window),
+            searchHits = budget.searchHits,
+            sectionChars = budget.pageChars,
+        )
+    }
+
+    private fun scale(ceiling: Int, window: Int): Int {
+        val shortened = ceiling.toLong() * window / SpokeTools.SMALL_CONTEXT
+        return shortened.coerceIn(1L, ceiling.toLong()).toInt()
+    }
+
+    private fun take(
+        lines: List<String>,
+        startLine: Int,
+        maxLines: Int,
+        maxChars: Int,
+        stopAtHeading: Boolean,
+    ): Page {
+        if (lines.isEmpty() || maxLines < 1 || maxChars < 1) return Page("", startLine, startLine - 1)
+        val start = startLine.coerceAtLeast(1)
+        if (start > lines.size) return Page("", start, start - 1)
+        val body = StringBuilder()
+        var index = start - 1
+        var taken = 0
+        while (index < lines.size && taken < maxLines) {
+            if (stopAtHeading && taken > 0 && isHeading(lines[index])) break
+            val row = lines[index]
+            val separator = if (body.isEmpty()) 0 else 1
+            if (body.length + separator + row.length > maxChars) {
+                val room = maxChars - body.length - separator
+                if (body.isEmpty() && room > 0) {
+                    body.append(row.take(room))
+                    index++
+                }
+                break
+            }
+            if (body.isNotEmpty()) body.append('\n')
+            body.append(row)
+            index++
+            taken++
+        }
+        return Page(body.toString(), start, index)
+    }
+
+    private fun isHeading(line: String): Boolean = HEADING.containsMatchIn(line)
+
+    private fun snippet(line: String, at: Int, needleLength: Int): String {
+        val width = 160
+        val start = (at - width / 2).coerceAtLeast(0)
+        var end = (at + needleLength + width / 2).coerceAtMost(line.length)
+        if (end - start > width) end = (start + width).coerceAtMost(line.length)
+        val prefix = if (start > 0) "\u2026" else ""
+        val suffix = if (end < line.length) "\u2026" else ""
+        return prefix + line.substring(start, end) + suffix
+    }
+
+    private fun normalize(text: String): String = text.replace("\r\n", "\n").replace('\r', '\n')
+}

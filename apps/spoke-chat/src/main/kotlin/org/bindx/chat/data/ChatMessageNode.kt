@@ -17,6 +17,9 @@ data class AttachmentItem(
     val videoSamplingStartMs: Long? = null,
     val videoSamplingEndMs: Long? = null,
     val videoSamplingFps: Float? = null,
+    /** Cache folder under `attachments/docs/` when this file is a cached document. */
+    val docId: String? = null,
+    val lineCount: Int = 0,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -30,6 +33,10 @@ data class AttachmentItem(
         if (videoSamplingStartMs != null) put("videoSamplingStartMs", videoSamplingStartMs)
         if (videoSamplingEndMs != null) put("videoSamplingEndMs", videoSamplingEndMs)
         if (videoSamplingFps != null) put("videoSamplingFps", videoSamplingFps.toDouble())
+        if (docId != null) {
+            put("docId", docId)
+            put("lineCount", lineCount)
+        }
     }
 
     companion object {
@@ -45,6 +52,8 @@ data class AttachmentItem(
             videoSamplingStartMs = if (obj.has("videoSamplingStartMs")) obj.getLong("videoSamplingStartMs") else null,
             videoSamplingEndMs = if (obj.has("videoSamplingEndMs")) obj.getLong("videoSamplingEndMs") else null,
             videoSamplingFps = if (obj.has("videoSamplingFps")) obj.getDouble("videoSamplingFps").toFloat() else null,
+            docId = if (obj.isNull("docId")) null else obj.optString("docId").ifBlank { null },
+            lineCount = obj.optInt("lineCount", 0),
         )
     }
 }

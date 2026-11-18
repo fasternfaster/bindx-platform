@@ -101,6 +101,8 @@ internal object ToolApproval {
         SpokeToolId.RECALL_ALL,
         SpokeToolId.RECALL_ITEM,
         SpokeToolId.SEARCH_CHAT,
+        SpokeToolId.READ_DOCUMENT,
+        SpokeToolId.SEARCH_DOCUMENT,
         -> true
         else -> false
     }

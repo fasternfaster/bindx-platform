@@ -6,10 +6,14 @@ import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.engine.ConversationEngine
+import org.bindx.chat.tools.DocumentKind
+import org.bindx.chat.tools.DocumentStore
+import org.bindx.chat.tools.DocumentText
 import org.bindx.runtime.common.attachment.ImageAttachmentHelper
 import org.bindx.runtime.common.attachment.ImageAttachmentPicker
 import org.bindx.runtime.common.attachment.VideoClipFrames
@@ -102,6 +106,17 @@ class AttachmentCoordinator(
                     if (sizeIdx >= 0) fileSize = cursor.getLong(sizeIdx)
                 }
             }
+            val mime = try {
+                context.contentResolver?.getType(uri).orEmpty()
+            } catch (_: Exception) {
+                ""
+            }
+            val kind = DocumentText.kind(fileName, mime)
+            if (kind != null) {
+                val bytes = context.contentResolver?.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                stageCachedDocument(fileName, kind, bytes, fileSize)
+                return
+            }
             // Bounded read: a binary file has no line breaks, so a line read could pull the whole file into the prompt.
             val head: ByteArray = context.contentResolver?.openInputStream(uri)?.use { stream ->
                 val buffer = ByteArray(MAX_TEXT_BYTES)
@@ -143,6 +158,47 @@ class AttachmentCoordinator(
                 Toast.makeText(context, "Could not read file: ${e.message}", Toast.LENGTH_SHORT).show()
             } catch (_: Exception) {}
         }
+    }
+
+    /**
+     * Caches a TXT, Markdown, CSV, or HTML file and stages it.
+     * The prompt receives an index line, not the file body.
+     */
+    internal fun stageCachedDocument(
+        fileName: String,
+        kind: DocumentKind,
+        bytes: ByteArray,
+        fileSize: Long = bytes.size.toLong(),
+    ): Boolean {
+        if (!ConversationEngine.canAddAttachment(pendingAttachments.size)) {
+            try {
+                Toast.makeText(context, "Up to ${ConversationEngine.MAX_ATTACHMENTS} attachments.", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {}
+            return false
+        }
+        val id = UUID.randomUUID().toString()
+        val lineCount = try {
+            DocumentStore(filesDir).write(id, kind, bytes)
+        } catch (e: Exception) {
+            try {
+                Toast.makeText(context, "Could not read file: ${e.message}", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {}
+            return false
+        }
+        pendingAttachments.add(
+            AttachmentItem(
+                id = id,
+                name = fileName,
+                mimeType = kind.mime,
+                docId = id,
+                lineCount = lineCount,
+                sizeBytes = if (fileSize > 0L) fileSize else bytes.size.toLong(),
+            ),
+        )
+        try {
+            Toast.makeText(context, "Attached $fileName (${fileSize / 1024} KB)", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {}
+        return true
     }
 
     fun handleImageUri(

@@ -81,6 +81,7 @@ internal fun ToolsSettingsSection(
     localModel: Boolean = false,
     factsInPrompt: Boolean = false,
     pictures: PictureAvailability = PictureAvailability(),
+    documentsInChat: Boolean = false,
 ) {
     var infoTitle by remember { mutableStateOf<String?>(null) }
     var infoBody by remember { mutableStateOf("") }
@@ -135,7 +136,7 @@ internal fun ToolsSettingsSection(
                 onSettingsChange(settings.copy(maxRounds = SpokeTools.clampRounds(parsed)))
             },
         )
-        SpokeTools.CATALOG.filter { !it.leavesPhone && !it.needsWorkspace }.forEach { tool ->
+        SpokeTools.CATALOG.filter { !it.leavesPhone && !it.needsWorkspace && !it.documentReader }.forEach { tool ->
             val delivery = contextDelivery(
                 tool,
                 settings,
@@ -145,6 +146,7 @@ internal fun ToolsSettingsSection(
                 localModel,
                 factsInPrompt,
                 pictures,
+                documentsInChat,
             )
             ToolRow(
                 tool = tool,
@@ -176,6 +178,35 @@ internal fun ToolsSettingsSection(
                     null
                 },
             )
+            if (tool.id == SpokeToolId.ASK_USER) {
+                val documentTool = SpokeTools.READ_DOCUMENT
+                val documentDelivery = contextDelivery(
+                    documentTool,
+                    settings,
+                    toolsSupported,
+                    modelLoaded,
+                    contextTokens,
+                    localModel,
+                    factsInPrompt,
+                    pictures,
+                    documentsInChat,
+                )
+                DocumentsRow(
+                    checked = settings.documents,
+                    enabled = toolsSupported,
+                    contextMark = contextMarkLabel(documentDelivery),
+                    onCheckedChange = { onSettingsChange(settings.copy(documents = it)) },
+                    onInfo = {
+                        infoTitle = "Documents"
+                        infoBody = if (documentDelivery == null) {
+                            SpokeTools.DOCUMENTS_INFO
+                        } else {
+                            SpokeTools.DOCUMENTS_INFO + "\n\n" + SpokeTools.contextMark(documentDelivery)
+                        }
+                        infoReason = null
+                    },
+                )
+            }
         }
         WorkspaceRow(
             path = workspaceFolderPath(settings),
@@ -448,6 +479,7 @@ private fun contextDelivery(
     localModel: Boolean,
     factsInPrompt: Boolean,
     pictures: PictureAvailability,
+    documentsInChat: Boolean = false,
 ): SchemaDelivery? = SpokeTools.contextDelivery(
     tool,
     settings,
@@ -457,6 +489,7 @@ private fun contextDelivery(
     contextTokens,
     localModel,
     modelLoaded,
+    documentsInChat = documentsInChat,
 )
 
 private fun omissionNote(
@@ -469,6 +502,38 @@ private fun omissionNote(
 ): String? {
     if (delivery != SchemaDelivery.OMITTED) return null
     return SpokeTools.omissionReason(tool, settings, factsInPrompt, contextTokens, localModel)
+}
+
+@Composable
+private fun DocumentsRow(
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onInfo: () -> Unit,
+    contextMark: String? = null,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        InfoLabel("Documents", "About documents", onInfo)
+        if (contextMark != null) {
+            IconButton(onClick = onInfo, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Filled.Warning,
+                    contentDescription = contextMark,
+                    tint = Color(0xFFFFB74D),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        CompactSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+        )
+    }
 }
 
 private fun contextMarkLabel(delivery: SchemaDelivery?): String? =

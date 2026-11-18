@@ -38,6 +38,8 @@ import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.ui.statuschrome.ParkingModality
+import org.bindx.chat.tools.DocumentPrompt
+import org.bindx.chat.tools.DocumentStore
 import org.bindx.chat.tools.ApprovalChoice
 import org.bindx.chat.tools.ApprovalPrompt
 import org.bindx.chat.tools.AskUserPrompt
@@ -665,6 +667,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun renameSession(sessionId: String, newTitle: String) = sessionCoordinator.renameSession(sessionId, newTitle)
     fun deleteSession(sessionId: String) = sessionCoordinator.deleteSession(sessionId) { startNewChat() }
+
+    fun removePendingAttachment(id: String) = sessionCoordinator.removePendingAttachment(id)
+
+    /** True when this chat has a cached document the Documents switch can offer. */
+    fun chatHasCachedDocument(): Boolean {
+        val ids = DocumentPrompt.idsIn(conversationTree, pendingAttachments)
+        if (ids.isEmpty()) return false
+        val store = DocumentStore(getApplication<Application>().filesDir)
+        return ids.any { store.exists(it) }
+    }
     fun copySessionText(sessionId: String, context: Context) = sessionCoordinator.copySessionText(sessionId)
     fun selectBranch(parentId: String?, branchIndex: Int) {
         sessionCoordinator.selectBranch(parentId, branchIndex)

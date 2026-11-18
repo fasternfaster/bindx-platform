@@ -34,6 +34,7 @@ internal data class ToolTurnContext(
     val workspace: WorkspaceEntry? = null,
     val sandbox: CodeSandbox = CodeEngines,
     val contextTokens: Int = 0,
+    val documents: ChatDocuments? = null,
 )
 
 /**
@@ -110,6 +111,10 @@ internal object SpokeToolRunner {
             SpokeTools.EDIT_FILE.functionName,
             -> ToolRun(WorkspaceTools.NEEDS_CONFIRM, error = true)
             SpokeTools.ASK_USER.functionName -> ToolRun(AskUser.NEEDS_ANSWER, error = true)
+            SpokeTools.READ_DOCUMENT.functionName ->
+                DocumentTools.read(arguments, context.documents, context.contextTokens)
+            SpokeTools.SEARCH_DOCUMENT.functionName ->
+                DocumentTools.search(arguments, context.documents, context.contextTokens)
             else -> ToolRun("Unknown tool: $name", error = true)
         }
     }
@@ -177,6 +182,7 @@ internal object ToolSupport {
         resident: Int,
         pictures: PictureAvailability = PictureAvailability(),
         factsInPrompt: Boolean = false,
+        documentsInChat: Boolean = false,
     ): List<SpokeTool> {
         val contextTokens = model?.contextWindow ?: 0
         if (model?.isCloud == true || (model != null && isLiteRt(model))) {
@@ -187,6 +193,7 @@ internal object ToolSupport {
                 factsInPrompt,
                 contextTokens,
                 localModel = model?.isCloud != true,
+                documentsInChat,
             )
         }
         if (model != null && model.format.isNotBlank() && !isGguf(model)) return emptyList()
@@ -198,6 +205,7 @@ internal object ToolSupport {
             factsInPrompt,
             contextTokens,
             localModel = true,
+            documentsInChat,
         )
     }
 }

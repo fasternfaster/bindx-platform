@@ -62,6 +62,9 @@ internal object ChatToolTranscript {
         customSystemPrompt: String,
         closingUserLine: String = "",
         clockEnabled: Boolean = false,
+        documents: DocumentLibrary = DocumentLibrary.EMPTY,
+        contextTokens: Int = 0,
+        pasteConverted: Boolean = false,
     ): String {
         val arr = JSONArray()
         if (customSystemPrompt.isNotBlank()) {
@@ -81,12 +84,25 @@ internal object ChatToolTranscript {
             contextNodes.isNotEmpty() && contextNodes[0].route == "Context Memory Anchor" -> listOf(contextNodes[0])
             else -> emptyList()
         }
-        for (node in history) appendHistory(arr, node, clockEnabled)
-        val currentAt = aiNode?.parentId?.let { tree.nodes[it] }
-            ?.takeIf { it.sender == "USER" }
-            ?.timestamp
-            ?: System.currentTimeMillis()
-        arr.put(role("user", InferenceTurnText.userText(currentPrompt, currentAt, clockEnabled)))
+        for (node in history) appendHistory(arr, node, clockEnabled, documents, contextTokens, pasteConverted)
+        val currentUser = aiNode?.parentId?.let { tree.nodes[it] }?.takeIf { it.sender == "USER" }
+        val currentAt = currentUser?.timestamp ?: System.currentTimeMillis()
+        val currentAttachments = currentUser?.attachments.orEmpty()
+        arr.put(
+            role(
+                "user",
+                InferenceTurnText.modelUserText(
+                    currentPrompt,
+                    currentAt,
+                    clockEnabled,
+                    currentAttachments,
+                    includeSections = true,
+                    documents,
+                    contextTokens,
+                    pasteConverted,
+                ),
+            ),
+        )
         aiNode?.toolRounds?.forEach { appendRound(arr, it) }
         // The answer pass only. This line is not stored on the tree.
         if (closingUserLine.isNotBlank()) {
@@ -95,11 +111,30 @@ internal object ChatToolTranscript {
         return arr.toString()
     }
 
-    private fun appendHistory(arr: JSONArray, node: MessageNode, clockEnabled: Boolean) {
+    private fun appendHistory(
+        arr: JSONArray,
+        node: MessageNode,
+        clockEnabled: Boolean,
+        documents: DocumentLibrary,
+        contextTokens: Int,
+        pasteConverted: Boolean,
+    ) {
         when {
             node.route == "Context Memory Anchor" -> arr.put(role("user", node.text.trim()))
             node.sender == "USER" -> arr.put(
-                role("user", InferenceTurnText.userText(node.text, node.timestamp, clockEnabled)),
+                role(
+                    "user",
+                    InferenceTurnText.modelUserText(
+                        node.text,
+                        node.timestamp,
+                        clockEnabled,
+                        node.attachments,
+                        includeSections = false,
+                        documents,
+                        contextTokens,
+                        pasteConverted,
+                    ),
+                ),
             )
             node.sender == "AI" -> {
                 node.toolRounds.forEach { appendRound(arr, it) }
