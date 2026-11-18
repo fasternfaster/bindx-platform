@@ -83,12 +83,14 @@ object ModelPerfLog {
         thoughtTier: String? = null,
         thoughtBudget: Int? = null,
         thoughtAppOverride: Boolean = false,
+        apiTimings: Boolean = false,
     ): String = "{" +
         "\"loadDurationMs\":$loadDurationMs," +
         "\"ttftMs\":$ttftMs," +
         "\"genDurationMs\":$genDurationMs," +
         "\"coldLoad\":$coldLoad," +
         "\"splicedBytes\":$splicedBytes" +
+        (if (apiTimings) ",\"apiTimings\":true" else "") +
         (finishReason?.let { ",\"finishReason\":\"$it\"" } ?: "") +
         (thoughtTier?.let { ",\"thoughtTier\":\"$it\"" } ?: "") +
         (thoughtBudget?.let { ",\"thoughtBudget\":$it" } ?: "") +

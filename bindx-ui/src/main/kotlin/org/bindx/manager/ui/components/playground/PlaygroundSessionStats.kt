@@ -65,7 +65,7 @@ data class PlaygroundSessionStats(
                 avgReadMs = mean(read.map { it.readMs }),
                 readTokensPerSec = rate(timedRead.sumOf { it.promptTokens }, timedRead.sumOf { it.readMs }),
                 avgTtftMs = mean(ttft.map { it.ttftMs }),
-                genTokensPerSec = rate(timedGen.sumOf { it.genTokens }, timedGen.sumOf { it.genMs }),
+                genTokensPerSec = rate(timedGen.sumOf { it.genRateTokens() }, timedGen.sumOf { it.genMs }),
                 totalPromptTokens = turns.sumOf { it.promptTokens },
                 totalGenTokens = turns.sumOf { it.genTokens },
             )
@@ -76,8 +76,18 @@ data class PlaygroundSessionStats(
          * Null when the runtime reported no timing.
          */
         fun bubbleLine(m: TurnMetrics): String? {
-            val clock = TurnPhases.runtimeClock(m.loadMs, m.totalMs, m.ttftMs, m.genTokens) ?: return null
-            return TurnPhases.finishedLabel(clock.loadDurationMs, clock.latencyMs, clock.tokensPerSec, m.finishReason)
+            val clock = if (m.apiTimings) {
+                TurnPhases.apiClock(m.ttftMs, m.genMs, m.genTokens)
+            } else {
+                TurnPhases.runtimeClock(m.loadMs, m.totalMs, m.ttftMs, m.genTokens)
+            } ?: return null
+            return TurnPhases.finishedLabel(
+                clock.loadDurationMs,
+                clock.latencyMs,
+                clock.tokensPerSec,
+                m.finishReason,
+                lead = if (m.apiTimings) "TTFT" else "Load",
+            )
         }
 
         /**
@@ -86,7 +96,7 @@ data class PlaygroundSessionStats(
          */
         fun turnChips(m: TurnMetrics): List<PlaygroundMetricChip> {
             val out = ArrayList<PlaygroundMetricChip>(7)
-            if (m.ttftMs > 0L) out += PlaygroundMetricChip("TTFT", TurnPhases.seconds(m.ttftMs), ChipColors.TTFT)
+            if (!m.apiTimings && m.ttftMs > 0L) out += PlaygroundMetricChip("TTFT", TurnPhases.seconds(m.ttftMs), ChipColors.TTFT)
             if (m.genTokens > 0) out += PlaygroundMetricChip("Out", "${m.genTokens} tok", ChipColors.TOKENS)
             if (m.enginePrefillMs > 0L && m.enginePrefillMs != m.readMs) {
                 out += PlaygroundMetricChip("Prefill", TurnPhases.seconds(m.enginePrefillMs), ChipColors.READ)

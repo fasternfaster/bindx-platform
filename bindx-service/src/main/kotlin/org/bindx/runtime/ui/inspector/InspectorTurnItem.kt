@@ -501,6 +501,8 @@ fun NormalChatTurnItem(
                         }
                     }
                     val loadMs = appliedJsonObj?.optLong("loadDurationMs", 0L) ?: 0L
+                    val apiTimings = appliedJsonObj?.optBoolean("apiTimings", false) == true
+                    val ttftMs = appliedJsonObj?.optLong("ttftMs", 0L) ?: 0L
                     val thoughtTier = if (appliedJsonObj != null && appliedJsonObj.has("thoughtTier")) appliedJsonObj.optString("thoughtTier") else null
                     val thoughtBudget = appliedJsonObj?.optInt("thoughtBudget", 0) ?: 0
                     val isThoughtOverride = appliedJsonObj?.optBoolean("thoughtAppOverride", false) == true
@@ -510,7 +512,10 @@ fun NormalChatTurnItem(
                         null
                     }
                     val timingLabel = buildString {
-                        if (loadMs > 0L) {
+                        if (apiTimings) {
+                            if (ttftMs > 0L) append("TTFT: ${ttftMs}ms • ")
+                            append("Gen: ${log.durationMs}ms")
+                        } else if (loadMs > 0L) {
                             append("Load: ${loadMs}ms • Gen: ${log.durationMs}ms")
                         } else {
                             append("⏱️ ${log.durationMs}ms")

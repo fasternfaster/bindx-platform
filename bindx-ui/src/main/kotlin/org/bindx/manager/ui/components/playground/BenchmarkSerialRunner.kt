@@ -413,6 +413,8 @@ internal suspend fun runSerialBenchmarkSuite(
                     var prefillTps = 0.0
                     var peakRssKb = 0L
                     var backend = ""
+                    var serverGenMs = -1L
+                    var serverGenTokens = -1
 
                     val baseReq = InferenceRequest(
                         requestId = UUID.randomUUID().toString(),
@@ -484,14 +486,26 @@ internal suspend fun runSerialBenchmarkSuite(
                                     if (stats != null) {
                                         peakRssKb = stats.peakRssKb
                                         backend = stats.backend
-                                        if (promptTokensCount == 0 && stats.promptTokens > 0) {
+                                        if (stats.apiTimings) {
                                             promptTokensCount = stats.promptTokens
-                                        }
-                                        if (prefillDurationMs == 0L && stats.prefillMs > 0L) {
                                             prefillDurationMs = stats.prefillMs
-                                        }
-                                        if (prefillDurationMs > 0L && promptTokensCount > 0) {
-                                            prefillTps = (promptTokensCount.toDouble() * 1000.0) / prefillDurationMs
+                                            serverGenMs = stats.generationMs
+                                            serverGenTokens = stats.completionTokens
+                                            prefillTps = if (prefillDurationMs > 0L && promptTokensCount > 0) {
+                                                (promptTokensCount.toDouble() * 1000.0) / prefillDurationMs
+                                            } else {
+                                                0.0
+                                            }
+                                        } else {
+                                            if (promptTokensCount == 0 && stats.promptTokens > 0) {
+                                                promptTokensCount = stats.promptTokens
+                                            }
+                                            if (prefillDurationMs == 0L && stats.prefillMs > 0L) {
+                                                prefillDurationMs = stats.prefillMs
+                                            }
+                                            if (prefillDurationMs > 0L && promptTokensCount > 0) {
+                                                prefillTps = (promptTokensCount.toDouble() * 1000.0) / prefillDurationMs
+                                            }
                                         }
                                     }
                                 }
@@ -511,13 +525,21 @@ internal suspend fun runSerialBenchmarkSuite(
                     val turnEndTime = System.currentTimeMillis()
                     val turnDuration = turnEndTime - turnStartTime
                     val ttft = if (firstTokenTime > 0) firstTokenTime - turnStartTime else 0L
-                    val tps = if (turnDuration > 0 && tokenCount > 0) (tokenCount.toDouble() / (turnDuration / 1000.0)) else 0.0
+                    val reportedTokens = if (serverGenTokens >= 0) serverGenTokens else tokenCount
+                    val tps = if (serverGenMs >= 0) {
+                        val steps = (serverGenTokens - 1).coerceAtLeast(0)
+                        if (serverGenMs > 0L && steps > 0) steps * 1000.0 / serverGenMs else 0.0
+                    } else if (turnDuration > 0 && tokenCount > 0) {
+                        tokenCount.toDouble() / (turnDuration / 1000.0)
+                    } else {
+                        0.0
+                    }
 
                     // Fallback for prefill if engine did not report explicit prefill event
-                    if (prefillDurationMs == 0L && ttft > 0L) {
+                    if (serverGenMs < 0 && prefillDurationMs == 0L && ttft > 0L) {
                         prefillDurationMs = ttft
                     }
-                    if (promptTokensCount == 0) {
+                    if (serverGenMs < 0 && promptTokensCount == 0) {
                         promptTokensCount = (promptText.length / 4).coerceAtLeast(1)
                     }
                     if (prefillTps == 0.0 && prefillDurationMs > 0L) {
@@ -549,7 +571,7 @@ internal suspend fun runSerialBenchmarkSuite(
                             promptTokens = promptTokensCount,
                             prefillMs = prefillDurationMs,
                             prefillTokPerSec = prefillTps,
-                            tokens = tokenCount,
+                            tokens = reportedTokens,
                             thoughtTokens = thoughtTokensCount,
                             durationMs = turnDuration,
                             evalPassed = evalPassed,
@@ -564,7 +586,7 @@ internal suspend fun runSerialBenchmarkSuite(
                         ),
                     )
 
-                    suiteTokens += tokenCount
+                    suiteTokens += reportedTokens
                     totalDuration += turnDuration
 
                     result = result.copy(

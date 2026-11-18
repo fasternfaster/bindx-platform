@@ -121,6 +121,7 @@ class PipedCallback(
         peakRssKb: Long = 0L,
         generationMs: Long = 0L,
         toolCallsJson: String = "",
+        apiTimings: Boolean = false,
     ) {
         // Queue IDLE on Binder before the pipe closes.
         status?.onTerminal()
@@ -150,6 +151,7 @@ class PipedCallback(
             peakRssKb = peakRssKb,
             generationMs = generationMs,
             toolCallsJson = toolCallsJson,
+            apiTimings = apiTimings,
         )
         try {
             callback.onComplete(stats)

@@ -16,6 +16,7 @@ import org.bindx.chat.data.MessageNode
 import org.bindx.chat.data.VocabCounts
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.ui.components.ImagePanelDetails
+import org.bindx.chat.ui.components.applyApiClock
 import org.bindx.chat.ui.components.applyRuntimeClock
 import org.bindx.chat.ui.components.bubbleTimerMarks
 import org.bindx.chat.ui.components.freezeBubbleClock
@@ -621,18 +622,28 @@ internal class InferenceStream(
                     )
                     aiNode.bubbleTokensSent = tokenCount
                 }
-                aiNode.completionTokens = if (enginePublished) {
-                    tokenCount
-                } else if (pieces > 0) {
-                    pieces
-                } else {
-                    stats?.completionTokens ?: event.completionTokens
+                val apiTimed = effectiveModality != Modality.TEXT_TO_IMAGE && stats?.apiTimings == true
+                aiNode.completionTokens = when {
+                    apiTimed -> stats?.completionTokens ?: 0
+                    enginePublished -> tokenCount
+                    pieces > 0 -> pieces
+                    else -> stats?.completionTokens ?: event.completionTokens
                 }
                 // The running line stays Spoke's estimate. On complete, a text
-                // turn copies the runtime Load, Gen, and tok/s. Image turns
-                // keep the worker clocks; their card is one duration, not Load/Gen.
+                // turn copies the runtime Load, Gen, and tok/s. A Web API server
+                // that published timings replaces that estimate with its read,
+                // its generation, and time to first token labeled TTFT.
+                // Image turns keep the worker clocks; their card is one duration, not Load/Gen.
                 val finalMarks = aiNode.bubbleTimerMarks()
-                val appliedRuntimeClock = effectiveModality != Modality.TEXT_TO_IMAGE &&
+                aiNode.apiTimings = false
+                val timedStats = stats?.takeIf { apiTimed }
+                val appliedApiClock = timedStats != null && aiNode.applyApiClock(
+                    ttftMs = timedStats.ttftMs,
+                    generationMs = timedStats.generationMs,
+                    completionTokens = aiNode.completionTokens,
+                )
+                val appliedRuntimeClock = !appliedApiClock &&
+                    effectiveModality != Modality.TEXT_TO_IMAGE &&
                     stats != null &&
                     aiNode.applyRuntimeClock(
                         // The Load the clock showed, so the pill matches what was on screen.
@@ -641,11 +652,11 @@ internal class InferenceStream(
                         stats.ttftMs,
                         aiNode.completionTokens,
                     )
-                val frozeLiveClock = !appliedRuntimeClock &&
+                val frozeLiveClock = !appliedApiClock && !appliedRuntimeClock &&
                     effectiveModality != Modality.TEXT_TO_IMAGE &&
                     aiNode.freezeBubbleClock(nowMs, tokenCount)
                 var fallbackGenMs = 0L
-                if (!appliedRuntimeClock && !frozeLiveClock) {
+                if (!appliedApiClock && !appliedRuntimeClock && !frozeLiveClock) {
                     // Prefer Hub generation-only duration (excludes load). Fall back to event.durationMs or wall - load.
                     fallbackGenMs = when {
                         stats != null && stats.durationMs > 0L -> stats.durationMs
@@ -658,24 +669,24 @@ internal class InferenceStream(
                     // Total latency shown to user includes load when present.
                     aiNode.latencyMs = if (loadMs > 0L) (loadMs + fallbackGenMs) else wallMs
                 }
-                aiNode.promptTokens = if (enginePublished) {
-                    VocabCounts.promptTokens(
+                aiNode.promptTokens = when {
+                    apiTimed -> stats?.promptTokens ?: 0
+                    enginePublished -> VocabCounts.promptTokens(
                         enginePublished = true,
                         vocabulary = stats?.promptTokens ?: event.promptTokens,
                         textLength = prompt.length,
                     )
-                } else if (effectiveModality == Modality.TEXT_TO_IMAGE) {
-                    0
-                } else {
-                    (stats?.promptTokens ?: event.promptTokens).takeIf { it > 0 }
+                    effectiveModality == Modality.TEXT_TO_IMAGE -> 0
+                    else -> (stats?.promptTokens ?: event.promptTokens).takeIf { it > 0 }
                         ?: VocabCounts.promptTokens(false, 0, prompt.length)
                 }
                 aiNode.prefillMs = when {
+                    apiTimed -> stats?.prefillMs ?: 0L
                     !enginePublished -> 0L
                     TurnPhases.readStopped(finalMarks) -> TurnPhases.measuredReadMs(finalMarks)
                     else -> stats?.prefillMs ?: 0L
                 }
-                if (enginePublished) {
+                if (enginePublished || apiTimed) {
                     if (aiNode.toolRounds.isEmpty()) {
                         // Later rounds read the tool result. That Read stays on the assistant pass.
                         val parent = aiNode.parentId?.let { conversationTree.nodes[it] }
@@ -716,7 +727,7 @@ internal class InferenceStream(
                         hubRoute = lastHubRoute,
                     ),
                 )
-                if (!appliedRuntimeClock && !frozeLiveClock && aiNode.completionTokens > 0 && fallbackGenMs > 0L) {
+                if (!appliedApiClock && !appliedRuntimeClock && !frozeLiveClock && aiNode.completionTokens > 0 && fallbackGenMs > 0L) {
                     aiNode.tokensPerSec = (aiNode.completionTokens * 1000f) / fallbackGenMs
                 }
                 if (describePromptTokens > 0 || describeCompletionTokens > 0) {

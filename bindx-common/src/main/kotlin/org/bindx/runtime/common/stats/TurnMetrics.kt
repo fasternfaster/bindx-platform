@@ -40,19 +40,28 @@ data class TurnMetrics(
     val contextCapacity: Int = 0,
     val finishReason: String = "",
     val peakRssMb: Long = 0L,
+    /** True when [readMs] and [genMs] are the server's own timings. Gen rate then leaves out the first token. */
+    val apiTimings: Boolean = false,
 ) {
     val readTokensPerSec: Float get() = rate(promptTokens, readMs)
-    val genTokensPerSec: Float get() = rate(genTokens, genMs)
+    val genTokensPerSec: Float get() = rate(genRateTokens(), genMs)
+
+    /** Tokens the generation rate divides by. llama.cpp leaves out the first generated token. */
+    fun genRateTokens(): Int = if (apiTimings) (genTokens - 1).coerceAtLeast(0) else genTokens
 
     /** Display lines, one per phase, in the order the turn ran. Fields the engine did not report are left out. */
     fun lines(): List<String> {
         val out = ArrayList<String>(10)
-        if (loadMs > 0L) out += "Load: ${TurnPhases.seconds(loadMs)}"
+        if (apiTimings) {
+            if (ttftMs > 0L) out += "TTFT: ${TurnPhases.seconds(ttftMs)}"
+        } else if (loadMs > 0L) {
+            out += "Load: ${TurnPhases.seconds(loadMs)}"
+        }
         TurnPhases.readFinishedLabel(promptTokens, readMs)?.let { out += it }
         if (enginePrefillMs > 0L && enginePrefillMs != readMs) out += "Engine prefill: ${TurnPhases.seconds(enginePrefillMs)}"
         imageLine()?.let { out += it }
         audioLine()?.let { out += it }
-        if (ttftMs > 0L) out += "First token: ${TurnPhases.seconds(ttftMs)}"
+        if (!apiTimings && ttftMs > 0L) out += "First token: ${TurnPhases.seconds(ttftMs)}"
         genLine()?.let { out += it }
         if (contextTokens > 0 || contextCapacity > 0) {
             out += if (contextCapacity > 0) "Context: $contextTokens / $contextCapacity tok" else "Context: $contextTokens tok"
@@ -92,7 +101,16 @@ data class TurnMetrics(
         val parts = ArrayList<String>(3)
         if (genTokens > 0) parts += "$genTokens tok"
         if (genMs > 0L) parts += TurnPhases.seconds(genMs)
-        if (genTokens > 0 && genMs > 0L) parts += TurnPhases.formatTps(genTokens, genMs)
+        val rate = if (apiTimings) {
+            TurnPhases.apiClock(0L, genMs, genTokens)?.tokensPerSec ?: 0f
+        } else {
+            0f
+        }
+        if (apiTimings) {
+            if (rate > 0f) parts += TurnPhases.storedRateLabel(rate)
+        } else if (genTokens > 0 && genMs > 0L) {
+            parts += TurnPhases.formatTps(genTokens, genMs)
+        }
         return "Gen: " + parts.joinToString(" \u2022 ")
     }
 
@@ -101,6 +119,7 @@ data class TurnMetrics(
      * numbers are the ones that were on screen. A clock that never ran leaves the engine's figure.
      */
     fun withMeasuredPhases(marks: TurnPhaseMarks): TurnMetrics {
+        if (apiTimings) return this
         val measuredRead = TurnPhases.measuredReadMs(marks)
         val measuredLoad = TurnPhases.measuredLoadMs(marks)
         return copy(
@@ -135,6 +154,7 @@ data class TurnMetrics(
         append(",\"contextCapacity\":").append(contextCapacity)
         append(",\"finishReason\":").append(quote(finishReason))
         append(",\"peakRssMb\":").append(peakRssMb)
+        append(",\"apiTimings\":").append(apiTimings)
         append('}')
     }
 
@@ -156,7 +176,7 @@ data class TurnMetrics(
             audioMsSent: Long = 0L,
         ): TurnMetrics = TurnMetrics(
             backend = stats.backend,
-            loadMs = stats.loadMs.coerceAtLeast(0L),
+            loadMs = if (stats.apiTimings) 0L else stats.loadMs.coerceAtLeast(0L),
             promptTokens = stats.promptTokens.coerceAtLeast(0),
             readMs = stats.prefillMs.coerceAtLeast(0L),
             enginePrefillMs = stats.prefillMs.coerceAtLeast(0L),
@@ -170,8 +190,9 @@ data class TurnMetrics(
             audioEncodeMs = stats.audioEncodeMs.coerceAtLeast(0L),
             ttftMs = stats.ttftMs.coerceAtLeast(0L),
             genTokens = stats.completionTokens.coerceAtLeast(0),
-            genMs = TurnPhases.decodeMs(stats.durationMs, stats.ttftMs),
+            genMs = if (stats.apiTimings) stats.generationMs.coerceAtLeast(0L) else TurnPhases.decodeMs(stats.durationMs, stats.ttftMs),
             totalMs = stats.durationMs.coerceAtLeast(0L),
+            apiTimings = stats.apiTimings,
             contextTokens = stats.contextTokens.coerceAtLeast(0),
             contextCapacity = contextCapacity.coerceAtLeast(0),
             finishReason = stats.finishReason.ifEmpty { EngineTurnCounts.FINISH_STOP },

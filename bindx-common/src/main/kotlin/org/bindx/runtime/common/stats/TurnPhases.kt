@@ -219,6 +219,29 @@ object TurnPhases {
         )
     }
 
+    /**
+     * Finished TTFT and Gen for a Web API turn whose server published timings.
+     * [ttftMs] is the time to the first token. It is stored in [FinishedTurnClock.loadDurationMs]
+     * so the pill can show it beside Gen. Gen tok/s matches llama.cpp `predicted_per_second`:
+     * the first generated token comes from the prompt batch, so the rate uses one fewer token
+     * than [completionTokens].
+     */
+    fun apiClock(ttftMs: Long, generationMs: Long, completionTokens: Int): FinishedTurnClock? {
+        val ttft = ttftMs.coerceAtLeast(0L)
+        val gen = generationMs.coerceAtLeast(0L)
+        if (ttft == 0L && gen == 0L) return null
+        val steps = (completionTokens - 1).coerceAtLeast(0)
+        val latency = ttft + gen
+        return FinishedTurnClock(
+            loadDurationMs = ttft,
+            latencyMs = if (latency > 0L) latency else 1L,
+            tokensPerSec = displayedTps(steps, gen),
+        )
+    }
+
+    /** The bolt rate already stored on a finished clock. */
+    fun storedRateLabel(tokensPerSec: Float): String = formatStoredTps(tokensPerSec)
+
     /** Decode window of a finished turn: [durationMs] minus the time to first token, or all of it when [ttftMs] is unknown. */
     fun decodeMs(durationMs: Long, ttftMs: Long): Long {
         val duration = durationMs.coerceAtLeast(0L)
@@ -250,12 +273,18 @@ object TurnPhases {
      * way as [assistantLabel], so the line does not jump when the turn ends.
      * A turn with no load phase says `Gen:` rather than a single stopwatch time.
      */
-    fun finishedLabel(loadMs: Long, latencyMs: Long, tokensPerSec: Float, finishReason: String? = null): String {
+    fun finishedLabel(
+        loadMs: Long,
+        latencyMs: Long,
+        tokensPerSec: Float,
+        finishReason: String? = null,
+        lead: String = "Load",
+    ): String {
         val load = loadMs.coerceAtLeast(0L)
         val total = latencyMs.coerceAtLeast(0L)
         val gen = if (load > 0L) (total - load).coerceAtLeast(0L) else total
         val parts = ArrayList<String>(4)
-        if (load > 0L) parts += stage("Load", load)
+        if (load > 0L) parts += stage(lead, load)
         parts += stage("Gen", gen)
         if (tokensPerSec > 0f) parts += formatStoredTps(tokensPerSec)
         if (finishReason == EngineTurnCounts.FINISH_LENGTH) parts += "Hit max tokens"

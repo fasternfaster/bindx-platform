@@ -178,7 +178,12 @@ internal fun ToolRoundBlock(
         }
         if (showMetrics && (round.genMs > 0L || round.loadMs > 0L)) {
             Text(
-                text = TurnPhases.finishedLabel(round.loadMs, round.loadMs + round.genMs, round.tokensPerSec),
+                text = TurnPhases.finishedLabel(
+                    round.loadMs,
+                    round.loadMs + round.genMs,
+                    round.tokensPerSec,
+                    lead = if (round.apiTimings) "TTFT" else "Load",
+                ),
                 fontSize = 11.sp,
                 color = Color(0xFF78909C),
                 modifier = Modifier.padding(start = 22.dp, top = 2.dp),

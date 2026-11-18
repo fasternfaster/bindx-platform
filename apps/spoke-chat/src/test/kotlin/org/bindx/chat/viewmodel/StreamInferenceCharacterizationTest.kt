@@ -124,6 +124,43 @@ class StreamInferenceCharacterizationTest {
     }
 
     @Test
+    fun webApiTimingsUseServerReadAndGenerationAndLabelTtft() {
+        val harness = harness(
+            script(
+                InferenceEvent.Token("Hello"),
+                InferenceEvent.Complete(
+                    finishReason = "STOP",
+                    promptTokens = 236,
+                    completionTokens = 99,
+                    durationMs = 900L,
+                    stats = InferenceStats(
+                        promptTokens = 10,
+                        completionTokens = 35,
+                        durationMs = 900L,
+                        ttftMs = 400L,
+                        prefillMs = 31L,
+                        generationMs = 661L,
+                        contextTokens = 45,
+                        apiTimings = true,
+                    ),
+                ),
+            ),
+        )
+        val node = harness.run(prompt = "hello")
+        val user = harness.tree.nodes[node.parentId]!!
+
+        assertEquals(35, node.completionTokens)
+        assertEquals(400L, node.loadDurationMs)
+        assertEquals(661L, node.latencyMs - node.loadDurationMs)
+        assertTrue(node.apiTimings)
+        assertEquals(51.4f, node.tokensPerSec, 0.01f)
+        assertEquals(10, node.promptTokens)
+        assertEquals(31L, node.prefillMs)
+        assertEquals(10, user.promptTokens)
+        assertEquals(31L, user.prefillMs)
+    }
+
+    @Test
     fun anAskAnswerIsAUserTurnAndWorkedStaysOnThatCall() {
         val calls = """[{"id":"c1","name":"ask_user","arguments":"{\"question\":\"Tea or coffee?\",\"choices\":[\"Tea\",\"Coffee\"]}"}]"""
         val harness = harness(

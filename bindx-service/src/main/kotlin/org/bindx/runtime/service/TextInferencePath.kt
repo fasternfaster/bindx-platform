@@ -489,7 +489,14 @@ internal class TextInferencePath(
 
         val totalTokens = if (completionTokensFromStats > 0) completionTokensFromStats else streamedTokens
         val durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
-        val generationMs = bridgeStats?.generationMs?.takeIf { it > 0L } ?: (durationMs - ttftMs).coerceAtLeast(0L)
+        val reported = webApiReportedTurn(
+            bridge = bridgeStats,
+            promptTokens = promptTokens,
+            completionTokens = totalTokens,
+            daemonDurationMs = durationMs,
+            daemonTtftMs = ttftMs,
+        )
+        val generationMs = reported.generationMs
         val reportedContext = bridgeStats?.contextTokens?.takeIf { it > 0 } ?: contextTokens
         val toolCallsJson = bridgeStats?.toolCallsJson.orEmpty()
         val reportedFinish = if (toolCallsJson.isNotBlank()) {
@@ -500,19 +507,24 @@ internal class TextInferencePath(
         Log.i(
             tag,
             "CONTEXT_TURN_DAEMON source=webapi contextTokens=$reportedContext nCtx=$nCtx " +
-                "promptTokens=$promptTokens completionTokens=$totalTokens modality=$modality model=$modelId " +
+                "promptTokens=${reported.promptTokens} completionTokens=${reported.completionTokens} " +
+                "prefillMs=${reported.prefillMs} generationMs=$generationMs loadMs=${reported.loadMs} " +
+                "apiTimings=${reported.apiTimings} modality=$modality model=$modelId " +
                 "requestId=${request.requestId}",
         )
         callback.status?.onTerminal()
         callback.onComplete(
             finishReason = reportedFinish,
-            promptTokens = promptTokens,
-            completionTokens = totalTokens,
+            promptTokens = reported.promptTokens,
+            completionTokens = reported.completionTokens,
             durationMs = durationMs,
+            loadMs = reported.loadMs,
             ttftMs = ttftMs,
+            prefillMs = reported.prefillMs,
             generationMs = generationMs,
             contextTokens = reportedContext,
             toolCallsJson = toolCallsJson,
+            apiTimings = reported.apiTimings,
         )
 
         // Hub Room audit logging parity (SEC-04.9, SEC-04.10)
@@ -525,14 +537,15 @@ internal class TextInferencePath(
                     clientSessionId = request.sessionId,
                 )
                 val appliedParams = ModelPerfLog.appliedParamsJson(
-                    loadDurationMs = 0L,
+                    loadDurationMs = reported.loadMs,
                     ttftMs = ttftMs,
-                    genDurationMs = (durationMs - ttftMs).coerceAtLeast(0L),
+                    genDurationMs = generationMs,
                     coldLoad = false,
                     finishReason = finishReason,
                     thoughtTier = effectiveThoughtTier,
                     thoughtBudget = maxThoughtTokens,
                     thoughtAppOverride = isThoughtAppOverride,
+                    apiTimings = reported.apiTimings,
                 )
                 val auditLog = InferenceAuditLog(
                     requestId = request.requestId,
@@ -543,10 +556,10 @@ internal class TextInferencePath(
                     promptText = finalPrompt,
                     responseText = responseBuilder.toString(),
                     systemPrompt = request.systemPrompt,
-                    promptTokens = promptTokens,
-                    completionTokens = totalTokens,
+                    promptTokens = reported.promptTokens,
+                    completionTokens = reported.completionTokens,
                     routeUsed = route,
-                    durationMs = durationMs,
+                    durationMs = reported.auditDurationMs,
                     timestamp = startTime,
                     appliedParamsJson = appliedParams,
                     attachmentUri = attachmentUris.firstOrNull(),
@@ -554,7 +567,7 @@ internal class TextInferencePath(
                     branchId = CanonicalSessionId.storedBranch(request.branchId),
                 )
                 AuditCapture.commit(app, auditLog, insertAudit)
-                recordAppTokens?.invoke(appInfo.packageName, modality, totalTokens.toLong())
+                recordAppTokens?.invoke(appInfo.packageName, modality, reported.completionTokens.toLong())
             } catch (e: Exception) {
                 Log.w(tag, "Failed to write audit log for Web API turn: ${e.message}")
             }

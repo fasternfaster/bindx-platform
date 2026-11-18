@@ -653,6 +653,19 @@ class CloudStreamerProtocolTest {
         assertEquals(11, openai.promptTokens)
         assertEquals(4, openai.completionTokens)
         assertEquals(15, openai.contextTokens)
+        assertEquals(null, openai.timings)
+
+        val timed = streamer.parseSseData(
+            ApiProtocol.OPENAI_CHAT,
+            """{"choices":[],"usage":{"prompt_tokens":236,"completion_tokens":35,"total_tokens":271},"timings":{"cache_n":226,"prompt_n":10,"prompt_ms":30.958,"predicted_n":35,"predicted_ms":661.064}}""",
+        )
+        assertEquals(236, timed.promptTokens)
+        assertEquals(35, timed.completionTokens)
+        assertEquals(271, timed.contextTokens)
+        assertEquals(10, timed.timings?.promptTokens)
+        assertEquals(31L, timed.timings?.promptMs)
+        assertEquals(35, timed.timings?.completionTokens)
+        assertEquals(661L, timed.timings?.generationMs)
 
         val openaiSum = streamer.parseSseData(
             ApiProtocol.OPENAI_CHAT,
@@ -770,5 +783,96 @@ class CloudStreamerProtocolTest {
         assertTrue("context beats while generating: $beats", beats.any { it > 0 })
         assertEquals(15, completedStats?.contextTokens)
         assertEquals(15, beats.last())
+        assertEquals(false, completedStats?.apiTimings)
+        assertEquals(0L, completedStats?.generationMs)
+    }
+
+    @Test
+    fun openAiStreamUsesLlamaCppTimingsForReadAndGeneration() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val sse = """
+            data: {"choices":[{"delta":{"content":"Hello"}}]}
+
+            data: {"choices":[{"delta":{"content":" world"}}]}
+
+            data: {"choices":[],"usage":{"prompt_tokens":236,"completion_tokens":99,"total_tokens":271},"timings":{"cache_n":226,"prompt_n":10,"prompt_ms":30.958,"predicted_n":35,"predicted_ms":661.064}}
+
+            data: [DONE]
+
+        """.trimIndent()
+        val mockHttpClient = okhttp3.OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                okhttp3.Response.Builder()
+                    .request(request)
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .header("Content-Type", "text/event-stream")
+                    .body(sse.toResponseBody("text/event-stream".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val streamer = CloudStreamer(mockHttpClient, vault)
+        val pipe = TokenPipeHelper.createPipe()
+        var completedStats: org.bindx.core.InferenceStats? = null
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val callback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String?) {}
+            override fun onComplete(stats: org.bindx.core.InferenceStats?) {
+                completedStats = stats
+                latch.countDown()
+            }
+            override fun onError(errorCode: Int, errorMessage: String?) {
+                latch.countDown()
+            }
+            override fun onConsentRequired(consentIntent: android.content.Intent?) {}
+            override fun onParamsAcknowledged(ack: org.bindx.core.InferenceAck?) {}
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
+            override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
+            override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
+            override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
+            override fun onContextTokens(contextTokens: Int) {}
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+        }
+
+        val readerThread = Thread {
+            try {
+                val input = TokenPipeHelper.openInputStream(pipe[0])
+                val reader = java.io.InputStreamReader(input, Charsets.UTF_8)
+                val buf = CharArray(1024)
+                while (true) {
+                    if (reader.read(buf) == -1) break
+                }
+            } catch (_: Exception) {
+            }
+        }
+        readerThread.start()
+
+        streamer.streamInference(
+            prompt = "Hi there",
+            callback = callback,
+            writePipe = pipe[1],
+            protocol = ApiProtocol.OPENAI_CHAT,
+            baseUrl = "http://127.0.0.1:8080/v1",
+            modelId = "local",
+            apiKey = "test-key",
+        )
+
+        latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        readerThread.join(2000)
+        TokenPipeHelper.closePipe(pipe[0])
+
+        val stats = completedStats
+        assertTrue(stats != null)
+        assertEquals(true, stats!!.apiTimings)
+        assertEquals(10, stats.promptTokens)
+        assertEquals(35, stats.completionTokens)
+        assertEquals(31L, stats.prefillMs)
+        assertEquals(661L, stats.generationMs)
+        assertEquals(271, stats.contextTokens)
+        assertEquals(0L, stats.loadMs)
     }
 }

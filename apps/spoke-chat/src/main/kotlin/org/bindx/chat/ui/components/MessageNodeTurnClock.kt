@@ -34,6 +34,19 @@ fun MessageNode.shiftBubbleTimer(marks: TurnPhaseMarks): Boolean {
 }
 
 /**
+ * Copies a Web API server's Load, Gen, and tok/s onto the stored pill.
+ * False when the server published neither a load nor a generation time.
+ */
+fun MessageNode.applyApiClock(ttftMs: Long, generationMs: Long, completionTokens: Int): Boolean {
+    val clock = TurnPhases.apiClock(ttftMs, generationMs, completionTokens) ?: return false
+    loadDurationMs = clock.loadDurationMs
+    latencyMs = clock.latencyMs
+    tokensPerSec = clock.tokensPerSec
+    apiTimings = true
+    return true
+}
+
+/**
  * Copies the runtime Load, Gen, and tok/s onto the stored pill fields.
  * False when the runtime published neither window.
  */
@@ -62,6 +75,7 @@ fun MessageNode.beginBubbleLoad(nowMs: Long) {
     bubbleTokensSent = 0
     latencyMs = 0L
     loadDurationMs = 0L
+    apiTimings = false
     tokensPerSec = 0f
     shiftBubbleTimer(TurnPhases.begin(nowMs))
 }
@@ -79,6 +93,7 @@ fun MessageNode.pauseGenerationClock() {
     latencyMs = 0L
     tokensPerSec = 0f
     loadDurationMs = 0L
+    apiTimings = false
     prefillMs = 0L
     promptTokens = 0
     completionTokens = 0

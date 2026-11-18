@@ -278,6 +278,20 @@ class TurnPhasesTest {
     }
 
     @Test
+    fun apiClockUsesTheServerGenerationAndLeavesOutTheFirstToken() {
+        // llama.cpp predicted_per_second is (predicted_n - 1) / predicted_ms.
+        val clock = TurnPhases.apiClock(ttftMs = 400L, generationMs = 661L, completionTokens = 35)
+        assertEquals(400L, clock!!.loadDurationMs)
+        assertEquals(1_061L, clock.latencyMs)
+        assertEquals(51.4f, clock.tokensPerSec, 0.01f)
+        assertEquals(
+            "TTFT: 0.40s $bullet Gen: 0.66s $bullet $bolt 51.4 t/s",
+            TurnPhases.finishedLabel(clock.loadDurationMs, clock.latencyMs, clock.tokensPerSec, lead = "TTFT"),
+        )
+        assertNull(TurnPhases.apiClock(0L, 0L, 35))
+    }
+
+    @Test
     fun runtimeClockIsNullWhenTheRuntimePublishedNoWindow() {
         assertNull(TurnPhases.runtimeClock(0L, 0L, 0L, 10))
     }

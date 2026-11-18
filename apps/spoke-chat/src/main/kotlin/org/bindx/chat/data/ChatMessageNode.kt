@@ -119,6 +119,11 @@ data class MessageNode(
     var workDurationMs: Long = 0L,
     /** Not persisted. 0 until the first tool call of this reply. */
     var workStartedAtMs: Long = 0L,
+    /**
+     * True when [loadDurationMs] is time to the first token and the pill says TTFT.
+     * False on a weight load, where that same field is Load.
+     */
+    var apiTimings: Boolean = false,
 ) {
     /** Set while a web tool is running. Saved tool rounds keep the chip after the call. Not persisted. */
     var usedWeb: Boolean = false
@@ -138,6 +143,7 @@ data class MessageNode(
         put("activeChildIndex", activeChildIndex)
         put("latencyMs", latencyMs)
         put("loadDurationMs", loadDurationMs)
+        put("apiTimings", apiTimings)
         put("tokensPerSec", tokensPerSec.toDouble())
         put("promptTokens", promptTokens)
         put("completionTokens", completionTokens)
@@ -193,6 +199,7 @@ data class MessageNode(
                 activeChildIndex = obj.optInt("activeChildIndex", 0),
                 latencyMs = obj.optLong("latencyMs", 0L),
                 loadDurationMs = obj.optLong("loadDurationMs", 0L),
+                apiTimings = obj.optBoolean("apiTimings", false),
                 tokensPerSec = obj.optDouble("tokensPerSec", 0.0).toFloat(),
                 promptTokens = obj.optInt("promptTokens", 0),
                 completionTokens = obj.optInt("completionTokens", 0),

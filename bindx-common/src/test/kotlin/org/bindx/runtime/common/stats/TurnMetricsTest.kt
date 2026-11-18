@@ -59,6 +59,30 @@ class TurnMetricsTest {
     }
 
     @Test
+    fun apiTimingsKeepTheServerReadAndGeneration() {
+        val stats = stats(loadMs = 80L, ttftMs = 200L, durationMs = 900L).copy(
+            promptTokens = 10,
+            completionTokens = 35,
+            prefillMs = 31L,
+            generationMs = 661L,
+            apiTimings = true,
+        )
+        val marks = TurnPhases.onFirstToken(TurnPhases.onPrefill(TurnPhases.begin(1_000L), 1_200L), 1_210L)
+        val shown = TurnMetrics.from(stats, 0, 4_096, 0L).withMeasuredPhases(marks)
+        assertEquals(31L, shown.readMs)
+        assertEquals(661L, shown.genMs)
+        assertEquals(0L, shown.loadMs)
+        assertEquals(200L, shown.ttftMs)
+        assertTrue(shown.apiTimings)
+        assertEquals(34, shown.genRateTokens())
+        assertTrue(shown.lines().any { it.startsWith("TTFT: 0.20s") })
+        assertFalse(shown.lines().any { it.startsWith("Load:") })
+        assertFalse(shown.lines().any { it.startsWith("First token:") })
+        assertTrue(shown.lines().any { it.startsWith("Read: 10 tok") })
+        assertTrue(shown.lines().any { it.startsWith("Gen: 35 tok") && it.contains("51.4 t/s") })
+    }
+
+    @Test
     fun aClockThatNeverRanLeavesTheEnginesFigures() {
         val engine = TurnMetrics.from(stats(loadMs = 0L), 0, 4_096, 900L)
         val same = engine.withMeasuredPhases(TurnPhaseMarks())

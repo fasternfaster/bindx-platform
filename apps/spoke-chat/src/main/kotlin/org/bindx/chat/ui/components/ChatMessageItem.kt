@@ -443,6 +443,7 @@ fun ChatMessageItem(
                                     node.latencyMs,
                                     node.tokensPerSec,
                                     node.finishReason,
+                                    lead = if (node.apiTimings) "TTFT" else "Load",
                                 )
                                 Text(
                                     text = metricsText,

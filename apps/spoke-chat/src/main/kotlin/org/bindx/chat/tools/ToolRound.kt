@@ -21,6 +21,8 @@ data class ToolRound(
     val prefillMs: Long = 0L,
     val promptTokens: Int = 0,
     val loadMs: Long = 0L,
+    /** True when [loadMs] is time to the first token and the row says TTFT. */
+    val apiTimings: Boolean = false,
     val imageUri: String = "",
     /** Snapshot for a Remember or Forget undo chip. Empty when this call has nothing to undo. */
     val memoryUndo: String = "",
@@ -39,6 +41,7 @@ data class ToolRound(
         .put("prefillMs", prefillMs)
         .put("promptTokens", promptTokens)
         .put("loadMs", loadMs)
+        .put("apiTimings", apiTimings)
         .put("imageUri", imageUri)
         .put("memoryUndo", memoryUndo)
 
@@ -57,6 +60,7 @@ data class ToolRound(
             prefillMs = obj.optLong("prefillMs", 0L),
             promptTokens = obj.optInt("promptTokens", 0),
             loadMs = obj.optLong("loadMs", 0L),
+            apiTimings = obj.optBoolean("apiTimings", false),
             imageUri = obj.optString("imageUri"),
             memoryUndo = obj.optString("memoryUndo"),
         )

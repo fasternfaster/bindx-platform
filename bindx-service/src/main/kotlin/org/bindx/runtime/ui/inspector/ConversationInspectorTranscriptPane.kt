@@ -432,20 +432,25 @@ internal fun formatVoiceTurnDockMetrics(chunks: List<InferenceAuditLog>): String
 internal fun formatTurnDockMetrics(log: InferenceAuditLog): String {
     val isImageTurn = log.modality.trim().equals("IMAGE", ignoreCase = true) ||
         log.modality.trim().equals("IMAGE_GEN", ignoreCase = true)
-    val loadMs = try {
-        log.appliedParamsJson
-            ?.let { org.json.JSONObject(it).optLong("loadDurationMs", 0L) }
-            ?: 0L
+    val applied = try {
+        log.appliedParamsJson?.let { org.json.JSONObject(it) }
     } catch (_: Exception) {
-        0L
+        null
     }
+    val loadMs = applied?.optLong("loadDurationMs", 0L) ?: 0L
+    val apiTimings = applied?.optBoolean("apiTimings", false) == true
+    val ttftMs = applied?.optLong("ttftMs", 0L) ?: 0L
     val tokensPerSec = if (log.durationMs > 0 && log.completionTokens > 0 && !isImageTurn) {
         String.format(Locale.US, "%.1f t/s", (log.completionTokens * 1000f) / log.durationMs)
     } else {
         null
     }
     return buildString {
-        if (loadMs > 0L) {
+        if (apiTimings && ttftMs > 0L) {
+            val ttftSec = ttftMs / 1000.0
+            val genSec = log.durationMs / 1000.0
+            append(String.format(Locale.US, "TTFT %.1fs · Gen %.1fs", ttftSec, genSec))
+        } else if (loadMs > 0L) {
             val loadSec = loadMs / 1000.0
             val genSec = log.durationMs / 1000.0
             append(String.format(Locale.US, "Load %.1fs · Gen %.1fs", loadSec, genSec))

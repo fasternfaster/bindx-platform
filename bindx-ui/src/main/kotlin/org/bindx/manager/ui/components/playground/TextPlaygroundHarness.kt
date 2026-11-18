@@ -542,11 +542,10 @@ fun finalizeStreamedAssistantTurn(
     } else {
         (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
     }
-    val finalTokens = if (stats != null && stats.completionTokens > 0) stats.completionTokens else tokenCount
-    val finalTps = if (finalTokens > 0 && finalDuration > 0L) {
-        (finalTokens * 1000.0) / finalDuration
+    val finalTokens = if (stats != null && (stats.apiTimings || stats.completionTokens > 0)) {
+        stats.completionTokens
     } else {
-        0.0
+        tokenCount
     }
     val currentRss = getProcessRssMb(context)
     val peakRss = maxOf(previousPeakRss, currentRss)
@@ -563,6 +562,13 @@ fun finalizeStreamedAssistantTurn(
         )
             .withMeasuredPhases(messages.getOrNull(assistantIdx)?.phaseMarks ?: TurnPhaseMarks())
             .copy(contextTokens = finalCtx)
+    }
+    val finalTps = if (finalMetrics?.apiTimings == true) {
+        finalMetrics.genTokensPerSec.toDouble()
+    } else if (finalTokens > 0 && finalDuration > 0L) {
+        (finalTokens * 1000.0) / finalDuration
+    } else {
+        0.0
     }
     val finalTelemetry = PlaygroundTelemetry(
         ttftMs = finalTtft,

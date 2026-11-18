@@ -295,6 +295,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                 ?: stream.thinkingBuffer.toString()
                             val roundGenMs = (stream.aiNode.latencyMs - stream.aiNode.loadDurationMs).coerceAtLeast(0L)
                             val roundLoadMs = stream.aiNode.loadDurationMs
+                            val roundApiTimings = stream.aiNode.apiTimings
                             val roundTps = stream.aiNode.tokensPerSec
                             val roundCompletion = stream.aiNode.completionTokens
                             val roundPrefillMs = stream.aiNode.prefillMs
@@ -323,6 +324,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                     roundPrefillMs = roundPrefillMs,
                                     roundPromptTokens = roundPromptTokens,
                                     roundLoadMs = roundLoadMs,
+                                    roundApiTimings = roundApiTimings,
                                     startedAt = startedAt,
                                 )
                             } else {
@@ -421,6 +423,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                 prefillMs = roundPrefillMs,
                                 promptTokens = roundPromptTokens,
                                 loadMs = roundLoadMs,
+                                apiTimings = roundApiTimings,
                                 imageUri = outcome.imageUri,
                                 memoryUndo = outcome.memoryUndo,
                             )
@@ -467,6 +470,7 @@ open class InferenceCoordinator(internal val context: Context) {
         roundPrefillMs: Long,
         roundPromptTokens: Int,
         roundLoadMs: Long,
+        roundApiTimings: Boolean,
         startedAt: Long,
     ): AskFollowUp {
         val prompt = when (val plan = AskUser.propose(call.arguments)) {
@@ -492,6 +496,7 @@ open class InferenceCoordinator(internal val context: Context) {
             prefillMs = roundPrefillMs,
             promptTokens = roundPromptTokens,
             loadMs = roundLoadMs,
+            apiTimings = roundApiTimings,
         )
         stream.textBuffer.clear()
         stream.thinkingBuffer.clear()

@@ -315,6 +315,7 @@ class CloudStreamer(
                     var promptTokens = (prompt.length / 4).coerceAtLeast(1)
                     var finishReason = "STOP"
                     var inReasoningBlock = false
+                    var serverTimings: WebApiTimings.Sample? = null
                     val contextCount = WebApiContextCount(promptTokens)
                     val toolCalls = WebApiToolCalls()
 
@@ -333,6 +334,7 @@ class CloudStreamer(
                                     val delta = parseSseData(protocol, data)
                                     if (delta.promptTokens > 0) promptTokens = delta.promptTokens
                                     if (delta.completionTokens > 0) totalTokens = delta.completionTokens
+                                    if (delta.timings != null) serverTimings = delta.timings
                                     if (delta.finishReason != null) finishReason = delta.finishReason
                                     toolCalls.add(delta.toolFragments)
                                     publishContext(callback, contextCount.onDelta(delta))
@@ -408,19 +410,36 @@ class CloudStreamer(
                         val contextTokens = contextCount.finalCount()
                         publishContext(callback, contextCount.finish())
                         val toolCallsJson = toolCalls.toJson()
-                        val stats = InferenceStats(
-                            finishReason = if (toolCallsJson.isNotEmpty()) {
-                                org.bindx.runtime.engine.EngineTurnCounts.FINISH_TOOL_CALL
-                            } else {
-                                finishReason
-                            },
-                            promptTokens = promptTokens,
-                            completionTokens = totalTokens,
-                            durationMs = durationMs,
-                            ttftMs = ttftMs,
-                            contextTokens = contextTokens,
-                            toolCallsJson = toolCallsJson,
-                        )
+                        val reportedFinish = if (toolCallsJson.isNotEmpty()) {
+                            org.bindx.runtime.engine.EngineTurnCounts.FINISH_TOOL_CALL
+                        } else {
+                            finishReason
+                        }
+                        val timings = serverTimings
+                        val stats = if (timings != null) {
+                            InferenceStats(
+                                finishReason = reportedFinish,
+                                promptTokens = timings.promptTokens,
+                                completionTokens = timings.completionTokens,
+                                durationMs = durationMs,
+                                ttftMs = ttftMs,
+                                prefillMs = timings.promptMs,
+                                generationMs = timings.generationMs,
+                                contextTokens = contextTokens,
+                                toolCallsJson = toolCallsJson,
+                                apiTimings = true,
+                            )
+                        } else {
+                            InferenceStats(
+                                finishReason = reportedFinish,
+                                promptTokens = promptTokens,
+                                completionTokens = totalTokens,
+                                durationMs = durationMs,
+                                ttftMs = ttftMs,
+                                contextTokens = contextTokens,
+                                toolCallsJson = toolCallsJson,
+                            )
+                        }
                         callback.onComplete(stats)
                     } ?: run {
                         try {
@@ -1282,7 +1301,7 @@ class CloudStreamer(
         }
     }
 
-    data class ParsedTokenDelta(
+    internal data class ParsedTokenDelta(
         val text: String,
         val promptTokens: Int = 0,
         val completionTokens: Int = 0,
@@ -1291,6 +1310,8 @@ class CloudStreamer(
         /** Provider total for this request, including thoughts. 0 when the event does not carry one. */
         val contextTokens: Int = 0,
         val toolFragments: List<ToolFragment> = emptyList(),
+        /** llama.cpp read and generation timings, when this event carried them. */
+        val timings: WebApiTimings.Sample? = null,
     )
 
     internal fun parseSseData(protocol: ApiProtocol, data: String): ParsedTokenDelta = try {
@@ -1327,7 +1348,15 @@ class CloudStreamer(
                     cTokens = usage.optInt("completion_tokens", 0)
                     contextTokens = webApiUsageContext(usage.optInt("total_tokens", 0), pTokens, cTokens)
                 }
-                ParsedTokenDelta(text, pTokens, cTokens, finishReason, reasoning = reasoning, contextTokens = contextTokens)
+                ParsedTokenDelta(
+                    text,
+                    pTokens,
+                    cTokens,
+                    finishReason,
+                    reasoning = reasoning,
+                    contextTokens = contextTokens,
+                    timings = WebApiTimings.sample(json),
+                )
             }
 
             ApiProtocol.OPENAI_RESPONSES -> {
