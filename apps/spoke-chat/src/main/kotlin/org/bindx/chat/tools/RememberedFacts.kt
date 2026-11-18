@@ -1,6 +1,7 @@
 package org.bindx.chat.tools
 
 import java.io.File
+import org.json.JSONObject
 
 /** One saved row. [savedOn] is the day the name or fact last changed, `yyyy-MM-dd`. */
 internal data class RememberedFact(
@@ -36,10 +37,10 @@ internal class RememberedFacts(private val file: File) {
             val current = rows[index]
             if (current.fact.equals(cleanFact, ignoreCase = true)) return ToolRun("Already saved.", error = false)
             rows[index] = RememberedFact(cleanName, cleanFact, savedOn)
-            return writeResult(rows, "Updated.")
+            return writeResult(rows, "Updated.", MemoryUndo.replaced(cleanName, current))
         }
         rows.add(RememberedFact(cleanName, cleanFact, savedOn))
-        return writeResult(rows, "Saved.")
+        return writeResult(rows, "Saved.", MemoryUndo.created(cleanName))
     }
 
     /** Deletes the one row whose name matches [name], ignoring case. */
@@ -47,11 +48,10 @@ internal class RememberedFacts(private val file: File) {
         val clean = normalize(name)
         if (clean.isEmpty()) return ToolRun("Say the name to forget.", error = true)
         val rows = readRows()
+        val previous = rows.firstOrNull { it.name.equals(clean, ignoreCase = true) }
+            ?: return ToolRun("No fact is saved under \"${ToolRoundText.oneLine(clean)}\".", error = false)
         val kept = rows.filterNot { it.name.equals(clean, ignoreCase = true) }
-        if (kept.size == rows.size) {
-            return ToolRun("No fact is saved under \"${ToolRoundText.oneLine(clean)}\".", error = false)
-        }
-        return writeResult(kept, "Forgot.")
+        return writeResult(kept, "Forgot.", MemoryUndo.deleted(previous))
     }
 
     /**
@@ -153,11 +153,18 @@ internal class RememberedFacts(private val file: File) {
         else -> null
     }
 
-    private fun writeResult(rows: List<RememberedFact>, note: String): ToolRun = try {
+    private fun writeResult(rows: List<RememberedFact>, note: String, undo: String = ""): ToolRun = try {
         writeRows(rows)
-        ToolRun(note, error = false)
+        ToolRun(note, error = false, memoryUndo = undo)
     } catch (e: Exception) {
         ToolRun(e.message ?: "Could not update saved facts.", error = true)
+    }
+
+    /** Puts [previous] back, or removes [name] when the save had created it. */
+    fun restore(name: String, previous: RememberedFact?) {
+        val rows = readRows().filterNot { it.name.equals(name, ignoreCase = true) }.toMutableList()
+        if (previous != null && previous.name.isNotBlank() && previous.fact.isNotBlank()) rows.add(previous)
+        writeRows(rows)
     }
 
     private fun writeRows(rows: List<RememberedFact>) {
@@ -211,5 +218,65 @@ internal object ForgetTool {
     fun forget(arguments: String, facts: RememberedFacts): ToolRun {
         val name = SpokeToolRunner.stringField(arguments, "name").orEmpty()
         return facts.forget(name)
+    }
+}
+
+/** The chip on a Remember or Forget row. Undo restores the snapshot and does not start a model turn. */
+internal data class MemoryChip(val lead: String, val action: String, val canUndo: Boolean)
+
+internal object MemoryUndo {
+    fun created(name: String): String = encode("saved", name, null)
+
+    fun replaced(name: String, previous: RememberedFact): String = encode("saved", name, previous)
+
+    fun deleted(previous: RememberedFact): String = encode("deleted", previous.name, previous)
+
+    fun chip(json: String): MemoryChip? {
+        if (json.isBlank()) return null
+        val obj = runCatching { JSONObject(json) }.getOrNull() ?: return null
+        val name = obj.optString("name")
+        if (name.isEmpty()) return null
+        val verb = if (obj.optString("kind") == "deleted") "Deleted memory" else "Saved memory"
+        val undone = obj.optBoolean("undone")
+        return MemoryChip(
+            lead = "$verb: $name — ",
+            action = if (undone) "Restored" else "Undo",
+            canUndo = !undone,
+        )
+    }
+
+    /** Restores the snapshot. Returns the chip JSON marked undone, or null when there is nothing to undo. */
+    fun restore(facts: RememberedFacts, json: String): String? {
+        if (json.isBlank()) return null
+        val obj = runCatching { JSONObject(json) }.getOrNull() ?: return null
+        if (obj.optBoolean("undone")) return null
+        val name = obj.optString("name")
+        if (name.isEmpty()) return null
+        val previous = if (obj.optBoolean("hadPrevious")) {
+            RememberedFact(
+                name = obj.optString("previousName").ifBlank { name },
+                fact = obj.optString("previousFact"),
+                savedOn = obj.optString("previousDay"),
+            )
+        } else {
+            null
+        }
+        facts.restore(name, previous)
+        obj.put("undone", true)
+        return obj.toString()
+    }
+
+    private fun encode(kind: String, name: String, previous: RememberedFact?): String {
+        val obj = JSONObject()
+            .put("kind", kind)
+            .put("name", name)
+            .put("hadPrevious", previous != null)
+            .put("undone", false)
+        if (previous != null) {
+            obj.put("previousName", previous.name)
+                .put("previousFact", previous.fact)
+                .put("previousDay", previous.savedOn)
+        }
+        return obj.toString()
     }
 }

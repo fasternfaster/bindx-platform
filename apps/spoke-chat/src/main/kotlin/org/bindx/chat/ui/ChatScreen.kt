@@ -212,13 +212,14 @@ fun ChatScreen(
                     },
                     bottomBar = {
                         Column(modifier = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
-                        val pendingWorkspace = viewModel.pendingWorkspace
+                        val pendingApproval = viewModel.pendingApproval
                         val pendingAsk = viewModel.pendingAsk
-                        if (pendingWorkspace != null) {
-                            WorkspaceConfirmCard(
-                                proposal = pendingWorkspace,
-                                onAllow = { viewModel.allowWorkspaceChange() },
-                                onDecline = { viewModel.declineWorkspaceChange() },
+                        if (pendingApproval != null) {
+                            ToolApprovalCard(
+                                prompt = pendingApproval,
+                                onAllow = { viewModel.allowPending(forChat = false) },
+                                onAllowForChat = { viewModel.allowPending(forChat = true) },
+                                onDeny = { viewModel.denyPending(it) },
                             )
                         } else if (pendingAsk != null) {
                             AskUserCard(
@@ -516,6 +517,10 @@ fun ChatScreen(
                                                     onRequestModality = { modality ->
                                                         viewModel.requestModalityFromHub(modality, context)
                                                     },
+                                                    onUndoMemory = { roundId ->
+                                                        viewModel.undoMemory(msg.node.id, roundId)
+                                                    },
+                                                    memoryUndoTick = viewModel.memoryUndoTick,
                                                     onAdjustMaxTokens = viewModel.selectedTextModel?.let { model ->
                                                         {
                                                             BindXClient.openModelTuning(

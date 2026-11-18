@@ -96,6 +96,24 @@ internal enum class SchemaDelivery {
     OMITTED,
 }
 
+/**
+ * How a call is allowed to run.
+ * The turn loop decides this as each call is emitted. It does not batch the turn.
+ */
+internal enum class ApprovalPolicy {
+    /** Executes silently. Shows the standard status indicator. */
+    AUTO,
+
+    /** Executes immediately without blocking the turn loop. The chat row offers Undo. */
+    AUTO_WITH_UNDO,
+
+    /** Checks the HTTP call and this turn's taint, and may block for approval. */
+    DYNAMIC_NETWORK,
+
+    /** Suspends and shows an inline approval card before mutating state. */
+    ALWAYS_ASK,
+}
+
 /** Schema for the model, and the longer text the info icon shows. */
 internal data class SpokeTool(
     val id: SpokeToolId,
@@ -109,6 +127,7 @@ internal data class SpokeTool(
     val parametersJson: String,
     val defaultEnabled: Boolean,
     val needsWorkspace: Boolean = false,
+    val approval: ApprovalPolicy = ApprovalPolicy.AUTO,
 ) {
     fun infoBody(): String {
         val where = if (leavesPhone) "A call leaves the phone." else "A call stays on the phone."
@@ -162,7 +181,7 @@ internal object SpokeTools {
         "Calls leave the phone. Web search, Open page, and Web request send the query or the address to a site. A reply that uses them shows an amber chip."
 
     const val WORKSPACE_INFO =
-        "A folder you pick. The model sees paths inside that folder only. List folder, Read file, and Search in files do not change files. Write file and Edit file ask before every change. A call stays on the phone."
+        "A folder you pick. The model sees paths inside that folder only. List folder, Read file, and Search in files do not change files. Write file and Edit file ask before a change. Allowing a file for this chat skips later asks for that path until you switch chats. A call stays on the phone."
 
     const val TEMPLATE_REASON = "This model's chat template does not include tool calls."
     const val FORMAT_REASON = "Tool calls are not available for this model format."
@@ -211,12 +230,13 @@ internal object SpokeTools {
         title = "Remember",
         functionName = "remember",
         userDescription = "Saves a short fact under a name. Saving an existing name replaces that fact. The file keeps the name, the fact, and the day.",
-        modelDescription = "Saves an important long-term personal fact about the user (such as name, family, job, or standing preferences) under a short name. Replaces an existing name.",
+        modelDescription = "Saves a long-term personal fact about the user under a short label. name is the label; text is the fact. Saving an existing name replaces that fact.",
         compactSignature = "remember(name, text)",
         touches = "Writes one plain-text file in app storage. Each row has a name, a fact, and the day it last changed. This row shows the name and the fact. It does not change the chat.",
         leavesPhone = false,
         parametersJson = """{"type":"object","properties":{"name":{"type":"string","description":"Short label for this fact about the user, such as name, birthday, job, or hometown."},"text":{"type":"string","description":"The fact about the user to keep."}},"required":["name","text"]}""",
         defaultEnabled = false,
+        approval = ApprovalPolicy.AUTO_WITH_UNDO,
     )
 
     val RECALL_ALL = SpokeTool(
@@ -256,6 +276,7 @@ internal object SpokeTools {
         leavesPhone = false,
         parametersJson = """{"type":"object","properties":{"name":{"type":"string","description":"The label of the fact to delete."}},"required":["name"]}""",
         defaultEnabled = false,
+        approval = ApprovalPolicy.AUTO_WITH_UNDO,
     )
 
     val ASK_USER = SpokeTool(
@@ -288,26 +309,28 @@ internal object SpokeTools {
         id = SpokeToolId.OPEN_PAGE,
         title = "Open page",
         functionName = "open_page",
-        userDescription = "Fetches one web page and returns its main text, cut to ${WebTools.PAGE_CAP} characters. Menus and scripts are left out. This is not a general browser.",
+        userDescription = "Fetches one web page and returns its main text, cut to ${WebTools.PAGE_CAP} characters. Menus and scripts are left out. This is not a general browser. After this turn reads a file, a memory, or the chat, an address with a query or a site not already opened asks before the page loads.",
         modelDescription = "Fetches one page and returns its main text, cut to ${WebTools.PAGE_CAP} characters.",
         compactSignature = "open_page(url)",
         touches = "Sends the address to that site. Changes nothing on the phone.",
         leavesPhone = true,
         parametersJson = """{"type":"object","properties":{"url":{"type":"string","description":"http or https address of one page."}},"required":["url"]}""",
         defaultEnabled = false,
+        approval = ApprovalPolicy.DYNAMIC_NETWORK,
     )
 
     val WEB_REQUEST = SpokeTool(
         id = SpokeToolId.WEB_REQUEST,
         title = "Web request",
         functionName = "web_request",
-        userDescription = "Makes one HTTP call with a method, an address, optional headers, and an optional body. The response is cut to ${WebTools.RESULT_CAP} characters. Chat-completion addresses are refused, so a call cannot run inference around BindX.",
+        userDescription = "GET calls with no body run when Web request is on. Calls that send data, use another method, or follow a file or memory read ask before sending. The response is cut to ${WebTools.RESULT_CAP} characters. Chat-completion addresses are refused, so a call cannot run inference around BindX.",
         modelDescription = "One HTTP call. The response is cut to ${WebTools.RESULT_CAP} characters. Chat-completion addresses are refused.",
         compactSignature = "web_request(url, method, headers, body)",
         touches = "Sends that call off the phone. Changes nothing stored on the phone.",
         leavesPhone = true,
         parametersJson = """{"type":"object","properties":{"method":{"type":"string","enum":["GET","POST","PUT","PATCH","DELETE","HEAD"],"description":"Defaults to GET."},"url":{"type":"string","description":"http or https address. Chat-completion addresses are refused."},"headers":{"type":"object","description":"Optional header names and values.","additionalProperties":{"type":"string"}},"body":{"type":"string","description":"Optional request body."}},"required":["url"]}""",
         defaultEnabled = false,
+        approval = ApprovalPolicy.DYNAMIC_NETWORK,
     )
 
     val GENERATE_IMAGE = SpokeTool(
@@ -340,12 +363,12 @@ internal object SpokeTools {
         id = SpokeToolId.RUN_JAVASCRIPT,
         title = "JavaScript",
         functionName = "run_javascript",
-        userDescription = "Runs one JavaScript program in an isolated process. The clock is UTC. Read a copied file with inputs[path] or open(path). Write text back with outputs[path] or open(path, \"w\"). Print with console.log. There is no network. A scratch file is not saved until Write file confirms.",
-        modelDescription = "Runs one JavaScript program. UTC clock. Read inputs[path] or open(path). Write outputs[path] or open(path, \"w\"). Print with console.log. No network.",
+        userDescription = "Runs one JavaScript program in an isolated process. The clock is UTC. Read a copied file with inputs[path]. Set outputs[path] to text. Print with console.log. There is no network and no filesystem. A scratch value is not saved until Write file confirms.",
+        modelDescription = "Runs one JavaScript program (UTC clock). Read inputs[path]. Set outputs[path] to text. Print with console.log. No network and no filesystem.",
         compactSignature = "run_javascript(code, files)",
         touches = "Runs a JavaScript program in an isolated process. Changes nothing until write file confirms.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"code":{"type":"string","description":"The JavaScript program. UTC clock. open(path) reads inputs and writes outputs. Print with console.log. No network."},"files":{"type":"array","items":{"type":"string"},"description":"Workspace paths to copy in as inputs. Omit when the program needs no files."}},"required":["code"]}""",
+        parametersJson = """{"type":"object","properties":{"code":{"type":"string","description":"The JavaScript program. UTC clock. Read inputs[path]. Set outputs[path] to text. Print with console.log. No network and no filesystem."},"files":{"type":"array","items":{"type":"string"},"description":"Workspace paths to copy in as inputs. Omit when the program needs no files."}},"required":["code"]}""",
         defaultEnabled = false,
     )
 
@@ -353,12 +376,12 @@ internal object SpokeTools {
         id = SpokeToolId.RUN_PYTHON,
         title = "Python",
         functionName = "run_python",
-        userDescription = "Runs one MicroPython program in an isolated process. The clock is UTC. math, json, re, collections, and time are available. datetime and random are not. Read a copied file with inputs[path] or open(path). Write text back with outputs[path] or open(path, \"w\"). Print with print. There is no network. A scratch file is not saved until Write file confirms.",
-        modelDescription = "Runs one MicroPython script (UTC clock; stdlib has math, json, re, collections, time; no datetime, random, or network). Read inputs[path] or open(path). Write outputs[path] or open(path, \"w\"). print() for stdout.",
+        userDescription = "Runs one MicroPython script in an isolated process. The clock is UTC. math, json, re, collections, heapq, struct, hashlib, and time are available. There is no datetime, random, open(), or network. Read a copied file with inputs[path]. Set outputs[path] to text. Print with print. A scratch value is not saved until Write file confirms.",
+        modelDescription = "Runs one MicroPython script (UTC clock; stdlib has math, json, re, collections, heapq, struct, hashlib, time; no datetime, random, open(), or network). Read inputs[path]; set outputs[path] to text; print with print.",
         compactSignature = "run_python(code, files)",
         touches = "Runs a Python program in an isolated process. Changes nothing until write file confirms.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"code":{"type":"string","description":"One MicroPython script. UTC clock. No datetime, random, or network. open(path) reads inputs and writes outputs. print() for stdout."},"files":{"type":"array","items":{"type":"string"},"description":"Workspace paths to copy in as inputs. Omit when the program needs no files."}},"required":["code"]}""",
+        parametersJson = """{"type":"object","properties":{"code":{"type":"string","description":"One MicroPython script. UTC clock. Read inputs[path]. Set outputs[path] to text. Print with print. No datetime, random, open(), or network."},"files":{"type":"array","items":{"type":"string"},"description":"Workspace paths to copy in as inputs. Omit when the program needs no files."}},"required":["code"]}""",
         defaultEnabled = false,
     )
 
@@ -416,6 +439,7 @@ internal object SpokeTools {
         parametersJson = """{"type":"object","properties":{"path":{"type":"string","description":"File relative to the workspace, such as notes/today.txt."},"content":{"type":"string","description":"The full new text of the file."}},"required":["path","content"]}""",
         defaultEnabled = false,
         needsWorkspace = true,
+        approval = ApprovalPolicy.ALWAYS_ASK,
     )
 
     val EDIT_FILE = SpokeTool(
@@ -430,7 +454,10 @@ internal object SpokeTools {
         parametersJson = """{"type":"object","properties":{"path":{"type":"string","description":"File relative to the workspace."},"old_string":{"type":"string","description":"The exact passage to replace. It must occur once. Omit any N| line prefix from read_file."},"new_string":{"type":"string","description":"The replacement text. Empty removes the passage."}},"required":["path","old_string","new_string"]}""",
         defaultEnabled = false,
         needsWorkspace = true,
+        approval = ApprovalPolicy.ALWAYS_ASK,
     )
+
+    fun byFunction(name: String): SpokeTool? = CATALOG.firstOrNull { it.functionName == name }
 
     /** Rows in the Tools section, in catalog order. */
     val CATALOG = listOf(

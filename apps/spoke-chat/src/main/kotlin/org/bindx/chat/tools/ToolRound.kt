@@ -22,6 +22,8 @@ data class ToolRound(
     val promptTokens: Int = 0,
     val loadMs: Long = 0L,
     val imageUri: String = "",
+    /** Snapshot for a Remember or Forget undo chip. Empty when this call has nothing to undo. */
+    val memoryUndo: String = "",
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -38,6 +40,7 @@ data class ToolRound(
         .put("promptTokens", promptTokens)
         .put("loadMs", loadMs)
         .put("imageUri", imageUri)
+        .put("memoryUndo", memoryUndo)
 
     companion object {
         fun fromJson(obj: JSONObject): ToolRound = ToolRound(
@@ -55,6 +58,7 @@ data class ToolRound(
             promptTokens = obj.optInt("promptTokens", 0),
             loadMs = obj.optLong("loadMs", 0L),
             imageUri = obj.optString("imageUri"),
+            memoryUndo = obj.optString("memoryUndo"),
         )
     }
 }

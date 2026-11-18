@@ -17,7 +17,12 @@ internal sealed class ToolLoopDecision {
     data object Cap : ToolLoopDecision()
 }
 
-internal data class ToolRun(val text: String, val error: Boolean, val imageUri: String = "")
+internal data class ToolRun(
+    val text: String,
+    val error: Boolean,
+    val imageUri: String = "",
+    val memoryUndo: String = "",
+)
 
 /** What a tool may read on this turn. Clock and Calculator use [now] only. */
 internal data class ToolTurnContext(
@@ -201,9 +206,10 @@ internal object ToolRoundText {
     fun title(name: String): String =
         SpokeTools.CATALOG.firstOrNull { it.functionName == name }?.title ?: name
 
-    /** Done or Error. An unanswered ask shows neither, because the card is still up. */
+    /** Done, Denied, or Error. An unanswered ask shows neither, because the card is still up. */
     fun statusMark(name: String, result: String, error: Boolean): String? {
         if (name == SpokeTools.ASK_USER.functionName && result.isEmpty()) return null
+        if (ToolApproval.isDenial(result)) return "Denied"
         return if (error) "Error" else "Done"
     }
 

@@ -21,22 +21,29 @@ import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.components.beginBubbleLoad
 import org.bindx.chat.ui.components.pauseGenerationClock
 import org.bindx.chat.sandbox.IsolatedCodeSandbox
+import org.bindx.chat.tools.ApprovalChoice
+import org.bindx.chat.tools.ApprovalPolicy
+import org.bindx.chat.tools.ApprovalPrompt
+import org.bindx.chat.tools.CallSignature
 import org.bindx.chat.tools.AskUser
 import org.bindx.chat.tools.AskUserPlan
 import org.bindx.chat.tools.AskUserPrompt
 import org.bindx.chat.tools.ChatSearch
+import org.bindx.chat.tools.ChatToolTrust
 import org.bindx.chat.tools.ParsedToolCall
 import org.bindx.chat.tools.PictureTools
 import org.bindx.chat.tools.RememberedFacts
 import org.bindx.chat.tools.SafWorkspace
 import org.bindx.chat.tools.SpokeToolRunner
 import org.bindx.chat.tools.SpokeTools
+import org.bindx.chat.tools.ToolApproval
 import org.bindx.chat.tools.ToolAudit
 import org.bindx.chat.tools.ToolLoop
 import org.bindx.chat.tools.ToolRun
 import org.bindx.chat.tools.ToolLoopDecision
 import org.bindx.chat.tools.ToolRound
 import org.bindx.chat.tools.ToolTurnContext
+import org.bindx.chat.tools.TurnSecurityState
 import org.bindx.chat.tools.WorkspaceEntry
 import org.bindx.chat.tools.WorkspacePlan
 import org.bindx.chat.tools.WorkspaceProposal
@@ -55,8 +62,11 @@ open class InferenceCoordinator(internal val context: Context) {
     var activeJob: Job? = null
         private set
 
-    /** The chat screen completes this when the user allows or declines a write. */
-    internal var confirmWorkspace: suspend (WorkspaceProposal) -> Boolean = { false }
+    /** The chat screen completes this when the user allows or denies a blocked call. */
+    internal var confirmAction: suspend (ApprovalPrompt) -> ApprovalChoice = { ApprovalChoice.Deny("") }
+
+    /** Paths and hosts the user trusted for the open chat. The view model clears this on a chat switch. */
+    internal var sessionTrust: ChatToolTrust = ChatToolTrust()
 
     /** The chat screen completes this with the chosen label, or null when the user declines. */
     internal var askUser: suspend (AskUserPrompt) -> String? = { null }
@@ -224,6 +234,7 @@ open class InferenceCoordinator(internal val context: Context) {
             try {
                 var executed = 0
                 var answerOnly = false
+                var security = TurnSecurityState()
                 while (true) {
                     // A later tool round is not retried. A retry would run the same call again.
                     val maxAttempts = if (executed > 0 || stream.effectiveModality == Modality.TEXT_TO_IMAGE) {
@@ -322,6 +333,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                     // The choice is a new user turn. The next reply has its own tool budget.
                                     executed = 0
                                     answerOnly = false
+                                    security = TurnSecurityState()
                                     continue
                                 }
                                 AskFollowUp.Ended -> break
@@ -329,53 +341,54 @@ open class InferenceCoordinator(internal val context: Context) {
                             }
                             val outcome = if (askFollow is AskFollowUp.SameTurn) {
                                 askFollow.run
-                            } else when (decision.call.name) {
-                                SpokeTools.GENERATE_IMAGE.functionName -> {
-                                    val imageModel = PictureTools.imageModel(availableModels, selectedImageGenModelId)
-                                    if (imageModel == null) {
-                                        ToolRun(PictureTools.NO_IMAGE_MODEL, error = true)
-                                    } else {
-                                        runGenerateImageTool(
+                            } else {
+                                runApproved(decision.call.name, decision.call.arguments, security) { name, arguments ->
+                                    when (name) {
+                                        SpokeTools.GENERATE_IMAGE.functionName -> {
+                                            val imageModel = PictureTools.imageModel(availableModels, selectedImageGenModelId)
+                                            if (imageModel == null) {
+                                                ToolRun(PictureTools.NO_IMAGE_MODEL, error = true)
+                                            } else {
+                                                runGenerateImageTool(
+                                                    client = client,
+                                                    model = imageModel,
+                                                    prompt = PictureTools.promptOf(arguments),
+                                                    sessionId = conversationTree.auditSessionId,
+                                                    parentSessionId = conversationTree.parentSessionId,
+                                                    branchId = conversationTree.branchId,
+                                                    onProgress = { label ->
+                                                        stream.aiNode.text = label
+                                                        stream.onDisplayRefresh()
+                                                    },
+                                                    onActiveInferenceModality = onActiveInferenceModality,
+                                                    onHubParkingStatus = onHubParkingStatus,
+                                                )
+                                            }
+                                        }
+                                        SpokeTools.ASK_PICTURE.functionName -> runAskPictureTool(
                                             client = client,
-                                            model = imageModel,
-                                            prompt = PictureTools.promptOf(decision.call.arguments),
-                                            sessionId = conversationTree.auditSessionId,
-                                            parentSessionId = conversationTree.parentSessionId,
-                                            branchId = conversationTree.branchId,
-                                            onProgress = { label ->
-                                                stream.aiNode.text = label
-                                                stream.onDisplayRefresh()
-                                            },
+                                            model = PictureTools.visionModel(availableModels, selectedVisionModelId),
+                                            arguments = arguments,
+                                            tree = conversationTree,
+                                            aiNodeId = stream.aiNode.id,
                                             onActiveInferenceModality = onActiveInferenceModality,
                                             onHubParkingStatus = onHubParkingStatus,
                                         )
+                                        else -> withContext(Dispatchers.IO) {
+                                            SpokeToolRunner.run(
+                                                name,
+                                                arguments,
+                                                ToolTurnContext(
+                                                    turns = ChatSearch.earlierTurns(conversationTree, stream.aiNode.id),
+                                                    facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
+                                                    cancelled = { !isActive },
+                                                    workspace = openWorkspace(),
+                                                    sandbox = IsolatedCodeSandbox(context),
+                                                    contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                                ),
+                                            )
+                                        }
                                     }
-                                }
-                                SpokeTools.ASK_PICTURE.functionName -> runAskPictureTool(
-                                    client = client,
-                                    model = PictureTools.visionModel(availableModels, selectedVisionModelId),
-                                    arguments = decision.call.arguments,
-                                    tree = conversationTree,
-                                    aiNodeId = stream.aiNode.id,
-                                    onActiveInferenceModality = onActiveInferenceModality,
-                                    onHubParkingStatus = onHubParkingStatus,
-                                )
-                                SpokeTools.WRITE_FILE.functionName,
-                                SpokeTools.EDIT_FILE.functionName,
-                                -> runWorkspaceChange(decision.call.name, decision.call.arguments)
-                                else -> withContext(Dispatchers.IO) {
-                                    SpokeToolRunner.run(
-                                        decision.call.name,
-                                        decision.call.arguments,
-                                        ToolTurnContext(
-                                            turns = ChatSearch.earlierTurns(conversationTree, stream.aiNode.id),
-                                            facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
-                                            cancelled = { !isActive },
-                                            workspace = openWorkspace(),
-                                            sandbox = IsolatedCodeSandbox(context),
-                                            contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
-                                        ),
-                                    )
                                 }
                             }
                             val durationMs = System.currentTimeMillis() - startedAt
@@ -409,6 +422,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                 promptTokens = roundPromptTokens,
                                 loadMs = roundLoadMs,
                                 imageUri = outcome.imageUri,
+                                memoryUndo = outcome.memoryUndo,
                             )
                             withContext(Dispatchers.IO) {
                                 recordToolAudit(
@@ -533,7 +547,76 @@ open class InferenceCoordinator(internal val context: Context) {
         onDisplayRefresh()
     }
 
-    private suspend fun runWorkspaceChange(name: String, arguments: String): ToolRun {
+    /**
+     * One call, as soon as it is emitted. A repeat of a call the user already denied
+     * returns that denial and does not show the card again.
+     */
+    private suspend fun runApproved(
+        name: String,
+        arguments: String,
+        security: TurnSecurityState,
+        run: suspend (String, String) -> ToolRun,
+    ): ToolRun {
+        val signature = ToolApproval.signature(name, arguments)
+        security.denialOf(signature)?.let { return ToolRun(it, error = false) }
+        val policy = SpokeTools.byFunction(name)?.approval ?: ApprovalPolicy.AUTO
+        if (policy == ApprovalPolicy.ALWAYS_ASK) {
+            return runFileChange(name, arguments, signature, security)
+        }
+        if (policy == ApprovalPolicy.DYNAMIC_NETWORK) {
+            val denied = gateNetwork(name, arguments, signature, security)
+            if (denied != null) return denied
+            val outcome = run(name, arguments)
+            ToolApproval.noteVisit(sessionTrust, arguments, outcome)
+            return outcome
+        }
+        val outcome = run(name, arguments)
+        if (ToolApproval.taints(name)) security.localSensitiveReadOccurred = true
+        return outcome
+    }
+
+    private suspend fun gateNetwork(
+        name: String,
+        arguments: String,
+        signature: CallSignature,
+        security: TurnSecurityState,
+    ): ToolRun? {
+        val needs = if (name == SpokeTools.WEB_REQUEST.functionName) {
+            ToolApproval.webRequestNeedsApproval(
+                arguments,
+                security.localSensitiveReadOccurred,
+                sessionTrust.trustedHosts,
+            )
+        } else {
+            ToolApproval.openPageNeedsApproval(
+                arguments,
+                security.localSensitiveReadOccurred,
+                sessionTrust.trustedHosts,
+                sessionTrust.visitedHosts,
+            )
+        }
+        if (!needs) return null
+        val prompt = ToolApproval.networkPrompt(name, arguments, security.localSensitiveReadOccurred)
+            ?: return null
+        if (!coroutineContext.isActive) throw CancellationException()
+        val choice = confirmAction(prompt)
+        if (!coroutineContext.isActive) throw CancellationException()
+        return when (choice) {
+            ApprovalChoice.Allow -> null
+            ApprovalChoice.AllowForChat -> {
+                sessionTrust.trustedHosts.add(prompt.host)
+                null
+            }
+            is ApprovalChoice.Deny -> denial(signature, security, choice.feedback)
+        }
+    }
+
+    private suspend fun runFileChange(
+        name: String,
+        arguments: String,
+        signature: CallSignature,
+        security: TurnSecurityState,
+    ): ToolRun {
         val root = withContext(Dispatchers.IO) { openWorkspace() }
             ?: return ToolRun(WorkspaceTools.NO_FOLDER, error = true)
         val plan = withContext(Dispatchers.IO) {
@@ -547,15 +630,37 @@ open class InferenceCoordinator(internal val context: Context) {
             is WorkspacePlan.Failed -> return plan.run
             is WorkspacePlan.Ready -> plan.proposal
         }
+        if (proposal.path in sessionTrust.trustedWorkspacePaths) {
+            return applyFileChange(proposal)
+        }
         if (!coroutineContext.isActive) throw CancellationException()
-        val allowed = confirmWorkspace(proposal)
+        val choice = confirmAction(ApprovalPrompt.File(proposal))
         if (!coroutineContext.isActive) throw CancellationException()
-        if (!allowed) return ToolRun(WorkspaceTools.DECLINED, error = true)
-        return withContext(Dispatchers.IO) {
+        return when (choice) {
+            ApprovalChoice.Allow -> applyFileChange(proposal)
+            ApprovalChoice.AllowForChat -> {
+                sessionTrust.trustedWorkspacePaths.add(proposal.path)
+                applyFileChange(proposal)
+            }
+            is ApprovalChoice.Deny -> denial(signature, security, choice.feedback)
+        }
+    }
+
+    private fun denial(
+        signature: CallSignature,
+        security: TurnSecurityState,
+        feedback: String,
+    ): ToolRun {
+        val payload = ToolApproval.denied(feedback)
+        security.rememberDenial(signature, payload)
+        return ToolRun(payload, error = false)
+    }
+
+    private suspend fun applyFileChange(proposal: WorkspaceProposal): ToolRun =
+        withContext(Dispatchers.IO) {
             val again = openWorkspace() ?: return@withContext ToolRun(WorkspaceTools.NO_FOLDER, error = true)
             WorkspaceTools.apply(again, proposal)
         }
-    }
 
     private fun openWorkspace(): WorkspaceEntry? {
         val prefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)

@@ -38,7 +38,11 @@ import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.ui.statuschrome.ParkingModality
+import org.bindx.chat.tools.ApprovalChoice
+import org.bindx.chat.tools.ApprovalPrompt
 import org.bindx.chat.tools.AskUserPrompt
+import org.bindx.chat.tools.ChatToolTrust
+import org.bindx.chat.tools.MemoryUndo
 import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
 import org.bindx.chat.tools.RememberedFacts
@@ -46,7 +50,6 @@ import org.bindx.chat.tools.SafWorkspace
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolSupport
-import org.bindx.chat.tools.WorkspaceProposal
 import org.bindx.chat.ui.statuschrome.applyStreamHubPhase
 import org.bindx.chat.ui.statuschrome.applyVoiceHubStatus
 import org.bindx.chat.viewmodel.coordinators.*
@@ -375,10 +378,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var customSystemPrompt: String by mutableStateOf("")
     var warnCloudSpeechFallback: Boolean by mutableStateOf(false)
     var toolSettings: SpokeToolSettings by mutableStateOf(SpokeToolSettings())
-    internal var pendingWorkspace: WorkspaceProposal? by mutableStateOf(null)
+    internal var pendingApproval: ApprovalPrompt? by mutableStateOf(null)
         private set
-    private var workspaceDecision: CompletableDeferred<Boolean>? = null
+    private var approvalDecision: CompletableDeferred<ApprovalChoice>? = null
         private set
+
+    /** Bumps when a memory chip is undone so the open bubble redraws. */
+    var memoryUndoTick: Int by mutableStateOf(0)
+        private set
+
+    /** Trusted paths and hosts for the open chat. Cleared on a chat switch. Not saved. */
+    internal val toolTrust = ChatToolTrust()
     internal var pendingAsk: AskUserPrompt? by mutableStateOf(null)
         private set
     private var askDecision: CompletableDeferred<String?>? = null
@@ -476,7 +486,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val isCloudAudioDegraded: Boolean get() = !hasLocalTts || !hasLocalStt
 
     init {
-        inferenceCoordinator.confirmWorkspace = { proposal -> awaitWorkspaceConfirm(proposal) }
+        inferenceCoordinator.sessionTrust = toolTrust
+        inferenceCoordinator.confirmAction = { prompt -> awaitApproval(prompt) }
         inferenceCoordinator.askUser = { prompt -> awaitAskUser(prompt) }
         inferenceCoordinator.onAskSettled = { pendingAsk = null }
         voiceCoordinator.bindSelectedTtsVoice { hubCoordinator.preferredTtsVoice }
@@ -629,15 +640,28 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     // Session delegation
     fun startNewChat() {
+        leaveChat()
         sessionCoordinator.startNewChat()
         suffixCountJob?.cancel()
         liveContextTokens = 0
     }
     fun loadSession(sessionId: String) {
+        if (sessionId != sessionCoordinator.conversationTree.sessionId) leaveChat()
         sessionCoordinator.loadSession(sessionId)
         liveContextTokens = 0
         InferenceTurnText.syncUserPrefill(sessionCoordinator.conversationTree)
         requestSuffixCount()
+    }
+
+    /** Drops this chat's trust. An in-flight turn cannot add hosts to the next chat. */
+    private fun leaveChat() {
+        val busy = pendingApproval != null || isGenerating
+        if (pendingApproval != null) {
+            pendingApproval = null
+            approvalDecision?.cancel()
+        }
+        if (busy) stopGeneration()
+        toolTrust.clear()
     }
     fun renameSession(sessionId: String, newTitle: String) = sessionCoordinator.renameSession(sessionId, newTitle)
     fun deleteSession(sessionId: String) = sessionCoordinator.deleteSession(sessionId) { startNewChat() }
@@ -1110,12 +1134,28 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         updateToolSettings(toolSettings.copy(workspaceUri = "", workspaceName = ""))
     }
 
-    fun allowWorkspaceChange() {
-        workspaceDecision?.complete(true)
+    fun allowPending(forChat: Boolean) {
+        approvalDecision?.complete(if (forChat) ApprovalChoice.AllowForChat else ApprovalChoice.Allow)
     }
 
-    fun declineWorkspaceChange() {
-        workspaceDecision?.complete(false)
+    fun denyPending(feedback: String) {
+        approvalDecision?.complete(ApprovalChoice.Deny(feedback))
+    }
+
+    /** Restores the fact snapshot on this chip. Does not start a model turn. */
+    fun undoMemory(nodeId: String, roundId: String) {
+        val node = sessionCoordinator.conversationTree.nodes[nodeId] ?: return
+        val index = node.toolRounds.indexOfFirst { it.id == roundId }
+        if (index < 0) return
+        val round = node.toolRounds[index]
+        val next = MemoryUndo.restore(rememberedFacts(), round.memoryUndo) ?: return
+        val rounds = node.toolRounds.toMutableList()
+        rounds[index] = round.copy(memoryUndo = next)
+        node.toolRounds = rounds
+        memoryUndoTick++
+        refreshFactsInPrompt()
+        sessionCoordinator.refreshDisplayMessages()
+        sessionCoordinator.saveCurrentSession()
     }
 
     fun chooseAsk(label: String) {
@@ -1141,19 +1181,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    internal suspend fun awaitWorkspaceConfirm(proposal: WorkspaceProposal): Boolean {
-        val gate = CompletableDeferred<Boolean>()
+    internal suspend fun awaitApproval(prompt: ApprovalPrompt): ApprovalChoice {
+        val gate = CompletableDeferred<ApprovalChoice>()
         withContext(Dispatchers.Main) {
-            workspaceDecision = gate
-            pendingWorkspace = proposal
+            approvalDecision = gate
+            pendingApproval = prompt
         }
         return try {
             gate.await()
         } finally {
             withContext(NonCancellable + Dispatchers.Main) {
-                if (workspaceDecision === gate) {
-                    workspaceDecision = null
-                    pendingWorkspace = null
+                if (approvalDecision === gate) {
+                    approvalDecision = null
+                    pendingApproval = null
                 }
             }
         }

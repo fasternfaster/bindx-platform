@@ -157,7 +157,7 @@ class WorkspaceToolsTest {
         assertTrue(plan is WorkspacePlan.Ready)
         assertNull(root.child("notes"))
         val ready = plan as WorkspacePlan.Ready
-        assertEquals("Creates notes/today.txt.", ready.proposal.detail)
+        assertEquals("Creates notes/today.txt. 1 line, 5 bytes.", ready.proposal.detail)
         val wrote = WorkspaceTools.apply(root, ready.proposal)
         assertFalse(wrote.error)
         assertEquals("Created notes/today.txt.", wrote.text)
@@ -165,7 +165,7 @@ class WorkspaceToolsTest {
         assertEquals("hello", (notes.child("today.txt") as MemoryEntry).text)
 
         val replace = WorkspaceTools.proposeWrite(root, """{"path":"notes/today.txt","content":"next"}""")
-        assertEquals("Replaces notes/today.txt.", (replace as WorkspacePlan.Ready).proposal.detail)
+        assertEquals("Replaces notes/today.txt. 1 line, 4 bytes.", (replace as WorkspacePlan.Ready).proposal.detail)
         assertEquals("hello", (notes.child("today.txt") as MemoryEntry).text)
         WorkspaceTools.apply(root, replace.proposal)
         assertEquals("next", (notes.child("today.txt") as MemoryEntry).text)
@@ -217,6 +217,28 @@ class WorkspaceToolsTest {
         assertFalse(ready.proposal.preview.contains("1|hello"))
         assertEquals("Updated a.txt.", WorkspaceTools.apply(root, ready.proposal).text)
         assertEquals("done", note.text)
+
+        file(root, "c.txt", "hello\nworld")
+        val numberedNew = WorkspaceTools.proposeEdit(
+            root,
+            """{"path":"c.txt","old_string":"1|hello\n2|world","new_string":"3|done"}""",
+        )
+        val strippedNew = numberedNew as WorkspacePlan.Ready
+        val edit = strippedNew.proposal as WorkspaceProposal.Edit
+        assertEquals("done", edit.replacement)
+        assertFalse(edit.preview.contains("3|done"))
+        assertEquals("Updated c.txt.", WorkspaceTools.apply(root, edit).text)
+        assertEquals("done", (root.child("c.txt") as MemoryEntry).text)
+
+        file(root, "literal.txt", "1|hello")
+        val literal = WorkspaceTools.proposeEdit(
+            root,
+            """{"path":"literal.txt","old":"1|hello","new":"2|bye"}""",
+        )
+        val kept = (literal as WorkspacePlan.Ready).proposal as WorkspaceProposal.Edit
+        assertEquals("2|bye", kept.replacement)
+        assertEquals("Updated literal.txt.", WorkspaceTools.apply(root, kept).text)
+        assertEquals("2|bye", (root.child("literal.txt") as MemoryEntry).text)
 
         file(root, "b.txt", "hello\nworld")
         val mixed = WorkspaceTools.proposeEdit(

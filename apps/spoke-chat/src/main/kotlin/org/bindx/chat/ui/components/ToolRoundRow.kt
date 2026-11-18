@@ -25,10 +25,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.chat.tools.MemoryUndo
+import org.bindx.chat.tools.ToolApproval
 import org.bindx.chat.tools.ToolRound
 import org.bindx.chat.tools.ToolRoundText
 import org.bindx.runtime.common.stats.TurnPhases
@@ -58,6 +62,7 @@ internal fun ToolRoundBlock(
     round: ToolRound,
     showRead: Boolean = false,
     showMetrics: Boolean = false,
+    onUndoMemory: (() -> Unit)? = null,
 ) {
     if (round.preface.isNotBlank()) {
         Text(
@@ -71,6 +76,8 @@ internal fun ToolRoundBlock(
     }
     var expanded by remember(round.id) { mutableStateOf(false) }
     val mark = ToolRoundText.statusMark(round.name, round.result, round.error)
+    val denied = ToolApproval.isDenial(round.result)
+    val chip = MemoryUndo.chip(round.memoryUndo)
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         Row(
             modifier = Modifier
@@ -105,8 +112,33 @@ internal fun ToolRoundBlock(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = mark,
-                    color = if (round.error) Color(0xFFFF8A80) else Color(0xFF81C784),
+                    color = when {
+                        denied -> Color(0xFFFFB74D)
+                        round.error -> Color(0xFFFF8A80)
+                        else -> Color(0xFF81C784)
+                    },
                     fontSize = 12.sp,
+                )
+            }
+        }
+        if (chip != null) {
+            Row(
+                modifier = Modifier.padding(start = 22.dp, top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text = chip.lead, color = Color(0xFFB0BEC5), fontSize = 12.sp)
+                Text(
+                    text = chip.action,
+                    color = if (chip.canUndo) Color(0xFF64B5F6) else Color(0xFF90A4AE),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = if (chip.canUndo && onUndoMemory != null) {
+                        Modifier
+                            .clickable { onUndoMemory() }
+                            .semantics { contentDescription = "Undo ${chip.lead}" }
+                    } else {
+                        Modifier
+                    },
                 )
             }
         }

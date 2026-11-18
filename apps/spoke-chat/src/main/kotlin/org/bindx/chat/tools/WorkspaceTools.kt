@@ -8,7 +8,6 @@ import java.io.IOException
  */
 internal object WorkspaceTools {
     const val NO_FOLDER = "No workspace folder is chosen."
-    const val DECLINED = "The user declined this change."
     const val NEEDS_CONFIRM = "This change needs confirmation."
     const val LEAVES = "That path leaves the workspace."
 
@@ -176,7 +175,7 @@ internal object WorkspaceTools {
                         if (text.cut) {
                             return@guardPlan WorkspacePlan.Failed(fail("This file is longer than $READ_BYTES bytes."))
                         }
-                        val passage = matchedPassage(text.body, old)
+                        val passage = matchedPassage(text.body, old, replacement)
                         if (passage.count == 0) {
                             return@guardPlan WorkspacePlan.Failed(fail("That passage is not in the file."))
                         }
@@ -190,9 +189,9 @@ internal object WorkspaceTools {
                             WorkspaceProposal.Edit(
                                 path = shown,
                                 old = passage.text,
-                                replacement = replacement,
+                                replacement = passage.replacement,
                                 detail = "Replaces one passage in $shown.",
-                                preview = "Old:\n${clip(passage.text)}\n\nNew:\n${clip(replacement)}",
+                                preview = "Old:\n${clip(passage.text)}\n\nNew:\n${clip(passage.replacement)}",
                             ),
                         )
                     }
@@ -273,13 +272,22 @@ internal object WorkspaceTools {
 
     private fun writeProposal(path: String, content: String, creates: Boolean): WorkspaceProposal.Write {
         val shown = canonical(path)
+        val action = if (creates) "Creates" else "Replaces"
         return WorkspaceProposal.Write(
             path = shown,
             content = content,
             creates = creates,
-            detail = if (creates) "Creates $shown." else "Replaces $shown.",
+            detail = "$action $shown. ${sizeLabel(content)}.",
             preview = if (content.isEmpty()) "(empty)" else clip(content),
         )
+    }
+
+    private fun sizeLabel(content: String): String {
+        val lines = if (content.isEmpty()) 0 else content.split('\n').size
+        val bytes = content.toByteArray(Charsets.UTF_8).size
+        val lineWord = if (lines == 1) "line" else "lines"
+        val byteWord = if (bytes == 1) "byte" else "bytes"
+        return "$lines $lineWord, $bytes $byteWord"
     }
 
     private fun canonical(path: String): String =
@@ -368,28 +376,37 @@ internal object WorkspaceTools {
         return ArgInt.Ok(value)
     }
 
-    private data class PassageMatch(val text: String, val count: Int)
+    private data class PassageMatch(val text: String, val replacement: String, val count: Int)
 
     private val READ_PREFIX = Regex("""^\d+\|""")
 
     /**
-     * A read_file line is N|text. When the numbered copy is not itself in the file,
-     * and every line has that prefix, the prefix is not part of the passage.
+     * A read_file line is N|text. When that numbered copy is not in the file and every
+     * line of [raw] has the prefix, the prefix is not part of the passage. The same
+     * prefix is removed from [replacement] before the approval preview.
      */
-    private fun matchedPassage(body: String, raw: String): PassageMatch {
+    private fun matchedPassage(body: String, raw: String, replacement: String): PassageMatch {
         val direct = count(body, raw)
-        if (direct > 0) return PassageMatch(raw, direct)
+        if (direct > 0) return PassageMatch(raw, replacement, direct)
         val stripped = stripReadPrefixes(raw)
-        if (stripped.isNullOrEmpty()) return PassageMatch(raw, 0)
+        if (stripped.isNullOrEmpty()) return PassageMatch(raw, replacement, 0)
         val strippedCount = count(body, stripped)
-        if (strippedCount == 0) return PassageMatch(raw, 0)
-        return PassageMatch(stripped, strippedCount)
+        if (strippedCount == 0) return PassageMatch(raw, replacement, 0)
+        return PassageMatch(stripped, stripPresentPrefixes(replacement), strippedCount)
     }
 
+    /** Null unless every line matches a read_file line prefix. */
     private fun stripReadPrefixes(raw: String): String? {
         val lines = raw.replace("\r\n", "\n").replace('\r', '\n').split('\n')
         if (lines.isEmpty() || lines.any { !READ_PREFIX.containsMatchIn(it) }) return null
         return lines.joinToString("\n") { READ_PREFIX.replaceFirst(it, "") }
+    }
+
+    private fun stripPresentPrefixes(raw: String): String {
+        val lines = raw.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+        return lines.joinToString("\n") { line ->
+            if (READ_PREFIX.containsMatchIn(line)) READ_PREFIX.replaceFirst(line, "") else line
+        }
     }
 
     private fun count(text: String, needle: String): Int {

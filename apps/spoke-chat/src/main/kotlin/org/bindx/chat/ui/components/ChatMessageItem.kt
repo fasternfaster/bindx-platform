@@ -52,6 +52,8 @@ fun ChatMessageItem(
     onRetry: (String) -> Unit, // (nodeId)
     onRequestModality: (String) -> Unit,
     onAdjustMaxTokens: (() -> Unit)? = null,
+    onUndoMemory: (String) -> Unit = {},
+    memoryUndoTick: Int = 0,
     showMetrics: Boolean = false,
     ttsPlaybackState: TtsPlaybackState = TtsPlaybackState.IDLE,
     ttsPlayingNodeId: String? = null,
@@ -317,7 +319,7 @@ fun ChatMessageItem(
 
                 // Each tool pass keeps its own thinking bubble. The live field is only the pass in flight.
                 node.toolRounds.forEachIndexed { index, round ->
-                    key("round_${node.id}_$index") {
+                    key("round_${node.id}_${index}_$memoryUndoTick") {
                         if (round.thinking.isNotBlank()) {
                             StackedThinkingBubble(
                                 thinkingText = round.thinking,
@@ -330,6 +332,7 @@ fun ChatMessageItem(
                             round = round,
                             showRead = index > 0,
                             showMetrics = showMetrics,
+                            onUndoMemory = { onUndoMemory(round.id) },
                         )
                     }
                 }
