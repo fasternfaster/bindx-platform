@@ -1,7 +1,10 @@
 package org.bindx.chat.tools
 
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.viewmodel.InferenceTurnText
@@ -23,9 +26,13 @@ class DocumentToolsTest {
         assertEquals(DocumentKind.CSV, DocumentText.kind("rows.csv", ""))
         assertEquals(DocumentKind.HTML, DocumentText.kind("page.htm", ""))
         assertEquals(DocumentKind.HTML, DocumentText.kind("page.html", ""))
+        assertEquals(DocumentKind.DOCX, DocumentText.kind("memo.docx", "application/octet-stream"))
+        assertEquals(
+            DocumentKind.DOCX,
+            DocumentText.kind("no-extension", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        )
         assertNull(DocumentText.kind("book.epub", "application/epub+zip"))
         assertNull(DocumentText.kind("scan.pdf", "application/pdf"))
-        assertNull(DocumentText.kind("memo.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
         assertNull(DocumentText.kind("memo.doc", ""))
         assertNull(DocumentText.kind("data.json", ""))
         assertNull(DocumentText.kind("run.log", ""))
@@ -42,6 +49,87 @@ class DocumentToolsTest {
         assertFalse(text.contains("secret"))
         assertTrue(text.contains("# Hello"))
         assertTrue(text.contains("Visible"))
+    }
+
+    @Test
+    fun aDocxKeepsLinkTextAndImageAltAndLeavesTheBytesOut() {
+        val marker = "PNG-BYTES-NOT-IN-THE-PROMPT".toByteArray(Charsets.UTF_8)
+        val root = Files.createTempDirectory("docx").toFile()
+        try {
+            val store = DocumentStore(root)
+            val lines = store.write("doc-1", DocumentKind.DOCX, sampleDocx(marker))
+            val text = store.text("doc-1").orEmpty()
+            assertTrue(lines > 0)
+            assertTrue(text.contains("# Start"))
+            assertTrue(text.contains("the site"))
+            assertTrue(text.contains("Revenue chart"))
+            assertFalse(text.contains("PNG-BYTES-NOT-IN-THE-PROMPT"))
+            assertFalse(text.contains("chart.png"))
+            assertFalse(text.contains("images/"))
+            val image = File(root, "attachments/docs/doc-1/images/1.png")
+            assertTrue(image.isFile)
+            assertTrue(image.readBytes().contentEquals(marker))
+            val result = DocumentTools.read(
+                """{"doc_id":"doc-1","offset":1,"limit":80}""",
+                ChatDocuments(setOf("doc-1"), store),
+                0,
+            )
+            assertFalse(result.error)
+            assertTrue(result.text.contains("the site"))
+            assertTrue(result.text.contains("Revenue chart"))
+            assertFalse(result.text.contains("PNG-BYTES-NOT-IN-THE-PROMPT"))
+            val attachment = AttachmentItem(
+                name = "memo.docx",
+                mimeType = DocumentKind.DOCX.mime,
+                docId = "doc-1",
+                lineCount = lines,
+            )
+            val tree = ConversationTree()
+            val user = tree.addRootMessage("USER", "summarize", attachments = listOf(attachment))
+            val reply = tree.appendChild(user.id, "AI", "")
+            val prompt = InferenceTurnText.buildFullContextPrompt(
+                tree,
+                reply.id,
+                "summarize",
+                "",
+                documents = store,
+                pasteConverted = true,
+            )
+            assertTrue(prompt.contains("[Attached Document: memo.docx]"))
+            assertTrue(prompt.contains("the site"))
+            assertTrue(prompt.contains("Revenue chart"))
+            assertFalse(prompt.contains("PNG-BYTES-NOT-IN-THE-PROMPT"))
+            assertEquals("summarize", user.text)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun anEmptyDocxCachesZeroLines() {
+        val root = Files.createTempDirectory("docx-empty").toFile()
+        try {
+            val store = DocumentStore(root)
+            val lines = store.write("doc-1", DocumentKind.DOCX, emptyDocx())
+            assertEquals(0, lines)
+            assertTrue(store.text("doc-1").isNullOrBlank())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aBrokenDocxIsNotLeftInTheCache() {
+        val root = Files.createTempDirectory("docx-bad").toFile()
+        try {
+            val store = DocumentStore(root)
+            assertThrows(Exception::class.java) {
+                store.write("doc-1", DocumentKind.DOCX, "not a zip".toByteArray())
+            }
+            assertFalse(File(root, "attachments/docs/doc-1").exists())
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     @Test
@@ -578,6 +666,115 @@ class DocumentToolsTest {
 
     private fun search(id: String, text: String, arguments: String, contextTokens: Int = 0) =
         DocumentTools.search(arguments, chat(id, text), contextTokens)
+
+    private fun sampleDocx(image: ByteArray): ByteArray = zip(
+        mapOf(
+            "[Content_Types].xml" to """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+                  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+                  <Default Extension="xml" ContentType="application/xml"/>
+                  <Default Extension="png" ContentType="image/png"/>
+                  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+                </Types>
+            """.trimIndent().toByteArray(),
+            "_rels/.rels" to """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+                </Relationships>
+            """.trimIndent().toByteArray(),
+            "word/_rels/document.xml.rels" to """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                  <Relationship Id="rIdLink" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://bindx.dev" TargetMode="External"/>
+                  <Relationship Id="rIdImg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/chart.png"/>
+                </Relationships>
+            """.trimIndent().toByteArray(),
+            "word/document.xml" to """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                  <w:body>
+                    <w:p>
+                      <w:pPr><w:pStyle w:val="Heading1"/></w:pPr>
+                      <w:r><w:t>Start</w:t></w:r>
+                    </w:p>
+                    <w:p>
+                      <w:r><w:t>See </w:t></w:r>
+                      <w:hyperlink r:id="rIdLink"><w:r><w:t>the site</w:t></w:r></w:hyperlink>
+                      <w:r><w:t>.</w:t></w:r>
+                    </w:p>
+                    <w:p>
+                      <w:r>
+                        <w:drawing>
+                          <wp:inline>
+                            <wp:extent cx="9525" cy="9525"/>
+                            <wp:docPr id="1" name="chart" descr="Revenue chart"/>
+                            <a:graphic>
+                              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                                <pic:pic>
+                                  <pic:nvPicPr>
+                                    <pic:cNvPr id="0" name="chart" descr="Revenue chart"/>
+                                    <pic:cNvPicPr/>
+                                  </pic:nvPicPr>
+                                  <pic:blipFill>
+                                    <a:blip r:embed="rIdImg"/>
+                                    <a:stretch><a:fillRect/></a:stretch>
+                                  </pic:blipFill>
+                                  <pic:spPr>
+                                    <a:xfrm><a:off x="0" y="0"/><a:ext cx="9525" cy="9525"/></a:xfrm>
+                                    <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+                                  </pic:spPr>
+                                </pic:pic>
+                              </a:graphicData>
+                            </a:graphic>
+                          </wp:inline>
+                        </w:drawing>
+                      </w:r>
+                    </w:p>
+                  </w:body>
+                </w:document>
+            """.trimIndent().toByteArray(),
+            "word/media/chart.png" to image,
+        ),
+    )
+
+    private fun emptyDocx(): ByteArray = zip(
+        mapOf(
+            "[Content_Types].xml" to """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+                  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+                  <Default Extension="xml" ContentType="application/xml"/>
+                  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+                </Types>
+            """.trimIndent().toByteArray(),
+            "_rels/.rels" to """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+                </Relationships>
+            """.trimIndent().toByteArray(),
+            "word/document.xml" to """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                  <w:body><w:p/></w:body>
+                </w:document>
+            """.trimIndent().toByteArray(),
+        ),
+    )
+
+    private fun zip(parts: Map<String, ByteArray>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            for ((name, bytes) in parts) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
 }
 
 private class MapLibrary(private val texts: Map<String, String>) : DocumentLibrary {

@@ -68,6 +68,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.evalex)
+    implementation(libs.mammoth)
     implementation(libs.quickjs4j)
 
     testImplementation(libs.junit)

@@ -14,6 +14,7 @@ internal fun interface DocumentLibrary {
 /**
  * One attached document under `attachments/docs/<doc_id>/`.
  * `source` is the file bytes. `text.txt` is the extracted text beside it.
+ * A DOCX also stores its images under `images/`.
  * The folder is removed when that attachment is removed. It is not aged out.
  */
 internal class DocumentStore(filesDir: File) : DocumentLibrary {
@@ -22,10 +23,19 @@ internal class DocumentStore(filesDir: File) : DocumentLibrary {
     fun write(docId: String, kind: DocumentKind, bytes: ByteArray): Int {
         val dir = folder(docId)
         dir.mkdirs()
-        File(dir, SOURCE).writeBytes(bytes)
-        val text = DocumentText.extract(kind, bytes)
-        File(dir, TEXT).writeText(text, Charsets.UTF_8)
-        return DocumentText.linesOf(text).size
+        try {
+            File(dir, SOURCE).writeBytes(bytes)
+            val text = if (kind == DocumentKind.DOCX) {
+                DocxText.extract(bytes, File(dir, IMAGES))
+            } else {
+                DocumentText.extract(kind, bytes)
+            }
+            File(dir, TEXT).writeText(text, Charsets.UTF_8)
+            return DocumentText.linesOf(text).size
+        } catch (e: Exception) {
+            dir.deleteRecursively()
+            throw e
+        }
     }
 
     override fun text(docId: String): String? {
@@ -63,6 +73,7 @@ internal class DocumentStore(filesDir: File) : DocumentLibrary {
     companion object {
         private const val SOURCE = "source"
         private const val TEXT = "text.txt"
+        private const val IMAGES = "images"
         private val SAFE = Regex("[A-Za-z0-9-]{1,80}")
     }
 }

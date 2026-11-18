@@ -161,7 +161,7 @@ class AttachmentCoordinator(
     }
 
     /**
-     * Caches a TXT, Markdown, CSV, or HTML file and stages it.
+     * Caches a TXT, Markdown, CSV, HTML, or DOCX file and stages it.
      * The prompt receives an index line, not the file body.
      */
     internal fun stageCachedDocument(

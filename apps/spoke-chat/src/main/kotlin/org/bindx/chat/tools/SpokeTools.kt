@@ -182,7 +182,7 @@ internal object SpokeTools {
             "After the last call, one more pass writes the answer and cannot call a tool."
 
     const val DOCUMENTS_INFO =
-        "Caches an attached TXT, Markdown, CSV, or HTML file on the phone. Read document returns one line range. Search document finds a phrase. Both are offered while this chat has a cached document. The message that attaches the file sends an index line and the first section. A later message sends the index line. When tools are off, or this switch is off, the converted text is added to the prompt instead. The cache is removed when that attachment is removed. A call stays on the phone."
+        "Caches an attached TXT, Markdown, CSV, HTML, or DOCX file on the phone. Read document returns one line range. Search document finds a phrase. Both are offered while this chat has a cached document. The message that attaches the file sends an index line and the first section. A later message sends the index line. When tools are off, or this switch is off, the converted text is added to the prompt instead. The cache is removed when that attachment is removed. A call stays on the phone."
 
     const val WEB_ACCESS_INFO =
         "Lets Web search, Open page, and Web request run. Each of those calls leaves the phone. Android granted internet at install and shows no permission dialog. This switch is the gate. The three tools stay off until you turn them on."
@@ -306,7 +306,7 @@ internal object SpokeTools {
         id = SpokeToolId.READ_DOCUMENT,
         title = "Read document",
         functionName = "read_document_chunk",
-        userDescription = "Returns one line range of a TXT, Markdown, CSV, or HTML file cached from this chat.",
+        userDescription = "Returns one line range of a TXT, Markdown, CSV, HTML, or DOCX file cached from this chat.",
         modelDescription = "Returns one line range of a cached document. doc_id is the id from the index line. offset is the first line, starting at 1. limit is how many lines. A missing offset starts at line 1. A missing limit reads one section. The result is a line-range header and then those lines, at most ${DocumentText.READ_LINES} lines and ${DocumentText.READ_CHARS} characters.",
         compactSignature = "read_document_chunk(doc_id, offset, limit)",
         touches = "Reads the cached copy of a document attached to this chat. Changes nothing.",
@@ -320,7 +320,7 @@ internal object SpokeTools {
         id = SpokeToolId.SEARCH_DOCUMENT,
         title = "Search document",
         functionName = "search_document",
-        userDescription = "Finds a phrase in a TXT, Markdown, CSV, or HTML file cached from this chat. Each hit is a line number and a snippet.",
+        userDescription = "Finds a phrase in a TXT, Markdown, CSV, HTML, or DOCX file cached from this chat. Each hit is a line number and a snippet.",
         modelDescription = "Finds a phrase in a cached document. doc_id is the id from the index line. query is the phrase, matched without case. Each hit is line: snippet. At most 8 hits, then a line that more match.",
         compactSignature = "search_document(doc_id, query)",
         touches = "Reads the cached copy of a document attached to this chat. Changes nothing.",
