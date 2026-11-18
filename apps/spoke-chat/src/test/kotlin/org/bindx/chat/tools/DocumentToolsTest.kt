@@ -143,6 +143,7 @@ class DocumentToolsTest {
             assertTrue(lines > 1)
             assertTrue(text.contains("# Page 1"))
             assertTrue(text.contains("# Page 2"))
+            assertFalse(text.contains("(scan)"))
             assertTrue(text.contains("Hello"))
             assertTrue(text.contains("https://bindx.dev/bare"))
             assertFalse(text.contains("Hello (https://bindx.dev/bare)"))
@@ -190,13 +191,56 @@ class DocumentToolsTest {
     }
 
     @Test
-    fun anEmptyPdfPageCachesTheHeading() {
+    fun anEmptyPdfPageIsLabeledAsAScan() {
         val root = Files.createTempDirectory("pdf-empty").toFile()
         try {
             val store = DocumentStore(root)
             val lines = store.write("doc-1", DocumentKind.PDF, emptyPagePdf())
             assertEquals(1, lines)
-            assertEquals("# Page 1", store.text("doc-1"))
+            assertEquals("# Page 1 (scan)", store.text("doc-1"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aShortPdfPageIsLabeledAsAScanAndKeepsTheCharacters() {
+        val root = Files.createTempDirectory("pdf-short").toFile()
+        try {
+            val store = DocumentStore(root)
+            store.write("doc-1", DocumentKind.PDF, shortPagePdf())
+            assertEquals("# Page 1 (scan)\n1", store.text("doc-1"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aPdfLinkDoesNotCountAsPageText() {
+        val root = Files.createTempDirectory("pdf-link").toFile()
+        try {
+            val store = DocumentStore(root)
+            store.write("doc-1", DocumentKind.PDF, linkOnlyPdf())
+            assertEquals("# Page 1 (scan)\nhttps://bindx.dev/bare", store.text("doc-1"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aScanHeadingStillEndsBeforeTheNextPage() {
+        val root = Files.createTempDirectory("pdf-scan-section").toFile()
+        try {
+            val store = DocumentStore(root)
+            store.write("doc-1", DocumentKind.PDF, scanThenTextPdf())
+            val text = store.text("doc-1").orEmpty()
+            assertTrue(text.contains("# Page 1 (scan)"))
+            assertTrue(text.contains("# Page 2"))
+            assertFalse(text.contains("# Page 2 (scan)"))
+            assertTrue(text.contains("Hello"))
+            val section = DocumentText.section(DocumentText.linesOf(text), 1, DocumentText.SECTION_LINES, 4_000)
+            assertEquals("# Page 1 (scan)", section.text)
+            assertFalse(section.text.contains("Hello"))
         } finally {
             root.deleteRecursively()
         }
@@ -771,6 +815,36 @@ class DocumentToolsTest {
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        ),
+    )
+
+    private fun shortPagePdf(): ByteArray = pdf(
+        listOf(
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+            pageStream("1"),
+        ),
+    )
+
+    private fun linkOnlyPdf(): ByteArray = pdf(
+        listOf(
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] >>",
+            "<< /Type /Annot /Subtype /Link /Rect [400 40 560 80] /A << /Type /Action /S /URI /URI (https://bindx.dev/bare) >> >>",
+        ),
+    )
+
+    private fun scanThenTextPdf(): ByteArray = pdf(
+        listOf(
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+            pageStream("Hello"),
         ),
     )
 

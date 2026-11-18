@@ -11,9 +11,14 @@ import com.tom_roush.pdfbox.text.TextPosition
 /**
  * One PDF page becomes a heading, then its text, then one line per URI link.
  * A link keeps `anchor (url)` when the annotation covers different text, and the URL alone otherwise.
+ * A page whose extracted body has fewer than [SCAN_BODY_CHARS] characters is labeled `(scan)` on that heading.
+ * Spaces and the link lines do not count. The page is not rendered.
  * Encrypted PDFs fail here: BouncyCastle is not packaged.
  */
 internal object PdfText {
+    /** Fewer characters than this, ignoring spaces, and the page heading says `(scan)`. */
+    private const val SCAN_BODY_CHARS = 5
+
     fun extract(bytes: ByteArray): String {
         PDDocument.load(bytes).use { document ->
             val count = document.numberOfPages
@@ -34,9 +39,11 @@ internal object PdfText {
         stripper.setShouldSeparateByBeads(false)
         val body = lines(stripper.getText(document))
         val links = linkLines(page, stripper.positions)
+        val scan = body.count { !it.isWhitespace() } < SCAN_BODY_CHARS
         return buildString {
             append("# Page ")
             append(pageNo)
+            if (scan) append(" (scan)")
             if (body.isNotEmpty()) {
                 append('\n')
                 append(body)
