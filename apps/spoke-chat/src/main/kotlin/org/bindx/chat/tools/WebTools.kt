@@ -7,7 +7,12 @@ import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
+import net.dankito.readability4j.Readability4J
 import org.json.JSONObject
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
+import org.jsoup.nodes.Node
+import org.jsoup.nodes.TextNode
 
 internal data class WebCall(
     val method: String,
@@ -162,52 +167,32 @@ internal object WebExchange {
 internal data class SearchHit(val title: String, val snippet: String, val url: String)
 
 internal object PageText {
-    private val TITLE = Regex("""(?is)<title[^>]*>(.*?)</title>""")
     private val TAG = Regex("""(?s)<[^>]+>""")
     private val NAMED = Regex("""&(?:nbsp|amp|lt|gt|quot|apos|#39);|&#\d+;|&#x[0-9a-fA-F]+;""")
-    private val ANCHOR = Regex("""(?is)<a\b([^>]*)>(.*?)</a>""")
-    private val HREF = Regex("""(?i)\bhref\s*=\s*["']([^"']+)["']""")
-    private val HEADING = Regex("""(?is)<h([1-6])\b[^>]*>(.*?)</h\1>""")
-    private val DROP = listOf("script", "style", "noscript", "nav", "header", "footer", "aside", "form", "svg", "iframe")
+    private val WHITESPACE = Regex("""\s+""")
+    private val HEADING_TAG = Regex("""h[1-6]""")
+    private val DROP = setOf("script", "style", "noscript", "nav", "header", "footer", "aside", "form", "svg", "iframe")
+    private val BLOCKS = setOf(
+        "p", "div", "section", "article", "blockquote", "tr", "table", "ul", "ol",
+        "pre", "figure", "figcaption", "address",
+    )
 
     /**
-     * Main text of one page, as short labeled lines. Chrome (menus, scripts, forms) is dropped.
-     * The model sees a title, headings, and paragraphs, not the whole document.
+     * Main text of one page. [baseUrl] resolves a relative link. An http or https address is kept
+     * with its anchor text. Image alt text is kept. Image bytes and file paths are not.
      */
-    fun extract(html: String): String {
-        val title = TITLE.find(html)?.groupValues?.get(1)?.let { decode(stripTags(it)).trim() }.orEmpty()
-        var body = html
-        for (tag in DROP) body = dropTag(body, tag)
-        body = inner(body, "main") ?: inner(body, "article") ?: body
-        body = links(body)
-        body = headings(body)
-        body = Regex("""(?is)<li\b[^>]*>""").replace(body, "\n- ")
-        body = Regex("""(?is)<br\s*/?>""").replace(body, "\n")
-        body = Regex("""(?is)</(?:p|div|tr|section|blockquote|li|ul|ol)>""").replace(body, "\n")
-        body = decode(stripTags(body))
-        body = body.replace('\u00a0', ' ')
-        body = body.lines().joinToString("\n") { it.trim() }
-        body = body.replace(Regex("""\n{3,}"""), "\n\n").trim()
-        val text = if (title.isNotEmpty() && !body.startsWith(title)) "$title\n\n$body" else body
-        return text
-    }
-
-    private fun headings(html: String): String = HEADING.replace(html) { match ->
-        val level = match.groupValues[1].toIntOrNull() ?: 1
-        val text = decode(stripTags(match.groupValues[2])).replace(Regex("""\s+"""), " ").trim()
-        if (text.isEmpty()) "\n" else "\n" + "#".repeat(level) + " " + text + "\n"
-    }
-
-    private fun links(html: String): String = ANCHOR.replace(html) { match ->
-        val href = HREF.find(match.groupValues[1])?.groupValues?.get(1).orEmpty()
-        val label = decode(stripTags(match.groupValues[2])).replace(Regex("""\s+"""), " ").trim()
-        val url = href.replace("&amp;", "&").trim()
-        val readable = url.startsWith("http://") || url.startsWith("https://")
-        when {
-            label.isEmpty() && readable -> url
-            readable && label != url -> "$label ($url)"
-            else -> label
-        }
+    fun extract(html: String, baseUrl: String = ""): String {
+        if (html.isBlank()) return ""
+        val base = if (baseUrl.startsWith("http://") || baseUrl.startsWith("https://")) baseUrl else ""
+        val document = Jsoup.parse(html, base)
+        val parsed = runCatching {
+            Readability4J(base.ifEmpty { "about:blank" }, html).parse()
+        }.getOrNull()
+        val article = parsed?.articleContent?.takeIf { it.text().isNotBlank() }
+        val body = cleanup(buildString { render(article ?: document.body(), base, this) })
+        val title = parsed?.title?.replace(WHITESPACE, " ")?.trim().orEmpty()
+            .ifEmpty { document.title().replace(WHITESPACE, " ").trim() }
+        return if (title.isNotEmpty() && !body.startsWith(title)) "$title\n\n$body" else body
     }
 
     fun stripTags(text: String): String = TAG.replace(text, " ")
@@ -231,100 +216,90 @@ internal object PageText {
         }
     }
 
-    /** Drops every element of [tag], including nested copies of the same tag. */
-    private fun dropTag(html: String, tag: String): String {
-        val open = Regex("(?i)<$tag\\b")
-        val sb = StringBuilder()
-        var index = 0
-        while (index < html.length) {
-            val match = open.find(html, index)
-            if (match == null) {
-                sb.append(html.substring(index))
-                break
-            }
-            sb.append(html.substring(index, match.range.first))
-            index = skipElement(html, match.range.first, tag)
+    private fun render(node: Node, base: String, out: StringBuilder) {
+        when (node) {
+            is TextNode -> out.append(node.getWholeText())
+            is Element -> renderElement(node, base, out)
         }
-        return sb.toString()
     }
 
-    /** Inner HTML of the first [tag], or null when that element is absent. */
-    private fun inner(html: String, tag: String): String? {
-        val match = Regex("(?i)<$tag\\b").find(html) ?: return null
-        val openEnd = tagEnd(html, match.range.first) ?: return null
-        val closeAt = skipElement(html, match.range.first, tag)
-        if (closeAt <= openEnd) return null
-        val close = lastClose(html, openEnd, closeAt, tag) ?: return null
-        val text = html.substring(openEnd, close).trim()
-        return text.ifEmpty { null }
-    }
-
-    private fun lastClose(html: String, from: Int, until: Int, tag: String): Int? {
-        val close = Regex("(?i)</$tag\\s*>")
-        var at = from
-        var found: Int? = null
-        while (at < until) {
-            val match = close.find(html, at) ?: break
-            if (match.range.last + 1 > until) break
-            found = match.range.first
-            at = match.range.last + 1
+    private fun renderElement(node: Element, base: String, out: StringBuilder) {
+        val name = node.normalName()
+        if (name in DROP) return
+        when {
+            name == "br" -> out.append('\n')
+            name == "img" -> appendAlt(node, out)
+            name == "a" -> appendLink(node, base, out)
+            name == "li" -> {
+                newLine(out)
+                out.append("- ")
+                node.childNodes().forEach { render(it, base, out) }
+                newLine(out)
+            }
+            HEADING_TAG.matches(name) -> {
+                val text = inline(node, base)
+                if (text.isNotEmpty()) {
+                    newLine(out)
+                    out.append("#".repeat(name.drop(1).toInt())).append(' ').append(text)
+                    newLine(out)
+                }
+            }
+            else -> {
+                val block = name in BLOCKS
+                if (block) newLine(out)
+                node.childNodes().forEach { render(it, base, out) }
+                if (block) newLine(out)
+            }
         }
-        return found
     }
 
-    private fun skipElement(html: String, start: Int, tag: String): Int {
-        val openEnd = tagEnd(html, start) ?: return (start + 1).coerceAtMost(html.length)
-        val openTag = html.substring(start, openEnd)
-        if (openTag.trimEnd().endsWith("/>")) return openEnd
-        var depth = 1
-        var index = openEnd
-        while (index < html.length && depth > 0) {
-            val lt = html.indexOf('<', index)
-            if (lt < 0) return html.length
-            if (html.startsWith("<!--", lt)) {
-                val comment = html.indexOf("-->", lt + 4)
-                index = if (comment < 0) html.length else comment + 3
-                continue
-            }
-            val name = tagNameAt(html, lt)
-            val end = if (name == null) null else tagEnd(html, lt)
-            if (name == null || end == null) {
-                index = lt + 1
-                continue
-            }
-            val closing = html.getOrNull(lt + 1) == '/'
-            val selfClosing = html.substring(lt, end).trimEnd().endsWith("/>")
-            if (name.equals(tag, ignoreCase = true) && !selfClosing) {
-                depth += if (closing) -1 else 1
-            }
-            index = end
+    private fun appendAlt(node: Element, out: StringBuilder) {
+        val alt = node.attr("alt").replace(WHITESPACE, " ").trim()
+        if (alt.isNotEmpty()) out.append(alt)
+    }
+
+    private fun appendLink(node: Element, base: String, out: StringBuilder) {
+        val label = inline(node, base)
+        val url = httpUrl(node.attr("href"), base)
+        when {
+            label.isEmpty() && url != null -> out.append(url)
+            url != null && label != url -> out.append(label).append(" (").append(url).append(')')
+            else -> out.append(label)
         }
-        return index
     }
 
-    private fun tagNameAt(html: String, lt: Int): String? {
-        var index = lt + 1
-        if (index < html.length && html[index] == '/') index++
-        if (index < html.length && html[index] == '!') return null
-        val start = index
-        while (index < html.length && (html[index].isLetterOrDigit() || html[index] == '-')) index++
-        if (index == start) return null
-        return html.substring(start, index)
-    }
+    private fun inline(node: Element, base: String): String =
+        buildString { node.childNodes().forEach { render(it, base, this) } }
+            .replace(WHITESPACE, " ")
+            .trim()
 
-    private fun tagEnd(html: String, lt: Int): Int? {
-        var index = lt + 1
-        var quote: Char? = null
-        while (index < html.length) {
-            val char = html[index]
-            when {
-                quote != null && char == quote -> quote = null
-                quote == null && (char == '"' || char == '\'') -> quote = char
-                quote == null && char == '>' -> return index + 1
-            }
-            index++
+    /** An address the model can open. A file path, a script, and a data URL stay out. */
+    private fun httpUrl(href: String, base: String): String? {
+        var raw = href.trim()
+        if (raw.isEmpty() || raw.startsWith("#")) return null
+        val lower = raw.lowercase()
+        if (lower.startsWith("javascript:") || lower.startsWith("data:") ||
+            lower.startsWith("file:") || lower.startsWith("about:")
+        ) {
+            return null
         }
-        return null
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+            if (!base.startsWith("http://") && !base.startsWith("https://")) return null
+            raw = runCatching { URI(base).resolve(raw).toString() }.getOrNull() ?: return null
+        }
+        val resolved = raw.lowercase()
+        if (!resolved.startsWith("http://") && !resolved.startsWith("https://")) return null
+        if (resolved.startsWith("file:") || resolved.startsWith("about:")) return null
+        return raw
+    }
+
+    private fun newLine(out: StringBuilder) {
+        if (out.isNotEmpty() && out.last() != '\n') out.append('\n')
+    }
+
+    private fun cleanup(raw: String): String {
+        val lines = raw.replace('\u00a0', ' ').lines().joinToString("\n") { it.trim() }
+        return lines.replace(Regex("""\n{3,}"""), "\n\n").trim()
     }
 }
 
@@ -340,9 +315,14 @@ internal object WebTools {
     const val MAX_RESULTS = 5
     const val SEARCH_HINT =
         "These are short snippets. To read one page, call open_page with {\"url\": \"<URL>\"}."
+    const val HTML_HINT = "This response is HTML. To read the page, call open_page."
 
     private val FETCHED = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
     private val HEADING = Regex("""^#{1,6}\s+\S""")
+    private val HTML_TAGS = setOf(
+        "div", "p", "article", "main", "section", "header", "footer", "nav",
+        "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "table", "blockquote",
+    )
     private val METHODS = setOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD")
     private val HEADER_NAME = Regex("""[A-Za-z0-9-]+""")
     private val DROPPED_HEADERS = setOf("host", "content-length", "connection", "transfer-encoding")
@@ -489,7 +469,8 @@ internal object WebTools {
         }
         val type = fetched.contentType.substringBefore(";").trim()
         val head = if (type.isEmpty()) "HTTP ${fetched.status}" else "HTTP ${fetched.status}\n$type"
-        val text = if (fetched.body.isBlank()) head else "$head\n\n${fetched.body.trim()}"
+        val note = if (isHtml(fetched.contentType, fetched.body)) "\n$HTML_HINT" else ""
+        val text = if (fetched.body.isBlank()) head + note else "$head$note\n\n${fetched.body.trim()}"
         return ToolRun(present(text, fetched.truncated, budget.textChars), error = fetched.status >= 400)
     }
 
@@ -613,8 +594,14 @@ internal object WebTools {
     private fun isHtml(contentType: String, body: String): Boolean {
         val type = contentType.lowercase()
         if (type.contains("html") || type.contains("xml")) return true
-        val sample = body.trimStart().take(200).lowercase()
-        return sample.startsWith("<!doctype html") || sample.startsWith("<html") || sample.startsWith("<head") || sample.startsWith("<body")
+        val sample = body.trimStart().take(300).lowercase()
+        if (sample.startsWith("<!doctype html") || sample.startsWith("<html") ||
+            sample.startsWith("<head") || sample.startsWith("<body")
+        ) {
+            return true
+        }
+        val tag = Regex("""^</?([a-z][a-z0-9]*)\b""").find(sample)?.groupValues?.get(1) ?: return false
+        return tag in HTML_TAGS
     }
 
     private fun isReadable(contentType: String, body: String): Boolean {
@@ -646,9 +633,13 @@ internal object WebTools {
         if (!isReadable(fetched.contentType, fetched.body)) {
             return FetchedPage.Stop(ToolRun("This page is not readable text.", error = true))
         }
-        val text = if (isHtml(fetched.contentType, fetched.body)) PageText.extract(fetched.body) else fetched.body.trim()
-        if (text.isBlank()) return FetchedPage.Stop(ToolRun("The page had no readable text.", error = false))
         val finalUrl = PageCache.normalize(fetched.url.ifBlank { requested })
+        val text = if (isHtml(fetched.contentType, fetched.body)) {
+            PageText.extract(fetched.body, finalUrl)
+        } else {
+            fetched.body.trim()
+        }
+        if (text.isBlank()) return FetchedPage.Stop(ToolRun("The page had no readable text.", error = false))
         val title = titleOf(text)
         val fetchedAt = now.toInstant().toEpochMilli()
         val page = if (pages != null && chatId.isNotBlank()) {

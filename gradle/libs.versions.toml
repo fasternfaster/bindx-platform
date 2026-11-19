@@ -18,6 +18,8 @@ json = "20240303"
 evalex = "3.8.0"
 mammoth = "1.13.0"
 pdfboxAndroid = "2.0.27.0"
+jsoup = "1.17.2"
+readability4j = "1.0.8"
 quickjs4j = "0.1.1"
 junit = "4.13.2"
 junitVersion = "1.2.1"
@@ -76,6 +78,8 @@ org-json = { group = "org.json", name = "json", version.ref = "json" }
 evalex = { group = "com.ezylang", name = "EvalEx", version.ref = "evalex" }
 mammoth = { group = "org.zwobble.mammoth", name = "mammoth", version.ref = "mammoth" }
 pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfboxAndroid" }
+jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
+readability4j = { group = "net.dankito.readability4j", name = "readability4j", version.ref = "readability4j" }
 quickjs4j = { group = "io.roastedroot", name = "quickjs4j", version.ref = "quickjs4j" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }

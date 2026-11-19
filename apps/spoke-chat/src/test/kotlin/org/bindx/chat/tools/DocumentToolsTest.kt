@@ -53,6 +53,26 @@ class DocumentToolsTest {
     }
 
     @Test
+    fun htmlExtractKeepsAnAbsoluteLinkAndImageAlt() {
+        val html = """
+            <div>
+              <a href="https://bindx.dev/help">Help</a>
+              <a href="/local">Local</a>
+              <a href="file:///tmp/x">Secret</a>
+              <img alt="Map" src="file:///tmp/map.png">
+            </div>
+        """.trimIndent()
+        val text = DocumentText.extract(DocumentKind.HTML, html.toByteArray(Charsets.UTF_8))
+        assertTrue(text.contains("Help (https://bindx.dev/help)"))
+        assertTrue(text.contains("Local"))
+        assertTrue(text.contains("Secret"))
+        assertTrue(text.contains("Map"))
+        assertFalse(text.contains("/local"))
+        assertFalse(text.contains("file:"))
+        assertFalse(text.contains("map.png"))
+    }
+
+    @Test
     fun aDocxKeepsLinkTextAndImageAltAndLeavesTheBytesOut() {
         val marker = "PNG-BYTES-NOT-IN-THE-PROMPT".toByteArray(Charsets.UTF_8)
         val root = Files.createTempDirectory("docx").toFile()

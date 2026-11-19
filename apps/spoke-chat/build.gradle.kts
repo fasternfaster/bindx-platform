@@ -81,6 +81,11 @@ dependencies {
     implementation(libs.pdfbox.android) {
         exclude(group = "org.bouncycastle")
     }
+    implementation(libs.jsoup)
+    implementation(libs.readability4j) {
+        exclude(group = "org.jetbrains.kotlin")
+        exclude(group = "org.jsoup")
+    }
     implementation(libs.quickjs4j)
 
     testImplementation(libs.junit)

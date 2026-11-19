@@ -2,7 +2,7 @@ package org.bindx.chat.tools
 
 /**
  * Text extracted from an attached TXT, Markdown, CSV, HTML, DOCX, or PDF file.
- * HTML uses the current page extractor. A DOCX is converted to HTML first.
+ * HTML uses the page extractor. A DOCX is converted to HTML first.
  * A PDF is converted by page.
  * The first section and the read ceiling live here so the prompt and the tools share one cut.
  */

@@ -121,6 +121,42 @@ class WebToolsTest {
     }
 
     @Test
+    fun openPageResolvesALinkAndKeepsImageAlt() {
+        val html = """
+            <div>
+              <h1>Dock</h1>
+              <p>See <a href="/chart">the chart</a> and <a href="notes">notes</a>.</p>
+              <img alt="Tide chart" src="file:///data/chart.png">
+              <a href="file:///tmp/secret">Hidden</a>
+            </div>
+        """.trimIndent()
+        val hop = ScriptHop { WebHopResult(status = 200, contentType = "text/plain", body = html) }
+        val ran = WebTools.openPage("https://example.com/dock", hop, cancelled = { false })
+        assertFalse(ran.error)
+        assertTrue(ran.text.contains("# Dock"))
+        assertTrue(ran.text.contains("the chart (https://example.com/chart)"))
+        assertTrue(ran.text.contains("notes (https://example.com/notes)"))
+        assertTrue(ran.text.contains("Tide chart"))
+        assertTrue(ran.text.contains("Hidden"))
+        assertFalse(ran.text.contains("file:"))
+        assertFalse(ran.text.contains("chart.png"))
+        assertFalse(ran.text.contains("<div"))
+        assertFalse(ran.text.contains("<img"))
+    }
+
+    @Test
+    fun webRequestKeepsRawHtmlAndNamesOpenPage() {
+        val html = "<div><script>secret()</script><p>Visible</p></div>"
+        val hop = ScriptHop { WebHopResult(status = 200, contentType = "text/html", body = html) }
+        val ran = WebTools.request("https://example.com/raw", hop, cancelled = { false })
+        assertFalse(ran.error)
+        assertTrue(ran.text.contains(WebTools.HTML_HINT))
+        assertTrue(ran.text.contains("<script>secret()</script>"))
+        assertTrue(ran.text.contains("<p>Visible</p>"))
+        assertFalse(ran.text.contains("# "))
+    }
+
+    @Test
     fun searchCapsALongSnippet() {
         val snippet = "word ".repeat(200)
         val html = """
