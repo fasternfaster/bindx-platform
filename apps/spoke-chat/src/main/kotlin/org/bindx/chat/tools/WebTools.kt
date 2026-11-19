@@ -34,6 +34,8 @@ internal data class WebHopResult(
     val failure: String? = null,
     /** Response Content-Length when the server sent one. Negative when it did not. */
     val contentBytes: Long = -1L,
+    /** `<script>` bytes Open page discarded while reading. Search and Web request stay at 0. */
+    val strippedScriptBytes: Int = 0,
 )
 
 internal data class WebFetched(
@@ -45,6 +47,8 @@ internal data class WebFetched(
     val url: String = "",
     /** Response Content-Length when the server sent one. Negative when it did not. */
     val contentBytes: Long = -1L,
+    /** `<script>` bytes Open page discarded while reading. */
+    val strippedScriptBytes: Int = 0,
 )
 
 /** One hop. Production opens a socket. Tests return a scripted result. */
@@ -161,6 +165,7 @@ internal object WebExchange {
                 truncated = result.truncated,
                 url = current.url,
                 contentBytes = result.contentBytes,
+                strippedScriptBytes = result.strippedScriptBytes,
             )
         }
     }
@@ -174,6 +179,20 @@ internal object WebExchange {
 
 internal data class SearchHit(val title: String, val snippet: String, val url: String)
 
+internal data class PageMeta(
+    val title: String = "",
+    val description: String = "",
+    val feed: String = "",
+)
+
+internal enum class PageKind { TEXT, SHELL, CHALLENGE, PAYWALL }
+
+internal data class PageRead(
+    val kind: PageKind,
+    val text: String = "",
+    val meta: PageMeta = PageMeta(),
+)
+
 internal object PageText {
     private val TAG = Regex("""(?s)<[^>]+>""")
     private val NAMED = Regex("""&(?:nbsp|amp|lt|gt|quot|apos|#39);|&#\d+;|&#x[0-9a-fA-F]+;""")
@@ -186,7 +205,9 @@ internal object PageText {
     )
 
     /**
-     * Main text of one page. [baseUrl] resolves a relative link. An http or https address is kept
+     * Attached HTML and DOCX. Readability4J stays on this path.
+     * Open page uses [read] instead.
+     * [baseUrl] resolves a relative link. An http or https address is kept
      * with its anchor text. Image alt text is kept. Image bytes and file paths are not.
      */
     fun extract(html: String, baseUrl: String = ""): String {
@@ -209,6 +230,46 @@ internal object PageText {
             .ifEmpty { document.title().replace(WHITESPACE, " ").trim() }
         return if (title.isNotEmpty() && !body.startsWith(title)) "$title\n\n$body" else body
     }
+
+    /**
+     * Open page text. Chrome is stripped and the rest is serialized in document order.
+     * A JavaScript shell, a bot check, or a short paywall comes back as a status instead of an empty article.
+     */
+    fun read(html: String, baseUrl: String = "", strippedScriptBytes: Int = 0): PageRead {
+        if (html.isBlank()) return PageRead(PageKind.TEXT)
+        val base = if (baseUrl.startsWith("http://") || baseUrl.startsWith("https://")) baseUrl else ""
+        val document = Jsoup.parse(html, base)
+        val meta = meta(html, baseUrl, document)
+        if (isChallenge(document)) return PageRead(PageKind.CHALLENGE, meta = meta)
+        if (isPaywall(document)) return PageRead(PageKind.PAYWALL, meta = meta)
+        if (isShell(document, strippedScriptBytes, html.length)) return PageRead(PageKind.SHELL, meta = meta)
+        val root = document.body() ?: return PageRead(PageKind.TEXT, meta = meta)
+        val body = PagePen(base).render(root)
+        if (body.isBlank()) return PageRead(PageKind.TEXT, meta = meta)
+        val text = if (meta.title.isNotEmpty() && !body.startsWith(meta.title)) "${meta.title}\n\n$body" else body
+        return PageRead(PageKind.TEXT, text = text, meta = meta)
+    }
+
+    fun meta(html: String, baseUrl: String = "", parsed: Document? = null): PageMeta {
+        if (html.isBlank() && parsed == null) return PageMeta()
+        val base = if (baseUrl.startsWith("http://") || baseUrl.startsWith("https://")) baseUrl else ""
+        val document = parsed ?: Jsoup.parse(html, base)
+        val title = document.title().replace(WHITESPACE, " ").trim().take(200)
+        val description = listOf(
+            document.selectFirst("meta[name=description]")?.attr("content"),
+            document.selectFirst("meta[property=og:description]")?.attr("content"),
+        ).firstOrNull { !it.isNullOrBlank() }.orEmpty().replace(WHITESPACE, " ").trim().take(400)
+        val feed = document.select("link[rel=alternate]").firstNotNullOfOrNull { link ->
+            val type = link.attr("type").lowercase()
+            if (!type.contains("rss+xml") && !type.contains("atom+xml")) return@firstNotNullOfOrNull null
+            httpUrl(link.attr("href"), base)
+        }.orEmpty()
+        return PageMeta(title, description, feed)
+    }
+
+    /** A heading slug. `Starship V3` and `starship-v3` both become `starship-v3`. */
+    fun slug(raw: String): String =
+        raw.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
 
     fun stripTags(text: String): String = TAG.replace(text, " ")
 
@@ -315,6 +376,245 @@ internal object PageText {
     private fun cleanup(raw: String): String {
         val lines = raw.replace('\u00a0', ' ').lines().joinToString("\n") { it.trim() }
         return lines.replace(Regex("""\n{3,}"""), "\n\n").trim()
+    }
+
+    private fun plain(document: Document): String {
+        val root = document.body()?.clone() ?: return ""
+        root.select(CHROME).remove()
+        root.select("script, style, svg, noscript, iframe").remove()
+        return root.text().replace(WHITESPACE, " ").trim()
+    }
+
+    private fun isChallenge(document: Document): Boolean {
+        val title = document.title().lowercase()
+        val text = plain(document)
+        if (title.contains("just a moment") || title.contains("attention required")) return true
+        if (title.contains("access denied") && text.length < PAYWALL_TEXT) return true
+        val widget = document.selectFirst(
+            ".g-recaptcha, .h-captcha, .cf-turnstile, #cf-challenge, #challenge-form, " +
+                ".cf-browser-verification, #px-captcha",
+        ) != null
+        if (widget && text.length < CHALLENGE_TEXT) return true
+        val lower = text.lowercase()
+        return text.length < PAYWALL_TEXT && (
+            lower.contains("verify you are human") ||
+                lower.contains("are you a robot") ||
+                lower.contains("enable javascript and cookies")
+            )
+    }
+
+    private fun isPaywall(document: Document): Boolean {
+        val marker = document.selectFirst(
+            "[class*=paywall], [id*=paywall], meta[property=article:content_tier][content=locked]",
+        ) != null
+        return marker && plain(document).length < PAYWALL_TEXT
+    }
+
+    private fun isShell(document: Document, scriptBytes: Int, keptBytes: Int): Boolean {
+        if (plain(document).length >= SHELL_TEXT) return false
+        if (document.getElementById("root") != null) return true
+        if (document.getElementById("app") != null) return true
+        if (document.getElementById("__next") != null) return true
+        if (document.selectFirst("app-root") != null) return true
+        if (document.select("noscript").text().lowercase().contains("javascript")) return true
+        return scriptBytes >= HEAVY_SCRIPT && scriptBytes * 2 >= keptBytes.coerceAtLeast(1)
+    }
+
+    private fun bulk(main: Element, root: Element): Boolean {
+        val mainText = main.text().length
+        val rootText = root.text().length
+        if (mainText == 0) return false
+        if (rootText == 0 || mainText * 2 >= rootText) return true
+        val mainLinks = main.select("a[href]").size
+        val rootLinks = root.select("a[href]").size
+        return mainLinks >= 4 && mainLinks * 2 >= rootLinks
+    }
+
+    /**
+     * Open page serializer. A link that is the only content of its block stays on its own line.
+     * The same address twice in a row keeps the longer label. Tracking parameters are dropped.
+     */
+    private class PagePen(private val base: String) {
+        private val out = StringBuilder()
+        private var lastKey: String? = null
+        private var lastAt = 0
+        private var lastRendered = ""
+
+        fun render(body: Element): String {
+            val root = body.clone()
+            root.select(CHROME).remove()
+            val main = root.selectFirst("main, [role=main]")
+            val scope = if (main != null && bulk(main, root)) main else root
+            walk(scope)
+            return cleanup(out.toString())
+        }
+
+        private fun walk(node: Node) {
+            when (node) {
+                is TextNode -> out.append(node.wholeText.replace(WHITESPACE, " "))
+                is Element -> element(node)
+            }
+        }
+
+        private fun element(node: Element) {
+            val name = node.normalName()
+            if (name in DROP) return
+            when {
+                name == "br" -> out.append('\n')
+                name == "img" -> appendAlt(node, out)
+                name == "a" -> writeAnchor(node)
+                name == "pre" -> writePre(node)
+                name == "table" -> writeTable(node)
+                name == "code" -> {
+                    val text = node.text().replace(WHITESPACE, " ").trim()
+                    if (text.isNotEmpty()) out.append('`').append(text).append('`')
+                }
+                name == "blockquote" -> {
+                    val text = inline(node)
+                    if (text.isEmpty()) return
+                    newLine(out)
+                    out.append("> ").append(text)
+                    newLine(out)
+                }
+                HEADING_TAG.matches(name) -> {
+                    val text = inline(node)
+                    if (text.isEmpty()) return
+                    newLine(out)
+                    out.append("#".repeat(name.drop(1).toInt())).append(' ').append(text)
+                    newLine(out)
+                }
+                name == "li" -> {
+                    newLine(out)
+                    out.append("- ")
+                    node.childNodes().forEach { walk(it) }
+                    newLine(out)
+                }
+                else -> {
+                    val block = name in BLOCKS || name == "main"
+                    if (block) newLine(out)
+                    node.childNodes().forEach { walk(it) }
+                    if (block) newLine(out)
+                }
+            }
+        }
+
+        private fun writeAnchor(node: Element) {
+            val rendered = formatLink(node)
+            if (rendered.isEmpty()) return
+            if (!ownLine(node) && !previousIsAnchor(node)) {
+                out.append(rendered)
+                return
+            }
+            val key = linkKey(node)
+            if (key != null && key == lastKey && out.substring(lastAt + lastRendered.length).isBlank()) {
+                if (rendered.length <= lastRendered.length) return
+                out.setLength(lastAt)
+                out.append(rendered)
+                newLine(out)
+                lastRendered = rendered
+                return
+            }
+            newLine(out)
+            lastAt = out.length
+            lastKey = key
+            lastRendered = rendered
+            out.append(rendered)
+            newLine(out)
+        }
+
+        private fun formatLink(node: Element): String {
+            val label = inline(node)
+            val url = httpUrl(node.attr("href"), base)?.let { cleanUrl(it) ?: it }
+            return when {
+                label.isEmpty() && url != null -> url
+                url != null && label != url -> "$label ($url)"
+                else -> label
+            }
+        }
+
+        private fun linkKey(node: Element): String? {
+            val url = httpUrl(node.attr("href"), base) ?: return null
+            val cleaned = cleanUrl(url) ?: return null
+            return dedupKey(cleaned)
+        }
+
+        private fun previousIsAnchor(node: Element): Boolean {
+            var prev = node.previousSibling()
+            while (prev is TextNode && prev.wholeText.isBlank()) prev = prev.previousSibling()
+            return prev is Element && prev.normalName() == "a"
+        }
+
+        private fun ownLine(node: Element): Boolean {
+            val parent = node.parent() ?: return false
+            if (parent.normalName() !in OWN_LINE) return false
+            return parent.childNodes().all { child ->
+                when (child) {
+                    is TextNode -> child.wholeText.isBlank()
+                    is Element -> child.normalName() == "a" || child.normalName() == "br"
+                    else -> true
+                }
+            }
+        }
+
+        private fun inline(node: Element): String {
+            val pen = StringBuilder()
+            node.childNodes().forEach { appendInline(it, pen) }
+            return pen.toString().replace(WHITESPACE, " ").trim()
+        }
+
+        private fun appendInline(node: Node, pen: StringBuilder) {
+            when (node) {
+                is TextNode -> pen.append(node.wholeText.replace(WHITESPACE, " "))
+                is Element -> when (node.normalName()) {
+                    "script", "style", "svg", "noscript" -> Unit
+                    "br" -> pen.append(' ')
+                    "img" -> appendAlt(node, pen)
+                    "a" -> pen.append(formatLink(node))
+                    "code" -> {
+                        val text = node.text().replace(WHITESPACE, " ").trim()
+                        if (text.isNotEmpty()) pen.append('`').append(text).append('`')
+                    }
+                    else -> node.childNodes().forEach { appendInline(it, pen) }
+                }
+            }
+        }
+
+        private fun writePre(node: Element) {
+            val code = node.wholeText().replace("\r\n", "\n").trim('\n')
+            if (code.isBlank()) return
+            val fence = if (code.contains("```")) "````" else "```"
+            newLine(out)
+            out.append(fence).append('\n')
+            out.append(code)
+            if (!code.endsWith('\n')) out.append('\n')
+            out.append(fence).append('\n')
+        }
+
+        private fun writeTable(table: Element) {
+            val rows = ArrayList<List<String>>()
+            fun addRow(tr: Element) {
+                val cells = tr.children().filter { it.normalName() == "th" || it.normalName() == "td" }
+                if (cells.isEmpty()) return
+                rows.add(cells.map { inline(it).replace("|", "\\|") })
+            }
+            for (child in table.children()) {
+                when (child.normalName()) {
+                    "tr" -> addRow(child)
+                    "thead", "tbody", "tfoot" ->
+                        child.children().filter { it.normalName() == "tr" }.forEach { addRow(it) }
+                }
+            }
+            if (rows.isEmpty()) return
+            val width = rows.maxOf { it.size }
+            fun line(cells: List<String>): String {
+                val padded = (0 until width).joinToString(" | ") { cells.getOrElse(it) { "" } }
+                return "| $padded |"
+            }
+            newLine(out)
+            out.append(line(rows.first())).append('\n')
+            out.append("| ").append((0 until width).joinToString(" | ") { "---" }).append(" |\n")
+            rows.drop(1).forEach { out.append(line(it)).append('\n') }
+        }
     }
 
     /**
@@ -428,6 +728,13 @@ internal object PageText {
     private const val STORY_LINKS = 12
     private const val SHALLOW_LINKS = 8
     private const val STORY_WORDS = 3
+    private const val SHELL_TEXT = 200
+    private const val CHALLENGE_TEXT = 800
+    private const val PAYWALL_TEXT = 400
+    private const val HEAVY_SCRIPT = 2_048
+    private val OWN_LINE = setOf(
+        "main", "body", "section", "article", "div", "li", "td", "th", "blockquote",
+    )
     private const val CHROME =
         "nav, header, footer, aside, form, [role=navigation], [role=banner], [role=contentinfo], [aria-hidden=true]"
     private val YEAR = Regex("""\d{4}""")
@@ -439,6 +746,9 @@ internal object WebTools {
     const val RESULT_CAP = 12_000
     /** First-section character ceiling. Web request keeps [RESULT_CAP]. */
     const val PAGE_CAP = 4_000
+    /** Opening preview. A heading does not end it. A smaller context still shortens the character budget. */
+    const val PREVIEW_LINES = 56
+    const val PREVIEW_CHARS = 3_000
     const val SNIPPET_CAP = 280
     const val DOWNLOAD_CAP = 512 * 1024
     const val BODY_CAP = 32_000
@@ -504,6 +814,7 @@ internal object WebTools {
         val refusal = WebAddress.refusal(raw)
         if (refusal != null) return ToolRun(refusal, error = true)
         val requested = PageCache.normalize(raw)
+        val fragment = fragmentOf(raw)
         val refresh = refreshOf(arguments)
         val cached = if (!refresh && pages != null && chatId.isNotBlank()) {
             pages.fresh(chatId, requested, now)
@@ -518,7 +829,7 @@ internal object WebTools {
                 is FetchedPage.Ready -> downloaded.page
             }
         }
-        return ToolRun(render(page, contextTokens, now), error = false)
+        return ToolRun(render(page, contextTokens, now, fragment), error = false)
     }
 
     fun searchPage(
@@ -759,15 +1070,35 @@ internal object WebTools {
     ): FetchedPage {
         val fetched = WebExchange.execute(readCall(requested, cancelled).copy(filterPage = true), hop)
         if (fetched.failure != null) return FetchedPage.Stop(ToolRun(fetched.failure, error = true))
+        val finalUrl = PageCache.normalize(fetched.url.ifBlank { requested })
+        if (fetched.status == 401 || fetched.status == 403 || fetched.status == 429) {
+            val meta = if (isHtml(fetched.contentType, fetched.body)) PageText.meta(fetched.body, finalUrl) else PageMeta()
+            val detail = "The site refused this page (HTTP ${fetched.status}). Do not open this address again. " +
+                searchHint(finalUrl)
+            return FetchedPage.Stop(ToolRun(refusal("blocked", detail, meta), error = false))
+        }
         if (fetched.status !in 200..299) {
             return FetchedPage.Stop(ToolRun("The page failed (HTTP ${fetched.status}).", error = true))
         }
         if (!isReadable(fetched.contentType, fetched.body)) {
             return FetchedPage.Stop(ToolRun("This page is not readable text.", error = true))
         }
-        val finalUrl = PageCache.normalize(fetched.url.ifBlank { requested })
-        val text = if (isHtml(fetched.contentType, fetched.body)) {
-            PageText.extract(fetched.body, finalUrl)
+        val text = if (storeRaw(fetched.contentType)) {
+            fetched.body.trim()
+        } else if (isHtml(fetched.contentType, fetched.body)) {
+            val read = PageText.read(fetched.body, finalUrl, fetched.strippedScriptBytes)
+            when (read.kind) {
+                PageKind.SHELL -> return FetchedPage.Stop(ToolRun(refusal("requires_js", shellDetail(finalUrl), read.meta), error = false))
+                PageKind.CHALLENGE -> {
+                    val detail = "The site returned a bot check. Do not open this address again. " + searchHint(finalUrl)
+                    return FetchedPage.Stop(ToolRun(refusal("blocked", detail, read.meta), error = false))
+                }
+                PageKind.PAYWALL -> {
+                    val detail = "This page is behind a paywall. Do not open this address again. " + searchHint(finalUrl)
+                    return FetchedPage.Stop(ToolRun(refusal("paywalled", detail, read.meta), error = false))
+                }
+                PageKind.TEXT -> read.text
+            }
         } else {
             fetched.body.trim()
         }
@@ -808,14 +1139,22 @@ internal object WebTools {
         }
     }
 
-    private fun render(page: PageCache.Page, contextTokens: Int, now: ZonedDateTime): String {
+    private fun render(page: PageCache.Page, contextTokens: Int, now: ZonedDateTime, fragment: String): String {
         val lines = DocumentText.linesOf(page.text)
         val limits = DocumentText.limitsFor(contextTokens)
-        val section = DocumentText.section(lines, 1, limits.sectionLines, limits.sectionChars)
+        val found = headingAnchor(lines, fragment)
+        val start = if (found == 0) 1 else found
+        val chars = minOf(PREVIEW_CHARS, limits.sectionChars)
+        val section = DocumentText.range(lines, start, PREVIEW_LINES, chars)
         val headings = headingIndex(lines)
         val complete = when {
-            covers(section, lines, page.cut) -> "\nThis page is complete."
+            start == 1 && covers(section, lines, page.cut) -> "\nThis page is complete."
             page.cut -> "\nThis download was cut."
+            else -> ""
+        }
+        val located = when {
+            fragment.isNotEmpty() && found == 0 -> "No section matches #$fragment.\n"
+            found > 1 -> "Opened at #$fragment.\n"
             else -> ""
         }
         return buildString {
@@ -829,18 +1168,25 @@ internal object WebTools {
             append("Headings:\n")
             append(if (headings.isEmpty()) "none" else headings.joinToString("\n"))
             append("\n\n")
+            append(located)
             append(section.text)
             append(complete)
         }
     }
 
     /**
-     * Markdown headings fill the index. A front page has none, so its `Headline (url)` lines fill it
-     * instead. Those lines do not end the first section.
+     * Markdown headings fill the index. A line inside a fenced block does not.
+     * A front page has none, so its `Headline (url)` lines fill the index instead.
      */
     private fun headingIndex(lines: List<String>): List<String> {
-        val markdown = lines.mapIndexedNotNull { index, line ->
-            if (HEADING.containsMatchIn(line)) "${index + 1}: $line" else null
+        val markdown = ArrayList<String>()
+        var fence = false
+        for ((index, line) in lines.withIndex()) {
+            if (line.startsWith("```")) {
+                fence = !fence
+                continue
+            }
+            if (!fence && HEADING.containsMatchIn(line)) markdown.add("${index + 1}: $line")
         }
         if (markdown.isNotEmpty()) return markdown
         val stories = lines.mapIndexedNotNull { index, line ->
@@ -861,6 +1207,56 @@ internal object WebTools {
 
     private fun format(epochMillis: Long, now: ZonedDateTime): String =
         Instant.ofEpochMilli(epochMillis).atZone(now.zone).format(FETCHED)
+
+    /** 0 when [fragment] names no heading. 1 when the address has no fragment. */
+    private fun headingAnchor(lines: List<String>, fragment: String): Int {
+        val want = PageText.slug(fragment)
+        if (want.isEmpty()) return 1
+        var fence = false
+        for ((index, line) in lines.withIndex()) {
+            if (line.startsWith("```")) {
+                fence = !fence
+                continue
+            }
+            if (fence || !HEADING.containsMatchIn(line)) continue
+            val text = line.dropWhile { it == '#' }.trim()
+            if (PageText.slug(text) == want) return index + 1
+        }
+        return 0
+    }
+
+    private fun fragmentOf(raw: String): String {
+        val hash = raw.trim().substringAfter('#', "")
+        if (hash.isEmpty()) return ""
+        return runCatching { URLDecoder.decode(hash, Charsets.UTF_8.name()) }.getOrDefault(hash).trim()
+    }
+
+    private fun storeRaw(contentType: String): Boolean {
+        val type = contentType.lowercase().substringBefore(';').trim()
+        return type == "text/plain" || type == "text/markdown" || type == "text/x-markdown" ||
+            type == "application/json" || type.endsWith("+json")
+    }
+
+    private fun searchHint(url: String): String {
+        val uri = runCatching { URI(url) }.getOrNull()
+        val host = uri?.host?.removePrefix("www.").orEmpty()
+        if (host.isEmpty()) return "Call web_search for the topic."
+        val path = uri?.rawPath.orEmpty().trimEnd('/')
+        val site = if (path.isEmpty()) host else host + path
+        return "Call web_search for the topic or for site:$site."
+    }
+
+    private fun shellDetail(url: String): String =
+        "This page is a JavaScript app. The download has no article text. Do not open this address again. " +
+            searchHint(url)
+
+    private fun refusal(kind: String, detail: String, meta: PageMeta): String = buildString {
+        append("status: ").append(kind).append('\n')
+        if (meta.title.isNotEmpty()) append("Title: ").append(meta.title).append('\n')
+        if (meta.description.isNotEmpty()) append("Description: ").append(meta.description).append('\n')
+        if (meta.feed.isNotEmpty()) append("Feed: ").append(meta.feed).append('\n')
+        append(detail)
+    }
 
     private fun titleOf(text: String): String {
         val line = text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()

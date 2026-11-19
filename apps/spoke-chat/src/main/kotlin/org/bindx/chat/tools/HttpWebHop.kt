@@ -53,6 +53,7 @@ internal object HttpWebHop : WebHop {
                     location = location,
                     truncated = filtered.truncated,
                     contentBytes = contentBytes,
+                    strippedScriptBytes = filtered.strippedScriptBytes,
                 )
             } else {
                 val capped = readCapped(stream, call.cancelled, WebTools.DOWNLOAD_CAP)

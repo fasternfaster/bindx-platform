@@ -43,6 +43,7 @@ class WebToolsTest {
         assertFalse(ran.text.contains("1. Tide table"))
         assertEquals("https://html.duckduckgo.com/html/?q=tide+table", hop.calls.single().url)
         assertEquals("GET", hop.calls.single().method)
+        assertFalse(hop.calls.single().filterPage)
     }
 
     @Test
@@ -68,6 +69,7 @@ class WebToolsTest {
         assertFalse(ran.text.contains("[truncated]"))
         assertFalse(ran.text.contains("secret"))
         assertFalse(ran.text.contains("color:red"))
+        assertTrue(hop.calls.single().filterPage)
     }
 
     @Test
@@ -101,7 +103,7 @@ class WebToolsTest {
         assertTrue(ran.text.contains("# Harbor tides"))
         assertTrue(ran.text.contains("Fetched: 2026-11-18 09:00:00"))
         assertTrue(ran.text.contains("refresh true downloads this page again."))
-        assertFalse(ran.text.contains("High at noon."))
+        assertTrue(ran.text.contains("High at noon."))
         assertFalse(ran.text.contains("Tide menu"))
         assertFalse(ran.text.contains("Copyright dock"))
         assertFalse(ran.text.contains("leak"))
@@ -132,7 +134,7 @@ class WebToolsTest {
               <a href="file:///tmp/secret">Hidden</a>
             </div>
         """.trimIndent()
-        val hop = ScriptHop { WebHopResult(status = 200, contentType = "text/plain", body = html) }
+        val hop = ScriptHop { WebHopResult(status = 200, contentType = "text/html", body = html) }
         val ran = WebTools.openPage("https://example.com/dock", hop, cancelled = { false })
         assertFalse(ran.error)
         assertTrue(ran.text.contains("# Dock"))
@@ -156,6 +158,7 @@ class WebToolsTest {
         assertTrue(ran.text.contains("<script>secret()</script>"))
         assertTrue(ran.text.contains("<p>Visible</p>"))
         assertFalse(ran.text.contains("# "))
+        assertFalse(hop.calls.single().filterPage)
     }
 
     @Test
@@ -806,7 +809,8 @@ class WebToolsTest {
             now = now,
         )
         assertTrue(kept.text.contains("# Harbor tides"))
-        assertFalse(kept.text.contains("Related story number 1 today ("))
+        assertTrue(kept.text.contains("The tide was high at noon"))
+        assertTrue(kept.text.contains("Related story number 1 today ("))
         val read = WebTools.readPage(
             """{"url":"https://example.com/2026/11/18/harbor-tides","offset_line":3}""",
             pages,
@@ -828,7 +832,7 @@ class WebToolsTest {
             cancelled = { false },
         )
         assertTrue(stories.text.contains("World story number 1 today (https://example.com/w1)"))
-        assertFalse(stories.text.contains("The tide was high at noon"))
+        assertTrue(stories.text.contains("The tide was high at noon"))
     }
 
     @Test
@@ -867,6 +871,7 @@ class WebToolsTest {
         assertTrue(filtered.html.contains("Markets fall after the long vote"))
         assertFalse(filtered.html.contains("SECRET"))
         assertFalse(filtered.html.contains("xxx"))
+        assertTrue(filtered.strippedScriptBytes >= 6)
 
         val scripting = PageBytes.read(
             ByteArrayInputStream("<scripting>keep this phrase intact</scripting>".toByteArray()),
@@ -893,6 +898,258 @@ class WebToolsTest {
         assertTrue(content.truncated)
         assertTrue(content.html.length <= 32)
         assertTrue(content.html.startsWith("<p>"))
+    }
+
+    @Test
+    fun openPageKeepsHeadlinesAfterStrippingALargeScriptStyleAndSvg() {
+        val html = "<html><head><title>CNN</title><style>" + "x".repeat(80_000) + "</style><script>" +
+            "y".repeat(80_000) + "</script></head><body><nav>Menu</nav><svg>" + "z".repeat(20_000) +
+            "</svg><main>" +
+            (1..12).joinToString("") { n ->
+                """<a href="/2026/11/18/story-$n">Headline number $n from the wire</a>"""
+            } +
+            "</main></body></html>"
+        val filtered = PageBytes.read(
+            ByteArrayInputStream(html.toByteArray(Charsets.UTF_8)),
+            cancelled = { false },
+            charset = Charsets.UTF_8,
+        )
+        assertFalse(filtered.truncated)
+        assertTrue(filtered.strippedScriptBytes >= 80_000)
+        assertFalse(filtered.html.contains("yyyy"))
+        assertFalse(filtered.html.contains("xxxx"))
+        val ran = WebTools.openPage(
+            "https://www.cnn.com/",
+            ScriptHop {
+                WebHopResult(
+                    status = 200,
+                    contentType = "text/html",
+                    body = filtered.html,
+                    strippedScriptBytes = filtered.strippedScriptBytes,
+                )
+            },
+            cancelled = { false },
+        )
+        assertFalse(ran.error)
+        assertTrue(ran.text.contains("Headline number 1 from the wire (https://www.cnn.com/2026/11/18/story-1)"))
+        assertFalse(ran.text.contains("yyyy"))
+        assertFalse(ran.text.contains("Menu"))
+        assertTrue(ran.text.contains("This page is complete."))
+    }
+
+    @Test
+    fun aShortSlugArticleKeepsParagraphsHeadingsCodeAndATable() {
+        val prose = "The tide was high at noon and the boats stayed in the harbor until the evening watch ended. "
+        val html = """
+            <html><head><title>Harbor</title></head><body>
+            <header><a href="/home">Home port today</a></header>
+            <article>
+              <h1>Harbor tides</h1>
+              <p>$prose</p>
+              <p>See <a href="/chart">the chart</a> and run <code>tide --now</code>.</p>
+              <pre><code># not a heading${"\n"}print("harbor")</code></pre>
+              <table><tr><th>Watch</th><th>Height</th></tr><tr><td>Noon</td><td>3 m</td></tr></table>
+              <h2>Evening</h2>
+              <p>$prose</p>
+            </article>
+            </body></html>
+        """.trimIndent()
+        val ran = WebTools.openPage(
+            "https://example.com/harbor",
+            ScriptHop { WebHopResult(status = 200, contentType = "text/html", body = html) },
+            cancelled = { false },
+        )
+        assertFalse(ran.error)
+        assertTrue(ran.text.contains("# Harbor tides"))
+        assertTrue(ran.text.contains("## Evening"))
+        assertTrue(ran.text.contains(prose.trim()))
+        assertTrue(ran.text.contains("the chart (https://example.com/chart)"))
+        assertTrue(ran.text.contains("`tide --now`"))
+        assertTrue(ran.text.contains("```"))
+        assertTrue(ran.text.contains("print(\"harbor\")"))
+        assertTrue(ran.text.contains("| Watch | Height |"))
+        assertTrue(ran.text.contains("| Noon | 3 m |"))
+        assertFalse(ran.text.contains("Home port today"))
+        assertFalse(ran.text.contains("Headings:\nnone"))
+        val index = ran.text.substringAfter("Headings:\n").substringBefore("\n\n")
+        assertFalse(index.contains("not a heading"))
+    }
+
+    @Test
+    fun aFragmentStartsThePreviewAtThatHeadingAndAMissSaysSo() {
+        val html = """
+            <html><head><title>Updates</title></head><body>
+            <h2 id="early">Early</h2>
+            <p>EARLY_MARKER paragraph that should not lead the preview.</p>
+            <h2 id="starship-v3">Starship V3</h2>
+            <p>BOOSTER_MARKER stays in this section.</p>
+            </body></html>
+        """.trimIndent()
+        val root = Files.createTempDirectory("spoke-fragment").toFile()
+        val pages = PageCache(root)
+        val now = at(2026, 11, 18, 9)
+        val hop = ScriptHop { WebHopResult(status = 200, contentType = "text/html", body = html) }
+        val ran = WebTools.openPage(
+            "https://example.com/updates#starship-v3",
+            hop,
+            cancelled = { false },
+            pages = pages,
+            chatId = "chat-1",
+            now = now,
+        )
+        assertFalse(ran.error)
+        assertTrue(ran.text.contains("Opened at #starship-v3."))
+        assertTrue(ran.text.contains("BOOSTER_MARKER"))
+        assertFalse(ran.text.contains("EARLY_MARKER"))
+        assertTrue(ran.text.contains("# Early"))
+        val miss = WebTools.openPage(
+            "https://example.com/updates#missing-part",
+            hop,
+            cancelled = { false },
+            pages = pages,
+            chatId = "chat-1",
+            now = now,
+        )
+        assertTrue(miss.text.contains("No section matches #missing-part."))
+        assertTrue(miss.text.contains("EARLY_MARKER"))
+        assertEquals(1, hop.calls.size)
+    }
+
+    @Test
+    fun aJavaScriptShellReturnsRequiresJsAndIsNotStored() {
+        val html = """
+            <html><head>
+              <title>SpaceX Updates</title>
+              <meta name="description" content="Launches and milestones">
+              <link rel="alternate" type="application/rss+xml" href="/updates.rss">
+            </head><body>
+              <app-root></app-root>
+              <noscript>You need to enable JavaScript to run this app.</noscript>
+            </body></html>
+        """.trimIndent()
+        val root = Files.createTempDirectory("spoke-shell").toFile()
+        val pages = PageCache(root)
+        val ran = WebTools.openPage(
+            "https://www.spacex.com/updates",
+            ScriptHop { WebHopResult(status = 200, contentType = "text/html", body = html) },
+            cancelled = { false },
+            pages = pages,
+            chatId = "chat-1",
+        )
+        assertFalse(ran.error)
+        assertTrue(ran.text.contains("status: requires_js"))
+        assertTrue(ran.text.contains("Title: SpaceX Updates"))
+        assertTrue(ran.text.contains("Description: Launches and milestones"))
+        assertTrue(ran.text.contains("Feed: https://www.spacex.com/updates.rss"))
+        assertTrue(ran.text.contains("site:spacex.com/updates"))
+        assertTrue(ran.text.contains("Do not open this address again."))
+        assertTrue(File(root, "page_cache/pages").listFiles().isNullOrEmpty())
+
+        val heavy = WebTools.openPage(
+            "https://example.com/app",
+            ScriptHop {
+                WebHopResult(
+                    status = 200,
+                    contentType = "text/html",
+                    body = "<html><head><title>App</title></head><body><div>Loading</div></body></html>",
+                    strippedScriptBytes = 5_000,
+                )
+            },
+            cancelled = { false },
+        )
+        assertTrue(heavy.text.contains("status: requires_js"))
+        assertTrue(heavy.text.contains("Title: App"))
+    }
+
+    @Test
+    fun aRefusalOrAPaywallReturnsAStatusAndPlainTextStaysRaw() {
+        val root = Files.createTempDirectory("spoke-status").toFile()
+        val pages = PageCache(root)
+        val denied = WebTools.openPage(
+            "https://example.com/secret",
+            ScriptHop {
+                WebHopResult(status = 403, contentType = "text/html", body = "<html><head><title>Denied</title></head></html>")
+            },
+            cancelled = { false },
+            pages = pages,
+            chatId = "chat-1",
+        )
+        assertFalse(denied.error)
+        assertTrue(denied.text.contains("status: blocked"))
+        assertTrue(denied.text.contains("HTTP 403"))
+        assertTrue(denied.text.contains("Title: Denied"))
+
+        val captcha = """
+            <html><head><title>Check</title></head><body><div class="g-recaptcha"></div><p>Verify you are human</p></body></html>
+        """.trimIndent()
+        val bot = WebTools.openPage(
+            "https://example.com/check",
+            ScriptHop { WebHopResult(status = 200, contentType = "text/html", body = captcha) },
+            cancelled = { false },
+        )
+        assertTrue(bot.text.contains("status: blocked"))
+        assertTrue(bot.text.contains("bot check"))
+
+        val prose = "The tide was high at noon and the boats stayed in the harbor until the evening watch ended. "
+        val article = """
+            <html><head><title>Harbor</title></head><body>
+            <article><h1>Harbor tides</h1><p>${prose.repeat(6)}</p><p>${prose.repeat(6)}</p><div class="g-recaptcha"></div></article>
+            </body></html>
+        """.trimIndent()
+        val kept = WebTools.openPage(
+            "https://example.com/harbor-captcha",
+            ScriptHop { WebHopResult(status = 200, contentType = "text/html", body = article) },
+            cancelled = { false },
+        )
+        assertFalse(kept.text.contains("status: blocked"))
+        assertTrue(kept.text.contains("# Harbor tides"))
+
+        val pay = """
+            <html><head><title>Locked</title>
+            <meta property="og:description" content="Subscribers only">
+            </head><body><div class="paywall">Subscribe to continue reading this story.</div></body></html>
+        """.trimIndent()
+        val wall = WebTools.openPage(
+            "https://example.com/locked",
+            ScriptHop { WebHopResult(status = 200, contentType = "text/html", body = pay) },
+            cancelled = { false },
+        )
+        assertTrue(wall.text.contains("status: paywalled"))
+        assertTrue(wall.text.contains("Description: Subscribers only"))
+
+        val rawHop = ScriptHop { WebHopResult(status = 200, contentType = "text/plain", body = "<h1>Dock</h1>") }
+        val raw = WebTools.openPage("https://example.com/plain", rawHop, cancelled = { false })
+        assertTrue(raw.text.contains("<h1>Dock</h1>"))
+        assertFalse(raw.text.contains("# Dock"))
+
+        val json = WebTools.openPage(
+            "https://example.com/data.json",
+            ScriptHop { WebHopResult(status = 200, contentType = "application/json", body = """{"ok":true}""") },
+            cancelled = { false },
+        )
+        assertTrue(json.text.contains("""{"ok":true}"""))
+        assertTrue(File(root, "page_cache/pages").listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun openPageDropsTrackingParametersAndKeepsTheLongerAdjacentHeadline() {
+        val links = (1..6).joinToString("") { n ->
+            """<a href="/other-$n">Another front page story $n</a>"""
+        }
+        val html = """
+            <html><head><title>Front</title></head><body><main>
+            <a href="/story?id=42&amp;utm_source=x">Short title here</a>
+            <a href="https://www.example.com/story?id=42&amp;utm_medium=y">The longer headline about the same story</a>
+            <a href="https://other.example/ad">An external advertisement link</a>
+            $links
+            </main></body></html>
+        """.trimIndent()
+        val text = PageText.read(html, "https://example.com/").text
+        assertTrue(text.contains("The longer headline about the same story (https://www.example.com/story?id=42)"))
+        assertFalse(text.contains("Short title here"))
+        assertFalse(text.contains("utm_"))
+        assertTrue(text.contains("An external advertisement link (https://other.example/ad)"))
+        assertEquals(1, text.lines().count { it.contains("id=42") })
     }
 
     private class ChunkStream(private val data: ByteArray, private val chunk: Int) : InputStream() {

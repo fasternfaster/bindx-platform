@@ -157,9 +157,12 @@ internal object DocumentText {
         val body = StringBuilder()
         var index = start - 1
         var taken = 0
+        var fence = false
         while (index < lines.size && taken < maxLines) {
-            if (stopAtHeading && taken > 0 && isHeading(lines[index])) break
             val row = lines[index]
+            val opensFence = row.startsWith("```")
+            if (stopAtHeading && taken > 0 && !fence && !opensFence && isHeading(row)) break
+            if (opensFence) fence = !fence
             val separator = if (body.isEmpty()) 0 else 1
             if (body.length + separator + row.length > maxChars) {
                 val room = maxChars - body.length - separator

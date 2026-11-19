@@ -13,7 +13,7 @@ internal object PageBytes {
     const val MAX_WIRE_BYTES = 12 * 1024 * 1024
     const val MAX_CONTENT_BYTES = 512 * 1024
 
-    data class Result(val html: String, val truncated: Boolean)
+    data class Result(val html: String, val truncated: Boolean, val strippedScriptBytes: Int = 0)
 
     fun read(
         stream: InputStream,
@@ -28,6 +28,7 @@ internal object PageBytes {
         var state = State.NORMAL
         var matched = 0
         var truncated = false
+        var scriptBytes = 0
         val buf = ByteArray(8192)
         stream.use { input ->
             while (wire < maxWireBytes && content.size() < maxContentBytes) {
@@ -38,7 +39,7 @@ internal object PageBytes {
                         truncated = !write(content, pending, maxContentBytes) || truncated
                         pending.clear()
                     }
-                    return Result(String(content.toByteArray(), charset), truncated)
+                    return Result(String(content.toByteArray(), charset), truncated, scriptBytes)
                 }
                 var index = 0
                 while (index < n && wire < maxWireBytes && content.size() < maxContentBytes) {
@@ -60,6 +61,7 @@ internal object PageBytes {
                             }
                         }
                     } else {
+                        if (state == State.SCRIPT) scriptBytes++
                         matched = close(state, byte, matched)
                         if (matched < 0) state = State.NORMAL
                     }
@@ -70,7 +72,7 @@ internal object PageBytes {
                 }
             }
         }
-        return Result(String(content.toByteArray(), charset), truncated)
+        return Result(String(content.toByteArray(), charset), truncated, scriptBytes)
     }
 
     private sealed class Step {
