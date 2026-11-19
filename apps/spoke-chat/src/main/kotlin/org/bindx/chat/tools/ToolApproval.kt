@@ -103,6 +103,8 @@ internal object ToolApproval {
         SpokeToolId.SEARCH_CHAT,
         SpokeToolId.READ_DOCUMENT,
         SpokeToolId.SEARCH_DOCUMENT,
+        SpokeToolId.READ_CLIPBOARD,
+        SpokeToolId.GET_LOCATION,
         -> true
         else -> false
     }

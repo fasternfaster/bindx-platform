@@ -249,7 +249,7 @@ private fun ChatBehaviorSettings(
     )
     SwitchRow(
         title = "Include time",
-        subtitle = "Puts the device time on each message the model sees. A later message shows that time moved.",
+        subtitle = "Puts the device time at the end of each message the model sees. A later message shows that time moved.",
         checked = includeTime,
         onCheckedChange = onIncludeTimeChange,
     )

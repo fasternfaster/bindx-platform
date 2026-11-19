@@ -12,6 +12,9 @@ internal enum class SpokeToolId {
     RECALL_ITEM,
     FORGET,
     ASK_USER,
+    READ_CLIPBOARD,
+    WRITE_CLIPBOARD,
+    GET_LOCATION,
     READ_DOCUMENT,
     SEARCH_DOCUMENT,
     WEB_SEARCH,
@@ -41,7 +44,8 @@ internal enum class ToolboxCategory(val title: String) {
  * Saved Tools section. The master switch defaults off, so a turn sends no schemas
  * until the user turns tools on. Clock, Calculator, and Search this chat default on
  * and are offered only while the master switch is on. Remember, Recall all, and
- * Recall item default off. Ask the user defaults off. Documents defaults off and
+ * Recall item default off. Ask the user, Read clipboard, Write clipboard, and Location default off.
+ * Documents defaults off and
  * offers Read document and Search document only while this chat has a cached document.
  * Generate image and Ask about a picture default off.
  * List folder, Read file, Search in files, Write file, and Edit file default off
@@ -64,6 +68,9 @@ data class SpokeToolSettings(
     val recallItem: Boolean = false,
     val forget: Boolean = false,
     val askUser: Boolean = false,
+    val readClipboard: Boolean = false,
+    val writeClipboard: Boolean = false,
+    val location: Boolean = false,
     val documents: Boolean = false,
     val webAccess: Boolean = false,
     val webAccessExplained: Boolean = false,
@@ -156,6 +163,9 @@ internal object SpokeTools {
     const val KEY_RECALL_ITEM = "tools_recall_item"
     const val KEY_FORGET = "tools_forget"
     const val KEY_ASK_USER = "tools_ask_user"
+    const val KEY_READ_CLIPBOARD = "tools_read_clipboard"
+    const val KEY_WRITE_CLIPBOARD = "tools_write_clipboard"
+    const val KEY_LOCATION = "tools_location"
     const val KEY_DOCUMENTS = "tools_documents"
     const val KEY_WEB_ACCESS = "tools_web_access"
     const val KEY_WEB_ACCESS_EXPLAINED = "tools_web_access_explained"
@@ -303,6 +313,45 @@ internal object SpokeTools {
         touches = "Shows a card in this chat. Changes nothing else.",
         leavesPhone = false,
         parametersJson = """{"type":"object","properties":{"question":{"type":"string","description":"The question shown to the user."},"choices":{"type":"array","minItems":${AskUser.MIN_CHOICES},"maxItems":${AskUser.MAX_CHOICES},"items":{"type":"string"},"description":"Two to five short labels. The result is the label the user picks, or their own answer when none fits."}},"required":["question","choices"]}""",
+        defaultEnabled = false,
+    )
+
+    val READ_CLIPBOARD = SpokeTool(
+        id = SpokeToolId.READ_CLIPBOARD,
+        title = "Read clipboard",
+        functionName = "read_clipboard",
+        userDescription = "Returns the text on the system clipboard. That can include text copied in another app. A long clip is cut. Copying this chat from the drawer is separate.",
+        modelDescription = "Returns the plain text on the system clipboard.",
+        compactSignature = "read_clipboard()",
+        touches = "Reads the system clipboard. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{}}""",
+        defaultEnabled = false,
+    )
+
+    val WRITE_CLIPBOARD = SpokeTool(
+        id = SpokeToolId.WRITE_CLIPBOARD,
+        title = "Write clipboard",
+        functionName = "write_clipboard",
+        userDescription = "Places the given text on the system clipboard. A long text is cut.",
+        modelDescription = "Places text on the system clipboard.",
+        compactSignature = "write_clipboard(text)",
+        touches = "Replaces the system clipboard text. Does not change the chat.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"text":{"type":"string","description":"The text to place on the clipboard."}},"required":["text"]}""",
+        defaultEnabled = false,
+    )
+
+    val GET_LOCATION = SpokeTool(
+        id = SpokeToolId.GET_LOCATION,
+        title = "Location",
+        functionName = "get_location",
+        userDescription = "Reads the phone's location. accuracy is coarse or fine. Coarse is about a kilometer. Fine is the precise fix and needs precise location permission. Turning this on asks for that permission. Approximate permission still answers a fine call with the coarse fix.",
+        modelDescription = "Phone location. accuracy is coarse or fine. coarse is about a kilometer. fine is the precise fix. Defaults to coarse.",
+        compactSignature = "get_location(accuracy)",
+        touches = "Reads the device location. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"accuracy":{"type":"string","enum":["coarse","fine"],"description":"coarse is about a kilometer. fine is the precise fix. Defaults to coarse."}}}""",
         defaultEnabled = false,
     )
 
@@ -539,6 +588,9 @@ internal object SpokeTools {
         RECALL_ITEM,
         FORGET,
         ASK_USER,
+        READ_CLIPBOARD,
+        WRITE_CLIPBOARD,
+        GET_LOCATION,
         READ_DOCUMENT,
         SEARCH_DOCUMENT,
         GENERATE_IMAGE,
@@ -777,6 +829,9 @@ internal object SpokeTools {
         SpokeToolId.RECALL_ITEM -> settings.recallItem
         SpokeToolId.FORGET -> settings.forget
         SpokeToolId.ASK_USER -> settings.askUser
+        SpokeToolId.READ_CLIPBOARD -> settings.readClipboard
+        SpokeToolId.WRITE_CLIPBOARD -> settings.writeClipboard
+        SpokeToolId.GET_LOCATION -> settings.location
         SpokeToolId.READ_DOCUMENT -> settings.documents
         SpokeToolId.SEARCH_DOCUMENT -> settings.documents
         SpokeToolId.WEB_SEARCH -> settings.webSearch
@@ -804,6 +859,9 @@ internal object SpokeTools {
         SpokeToolId.RECALL_ITEM -> settings.recallItem
         SpokeToolId.FORGET -> settings.forget
         SpokeToolId.ASK_USER -> settings.askUser
+        SpokeToolId.READ_CLIPBOARD -> settings.readClipboard
+        SpokeToolId.WRITE_CLIPBOARD -> settings.writeClipboard
+        SpokeToolId.GET_LOCATION -> settings.location
         SpokeToolId.READ_DOCUMENT -> settings.documents
         SpokeToolId.SEARCH_DOCUMENT -> settings.documents
         SpokeToolId.WEB_SEARCH -> settings.webAccess && settings.webSearch
@@ -835,6 +893,9 @@ internal object SpokeTools {
             SpokeToolId.RECALL_ITEM -> settings.copy(recallItem = enabled)
             SpokeToolId.FORGET -> settings.copy(forget = enabled)
             SpokeToolId.ASK_USER -> settings.copy(askUser = enabled)
+            SpokeToolId.READ_CLIPBOARD -> settings.copy(readClipboard = enabled)
+            SpokeToolId.WRITE_CLIPBOARD -> settings.copy(writeClipboard = enabled)
+            SpokeToolId.GET_LOCATION -> settings.copy(location = enabled)
             SpokeToolId.READ_DOCUMENT -> settings.copy(documents = enabled)
             SpokeToolId.SEARCH_DOCUMENT -> settings.copy(documents = enabled)
             SpokeToolId.WEB_SEARCH -> settings.copy(webSearch = enabled)
@@ -865,6 +926,9 @@ internal object SpokeTools {
             recallItem = prefs.getBoolean(KEY_RECALL_ITEM, false),
             forget = prefs.getBoolean(KEY_FORGET, false),
             askUser = prefs.getBoolean(KEY_ASK_USER, false),
+            readClipboard = prefs.getBoolean(KEY_READ_CLIPBOARD, false),
+            writeClipboard = prefs.getBoolean(KEY_WRITE_CLIPBOARD, false),
+            location = prefs.getBoolean(KEY_LOCATION, false),
             documents = prefs.getBoolean(KEY_DOCUMENTS, false),
             webAccess = prefs.getBoolean(KEY_WEB_ACCESS, false),
             webAccessExplained = prefs.getBoolean(KEY_WEB_ACCESS_EXPLAINED, false),
@@ -901,6 +965,9 @@ internal object SpokeTools {
             .putBoolean(KEY_RECALL_ITEM, next.recallItem)
             .putBoolean(KEY_FORGET, next.forget)
             .putBoolean(KEY_ASK_USER, next.askUser)
+            .putBoolean(KEY_READ_CLIPBOARD, next.readClipboard)
+            .putBoolean(KEY_WRITE_CLIPBOARD, next.writeClipboard)
+            .putBoolean(KEY_LOCATION, next.location)
             .putBoolean(KEY_DOCUMENTS, next.documents)
             .putBoolean(KEY_WEB_ACCESS, next.webAccess)
             .putBoolean(KEY_WEB_ACCESS_EXPLAINED, next.webAccessExplained)

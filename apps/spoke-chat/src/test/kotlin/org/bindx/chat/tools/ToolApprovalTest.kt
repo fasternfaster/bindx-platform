@@ -32,6 +32,9 @@ class ToolApprovalTest {
             SpokeTools.RUN_JAVASCRIPT,
             SpokeTools.WEB_SEARCH,
             SpokeTools.ASK_USER,
+            SpokeTools.READ_CLIPBOARD,
+            SpokeTools.WRITE_CLIPBOARD,
+            SpokeTools.GET_LOCATION,
         )
         auto.forEach { assertEquals(it.functionName, ApprovalPolicy.AUTO, it.approval) }
     }

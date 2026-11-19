@@ -394,6 +394,17 @@ class ClockToolTest {
         val now = ZonedDateTime.of(2026, 11, 16, 15, 4, 2, 900_000_000, ZoneId.of("America/New_York"))
         assertEquals("Current time: 2026-11-16 15:04:02 EST (Monday)", ClockTool.line(now))
     }
+
+    @Test
+    fun stampSitsAtTheEndOfTheUserText() {
+        val zone = ZoneId.of("America/New_York")
+        val at = ZonedDateTime.of(2026, 11, 16, 15, 4, 2, 0, zone).toInstant().toEpochMilli()
+        assertEquals(
+            "What time is it?\nCurrent time: 2026-11-16 15:04:02 EST (Monday)",
+            ClockTool.stamp("What time is it?", at, zone),
+        )
+        assertEquals(ClockTool.line(at, zone), ClockTool.stamp("   ", at, zone))
+    }
 }
 
 class ClockLineTest {
@@ -424,8 +435,10 @@ class ClockLineTest {
         assertEquals(ClockTool.stamp("And tomorrow?", secondAt, zone), messages.getJSONObject(2).getString("content"))
         assertEquals("What time is it?", first.text)
         assertEquals("And tomorrow?", second.text)
-        assertTrue(messages.getJSONObject(0).getString("content").contains("15:04:02"))
-        assertTrue(messages.getJSONObject(2).getString("content").contains("18:10:00"))
+        assertTrue(messages.getJSONObject(0).getString("content").startsWith("What time is it?\n"))
+        assertTrue(messages.getJSONObject(0).getString("content").endsWith(ClockTool.line(firstAt, zone)))
+        assertTrue(messages.getJSONObject(2).getString("content").startsWith("And tomorrow?\n"))
+        assertTrue(messages.getJSONObject(2).getString("content").endsWith(ClockTool.line(secondAt, zone)))
 
         val prompt = InferenceTurnText.buildFullContextPrompt(tree, reply.id, "And tomorrow?", "", true)
         assertTrue(prompt.contains(ClockTool.line(firstAt, zone)))

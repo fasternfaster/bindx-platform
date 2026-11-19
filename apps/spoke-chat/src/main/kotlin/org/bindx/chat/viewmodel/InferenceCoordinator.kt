@@ -22,6 +22,8 @@ import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.components.beginBubbleLoad
 import org.bindx.chat.ui.components.pauseGenerationClock
 import org.bindx.chat.sandbox.IsolatedCodeSandbox
+import org.bindx.chat.tools.AndroidClipboard
+import org.bindx.chat.tools.AndroidLocation
 import org.bindx.chat.tools.ApprovalChoice
 import org.bindx.chat.tools.ApprovalPolicy
 import org.bindx.chat.tools.ApprovalPrompt
@@ -412,6 +414,8 @@ open class InferenceCoordinator(internal val context: Context) {
                                                     ),
                                                     pages = pageCache,
                                                     chatId = conversationTree.sessionId,
+                                                    clipboard = AndroidClipboard(context),
+                                                    location = AndroidLocation(context),
                                                 ),
                                             )
                                         }

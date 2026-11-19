@@ -73,7 +73,7 @@ internal object InferenceTurnText {
         return sb.toString()
     }
 
-    /** User text for the model. With the Clock switch on, the message's own time sits above it. */
+    /** User text for the model. With Include time on, the message's own time sits at the end. */
     internal fun userText(text: String, epochMs: Long, clockEnabled: Boolean): String {
         val clean = sanitizeContextText(text).trim()
         return if (clockEnabled) ClockTool.stamp(clean, epochMs) else clean

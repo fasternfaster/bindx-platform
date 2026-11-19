@@ -1,5 +1,9 @@
 package org.bindx.chat.ui.components
 
+import android.Manifest
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -92,6 +97,16 @@ internal fun ToolsSettingsSection(
     var factRows by remember { mutableStateOf<List<FactEditorRow>>(emptyList()) }
     var nextFactId by remember { mutableStateOf(0L) }
     var factsError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val locationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        val allowed = grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        if (!allowed) {
+            Toast.makeText(context, "Location permission is not granted", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -153,7 +168,17 @@ internal fun ToolsSettingsSection(
                 checked = SpokeTools.enabled(settings, tool.id),
                 enabled = toolsSupported,
                 contextMark = contextMarkLabel(delivery),
-                onCheckedChange = { onSettingsChange(SpokeTools.withEnabled(settings, tool.id, it)) },
+                onCheckedChange = { enabled ->
+                    onSettingsChange(SpokeTools.withEnabled(settings, tool.id, enabled))
+                    if (enabled && tool.id == SpokeToolId.GET_LOCATION) {
+                        locationPermission.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                            ),
+                        )
+                    }
+                },
                 onInfo = {
                     infoTitle = tool.title
                     infoBody = SpokeTools.infoWithContext(tool, delivery)

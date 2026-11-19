@@ -28,10 +28,10 @@ internal object ClockTool {
     fun line(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         line(ZonedDateTime.ofInstant(Instant.ofEpochMilli(epochMs), zone))
 
-    /** Puts [line] above [text]. The stored chat bubble stays unchanged. */
+    /** Puts [line] at the end of [text]. The stored chat bubble stays unchanged. */
     fun stamp(text: String, epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
         val body = text.trim()
         val stamp = line(epochMs, zone)
-        return if (body.isEmpty()) stamp else "$stamp\n$body"
+        return if (body.isEmpty()) stamp else "$body\n$stamp"
     }
 }

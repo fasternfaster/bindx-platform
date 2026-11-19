@@ -444,7 +444,7 @@ class DocumentToolsTest {
     }
 
     @Test
-    fun theClockLineSitsAboveTheDocumentBlock() {
+    fun theClockLineSitsAtTheEndOfTheUserMessage() {
         val id = "doc-1"
         val attachment = AttachmentItem(name = "notes.md", mimeType = "text/markdown", docId = id, lineCount = 1)
         val tree = ConversationTree()
@@ -459,8 +459,10 @@ class DocumentToolsTest {
             documents = MapLibrary(mapOf(id to "only")),
         )
         val index = prompt.indexOf("[doc-1 — notes.md, 1 line]")
+        val ask = prompt.indexOf("please summarize")
         val clock = prompt.indexOf("Current time:")
-        assertTrue(clock >= 0 && index > clock)
+        assertTrue(index >= 0 && ask > index && clock > ask)
+        assertTrue(prompt.trimEnd().endsWith(")"))
     }
 
     @Test

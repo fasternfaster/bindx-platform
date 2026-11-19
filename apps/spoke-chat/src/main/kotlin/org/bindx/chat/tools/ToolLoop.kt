@@ -37,6 +37,8 @@ internal data class ToolTurnContext(
     val documents: ChatDocuments? = null,
     val pages: PageCache? = null,
     val chatId: String = "",
+    val clipboard: ClipboardPort = ClipboardPort.NONE,
+    val location: LocationPort = LocationPort.NONE,
 )
 
 /**
@@ -135,6 +137,11 @@ internal object SpokeToolRunner {
             SpokeTools.EDIT_FILE.functionName,
             -> ToolRun(WorkspaceTools.NEEDS_CONFIRM, error = true)
             SpokeTools.ASK_USER.functionName -> ToolRun(AskUser.NEEDS_ANSWER, error = true)
+            SpokeTools.READ_CLIPBOARD.functionName -> ClipboardTool.read(context.clipboard, budget.textChars)
+            SpokeTools.WRITE_CLIPBOARD.functionName ->
+                ClipboardTool.write(context.clipboard, arguments, budget.textChars)
+            SpokeTools.GET_LOCATION.functionName ->
+                LocationTool.run(arguments, context.location, context.now, context.cancelled)
             SpokeTools.READ_DOCUMENT.functionName ->
                 DocumentTools.read(arguments, context.documents, context.contextTokens)
             SpokeTools.SEARCH_DOCUMENT.functionName ->
@@ -260,6 +267,12 @@ internal object ToolRoundText {
         SpokeTools.ASK_USER.functionName -> oneLine(
             SpokeToolRunner.stringField(arguments, "question").orEmpty().ifBlank { arguments },
         )
+        SpokeTools.READ_CLIPBOARD.functionName -> "clipboard text"
+        SpokeTools.WRITE_CLIPBOARD.functionName -> oneLine(ClipboardTool.textOf(arguments).ifBlank { arguments })
+        SpokeTools.GET_LOCATION.functionName -> {
+            val accuracy = LocationTool.accuracyOf(arguments)
+            if (accuracy.isEmpty()) "location" else accuracy
+        }
         SpokeTools.WEB_SEARCH.functionName -> oneLine(
             SpokeToolRunner.stringField(arguments, "query").orEmpty().ifBlank { arguments },
         )
@@ -294,6 +307,11 @@ internal object ToolRoundText {
         SpokeTools.RECALL_ITEM.functionName -> oneLine("Recalling: ${target(SpokeToolRunner.stringField(arguments, "name"), arguments)}")
         SpokeTools.FORGET.functionName -> oneLine("Forgetting: ${target(SpokeToolRunner.stringField(arguments, "name"), arguments)}")
         SpokeTools.ASK_USER.functionName -> oneLine("Asking: ${target(SpokeToolRunner.stringField(arguments, "question"), arguments)}")
+        SpokeTools.READ_CLIPBOARD.functionName -> "Reading the clipboard"
+        SpokeTools.WRITE_CLIPBOARD.functionName ->
+            oneLine("Copying to the clipboard: ${target(ClipboardTool.textOf(arguments), arguments)}")
+        SpokeTools.GET_LOCATION.functionName ->
+            if (LocationTool.accuracyOf(arguments) == "fine") "Reading precise location" else "Reading coarse location"
         SpokeTools.WEB_SEARCH.functionName -> oneLine("Searching the web: ${target(SpokeToolRunner.stringField(arguments, "query"), arguments)}")
         SpokeTools.OPEN_PAGE.functionName -> oneLine("Opening web page: ${target(SpokeToolRunner.stringField(arguments, "url"), arguments)}")
         SpokeTools.SEARCH_PAGE.functionName -> searchPageLine(arguments)
