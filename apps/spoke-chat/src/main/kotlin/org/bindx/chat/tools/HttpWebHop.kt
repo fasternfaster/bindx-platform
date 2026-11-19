@@ -37,14 +37,27 @@ internal object HttpWebHop : WebHop {
             }
             val stream = if (status >= 400) conn.errorStream else conn.inputStream
             if (stream == null) return WebHopResult(status = status, contentType = type, location = location)
-            val read = readCapped(stream, call.cancelled, WebTools.DOWNLOAD_CAP)
-            return WebHopResult(
-                status = status,
-                contentType = type,
-                body = String(read.bytes, charsetOf(type)),
-                location = location,
-                truncated = read.truncated,
-            )
+            val charset = charsetOf(type)
+            val read = if (call.filterPage) {
+                val filtered = PageBytes.read(stream, call.cancelled, charset)
+                WebHopResult(
+                    status = status,
+                    contentType = type,
+                    body = filtered.html,
+                    location = location,
+                    truncated = filtered.truncated,
+                )
+            } else {
+                val capped = readCapped(stream, call.cancelled, WebTools.DOWNLOAD_CAP)
+                WebHopResult(
+                    status = status,
+                    contentType = type,
+                    body = String(capped.bytes, charset),
+                    location = location,
+                    truncated = capped.truncated,
+                )
+            }
+            return read
         } finally {
             conn.disconnect()
         }

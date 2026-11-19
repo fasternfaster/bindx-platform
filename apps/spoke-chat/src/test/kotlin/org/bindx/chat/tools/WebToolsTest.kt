@@ -1,6 +1,8 @@
 package org.bindx.chat.tools
 
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.InputStream
 import java.net.URI
 import java.nio.file.Files
 import java.time.ZoneId
@@ -235,6 +237,7 @@ class WebToolsTest {
         assertFalse(ran.error)
         assertFalse(ran.text.contains("[truncated]"))
         assertFalse(ran.text.contains("This page is complete."))
+        assertTrue(ran.text.contains("This download was cut."))
         assertTrue(ran.text.contains("word word"))
         val kept = long.trim()
         assertFalse(ran.text.contains(kept))
@@ -732,6 +735,149 @@ class WebToolsTest {
         val files = File(root, "page_cache/pages").listFiles()!!
         assertEquals(1, files.size)
         assertFalse(files.single().readText().contains("request-body-marker"))
+    }
+
+    @Test
+    fun openPageListsFrontPageHeadlinesAndKeepsAnArticle() {
+        val links = (1..12).joinToString("") { n ->
+            """<a href="/story-$n">Headline number $n from the front page</a>"""
+        }
+        val front = """
+            <html><head><title>Front</title></head><body>
+            <nav><a href="/live">Live TV</a></nav>
+            <main>$links</main>
+            </body></html>
+        """.trimIndent()
+        val listed = WebTools.openPage(
+            "https://example.com/",
+            ScriptHop { WebHopResult(status = 200, contentType = "text/html", body = front) },
+            cancelled = { false },
+        )
+        assertFalse(listed.error)
+        assertTrue(listed.text.contains("Headline number 1 from the front page (https://example.com/story-1)"))
+        assertTrue(listed.text.contains("Headings:\n3:"))
+        assertFalse(listed.text.contains("Live TV"))
+        assertFalse(listed.text.contains("# "))
+
+        val prose = "The tide was high at noon and the boats stayed in the harbor until the evening watch ended. "
+        val article = """
+            <html><head><title>Harbor</title></head><body><article>
+            <h1>Harbor tides</h1>
+            <p>$prose</p><p>$prose</p><p>$prose</p>
+            ${(1..12).joinToString("") { n -> """<a href="/r$n">Related story number $n today</a>""" }}
+            </article></body></html>
+        """.trimIndent()
+        val root = Files.createTempDirectory("article-guard").toFile()
+        val pages = PageCache(root)
+        val now = ZonedDateTime.now()
+        val kept = WebTools.openPage(
+            "https://example.com/2026/11/18/harbor-tides",
+            ScriptHop { WebHopResult(status = 200, contentType = "text/html", body = article) },
+            cancelled = { false },
+            pages = pages,
+            chatId = "chat-1",
+            now = now,
+        )
+        assertTrue(kept.text.contains("# Harbor tides"))
+        assertFalse(kept.text.contains("Related story number 1 today ("))
+        val read = WebTools.readPage(
+            """{"url":"https://example.com/2026/11/18/harbor-tides","offset_line":3}""",
+            pages,
+            "chat-1",
+            now,
+            0,
+        )
+        assertTrue(read.text.contains("The tide was high at noon"))
+
+        val section = """
+            <html><head><title>World</title></head><body><main>
+            <p>$prose</p><p>$prose</p><p>$prose</p>
+            ${(1..8).joinToString("") { n -> """<a href="/w$n">World story number $n today</a>""" }}
+            </main></body></html>
+        """.trimIndent()
+        val stories = WebTools.openPage(
+            "https://example.com/world",
+            ScriptHop { WebHopResult(status = 200, contentType = "text/html", body = section) },
+            cancelled = { false },
+        )
+        assertTrue(stories.text.contains("World story number 1 today (https://example.com/w1)"))
+        assertFalse(stories.text.contains("The tide was high at noon"))
+    }
+
+    @Test
+    fun aFrontPageKeepsTheStoryIdAndDropsTrackingParameters() {
+        val links = (1..7).joinToString("") { n ->
+            """<a href="/other-$n">Another front page story $n</a>"""
+        }
+        val html = """
+            <html><head><title>Front</title></head><body><main>
+            <a href="/story?id=42&amp;utm_source=x">Short title here</a>
+            <a href="https://www.example.com/story?id=42&amp;utm_medium=y">The longer headline about the same story</a>
+            <a href="https://other.example/ad">An external advertisement link</a>
+            <a href="file:///tmp/secret">Hidden file on disk</a>
+            $links
+            </main></body></html>
+        """.trimIndent()
+        val text = PageText.extract(html, "https://example.com/")
+        assertTrue(text.contains("The longer headline about the same story (https://www.example.com/story?id=42)"))
+        assertFalse(text.contains("Short title here"))
+        assertFalse(text.contains("utm_"))
+        assertFalse(text.contains("other.example"))
+        assertFalse(text.contains("file:"))
+        assertEquals(1, text.lines().count { it.contains("id=42") })
+    }
+
+    @Test
+    fun thePageReaderSkipsStyleAndScriptWithoutChangingTheRawCap() {
+        val html = "<style>" + "x".repeat(50_000) + "</style><script>SECRET</script>" +
+            "<h2>Markets fall after the long vote</h2>"
+        val filtered = PageBytes.read(
+            ChunkStream(html.toByteArray(Charsets.UTF_8), 3),
+            cancelled = { false },
+            charset = Charsets.UTF_8,
+        )
+        assertFalse(filtered.truncated)
+        assertTrue(filtered.html.contains("Markets fall after the long vote"))
+        assertFalse(filtered.html.contains("SECRET"))
+        assertFalse(filtered.html.contains("xxx"))
+
+        val scripting = PageBytes.read(
+            ByteArrayInputStream("<scripting>keep this phrase intact</scripting>".toByteArray()),
+            cancelled = { false },
+            charset = Charsets.UTF_8,
+        )
+        assertTrue(scripting.html.contains("keep this phrase intact"))
+
+        val wire = PageBytes.read(
+            ByteArrayInputStream(("<script>" + "S".repeat(200) + "</script><p>Kept after the script block</p>").toByteArray()),
+            cancelled = { false },
+            charset = Charsets.UTF_8,
+            maxWireBytes = 80,
+        )
+        assertTrue(wire.truncated)
+        assertFalse(wire.html.contains("Kept after"))
+
+        val content = PageBytes.read(
+            ByteArrayInputStream(("<p>" + "a".repeat(300) + "</p>").toByteArray()),
+            cancelled = { false },
+            charset = Charsets.UTF_8,
+            maxContentBytes = 32,
+        )
+        assertTrue(content.truncated)
+        assertTrue(content.html.length <= 32)
+        assertTrue(content.html.startsWith("<p>"))
+    }
+
+    private class ChunkStream(private val data: ByteArray, private val chunk: Int) : InputStream() {
+        private var at = 0
+        override fun read(): Int = if (at >= data.size) -1 else data[at++].toInt() and 0xFF
+        override fun read(buffer: ByteArray, off: Int, len: Int): Int {
+            if (at >= data.size) return -1
+            val n = minOf(len, chunk, data.size - at)
+            data.copyInto(buffer, off, at, at + n)
+            at += n
+            return n
+        }
     }
 
     private fun at(year: Int, month: Int, day: Int, hour: Int): ZonedDateTime =

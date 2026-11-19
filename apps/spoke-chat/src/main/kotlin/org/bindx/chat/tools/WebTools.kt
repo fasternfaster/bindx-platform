@@ -10,6 +10,7 @@ import kotlinx.coroutines.CancellationException
 import net.dankito.readability4j.Readability4J
 import org.json.JSONObject
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
@@ -20,6 +21,8 @@ internal data class WebCall(
     val headers: Map<String, String> = emptyMap(),
     val body: String? = null,
     val cancelled: () -> Boolean = { false },
+    /** Open page skips style and script while reading. Search and Web request stay raw. */
+    val filterPage: Boolean = false,
 )
 
 internal data class WebHopResult(
@@ -189,6 +192,13 @@ internal object PageText {
             Readability4J(base.ifEmpty { "about:blank" }, html).parse()
         }.getOrNull()
         val article = parsed?.articleContent?.takeIf { it.text().isNotBlank() }
+        if (base.isNotEmpty() && isFrontPage(document, article, base)) {
+            val list = frontList(document, base)
+            if (list.isNotEmpty()) {
+                val title = document.title().replace(WHITESPACE, " ").trim()
+                return if (title.isNotEmpty() && !list.startsWith(title)) "$title\n\n$list" else list
+            }
+        }
         val body = cleanup(buildString { render(article ?: document.body(), base, this) })
         val title = parsed?.title?.replace(WHITESPACE, " ")?.trim().orEmpty()
             .ifEmpty { document.title().replace(WHITESPACE, " ").trim() }
@@ -301,6 +311,121 @@ internal object PageText {
         val lines = raw.replace('\u00a0', ' ').lines().joinToString("\n") { it.trim() }
         return lines.replace(Regex("""\n{3,}"""), "\n\n").trim()
     }
+
+    /**
+     * A homepage lists stories. A deep article with several paragraphs stays an article.
+     * A shallow path only breaks that tie when the page also has many story links.
+     */
+    private fun isFrontPage(document: Document, article: Element?, base: String): Boolean {
+        val root = document.body()?.clone() ?: return false
+        root.select(CHROME).remove()
+        val links = storyLinks(root, base).size
+        val prose = if (article == null) 0 else proseCount(article)
+        val threshold = if (shallow(base)) SHALLOW_LINKS else STORY_LINKS
+        if (prose >= PROSE_PARAGRAPHS) return shallow(base) && links >= threshold
+        return links >= threshold
+    }
+
+    private fun frontList(document: Document, base: String): String {
+        val root = document.body()?.clone() ?: return ""
+        root.select(CHROME).remove()
+        val all = storyLinks(root, base)
+        val main = root.selectFirst("main")
+        val chosen = if (main != null && storyLinks(main, base).size * 2 >= all.size) {
+            storyLinks(main, base)
+        } else {
+            all
+        }
+        return chosen.joinToString("\n") { "${it.text} (${it.url})" }
+    }
+
+    private fun proseCount(article: Element): Int {
+        var count = 0
+        for (paragraph in article.select("p")) {
+            val copy = paragraph.clone()
+            copy.select("a").remove()
+            if (copy.text().replace(WHITESPACE, " ").trim().length >= PROSE_CHARS) count++
+        }
+        return count
+    }
+
+    private fun storyLinks(scope: Element, base: String): List<Story> {
+        val pageHost = hostOf(base)
+        if (pageHost.isEmpty()) return emptyList()
+        val found = LinkedHashMap<String, Story>()
+        var order = 0
+        for (link in scope.select("a[href]")) {
+            val raw = link.attr("href").trim()
+            val lower = raw.lowercase()
+            if (raw.isEmpty() || raw.startsWith("#") || lower.startsWith("javascript:") ||
+                lower.startsWith("mailto:") || lower.startsWith("file:")
+            ) {
+                continue
+            }
+            val text = link.text().replace(WHITESPACE, " ").trim()
+            if (text.split(WHITESPACE).count { it.isNotEmpty() } < STORY_WORDS) continue
+            val absolute = link.absUrl("href")
+            if (!absolute.startsWith("http://") && !absolute.startsWith("https://")) continue
+            if (hostOf(absolute) != pageHost) continue
+            val clean = cleanUrl(absolute) ?: continue
+            val key = dedupKey(clean)
+            val current = found[key]
+            if (current == null) {
+                found[key] = Story(key, clean, text, order)
+                order++
+            } else if (text.length > current.text.length) {
+                found[key] = current.copy(text = text, url = clean)
+            }
+        }
+        return found.values.sortedBy { it.order }
+    }
+
+    private fun cleanUrl(raw: String): String? {
+        val uri = runCatching { URI(raw) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        val host = uri.host ?: return null
+        if (scheme != "http" && scheme != "https") return null
+        val query = uri.rawQuery?.split("&")?.filter { part ->
+            if (part.isEmpty()) return@filter false
+            val name = runCatching {
+                URLDecoder.decode(part.substringBefore("="), Charsets.UTF_8.name())
+            }.getOrDefault(part.substringBefore("=")).lowercase()
+            !name.startsWith("utm_") && name != "fbclid" && name != "gclid" && name != "ref"
+        }?.joinToString("&")?.ifBlank { null }
+        var path = uri.rawPath ?: ""
+        if (path.length > 1 && path.endsWith("/")) path = path.dropLast(1)
+        return URI(scheme, uri.userInfo, host, uri.port, path, query, null).toString()
+    }
+
+    private fun dedupKey(clean: String): String {
+        val uri = URI(clean)
+        val host = uri.host?.lowercase()?.removePrefix("www.").orEmpty()
+        return URI(uri.scheme, null, host, uri.port, uri.path, uri.query, null).toString()
+    }
+
+    private fun hostOf(url: String): String =
+        runCatching { URI(url).host.orEmpty() }.getOrDefault("").lowercase().removePrefix("www.")
+
+    private fun shallow(url: String): Boolean {
+        val path = runCatching { URI(url).path }.getOrNull().orEmpty().trim('/')
+        if (path.isEmpty()) return true
+        val parts = path.split('/')
+        if (parts.size > 2) return false
+        return parts.all { part ->
+            part.length in 1..24 && !part.all { it.isDigit() } && !YEAR.containsMatchIn(part)
+        }
+    }
+
+    private data class Story(val key: String, val url: String, val text: String, val order: Int)
+
+    private const val PROSE_PARAGRAPHS = 3
+    private const val PROSE_CHARS = 80
+    private const val STORY_LINKS = 12
+    private const val SHALLOW_LINKS = 8
+    private const val STORY_WORDS = 3
+    private const val CHROME =
+        "nav, header, footer, aside, form, [role=navigation], [role=banner], [role=contentinfo], [aria-hidden=true]"
+    private val YEAR = Regex("""\d{4}""")
 }
 
 internal object WebTools {
@@ -319,6 +444,8 @@ internal object WebTools {
 
     private val FETCHED = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
     private val HEADING = Regex("""^#{1,6}\s+\S""")
+    private val STORY_LINE = Regex("""^.+ \(https?://\S+\)$""")
+    private const val STORY_INDEX = 8
     private val HTML_TAGS = setOf(
         "div", "p", "article", "main", "section", "header", "footer", "nav",
         "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "table", "blockquote",
@@ -625,7 +752,7 @@ internal object WebTools {
         chatId: String,
         now: ZonedDateTime,
     ): FetchedPage {
-        val fetched = WebExchange.execute(readCall(requested, cancelled), hop)
+        val fetched = WebExchange.execute(readCall(requested, cancelled).copy(filterPage = true), hop)
         if (fetched.failure != null) return FetchedPage.Stop(ToolRun(fetched.failure, error = true))
         if (fetched.status !in 200..299) {
             return FetchedPage.Stop(ToolRun("The page failed (HTTP ${fetched.status}).", error = true))
@@ -663,10 +790,12 @@ internal object WebTools {
         val lines = DocumentText.linesOf(page.text)
         val limits = DocumentText.limitsFor(contextTokens)
         val section = DocumentText.section(lines, 1, limits.sectionLines, limits.sectionChars)
-        val headings = lines.mapIndexedNotNull { index, line ->
-            if (HEADING.containsMatchIn(line)) "${index + 1}: $line" else null
+        val headings = headingIndex(lines)
+        val complete = when {
+            covers(section, lines, page.cut) -> "\nThis page is complete."
+            page.cut -> "\nThis download was cut."
+            else -> ""
         }
-        val complete = if (covers(section, lines, page.cut)) "\nThis page is complete." else ""
         return buildString {
             append("Title: ").append(page.title).append('\n')
             append("Lines: ").append(lines.size).append('\n')
@@ -678,6 +807,21 @@ internal object WebTools {
             append(section.text)
             append(complete)
         }
+    }
+
+    /**
+     * Markdown headings fill the index. A front page has none, so its `Headline (url)` lines fill it
+     * instead. Those lines do not end the first section.
+     */
+    private fun headingIndex(lines: List<String>): List<String> {
+        val markdown = lines.mapIndexedNotNull { index, line ->
+            if (HEADING.containsMatchIn(line)) "${index + 1}: $line" else null
+        }
+        if (markdown.isNotEmpty()) return markdown
+        val stories = lines.mapIndexedNotNull { index, line ->
+            if (STORY_LINE.matches(line)) "${index + 1}: $line" else null
+        }
+        return if (stories.size >= STORY_INDEX) stories else emptyList()
     }
 
     /** A character cut inside the last line is not the whole page. A cut download is not either. */
