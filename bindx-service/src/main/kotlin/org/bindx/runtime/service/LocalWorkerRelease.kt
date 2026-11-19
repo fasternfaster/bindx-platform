@@ -46,9 +46,10 @@ internal fun shouldReleaseLocalWorker(
 }
 
 /**
- * Cancelling a text preload releases the worker only when that preload is the model
- * the worker is loading or holding. Cancelling speech-in or speech-out does not.
- * A preload that never took the worker leaves the previous model mapped.
+ * Cancelling a text preload releases the worker only when that preload is an
+ * unfinished load and nothing else is using the worker. A model that already
+ * finished loading stays mapped: a chat turn and keep-warm both use it.
+ * Cancelling speech-in or speech-out does not release the text worker.
  */
 internal fun shouldReleaseOnPreloadCancel(
     modality: String,
@@ -57,11 +58,14 @@ internal fun shouldReleaseOnPreloadCancel(
     residentModelId: String?,
     inflightModelId: String?,
     workerUp: Boolean,
+    otherTurnsActive: Boolean,
 ): Boolean {
+    if (otherTurnsActive) return false
     if (!workerUp || executionMode != ExecutionMode.PRELOAD || !isTextModality(modality)) return false
     val id = cancelledModelId?.takeIf { it.isNotBlank() } ?: return false
-    val held = heldTextModelId(residentModelId, inflightModelId)
-    return held == null || held == id
+    if (!residentModelId.isNullOrBlank()) return false
+    val inflight = inflightModelId?.takeIf { it.isNotBlank() }
+    return inflight == null || inflight == id
 }
 
 internal suspend fun releaseLocalTextWorkerIfNeeded(
@@ -116,7 +120,21 @@ internal suspend fun releaseCancelledTextPreload(
     } catch (_: Exception) {
         null
     }
-    if (!shouldReleaseOnPreloadCancel(modality, executionMode, cancelledModelId, resident, inflight, workerHoldsPages(state))) {
+    val others = try {
+        app.lifecycleManager.activeTurns() > 1
+    } catch (_: Exception) {
+        false
+    }
+    if (!shouldReleaseOnPreloadCancel(
+            modality,
+            executionMode,
+            cancelledModelId,
+            resident,
+            inflight,
+            workerHoldsPages(state),
+            others,
+        )
+    ) {
         return
     }
     releaseLocalTextWorker(app, clearTtsWarm, "cancelled text preload $cancelledModelId")

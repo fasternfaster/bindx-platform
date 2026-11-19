@@ -1,82 +1,43 @@
 package org.bindx.chat.ui.components
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
-
-@Composable
-fun EngagingStatusText(
-    isImage: Boolean = false,
-    fontSize: TextUnit = 12.sp,
-    color: Color = Color.Gray,
-    fontWeight: FontWeight = FontWeight.Normal,
-    modifier: Modifier = Modifier,
-) {
-    val phrases = remember(isImage) {
-        if (isImage) {
-            listOf(
-                "Imagining...",
-                "Visualizing...",
-                "Composing scene...",
-                "Painting canvas...",
-                "Refining details...",
-                "Adding finishing touches...",
-            )
-        } else {
-            listOf(
-                "Thinking...",
-                "Reasoning...",
-                "Synthesizing...",
-                "Formulating response...",
-                "Reflecting...",
-                "Drafting...",
-                "Refining...",
-            )
-        }
-    }
-    var phraseIndex by remember { mutableIntStateOf(0) }
-    LaunchedEffect(phrases) {
-        while (true) {
-            delay(1800)
-            phraseIndex = (phraseIndex + 1) % phrases.size
-        }
-    }
-    AnimatedContent(
-        targetState = phrases[phraseIndex],
-        transitionSpec = {
-            fadeIn(animationSpec = tween(400)) togetherWith fadeOut(animationSpec = tween(400))
-        },
-        label = "engaging_status",
-        modifier = modifier,
-    ) { text ->
-        Text(
-            text = text,
-            fontSize = fontSize,
-            color = color,
-            fontWeight = fontWeight,
-        )
-    }
-}
 
 @Composable
 fun ThinkingBubble(
@@ -88,6 +49,7 @@ fun ThinkingBubble(
     speakerLabel: String? = null,
     expanded: Boolean? = null,
     onToggleExpand: (() -> Unit)? = null,
+    headerLabel: String = "Thinking",
 ) {
     var localExpanded by remember { mutableStateOf(initiallyExpanded) }
     val isExpanded = expanded ?: localExpanded
@@ -108,33 +70,23 @@ fun ThinkingBubble(
                         .fillMaxWidth()
                         .clickable { toggle() },
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.Psychology,
-                            contentDescription = "Thinking",
-                            tint = Color(0xFFB388FF),
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        if (isStillThinking) {
-                            EngagingStatusText(
-                                isImage = false,
-                                fontSize = 12.sp,
-                                color = Color(0xFFD1C4E9),
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        } else {
-                            Text(
-                                text = "Thinking Process",
-                                color = Color(0xFFD1C4E9),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-
+                    Icon(
+                        Icons.Default.Psychology,
+                        contentDescription = "Thinking",
+                        tint = Color(0xFFB388FF),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = headerLabel,
+                        color = Color(0xFFD1C4E9),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (isStillThinking) {
                             CircularProgressIndicator(

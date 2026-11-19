@@ -356,7 +356,14 @@ open class InferenceCoordinator(internal val context: Context) {
                             val outcome = if (askFollow is AskFollowUp.SameTurn) {
                                 askFollow.run
                             } else {
-                                runApproved(decision.call.name, decision.call.arguments, security) { name, arguments ->
+                                stream.aiNode.liveToolName = decision.call.name
+                                stream.aiNode.liveToolArguments = decision.call.arguments
+                                if (thinking.isNotBlank() && stream.aiNode.thinkingMs == 0L && roundGenMs > 0L) {
+                                    stream.aiNode.thinkingMs = roundGenMs
+                                }
+                                stream.onDisplayRefresh()
+                                try {
+                                    runApproved(decision.call.name, decision.call.arguments, security) { name, arguments ->
                                     when (name) {
                                         SpokeTools.GENERATE_IMAGE.functionName -> {
                                             val imageModel = PictureTools.imageModel(availableModels, selectedImageGenModelId)
@@ -410,6 +417,10 @@ open class InferenceCoordinator(internal val context: Context) {
                                         }
                                     }
                                 }
+                                } finally {
+                                    stream.aiNode.liveToolName = null
+                                    stream.aiNode.liveToolArguments = null
+                                }
                             }
                             val durationMs = System.currentTimeMillis() - startedAt
                             if (!isActive) throw CancellationException()
@@ -418,6 +429,7 @@ open class InferenceCoordinator(internal val context: Context) {
                             stream.thinkingBuffer.clear()
                             stream.aiNode.text = ""
                             stream.aiNode.thinkingText = null
+                            stream.aiNode.thinkingMs = 0L
                             stream.onVoiceTranscriptUpdated("")
                             val roundId = if (
                                 decision.call.id.isBlank() ||
@@ -520,6 +532,7 @@ open class InferenceCoordinator(internal val context: Context) {
         stream.thinkingBuffer.clear()
         stream.aiNode.text = ""
         stream.aiNode.thinkingText = null
+        stream.aiNode.thinkingMs = 0L
         stream.onVoiceTranscriptUpdated("")
         stream.aiNode.toolRounds = stream.aiNode.toolRounds + pending
         stream.finishAskTurn()

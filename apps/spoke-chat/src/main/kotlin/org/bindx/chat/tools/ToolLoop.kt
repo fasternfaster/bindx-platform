@@ -284,6 +284,55 @@ internal object ToolRoundText {
         else -> oneLine(arguments)
     }
 
+    /** One progress line: the action and its target. */
+    fun stepLine(name: String, arguments: String): String = when (name) {
+        SpokeTools.CLOCK.functionName -> "Checking the time"
+        SpokeTools.CALCULATOR.functionName -> oneLine("Calculating: ${target(SpokeToolRunner.expressionOf(arguments), arguments)}")
+        SpokeTools.SEARCH_CHAT.functionName -> oneLine("Searching this chat: ${target(ChatSearch.queryOf(arguments), arguments)}")
+        SpokeTools.REMEMBER.functionName -> oneLine("Saving a fact: ${target(SpokeToolRunner.stringField(arguments, "name"), arguments)}")
+        SpokeTools.RECALL_ALL.functionName -> "Listing saved facts"
+        SpokeTools.RECALL_ITEM.functionName -> oneLine("Recalling: ${target(SpokeToolRunner.stringField(arguments, "name"), arguments)}")
+        SpokeTools.FORGET.functionName -> oneLine("Forgetting: ${target(SpokeToolRunner.stringField(arguments, "name"), arguments)}")
+        SpokeTools.ASK_USER.functionName -> oneLine("Asking: ${target(SpokeToolRunner.stringField(arguments, "question"), arguments)}")
+        SpokeTools.WEB_SEARCH.functionName -> oneLine("Searching the web: ${target(SpokeToolRunner.stringField(arguments, "query"), arguments)}")
+        SpokeTools.OPEN_PAGE.functionName -> oneLine("Opening web page: ${target(SpokeToolRunner.stringField(arguments, "url"), arguments)}")
+        SpokeTools.SEARCH_PAGE.functionName -> searchPageLine(arguments)
+        SpokeTools.READ_PAGE.functionName -> oneLine("Reading the page: ${target(SpokeToolRunner.stringField(arguments, "url"), arguments)}")
+        SpokeTools.WEB_REQUEST.functionName -> webRequestLine(arguments)
+        SpokeTools.GENERATE_IMAGE.functionName ->
+            oneLine("Generating an image: ${target(PictureTools.imageDescription(PictureTools.promptOf(arguments)), arguments)}")
+        SpokeTools.ASK_PICTURE.functionName -> oneLine("Looking at the picture: ${target(PictureTools.questionOf(arguments), arguments)}")
+        SpokeTools.RUN_JAVASCRIPT.functionName -> "Running JavaScript"
+        SpokeTools.RUN_PYTHON.functionName -> "Running Python"
+        SpokeTools.LIST_FOLDER.functionName -> oneLine("Listing files in: ${WorkspaceTools.pathOf(arguments).ifBlank { "workspace" }}")
+        SpokeTools.READ_FILE.functionName -> oneLine("Reading file: ${target(WorkspaceTools.pathOf(arguments), arguments)}")
+        SpokeTools.SEARCH_FILES.functionName -> oneLine("Searching files for: ${target(WorkspaceTools.queryOf(arguments), arguments)}")
+        SpokeTools.WRITE_FILE.functionName -> oneLine("Writing file: ${target(WorkspaceTools.pathOf(arguments), arguments)}")
+        SpokeTools.EDIT_FILE.functionName -> oneLine("Editing file: ${target(WorkspaceTools.pathOf(arguments), arguments)}")
+        SpokeTools.READ_DOCUMENT.functionName -> oneLine("Reading document: ${target(SpokeToolRunner.stringField(arguments, "doc_id"), arguments)}")
+        SpokeTools.SEARCH_DOCUMENT.functionName -> oneLine(
+            "Searching document for: ${target(SpokeToolRunner.stringField(arguments, "query"), arguments)}",
+        )
+        else -> oneLine(summary(name, arguments))
+    }
+
+    private fun target(value: String?, fallback: String): String {
+        val text = value?.trim().orEmpty()
+        return text.ifEmpty { fallback.trim() }
+    }
+
+    private fun searchPageLine(arguments: String): String {
+        val query = SpokeToolRunner.stringField(arguments, "query").orEmpty().trim()
+        if (query.isNotEmpty()) return oneLine("Searching the page for: $query")
+        return oneLine("Searching the page: ${target(SpokeToolRunner.stringField(arguments, "url"), arguments)}")
+    }
+
+    private fun webRequestLine(arguments: String): String {
+        val method = SpokeToolRunner.stringField(arguments, "method").orEmpty().trim().ifEmpty { "GET" }
+        val url = target(SpokeToolRunner.stringField(arguments, "url"), arguments)
+        return oneLine("Sending $method to: $url")
+    }
+
     private fun webRequestSummary(arguments: String): String {
         val method = SpokeToolRunner.stringField(arguments, "method").orEmpty().trim().ifEmpty { "GET" }
         val url = SpokeToolRunner.stringField(arguments, "url").orEmpty().trim().ifEmpty { arguments.trim() }

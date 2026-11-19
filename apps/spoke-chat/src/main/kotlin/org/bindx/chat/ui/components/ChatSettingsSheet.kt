@@ -61,6 +61,10 @@ internal fun ChatSettingsSheet(
     onAutoCompressChange: (Boolean) -> Unit,
     includeTime: Boolean,
     onIncludeTimeChange: (Boolean) -> Unit,
+    verboseTranscript: Boolean,
+    onVerboseTranscriptChange: (Boolean) -> Unit,
+    expandThinking: Boolean,
+    onExpandThinkingChange: (Boolean) -> Unit,
     systemPrompt: String,
     onSystemPromptChange: (String) -> Unit,
     warnCloudSpeechFallback: Boolean = true,
@@ -165,6 +169,10 @@ internal fun ChatSettingsSheet(
                         onAutoCompressChange = onAutoCompressChange,
                         includeTime = includeTime,
                         onIncludeTimeChange = onIncludeTimeChange,
+                        verboseTranscript = verboseTranscript,
+                        onVerboseTranscriptChange = onVerboseTranscriptChange,
+                        expandThinking = expandThinking,
+                        onExpandThinkingChange = onExpandThinkingChange,
                         systemPrompt = systemPrompt,
                         onSystemPromptChange = onSystemPromptChange,
                     )
@@ -226,6 +234,10 @@ private fun ChatBehaviorSettings(
     onAutoCompressChange: (Boolean) -> Unit,
     includeTime: Boolean,
     onIncludeTimeChange: (Boolean) -> Unit,
+    verboseTranscript: Boolean,
+    onVerboseTranscriptChange: (Boolean) -> Unit,
+    expandThinking: Boolean,
+    onExpandThinkingChange: (Boolean) -> Unit,
     systemPrompt: String,
     onSystemPromptChange: (String) -> Unit,
 ) {
@@ -240,6 +252,18 @@ private fun ChatBehaviorSettings(
         subtitle = "Puts the device time on each message the model sees. A later message shows that time moved.",
         checked = includeTime,
         onCheckedChange = onIncludeTimeChange,
+    )
+    SwitchRow(
+        title = "Verbose transcript",
+        subtitle = "Shows each thought and tool step. Off keeps a short Working line and the answer.",
+        checked = verboseTranscript,
+        onCheckedChange = onVerboseTranscriptChange,
+    )
+    SwitchRow(
+        title = "Expand thinking",
+        subtitle = "Opens each thought and leaves it open. Off shows a short line until you open it.",
+        checked = expandThinking,
+        onCheckedChange = onExpandThinkingChange,
     )
     Column(modifier = Modifier.fillMaxWidth()) {
         Text("Custom System Instructions", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)

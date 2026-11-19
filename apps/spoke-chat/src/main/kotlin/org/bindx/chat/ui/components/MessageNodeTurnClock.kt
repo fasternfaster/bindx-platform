@@ -85,6 +85,14 @@ fun MessageNode.beginBubbleLoad(nowMs: Long) {
  * The next prefill starts a new Read, and the next token starts a new Gen.
  * The original wait stays, so the Working timer keeps the send time.
  */
+/** Freezes the thought clock the first time this pass leaves its think block. */
+fun MessageNode.stampThinkingDuration(nowMs: Long = System.currentTimeMillis()) {
+    if (thinkingMs > 0L) return
+    val started = bubbleGenerateStartedAtMs
+    if (started <= 0L) return
+    thinkingMs = (nowMs - started).coerceAtLeast(1L)
+}
+
 fun MessageNode.pauseGenerationClock() {
     bubbleGenerateStartedAtMs = 0L
     bubbleReadStartedAtMs = 0L

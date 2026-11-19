@@ -55,6 +55,8 @@ fun ChatMessageItem(
     onUndoMemory: (String) -> Unit = {},
     memoryUndoTick: Int = 0,
     showMetrics: Boolean = false,
+    verboseTranscript: Boolean = false,
+    expandThinking: Boolean = false,
     ttsPlaybackState: TtsPlaybackState = TtsPlaybackState.IDLE,
     ttsPlayingNodeId: String? = null,
     modifier: Modifier = Modifier,
@@ -214,14 +216,16 @@ fun ChatMessageItem(
             val readStartedAtMs = node.bubbleReadStartedAtMs
             val generateStartedAtMs = node.bubbleGenerateStartedAtMs
             val timerRunning = node.isGenerating && waitStartedAtMs > 0L
+            val workLive = node.isGenerating && node.workStartedAtMs > 0L
+            val clockRunning = timerRunning || workLive
             val latestTokens = rememberUpdatedState(node.bubbleTokensSent)
             var sample by remember(node.id, waitStartedAtMs, readStartedAtMs, generateStartedAtMs) {
                 mutableStateOf(
                     TurnPhases.nextSample(null, System.currentTimeMillis(), latestTokens.value),
                 )
             }
-            LaunchedEffect(timerRunning, waitStartedAtMs, readStartedAtMs, generateStartedAtMs) {
-                if (!timerRunning) return@LaunchedEffect
+            LaunchedEffect(clockRunning, waitStartedAtMs, readStartedAtMs, generateStartedAtMs, node.workStartedAtMs) {
+                if (!clockRunning) return@LaunchedEffect
                 var previous = sample
                 while (true) {
                     previous = TurnPhases.nextSample(
@@ -317,55 +321,123 @@ fun ChatMessageItem(
                     }
                 }
 
-                // Each tool pass keeps its own thinking bubble. The live field is only the pass in flight.
-                node.toolRounds.forEachIndexed { index, round ->
-                    key("round_${node.id}_${index}_$memoryUndoTick") {
+                val hasWork = node.toolRounds.isNotEmpty() ||
+                    node.workStartedAtMs > 0L ||
+                    node.workDurationMs > 0L ||
+                    !node.liveToolName.isNullOrBlank()
+                val collapseWork = !verboseTranscript && hasWork
+                var workOpen by remember(node.id) { mutableStateOf(false) }
+                var heldProgress by remember(node.id) { mutableStateOf(HeldProgress()) }
+                val liveTool = !node.liveToolName.isNullOrBlank()
+                val disclosureAnswer = if (answerHidesThinking(node.text)) node.text else ""
+                val stillThinking = node.isGenerating && disclosureAnswer.isBlank() && !liveTool
+                var disclosure by remember(node.id, expandThinking) {
+                    mutableStateOf(initialThinkingDisclosure(expandThinking))
+                }
+                val showFinalThought = !node.thinkingText.isNullOrBlank()
+                val showThoughtsOutside = collapseWork && expandThinking
+                val showThoughtsInTrail = !collapseWork || (workOpen && !expandThinking)
+
+                if (showThoughtsOutside) {
+                    node.toolRounds.forEachIndexed { index, round ->
                         if (round.thinking.isNotBlank()) {
-                            StackedThinkingBubble(
-                                thinkingText = round.thinking,
-                                bubbleId = "think_${node.id}_$index",
-                                isGenerating = false,
-                                answerText = round.preface.ifBlank { round.result }.ifBlank { "done" },
-                            )
+                            key("round_think_${node.id}_$index") {
+                                RoundThought(
+                                    thinkingText = round.thinking,
+                                    bubbleId = "think_${node.id}_$index",
+                                    durationMs = round.genMs,
+                                    expandByDefault = true,
+                                    nowMs = sample.nowMs,
+                                )
+                            }
                         }
-                        ToolRoundBlock(
-                            round = round,
-                            showRead = index > 0,
-                            showMetrics = showMetrics,
-                            onUndoMemory = { onUndoMemory(round.id) },
+                    }
+                    if (showFinalThought) {
+                        ThoughtBlock(
+                            thinkingText = node.thinkingText!!,
+                            bubbleId = "think_${node.id}_live",
+                            stillThinking = stillThinking,
+                            durationMs = node.thinkingMs,
+                            expanded = disclosure.expanded,
+                            nowMs = sample.nowMs,
+                            onToggle = { disclosure = disclosure.toggle() },
                         )
                     }
                 }
 
-                val disclosureAnswer = if (answerHidesThinking(node.text)) node.text else ""
-                val stillThinking = node.isGenerating && disclosureAnswer.isBlank()
-                var disclosure by remember(node.id) {
-                    mutableStateOf(initialThinkingDisclosure(node.isGenerating, disclosureAnswer))
-                }
-                val framed = disclosure.onFrame(node.isGenerating, disclosureAnswer)
-                if (framed != disclosure) disclosure = framed
-                val thinkingOpen = stillThinking || disclosure.expanded
-                if (!node.thinkingText.isNullOrBlank()) {
-                    key("think_${node.id}_live") {
-                        if (thinkingOpen) {
-                            ThinkingBubble(
-                                thinkingText = node.thinkingText!!,
-                                initiallyExpanded = true,
-                                isStillThinking = stillThinking,
-                                bubbleId = "think_${node.id}_live",
-                                speakerLabel = "Thinking Process",
-                                expanded = true,
-                                onToggleExpand = {
-                                    if (!stillThinking) disclosure = disclosure.toggle()
-                                },
-                            )
-                        } else {
-                            FaintChevronRow(
-                                label = "Thinking Process",
-                                contentDescription = "Show thinking",
-                                onClick = { disclosure = disclosure.toggle() },
+                if (collapseWork) {
+                    val liveWork = node.isGenerating && node.workStartedAtMs > 0L
+                    val workMs = if (liveWork) {
+                        (sample.nowMs - node.workStartedAtMs).coerceAtLeast(0L)
+                    } else {
+                        node.workDurationMs
+                    }
+                    FaintChevronRow(
+                        label = if (liveWork) "Working" else "Worked",
+                        contentDescription = if (workOpen) "Hide working steps" else "Show working steps",
+                        onClick = { workOpen = !workOpen },
+                        trailing = if (workMs > 0L) TurnPhases.seconds(workMs) else null,
+                        expanded = workOpen,
+                    )
+                    if (liveWork && !workOpen) {
+                        val preface = if (liveTool && answerHidesThinking(node.text)) node.text else null
+                        val entries = progressEntries(
+                            rounds = node.toolRounds,
+                            liveThinking = node.thinkingText,
+                            thinkingMs = node.thinkingMs,
+                            stillThinking = stillThinking,
+                            liveToolName = node.liveToolName,
+                            liveToolArguments = node.liveToolArguments,
+                            livePreface = preface,
+                            includeThinking = !expandThinking,
+                        )
+                        val nextProgress = advanceProgress(heldProgress, entries, sample.nowMs)
+                        SideEffect {
+                            if (nextProgress != heldProgress) heldProgress = nextProgress
+                        }
+                        nextProgress.lines.forEach { line ->
+                            Text(
+                                text = line,
+                                color = Color(0xFFB0BEC5),
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = 20.dp, top = 2.dp),
                             )
                         }
+                    }
+                }
+
+                if (!collapseWork || workOpen) {
+                    node.toolRounds.forEachIndexed { index, round ->
+                        key("round_${node.id}_${index}_$memoryUndoTick") {
+                            if (showThoughtsInTrail && round.thinking.isNotBlank()) {
+                                RoundThought(
+                                    thinkingText = round.thinking,
+                                    bubbleId = "think_${node.id}_$index",
+                                    durationMs = round.genMs,
+                                    expandByDefault = expandThinking,
+                                    nowMs = sample.nowMs,
+                                )
+                            }
+                            ToolRoundBlock(
+                                round = round,
+                                showRead = index > 0,
+                                showMetrics = showMetrics,
+                                onUndoMemory = { onUndoMemory(round.id) },
+                            )
+                        }
+                    }
+                    if (showFinalThought && showThoughtsInTrail) {
+                        ThoughtBlock(
+                            thinkingText = node.thinkingText!!,
+                            bubbleId = "think_${node.id}_live",
+                            stillThinking = stillThinking,
+                            durationMs = node.thinkingMs,
+                            expanded = disclosure.expanded,
+                            nowMs = sample.nowMs,
+                            onToggle = { disclosure = disclosure.toggle() },
+                        )
                     }
                 }
 
@@ -470,12 +542,12 @@ fun ChatMessageItem(
                         )
                     }
                 }
-                val workedLabel = if (!node.isGenerating && node.workDurationMs > 0L) {
+                val workedLabel = if (!collapseWork && !node.isGenerating && node.workDurationMs > 0L) {
                     "Worked: ${TurnPhases.seconds(node.workDurationMs)}"
                 } else {
                     null
                 }
-                val workingLabel = if (node.isGenerating && node.workStartedAtMs > 0L) {
+                val workingLabel = if (!collapseWork && node.isGenerating && node.workStartedAtMs > 0L) {
                     "Working: ${TurnPhases.seconds((sample.nowMs - node.workStartedAtMs).coerceAtLeast(0L))}"
                 } else {
                     null
@@ -504,14 +576,6 @@ fun ChatMessageItem(
                                     modifier = Modifier.size(14.dp),
                                     strokeWidth = 2.dp,
                                     color = if (isImage) Color(0xFFFFB74D) else Color(0xFF29B6F6),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                EngagingStatusText(
-                                    isImage = isImage,
-                                    fontSize = 12.sp,
-                                    color = Color(0xFFB0BEC5),
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(1f),
                                 )
                             }
                             if (liveClock != null) {
@@ -685,38 +749,103 @@ internal fun liveReplySpeakVisible(isAnchor: Boolean, isGenerating: Boolean, raw
 /** Restart sits beside the speaker on a live reply, and on a finished reply while that bubble is playing. */
 internal fun speakRestartVisible(liveReply: Boolean, playbackActive: Boolean): Boolean = liveReply || playbackActive
 
-/** One finished thinking pass. Its disclosure is not the live pass. */
+/** A finished tool-pass thought. It starts open when Expand thinking is on. */
 @Composable
-private fun StackedThinkingBubble(
+private fun RoundThought(
     thinkingText: String,
     bubbleId: String,
-    isGenerating: Boolean,
-    answerText: String,
+    durationMs: Long,
+    expandByDefault: Boolean,
+    nowMs: Long,
 ) {
-    val disclosureAnswer = if (answerHidesThinking(answerText)) answerText else ""
-    val stillThinking = isGenerating && disclosureAnswer.isBlank()
-    var disclosure by remember(bubbleId) {
-        mutableStateOf(initialThinkingDisclosure(isGenerating, disclosureAnswer))
+    var expanded by remember(bubbleId, expandByDefault) { mutableStateOf(expandByDefault) }
+    ThoughtBlock(
+        thinkingText = thinkingText,
+        bubbleId = bubbleId,
+        stillThinking = false,
+        durationMs = durationMs,
+        expanded = expanded,
+        nowMs = nowMs,
+        onToggle = { expanded = !expanded },
+    )
+}
+
+/**
+ * Open thought shows the full text. A closed one shows the latest finished sentence,
+ * or "Thinking" and the seconds once that pass has finished. A sentence still
+ * being written stays off the header.
+ */
+@Composable
+private fun ThoughtBlock(
+    thinkingText: String,
+    bubbleId: String,
+    stillThinking: Boolean,
+    durationMs: Long,
+    expanded: Boolean,
+    nowMs: Long,
+    onToggle: () -> Unit,
+) {
+    val header = thinkingHeader(thinkingText, stillThinking, durationMs)
+    var heldHeader by remember(bubbleId) { mutableStateOf("" to 0L) }
+    val nextHeader = advanceThinkingHeader(heldHeader.first, heldHeader.second, header, nowMs)
+    SideEffect {
+        if (nextHeader != heldHeader) heldHeader = nextHeader
     }
-    val framed = disclosure.onFrame(isGenerating, disclosureAnswer)
-    if (framed != disclosure) disclosure = framed
-    if (stillThinking || disclosure.expanded) {
+    if (expanded) {
         ThinkingBubble(
             thinkingText = thinkingText,
             initiallyExpanded = true,
             isStillThinking = stillThinking,
             bubbleId = bubbleId,
-            speakerLabel = "Thinking Process",
+            speakerLabel = "Thinking",
             expanded = true,
-            onToggleExpand = {
-                if (!stillThinking) disclosure = disclosure.toggle()
-            },
+            onToggleExpand = onToggle,
+            headerLabel = if (stillThinking) "Thinking" else header,
         )
     } else {
-        FaintChevronRow(
-            label = "Thinking Process",
+        CollapsedThoughtRow(
+            label = nextHeader.first,
+            stillThinking = stillThinking,
+            onClick = onToggle,
+        )
+    }
+}
+
+@Composable
+private fun CollapsedThoughtRow(
+    label: String,
+    stillThinking: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Default.ExpandMore,
             contentDescription = "Show thinking",
-            onClick = { disclosure = disclosure.toggle() },
+            tint = Color(0xFFB388FF),
+            modifier = Modifier.size(16.dp),
+        )
+        if (stillThinking) {
+            Spacer(modifier = Modifier.width(6.dp))
+            CircularProgressIndicator(
+                modifier = Modifier.size(12.dp),
+                strokeWidth = 1.5.dp,
+                color = Color(0xFFB388FF),
+            )
+        }
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            color = Color(0xFFD1C4E9),
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -726,6 +855,8 @@ private fun FaintChevronRow(
     label: String,
     contentDescription: String,
     onClick: () -> Unit,
+    trailing: String? = null,
+    expanded: Boolean = false,
 ) {
     Row(
         modifier = Modifier
@@ -736,7 +867,7 @@ private fun FaintChevronRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            Icons.Default.ExpandMore,
+            if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
             contentDescription = contentDescription,
             tint = Color(0xFF90A4AE),
             modifier = Modifier.size(14.dp),
@@ -747,6 +878,14 @@ private fun FaintChevronRow(
             fontSize = 11.sp,
             color = Color(0xFF90A4AE),
         )
+        if (trailing != null) {
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = trailing,
+                fontSize = 11.sp,
+                color = Color(0xFF90A4AE),
+            )
+        }
     }
 }
 

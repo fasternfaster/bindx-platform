@@ -531,6 +531,8 @@ fun ChatScreen(
                                                         }
                                                     },
                                                     showMetrics = viewModel.showMetrics,
+                                                    verboseTranscript = viewModel.verboseTranscript,
+                                                    expandThinking = viewModel.expandThinking,
                                                 )
                                             }
                                         }
@@ -860,6 +862,10 @@ fun ChatScreen(
                         onAutoCompressChange = { viewModel.updateAutoCompress(it) },
                         includeTime = viewModel.includeTime,
                         onIncludeTimeChange = { viewModel.updateIncludeTime(it) },
+                        verboseTranscript = viewModel.verboseTranscript,
+                        onVerboseTranscriptChange = { viewModel.updateVerboseTranscript(it) },
+                        expandThinking = viewModel.expandThinking,
+                        onExpandThinkingChange = { viewModel.updateExpandThinking(it) },
                         systemPrompt = viewModel.customSystemPrompt,
                         onSystemPromptChange = { viewModel.updateCustomSystemPrompt(it) },
                         warnCloudSpeechFallback = viewModel.warnCloudSpeechFallback,

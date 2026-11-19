@@ -32,8 +32,10 @@ internal class ModelPreloadRunner(
     fun start(steps: List<PreloadStep>, voicePrompt: String?, autoSpeak: String, force: Boolean) {
         val key = ModelPreload.key(steps, autoSpeak)
         if (steps.isEmpty()) return
+        // A chat turn is using the worker. Starting another text preload cancels
+        // the previous one, and that cancel used to kill the worker mid-reply.
+        if (busy()) return
         if (!force && (key == completedKey || (key == activeKey && job?.isActive == true))) return
-        if (busy() && !force) return
         job?.cancel()
         activeKey = key
         currentModality = null

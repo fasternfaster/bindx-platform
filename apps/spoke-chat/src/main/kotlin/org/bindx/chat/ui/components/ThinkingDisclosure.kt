@@ -1,40 +1,25 @@
 package org.bindx.chat.ui.components
 
 /**
- * Open while thinking is still running. Collapse once the answer has started,
- * until the user opens that block.
+ * Whether a thought starts open. The Chat setting chooses that.
+ * A tap flips this block. The answer arriving does not.
  */
 internal data class ThinkingDisclosure(
     val expanded: Boolean = false,
-    val collapsedAfterAnswer: Boolean = false,
 ) {
-    fun onFrame(isGenerating: Boolean, answer: String): ThinkingDisclosure {
-        val stillThinking = isGenerating && answer.isBlank()
-        if (stillThinking) return copy(expanded = true)
-        if (answer.isNotBlank() && !collapsedAfterAnswer) {
-            return copy(expanded = false, collapsedAfterAnswer = true)
-        }
-        return this
-    }
-
     fun toggle(): ThinkingDisclosure = copy(expanded = !expanded)
 }
 
 private const val GENERATION_STOPPED_MARK = "(Generation stopped)"
 
-/** A real answer collapses thinking. The stop line alone does not. */
+/** A real answer collapses nothing by itself. The stop line alone is not an answer. */
 internal fun answerHidesThinking(answer: String): Boolean {
     val body = answer.trim()
     return body.isNotEmpty() && !body.equals(GENERATION_STOPPED_MARK, ignoreCase = true)
 }
 
-internal fun initialThinkingDisclosure(isGenerating: Boolean, answer: String): ThinkingDisclosure {
-    val answerStarted = answer.isNotBlank()
-    return ThinkingDisclosure(
-        expanded = !answerStarted,
-        collapsedAfterAnswer = answerStarted,
-    )
-}
+internal fun initialThinkingDisclosure(expandByDefault: Boolean): ThinkingDisclosure =
+    ThinkingDisclosure(expanded = expandByDefault)
 
 /**
  * Drops a leading heading line that repeats [heading], including a markdown or

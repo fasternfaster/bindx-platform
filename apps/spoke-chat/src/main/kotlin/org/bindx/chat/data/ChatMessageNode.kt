@@ -133,6 +133,15 @@ data class MessageNode(
      * False on a weight load, where that same field is Load.
      */
     var apiTimings: Boolean = false,
+    /**
+     * How long the thought on this bubble ran before the answer started.
+     * A tool pass keeps its own time on [ToolRound.genMs]. 0 when this pass has no separate clock.
+     */
+    var thinkingMs: Long = 0L,
+    /** Tool call that has started and is not on [toolRounds] yet. Not saved. */
+    var liveToolName: String? = null,
+    /** Arguments for [liveToolName]. Not saved. */
+    var liveToolArguments: String? = null,
 ) {
     /** Set while a web tool is running. Saved tool rounds keep the chip after the call. Not persisted. */
     var usedWeb: Boolean = false
@@ -160,6 +169,7 @@ data class MessageNode(
         put("contextTokens", contextTokens)
         put("finishReason", finishReason ?: JSONObject.NULL)
         put("workDurationMs", workDurationMs)
+        put("thinkingMs", thinkingMs)
         val rounds = JSONArray()
         for (round in toolRounds) rounds.put(round.toJson())
         put("toolRounds", rounds)
@@ -217,6 +227,7 @@ data class MessageNode(
                 finishReason = if (obj.isNull("finishReason")) null else obj.optString("finishReason").ifBlank { null },
                 toolRounds = readToolRounds(obj),
                 workDurationMs = obj.optLong("workDurationMs", 0L),
+                thinkingMs = obj.optLong("thinkingMs", 0L),
             )
         }
 

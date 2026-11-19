@@ -21,6 +21,7 @@ import org.bindx.chat.ui.components.applyRuntimeClock
 import org.bindx.chat.ui.components.bubbleTimerMarks
 import org.bindx.chat.ui.components.freezeBubbleClock
 import org.bindx.chat.ui.components.shiftBubbleTimer
+import org.bindx.chat.ui.components.stampThinkingDuration
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.tools.ChatToolTranscript
 import org.bindx.chat.tools.DocumentPrompt
@@ -140,6 +141,7 @@ internal class InferenceStream(
         finishReason = null
         lastHubRoute = null
         thinkingNotified = false
+        tree.nodes[aiNodeId]?.thinkingMs = 0L
         gotComplete = false
         gotError = false
         // A failed later round must not inherit the previous generation's success.
@@ -595,6 +597,7 @@ internal class InferenceStream(
                         onThinkingTextDelta?.invoke(thinkingDelta, thinkingBuffer.toString())
                     }
                     if (notifyThinkingClosed) {
+                        aiNode.stampThinkingDuration()
                         onThinkingActiveChanged?.invoke(false)
                     }
                     if (!answerDelta.isNullOrEmpty()) {
@@ -792,6 +795,9 @@ internal class InferenceStream(
                     } else {
                         "$descriptions\n\n$modelThinking"
                     }
+                }
+                if (!aiNode.thinkingText.isNullOrBlank()) {
+                    aiNode.stampThinkingDuration(nowMs)
                 }
 
                 pendingToolCallsJson = toolCalls

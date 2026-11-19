@@ -154,6 +154,33 @@ class LocalWorkerReleaseTest {
                 residentModelId = null,
                 inflightModelId = "gemma",
                 workerUp = true,
+                otherTurnsActive = false,
+            ),
+        )
+    }
+
+    @Test
+    fun cancellingAPreloadOfTheLoadedModelLeavesTheChatTurn() {
+        assertFalse(
+            shouldReleaseOnPreloadCancel(
+                modality = Modality.TEXT_LLM,
+                executionMode = ExecutionMode.PRELOAD,
+                cancelledModelId = "lfm3",
+                residentModelId = "lfm3",
+                inflightModelId = "lfm3",
+                workerUp = true,
+                otherTurnsActive = true,
+            ),
+        )
+        assertFalse(
+            shouldReleaseOnPreloadCancel(
+                modality = Modality.TEXT_LLM,
+                executionMode = ExecutionMode.PRELOAD,
+                cancelledModelId = "lfm3",
+                residentModelId = "lfm3",
+                inflightModelId = null,
+                workerUp = true,
+                otherTurnsActive = false,
             ),
         )
     }
@@ -168,6 +195,7 @@ class LocalWorkerReleaseTest {
                 residentModelId = "gemma",
                 inflightModelId = null,
                 workerUp = true,
+                otherTurnsActive = false,
             ),
         )
     }
@@ -182,6 +210,7 @@ class LocalWorkerReleaseTest {
                 residentModelId = "gemma",
                 inflightModelId = null,
                 workerUp = true,
+                otherTurnsActive = false,
             ),
         )
     }

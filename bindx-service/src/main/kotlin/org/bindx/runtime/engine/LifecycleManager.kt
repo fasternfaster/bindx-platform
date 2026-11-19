@@ -112,6 +112,8 @@ class LifecycleManager(
         }
     }
 
+    fun activeTurns(): Int = gate.activeTurns()
+
     fun onInferenceStart() = onInferenceStarted()
 
     fun onInferenceStarted() {

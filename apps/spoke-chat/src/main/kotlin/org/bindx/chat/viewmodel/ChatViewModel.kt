@@ -61,6 +61,9 @@ import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.TtsOptionsPrefs
 import org.bindx.runtime.common.ui.TtsRuleOptions
 
+private const val TRANSCRIPT_VERBOSE = "transcript_verbose"
+private const val THINKING_EXPANDED = "thinking_expanded"
+
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val TAG: String = "ChatViewModel"
@@ -377,6 +380,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var backgroundAnimations: Boolean by mutableStateOf(true)
     var autoCompress: Boolean by mutableStateOf(false)
     var includeTime: Boolean by mutableStateOf(true)
+    var verboseTranscript: Boolean by mutableStateOf(false)
+    var expandThinking: Boolean by mutableStateOf(false)
     var customSystemPrompt: String by mutableStateOf("")
     var warnCloudSpeechFallback: Boolean by mutableStateOf(false)
     var toolSettings: SpokeToolSettings by mutableStateOf(SpokeToolSettings())
@@ -497,6 +502,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         backgroundAnimations = prefs.getBoolean("background_animations", true)
         autoCompress = prefs.getBoolean("auto_compress", false)
         includeTime = PromptCoordinator.includeTime(prefs)
+        verboseTranscript = prefs.getBoolean(TRANSCRIPT_VERBOSE, false)
+        expandThinking = prefs.getBoolean(THINKING_EXPANDED, false)
         customSystemPrompt = promptCoordinator.customSystemPrompt
         warnCloudSpeechFallback = privacyCoordinator.warnCloudSpeechFallback
         toolSettings = dropStaleWorkspace(SpokeTools.read(prefs))
@@ -1111,6 +1118,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun updateIncludeTime(enabled: Boolean) {
         includeTime = enabled
         prefs.edit().putBoolean(PromptCoordinator.INCLUDE_TIME, enabled).apply()
+    }
+    fun updateVerboseTranscript(enabled: Boolean) {
+        verboseTranscript = enabled
+        prefs.edit().putBoolean(TRANSCRIPT_VERBOSE, enabled).apply()
+    }
+    fun updateExpandThinking(enabled: Boolean) {
+        expandThinking = enabled
+        prefs.edit().putBoolean(THINKING_EXPANDED, enabled).apply()
     }
     fun updateCustomSystemPrompt(prompt: String) {
         promptCoordinator.updateCustomSystemPrompt(prompt)

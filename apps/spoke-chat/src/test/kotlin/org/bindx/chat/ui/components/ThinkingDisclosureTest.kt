@@ -7,39 +7,17 @@ import org.junit.Test
 
 class ThinkingDisclosureTest {
     @Test
-    fun staysOpenWhileThinking() {
-        val start = initialThinkingDisclosure(isGenerating = true, answer = "")
-        assertTrue(start.expanded)
-        assertFalse(start.collapsedAfterAnswer)
-        assertTrue(start.onFrame(isGenerating = true, answer = "").expanded)
+    fun expandByDefaultStartsOpenAndStaysOpen() {
+        val open = initialThinkingDisclosure(expandByDefault = true)
+        assertTrue(open.expanded)
+        assertTrue(open.toggle().let { it.expanded.not() })
     }
 
     @Test
-    fun collapsesWhenTheAnswerStarts() {
-        val thinking = initialThinkingDisclosure(isGenerating = true, answer = "")
-        val answered = thinking.onFrame(isGenerating = true, answer = "Hello")
-        assertFalse(answered.expanded)
-        assertTrue(answered.collapsedAfterAnswer)
-        val more = answered.onFrame(isGenerating = true, answer = "Hello there")
-        assertFalse(more.expanded)
-    }
-
-    @Test
-    fun tapAfterCollapseStaysOpenAsTokensContinue() {
-        val collapsed = initialThinkingDisclosure(isGenerating = true, answer = "")
-            .onFrame(isGenerating = true, answer = "Hi")
-        val opened = collapsed.toggle()
-        assertTrue(opened.expanded)
-        assertTrue(opened.onFrame(isGenerating = true, answer = "Hi there").expanded)
-    }
-
-    @Test
-    fun finishedMessageStartsCollapsedAndATapOpensIt() {
-        val done = initialThinkingDisclosure(isGenerating = false, answer = "Answer")
-        assertFalse(done.expanded)
-        assertTrue(done.collapsedAfterAnswer)
-        assertTrue(done.toggle().expanded)
-        assertFalse(done.onFrame(isGenerating = false, answer = "Answer").expanded)
+    fun collapseByDefaultStartsClosed() {
+        val shut = initialThinkingDisclosure(expandByDefault = false)
+        assertFalse(shut.expanded)
+        assertTrue(shut.toggle().expanded)
     }
 
     @Test
@@ -47,16 +25,6 @@ class ThinkingDisclosureTest {
         assertFalse(answerHidesThinking(""))
         assertFalse(answerHidesThinking("(Generation stopped)"))
         assertTrue(answerHidesThinking("Hello there\n\n(Generation stopped)"))
-        val open = initialThinkingDisclosure(isGenerating = false, answer = "")
-        assertTrue(open.expanded)
-        assertTrue(open.onFrame(isGenerating = false, answer = "").expanded)
-    }
-
-    @Test
-    fun aClosedBlockReopensWhileThinkingIsStillRunning() {
-        val shut = initialThinkingDisclosure(isGenerating = true, answer = "").toggle()
-        assertFalse(shut.expanded)
-        assertTrue(shut.onFrame(isGenerating = true, answer = "").expanded)
     }
 
     @Test
