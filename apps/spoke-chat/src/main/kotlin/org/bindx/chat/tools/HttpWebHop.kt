@@ -32,8 +32,14 @@ internal object HttpWebHop : WebHop {
             val status = conn.responseCode
             val location = conn.getHeaderField("Location")
             val type = conn.contentType.orEmpty()
+            val contentBytes = conn.contentLengthLong
             if (call.method == "HEAD" || status in 300..399) {
-                return WebHopResult(status = status, contentType = type, location = location)
+                return WebHopResult(
+                    status = status,
+                    contentType = type,
+                    location = location,
+                    contentBytes = contentBytes,
+                )
             }
             val stream = if (status >= 400) conn.errorStream else conn.inputStream
             if (stream == null) return WebHopResult(status = status, contentType = type, location = location)
@@ -46,6 +52,7 @@ internal object HttpWebHop : WebHop {
                     body = filtered.html,
                     location = location,
                     truncated = filtered.truncated,
+                    contentBytes = contentBytes,
                 )
             } else {
                 val capped = readCapped(stream, call.cancelled, WebTools.DOWNLOAD_CAP)
@@ -55,6 +62,7 @@ internal object HttpWebHop : WebHop {
                     body = String(capped.bytes, charset),
                     location = location,
                     truncated = capped.truncated,
+                    contentBytes = contentBytes,
                 )
             }
             return read

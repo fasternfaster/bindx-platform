@@ -15,19 +15,23 @@ import com.tom_roush.pdfbox.text.TextPosition
  * Spaces and the link lines do not count. The page is not rendered.
  * Encrypted PDFs fail here: BouncyCastle is not packaged.
  */
+/** Extracted PDF text and the line count taken while it was converted. */
+internal data class PdfDocument(val text: String, val lineCount: Int)
+
 internal object PdfText {
     /** Fewer characters than this, ignoring spaces, and the page heading says `(scan)`. */
     private const val SCAN_BODY_CHARS = 5
 
-    fun extract(bytes: ByteArray): String {
+    fun extract(bytes: ByteArray): PdfDocument {
         PDDocument.load(bytes).use { document ->
             val count = document.numberOfPages
-            if (count == 0) return ""
+            if (count == 0) return PdfDocument("", 0)
             val pages = ArrayList<String>(count)
             for (index in 0 until count) {
                 pages.add(pageText(document, document.getPage(index), index + 1))
             }
-            return pages.joinToString("\n")
+            val text = pages.joinToString("\n")
+            return PdfDocument(text, DocumentText.linesOf(text).size)
         }
     }
 

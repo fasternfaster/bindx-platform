@@ -31,7 +31,7 @@ internal object DocumentPrompt {
             val text = library.text(id)
             val lines = if (text == null) emptyList() else DocumentText.linesOf(text)
             val count = if (text == null) att.lineCount else lines.size
-            val index = DocumentText.indexLine(id, att.name, count)
+            val index = DocumentText.indexLine(id, att.name, count, att.sizeBytes)
             if (pasteConverted) {
                 parts.add(if (text == null) index else converted(att.name, text))
                 continue
@@ -91,7 +91,8 @@ internal object DocumentTools {
         } else {
             DocumentText.range(lines, offset, limit.coerceAtMost(limits.readLines), limits.readChars)
         }
-        val header = DocumentText.header(id, page.start, page.end, lines.size)
+        val bytes = documents?.library?.sourceBytes(id) ?: -1L
+        val header = DocumentText.header(id, page.start, page.end, lines.size, bytes)
         return ToolRun(header + "\n" + page.text, error = false)
     }
 
@@ -108,7 +109,7 @@ internal object DocumentTools {
             return ToolRun("No line contains \"${ToolRoundText.oneLine(query)}\".", error = false)
         }
         val linesOut = ArrayList(found.hits)
-        if (found.extra > 0) linesOut.add("More lines match.")
+        if (found.extra > 0) linesOut.add(DocumentText.moreMatches(found.extra))
         return ToolRun(linesOut.joinToString("\n"), error = false)
     }
 

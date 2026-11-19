@@ -161,6 +161,8 @@ class DocumentToolsTest {
             val lines = store.write("doc-1", DocumentKind.PDF, samplePdf())
             val text = store.text("doc-1").orEmpty()
             assertTrue(lines > 1)
+            assertEquals(lines, store.cachedLineCount("doc-1"))
+            assertEquals(samplePdf().size.toLong(), store.sourceBytes("doc-1"))
             assertTrue(text.contains("# Page 1"))
             assertTrue(text.contains("# Page 2"))
             assertFalse(text.contains("(scan)"))
@@ -294,6 +296,10 @@ class DocumentToolsTest {
         assertEquals("[doc-1 — My Notes.md, 1 line]", DocumentText.indexLine("doc-1", "My\nNotes.md", 1))
         assertEquals("[doc-1 — empty.md, 0 lines]", DocumentText.indexLine("doc-1", "empty.md", 0))
         assertEquals("[doc-1 — notes.md, 2 lines]", DocumentText.indexLine("doc-1", "notes.md", 2))
+        assertEquals(
+            "[doc-1 — notes.md, 2 lines, 40 bytes]",
+            DocumentText.indexLine("doc-1", "notes.md", 2, 40),
+        )
     }
 
     @Test
@@ -606,14 +612,14 @@ class DocumentToolsTest {
         val hits = (1..9).joinToString("\n") { "cat $it" }
         val many = search(id, hits, """{"doc_id":"$id","query":"CAT"}""")
         assertFalse(many.error)
-        assertTrue(many.text.endsWith("More lines match."))
-        assertEquals(8, many.text.lineSequence().count { it.startsWith("1") || it.contains(": cat") })
+        assertTrue(many.text.endsWith("1 more line matches."))
+        assertEquals(8, many.text.lineSequence().count { it.contains(": cat") })
         assertFalse(many.text.contains("\n9:"))
         val none = search(id, "alpha", """{"doc_id":"$id","query":"zeta"}""")
         assertFalse(none.error)
         assertEquals("No line contains \"zeta\".", none.text)
         val small = search(id, hits, """{"doc_id":"$id","query":"cat"}""", 8_192)
-        assertTrue(small.text.endsWith("More lines match."))
+        assertTrue(small.text.endsWith("5 more lines match."))
         assertEquals(4, small.text.lineSequence().count { it.contains(": cat") })
     }
 
@@ -679,7 +685,11 @@ class DocumentToolsTest {
             val id = "doc-1"
             val bytes = "a\u0000b\r\nc".toByteArray(Charsets.UTF_8)
             assertEquals(2, store.write(id, DocumentKind.TEXT, bytes))
+            assertEquals(2, store.cachedLineCount(id))
+            assertEquals(bytes.size.toLong(), store.sourceBytes(id))
             assertEquals("ab\nc", store.text(id))
+            val read = DocumentTools.read("""{"doc_id":"$id"}""", ChatDocuments(setOf(id), store), 0)
+            assertEquals("[$id — lines 1–2 of 2, ${bytes.size} bytes]\nab\nc", read.text)
             assertTrue(store.exists(id))
             val source = File(root, "attachments/docs/$id/source")
             assertTrue(source.readBytes().contentEquals(bytes))

@@ -246,6 +246,33 @@ class WebToolsTest {
     }
 
     @Test
+    fun openPageShowsTheContentLengthWhenTheServerSendsIt() {
+        val root = Files.createTempDirectory("spoke-sized-page").toFile()
+        val pages = PageCache(root)
+        val hop = ScriptHop {
+            WebHopResult(status = 200, contentType = "text/plain", body = "hello page", contentBytes = 9000)
+        }
+        val ran = WebTools.openPage(
+            "https://example.com/sized",
+            hop,
+            cancelled = { false },
+            pages = pages,
+            chatId = "chat-1",
+        )
+        assertFalse(ran.error)
+        assertTrue(ran.text.contains("Size: 9000 bytes"))
+        assertTrue(ran.text.contains("Lines: 1"))
+        val again = WebTools.readPage(
+            """{"url":"https://example.com/sized"}""",
+            pages,
+            "chat-1",
+            java.time.ZonedDateTime.now(),
+            0,
+        )
+        assertTrue(again.text.contains("9000 bytes"))
+    }
+
+    @Test
     fun chatCompletionUrlsAreRefusedOnAPublicHostAndALanHost() {
         val secret = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:streamGenerateContent?key=SECRET"
         val blocked = listOf(
@@ -583,7 +610,7 @@ class WebToolsTest {
         )
         assertFalse(hits.error)
         assertEquals(8, hits.text.lineSequence().count { it.startsWith("tide").not() && it.contains(": tide") })
-        assertTrue(hits.text.contains("More lines match."))
+        assertTrue(hits.text.contains("2 more lines match."))
         val fewer = WebTools.searchPage(
             """{"url":"https://example.com/tides","query":"tide"}""",
             pages,
@@ -592,7 +619,7 @@ class WebToolsTest {
             8_192,
         )
         assertEquals(4, fewer.text.lineSequence().count { it.contains(": tide") })
-        assertTrue(fewer.text.contains("More lines match."))
+        assertTrue(fewer.text.contains("6 more lines match."))
         val miss = WebTools.searchPage(
             """{"url":"https://example.com/tides","query":"absent"}""",
             pages,

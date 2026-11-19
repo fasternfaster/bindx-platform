@@ -65,7 +65,15 @@ internal object WorkspaceTools {
                         if (text.body.isEmpty()) {
                             return@guard ToolRun("[${canonical(path)} \u2014 empty file]", error = false)
                         }
-                        pageOf(path, text.body, offset, maxLines, text.cut, budget.textChars)
+                        pageOf(
+                            path,
+                            text.body,
+                            offset,
+                            maxLines,
+                            text.cut,
+                            budget.textChars,
+                            located.entry.byteLength(),
+                        )
                     }
                 }
             }
@@ -131,7 +139,7 @@ internal object WorkspaceTools {
                 error = false,
             )
         }
-        if (extra > 0) hits.add("More lines match. Narrow the words.")
+        if (extra > 0) hits.add(DocumentText.moreMatches(extra) + " Narrow the words.")
         if (stopped) hits.add("Stopped after $SEARCH_FILES files.")
         ToolRun(clipResult(hits.joinToString("\n"), budget.textChars), error = false)
     }
@@ -345,13 +353,14 @@ internal object WorkspaceTools {
         maxLines: Int?,
         sourceCut: Boolean,
         cap: Int,
+        byteCount: Long,
     ): ToolRun {
         val raw = text.split('\n')
         val lines = if (text.endsWith('\n') && raw.last().isEmpty()) raw.dropLast(1) else raw
         val start = offset.coerceAtLeast(1)
         if (start > lines.size) {
             val message = if (sourceCut) {
-                "This read stops at line ${lines.size}. The file is longer than $READ_BYTES bytes."
+                pastTheRead(lines.size, byteCount)
             } else {
                 "That file ends before line $start."
             }
@@ -376,13 +385,22 @@ internal object WorkspaceTools {
             index++
         }
         val end = index
-        val header = "[${canonical(path)} \u2014 lines $start\u2013$end of ${lines.size}]"
+        val header = DocumentText.header(canonical(path), start, end, lines.size, byteCount)
         val note = if (index >= lines.size && sourceCut) {
-            "\n\nThis read stops at line ${lines.size}. The file is longer than $READ_BYTES bytes."
+            "\n\n" + pastTheRead(lines.size, byteCount)
         } else {
             ""
         }
         return ToolRun(header + "\n" + body.toString() + note, error = false)
+    }
+
+    private fun pastTheRead(lines: Int, byteCount: Long): String {
+        val size = if (byteCount > 0L) {
+            " The file is $byteCount bytes."
+        } else {
+            " The file is longer than $READ_BYTES bytes."
+        }
+        return "This read stops at line $lines.$size This read kept the first $READ_BYTES bytes."
     }
 
     /** A positive JSON integer, or [ArgInt.Absent] when the field is missing. */
@@ -396,7 +414,7 @@ internal object WorkspaceTools {
     private data class PassageMatch(val text: String, val replacement: String, val count: Int)
 
     /** A copied read_file range header. The dashes are the header's em dash and en dash. */
-    private val RANGE_HEADER = Regex("^\\[.+ \u2014 lines \\d+\u2013\\d+ of \\d+]\\r?\\n")
+    private val RANGE_HEADER = Regex("^\\[.+ \u2014 lines \\d+\u2013\\d+ of \\d+(?:, \\d+ bytes)?]\\r?\\n")
 
     /** `N|text`, `N: text`, or a tab after the number. Blank lines are allowed around these. */
     private val LINE_PREFIX = Regex("""^\s*\d+(\||:\s|\t)""")

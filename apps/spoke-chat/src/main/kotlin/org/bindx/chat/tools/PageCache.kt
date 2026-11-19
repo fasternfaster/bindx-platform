@@ -44,8 +44,9 @@ internal class PageCache(
         text: String,
         fetchedAt: Long,
         cut: Boolean,
+        bytes: Long = -1L,
     ): Page {
-        val page = Page(finalUrl, title, fetchedAt, fetchedAt, cut, text)
+        val page = Page(finalUrl, title, fetchedAt, fetchedAt, cut, text, bytes)
         val hash = hash(finalUrl)
         val file = File(pages, "$hash.txt")
         writeFile(file, page)
@@ -104,7 +105,8 @@ internal class PageCache(
         file.parentFile?.mkdirs()
         val url = page.url.replace("\n", "").replace("\r", "")
         val title = page.title.replace("\n", " ").replace("\r", " ")
-        val cut = if (page.cut) "1" else "0"
+        val flag = if (page.cut) "1" else "0"
+        val cut = if (page.bytes >= 0L) "$flag:${page.bytes}" else flag
         val text = page.text.replace("\u0000", "")
         file.writeText("$url\n$title\n${page.fetchedAt}\n${page.readAt}\n$cut\n\n$text", Charsets.UTF_8)
     }
@@ -115,13 +117,16 @@ internal class PageCache(
         if (parts.size < 6) return null
         val fetched = parts[2].toLongOrNull() ?: return null
         val read = parts[3].toLongOrNull() ?: return null
+        val cutRaw = parts[4]
+        val bytes = cutRaw.substringAfter(':', "").toLongOrNull() ?: -1L
         return Page(
             url = parts[0],
             title = parts[1],
             fetchedAt = fetched,
             readAt = read,
-            cut = parts[4] == "1",
+            cut = cutRaw.substringBefore(':') == "1",
             text = parts[5].removePrefix("\n"),
+            bytes = bytes,
         )
     }
 
@@ -137,6 +142,8 @@ internal class PageCache(
         val readAt: Long,
         val cut: Boolean,
         val text: String,
+        /** Content-Length when the server sent one. Negative when it did not. */
+        val bytes: Long = -1L,
     )
 
     internal sealed class Lookup {

@@ -60,10 +60,17 @@ internal object DocumentText {
         return if (text.endsWith('\n') && raw.last().isEmpty()) raw.dropLast(1) else raw
     }
 
-    fun indexLine(docId: String, name: String, lineCount: Int): String {
+    fun indexLine(docId: String, name: String, lineCount: Int, byteCount: Long = 0L): String {
         val label = name.replace(Regex("""\s+"""), " ").trim().ifEmpty { "document" }
         val noun = if (lineCount == 1) "line" else "lines"
-        return "[$docId \u2014 $label, $lineCount $noun]"
+        val size = if (byteCount > 0L) ", $byteCount bytes" else ""
+        return "[$docId \u2014 $label, $lineCount $noun$size]"
+    }
+
+    /** Hits past the cap. [extra] is the number already counted and left out. */
+    fun moreMatches(extra: Int): String {
+        val noun = if (extra == 1) "line matches" else "lines match"
+        return "$extra more $noun."
     }
 
     /**
@@ -79,8 +86,10 @@ internal object DocumentText {
         return take(lines, startLine, maxLines, maxChars, stopAtHeading = false)
     }
 
-    fun header(docId: String, start: Int, end: Int, total: Int): String =
-        "[$docId \u2014 lines $start\u2013$end of $total]"
+    fun header(docId: String, start: Int, end: Int, total: Int, byteCount: Long = -1L): String {
+        val size = if (byteCount > 0L) ", $byteCount bytes" else ""
+        return "[$docId \u2014 lines $start\u2013$end of $total$size]"
+    }
 
     fun emptyHeader(docId: String): String = "[$docId \u2014 empty file]"
 

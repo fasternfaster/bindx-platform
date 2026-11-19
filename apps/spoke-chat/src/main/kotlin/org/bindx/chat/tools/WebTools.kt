@@ -32,6 +32,8 @@ internal data class WebHopResult(
     val location: String? = null,
     val truncated: Boolean = false,
     val failure: String? = null,
+    /** Response Content-Length when the server sent one. Negative when it did not. */
+    val contentBytes: Long = -1L,
 )
 
 internal data class WebFetched(
@@ -41,6 +43,8 @@ internal data class WebFetched(
     val truncated: Boolean = false,
     val failure: String? = null,
     val url: String = "",
+    /** Response Content-Length when the server sent one. Negative when it did not. */
+    val contentBytes: Long = -1L,
 )
 
 /** One hop. Production opens a socket. Tests return a scripted result. */
@@ -156,6 +160,7 @@ internal object WebExchange {
                 body = result.body,
                 truncated = result.truncated,
                 url = current.url,
+                contentBytes = result.contentBytes,
             )
         }
     }
@@ -538,7 +543,7 @@ internal object WebTools {
             "No line contains \"${ToolRoundText.oneLine(query)}\"."
         } else {
             val lines = ArrayList(found.hits)
-            if (found.extra > 0) lines.add("More lines match.")
+            if (found.extra > 0) lines.add(DocumentText.moreMatches(found.extra))
             lines.joinToString("\n")
         }
         return ToolRun(withFetched(page, now, body), error = false)
@@ -577,7 +582,7 @@ internal object WebTools {
         } else {
             DocumentText.range(lines, offset, maxLines.coerceAtMost(limits.readLines), limits.readChars)
         }
-        val header = DocumentText.header(page.url, span.start, span.end, lines.size)
+        val header = DocumentText.header(page.url, span.start, span.end, lines.size, page.bytes)
         return ToolRun(withFetched(page, now, header + "\n" + span.text), error = false)
     }
 
@@ -770,9 +775,26 @@ internal object WebTools {
         val title = titleOf(text)
         val fetchedAt = now.toInstant().toEpochMilli()
         val page = if (pages != null && chatId.isNotBlank()) {
-            pages.store(chatId, requested, finalUrl, title, text, fetchedAt, fetched.truncated)
+            pages.store(
+                chatId,
+                requested,
+                finalUrl,
+                title,
+                text,
+                fetchedAt,
+                fetched.truncated,
+                fetched.contentBytes,
+            )
         } else {
-            PageCache.Page(finalUrl, title, fetchedAt, fetchedAt, fetched.truncated, text)
+            PageCache.Page(
+                finalUrl,
+                title,
+                fetchedAt,
+                fetchedAt,
+                fetched.truncated,
+                text,
+                fetched.contentBytes,
+            )
         }
         return FetchedPage.Ready(page)
     }
@@ -799,6 +821,9 @@ internal object WebTools {
         return buildString {
             append("Title: ").append(page.title).append('\n')
             append("Lines: ").append(lines.size).append('\n')
+            if (page.bytes > 0L) {
+                append("Size: ").append(page.bytes).append(" bytes\n")
+            }
             append("Fetched: ").append(format(page.fetchedAt, now)).append('\n')
             append("refresh true downloads this page again.\n")
             append("Headings:\n")

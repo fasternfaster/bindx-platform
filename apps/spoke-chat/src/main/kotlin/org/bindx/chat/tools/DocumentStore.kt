@@ -6,6 +6,9 @@ import java.io.File
 internal fun interface DocumentLibrary {
     fun text(docId: String): String?
 
+    /** Source file length. Negative when this library does not know it. */
+    fun sourceBytes(docId: String): Long = -1L
+
     companion object {
         val EMPTY: DocumentLibrary = DocumentLibrary { null }
     }
@@ -26,17 +29,41 @@ internal class DocumentStore(filesDir: File) : DocumentLibrary {
         dir.mkdirs()
         try {
             File(dir, SOURCE).writeBytes(bytes)
-            val text = when (kind) {
-                DocumentKind.DOCX -> DocxText.extract(bytes, File(dir, IMAGES))
-                DocumentKind.PDF -> PdfText.extract(bytes)
-                else -> DocumentText.extract(kind, bytes)
+            val text: String
+            val lineCount: Int
+            if (kind == DocumentKind.PDF) {
+                val pdf = PdfText.extract(bytes)
+                text = pdf.text
+                lineCount = pdf.lineCount
+            } else {
+                text = when (kind) {
+                    DocumentKind.DOCX -> DocxText.extract(bytes, File(dir, IMAGES))
+                    else -> DocumentText.extract(kind, bytes)
+                }
+                lineCount = DocumentText.linesOf(text).size
             }
             File(dir, TEXT).writeText(text, Charsets.UTF_8)
-            return DocumentText.linesOf(text).size
+            File(dir, LINES).writeText(lineCount.toString(), Charsets.UTF_8)
+            return lineCount
         } catch (e: Exception) {
             dir.deleteRecursively()
             throw e
         }
+    }
+
+    override fun sourceBytes(docId: String): Long {
+        val dir = folderOrNull(docId) ?: return -1L
+        val file = File(dir, SOURCE)
+        if (!file.isFile) return -1L
+        return file.length()
+    }
+
+    /** Line count written beside the text at conversion. Negative when it was not cached. */
+    fun cachedLineCount(docId: String): Int {
+        val dir = folderOrNull(docId) ?: return -1
+        val file = File(dir, LINES)
+        if (!file.isFile) return -1
+        return file.readText(Charsets.UTF_8).trim().toIntOrNull() ?: -1
     }
 
     override fun text(docId: String): String? {
@@ -74,6 +101,7 @@ internal class DocumentStore(filesDir: File) : DocumentLibrary {
     companion object {
         private const val SOURCE = "source"
         private const val TEXT = "text.txt"
+        private const val LINES = "lines"
         private const val IMAGES = "images"
         private val SAFE = Regex("[A-Za-z0-9-]{1,80}")
     }

@@ -49,7 +49,7 @@ class WorkspaceToolsTest {
         file(root, "long.txt", "x".repeat(WorkspaceTools.READ_CAP + 1))
         val cut = WorkspaceTools.read(root, """{"path":"long.txt"}""")
         assertFalse(cut.error)
-        val longHeader = rangeHeader("long.txt", 1, 1, 1)
+        val longHeader = rangeHeader("long.txt", 1, 1, 1, WorkspaceTools.READ_CAP + 1)
         assertTrue(cut.text.startsWith(longHeader + "\n"))
         assertEquals("x".repeat(WorkspaceTools.READ_CAP), cut.text.removePrefix(longHeader + "\n"))
         assertFalse(cut.text.contains("1|"))
@@ -65,10 +65,11 @@ class WorkspaceToolsTest {
         file(root, "note.txt", "alpha\nbeta\ngamma\n")
         val start = WorkspaceTools.read(root, """{"path":"note.txt"}""")
         assertFalse(start.error)
-        assertEquals(rangeHeader("note.txt", 1, 3, 3) + "\nalpha\nbeta\ngamma", start.text)
+        val noteBytes = "alpha\nbeta\ngamma\n".toByteArray(Charsets.UTF_8).size
+        assertEquals(rangeHeader("note.txt", 1, 3, 3, noteBytes) + "\nalpha\nbeta\ngamma", start.text)
         val page = WorkspaceTools.read(root, """{"path":"note.txt","offset_line":2,"max_lines":1}""")
         assertFalse(page.error)
-        assertEquals(rangeHeader("note.txt", 2, 2, 3) + "\nbeta", page.text)
+        assertEquals(rangeHeader("note.txt", 2, 2, 3, noteBytes) + "\nbeta", page.text)
         file(root, "empty.txt", "")
         val empty = WorkspaceTools.read(root, """{"path":"empty.txt"}""")
         assertFalse(empty.error)
@@ -90,7 +91,8 @@ class WorkspaceToolsTest {
         val beyond = WorkspaceTools.read(root, """{"path":"huge.txt","offset_line":2}""")
         assertFalse(beyond.error)
         assertEquals(
-            "This read stops at line 1. The file is longer than ${WorkspaceTools.READ_BYTES} bytes.",
+            "This read stops at line 1. The file is ${WorkspaceTools.READ_BYTES + 1} bytes. " +
+                "This read kept the first ${WorkspaceTools.READ_BYTES} bytes.",
             beyond.text,
         )
     }
@@ -134,7 +136,7 @@ class WorkspaceToolsTest {
             ToolTurnContext(workspace = root, contextTokens = 8_192),
         )
         assertFalse(short.error)
-        assertTrue(short.text.startsWith("[long.txt \u2014 lines 1\u20131 of 1]\n"))
+        assertTrue(short.text.startsWith("[long.txt \u2014 lines 1\u20131 of 1, 30000 bytes]\n"))
         assertEquals(6_000, pageBody(short.text).length)
 
         file(root, "hits.txt", (1..20).joinToString("\n") { "needle $it" })
@@ -142,7 +144,7 @@ class WorkspaceToolsTest {
         assertEquals(WorkspaceTools.SEARCH_HITS, all.text.lineSequence().count { it.startsWith("hits.txt:") })
         val fewer = WorkspaceTools.search(root, """{"query":"needle"}""", ResultCaps.forWindow(8_192))
         assertEquals(4, fewer.text.lineSequence().count { it.startsWith("hits.txt:") })
-        assertTrue(fewer.text.contains("More lines match."))
+        assertTrue(fewer.text.contains("16 more lines match."))
     }
 
     @Test
@@ -316,7 +318,7 @@ class WorkspaceToolsTest {
         val root = folder("root")
         val notes = root.subdir("notes")
         val note = file(notes, "today.txt", "alpha\nbeta")
-        val header = rangeHeader("notes/today.txt", 1, 2, 2)
+        val header = rangeHeader("notes/today.txt", 1, 2, 2, "alpha\nbeta".toByteArray(Charsets.UTF_8).size)
         val copied = WorkspaceTools.proposeEdit(
             root,
             JSONObject()
@@ -350,19 +352,20 @@ class WorkspaceToolsTest {
     fun readStopsOnAFullLineUnlessThePageWouldOtherwiseBeEmpty() {
         val root = folder("root")
         file(root, "page.txt", "12345\n67890\nabcde")
+        val pageBytes = "12345\n67890\nabcde".toByteArray(Charsets.UTF_8).size
         val two = ResultCaps.Budget(textChars = 11, pageChars = 11, searchHits = 1, webSnippets = 1)
         assertEquals(
-            rangeHeader("page.txt", 1, 2, 3) + "\n12345\n67890",
+            rangeHeader("page.txt", 1, 2, 3, pageBytes) + "\n12345\n67890",
             WorkspaceTools.read(root, """{"path":"page.txt"}""", two).text,
         )
         val exact = two.copy(textChars = 5)
         assertEquals(
-            rangeHeader("page.txt", 1, 1, 3) + "\n12345",
+            rangeHeader("page.txt", 1, 1, 3, pageBytes) + "\n12345",
             WorkspaceTools.read(root, """{"path":"page.txt"}""", exact).text,
         )
         val partial = two.copy(textChars = 3)
         assertEquals(
-            rangeHeader("page.txt", 1, 1, 3) + "\n123",
+            rangeHeader("page.txt", 1, 1, 3, pageBytes) + "\n123",
             WorkspaceTools.read(root, """{"path":"page.txt"}""", partial).text,
         )
     }
@@ -474,8 +477,8 @@ class WorkspaceToolsTest {
     private fun names(settings: SpokeToolSettings): List<String> =
         SpokeTools.offered(settings, templateSupportsTools = true).map { it.functionName }
 
-    private fun rangeHeader(path: String, start: Int, end: Int, total: Int): String =
-        "[$path \u2014 lines $start\u2013$end of $total]"
+    private fun rangeHeader(path: String, start: Int, end: Int, total: Int, bytes: Int): String =
+        "[$path \u2014 lines $start\u2013$end of $total, $bytes bytes]"
 
     private fun pageBody(text: String): String = text.substringAfter("\n")
 
