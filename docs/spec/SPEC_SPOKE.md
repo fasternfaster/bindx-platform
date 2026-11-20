@@ -404,9 +404,9 @@ The toolbox shows when tools are enabled and the selected text model cannot call
 
 ## SPOKE-16 Spoke Skills
 ###### req-spoke-16
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-16) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-16) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Skills run in Spoke on the existing tool loop. They do not run in the daemon. Settings has a Skills tab for add, edit, and remove.
+**Notes:** Shipped 2026-11-19. SpokeSkillsCrudTest passed 5/0. Screens were not opened.
 **Summary:** Skills tab in Spoke settings
 Spoke Chat settings has a Skills tab. A skill is a package the tool loop can offer. The guide and the settings skill are rows on that tab, with any skill the user adds.
 *   **Skills ([`SPOKE-16`](#req-spoke-16)):** Spoke Chat settings has a Skills tab beside the other settings tabs. A skill has a name, a short description, and the text or actions it contributes. The user can add a skill, edit those fields, and remove a skill. Spoke offers an enabled skill through the same tool loop as the other tools. The daemon does not load or run a skill ([`ENG-10.4`](SPEC_ENG.md#req-eng-10-4), [`SEC-01`](SPEC_SEC.md#req-sec-01)).

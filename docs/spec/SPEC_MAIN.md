@@ -187,7 +187,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   [`SPOKE-13`](SPEC_SPOKE.md#req-spoke-13) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-13): Compact switch. One short track for every on/off control. Off is slate. On is the Inspector session-badge cyan. Visual only.
 *   [`SPOKE-14`](SPEC_SPOKE.md#req-spoke-14) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-14): Load-ahead plan. Which packs Spoke asks the Hub to load, in what order, and when a reply outranks a warm-up. The load itself is IPC-01.10.
 *   [`SPOKE-15`](SPEC_SPOKE.md#req-spoke-15) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-15): Toolbox indication when tools are enabled and the selected model cannot call tools. The tool icon on the card is [`AST-05.4.3`](SPEC_AST.md#req-ast-05-4-3).
-*   [`SPOKE-16`](SPEC_SPOKE.md#req-spoke-16) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-16): Spoke skills on the tool loop. The guide explains Spoke Chat and BindX. The settings skill reads and writes Spoke Chat settings.
+*   [`SPOKE-16`](SPEC_SPOKE.md#req-spoke-16) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-16): Spoke skills on the tool loop. The guide explains Spoke Chat and BindX. The settings skill reads and writes Spoke Chat settings.
 *   [`SPOKE-17`](SPEC_SPOKE.md#req-spoke-17) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-17): MCP server connections in Spoke Chat. The daemon does not open the socket. A Termux loopback script is the connection test.
 
 ### Domain: Multi-Level Conversation Inspector & Observability (`INSP`)

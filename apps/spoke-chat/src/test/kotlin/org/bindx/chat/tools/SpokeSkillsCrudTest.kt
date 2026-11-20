@@ -1,0 +1,488 @@
+package org.bindx.chat.tools
+
+import android.app.Activity
+import android.content.SharedPreferences
+import java.io.File
+import java.util.ArrayDeque
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
+import org.bindx.chat.data.ConversationTree
+import org.bindx.chat.ui.components.ModelOption
+import org.bindx.chat.viewmodel.InferenceCoordinator
+import org.bindx.client.BindXClient
+import org.bindx.client.InferenceEvent
+import org.bindx.core.IBindXService
+import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceStats
+import org.bindx.core.Modality
+import org.bindx.runtime.common.ui.ToolCallCapability
+import org.bindx.runtime.common.ui.ToolCallFact
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class SpokeSkillsCrudTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private class FakeEditor(
+        private val storage: MutableMap<String, Any?>,
+    ) : SharedPreferences.Editor {
+        private val pending = LinkedHashMap<String, Any?>()
+        private var clearAll = false
+
+        override fun putString(key: String, value: String?): SharedPreferences.Editor {
+            pending[key] = value
+            return this
+        }
+
+        override fun putStringSet(key: String, values: MutableSet<String>?): SharedPreferences.Editor {
+            pending[key] = values?.toMutableSet()
+            return this
+        }
+
+        override fun putInt(key: String, value: Int): SharedPreferences.Editor {
+            pending[key] = value
+            return this
+        }
+
+        override fun putLong(key: String, value: Long): SharedPreferences.Editor {
+            pending[key] = value
+            return this
+        }
+
+        override fun putFloat(key: String, value: Float): SharedPreferences.Editor {
+            pending[key] = value
+            return this
+        }
+
+        override fun putBoolean(key: String, value: Boolean): SharedPreferences.Editor {
+            pending[key] = value
+            return this
+        }
+
+        override fun remove(key: String): SharedPreferences.Editor {
+            pending[key] = null
+            return this
+        }
+
+        override fun clear(): SharedPreferences.Editor {
+            clearAll = true
+            pending.clear()
+            return this
+        }
+
+        override fun commit(): Boolean {
+            apply()
+            return true
+        }
+
+        override fun apply() {
+            if (clearAll) storage.clear()
+            pending.forEach { (key, value) ->
+                if (value == null) storage.remove(key) else storage[key] = value
+            }
+            pending.clear()
+            clearAll = false
+        }
+    }
+
+    private class FakeSharedPreferences : SharedPreferences {
+        val map = LinkedHashMap<String, Any?>()
+
+        override fun getAll(): MutableMap<String, *> = LinkedHashMap(map)
+
+        override fun getString(key: String?, defValue: String?): String? =
+            (map[key] as? String) ?: defValue
+
+        @Suppress("UNCHECKED_CAST")
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+            (map[key] as? MutableSet<String>) ?: defValues
+
+        override fun getInt(key: String?, defValue: Int): Int =
+            (map[key] as? Int) ?: defValue
+
+        override fun getLong(key: String?, defValue: Long): Long =
+            (map[key] as? Long) ?: defValue
+
+        override fun getFloat(key: String?, defValue: Float): Float =
+            (map[key] as? Float) ?: defValue
+
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean =
+            (map[key] as? Boolean) ?: defValue
+
+        override fun contains(key: String?): Boolean = map.containsKey(key)
+
+        override fun edit(): SharedPreferences.Editor = FakeEditor(map)
+
+        override fun registerOnSharedPreferenceChangeListener(
+            listener: SharedPreferences.OnSharedPreferenceChangeListener?,
+        ) = Unit
+
+        override fun unregisterOnSharedPreferenceChangeListener(
+            listener: SharedPreferences.OnSharedPreferenceChangeListener?,
+        ) = Unit
+    }
+
+    @Test
+    fun addCustomSkillValidatesFieldsAvoidsCollisionsAndPersists() {
+        val prefs = FakeSharedPreferences()
+        val initial = SpokeSkills.read(prefs)
+
+        val blankName = SpokeSkills.addCustomSkill(initial, "   ", "Desc", "Body")
+        assertTrue(blankName.isFailure)
+        assertTrue(blankName.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(blankName.exceptionOrNull()?.message.orEmpty().contains("name", ignoreCase = true))
+
+        val blankDesc = SpokeSkills.addCustomSkill(initial, "Notes", "\t", "Body")
+        assertTrue(blankDesc.isFailure)
+        assertTrue(blankDesc.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(blankDesc.exceptionOrNull()?.message.orEmpty().contains("description", ignoreCase = true))
+
+        val blankBody = SpokeSkills.addCustomSkill(initial, "Notes", "Desc", "  \n ")
+        assertTrue(blankBody.isFailure)
+        assertTrue(blankBody.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(blankBody.exceptionOrNull()?.message.orEmpty().contains("text", ignoreCase = true))
+
+        val first = SpokeSkills.addCustomSkill(
+            initial,
+            "  Clock  ",
+            "  Custom time style  ",
+            "  Use 24-hour ISO format.  ",
+        ).getOrThrow()
+        assertEquals(initial.size + 1, first.size)
+        val created1 = first.last()
+        assertTrue(created1.id.startsWith("custom_"))
+        assertEquals("Clock", created1.name)
+        assertEquals("Custom time style", created1.description)
+        assertEquals("Use 24-hour ISO format.", created1.body)
+        assertEquals("clock_2", created1.functionName)
+        assertEquals(SkillKind.CUSTOM, created1.kind)
+        assertTrue(created1.enabled)
+
+        val second = SpokeSkills.addCustomSkill(first, "Clock", "Another", "Another body").getOrThrow()
+        val created2 = second.last()
+        assertNotEquals(created1.id, created2.id)
+        assertEquals("clock_3", created2.functionName)
+
+        val guideClone = SpokeSkills.addCustomSkill(second, "BindX Guide", "Extra guide", "Body").getOrThrow()
+        assertEquals("bindx_guide_2", guideClone.last().functionName)
+
+        SpokeSkills.write(prefs, guideClone)
+        val reloaded = SpokeSkills.read(prefs)
+        assertEquals(guideClone, reloaded)
+    }
+
+    @Test
+    fun updateSkillEditsBuiltInAndCustomSkillsSafely() {
+        val prefs = FakeSharedPreferences()
+        var skills = SpokeSkills.read(prefs)
+        skills = SpokeSkills.addCustomSkill(skills, "Style Guide", "Tone rules", "Write plainly.").getOrThrow()
+        skills = SpokeSkills.addCustomSkill(skills, "Style Guide", "Second", "Be brief.").getOrThrow()
+        val firstCustom = skills[2]
+        val secondCustom = skills[3]
+
+        val missing = SpokeSkills.updateSkill(skills, "does_not_exist", "Name", "Desc", "Body")
+        assertTrue(missing.isFailure)
+        assertTrue(missing.exceptionOrNull() is IllegalArgumentException)
+
+        assertTrue(SpokeSkills.updateSkill(skills, firstCustom.id, "  ", "Desc", "Body").isFailure)
+        assertTrue(SpokeSkills.updateSkill(skills, firstCustom.id, "Name", " ", "Body").isFailure)
+        assertTrue(SpokeSkills.updateSkill(skills, firstCustom.id, "Name", "Desc", " ").isFailure)
+        assertTrue(SpokeSkills.updateSkill(skills, SpokeSkills.GUIDE_SKILL_ID, "Guide", "Desc", "").isFailure)
+
+        // Built-in Guide keeps id, kind, and bindx_guide functionName when renamed.
+        skills = SpokeSkills.updateSkill(
+            skills,
+            SpokeSkills.GUIDE_SKILL_ID,
+            "My Handbook",
+            "Updated handbook",
+            "Custom handbook text.",
+        ).getOrThrow()
+        val editedGuide = skills.first { it.id == SpokeSkills.GUIDE_SKILL_ID }
+        assertEquals(SkillKind.GUIDE, editedGuide.kind)
+        assertEquals(SpokeSkills.GUIDE_FUNCTION_NAME, editedGuide.functionName)
+        assertEquals("My Handbook", editedGuide.name)
+        assertEquals("Updated handbook", editedGuide.description)
+        assertEquals("Custom handbook text.", editedGuide.body)
+
+        // Built-in Settings keeps id, kind, spoke_settings functionName, and permits empty body.
+        skills = SpokeSkills.updateSkill(
+            skills,
+            SpokeSkills.SETTINGS_SKILL_ID,
+            "App Controls",
+            "Updated settings desc",
+            "",
+        ).getOrThrow()
+        val editedSettings = skills.first { it.id == SpokeSkills.SETTINGS_SKILL_ID }
+        assertEquals(SkillKind.SETTINGS, editedSettings.kind)
+        assertEquals(SpokeSkills.SETTINGS_FUNCTION_NAME, editedSettings.functionName)
+        assertEquals("App Controls", editedSettings.name)
+        assertEquals("Updated settings desc", editedSettings.description)
+        assertEquals("", editedSettings.body)
+
+        // Editing custom skill body/description without changing name preserves its functionName.
+        skills = SpokeSkills.updateSkill(
+            skills,
+            secondCustom.id,
+            "Style Guide",
+            "Second edited desc",
+            "Updated body.",
+        ).getOrThrow()
+        assertEquals(
+            "style_guide_2",
+            skills.first { it.id == secondCustom.id }.functionName,
+        )
+
+        // Renaming custom skill updates functionName while avoiding built-in and sibling collisions.
+        skills = SpokeSkills.updateSkill(
+            skills,
+            firstCustom.id,
+            "Calculator",
+            "Math notes",
+            "Show intermediate steps.",
+        ).getOrThrow()
+        assertEquals(
+            "calculator_2",
+            skills.first { it.id == firstCustom.id }.functionName,
+        )
+
+        skills = SpokeSkills.updateSkill(
+            skills,
+            secondCustom.id,
+            "Calculator",
+            "Another math note",
+            "Round to two decimals.",
+        ).getOrThrow()
+        assertEquals(
+            "calculator_3",
+            skills.first { it.id == secondCustom.id }.functionName,
+        )
+    }
+
+    @Test
+    fun removeSkillDeletesBuiltInsAndCustomWithoutReSeeding() {
+        val prefs = FakeSharedPreferences()
+        var skills = SpokeSkills.read(prefs)
+        skills = SpokeSkills.addCustomSkill(skills, "Checklist", "QA checklist", "Check edge cases.").getOrThrow()
+        val customId = skills.last().id
+
+        skills = SpokeSkills.removeSkill(skills, SpokeSkills.GUIDE_SKILL_ID)
+        SpokeSkills.write(prefs, skills)
+        var reloaded = SpokeSkills.read(prefs)
+        assertFalse(reloaded.any { it.id == SpokeSkills.GUIDE_SKILL_ID })
+        assertTrue(reloaded.any { it.id == SpokeSkills.SETTINGS_SKILL_ID })
+        assertTrue(reloaded.any { it.id == customId })
+
+        skills = SpokeSkills.removeSkill(reloaded, SpokeSkills.SETTINGS_SKILL_ID)
+        SpokeSkills.write(prefs, skills)
+        reloaded = SpokeSkills.read(prefs)
+        assertFalse(reloaded.any { it.id == SpokeSkills.GUIDE_SKILL_ID })
+        assertFalse(reloaded.any { it.id == SpokeSkills.SETTINGS_SKILL_ID })
+        assertEquals(listOf(customId), reloaded.map { it.id })
+
+        skills = SpokeSkills.removeSkill(reloaded, customId)
+        SpokeSkills.write(prefs, skills)
+        reloaded = SpokeSkills.read(prefs)
+        assertTrue(reloaded.isEmpty())
+    }
+
+    @Test
+    fun toggleOfferedToolsAndRunSkillHandleCustomSkills() {
+        val prefs = FakeSharedPreferences()
+        var skills = SpokeSkills.read(prefs)
+        val longBody = "Custom instruction sentence. ".repeat(40).trim()
+        skills = SpokeSkills.addCustomSkill(skills, "Project Style", "Coding conventions", longBody).getOrThrow()
+        val custom = skills.last()
+
+        val offeredOn = SpokeSkills.offeredTools(skills, masterEnabled = true)
+        val customOffered = offeredOn.firstOrNull { it.functionName == custom.functionName }
+        assertNotNull(customOffered)
+        assertFalse(customOffered!!.leavesPhone)
+        val schema = JSONObject(customOffered.parametersJson)
+        assertEquals("object", schema.getString("type"))
+        assertEquals(0, schema.getJSONObject("properties").length())
+
+        assertTrue(SpokeSkills.offeredTools(skills, masterEnabled = false).isEmpty())
+
+        val runFull = SpokeSkills.runSkill(custom.functionName, "{}", skills, contextTokens = 32_768)
+        assertNotNull(runFull)
+        assertFalse(runFull!!.error)
+        assertEquals(longBody, runFull.text)
+
+        val runClipped = SpokeSkills.runSkill(custom.functionName, "{}", skills, contextTokens = 512)
+        assertNotNull(runClipped)
+        assertFalse(runClipped!!.error)
+        assertTrue(runClipped.text.length <= 512 * ResultCaps.CHARS_PER_TOKEN)
+        assertTrue(runClipped.text.contains("Cut to 375 characters."))
+
+        val toggledOff = SpokeSkills.toggleSkill(skills, custom.id, enabled = false)
+        assertFalse(toggledOff.first { it.id == custom.id }.enabled)
+        assertNull(SpokeSkills.offeredTools(toggledOff, masterEnabled = true).firstOrNull { it.functionName == custom.functionName })
+        assertNull(SpokeSkills.runSkill(custom.functionName, "{}", toggledOff, contextTokens = 32_768))
+
+        val onlyCustomOff = SpokeSkills.toggleSkill(toggledOff, SpokeSkills.GUIDE_SKILL_ID, enabled = false)
+        val noBuiltInTools = SpokeToolSettings(master = true, clock = false, calculator = false, searchChat = false)
+        assertNull(
+            ToolCallCapability.warning(
+                ToolCallFact.UNABLE,
+                SpokeTools.anyToolEnabled(noBuiltInTools, SpokeSkills.offeredTools(onlyCustomOff, masterEnabled = true)),
+            ),
+        )
+        val toggledBackOn = SpokeSkills.toggleSkill(onlyCustomOff, custom.id, enabled = true)
+        assertEquals(
+            ToolCallCapability.CANNOT_USE_TOOLS,
+            ToolCallCapability.warning(
+                ToolCallFact.UNABLE,
+                SpokeTools.anyToolEnabled(noBuiltInTools, SpokeSkills.offeredTools(toggledBackOn, masterEnabled = true)),
+            ),
+        )
+    }
+
+    @Test
+    fun inferenceCoordinatorExecutesCustomSkillLocallyWithToolAudit() {
+        val prefs = FakeSharedPreferences().apply {
+            edit().putBoolean(SpokeTools.KEY_MASTER, true).apply()
+        }
+        var skills = SpokeSkills.read(prefs)
+        val skillBody = "Always reply with three concise bullet points."
+        skills = SpokeSkills.addCustomSkill(
+            skills,
+            "Brief Summary",
+            "Formatting guide for concise answers",
+            skillBody,
+        ).getOrThrow()
+        SpokeSkills.write(prefs, skills)
+        val custom = skills.last()
+
+        val titles = skills.associate { it.functionName to it.name }
+        assertEquals("Brief Summary", ToolRoundText.title(custom.functionName, titles))
+        assertEquals("skill", ToolRoundText.summary(custom.functionName, "{}", titles))
+        assertEquals("Running Brief Summary", ToolRoundText.stepLine(custom.functionName, "{}", titles))
+
+        val dir = tempFolder.newFolder("custom-skill-coord")
+        val context = object : Activity() {
+            override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = prefs
+            override fun getCacheDir(): File = dir
+            override fun getFilesDir(): File = dir
+        }
+        val service = java.lang.reflect.Proxy.newProxyInstance(
+            IBindXService::class.java.classLoader,
+            arrayOf(IBindXService::class.java),
+        ) { _, method, _ ->
+            when (method.returnType) {
+                java.lang.Boolean.TYPE -> false
+                java.lang.Integer.TYPE -> 0
+                java.lang.Long.TYPE -> 0L
+                java.lang.Float.TYPE -> 0f
+                java.lang.Double.TYPE -> 0.0
+                else -> null
+            }
+        } as IBindXService
+        val client = BindXClient(context, service)
+        val requests = mutableListOf<InferenceRequest>()
+        val audits = mutableListOf<ToolAudit.Row>()
+        val scripts = ArrayDeque<Flow<InferenceEvent>>(
+            listOf(
+                flow {
+                    emit(
+                        InferenceEvent.Complete(
+                            finishReason = "STOP",
+                            promptTokens = 10,
+                            completionTokens = 5,
+                            durationMs = 20L,
+                            stats = InferenceStats(
+                                toolCallsJson = """[{"id":"c1","name":"${custom.functionName}","arguments":"{}"}]""",
+                            ),
+                        ),
+                    )
+                },
+                flow {
+                    emit(InferenceEvent.Token("- First\n- Second\n- Third"))
+                    emit(
+                        InferenceEvent.Complete(
+                            finishReason = "STOP",
+                            promptTokens = 40,
+                            completionTokens = 10,
+                            durationMs = 25L,
+                        ),
+                    )
+                },
+            ),
+        )
+        val coordinator = object : InferenceCoordinator(context) {
+            override fun openStream(client: BindXClient, request: InferenceRequest): Flow<InferenceEvent> {
+                requests += request
+                return scripts.removeFirst()
+            }
+
+            override fun recordToolAudit(
+                client: BindXClient,
+                sessionId: String?,
+                parentSessionId: String?,
+                branchId: String?,
+                name: String,
+                arguments: String,
+                outcome: ToolRun,
+                durationMs: Long,
+                timestampMs: Long,
+            ) {
+                audits += ToolAudit.row(name, arguments, outcome, durationMs)
+            }
+        }
+        val tree = ConversationTree()
+        val user = tree.addRootMessage("USER", "Summarize today's plan briefly.")
+        val ai = tree.appendChild(user.id, "AI", "")
+        val model = ModelOption(
+            id = "litert-gemma",
+            name = "Gemma LiteRT",
+            modality = Modality.TEXT_LLM,
+            tier = "",
+            sizeText = "",
+            format = "LiteRT",
+            contextWindow = 32_768,
+            canCallTools = true,
+        )
+
+        runBlocking {
+            coordinator.streamInference(
+                scope = this,
+                client = client,
+                conversationTree = tree,
+                aiNodeId = ai.id,
+                prompt = "Summarize today's plan briefly.",
+                currentModelName = model.name,
+                availableModels = listOf(model),
+                customSystemPrompt = "",
+                onDisplayRefresh = {},
+                onVoiceTranscriptUpdated = {},
+                onInferenceCompleted = { _, _ -> },
+                onGenerationStateChanged = {},
+            )
+        }
+
+        assertEquals(2, requests.size)
+        assertTrue(requests[0].toolsJson!!.contains(custom.functionName))
+        assertTrue(requests[0].toolsJson!!.contains(custom.description))
+        assertEquals(1, ai.toolRounds.size)
+        val round = ai.toolRounds.single()
+        assertEquals(custom.functionName, round.name)
+        assertFalse(round.error)
+        assertEquals(skillBody, round.result)
+        assertFalse(ai.usedWeb)
+        assertFalse(SpokeTools.leavesPhone(custom.functionName))
+        val audit = audits.single()
+        assertEquals("Tool / ${custom.functionName}", audit.routeUsed)
+        assertEquals(skillBody, audit.responseText)
+        assertTrue(requests[1].chatMessagesJson!!.contains(skillBody))
+        assertEquals("- First\n- Second\n- Third", ai.text)
+    }
+}

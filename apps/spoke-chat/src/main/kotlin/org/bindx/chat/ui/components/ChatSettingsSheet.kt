@@ -48,12 +48,13 @@ import org.bindx.chat.data.CompactionSplit
 import org.bindx.chat.tools.PictureAvailability
 import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
+import org.bindx.chat.tools.SpokeSkill
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.rememberMultiLineEntry
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
-private val SETTINGS_TABS = listOf("Display", "Chat", "Tools")
+private val SETTINGS_TABS = listOf("Display", "Chat", "Tools", "Skills")
 
 @Composable
 internal fun ChatSettingsSheet(
@@ -91,6 +92,11 @@ internal fun ChatSettingsSheet(
     factsInPrompt: Boolean = false,
     pictures: PictureAvailability = PictureAvailability(),
     documentsInChat: Boolean = false,
+    skills: List<SpokeSkill> = emptyList(),
+    onToggleSkill: (String, Boolean) -> Unit = { _, _ -> },
+    onAddSkill: (String, String, String) -> Result<Unit> = { _, _, _ -> Result.success(Unit) },
+    onEditSkill: (String, String, String, String) -> Result<Unit> = { _, _, _, _ -> Result.success(Unit) },
+    onRemoveSkill: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
@@ -188,7 +194,7 @@ internal fun ChatSettingsSheet(
                         systemPrompt = systemPrompt,
                         onSystemPromptChange = onSystemPromptChange,
                     )
-                    else -> ToolsSettingsSection(
+                    2 -> ToolsSettingsSection(
                         settings = toolSettings,
                         onSettingsChange = onToolSettingsChange,
                         toolsSupported = toolsSupported,
@@ -203,6 +209,14 @@ internal fun ChatSettingsSheet(
                         factsInPrompt = factsInPrompt,
                         pictures = pictures,
                         documentsInChat = documentsInChat,
+                    )
+                    else -> SkillsSettingsSection(
+                        skills = skills,
+                        toolsMasterOn = toolSettings.master,
+                        onToggleSkill = onToggleSkill,
+                        onAddSkill = onAddSkill,
+                        onEditSkill = onEditSkill,
+                        onRemoveSkill = onRemoveSkill,
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))

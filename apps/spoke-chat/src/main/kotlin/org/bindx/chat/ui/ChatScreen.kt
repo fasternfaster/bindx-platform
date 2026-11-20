@@ -944,6 +944,11 @@ fun ChatScreen(
                             viewModel.selectedVisionModelId,
                         ),
                         documentsInChat = viewModel.chatHasCachedDocument(),
+                        skills = viewModel.skills,
+                        onToggleSkill = { id, on -> viewModel.toggleSkill(id, on) },
+                        onAddSkill = { n, d, b -> viewModel.addSkill(n, d, b) },
+                        onEditSkill = { id, n, d, b -> viewModel.editSkill(id, n, d, b) },
+                        onRemoveSkill = { id -> viewModel.removeSkill(id) },
                         onDismiss = { viewModel.showSettingsSheet = false },
                     )
                 }

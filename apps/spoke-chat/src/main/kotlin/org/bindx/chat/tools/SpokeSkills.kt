@@ -1,6 +1,7 @@
 package org.bindx.chat.tools
 
 import android.content.SharedPreferences
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -49,6 +50,7 @@ internal object SpokeSkills {
     private const val SETTINGS_PARAMETERS_JSON =
         """{"type":"object","properties":{"action":{"type":"string","enum":["read","write"],"description":"Read current Spoke Chat settings or write one setting."},"setting":{"type":"string","description":"Setting key (optional for read; required for write)."},"value":{"description":"New value for write (boolean, integer, or string; for workspace_folder use 'choose' or 'clear')."}},"required":["action"]}"""
     private const val MAX_FUNCTION_NAME_LENGTH = 48
+    private val VALID_FUNCTION_NAME = Regex("^[a-z][a-z0-9_]*$")
 
     /** Loads the bundled Spoke Chat and BindX user guide text from app resources. */
     fun loadBundledGuideText(): String {
@@ -100,6 +102,95 @@ internal object SpokeSkills {
     fun write(prefs: SharedPreferences, skills: List<SpokeSkill>) {
         writeWithEditor(prefs, skills, prefs.edit())
     }
+
+    /**
+     * Validates inputs, creates an enabled [SkillKind.CUSTOM] skill with a unique ID and
+     * collision-free function name, and appends it to [current].
+     */
+    fun addCustomSkill(
+        current: List<SpokeSkill>,
+        name: String,
+        description: String,
+        body: String,
+    ): Result<List<SpokeSkill>> {
+        val trimmedName = name.trim()
+        val trimmedDescription = description.trim()
+        val trimmedBody = body.trim()
+        validateSkillFields(trimmedName, trimmedDescription, trimmedBody, requireBody = true)?.let {
+            return Result.failure(IllegalArgumentException(it))
+        }
+        val existingFunctions = current.map { it.functionName }.toSet()
+        val existingIds = current.mapTo(HashSet()) { it.id }
+        var id = "custom_${UUID.randomUUID()}"
+        while (id in existingIds) {
+            id = "custom_${UUID.randomUUID()}"
+        }
+        val created = SpokeSkill(
+            id = id,
+            name = trimmedName,
+            functionName = normalizeFunctionName(trimmedName, existingFunctions),
+            description = trimmedDescription,
+            body = trimmedBody,
+            kind = SkillKind.CUSTOM,
+            enabled = true,
+        )
+        return Result.success(current + created)
+    }
+
+    /**
+     * Updates an existing skill by [id], preserving ID, kind, and built-in function names while
+     * re-normalizing custom function names when renamed.
+     */
+    fun updateSkill(
+        current: List<SpokeSkill>,
+        id: String,
+        name: String,
+        description: String,
+        body: String,
+    ): Result<List<SpokeSkill>> {
+        val existing = current.firstOrNull { it.id == id }
+            ?: return Result.failure(IllegalArgumentException("Skill not found."))
+        val trimmedName = name.trim()
+        val trimmedDescription = description.trim()
+        val trimmedBody = body.trim()
+        validateSkillFields(
+            trimmedName,
+            trimmedDescription,
+            trimmedBody,
+            requireBody = existing.kind != SkillKind.SETTINGS,
+        )?.let { return Result.failure(IllegalArgumentException(it)) }
+
+        val nextFunctionName = when (existing.kind) {
+            SkillKind.GUIDE, SkillKind.SETTINGS -> existing.functionName
+            SkillKind.CUSTOM -> {
+                val otherFunctions = current.asSequence()
+                    .filter { it.id != id }
+                    .map { it.functionName }
+                    .toSet()
+                val sameName = trimmedName == existing.name.trim()
+                if (sameName && isValidUniqueFunctionName(existing.functionName, otherFunctions)) {
+                    existing.functionName
+                } else {
+                    normalizeFunctionName(trimmedName, otherFunctions)
+                }
+            }
+        }
+        val updated = existing.copy(
+            name = trimmedName,
+            functionName = nextFunctionName,
+            description = trimmedDescription,
+            body = trimmedBody,
+        )
+        return Result.success(current.map { if (it.id == id) updated else it })
+    }
+
+    /** Returns [current] with the matching skill's [SpokeSkill.enabled] flag updated. */
+    fun toggleSkill(current: List<SpokeSkill>, id: String, enabled: Boolean): List<SpokeSkill> =
+        current.map { if (it.id == id) it.copy(enabled = enabled) else it }
+
+    /** Removes any skill matching [id] (built-in or custom) from [current]. */
+    fun removeSkill(current: List<SpokeSkill>, id: String): List<SpokeSkill> =
+        current.filterNot { it.id == id }
 
     /** Maps enabled skills into tool schemas when [masterEnabled] is true. */
     fun offeredTools(skills: List<SpokeSkill>, masterEnabled: Boolean): List<DynamicTool> {
@@ -158,9 +249,7 @@ internal object SpokeSkills {
             else -> slug
         }
         val base = prefixed.take(MAX_FUNCTION_NAME_LENGTH).trimEnd('_').ifEmpty { "skill" }
-        val reserved = HashSet<String>(existing.size + SpokeTools.CATALOG.size)
-        existing.forEach { reserved.add(it.lowercase()) }
-        SpokeTools.CATALOG.forEach { reserved.add(it.functionName.lowercase()) }
+        val reserved = reservedFunctionNames(existing)
         if (base !in reserved) return base
         var suffixIndex = 2
         while (true) {
@@ -179,6 +268,32 @@ internal object SpokeSkills {
         GUIDE_FUNCTION_NAME -> GUIDE_SKILL_NAME
         SETTINGS_FUNCTION_NAME -> SETTINGS_SKILL_NAME
         else -> null
+    }
+
+    private fun validateSkillFields(
+        name: String,
+        description: String,
+        body: String,
+        requireBody: Boolean,
+    ): String? = when {
+        name.isEmpty() -> "Skill name is required."
+        description.isEmpty() -> "Skill description is required."
+        requireBody && body.isEmpty() -> "Skill text is required."
+        else -> null
+    }
+
+    private fun reservedFunctionNames(existing: Set<String>): HashSet<String> {
+        val reserved = HashSet<String>(existing.size + SpokeTools.CATALOG.size)
+        existing.forEach { reserved.add(it.lowercase()) }
+        SpokeTools.CATALOG.forEach { reserved.add(it.functionName.lowercase()) }
+        return reserved
+    }
+
+    private fun isValidUniqueFunctionName(functionName: String, otherFunctions: Set<String>): Boolean {
+        val trimmed = functionName.trim()
+        if (trimmed.isEmpty() || trimmed.length > MAX_FUNCTION_NAME_LENGTH) return false
+        if (!VALID_FUNCTION_NAME.matches(trimmed)) return false
+        return trimmed.lowercase() !in reservedFunctionNames(otherFunctions)
     }
 
     private fun persistSeed(prefs: SharedPreferences, skills: List<SpokeSkill>) {

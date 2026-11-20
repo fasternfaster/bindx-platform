@@ -1403,6 +1403,30 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         SpokeTools.write(prefs, next)
     }
 
+    fun toggleSkill(id: String, enabled: Boolean) {
+        val next = SpokeSkills.toggleSkill(skills, id, enabled)
+        SpokeSkills.write(prefs, next)
+        skills = next
+    }
+
+    fun addSkill(name: String, description: String, body: String): Result<Unit> =
+        SpokeSkills.addCustomSkill(skills, name, description, body).map { next ->
+            SpokeSkills.write(prefs, next)
+            skills = next
+        }
+
+    fun editSkill(id: String, name: String, description: String, body: String): Result<Unit> =
+        SpokeSkills.updateSkill(skills, id, name, description, body).map { next ->
+            SpokeSkills.write(prefs, next)
+            skills = next
+        }
+
+    fun removeSkill(id: String) {
+        val next = SpokeSkills.removeSkill(skills, id)
+        SpokeSkills.write(prefs, next)
+        skills = next
+    }
+
     /** Keeps the picked tree and drops the previous grant when the folder changes. */
     fun keepWorkspace(uri: Uri) {
         val app = getApplication<Application>()
