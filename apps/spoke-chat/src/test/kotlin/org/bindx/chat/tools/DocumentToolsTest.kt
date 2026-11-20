@@ -542,7 +542,7 @@ class DocumentToolsTest {
         assertEquals("[$id — lines 1–3 of 3]\nalpha\nbeta\ngamma", whole.text)
         val page = read(id, text, """{"doc_id":"$id","offset":2,"limit":1}""")
         assertEquals("[$id — lines 2–2 of 3]\nbeta", page.text)
-        val numbered = read(id, text, """{"doc_id":"$id","offset":2,"limit":1}""")
+        val numbered = read(id, text, """{"doc_id":"$id","offset_line":2,"max_lines":1}""")
         assertEquals(page.text, numbered.text)
         val fromJsonNumber = DocumentTools.read(
             """{"doc_id":"$id","offset":2,"limit":1}""",

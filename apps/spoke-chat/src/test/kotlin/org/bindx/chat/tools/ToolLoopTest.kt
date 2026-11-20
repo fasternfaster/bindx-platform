@@ -102,7 +102,7 @@ class ToolLoopTest {
     fun anUnknownToolIsAnErrorTheModelCanRead() {
         val ran = SpokeToolRunner.run("web", "{}")
         assertTrue(ran.error)
-        assertEquals("Unknown tool: web", ran.text)
+        assertEquals("Error: Unknown tool: web", ran.text)
     }
 
     @Test

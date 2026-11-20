@@ -74,16 +74,16 @@ internal object DocumentTools {
         val text = open(id, documents) ?: return fail(reason(id, documents))
         val lines = DocumentText.linesOf(text)
         if (lines.isEmpty()) return ToolRun(DocumentText.emptyHeader(id), error = false)
-        val offset = when (val parsed = positiveInt(arguments, "offset")) {
-            Arg.Absent -> 1
-            is Arg.Ok -> parsed.value
-            Arg.Bad -> return fail("offset starts at 1.")
+        val offset = when (val parsed = SpokeToolRunner.positiveInt(arguments, "offset", "offset_line")) {
+            ParsedInt.Absent -> 1
+            is ParsedInt.Ok -> parsed.value
+            ParsedInt.Bad -> return fail("offset starts at 1.")
         }
         val limits = DocumentText.limitsFor(contextTokens)
-        val limit = when (val parsed = positiveInt(arguments, "limit")) {
-            Arg.Absent -> null
-            is Arg.Ok -> parsed.value
-            Arg.Bad -> return fail("limit is a positive number.")
+        val limit = when (val parsed = SpokeToolRunner.positiveInt(arguments, "limit", "max_lines")) {
+            ParsedInt.Absent -> null
+            is ParsedInt.Ok -> parsed.value
+            ParsedInt.Bad -> return fail("limit is a positive number.")
         }
         if (offset > lines.size) return ToolRun("That document ends before line $offset.", error = false)
         val page = if (limit == null) {
@@ -124,17 +124,4 @@ internal object DocumentTools {
     }
 
     private fun fail(message: String) = ToolRun(message, error = true)
-
-    private fun positiveInt(arguments: String, key: String): Arg {
-        val raw = SpokeToolRunner.stringField(arguments, key)?.trim() ?: return Arg.Absent
-        val value = raw.toIntOrNull() ?: return Arg.Bad
-        if (value < 1) return Arg.Bad
-        return Arg.Ok(value)
-    }
-
-    private sealed class Arg {
-        data object Absent : Arg()
-        data object Bad : Arg()
-        data class Ok(val value: Int) : Arg()
-    }
 }

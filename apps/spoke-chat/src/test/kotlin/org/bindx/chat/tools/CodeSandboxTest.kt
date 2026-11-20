@@ -103,7 +103,7 @@ class CodeSandboxTest {
     @Test
     fun namedFilesStayInsideTheWorkspace() {
         assertEquals(
-            WorkspaceTools.NO_FOLDER,
+            "Error: ${WorkspaceTools.NO_FOLDER}",
             SpokeToolRunner.run("run_javascript", """{"code":"1","files":["a.txt"]}""").text,
         )
         val root = folder("workspace")
@@ -163,7 +163,7 @@ class CodeSandboxTest {
             (tooMany as PreparedCode.Failed).run.text,
         )
         assertEquals(
-            "Say which program to run.",
+            "Error: Say which program to run.",
             SpokeToolRunner.run("run_javascript", """{"code":"  "}""").text,
         )
     }
@@ -238,6 +238,7 @@ class CodeSandboxTest {
         )
         assertFalse(scratch.error)
         assertTrue(scratch.text.contains("Wrote note.txt:\nhello"))
+        assertTrue(scratch.text.contains("Created outputs: [\"note.txt\" (5 chars)]"))
         val huge = CodeEngines.run(
             CodeJob(CodeJob.JAVASCRIPT, "console.log(\"x\".repeat(20000))", emptyList()),
         )
@@ -370,6 +371,22 @@ class CodeSandboxTest {
         )
         assertFalse(scratch.error)
         assertTrue(scratch.text.contains("Wrote out.txt:\npy"))
+        assertTrue(scratch.text.contains("Created outputs: [\"out.txt\" (2 chars)]"))
+        val missingKey = CodeEngines.run(
+            CodeJob(
+                CodeJob.PYTHON,
+                """
+                try:
+                    open("missing.txt")
+                except Exception as e:
+                    print(type(e).__name__)
+                    print(e)
+                """.trimIndent(),
+                listOf(ScratchFile("note.txt", "hello")),
+            ),
+        )
+        assertTrue(missingKey.text, missingKey.text.contains("KeyError"))
+        assertTrue(missingKey.text.contains("Available: note.txt"))
         val opened = CodeEngines.run(
             CodeJob(
                 CodeJob.PYTHON,

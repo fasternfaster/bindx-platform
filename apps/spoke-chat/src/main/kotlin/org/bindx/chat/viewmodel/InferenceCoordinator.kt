@@ -420,13 +420,19 @@ open class InferenceCoordinator(internal val context: Context) {
                                             )
                                         }
                                     }
-                                }
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    val detail = e.message?.lineSequence()?.firstOrNull()?.trim().orEmpty()
+                                    ToolRun("Error: ${detail.ifBlank { "The tool failed." }}", error = true)
                                 } finally {
                                     stream.aiNode.liveToolName = null
                                     stream.aiNode.liveToolArguments = null
                                 }
                             }
                             val durationMs = System.currentTimeMillis() - startedAt
+                            val shown = outcome.forModel()
                             if (!isActive) throw CancellationException()
                             val preface = stream.textBuffer.toString().trim()
                             stream.textBuffer.clear()
@@ -447,8 +453,8 @@ open class InferenceCoordinator(internal val context: Context) {
                                 id = roundId,
                                 name = decision.call.name,
                                 arguments = decision.call.arguments,
-                                result = outcome.text,
-                                error = outcome.error,
+                                result = shown.text,
+                                error = shown.error,
                                 preface = preface,
                                 thinking = thinking,
                                 genMs = roundGenMs,
@@ -469,7 +475,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                     branchId = conversationTree.branchId,
                                     name = decision.call.name,
                                     arguments = decision.call.arguments,
-                                    outcome = outcome,
+                                    outcome = shown,
                                     durationMs = durationMs,
                                     timestampMs = startedAt,
                                 )

@@ -42,11 +42,11 @@ class ToolApprovalTest {
     @Test
     fun descriptionsMatchTheApprovalMechanics() {
         assertEquals(
-            "Runs one MicroPython script (UTC clock; stdlib has math, json, re, collections, heapq, struct, hashlib, time; no datetime, random, open(), or network). Read inputs[path]; set outputs[path] to text; print with print.",
+            "Runs one MicroPython script (UTC clock; stdlib has math, json, re, collections, heapq, struct, hashlib, time; no datetime, random, or network). Read a copied file with inputs[path] or open(path). Pass workspace paths in files. A missing name lists the keys in inputs. Set outputs[path] to text. The result names each created output. Print with print.",
             SpokeTools.RUN_PYTHON.modelDescription,
         )
         assertEquals(
-            "Runs one JavaScript program (UTC clock). Read inputs[path]. Set outputs[path] to text. Print with console.log. No network and no filesystem.",
+            "Runs one JavaScript program (UTC clock). Read a copied file with inputs[path] or open(path). Pass workspace paths in files. A missing name lists the keys in inputs. Set outputs[path] to text. The result names each created output. Print with console.log. No network and no host filesystem.",
             SpokeTools.RUN_JAVASCRIPT.modelDescription,
         )
         assertEquals(
@@ -59,7 +59,9 @@ class ToolApprovalTest {
             ),
         )
         assertFalse(SpokeTools.RUN_PYTHON.modelDescription.contains("Call this"))
-        assertFalse(SpokeTools.RUN_JAVASCRIPT.parametersJson.contains("open(path)"))
+        assertTrue(SpokeTools.RUN_PYTHON.parametersJson.contains("open(path)"))
+        assertTrue(SpokeTools.RUN_PYTHON.modelDescription.contains("inputs[path]"))
+        assertFalse(SpokeTools.RUN_PYTHON.modelDescription.contains("no open()"))
     }
 
     @Test

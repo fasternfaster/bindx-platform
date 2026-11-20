@@ -11,10 +11,11 @@ class WorkspaceToolsTest {
     @Test
     fun pathsStayInsideTheWorkspace() {
         assertNull(WorkspacePaths.segments("../secret"))
-        assertNull(WorkspacePaths.segments("/etc/passwd"))
         assertNull(WorkspacePaths.segments("notes/../../secret"))
         assertNull(WorkspacePaths.segments("C:/Windows"))
         assertNull(WorkspacePaths.segments("notes/\u0000secret"))
+        assertEquals(listOf("etc", "passwd"), WorkspacePaths.segments("/etc/passwd"))
+        assertEquals(listOf("src", "Main.kt"), WorkspacePaths.segments("/./src/Main.kt"))
         assertEquals(listOf("notes", "today.txt"), WorkspacePaths.segments("notes\\today.txt"))
         assertEquals(listOf("notes", "today.txt"), WorkspacePaths.segments("./notes/./today.txt"))
         assertEquals(emptyList<String>(), WorkspacePaths.segments("."))
@@ -49,10 +50,17 @@ class WorkspaceToolsTest {
         file(root, "long.txt", "x".repeat(WorkspaceTools.READ_CAP + 1))
         val cut = WorkspaceTools.read(root, """{"path":"long.txt"}""")
         assertFalse(cut.error)
-        val longHeader = rangeHeader("long.txt", 1, 1, 1, WorkspaceTools.READ_CAP + 1)
+        val longHeader = rangeHeader(
+            "long.txt",
+            1,
+            1,
+            1,
+            WorkspaceTools.READ_CAP + 1,
+            " | truncated at ${WorkspaceTools.READ_CAP} chars",
+        )
         assertTrue(cut.text.startsWith(longHeader + "\n"))
-        assertEquals("x".repeat(WorkspaceTools.READ_CAP), cut.text.removePrefix(longHeader + "\n"))
-        assertFalse(cut.text.contains("1|"))
+        assertEquals(WorkspaceTools.READ_CAP, cut.text.removePrefix(longHeader + "\n").length)
+        assertTrue(cut.text.contains("1|"))
         file(root, "bin.dat", "hello\u0000")
         val binary = WorkspaceTools.read(root, """{"path":"bin.dat"}""")
         assertTrue(binary.error)
@@ -66,10 +74,15 @@ class WorkspaceToolsTest {
         val start = WorkspaceTools.read(root, """{"path":"note.txt"}""")
         assertFalse(start.error)
         val noteBytes = "alpha\nbeta\ngamma\n".toByteArray(Charsets.UTF_8).size
-        assertEquals(rangeHeader("note.txt", 1, 3, 3, noteBytes) + "\nalpha\nbeta\ngamma", start.text)
-        val page = WorkspaceTools.read(root, """{"path":"note.txt","offset_line":2,"max_lines":1}""")
+        assertEquals(rangeHeader("note.txt", 1, 3, 3, noteBytes) + "\n1|alpha\n2|beta\n3|gamma", start.text)
+        val page = WorkspaceTools.read(root, """{"path":"note.txt","offset":2,"limit":1}""")
         assertFalse(page.error)
-        assertEquals(rangeHeader("note.txt", 2, 2, 3, noteBytes) + "\nbeta", page.text)
+        assertEquals(
+            rangeHeader("note.txt", 2, 2, 3, noteBytes, " | call read_file with offset=3 to continue") + "\n2|beta",
+            page.text,
+        )
+        val aliased = WorkspaceTools.read(root, """{"path":"/note.txt","offset_line":2,"max_lines":1}""")
+        assertEquals(page.text, aliased.text)
         file(root, "empty.txt", "")
         val empty = WorkspaceTools.read(root, """{"path":"empty.txt"}""")
         assertFalse(empty.error)
@@ -79,10 +92,16 @@ class WorkspaceToolsTest {
         assertEquals("That file ends before line 4.", past.text)
         val badOffset = WorkspaceTools.read(root, """{"path":"note.txt","offset_line":0}""")
         assertTrue(badOffset.error)
-        assertEquals("offset_line starts at 1.", badOffset.text)
+        assertEquals("offset starts at 1.", badOffset.text)
         val badLines = WorkspaceTools.read(root, """{"path":"note.txt","max_lines":"two"}""")
         assertTrue(badLines.error)
-        assertEquals("max_lines is a positive number.", badLines.text)
+        assertEquals("limit is a positive number.", badLines.text)
+        val viaRunner = SpokeToolRunner.run(
+            "read_file",
+            """{"path":"note.txt","offset":0}""",
+            ToolTurnContext(workspace = root),
+        )
+        assertEquals("Error: offset starts at 1.", viaRunner.text)
         val edit = WorkspaceTools.proposeEdit(root, """{"path":"note.txt","old":"beta","new":"BETA"}""")
         assertTrue(edit is WorkspacePlan.Ready)
 
@@ -136,7 +155,7 @@ class WorkspaceToolsTest {
             ToolTurnContext(workspace = root, contextTokens = 8_192),
         )
         assertFalse(short.error)
-        assertTrue(short.text.startsWith("[long.txt \u2014 lines 1\u20131 of 1, 30000 bytes]\n"))
+        assertTrue(short.text.startsWith("[long.txt \u2014 Lines 1-1 of 1, 30000 bytes | truncated at 6000 chars]\n"))
         assertEquals(6_000, pageBody(short.text).length)
 
         file(root, "hits.txt", (1..20).joinToString("\n") { "needle $it" })
@@ -196,7 +215,25 @@ class WorkspaceToolsTest {
         file(root, "twice.txt", "a a")
         val twice = WorkspaceTools.proposeEdit(root, """{"path":"twice.txt","old":"a","new":"b"}""")
         assertTrue(twice is WorkspacePlan.Failed)
+        assertEquals(
+            "old_string matched 2 times in twice.txt. Include more surrounding context lines to make it unique, or set replace_all=true.",
+            (twice as WorkspacePlan.Failed).run.text,
+        )
         assertEquals("a a", (root.child("twice.txt") as MemoryEntry).text)
+        val all = WorkspaceTools.proposeEdit(
+            root,
+            """{"path":"twice.txt","old_string":"a","new_string":"b","replace_all":true}""",
+        )
+        assertEquals("Updated twice.txt.", WorkspaceTools.apply(root, (all as WorkspacePlan.Ready).proposal).text)
+        assertEquals("b b", (root.child("twice.txt") as MemoryEntry).text)
+        val missingPassage = WorkspaceTools.proposeEdit(
+            root,
+            """{"path":"twice.txt","old_string":"nope","new_string":"x"}""",
+        )
+        assertEquals(
+            "old_string not found in twice.txt. Read the file first to verify exact whitespace and indentation.",
+            (missingPassage as WorkspacePlan.Failed).run.text,
+        )
 
         val aliased = WorkspaceTools.proposeEdit(
             root,
@@ -354,18 +391,19 @@ class WorkspaceToolsTest {
         file(root, "page.txt", "12345\n67890\nabcde")
         val pageBytes = "12345\n67890\nabcde".toByteArray(Charsets.UTF_8).size
         val two = ResultCaps.Budget(textChars = 11, pageChars = 11, searchHits = 1, webSnippets = 1)
+        val continueAt = " \u2014 call read_file with offset=2 to continue"
         assertEquals(
-            rangeHeader("page.txt", 1, 2, 3, pageBytes) + "\n12345\n67890",
+            rangeHeader("page.txt", 1, 1, 3, pageBytes, " | truncated at 11 chars$continueAt") + "\n1|12345",
             WorkspaceTools.read(root, """{"path":"page.txt"}""", two).text,
         )
         val exact = two.copy(textChars = 5)
         assertEquals(
-            rangeHeader("page.txt", 1, 1, 3, pageBytes) + "\n12345",
+            rangeHeader("page.txt", 1, 1, 3, pageBytes, " | truncated at 5 chars$continueAt") + "\n1|123",
             WorkspaceTools.read(root, """{"path":"page.txt"}""", exact).text,
         )
         val partial = two.copy(textChars = 3)
         assertEquals(
-            rangeHeader("page.txt", 1, 1, 3, pageBytes) + "\n123",
+            rangeHeader("page.txt", 1, 1, 3, pageBytes, " | truncated at 3 chars$continueAt") + "\n1|1",
             WorkspaceTools.read(root, """{"path":"page.txt"}""", partial).text,
         )
     }
@@ -439,7 +477,9 @@ class WorkspaceToolsTest {
         assertEquals(WorkspaceTools.NEEDS_CONFIRM, blocked.text)
         assertNull(notes.child("b.txt"))
         val missing = SpokeToolRunner.run("read_file", """{"path":"a.txt"}""")
-        assertEquals(WorkspaceTools.NO_FOLDER, missing.text)
+        assertEquals("Error: ${WorkspaceTools.NO_FOLDER}", missing.text)
+        val grepped = SpokeToolRunner.run("grep", """{"pattern":"hello","path":"notes"}""", context)
+        assertEquals("notes/a.txt:1: hello", grepped.text)
     }
 
     @Test
@@ -470,6 +510,7 @@ class WorkspaceToolsTest {
         )
         assertEquals("notes/a.txt", ToolRoundText.summary("read_file", """{"path":"notes/a.txt"}"""))
         assertEquals("hello", ToolRoundText.summary("search_files", """{"query":"hello"}"""))
+        assertEquals("hello", ToolRoundText.summary("grep", """{"pattern":"hello"}"""))
         assertFalse(SpokeTools.READ_FILE.defaultEnabled)
         assertTrue(SpokeTools.WRITE_FILE.infoBody().contains("stays on the phone"))
     }
@@ -477,8 +518,38 @@ class WorkspaceToolsTest {
     private fun names(settings: SpokeToolSettings): List<String> =
         SpokeTools.offered(settings, templateSupportsTools = true).map { it.functionName }
 
-    private fun rangeHeader(path: String, start: Int, end: Int, total: Int, bytes: Int): String =
-        "[$path \u2014 lines $start\u2013$end of $total, $bytes bytes]"
+    @Test
+    fun searchAcceptsAPatternAndAFileGlob() {
+        val root = folder("root")
+        val src = root.subdir("src")
+        file(src, "Main.kt", "fun hello() {}")
+        file(src, "notes.txt", "hello notes")
+        val hit = WorkspaceTools.search(root, """{"pattern":"h.llo","include":"*.kt"}""")
+        assertEquals("src/Main.kt:1: fun hello() {}", hit.text)
+        val sensitive = WorkspaceTools.search(root, """{"pattern":"Hello","ignore_case":false}""")
+        assertTrue(sensitive.text.contains("No file in the workspace"))
+        (src.child("Main.kt") as MemoryEntry).text = "hello("
+        val found = WorkspaceTools.search(root, """{"pattern":"hello(","include":"*.kt"}""")
+        assertEquals("src/Main.kt:1: hello(", found.text)
+        val aliased = WorkspaceTools.search(root, """{"query":"hello("}""")
+        assertTrue(aliased.text.contains("src/Main.kt:1:"))
+    }
+
+    @Test
+    fun listCanFilterByAGlob() {
+        val root = folder("root")
+        val src = root.subdir("src")
+        file(src, "Main.kt", "a")
+        file(src, "notes.txt", "b")
+        file(root, "App.kt", "c")
+        val listed = WorkspaceTools.list(root, """{"glob":"**/*.kt"}""")
+        assertEquals("src/Main.kt\nApp.kt", listed.text)
+        val here = WorkspaceTools.list(root, """{"pattern":"*.kt"}""")
+        assertEquals("App.kt", here.text)
+    }
+
+    private fun rangeHeader(path: String, start: Int, end: Int, total: Int, bytes: Int, tail: String = ""): String =
+        "[$path \u2014 Lines $start-$end of $total, $bytes bytes$tail]"
 
     private fun pageBody(text: String): String = text.substringAfter("\n")
 

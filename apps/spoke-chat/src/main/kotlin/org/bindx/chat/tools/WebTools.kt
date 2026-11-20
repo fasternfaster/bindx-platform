@@ -876,16 +876,16 @@ internal object WebTools {
         }
         val lines = DocumentText.linesOf(page.text)
         if (lines.isEmpty()) return ToolRun(withFetched(page, now, DocumentText.emptyHeader(page.url)), error = false)
-        val offset = when (val parsed = positiveInt(arguments, "offset_line")) {
-            Arg.Absent -> 1
-            is Arg.Ok -> parsed.value
-            Arg.Bad -> return ToolRun("offset_line starts at 1.", error = true)
+        val offset = when (val parsed = SpokeToolRunner.positiveInt(arguments, "offset", "offset_line")) {
+            ParsedInt.Absent -> 1
+            is ParsedInt.Ok -> parsed.value
+            ParsedInt.Bad -> return ToolRun("offset starts at 1.", error = true)
         }
         val limits = DocumentText.limitsFor(contextTokens)
-        val maxLines = when (val parsed = positiveInt(arguments, "max_lines")) {
-            Arg.Absent -> null
-            is Arg.Ok -> parsed.value
-            Arg.Bad -> return ToolRun("max_lines is a positive number.", error = true)
+        val maxLines = when (val parsed = SpokeToolRunner.positiveInt(arguments, "limit", "max_lines")) {
+            ParsedInt.Absent -> null
+            is ParsedInt.Ok -> parsed.value
+            ParsedInt.Bad -> return ToolRun("limit is a positive number.", error = true)
         }
         if (offset > lines.size) return ToolRun("That page ends before line $offset.", error = false)
         val span = if (maxLines == null) {
@@ -1270,13 +1270,6 @@ internal object WebTools {
         return obj.optBoolean("refresh", false)
     }
 
-    private fun positiveInt(arguments: String, key: String): Arg {
-        val raw = SpokeToolRunner.stringField(arguments, key)?.trim() ?: return Arg.Absent
-        val value = raw.toIntOrNull() ?: return Arg.Bad
-        if (value < 1) return Arg.Bad
-        return Arg.Ok(value)
-    }
-
     private sealed class FetchedPage {
         data class Ready(val page: PageCache.Page) : FetchedPage()
         data class Stop(val run: ToolRun) : FetchedPage()
@@ -1285,11 +1278,5 @@ internal object WebTools {
     private sealed class Loaded {
         data class Ok(val page: PageCache.Page) : Loaded()
         data class Fail(val message: String) : Loaded()
-    }
-
-    private sealed class Arg {
-        data object Absent : Arg()
-        data object Bad : Arg()
-        data class Ok(val value: Int) : Arg()
     }
 }

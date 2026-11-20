@@ -26,13 +26,42 @@ internal object WorkspaceTools {
             is Located.Absent -> fail("That folder is not in the workspace.")
             is Located.At -> {
                 if (!located.entry.isDirectory) return@guard fail("That path is a file.")
+                val glob = SpokeToolRunner.stringField(arguments, "glob", "pattern")?.trim().orEmpty()
+                val rootRelative = WorkspacePaths.segments(pathOf(arguments)).orEmpty().joinToString("/")
                 val children = located.entry.children().sortedWith(childOrder)
                 if (children.isEmpty()) return@guard ToolRun("This folder is empty.", error = false)
-                val lines = children.take(LIST_CAP).map { child ->
-                    if (child.isDirectory) "${child.name}/" else child.name
+                if (glob.isEmpty()) {
+                    val lines = children.take(LIST_CAP).map { child ->
+                        if (child.isDirectory) "${child.name}/" else child.name
+                    }
+                    val more = if (children.size > LIST_CAP) "\nMore entries are in this folder." else ""
+                    return@guard ToolRun(lines.joinToString("\n") + more, error = false)
                 }
-                val more = if (children.size > LIST_CAP) "\nMore entries are in this folder." else ""
-                ToolRun(lines.joinToString("\n") + more, error = false)
+                val matches = ArrayList<String>()
+                var extra = false
+                fun add(shown: String) {
+                    if (extra) return
+                    if (matches.size == LIST_CAP) {
+                        extra = true
+                        return
+                    }
+                    matches.add(shown)
+                }
+                fun walk(entry: WorkspaceEntry, relative: String) {
+                    if (extra) return
+                    for (child in entry.children().sortedWith(childOrder)) {
+                        if (extra) return
+                        val childPath = if (relative.isEmpty()) child.name else "$relative/${child.name}"
+                        if (globMatches(glob, childPath)) {
+                            add(if (child.isDirectory) "$childPath/" else childPath)
+                        }
+                        if (child.isDirectory && glob.contains("**")) walk(child, childPath)
+                    }
+                }
+                walk(located.entry, rootRelative)
+                if (matches.isEmpty()) return@guard ToolRun("No names match that pattern.", error = false)
+                val more = if (extra) "\nMore entries are in this folder." else ""
+                ToolRun(matches.joinToString("\n") + more, error = false)
             }
         }
     }
@@ -44,15 +73,15 @@ internal object WorkspaceTools {
     ): ToolRun = guard {
         val path = pathOf(arguments)
         if (path.isEmpty()) return@guard fail("Say which file to read.")
-        val offset = when (val parsed = argInt(arguments, "offset_line")) {
-            ArgInt.Absent -> 1
-            is ArgInt.Ok -> parsed.value
-            ArgInt.Bad -> return@guard fail("offset_line starts at 1.")
+        val offset = when (val parsed = SpokeToolRunner.positiveInt(arguments, "offset", "offset_line")) {
+            ParsedInt.Absent -> 1
+            is ParsedInt.Ok -> parsed.value
+            ParsedInt.Bad -> return@guard fail("offset starts at 1.")
         }
-        val maxLines = when (val parsed = argInt(arguments, "max_lines")) {
-            ArgInt.Absent -> null
-            is ArgInt.Ok -> parsed.value
-            ArgInt.Bad -> return@guard fail("max_lines is a positive number.")
+        val maxLines = when (val parsed = SpokeToolRunner.positiveInt(arguments, "limit", "max_lines")) {
+            ParsedInt.Absent -> null
+            is ParsedInt.Ok -> parsed.value
+            ParsedInt.Bad -> return@guard fail("limit is a positive number.")
         }
         when (val located = locate(root, path)) {
             is Located.Bad -> fail(located.message)
@@ -85,8 +114,11 @@ internal object WorkspaceTools {
         arguments: String,
         budget: ResultCaps.Budget = ResultCaps.forWindow(0),
     ): ToolRun = guard {
-        val query = queryOf(arguments)
+        val query = patternOf(arguments)
         if (query.isEmpty()) return@guard fail("Say what to look for.")
+        val include = SpokeToolRunner.stringField(arguments, "include")?.trim().orEmpty()
+        val ignoreCase = SpokeToolRunner.flag(arguments, true, "ignore_case")
+        val matcher = compilePattern(query, ignoreCase)
         val path = pathOf(arguments)
         val start = when (val located = locate(root, path)) {
             is Located.Bad -> return@guard fail(located.message)
@@ -107,6 +139,7 @@ internal object WorkspaceTools {
                 }
                 return
             }
+            if (include.isNotEmpty() && !globMatches(include, relative)) return
             if (files >= SEARCH_FILES) {
                 stopped = true
                 return
@@ -118,16 +151,14 @@ internal object WorkspaceTools {
                 return
             }
             if (text !is FileText.Ok) return
-            val needle = query.lowercase()
             text.body.split('\n').forEachIndexed { index, line ->
                 if (stopped) return@forEachIndexed
-                val at = line.lowercase().indexOf(needle)
-                if (at < 0) return@forEachIndexed
+                val found = matcher.find(line) ?: return@forEachIndexed
                 if (hits.size == budget.searchHits) {
                     extra++
                     return@forEachIndexed
                 }
-                hits.add("$relative:${index + 1}: ${snippet(line, at, needle.length)}")
+                hits.add("$relative:${index + 1}: ${snippet(line, found.range.first, found.value.length)}")
             }
         }
         walk(start, rootRelative)
@@ -168,10 +199,11 @@ internal object WorkspaceTools {
     fun proposeEdit(root: WorkspaceEntry, arguments: String): WorkspacePlan = guardPlan {
         val path = pathOf(arguments)
         if (path.isEmpty()) return@guardPlan WorkspacePlan.Failed(fail("Say which file to edit."))
-        val old = SpokeToolRunner.stringField(arguments, "old", "old_string", "old_str")
+        val replaceAll = SpokeToolRunner.flag(arguments, false, "replace_all", "replaceAll")
+        val old = SpokeToolRunner.stringField(arguments, "old", "old_string", "old_str", "oldText", "old_text")
             ?: return@guardPlan WorkspacePlan.Failed(fail("Say the passage to replace."))
         if (old.isEmpty()) return@guardPlan WorkspacePlan.Failed(fail("Say the passage to replace."))
-        val replacement = SpokeToolRunner.stringField(arguments, "new", "new_string", "new_str")
+        val replacement = SpokeToolRunner.stringField(arguments, "new", "new_string", "new_str", "newText", "new_text")
             ?: return@guardPlan WorkspacePlan.Failed(fail("Say the replacement text."))
         passageCap(old, replacement)?.let { return@guardPlan WorkspacePlan.Failed(fail(it)) }
         when (val located = locate(root, path)) {
@@ -186,21 +218,21 @@ internal object WorkspaceTools {
                             return@guardPlan WorkspacePlan.Failed(fail("This file is longer than $READ_BYTES bytes."))
                         }
                         val passage = matchedPassage(text.body, old, replacement)
-                        if (passage.count == 0) {
-                            return@guardPlan WorkspacePlan.Failed(fail("That passage is not in the file."))
-                        }
-                        if (passage.count > 1) {
-                            return@guardPlan WorkspacePlan.Failed(
-                                fail("That passage occurs more than once. Include more of the file."),
-                            )
-                        }
                         val shown = canonical(path)
+                        if (passage.count == 0) {
+                            return@guardPlan WorkspacePlan.Failed(ToolRun(notFound(shown), error = true))
+                        }
+                        if (passage.count > 1 && !replaceAll) {
+                            return@guardPlan WorkspacePlan.Failed(ToolRun(matchedMany(shown, passage.count), error = true))
+                        }
+                        val noun = if (passage.count == 1) "passage" else "passages"
                         WorkspacePlan.Ready(
                             WorkspaceProposal.Edit(
                                 path = shown,
                                 old = passage.text,
                                 replacement = passage.replacement,
-                                detail = "Replaces one passage in $shown.",
+                                replaceAll = replaceAll,
+                                detail = "Replaces ${passage.count} $noun in $shown.",
                                 preview = "Old:\n${clip(passage.text)}\n\nNew:\n${clip(passage.replacement)}",
                             ),
                         )
@@ -226,8 +258,10 @@ internal object WorkspaceTools {
         return trimmed
     }
 
-    fun queryOf(arguments: String): String {
-        val field = SpokeToolRunner.stringField(arguments, "query")
+    fun queryOf(arguments: String): String = patternOf(arguments)
+
+    fun patternOf(arguments: String): String {
+        val field = SpokeToolRunner.stringField(arguments, "pattern", "query")
         if (field != null) return field.trim()
         val trimmed = arguments.trim()
         if (trimmed.startsWith("{")) return ""
@@ -268,10 +302,16 @@ internal object WorkspaceTools {
                     FileText.Binary -> return fail("That file is not text.")
                     is FileText.Ok -> {
                         if (text.cut) return fail("This file is longer than $READ_BYTES bytes.")
-                        if (count(text.body, proposal.old) != 1) {
-                            return fail("That passage is not in the file once.")
+                        val found = count(text.body, proposal.old)
+                        if (found == 0) return ToolRun(notFound(proposal.path), error = true)
+                        if (!proposal.replaceAll && found != 1) {
+                            return ToolRun(matchedMany(proposal.path, found), error = true)
                         }
-                        val updated = replaceOnce(text.body, proposal.old, proposal.replacement)
+                        val updated = if (proposal.replaceAll) {
+                            replaceAll(text.body, proposal.old, proposal.replacement)
+                        } else {
+                            replaceOnce(text.body, proposal.old, proposal.replacement)
+                        }
                         if (!located.entry.writeText(updated)) return fail("Could not write that file.")
                         return ToolRun("Updated ${proposal.path}.", error = false)
                     }
@@ -343,7 +383,7 @@ internal object WorkspaceTools {
     }
 
     /**
-     * One range header, then the file text. The header is outside [cap].
+     * One range header, then `N|text` lines. The header is outside [cap].
      * The end line is the last line that contributed text, including a line cut to fit [cap].
      */
     private fun pageOf(
@@ -369,8 +409,9 @@ internal object WorkspaceTools {
         val stop = if (maxLines == null) lines.size else (start - 1 + maxLines).coerceAtMost(lines.size)
         val body = StringBuilder()
         var index = start - 1
+        var charCut = false
         while (index < stop) {
-            val row = lines[index]
+            val row = "${index + 1}|${lines[index]}"
             val separator = if (body.isEmpty()) 0 else 1
             if (body.length + separator + row.length > cap) {
                 val room = cap - body.length - separator
@@ -378,6 +419,7 @@ internal object WorkspaceTools {
                     body.append(row.take(room))
                     index++
                 }
+                charCut = true
                 break
             }
             if (body.isNotEmpty()) body.append('\n')
@@ -385,13 +427,64 @@ internal object WorkspaceTools {
             index++
         }
         val end = index
-        val header = DocumentText.header(canonical(path), start, end, lines.size, byteCount)
+        val moreLines = end < lines.size
+        val header = readHeader(canonical(path), start, end, lines.size, byteCount, cap, charCut, moreLines)
         val note = if (index >= lines.size && sourceCut) {
             "\n\n" + pastTheRead(lines.size, byteCount)
         } else {
             ""
         }
         return ToolRun(header + "\n" + body.toString() + note, error = false)
+    }
+
+    private fun readHeader(
+        path: String,
+        start: Int,
+        end: Int,
+        total: Int,
+        byteCount: Long,
+        cap: Int,
+        charCut: Boolean,
+        moreLines: Boolean,
+    ): String {
+        val size = if (byteCount > 0L) ", $byteCount bytes" else ""
+        val next = end + 1
+        val tail = when {
+            charCut && moreLines ->
+                " | truncated at $cap chars \u2014 call read_file with offset=$next to continue]"
+            charCut -> " | truncated at $cap chars]"
+            moreLines -> " | call read_file with offset=$next to continue]"
+            else -> "]"
+        }
+        return "[$path \u2014 Lines $start-$end of $total$size$tail"
+    }
+
+    /** `glob` matches [text]. A pattern with no slash also matches the file name. `**` crosses folders. */
+    private fun globMatches(glob: String, text: String): Boolean {
+        if (globMatch(glob, text)) return true
+        if (!glob.contains('/')) return globMatch(glob, text.substringAfterLast('/'))
+        return false
+    }
+
+    private fun globMatch(glob: String, text: String): Boolean {
+        val pattern = StringBuilder("^")
+        var index = 0
+        while (index < glob.length) {
+            if (index + 1 < glob.length && glob[index] == '*' && glob[index + 1] == '*') {
+                pattern.append(".*")
+                index += 2
+                if (index < glob.length && glob[index] == '/') index++
+                continue
+            }
+            when (glob[index]) {
+                '*' -> pattern.append("[^/]*")
+                '?' -> pattern.append("[^/]")
+                else -> pattern.append(Regex.escape(glob[index].toString()))
+            }
+            index++
+        }
+        pattern.append("$")
+        return Regex(pattern.toString()).matches(text)
     }
 
     private fun pastTheRead(lines: Int, byteCount: Long): String {
@@ -403,18 +496,25 @@ internal object WorkspaceTools {
         return "This read stops at line $lines.$size This read kept the first $READ_BYTES bytes."
     }
 
-    /** A positive JSON integer, or [ArgInt.Absent] when the field is missing. */
-    private fun argInt(arguments: String, key: String): ArgInt {
-        val raw = SpokeToolRunner.stringField(arguments, key)?.trim() ?: return ArgInt.Absent
-        val value = raw.toIntOrNull() ?: return ArgInt.Bad
-        if (value < 1) return ArgInt.Bad
-        return ArgInt.Ok(value)
+    private fun notFound(path: String) =
+        "old_string not found in $path. Read the file first to verify exact whitespace and indentation."
+
+    private fun matchedMany(path: String, count: Int) =
+        "old_string matched $count times in $path. Include more surrounding context lines to make it unique, or set replace_all=true."
+
+    private fun compilePattern(pattern: String, ignoreCase: Boolean): Regex {
+        val options = if (ignoreCase) setOf(RegexOption.IGNORE_CASE) else emptySet()
+        return try {
+            Regex(pattern, options)
+        } catch (_: IllegalArgumentException) {
+            Regex(Regex.escape(pattern), options)
+        }
     }
 
     private data class PassageMatch(val text: String, val replacement: String, val count: Int)
 
-    /** A copied read_file range header. The dashes are the header's em dash and en dash. */
-    private val RANGE_HEADER = Regex("^\\[.+ \u2014 lines \\d+\u2013\\d+ of \\d+(?:, \\d+ bytes)?]\\r?\\n")
+    /** A copied read_file range header, including a truncation clause. */
+    private val RANGE_HEADER = Regex("^\\[.+ \u2014 [Ll]ines \\d+[\u2013-]\\d+ of \\d+[^\\]]*\\]\\r?\\n")
 
     /** `N|text`, `N: text`, or a tab after the number. Blank lines are allowed around these. */
     private val LINE_PREFIX = Regex("""^\s*\d+(\||:\s|\t)""")
@@ -474,6 +574,21 @@ internal object WorkspaceTools {
         return text.substring(0, at) + replacement + text.substring(at + old.length)
     }
 
+    private fun replaceAll(text: String, old: String, replacement: String): String {
+        if (old.isEmpty()) return text
+        val out = StringBuilder()
+        var from = 0
+        while (from <= text.length - old.length) {
+            val at = text.indexOf(old, from)
+            if (at < 0) break
+            out.append(text, from, at)
+            out.append(replacement)
+            from = at + old.length
+        }
+        out.append(text, from, text.length)
+        return out.toString()
+    }
+
     private fun snippet(line: String, at: Int, needleLength: Int): String {
         val start = (at - SNIPPET / 2).coerceAtLeast(0)
         var end = (at + needleLength + SNIPPET / 2).coerceAtMost(line.length)
@@ -513,7 +628,8 @@ internal object WorkspacePaths {
     fun segments(raw: String): List<String>? {
         val trimmed = raw.trim().replace('\\', '/')
         if (trimmed.length > 512) return null
-        if (trimmed.startsWith("/") || trimmed.contains(':')) return null
+        // A leading slash or ./ is the workspace root. .. and a colon still leave the tree.
+        if (trimmed.contains(':')) return null
         if (trimmed.contains('\u0000')) return null
         if (trimmed.isEmpty() || trimmed == ".") return emptyList()
         val kept = ArrayList<String>()
@@ -535,12 +651,6 @@ internal sealed class Located {
 private sealed class FileText {
     data class Ok(val body: String, val cut: Boolean) : FileText()
     data object Binary : FileText()
-}
-
-private sealed class ArgInt {
-    data object Absent : ArgInt()
-    data object Bad : ArgInt()
-    data class Ok(val value: Int) : ArgInt()
 }
 
 internal sealed class WorkspacePlan {
@@ -571,6 +681,7 @@ internal sealed class WorkspaceProposal {
         override val path: String,
         val old: String,
         val replacement: String,
+        val replaceAll: Boolean = false,
         override val detail: String,
         override val preview: String,
     ) : WorkspaceProposal()

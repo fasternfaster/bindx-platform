@@ -598,7 +598,7 @@ class WebToolsTest {
             0,
         )
         assertTrue(bad.error)
-        assertEquals("offset_line starts at 1.", bad.text)
+        assertEquals("offset starts at 1.", bad.text)
         assertEquals(1, hop.calls.size)
 
         val tides = (1..10).joinToString("\n") { "tide $it" }

@@ -94,7 +94,7 @@ internal object ToolApproval {
     fun signature(name: String, arguments: String): CallSignature =
         CallSignature(name, canonicalArgs(arguments))
 
-    fun taints(name: String): Boolean = when (SpokeTools.byFunction(name)?.id) {
+    fun taints(name: String): Boolean = when (if (name == "grep") SpokeToolId.SEARCH_FILES else SpokeTools.byFunction(name)?.id) {
         SpokeToolId.READ_FILE,
         SpokeToolId.SEARCH_FILES,
         SpokeToolId.LIST_FOLDER,

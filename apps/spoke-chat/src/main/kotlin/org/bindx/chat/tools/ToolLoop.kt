@@ -22,7 +22,25 @@ internal data class ToolRun(
     val error: Boolean,
     val imageUri: String = "",
     val memoryUndo: String = "",
-)
+) {
+    /**
+     * The string the model reads. A failure starts with "Error:" so the next round can recover.
+     * The edit recovery sentences and the approval control strings stay exact.
+     */
+    fun forModel(): ToolRun {
+        if (!error) return this
+        if (text.startsWith("Error:") || text.startsWith("old_string ") || text.startsWith("status:")) return this
+        if (text.startsWith("{")) return this
+        if (text == WorkspaceTools.NEEDS_CONFIRM || text == AskUser.NEEDS_ANSWER) return this
+        return copy(text = "Error: $text")
+    }
+}
+
+internal sealed class ParsedInt {
+    data object Absent : ParsedInt()
+    data object Bad : ParsedInt()
+    data class Ok(val value: Int) : ParsedInt()
+}
 
 /** What a tool may read on this turn. Clock and Calculator use [now] only. */
 internal data class ToolTurnContext(
@@ -80,7 +98,23 @@ internal object ToolLoop {
 internal object SpokeToolRunner {
     fun run(name: String, arguments: String, context: ToolTurnContext = ToolTurnContext()): ToolRun {
         val budget = ResultCaps.forWindow(context.contextTokens)
-        return when (name) {
+        val result = try {
+            dispatch(name, arguments, context, budget)
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val detail = e.message?.lineSequence()?.firstOrNull()?.trim().orEmpty()
+            ToolRun("Error: ${detail.ifBlank { "The tool failed." }}", error = true)
+        }
+        return result.forModel()
+    }
+
+    private fun dispatch(
+        name: String,
+        arguments: String,
+        context: ToolTurnContext,
+        budget: ResultCaps.Budget,
+    ): ToolRun = when (name) {
             SpokeTools.CLOCK.functionName -> ToolRun(ClockTool.run(context.now), error = false)
             SpokeTools.CALCULATOR.functionName -> {
                 val expr = expressionOf(arguments)
@@ -132,7 +166,8 @@ internal object SpokeToolRunner {
             -> CodeTools.run(name, arguments, context.workspace, context.sandbox, budget.textChars)
             SpokeTools.LIST_FOLDER.functionName -> withWorkspace(context) { WorkspaceTools.list(it, arguments) }
             SpokeTools.READ_FILE.functionName -> withWorkspace(context) { WorkspaceTools.read(it, arguments, budget) }
-            SpokeTools.SEARCH_FILES.functionName -> withWorkspace(context) { WorkspaceTools.search(it, arguments, budget) }
+            SpokeTools.SEARCH_FILES.functionName, "grep" ->
+                withWorkspace(context) { WorkspaceTools.search(it, arguments, budget) }
             SpokeTools.WRITE_FILE.functionName,
             SpokeTools.EDIT_FILE.functionName,
             -> ToolRun(WorkspaceTools.NEEDS_CONFIRM, error = true)
@@ -148,7 +183,6 @@ internal object SpokeToolRunner {
                 DocumentTools.search(arguments, context.documents, context.contextTokens)
             else -> ToolRun("Unknown tool: $name", error = true)
         }
-    }
 
     /** Calculator arguments are a JSON object. Anything else is the expression itself. */
     fun expressionOf(arguments: String): String {
@@ -180,6 +214,31 @@ internal object SpokeToolRunner {
             return obj.optString(key)
         }
         return null
+    }
+
+    /** The first present positive integer. Later keys are aliases. A present bad value is not skipped. */
+    fun positiveInt(arguments: String, vararg keys: String): ParsedInt {
+        val raw = stringField(arguments, *keys)?.trim() ?: return ParsedInt.Absent
+        val value = raw.toIntOrNull() ?: return ParsedInt.Bad
+        if (value < 1) return ParsedInt.Bad
+        return ParsedInt.Ok(value)
+    }
+
+    /** The first present boolean. A missing key keeps [default]. */
+    fun flag(arguments: String, default: Boolean, vararg keys: String): Boolean {
+        val trimmed = arguments.trim()
+        if (!trimmed.startsWith("{")) return default
+        val obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: return default
+        for (key in keys) {
+            if (!obj.has(key) || obj.isNull(key)) continue
+            return when (val value = obj.opt(key)) {
+                is Boolean -> value
+                is Number -> value.toInt() != 0
+                is String -> value.equals("true", ignoreCase = true) || value == "1"
+                else -> default
+            }
+        }
+        return default
     }
 }
 
@@ -293,7 +352,7 @@ internal object ToolRoundText {
         SpokeTools.WRITE_FILE.functionName,
         SpokeTools.EDIT_FILE.functionName,
         -> oneLine(WorkspaceTools.pathOf(arguments).ifBlank { arguments })
-        SpokeTools.SEARCH_FILES.functionName -> oneLine(WorkspaceTools.queryOf(arguments).ifBlank { arguments })
+        SpokeTools.SEARCH_FILES.functionName, "grep" -> oneLine(WorkspaceTools.queryOf(arguments).ifBlank { arguments })
         else -> oneLine(arguments)
     }
 
@@ -324,7 +383,8 @@ internal object ToolRoundText {
         SpokeTools.RUN_PYTHON.functionName -> "Running Python"
         SpokeTools.LIST_FOLDER.functionName -> oneLine("Listing files in: ${WorkspaceTools.pathOf(arguments).ifBlank { "workspace" }}")
         SpokeTools.READ_FILE.functionName -> oneLine("Reading file: ${target(WorkspaceTools.pathOf(arguments), arguments)}")
-        SpokeTools.SEARCH_FILES.functionName -> oneLine("Searching files for: ${target(WorkspaceTools.queryOf(arguments), arguments)}")
+        SpokeTools.SEARCH_FILES.functionName, "grep" ->
+            oneLine("Searching files for: ${target(WorkspaceTools.queryOf(arguments), arguments)}")
         SpokeTools.WRITE_FILE.functionName -> oneLine("Writing file: ${target(WorkspaceTools.pathOf(arguments), arguments)}")
         SpokeTools.EDIT_FILE.functionName -> oneLine("Editing file: ${target(WorkspaceTools.pathOf(arguments), arguments)}")
         SpokeTools.READ_DOCUMENT.functionName -> oneLine("Reading document: ${target(SpokeToolRunner.stringField(arguments, "doc_id"), arguments)}")

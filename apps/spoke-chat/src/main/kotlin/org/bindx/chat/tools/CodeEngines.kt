@@ -146,6 +146,11 @@ internal object CodeEngines : CodeSandbox {
         append("var inputs = ").append(filesJson(job)).append(";\n")
         append("var outputs = {};\n")
         append("var __openFiles = [];\n")
+        append("function __missing(key) {\n")
+        append("  var names = Object.keys(inputs);\n")
+        append("  var listed = names.length ? names.join(\", \") : \"(none)\";\n")
+        append("  throw new Error(\"open(\" + key + \") is not in inputs. Available: \" + listed + \". Pass files=[...] to copy a workspace file.\");\n")
+        append("}\n")
         append("function open(path, mode) {\n")
         append("  mode = String(mode || \"r\");\n")
         append("  var writing = mode.indexOf(\"w\") >= 0 || mode.indexOf(\"a\") >= 0 || mode.indexOf(\"x\") >= 0;\n")
@@ -156,7 +161,7 @@ internal object CodeEngines : CodeSandbox {
         append("  var handle = {\n")
         append("    write: function(data) { var text = String(data); buf += text; return text.length; },\n")
         append("    read: function(n) {\n")
-        append("      if (!Object.prototype.hasOwnProperty.call(inputs, key)) throw new Error(\"ENOENT\");\n")
+        append("      if (!Object.prototype.hasOwnProperty.call(inputs, key)) __missing(key);\n")
         append("      var body = String(inputs[key]);\n")
         append("      if (n === undefined || n === null || n < 0) return body;\n")
         append("      return body.slice(0, n);\n")
@@ -172,7 +177,7 @@ internal object CodeEngines : CodeSandbox {
         append("      outputs[key] = base + buf;\n")
         append("    }\n")
         append("  };\n")
-        append("  if (!writing && !Object.prototype.hasOwnProperty.call(inputs, key)) throw new Error(\"ENOENT\");\n")
+        append("  if (!writing && !Object.prototype.hasOwnProperty.call(inputs, key)) __missing(key);\n")
         append("  __openFiles.push(handle);\n")
         append("  return handle;\n")
         append("}\n")
@@ -197,6 +202,9 @@ internal object CodeEngines : CodeSandbox {
             inputs = __job["files"]
             outputs = {}
             __open_files = []
+            def __missing(key):
+                names = ", ".join(str(k) for k in inputs) or "(none)"
+                raise KeyError("open(%r) is not in inputs. Available: %s. Pass files=[...] to copy a workspace file." % (key, names))
             def open(path, mode="r", *args, **kwargs):
                 mode = "r" if mode is None else str(mode)
                 writing = ("w" in mode) or ("a" in mode) or ("x" in mode)
@@ -216,7 +224,7 @@ internal object CodeEngines : CodeSandbox {
                         return len(text)
                     def read(self, n=-1):
                         if self.key not in inputs:
-                            raise OSError(2, "ENOENT")
+                            __missing(self.key)
                         body = inputs[self.key]
                         if n is None or n < 0:
                             chunk = body[self._pos:]
@@ -243,7 +251,7 @@ internal object CodeEngines : CodeSandbox {
                         self.close()
                         return False
                 if (not writing) and (key not in inputs):
-                    raise OSError(2, "ENOENT")
+                    __missing(key)
                 opened = _File()
                 __open_files.append(opened)
                 return opened
@@ -305,6 +313,11 @@ internal object CodeEngines : CodeSandbox {
         written.forEach { file ->
             if (body.isNotEmpty()) body.append("\n\n")
             body.append("Wrote ${file.path}:\n${file.text}")
+        }
+        if (written.isNotEmpty()) {
+            if (body.isNotEmpty()) body.append("\n\n")
+            val summary = written.joinToString(", ") { file -> "\"${file.path}\" (${file.text.length} chars)" }
+            body.append("Created outputs: [$summary] \u2014 call write_file to save to workspace")
         }
         if (error.isNotEmpty()) {
             val shown = if (body.isEmpty()) error else error + "\n\n" + body

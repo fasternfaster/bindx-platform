@@ -88,7 +88,7 @@ class ChatMemoryToolsTest {
         assertFalse(none.error)
         val missing = SpokeToolRunner.run("recall_all", "{}")
         assertTrue(missing.error)
-        assertEquals("Saved facts are not available.", missing.text)
+        assertEquals("Error: Saved facts are not available.", missing.text)
     }
 
     @Test
