@@ -202,6 +202,13 @@ fun BenchmarkCandidateDropdownSelector(
                         ) {
                             val pgKeys = PlaygroundModel::toModelListKeys
                             val pgFilters = availableModalityFilters(eligibleModels.map { pgKeys(it).tags })
+                            val shownModels = filterAndSortModels(
+                                eligibleModels,
+                                pgFilterState,
+                                pgKeys,
+                                pgFilters,
+                                requiredFilters,
+                            )
 
                             Row(
                                 modifier = Modifier
@@ -211,7 +218,13 @@ fun BenchmarkCandidateDropdownSelector(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "Select Candidate Models",
+                                    text = formatModelListCount(
+                                        "Select Candidate Models",
+                                        eligibleModels.size,
+                                        shownModels.size,
+                                        pgFilterState.nameQuery,
+                                        pgFilterState.hasNarrowingChip(),
+                                    ),
                                     color = Color.White,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
@@ -229,13 +242,13 @@ fun BenchmarkCandidateDropdownSelector(
                                 state = pgFilterState,
                                 available = pgFilters,
                                 modelCount = eligibleModels.size,
+                                shownCount = shownModels.size,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                                 minModels = if (requiredFilters.isEmpty()) 4 else 1,
                                 required = requiredFilters,
                                 keyedModels = eligibleModels.map(pgKeys),
                             )
-                            filterAndSortModels(eligibleModels, pgFilterState, pgKeys, pgFilters, requiredFilters)
-                                .forEach { model ->
+                            shownModels.forEach { model ->
                                     // Tapping toggles the model (all its voices); a new TTS pick starts on the first voice.
                                     val isSelected = selectedCandidates.any { it.model.id == model.id }
                                     val candidate = BenchmarkAcceleration.newCandidate(model, accelerationTask, if (isSelected) null else voicesFor(model).firstOrNull())

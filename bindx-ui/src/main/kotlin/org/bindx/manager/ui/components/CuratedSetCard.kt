@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 import org.bindx.manager.ui.data.CatalogCuratedSet
 import org.bindx.manager.ui.model.CatalogModel
+import org.bindx.runtime.common.ui.formatModelListCount
 import org.bindx.runtime.common.ui.sizeTextToBytes
 import org.bindx.runtime.engine.HardwareAssetMatrix
 
@@ -199,7 +200,7 @@ fun CuratedSetCard(
 
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                "INCLUDED MODELS (${curatedSet.models.size})",
+                formatModelListCount("INCLUDED MODELS", curatedSet.models.size, curatedSet.models.size),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF94A3B8),

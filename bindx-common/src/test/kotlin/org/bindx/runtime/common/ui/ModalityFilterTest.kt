@@ -96,26 +96,33 @@ class ModalityFilterTest {
         assertEquals(listOf("NPU", "GPU", "CPU"), hierarchy[FilterCategory.CURRENT_ACCEL]?.map { it.label })
 
         val state = ModalityListState()
-        assertEquals("Show: All", formatFilterButtonSummary(state.activeChips))
+        assertEquals("Show: All", formatFilterButtonSummary(withLiteRt.size, withLiteRt.size, state.nameQuery, state.hasNarrowingChip()))
         assertEquals("Sort: Modality \u2191", formatSortButtonLabel(state.sort, state.sortAscending))
         assertEquals("Sort: A-Z \u2191", formatSortButtonLabel(ModelSort.NAME, true))
         assertEquals("Sort: Z-A \u2193", formatSortButtonLabel(ModelSort.NAME, false))
 
-        // Add STT chip -> "Showing: STT"
+        // Add STT chip -> "3 of 7"
         val sttChip = hierarchy[FilterCategory.MODALITY]!!.first { it.label == "STT" }
         state.toggleChip(sttChip)
-        assertEquals("Showing: STT", formatFilterButtonSummary(state.activeChips))
-        assertEquals(setOf(omni, audio, whisper), filterAndSortModels(withLiteRt, state, ::keys).toSet())
+        val sttShown = filterAndSortModels(withLiteRt, state, ::keys)
+        assertEquals("3 of 7", formatFilterButtonSummary(withLiteRt.size, sttShown.size, state.nameQuery, state.hasNarrowingChip()))
+        assertEquals(setOf(omni, audio, whisper), sttShown.toSet())
 
-        // Add Tier = Nano chip -> "Showing: STT, Nano" (AND-ed -> only Whisper)
+        // Add Tier = Nano chip -> "1 of 7" (AND-ed -> only Whisper)
         val nanoChip = hierarchy[FilterCategory.TIER]!!.first { it.label == "Nano" }
         state.toggleChip(nanoChip)
-        assertEquals("Showing: STT, Nano", formatFilterButtonSummary(state.activeChips))
-        assertEquals(listOf(whisper), filterAndSortModels(withLiteRt, state, ::keys))
+        val nanoShown = filterAndSortModels(withLiteRt, state, ::keys)
+        assertEquals("1 of 7", formatFilterButtonSummary(withLiteRt.size, nanoShown.size, state.nameQuery, state.hasNarrowingChip()))
+        assertEquals(listOf(whisper), nanoShown)
 
-        // Reset restores "Show: All"
+        // Reset restores "Show: All" and leaves a name query in place
+        state.nameQuery = "whisper"
         state.resetFilters()
-        assertEquals("Show: All", formatFilterButtonSummary(state.activeChips))
+        assertEquals("whisper", state.nameQuery)
+        assertFalse(state.hasNarrowingChip())
+        assertEquals("1 of 7", formatFilterButtonSummary(withLiteRt.size, 1, state.nameQuery, state.hasNarrowingChip()))
+        state.nameQuery = ""
+        assertEquals("Show: All", formatFilterButtonSummary(withLiteRt.size, withLiteRt.size, state.nameQuery, state.hasNarrowingChip()))
         assertEquals(withLiteRt.size, filterAndSortModels(withLiteRt, state, ::keys).size)
 
         // Filter by Current Accel = NPU -> only Gemma 3N LiteRT

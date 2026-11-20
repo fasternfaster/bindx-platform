@@ -28,6 +28,7 @@ import org.bindx.runtime.common.ui.availableHardwareBackendFilters
 import org.bindx.runtime.common.ui.availableModalityFilters
 import org.bindx.runtime.common.ui.detectHardwareBackendTags
 import org.bindx.runtime.common.ui.filterAndSortModels
+import org.bindx.runtime.common.ui.formatModelListCount
 import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 import org.bindx.runtime.common.ui.rememberModalityListState
 import org.bindx.runtime.common.ui.resolveDefaultCurrentAccel
@@ -208,7 +209,13 @@ fun ModelsTabContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "Installed Models (${models.size})",
+                        formatModelListCount(
+                            "Installed Models",
+                            models.size,
+                            shownModels.size,
+                            filterState.nameQuery,
+                            filterState.hasNarrowingChip(),
+                        ),
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                         fontSize = 16.sp,
@@ -293,6 +300,7 @@ fun ModelsTabContent(
                     state = filterState,
                     available = availableFilters,
                     modelCount = models.size,
+                    shownCount = shownModels.size,
                     availableHardware = availableHardware,
                     keyedModels = keyedAll,
                 )

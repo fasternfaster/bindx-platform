@@ -26,6 +26,7 @@ import org.bindx.manager.cloud.WebApiEndpoint
 import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.InfoIconButton
 import org.bindx.runtime.common.ui.ModalityFilterBar
+import org.bindx.runtime.common.ui.formatModelListCount
 import org.bindx.runtime.common.ui.availableModalityFilters
 import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 import org.bindx.runtime.common.ui.rememberModalityListState
@@ -90,7 +91,13 @@ fun ApiCatalogSection(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "API Models (${registeredModels.size})",
+                            text = formatModelListCount(
+                                "API Models",
+                                keyed.size,
+                                shown.size,
+                                filterState.nameQuery,
+                                filterState.hasNarrowingChip(),
+                            ),
                             color = Color.White,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
@@ -129,6 +136,7 @@ fun ApiCatalogSection(
                         state = filterState,
                         available = available,
                         modelCount = keyed.size,
+                        shownCount = shown.size,
                         minModels = 1,
                         keyedModels = keyed,
                     )

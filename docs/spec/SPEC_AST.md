@@ -772,9 +772,9 @@ Users can toggle loaded models globally or per calling application. Disabled mod
 
 #### AST-05.3.4 Model List Count
 ###### req-ast-05-3-4
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-3-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-3-4) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Every model-list heading shows the count. A narrowed list uses `N of M` in the heading and on the filter summary.
+**Notes:** Shipped 2026-11-19. Heading count and closed filter summary (`ModelListCountTest`, 7 passed; `ModalityFilterTest`, 10 passed). Screens were not opened.
 **Summary:** Model-list headings show how many models are listed
 *   **Filtered model count ([`AST-05.3.4`](#req-ast-05-3-4)):** Every model list in BindX Service, Model Manager, and Spoke Chat shows its count in the heading. Nothing narrowing the list writes the title plus `(M)`. A name query, a filter chip, or the origin cycle writes the title plus `(N of M)`. There is no space before the parenthesis. `N` is the rows still shown. `M` is the rows in that list before the name field, the chips, and the origin cycle. A Spoke modality list uses the modality name, so the text list reads `Text engine(M)` and, while filtered, `Text engine(N of M)`. The API tab heading reads `API Models(M)` and, while filtered, `API Models(N of M)`. The filter summary still shows `N of M` while the list is narrowed, and stays `Show: All` when it is not. `Reset` still clears only the chips. The Hugging Face marketplace is unchanged.
 

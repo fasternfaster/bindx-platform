@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import org.bindx.manager.ui.data.CatalogCuratedSet
 import org.bindx.manager.ui.model.CatalogModel
 import org.bindx.runtime.common.ui.ModelNameSearchField
+import org.bindx.runtime.common.ui.formatModelListCount
 import org.bindx.runtime.common.ui.matchesNameQuery
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
@@ -108,7 +109,7 @@ fun CuratedSetDetailPanel(
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
-            "INCLUDED MODELS (${curatedSet.models.size})",
+            formatModelListCount("INCLUDED MODELS", curatedSet.models.size, shownModels.size, nameQuery),
             fontSize = 11.sp,
             color = Color(0xFFAAAAAA),
             fontWeight = FontWeight.SemiBold,

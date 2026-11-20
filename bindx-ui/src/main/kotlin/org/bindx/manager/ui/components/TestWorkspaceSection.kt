@@ -237,15 +237,17 @@ fun TestWorkspaceSection(
                                 ) {
                                     val pgKeys = PlaygroundModel::toModelListKeys
                                     val pgFilters = availableModalityFilters(models.map { pgKeys(it).tags })
+                                    val shownModels = filterAndSortModels(models, pgFilterState, pgKeys, pgFilters)
                                     ModalityFilterBar(
                                         sortFirst = true,
                                         state = pgFilterState,
                                         available = pgFilters,
                                         modelCount = models.size,
+                                        shownCount = shownModels.size,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                         keyedModels = models.map(pgKeys),
                                     )
-                                    filterAndSortModels(models, pgFilterState, pgKeys, pgFilters).forEach { model ->
+                                    shownModels.forEach { model ->
                                         BindXModelCard(
                                             name = model.displayName,
                                             detail = playgroundDetail(model),

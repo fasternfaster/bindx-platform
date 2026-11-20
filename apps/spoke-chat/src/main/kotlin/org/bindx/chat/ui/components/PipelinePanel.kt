@@ -558,28 +558,45 @@ fun PipelinePickList(
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        ScreenHeader(title = title, onBack = onDismiss)
-        if (models.isEmpty()) {
-            Text("Nothing installed for this slot.", color = Color(0xFF94A3B8), fontSize = 13.sp)
-        }
-        // EPIC_MULTIMODAL_UX: same modality filter / sort bar as the Hub (shown from 4 models up).
         val filterState = org.bindx.runtime.common.ui.rememberModalityListState()
         val keyedModels = remember(models) { models.map(::pickListKeys) }
         val available = remember(keyedModels) {
             org.bindx.runtime.common.ui.availableModalityFilters(keyedModels.map { it.tags })
         }
+        val isTtsPicker = activeModality == ParkingModality.TTS || title.equals("Speech out", ignoreCase = true)
+        val isSttPicker = activeModality == ParkingModality.STT || title.equals("Speech in", ignoreCase = true)
+        val isVisionPicker = activeModality == ParkingModality.VISION || title.equals("Vision", ignoreCase = true)
+        val isTextPicker = activeModality == ParkingModality.TEXT || title.equals("Text engine", ignoreCase = true) || title.equals("Text & reasoning", ignoreCase = true)
+        val availableFilters = when {
+            isSttPicker -> available.filter { it == org.bindx.runtime.common.ui.ModalityFilter.ALL || it == org.bindx.runtime.common.ui.ModalityFilter.MULTIMODAL || it == org.bindx.runtime.common.ui.ModalityFilter.STT }
+            isTtsPicker -> available.filter { it == org.bindx.runtime.common.ui.ModalityFilter.ALL || it == org.bindx.runtime.common.ui.ModalityFilter.MULTIMODAL || it == org.bindx.runtime.common.ui.ModalityFilter.TTS }
+            isVisionPicker -> available.filter { it == org.bindx.runtime.common.ui.ModalityFilter.ALL || it == org.bindx.runtime.common.ui.ModalityFilter.MULTIMODAL || it == org.bindx.runtime.common.ui.ModalityFilter.VISION }
+            else -> available
+        }
+        val shownModels = filterPickList(models, filterState, availableFilters)
+        ScreenHeader(
+            title = org.bindx.runtime.common.ui.formatModelListCount(
+                title,
+                models.size,
+                shownModels.size,
+                filterState.nameQuery,
+                filterState.hasNarrowingChip(),
+            ),
+            onBack = onDismiss,
+        )
+        if (models.isEmpty()) {
+            Text("Nothing installed for this slot.", color = Color(0xFF94A3B8), fontSize = 13.sp)
+        }
+        // EPIC_MULTIMODAL_UX: same modality filter / sort bar as the Hub (shown from 4 models up).
         val pickListOpenedAt = remember { System.currentTimeMillis() }
         org.bindx.runtime.common.ui.ModalityFilterBar(
             state = filterState,
             available = available,
             modelCount = models.size,
+            shownCount = shownModels.size,
             keyedModels = keyedModels,
         )
         val pickListContext = androidx.compose.ui.platform.LocalContext.current
-        val isTtsPicker = activeModality == ParkingModality.TTS || title.equals("Speech out", ignoreCase = true)
-        val isSttPicker = activeModality == ParkingModality.STT || title.equals("Speech in", ignoreCase = true)
-        val isVisionPicker = activeModality == ParkingModality.VISION || title.equals("Vision", ignoreCase = true)
-        val isTextPicker = activeModality == ParkingModality.TEXT || title.equals("Text engine", ignoreCase = true) || title.equals("Text & reasoning", ignoreCase = true)
         val pickListMemInfo = if (isTtsPicker && referenceTextModel != null) {
             val am = pickListContext.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
             val mi = android.app.ActivityManager.MemoryInfo()
@@ -588,13 +605,7 @@ fun PipelinePickList(
         } else {
             null
         }
-        val availableFilters = when {
-            isSttPicker -> available.filter { it == org.bindx.runtime.common.ui.ModalityFilter.ALL || it == org.bindx.runtime.common.ui.ModalityFilter.MULTIMODAL || it == org.bindx.runtime.common.ui.ModalityFilter.STT }
-            isTtsPicker -> available.filter { it == org.bindx.runtime.common.ui.ModalityFilter.ALL || it == org.bindx.runtime.common.ui.ModalityFilter.MULTIMODAL || it == org.bindx.runtime.common.ui.ModalityFilter.TTS }
-            isVisionPicker -> available.filter { it == org.bindx.runtime.common.ui.ModalityFilter.ALL || it == org.bindx.runtime.common.ui.ModalityFilter.MULTIMODAL || it == org.bindx.runtime.common.ui.ModalityFilter.VISION }
-            else -> available
-        }
-        filterPickList(models, filterState, availableFilters).forEach { model ->
+        shownModels.forEach { model ->
             val isCurrentTextModel = referenceTextModel != null && model.id == referenceTextModel.id
             val candidateActiveModalities: Set<ParkingModality>? = when {
                 isTextPicker -> buildSet {

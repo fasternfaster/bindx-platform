@@ -29,6 +29,7 @@ import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.cloud.*
 import org.bindx.runtime.common.ui.InfoTooltipDialog
 import org.bindx.runtime.common.ui.ModelNameSearchField
+import org.bindx.runtime.common.ui.formatModelListCount
 import org.bindx.runtime.common.ui.matchesNameQuery
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
@@ -399,7 +400,17 @@ fun WebApiSettingsCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Discovered Models", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                            Text(
+                                formatModelListCount(
+                                    "Discovered Models",
+                                    discoveredModels.size,
+                                    visibleModels.size,
+                                    discoverNameQuery,
+                                ),
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                fontSize = 16.sp,
+                            )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 "ⓘ",

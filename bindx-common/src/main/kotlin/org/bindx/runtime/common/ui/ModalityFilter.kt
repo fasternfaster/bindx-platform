@@ -503,13 +503,38 @@ fun sizeTextToBytes(text: String): Long {
 /** ALL plus every filter that matches at least one model, so the bar never offers an empty filter. */
 fun availableModalityFilters(tags: List<List<String>>): List<ModalityFilter> = ModalityFilter.entries.filter { f -> f == ModalityFilter.ALL || tags.any { f.matches(it) } }
 
-/** Formats the filter button summary text: `"Show: All"` when empty, or `"Showing: <chip1>, <chip2>"`. */
-fun formatFilterButtonSummary(chips: List<ModelFilterChip>, required: Set<ModalityFilter> = emptySet()): String {
-    val lockedLabels = required.filter { it != ModalityFilter.ALL }.map { "\uD83D\uDD12 ${it.label}" }
-    val chipLabels = chips.map { it.label }.filter { l -> required.none { r -> r.label == l } }
-    val allLabels = lockedLabels + chipLabels
-    return if (allLabels.isEmpty()) "Show: All" else "Showing: ${allLabels.joinToString(", ")}"
+/** Name, user chip, or origin cycle. A blank or whitespace name is not a narrow (`AST-05.3.4`). */
+fun modelListIsNarrowed(
+    nameQuery: String,
+    chipSelected: Boolean,
+    originNarrowed: Boolean = false,
+): Boolean = nameQuery.isNotBlank() || chipSelected || originNarrowed
+
+/**
+ * `Title(M)` when nothing narrows the list, otherwise `Title(N of M)`.
+ * No space before `(`. [total] is the row count before the name field, the chips, and the origin cycle.
+ * [shown] is the rows still shown. [originNarrowed] is for the later origin cycle and defaults off.
+ */
+fun formatModelListCount(
+    title: String,
+    total: Int,
+    shown: Int,
+    nameQuery: String = "",
+    chipSelected: Boolean = false,
+    originNarrowed: Boolean = false,
+): String {
+    val suffix = if (modelListIsNarrowed(nameQuery, chipSelected, originNarrowed)) "($shown of $total)" else "($total)"
+    return title + suffix
 }
+
+/** Closed filter summary (`AST-05.3.4`): `"Show: All"`, or `"N of M"` while a name, chip, or origin narrows the list. */
+fun formatFilterButtonSummary(
+    total: Int,
+    shown: Int,
+    nameQuery: String = "",
+    chipSelected: Boolean = false,
+    originNarrowed: Boolean = false,
+): String = if (modelListIsNarrowed(nameQuery, chipSelected, originNarrowed)) "$shown of $total" else "Show: All"
 
 /** Formats the sort button label with direction arrow (`↑` ascending, `↓` descending). */
 fun formatSortButtonLabel(sort: ModelSort, ascending: Boolean = true): String {
@@ -545,6 +570,13 @@ class ModalityListState(
 
     /** Hierarchical filter chips selected across Modality, Tier, Format, Accel Capability, and Current Accel. */
     var activeChips by mutableStateOf(activeChips)
+
+    /** A user chip is on. Locked required chips are not stored here, and a blank name is not a chip. */
+    fun hasNarrowingChip(): Boolean =
+        activeChips.isNotEmpty() ||
+            filter != ModalityFilter.ALL ||
+            extra.isNotEmpty() ||
+            hardwareFilter != HardwareBackendFilter.ALL
 
     /** The selected filter, or ALL when the list no longer has a model for it. */
     fun filterIn(available: List<ModalityFilter>): ModalityFilter = if (filter in available) filter else ModalityFilter.ALL
@@ -698,8 +730,8 @@ fun rememberModalityListState(): ModalityListState = rememberSaveable(saver = Mo
 /**
  * Hierarchical filter & sort bar shared across BindX Service, Model Manager, and Spoke Chat (`AST-05.3`).
  * - Name field: case-insensitive substring on the row name. Shown for any non-empty list.
- * - Left side: `"Show: All"` button (or `"Showing: "` followed by active filter chips) that opens a hierarchical
- *   category picker (`Modality`, `Tier`, `Format`, `Accel Capability`, `Current Accel`) with a `Reset` action.
+ * - Left side: `"Show: All"`, or `"N of M"` while a name, chip, or origin narrows the list. The button opens a
+ *   hierarchical category picker (`Modality`, `Tier`, `Format`, `Accel Capability`, `Current Accel`) with a `Reset` action.
  * - Right side: `"Sort: <Key> ↑/↓"` button that opens a sort popover to toggle ascending/descending order
  *   or select a different sort key.
  * The filter and sort row is hidden when the list has fewer than [minModels] models. The name field stays.
@@ -709,6 +741,10 @@ fun ModalityFilterBar(
     state: ModalityListState,
     available: List<ModalityFilter>,
     modelCount: Int,
+    /** Rows still shown after the name field, chips, and origin cycle. Defaults to [modelCount]. */
+    shownCount: Int = modelCount,
+    /** Later origin cycle. Off until that control exists. */
+    originNarrowed: Boolean = false,
     modifier: Modifier = Modifier,
     minModels: Int = 4,
     /** Legacy parameter retained for source compatibility; Sort is always placed on the right of the row. */
@@ -740,6 +776,9 @@ fun ModalityFilterBar(
                 required = required,
                 availableHardware = availableHardware,
                 keyedModels = keyedModels,
+                totalCount = modelCount,
+                shownCount = shownCount,
+                originNarrowed = originNarrowed,
             )
         }
     }
@@ -813,6 +852,9 @@ private fun FilterSortRow(
     required: Set<ModalityFilter>,
     availableHardware: List<HardwareBackendFilter>,
     keyedModels: List<ModelListKeys>,
+    totalCount: Int,
+    shownCount: Int,
+    originNarrowed: Boolean,
 ) {
     val availableMap = remember(keyedModels, available, availableHardware, required) {
         if (keyedModels.isNotEmpty()) {
@@ -840,19 +882,26 @@ private fun FilterSortRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Left side: "Show: All" or "Showing: [Chip1] [Chip2]"
+        // Left side: "Show: All", or "N of M" while a name, chip, or origin narrows the list.
         Box(modifier = Modifier.weight(1f)) {
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val hasActiveFilters = activeChips.isNotEmpty() || lockedModalityChips.isNotEmpty()
+                val narrowed = modelListIsNarrowed(state.nameQuery, state.hasNarrowingChip(), originNarrowed)
+                val summary = formatFilterButtonSummary(
+                    total = totalCount,
+                    shown = shownCount,
+                    nameQuery = state.nameQuery,
+                    chipSelected = state.hasNarrowingChip(),
+                    originNarrowed = originNarrowed,
+                )
                 FilterPill(
-                    label = if (hasActiveFilters) "Showing:" else "Show: All \u25BE",
-                    color = if (hasActiveFilters) Color(0xFF00E5FF) else Color(0xFFB0BEC5),
-                    selected = hasActiveFilters,
-                    description = formatFilterButtonSummary(activeChips, required),
+                    label = summary,
+                    color = if (narrowed) Color(0xFF00E5FF) else Color(0xFFB0BEC5),
+                    selected = narrowed,
+                    description = summary,
                     onClick = { showFilterMenu = true },
                 )
                 lockedModalityChips.forEach { lockedChip ->

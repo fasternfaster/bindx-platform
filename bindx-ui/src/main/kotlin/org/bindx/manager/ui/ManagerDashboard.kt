@@ -905,6 +905,7 @@ fun ManagerDashboard(
                                                 state = catalogFilterState,
                                                 available = catalogFilters,
                                                 modelCount = eligibleCatalog.size,
+                                                shownCount = filtered.size,
                                                 availableHardware = catalogHardwareFilters,
                                                 keyedModels = keyedCatalog,
                                             )
