@@ -16,7 +16,7 @@ class OriginCycleTest {
     @Test
     fun nextStateCyclesAllLocalApiApiUp() {
         var cycle = ModelOriginCycle.ALL
-        assertEquals("All", cycle.label)
+        assertEquals("Local/API", cycle.label)
         cycle = cycle.next()
         assertEquals(ModelOriginCycle.LOCAL, cycle)
         assertEquals("Local", cycle.label)
@@ -28,7 +28,7 @@ class OriginCycleTest {
         assertEquals("API up", cycle.label)
         cycle = cycle.next()
         assertEquals(ModelOriginCycle.ALL, cycle)
-        assertEquals("All", cycle.label)
+        assertEquals("Local/API", cycle.label)
     }
 
     @Test

@@ -2,7 +2,7 @@
 
 ## Spoke Chat
 
-Spoke Chat is a private, on-device AI chat client connected to the local BindX Hub daemon.
+Spoke Chat (this app) is a private, on-device AI chat client connected to the local BindX Hub daemon.
 
 ### Conversations, Branching, and Context Capacity
 - **Branching:** Edits and regenerations create sibling branches without deleting earlier turns; the inline `< N / M >` switcher moves between alternatives while preserving attachments.

@@ -124,6 +124,10 @@ class BindXService : Service() {
 
         override fun registerSession(requestedModalities: List<String>) {
             val callingUid = Binder.getCallingUid()
+            app.appScope.launch {
+                runCatching { app.cloudGatewayBridge.getService()?.registerSession(requestedModalities) }
+                runCatching { app.syncIndexedModels() }
+            }
             serviceScope.launch {
                 val cleanedModalities = requestedModalities
                     .flatMap { it.split(",") }

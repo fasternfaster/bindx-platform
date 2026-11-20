@@ -347,7 +347,7 @@ data class ModelListKeys(
 
 /** Origin cycle beside the filter summary (`AST-05.3.5`). [label] is the button text. */
 enum class ModelOriginCycle(val label: String) {
-    ALL("All"),
+    ALL("Local/API"),
     LOCAL("Local"),
     API("API"),
     API_UP("API up"),

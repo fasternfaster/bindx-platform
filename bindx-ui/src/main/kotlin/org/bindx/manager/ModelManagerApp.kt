@@ -2,12 +2,19 @@ package org.bindx.manager
 
 import android.app.Application
 import androidx.compose.runtime.mutableStateListOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
 import org.bindx.manager.cloud.EndpointLivenessChecker
 import org.bindx.manager.cloud.KeyStoreVault
 import org.bindx.manager.cloud.WebApiRepository
 import org.bindx.manager.ui.components.playground.PlaygroundChatMessage
 
 class ModelManagerApp : Application() {
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val vault by lazy { KeyStoreVault(this) }
     val webApiRepo by lazy { WebApiRepository(this, vault) }
     val livenessChecker by lazy { EndpointLivenessChecker(webApiRepo, vault, this) }
@@ -21,5 +28,10 @@ class ModelManagerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        appScope.launch {
+            webApiRepo.endpoints.value.map { ep ->
+                async { runCatching { livenessChecker.getOrCheckLiveness(ep) } }
+            }.awaitAll()
+        }
     }
 }
