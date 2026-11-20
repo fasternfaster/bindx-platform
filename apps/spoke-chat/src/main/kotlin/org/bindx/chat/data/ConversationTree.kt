@@ -323,6 +323,49 @@ class ConversationTree(
         linked.activeChildIndex = 0
     }
 
+    /**
+     * Inserts the model summary as a Context Memory Anchor.
+     * [moveUnderId] is the first message that stays verbatim under it, or the trailing
+     * unanswered user when nothing else is preserved. Null appends the anchor at the leaf.
+     * Returns null when [summary] is blank or [moveUnderId] is not in the tree.
+     */
+    fun insertCompactionAnchor(summary: String, moveUnderId: String?): MessageNode? {
+        val text = summary.trim()
+        if (text.isEmpty()) return null
+        val anchor = MessageNode(sender = "AI", text = text, route = CompactionSplit.ANCHOR_ROUTE)
+        if (moveUnderId == null) {
+            val parent = findLastNode()?.id?.let { nodes[it] } ?: return null
+            val linked = anchor.copy(parentId = parent.id)
+            nodes[linked.id] = linked
+            parent.childrenIds.add(linked.id)
+            parent.activeChildIndex = parent.childrenIds.lastIndex
+            return linked
+        }
+        val moving = nodes[moveUnderId] ?: return null
+        val parent = moving.parentId?.let { nodes[it] }
+        if (parent == null) {
+            val rootIndex = rootIds.indexOf(moving.id)
+            if (rootIndex < 0) return null
+            val linked = anchor.copy(parentId = null)
+            nodes[linked.id] = linked
+            rootIds[rootIndex] = linked.id
+            nodes[moving.id] = moving.copy(parentId = linked.id)
+            linked.childrenIds.add(moving.id)
+            linked.activeChildIndex = 0
+            return linked
+        }
+        val childIndex = parent.childrenIds.indexOf(moving.id)
+        if (childIndex < 0) return null
+        val linked = anchor.copy(parentId = parent.id)
+        nodes[linked.id] = linked
+        parent.childrenIds[childIndex] = linked.id
+        parent.activeChildIndex = childIndex
+        nodes[moving.id] = moving.copy(parentId = linked.id)
+        linked.childrenIds.add(moving.id)
+        linked.activeChildIndex = 0
+        return linked
+    }
+
     private fun leafOf(rootId: String): MessageNode? {
         var current = nodes[rootId] ?: return null
         val seen = HashSet<String>()

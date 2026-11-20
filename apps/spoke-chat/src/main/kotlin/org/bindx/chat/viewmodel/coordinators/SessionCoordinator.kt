@@ -178,12 +178,6 @@ class SessionCoordinator(
         }
     }
 
-    fun compressActiveContext() {
-        conversationTree.compressContext()
-        sessionManager.saveSession(conversationTree)
-        refreshDisplayMessages()
-    }
-
     fun refreshSessions() {
         sessionsList.clear()
         sessionsList.addAll(sessionManager.getSessions())

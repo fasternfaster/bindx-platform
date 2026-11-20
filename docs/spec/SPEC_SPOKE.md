@@ -347,9 +347,9 @@ flowchart TD
 
 ### SPOKE-11.3 Compaction Prompt And Preserved Steps
 ###### req-spoke-11-3
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-11-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-11-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Edited on the Chat tab of Spoke Chat settings. One prompt and one preserved-step count for the app. Default prompt opens with the SPOKE-11 sentence. Preserved steps default to 0.
+**Notes:** Shipped 2026-11-19. `CompactionSplitTest` passed 6/0. Screens were not opened.
 **Summary:** Compaction prompt and preserved steps on the Chat settings tab
 *   **Compaction prompt and preserved steps ([`SPOKE-11.3`](#req-spoke-11-3)):** Spoke Chat settings, on the Chat tab, edits one compaction prompt and one preserved-step count. They are app settings. They are not fields on the model tuner and they are not stored per model. The compaction request uses the active model. A Web API compaction is a normal Web API turn and keeps the cloud chip. The default prompt is `Summarize the preceding conversation into a dense memory anchor. Keep the decisions, names, numbers, and open questions needed to continue. Drop greetings and repeated wording.` A blank saved prompt uses that default. The first sentence is the prompt named in [`SPOKE-11`](#req-spoke-11). Preserved steps is an integer from 0 to 32, default 0. A step is one transcript message. When the count is `N`, the `N` most recent messages other than the anchor stay verbatim under the anchor and are left out of the summary. The trailing user turn with no reply still moves under the anchor and is not consumed by `N` ([`SPOKE-11.1`](#req-spoke-11-1)). The gauge and the model prompt still start at the last anchor.
 

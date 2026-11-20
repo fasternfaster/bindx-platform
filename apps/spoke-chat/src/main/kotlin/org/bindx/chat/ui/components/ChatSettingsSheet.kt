@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -32,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,8 +41,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.chat.data.CompactionSplit
 import org.bindx.chat.tools.PictureAvailability
 import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
@@ -59,6 +63,10 @@ internal fun ChatSettingsSheet(
     onBackgroundAnimationsChange: (Boolean) -> Unit,
     autoCompress: Boolean,
     onAutoCompressChange: (Boolean) -> Unit,
+    compactionPrompt: String,
+    onCompactionPromptChange: (String) -> Unit,
+    preservedSteps: Int,
+    onPreservedStepsChange: (Int) -> Unit,
     includeTime: Boolean,
     onIncludeTimeChange: (Boolean) -> Unit,
     verboseTranscript: Boolean,
@@ -167,6 +175,10 @@ internal fun ChatSettingsSheet(
                     1 -> ChatBehaviorSettings(
                         autoCompress = autoCompress,
                         onAutoCompressChange = onAutoCompressChange,
+                        compactionPrompt = compactionPrompt,
+                        onCompactionPromptChange = onCompactionPromptChange,
+                        preservedSteps = preservedSteps,
+                        onPreservedStepsChange = onPreservedStepsChange,
                         includeTime = includeTime,
                         onIncludeTimeChange = onIncludeTimeChange,
                         verboseTranscript = verboseTranscript,
@@ -232,6 +244,10 @@ private fun DisplaySettings(
 private fun ChatBehaviorSettings(
     autoCompress: Boolean,
     onAutoCompressChange: (Boolean) -> Unit,
+    compactionPrompt: String,
+    onCompactionPromptChange: (String) -> Unit,
+    preservedSteps: Int,
+    onPreservedStepsChange: (Int) -> Unit,
     includeTime: Boolean,
     onIncludeTimeChange: (Boolean) -> Unit,
     verboseTranscript: Boolean,
@@ -247,6 +263,72 @@ private fun ChatBehaviorSettings(
         checked = autoCompress,
         onCheckedChange = onAutoCompressChange,
     )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text("Compaction prompt", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+        Text(
+            "One prompt for this app. A blank value uses the standard prompt when compacting.",
+            color = Color.Gray,
+            fontSize = 12.sp,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        val promptEntry = rememberMultiLineEntry(
+            maxLines = 8,
+            minHeight = 90.dp,
+            maxHeight = 150.dp,
+            shape = OutlinedTextFieldDefaults.shape,
+            focusedBorderColor = Color(0xFF4285F4),
+            unfocusedBorderColor = Color(0xFF444444),
+        )
+        OutlinedTextField(
+            value = compactionPrompt,
+            onValueChange = onCompactionPromptChange,
+            modifier = Modifier.fillMaxWidth().then(promptEntry.modifier),
+            interactionSource = promptEntry.interactionSource,
+            maxLines = promptEntry.fieldMaxLines,
+            placeholder = { Text(CompactionSplit.DEFAULT_PROMPT) },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedBorderColor = Color.Transparent,
+                unfocusedBorderColor = Color.Transparent,
+            ),
+        )
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text("Preserved steps", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+        Text(
+            "Recent messages left verbatim under the anchor, from 0 to 32. The unanswered user turn is kept either way.",
+            color = Color.Gray,
+            fontSize = 12.sp,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        var stepsText by remember(preservedSteps) { mutableStateOf(preservedSteps.toString()) }
+        OutlinedTextField(
+            value = stepsText,
+            onValueChange = { raw ->
+                val digits = raw.filter { it.isDigit() }
+                if (digits.isEmpty()) {
+                    stepsText = ""
+                } else {
+                    val parsed = CompactionSplit.parsePreserved(digits)
+                    if (parsed != null) {
+                        stepsText = parsed.toString()
+                        if (parsed != preservedSteps) onPreservedStepsChange(parsed)
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            placeholder = { Text("0") },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedBorderColor = Color(0xFF4285F4),
+                unfocusedBorderColor = Color(0xFF444444),
+            ),
+        )
+    }
     SwitchRow(
         title = "Include time",
         subtitle = "Puts the device time at the end of each message the model sees. A later message shows that time moved.",

@@ -17,10 +17,13 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -28,6 +31,8 @@ import org.bindx.chat.audio.Lfm3Voices
 import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ChatSessionManager
+import org.bindx.chat.data.CompactionMessage
+import org.bindx.chat.data.CompactionSplit
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.DisplayMessage
 import org.bindx.chat.data.SessionSummary
@@ -64,6 +69,8 @@ import org.bindx.runtime.common.ui.TtsRuleOptions
 
 private const val TRANSCRIPT_VERBOSE = "transcript_verbose"
 private const val THINKING_EXPANDED = "thinking_expanded"
+private const val COMPACTION_PROMPT = "compaction_prompt"
+private const val PRESERVED_STEPS = "preserved_steps"
 
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -380,6 +387,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var showMetrics: Boolean by mutableStateOf(false)
     var backgroundAnimations: Boolean by mutableStateOf(true)
     var autoCompress: Boolean by mutableStateOf(false)
+    var compactionPrompt: String by mutableStateOf("")
+    var preservedSteps: Int by mutableStateOf(0)
     var includeTime: Boolean by mutableStateOf(true)
     var verboseTranscript: Boolean by mutableStateOf(false)
     var expandThinking: Boolean by mutableStateOf(false)
@@ -524,6 +533,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         showMetrics = prefs.getBoolean("show_metrics", false)
         backgroundAnimations = prefs.getBoolean("background_animations", true)
         autoCompress = prefs.getBoolean("auto_compress", false)
+        compactionPrompt = prefs.getString(COMPACTION_PROMPT, "") ?: ""
+        val storedSteps = prefs.getInt(PRESERVED_STEPS, 0)
+        preservedSteps = CompactionSplit.clampPreserved(storedSteps)
+        if (storedSteps != preservedSteps) {
+            prefs.edit().putInt(PRESERVED_STEPS, preservedSteps).apply()
+        }
         includeTime = PromptCoordinator.includeTime(prefs)
         verboseTranscript = prefs.getBoolean(TRANSCRIPT_VERBOSE, false)
         expandThinking = prefs.getBoolean(THINKING_EXPANDED, false)
@@ -716,8 +731,70 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun refreshDisplayMessages() = sessionCoordinator.refreshDisplayMessages()
     fun compressActiveContext() {
-        sessionCoordinator.compressActiveContext()
-        requestSuffixCount()
+        if (isGenerating) return
+        val tree = sessionCoordinator.conversationTree
+        if (tree.foldAnchorRootsIntoThread()) {
+            sessionCoordinator.saveCurrentSession()
+            sessionCoordinator.refreshDisplayMessages()
+        }
+        val plan = CompactionSplit.plan(
+            messages = tree.getActiveDisplayThread().map { item ->
+                CompactionMessage(item.node.id, item.node.sender, item.node.text, item.node.route)
+            },
+            preservedSteps = preservedSteps,
+            savedPrompt = compactionPrompt,
+        )
+        if (!plan.sendsToModel) return
+        val model = selectedTextModel
+        val client = hubCoordinator.hubClient
+        if (model == null || client == null) {
+            Toast.makeText(getApplication(), "Connect a text model before compacting.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val sessionId = tree.sessionId
+        val request = CompactionTurn.request(plan.requestText, model, tree)
+        Log.i(
+            TAG,
+            "TEST_SPOKE_COMPACT model=${model.id} cloud=${model.isCloud} " +
+                "summarized=${plan.summarized.size} preserved=${plan.preserved.size} " +
+                "trailing=${plan.trailingUnanswered != null}",
+        )
+        modelPreload.yieldToChat()
+        onInferenceGenerationStateChanged(true)
+        activeInferenceModality = Modality.TEXT_LLM
+        inferenceCoordinator.launchTurn(viewModelScope) {
+            val job = coroutineContext[Job]
+            try {
+                val summary = inferenceCoordinator.runCompaction(client, request, ::applyStreamParking)
+                if (sessionCoordinator.conversationTree.sessionId != sessionId) return@launchTurn
+                if (summary.isBlank()) {
+                    Toast.makeText(getApplication(), "Compaction failed.", Toast.LENGTH_SHORT).show()
+                } else {
+                    val inserted = sessionCoordinator.conversationTree.insertCompactionAnchor(summary, plan.moveUnderId)
+                    if (inserted == null) {
+                        Toast.makeText(getApplication(), "Compaction failed.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        sessionCoordinator.saveCurrentSession()
+                        sessionCoordinator.refreshDisplayMessages()
+                        Toast.makeText(getApplication(), "Context compressed into memory anchor", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (_: TimeoutCancellationException) {
+                Toast.makeText(getApplication(), "Compaction failed.", Toast.LENGTH_SHORT).show()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "TEST_SPOKE_COMPACT_FAIL ${e.message}")
+                Toast.makeText(getApplication(), "Compaction failed.", Toast.LENGTH_SHORT).show()
+            } finally {
+                withContext(NonCancellable + Dispatchers.Main) {
+                    if (inferenceCoordinator.activeJob === job) {
+                        onInferenceGenerationStateChanged(false)
+                    }
+                }
+            }
+            if (sessionCoordinator.conversationTree.sessionId == sessionId) requestSuffixCount()
+        }
     }
 
     /** Display refresh during inference. The gauge follows runtime context counts. */
@@ -1137,6 +1214,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun updateAutoCompress(enabled: Boolean) {
         autoCompress = enabled
         prefs.edit().putBoolean("auto_compress", enabled).apply()
+    }
+    fun updateCompactionPrompt(prompt: String) {
+        compactionPrompt = prompt
+        prefs.edit().putString(COMPACTION_PROMPT, prompt).apply()
+    }
+    fun updatePreservedSteps(count: Int) {
+        val clamped = CompactionSplit.clampPreserved(count)
+        preservedSteps = clamped
+        prefs.edit().putInt(PRESERVED_STEPS, clamped).apply()
     }
     fun updateIncludeTime(enabled: Boolean) {
         includeTime = enabled

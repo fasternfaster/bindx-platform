@@ -1,7 +1,6 @@
 package org.bindx.chat.ui
 
 import android.content.res.Configuration
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -198,10 +197,7 @@ fun ChatScreen(
                                     showModelSheet = true
                                 }
                             },
-                            onCompressContext = {
-                                viewModel.compressActiveContext()
-                                Toast.makeText(context, "Context compressed into memory anchor", Toast.LENGTH_SHORT).show()
-                            },
+                            onCompressContext = { viewModel.compressActiveContext() },
                             onNewChatClick = { viewModel.startNewChat() },
                             isCloudAudioDegraded = viewModel.isCloudAudioDegraded,
                             hasLocalTts = viewModel.hasLocalTts,
@@ -866,6 +862,10 @@ fun ChatScreen(
                         onBackgroundAnimationsChange = { viewModel.updateBackgroundAnimations(it) },
                         autoCompress = viewModel.autoCompress,
                         onAutoCompressChange = { viewModel.updateAutoCompress(it) },
+                        compactionPrompt = viewModel.compactionPrompt,
+                        onCompactionPromptChange = { viewModel.updateCompactionPrompt(it) },
+                        preservedSteps = viewModel.preservedSteps,
+                        onPreservedStepsChange = { viewModel.updatePreservedSteps(it) },
                         includeTime = viewModel.includeTime,
                         onIncludeTimeChange = { viewModel.updateIncludeTime(it) },
                         verboseTranscript = viewModel.verboseTranscript,

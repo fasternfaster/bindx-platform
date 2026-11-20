@@ -92,6 +92,22 @@ open class InferenceCoordinator(internal val context: Context) {
         activeJob = null
     }
 
+    /**
+     * One turn [cancelActiveJob] can stop. A later turn replaces the job, and this
+     * turn's cleanup must not clear that later turn.
+     */
+    fun launchTurn(scope: CoroutineScope, block: suspend () -> Unit) {
+        cancelActiveJob()
+        activeJob = scope.launch {
+            val job = coroutineContext[Job]
+            try {
+                block()
+            } finally {
+                if (activeJob === job) activeJob = null
+            }
+        }
+    }
+
     /** Open so a unit test can script the stream. Production calls [BindXClient.streamEvents]. */
     internal open fun openStream(client: BindXClient, request: InferenceRequest): Flow<InferenceEvent> = client.streamEvents(request)
 
