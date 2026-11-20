@@ -132,20 +132,20 @@ internal enum class ApprovalPolicy {
 /** Schema for the model, and the longer text the info icon shows. */
 internal data class SpokeTool(
     val id: SpokeToolId,
-    val title: String,
-    val functionName: String,
+    override val title: String,
+    override val functionName: String,
     val userDescription: String,
-    val modelDescription: String,
+    override val modelDescription: String,
     val compactSignature: String,
     val touches: String,
-    val leavesPhone: Boolean,
-    val parametersJson: String,
+    override val leavesPhone: Boolean,
+    override val parametersJson: String,
     val defaultEnabled: Boolean,
     val needsWorkspace: Boolean = false,
     val documentReader: Boolean = false,
     val inSettings: Boolean = true,
     val approval: ApprovalPolicy = ApprovalPolicy.AUTO,
-) {
+) : OfferedTool {
     fun infoBody(): String {
         val where = if (leavesPhone) "A call leaves the phone." else "A call stays on the phone."
         return "$userDescription\n\n$touches\n\n$where"
@@ -651,9 +651,11 @@ internal object SpokeTools {
     fun anyCategoryOn(settings: SpokeToolSettings): Boolean =
         ToolboxCategory.entries.any { categoryOn(settings, it) }
 
-    /** Master is on and at least one saved tool switch is on. Saved switches are not rewritten. */
-    fun anyToolEnabled(settings: SpokeToolSettings): Boolean =
-        settings.master && CATALOG.any { saved(settings, it.id) }
+    /** Master is on and at least one saved tool switch or extra tool is enabled. Saved switches are not rewritten. */
+    fun anyToolEnabled(
+        settings: SpokeToolSettings,
+        extraTools: List<OfferedTool> = emptyList(),
+    ): Boolean = settings.master && (CATALOG.any { saved(settings, it.id) } || extraTools.isNotEmpty())
 
     fun withAllCategories(settings: SpokeToolSettings, on: Boolean): SpokeToolSettings =
         ToolboxCategory.entries.fold(settings) { acc, category -> withCategory(acc, category, on) }

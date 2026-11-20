@@ -38,6 +38,7 @@ import org.bindx.chat.tools.ParsedToolCall
 import org.bindx.chat.tools.PictureTools
 import org.bindx.chat.tools.RememberedFacts
 import org.bindx.chat.tools.SafWorkspace
+import org.bindx.chat.tools.SpokeSkills
 import org.bindx.chat.tools.SpokeToolRunner
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolApproval
@@ -193,6 +194,7 @@ open class InferenceCoordinator(internal val context: Context) {
         val documentStore = DocumentStore(context.filesDir)
         val pageCache = PageCache(context.filesDir)
         val toolSettings = SpokeTools.read(spokePrefs)
+        val turnSkills = SpokeSkills.read(spokePrefs)
         val effectivePrompt = buildFullContextPrompt(
             conversationTree,
             aiNodeId,
@@ -263,6 +265,7 @@ open class InferenceCoordinator(internal val context: Context) {
             stream.configureTools(
                 client,
                 PictureTools.availability(availableModels, turn.chosenTextModel, selectedVisionModelId),
+                turnSkills,
             )
             try {
                 var executed = 0
@@ -339,7 +342,9 @@ open class InferenceCoordinator(internal val context: Context) {
                             }
                             stream.aiNode.pauseGenerationClock()
                             stream.onDisplayRefresh()
-                            if (SpokeTools.leavesPhone(decision.call.name)) {
+                            if (SpokeTools.leavesPhone(decision.call.name) ||
+                                stream.offeredTools.any { it.functionName == decision.call.name && it.leavesPhone }
+                            ) {
                                 stream.aiNode.usedWeb = true
                                 stream.onDisplayRefresh()
                             }
@@ -422,7 +427,20 @@ open class InferenceCoordinator(internal val context: Context) {
                                             )
 
                                             else -> withContext(Dispatchers.IO) {
-                                                SpokeToolRunner.run(
+                                                val skillOutcome = if (
+                                                    toolSettings.master &&
+                                                    SpokeTools.byFunction(name) == null
+                                                ) {
+                                                    SpokeSkills.runSkill(
+                                                        name = name,
+                                                        arguments = arguments,
+                                                        skills = turnSkills,
+                                                        contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                                    )
+                                                } else {
+                                                    null
+                                                }
+                                                skillOutcome ?: SpokeToolRunner.run(
                                                     name,
                                                     arguments,
                                                     ToolTurnContext(

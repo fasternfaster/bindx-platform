@@ -8,7 +8,7 @@ import org.json.JSONObject
 
 /** OpenAI chat-completion JSON the llama.cpp template parsers already accept. */
 internal object ChatToolTranscript {
-    fun toolsJson(tools: List<SpokeTool>): String {
+    fun toolsJson(tools: List<OfferedTool>): String {
         val arr = JSONArray()
         for (tool in tools) {
             arr.put(

@@ -59,6 +59,7 @@ fun ChatMessageItem(
     expandThinking: Boolean = false,
     ttsPlaybackState: TtsPlaybackState = TtsPlaybackState.IDLE,
     ttsPlayingNodeId: String? = null,
+    extraToolTitles: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
     val node = item.node
@@ -390,6 +391,7 @@ fun ChatMessageItem(
                             liveToolArguments = node.liveToolArguments,
                             livePreface = preface,
                             includeThinking = !expandThinking,
+                            extraToolTitles = extraToolTitles,
                         )
                         val nextProgress = advanceProgress(heldProgress, entries, sample.nowMs)
                         SideEffect {
@@ -424,6 +426,7 @@ fun ChatMessageItem(
                                 round = round,
                                 showRead = index > 0,
                                 showMetrics = showMetrics,
+                                extraToolTitles = extraToolTitles,
                                 onUndoMemory = { onUndoMemory(round.id) },
                             )
                         }

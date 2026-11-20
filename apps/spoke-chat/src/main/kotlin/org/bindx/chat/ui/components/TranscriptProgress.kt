@@ -96,6 +96,7 @@ internal fun progressEntries(
     liveToolArguments: String?,
     livePreface: String?,
     includeThinking: Boolean,
+    extraToolTitles: Map<String, String> = emptyMap(),
 ): List<ProgressLine> {
     val lines = ArrayList<ProgressLine>()
     for (round in rounds) {
@@ -104,7 +105,10 @@ internal fun progressEntries(
         }
         lines += settledLines(round.preface, includeOpenTail = true)
         if (round.name.isNotBlank()) {
-            lines += ProgressLine(ToolRoundText.stepLine(round.name, round.arguments), pinned = true)
+            lines += ProgressLine(
+                ToolRoundText.stepLine(round.name, round.arguments, extraToolTitles),
+                pinned = true,
+            )
         }
     }
     if (!liveToolName.isNullOrBlank()) {
@@ -112,7 +116,10 @@ internal fun progressEntries(
             lines += ProgressLine(finishedThinkingLabel(thinkingMs), pinned = true)
         }
         lines += settledLines(livePreface.orEmpty(), includeOpenTail = true)
-        lines += ProgressLine(ToolRoundText.stepLine(liveToolName, liveToolArguments.orEmpty()), pinned = true)
+        lines += ProgressLine(
+            ToolRoundText.stepLine(liveToolName, liveToolArguments.orEmpty(), extraToolTitles),
+            pinned = true,
+        )
     } else if (includeThinking && !liveThinking.isNullOrBlank()) {
         lines += settledLines(liveThinking, includeOpenTail = !stillThinking)
     }
@@ -128,6 +135,7 @@ internal fun workingProgressLines(
     liveToolArguments: String?,
     livePreface: String?,
     includeThinking: Boolean,
+    extraToolTitles: Map<String, String> = emptyMap(),
 ): List<String> = progressEntries(
     rounds,
     liveThinking,
@@ -137,6 +145,7 @@ internal fun workingProgressLines(
     liveToolArguments,
     livePreface,
     includeThinking,
+    extraToolTitles,
 ).map { it.text }
 
 /** The newest [limit] lines. The live working row shows three. */

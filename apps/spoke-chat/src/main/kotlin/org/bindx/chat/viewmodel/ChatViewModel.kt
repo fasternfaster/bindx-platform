@@ -50,6 +50,8 @@ import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
 import org.bindx.chat.tools.RememberedFacts
 import org.bindx.chat.tools.SafWorkspace
+import org.bindx.chat.tools.SpokeSkill
+import org.bindx.chat.tools.SpokeSkills
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolSupport
@@ -431,6 +433,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var customSystemPrompt: String by mutableStateOf("")
     var warnCloudSpeechFallback: Boolean by mutableStateOf(false)
     var toolSettings: SpokeToolSettings by mutableStateOf(SpokeToolSettings())
+    var skills: List<SpokeSkill> by mutableStateOf(emptyList())
+        private set
+
+    val skillTitles: Map<String, String>
+        get() = skills.associate { it.functionName to it.name }
 
     /** Resident GGUF template caps: 1 able, 0 unable, -1 unknown. Does not load weights. */
     var ggufToolResident: Int by mutableStateOf(-1)
@@ -443,7 +450,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             sessionCoordinator.conversationTree.nodes.values.any { !it.liveToolName.isNullOrBlank() }
 
     val toolsWarningText: String?
-        get() = ToolCallCapability.warning(selectedToolFact(), SpokeTools.anyToolEnabled(toolSettings))
+        get() = ToolCallCapability.warning(
+            selectedToolFact(),
+            SpokeTools.anyToolEnabled(
+                toolSettings,
+                SpokeSkills.offeredTools(skills, toolSettings.master),
+            ),
+        )
 
     val showParkingToolsIcon: Boolean
         get() = ToolCallCapability.showParkingToolsIcon(
@@ -581,6 +594,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         customSystemPrompt = promptCoordinator.customSystemPrompt
         warnCloudSpeechFallback = privacyCoordinator.warnCloudSpeechFallback
         toolSettings = dropStaleWorkspace(SpokeTools.read(prefs))
+        skills = SpokeSkills.read(prefs)
         // preferredTtsVoice is now getter to hubCoordinator, which reads from prefs in checkHubInstallationAndConnect
 
         voiceCoordinator.initialize(
@@ -1464,6 +1478,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun openSettings() {
         refreshToolsSupported()
         refreshFactsInPrompt()
+        skills = SpokeSkills.read(prefs)
         showSettingsSheet = true
     }
 

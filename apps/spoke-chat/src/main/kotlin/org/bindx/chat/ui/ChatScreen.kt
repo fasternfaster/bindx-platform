@@ -554,6 +554,7 @@ fun ChatScreen(
                                                     showMetrics = viewModel.showMetrics,
                                                     verboseTranscript = viewModel.verboseTranscript,
                                                     expandThinking = viewModel.expandThinking,
+                                                    extraToolTitles = viewModel.skillTitles,
                                                 )
                                             }
                                         }

@@ -62,6 +62,7 @@ internal fun ToolRoundBlock(
     round: ToolRound,
     showRead: Boolean = false,
     showMetrics: Boolean = false,
+    extraToolTitles: Map<String, String> = emptyMap(),
     onUndoMemory: (() -> Unit)? = null,
 ) {
     if (round.preface.isNotBlank()) {
@@ -94,14 +95,14 @@ internal fun ToolRoundBlock(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = ToolRoundText.title(round.name),
+                text = ToolRoundText.title(round.name, extraToolTitles),
                 color = Color(0xFFB0BEC5),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = ToolRoundText.summary(round.name, round.arguments),
+                text = ToolRoundText.summary(round.name, round.arguments, extraToolTitles),
                 color = Color(0xFF90A4AE),
                 fontSize = 12.sp,
                 maxLines = 1,
@@ -161,7 +162,7 @@ internal fun ToolRoundBlock(
         if (round.imageUri.isNotBlank()) {
             Column(modifier = Modifier.padding(start = 22.dp, top = 4.dp)) {
                 ImagePreviewCard(
-                    alt = ToolRoundText.summary(round.name, round.arguments),
+                    alt = ToolRoundText.summary(round.name, round.arguments, extraToolTitles),
                     url = round.imageUri,
                 )
             }

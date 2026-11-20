@@ -18,7 +18,10 @@ import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.tools.ChatToolTranscript
 import org.bindx.chat.tools.DocumentPrompt
 import org.bindx.chat.tools.DocumentStore
+import org.bindx.chat.tools.OfferedTool
 import org.bindx.chat.tools.PictureAvailability
+import org.bindx.chat.tools.SpokeSkill
+import org.bindx.chat.tools.SpokeSkills
 import org.bindx.chat.tools.SpokeTool
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolLoop
@@ -119,7 +122,7 @@ internal class InferenceStream(
     var thinkingNotified = false
     var gotComplete = false
     var gotError = false
-    var offeredTools: List<SpokeTool> = emptyList()
+    var offeredTools: List<OfferedTool> = emptyList()
     var maxToolRounds: Int = SpokeTools.DEFAULT_MAX_ROUNDS
     var pendingToolCallsJson: String = ""
 
@@ -175,6 +178,9 @@ internal class InferenceStream(
     fun configureTools(
         client: BindXClient,
         pictures: PictureAvailability = PictureAvailability(),
+        skills: List<SpokeSkill> = SpokeSkills.read(
+            context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE),
+        ),
     ) {
         val prefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
         val settings = SpokeTools.read(prefs)
@@ -194,6 +200,7 @@ internal class InferenceStream(
         }
         val store = documentStore()
         val documentsInChat = DocumentPrompt.idsIn(conversationTree).any { store.exists(it) }
+        val skillTools = SpokeSkills.offeredTools(skills, settings.master)
         offeredTools = ToolSupport.toolsForTurn(
             model,
             settings,
@@ -201,6 +208,7 @@ internal class InferenceStream(
             pictures,
             factsInPrompt,
             documentsInChat,
+            extraTools = skillTools,
         )
     }
 
@@ -253,7 +261,7 @@ internal class InferenceStream(
         val clockEnabled = org.bindx.chat.viewmodel.coordinators.PromptCoordinator.includeTime(spokeChatPrefs)
         val library = documentStore()
         val contextTokens = chosenModel?.contextWindow ?: 0
-        val pasteConverted = offeredTools.none { it.documentReader }
+        val pasteConverted = offeredTools.none { (it as? SpokeTool)?.documentReader == true }
         val messagesJson = when {
             answerOnly -> ChatToolTranscript.messagesJson(
                 conversationTree,

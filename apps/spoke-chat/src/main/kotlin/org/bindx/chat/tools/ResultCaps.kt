@@ -14,7 +14,14 @@ internal object ResultCaps {
         val pageChars: Int,
         val searchHits: Int,
         val webSnippets: Int,
-    )
+    ) {
+        /** Trims [text] to [textChars], noting the cap when truncated. */
+        fun clip(text: String): String {
+            if (text.length <= textChars) return text
+            val cap = textChars.coerceAtLeast(1)
+            return text.take(cap).trimEnd() + "\n\nCut to $cap characters."
+        }
+    }
 
     fun forWindow(contextTokens: Int): Budget {
         val textCeiling = WorkspaceTools.READ_CAP

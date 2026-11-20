@@ -296,8 +296,9 @@ internal object ToolSupport {
         pictures: PictureAvailability = PictureAvailability(),
         factsInPrompt: Boolean = false,
         documentsInChat: Boolean = false,
-    ): List<SpokeTool> {
-        val today = SpokeTools.offered(
+        extraTools: List<OfferedTool> = emptyList(),
+    ): List<OfferedTool> {
+        val builtIns = SpokeTools.offered(
             settings,
             templateSupportsTools = true,
             pictures,
@@ -306,19 +307,29 @@ internal object ToolSupport {
             localModel = model?.isCloud != true,
             documentsInChat,
         )
+        val seen = builtIns.mapTo(HashSet()) { it.functionName }
+        val extras = if (settings.master) {
+            extraTools.filter { seen.add(it.functionName) }
+        } else {
+            emptyList()
+        }
+        val offered: List<OfferedTool> = builtIns + extras
         val gate = org.bindx.runtime.common.ui.ToolCallCapability.schemaGate(
             fact = resolvedFact(model, resident),
-            toolsOn = SpokeTools.anyToolEnabled(settings),
-            todayWouldSend = today.isNotEmpty(),
+            toolsOn = SpokeTools.anyToolEnabled(settings, extras),
+            todayWouldSend = offered.isNotEmpty(),
             todaySendsWheneverToolsOn = true,
         )
-        return if (gate.sendSchemas) today else emptyList()
+        return if (gate.sendSchemas) offered else emptyList()
     }
 }
 
 internal object ToolRoundText {
-    fun title(name: String): String =
-        SpokeTools.CATALOG.firstOrNull { it.functionName == name }?.title ?: name
+    fun title(name: String, extraToolTitles: Map<String, String> = emptyMap()): String =
+        SpokeTools.CATALOG.firstOrNull { it.functionName == name }?.title
+            ?: extraToolTitles[name]?.takeIf { it.isNotBlank() }
+            ?: SpokeSkills.builtInTitle(name)
+            ?: name
 
     /** Done, Denied, or Error. An unanswered ask shows neither, because the card is still up. */
     fun statusMark(name: String, result: String, error: Boolean): String? {
@@ -327,7 +338,11 @@ internal object ToolRoundText {
         return if (error) "Error" else "Done"
     }
 
-    fun summary(name: String, arguments: String): String = when (name) {
+    fun summary(
+        name: String,
+        arguments: String,
+        extraToolTitles: Map<String, String> = emptyMap(),
+    ): String = when (name) {
         SpokeTools.CLOCK.functionName -> "date, time, and time zone"
         SpokeTools.CALCULATOR.functionName -> oneLine(SpokeToolRunner.expressionOf(arguments))
         SpokeTools.SEARCH_CHAT.functionName -> oneLine(ChatSearch.queryOf(arguments))
@@ -369,11 +384,20 @@ internal object ToolRoundText {
         SpokeTools.EDIT_FILE.functionName,
         -> oneLine(WorkspaceTools.pathOf(arguments).ifBlank { arguments })
         SpokeTools.SEARCH_FILES.functionName, "grep" -> oneLine(WorkspaceTools.queryOf(arguments).ifBlank { arguments })
-        else -> oneLine(arguments)
+        SpokeSkills.GUIDE_FUNCTION_NAME ->
+            if (isEmptyArgs(arguments)) "Spoke Chat and BindX guide" else oneLine(arguments)
+        else -> {
+            val knownTitle = extraToolTitles[name]?.takeIf { it.isNotBlank() }
+            if (knownTitle != null && isEmptyArgs(arguments)) "skill" else oneLine(arguments)
+        }
     }
 
     /** One progress line: the action and its target. */
-    fun stepLine(name: String, arguments: String): String = when (name) {
+    fun stepLine(
+        name: String,
+        arguments: String,
+        extraToolTitles: Map<String, String> = emptyMap(),
+    ): String = when (name) {
         SpokeTools.CLOCK.functionName -> "Checking the time"
         SpokeTools.CALCULATOR.functionName -> oneLine("Calculating: ${target(SpokeToolRunner.expressionOf(arguments), arguments)}")
         SpokeTools.SEARCH_CHAT.functionName -> oneLine("Searching this chat: ${target(ChatSearch.queryOf(arguments), arguments)}")
@@ -407,7 +431,24 @@ internal object ToolRoundText {
         SpokeTools.SEARCH_DOCUMENT.functionName -> oneLine(
             "Searching document for: ${target(SpokeToolRunner.stringField(arguments, "query"), arguments)}",
         )
-        else -> oneLine(summary(name, arguments))
+        SpokeSkills.GUIDE_FUNCTION_NAME -> "Reading ${title(name, extraToolTitles)}"
+        else -> {
+            val knownTitle = extraToolTitles[name]?.takeIf { it.isNotBlank() }
+            if (knownTitle != null) {
+                if (isEmptyArgs(arguments)) {
+                    "Running $knownTitle"
+                } else {
+                    oneLine("Running $knownTitle: $arguments")
+                }
+            } else {
+                oneLine(summary(name, arguments, extraToolTitles))
+            }
+        }
+    }
+
+    private fun isEmptyArgs(arguments: String): Boolean {
+        val trimmed = arguments.trim()
+        return trimmed.isEmpty() || trimmed == "{}"
     }
 
     private fun target(value: String?, fallback: String): String {

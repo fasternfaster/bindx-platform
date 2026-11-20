@@ -413,9 +413,9 @@ Spoke Chat settings has a Skills tab. A skill is a package the tool loop can off
 
 ### SPOKE-16.1 Guide Skill
 ###### req-spoke-16-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-16-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-16-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Bundled help text. No network fetch. Default on when the tools master switch is on.
+**Notes:** Shipped 2026-11-19. Bundled `/skills/bindx_guide.md`, `OfferedTool`/`DynamicTool` seam, and `SpokeSkills` store (default on when tools master switch is on). `GuideSkillTest` passed 9/0 (`SpokeToolsTest` 11/0, `ToolLoopTest` 13/0, `ResultCapsTest` 3/0). Screens were not opened.
 **Summary:** Skill that explains Spoke Chat and BindX
 *   **Guide skill ([`SPOKE-16.1`](#req-spoke-16-1)):** The guide skill returns bundled text that explains the user-facing features, capabilities, and settings of Spoke Chat and of BindX. The text ships in the app. The skill does not fetch it and does not read private planning notes. It takes no arguments. It defaults on when the tools master switch is on. It is a row on the Skills tab and can be edited or removed there.
 
