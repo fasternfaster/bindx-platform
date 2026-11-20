@@ -24,5 +24,6 @@ internal suspend fun BindXApplication.recycleOnHardwareFault(code: Int, message:
         lifecycleManager.loadedModelTier = null
         lifecycleManager.loadedModelModality = null
         lifecycleManager.loadedAccelerationPreference = null
+        lifecycleManager.loadedNCtx = 0
     }
 }

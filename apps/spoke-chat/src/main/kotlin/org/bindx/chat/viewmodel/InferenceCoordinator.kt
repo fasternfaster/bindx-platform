@@ -18,19 +18,16 @@ import kotlinx.coroutines.yield
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
 import org.bindx.chat.engine.TextModelPick
-import org.bindx.chat.ui.components.ModelOption
-import org.bindx.chat.ui.components.beginBubbleLoad
-import org.bindx.chat.ui.components.pauseGenerationClock
 import org.bindx.chat.sandbox.IsolatedCodeSandbox
 import org.bindx.chat.tools.AndroidClipboard
 import org.bindx.chat.tools.AndroidLocation
 import org.bindx.chat.tools.ApprovalChoice
 import org.bindx.chat.tools.ApprovalPolicy
 import org.bindx.chat.tools.ApprovalPrompt
-import org.bindx.chat.tools.CallSignature
 import org.bindx.chat.tools.AskUser
 import org.bindx.chat.tools.AskUserPlan
 import org.bindx.chat.tools.AskUserPrompt
+import org.bindx.chat.tools.CallSignature
 import org.bindx.chat.tools.ChatDocuments
 import org.bindx.chat.tools.ChatSearch
 import org.bindx.chat.tools.ChatToolTrust
@@ -46,15 +43,18 @@ import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolApproval
 import org.bindx.chat.tools.ToolAudit
 import org.bindx.chat.tools.ToolLoop
-import org.bindx.chat.tools.ToolRun
 import org.bindx.chat.tools.ToolLoopDecision
 import org.bindx.chat.tools.ToolRound
+import org.bindx.chat.tools.ToolRun
 import org.bindx.chat.tools.ToolTurnContext
 import org.bindx.chat.tools.TurnSecurityState
 import org.bindx.chat.tools.WorkspaceEntry
 import org.bindx.chat.tools.WorkspacePlan
 import org.bindx.chat.tools.WorkspaceProposal
 import org.bindx.chat.tools.WorkspaceTools
+import org.bindx.chat.ui.components.ModelOption
+import org.bindx.chat.ui.components.beginBubbleLoad
+import org.bindx.chat.ui.components.pauseGenerationClock
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.viewmodel.InferenceTurnText.buildFullContextPrompt
 import org.bindx.chat.viewmodel.coordinators.PromptCoordinator
@@ -180,6 +180,8 @@ open class InferenceCoordinator(internal val context: Context) {
         onContextTokens: ((Int) -> Unit)? = null,
         /** Live interleaved audio chunk from mixed audio inference (Option A). */
         onAudioChunk: ((ByteArray, Int) -> Unit)? = null,
+        /** Emits terminal turn stats including active loaded context window & grow notice flag. */
+        onCompleteStats: ((org.bindx.core.InferenceStats) -> Unit)? = null,
     ) {
         val startTime = System.currentTimeMillis()
         replyNodeId = aiNodeId
@@ -256,6 +258,7 @@ open class InferenceCoordinator(internal val context: Context) {
                 onHubParkingStatus = onHubParkingStatus,
                 onContextTokens = onContextTokens,
                 onAudioChunk = onAudioChunk,
+                onCompleteStats = onCompleteStats,
             )
             stream.configureTools(
                 client,
@@ -317,6 +320,7 @@ open class InferenceCoordinator(internal val context: Context) {
                     if (!stream.succeeded) break
                     when (val decision = ToolLoop.decide(stream.pendingToolCallsJson, executed, stream.maxToolRounds)) {
                         ToolLoopDecision.Answer, ToolLoopDecision.Cap -> break
+
                         is ToolLoopDecision.Run -> {
                             if (!isActive) throw CancellationException()
                             // This pass's reasoning and Gen clock belong on the tool row.
@@ -368,7 +372,9 @@ open class InferenceCoordinator(internal val context: Context) {
                                     security = TurnSecurityState()
                                     continue
                                 }
+
                                 AskFollowUp.Ended -> break
+
                                 else -> Unit
                             }
                             val outcome = if (askFollow is AskFollowUp.SameTurn) {
@@ -382,60 +388,62 @@ open class InferenceCoordinator(internal val context: Context) {
                                 stream.onDisplayRefresh()
                                 try {
                                     runApproved(decision.call.name, decision.call.arguments, security) { name, arguments ->
-                                    when (name) {
-                                        SpokeTools.GENERATE_IMAGE.functionName -> {
-                                            val imageModel = PictureTools.imageModel(availableModels, selectedImageGenModelId)
-                                            if (imageModel == null) {
-                                                ToolRun(PictureTools.NO_IMAGE_MODEL, error = true)
-                                            } else {
-                                                runGenerateImageTool(
-                                                    client = client,
-                                                    model = imageModel,
-                                                    prompt = PictureTools.promptOf(arguments),
-                                                    sessionId = conversationTree.auditSessionId,
-                                                    parentSessionId = conversationTree.parentSessionId,
-                                                    branchId = conversationTree.branchId,
-                                                    onProgress = { label ->
-                                                        stream.aiNode.text = label
-                                                        stream.onDisplayRefresh()
-                                                    },
-                                                    onActiveInferenceModality = onActiveInferenceModality,
-                                                    onHubParkingStatus = onHubParkingStatus,
+                                        when (name) {
+                                            SpokeTools.GENERATE_IMAGE.functionName -> {
+                                                val imageModel = PictureTools.imageModel(availableModels, selectedImageGenModelId)
+                                                if (imageModel == null) {
+                                                    ToolRun(PictureTools.NO_IMAGE_MODEL, error = true)
+                                                } else {
+                                                    runGenerateImageTool(
+                                                        client = client,
+                                                        model = imageModel,
+                                                        prompt = PictureTools.promptOf(arguments),
+                                                        sessionId = conversationTree.auditSessionId,
+                                                        parentSessionId = conversationTree.parentSessionId,
+                                                        branchId = conversationTree.branchId,
+                                                        onProgress = { label ->
+                                                            stream.aiNode.text = label
+                                                            stream.onDisplayRefresh()
+                                                        },
+                                                        onActiveInferenceModality = onActiveInferenceModality,
+                                                        onHubParkingStatus = onHubParkingStatus,
+                                                    )
+                                                }
+                                            }
+
+                                            SpokeTools.ASK_PICTURE.functionName -> runAskPictureTool(
+                                                client = client,
+                                                model = PictureTools.visionModel(availableModels, selectedVisionModelId),
+                                                arguments = arguments,
+                                                tree = conversationTree,
+                                                aiNodeId = stream.aiNode.id,
+                                                onActiveInferenceModality = onActiveInferenceModality,
+                                                onHubParkingStatus = onHubParkingStatus,
+                                            )
+
+                                            else -> withContext(Dispatchers.IO) {
+                                                SpokeToolRunner.run(
+                                                    name,
+                                                    arguments,
+                                                    ToolTurnContext(
+                                                        turns = ChatSearch.earlierTurns(conversationTree, stream.aiNode.id),
+                                                        facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
+                                                        cancelled = { !isActive },
+                                                        workspace = openWorkspace(),
+                                                        sandbox = IsolatedCodeSandbox(context),
+                                                        contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                                        documents = ChatDocuments(
+                                                            DocumentPrompt.idsIn(conversationTree),
+                                                            documentStore,
+                                                        ),
+                                                        pages = pageCache,
+                                                        chatId = conversationTree.sessionId,
+                                                        clipboard = AndroidClipboard(context),
+                                                        location = AndroidLocation(context),
+                                                    ),
                                                 )
                                             }
                                         }
-                                        SpokeTools.ASK_PICTURE.functionName -> runAskPictureTool(
-                                            client = client,
-                                            model = PictureTools.visionModel(availableModels, selectedVisionModelId),
-                                            arguments = arguments,
-                                            tree = conversationTree,
-                                            aiNodeId = stream.aiNode.id,
-                                            onActiveInferenceModality = onActiveInferenceModality,
-                                            onHubParkingStatus = onHubParkingStatus,
-                                        )
-                                        else -> withContext(Dispatchers.IO) {
-                                            SpokeToolRunner.run(
-                                                name,
-                                                arguments,
-                                                ToolTurnContext(
-                                                    turns = ChatSearch.earlierTurns(conversationTree, stream.aiNode.id),
-                                                    facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
-                                                    cancelled = { !isActive },
-                                                    workspace = openWorkspace(),
-                                                    sandbox = IsolatedCodeSandbox(context),
-                                                    contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
-                                                    documents = ChatDocuments(
-                                                        DocumentPrompt.idsIn(conversationTree),
-                                                        documentStore,
-                                                    ),
-                                                    pages = pageCache,
-                                                    chatId = conversationTree.sessionId,
-                                                    clipboard = AndroidClipboard(context),
-                                                    location = AndroidLocation(context),
-                                                ),
-                                            )
-                                        }
-                                    }
                                     }
                                 } catch (e: CancellationException) {
                                     throw e
@@ -665,10 +673,12 @@ open class InferenceCoordinator(internal val context: Context) {
         if (!coroutineContext.isActive) throw CancellationException()
         return when (choice) {
             ApprovalChoice.Allow -> null
+
             ApprovalChoice.AllowForChat -> {
                 sessionTrust.trustedHosts.add(prompt.host)
                 null
             }
+
             is ApprovalChoice.Deny -> denial(signature, security, choice.feedback)
         }
     }
@@ -700,10 +710,12 @@ open class InferenceCoordinator(internal val context: Context) {
         if (!coroutineContext.isActive) throw CancellationException()
         return when (choice) {
             ApprovalChoice.Allow -> applyFileChange(proposal)
+
             ApprovalChoice.AllowForChat -> {
                 sessionTrust.trustedWorkspacePaths.add(proposal.path)
                 applyFileChange(proposal)
             }
+
             is ApprovalChoice.Deny -> denial(signature, security, choice.feedback)
         }
     }
@@ -718,11 +730,10 @@ open class InferenceCoordinator(internal val context: Context) {
         return ToolRun(payload, error = false)
     }
 
-    private suspend fun applyFileChange(proposal: WorkspaceProposal): ToolRun =
-        withContext(Dispatchers.IO) {
-            val again = openWorkspace() ?: return@withContext ToolRun(WorkspaceTools.NO_FOLDER, error = true)
-            WorkspaceTools.apply(again, proposal)
-        }
+    private suspend fun applyFileChange(proposal: WorkspaceProposal): ToolRun = withContext(Dispatchers.IO) {
+        val again = openWorkspace() ?: return@withContext ToolRun(WorkspaceTools.NO_FOLDER, error = true)
+        WorkspaceTools.apply(again, proposal)
+    }
 
     private fun openWorkspace(): WorkspaceEntry? {
         val prefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)

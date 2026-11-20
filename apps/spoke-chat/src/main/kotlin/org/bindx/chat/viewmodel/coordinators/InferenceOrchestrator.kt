@@ -52,6 +52,7 @@ class InferenceOrchestrator(
     private val visionLinkedProvider: () -> Boolean = { true },
     private val selectedVisionModelIdProvider: () -> String? = { null },
     private val onModelsRefresh: (() -> Unit)? = null,
+    private val onCompleteStats: ((org.bindx.core.InferenceStats) -> Unit)? = null,
 ) {
     private val streamingSentenceBuffer: StreamingSentenceBuffer = StreamingSentenceBuffer()
     private val voiceAnswerGate: VoiceAnswerGate = VoiceAnswerGate()
@@ -451,6 +452,7 @@ class InferenceOrchestrator(
                 onTtsPlayingNodeChanged(replyNodeId())
                 voiceCoordinator.pushLivePcm(sampleRate, pcm)
             },
+            onCompleteStats = onCompleteStats,
         )
     }
 

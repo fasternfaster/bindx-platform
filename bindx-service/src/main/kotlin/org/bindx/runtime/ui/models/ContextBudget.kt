@@ -1,88 +1,50 @@
 package org.bindx.runtime.ui.models
 
-import kotlin.math.roundToInt
-import org.bindx.core.Modality
+import org.bindx.runtime.common.contextSliderDown as commonSliderDown
+import org.bindx.runtime.common.contextSliderUp as commonSliderUp
+import org.bindx.runtime.common.snapContextSlider as commonSnapSlider
 import org.bindx.runtime.engine.AccelerationPreference
 import org.bindx.runtime.engine.LoadAccelerator
-import org.bindx.runtime.engine.MemoryBudget
-import org.bindx.runtime.engine.ModalityResidencyPolicy
-import org.bindx.runtime.engine.PeakEstimate
-import org.bindx.runtime.engine.PeakResourceInput
 import org.bindx.runtime.engine.PeakResourcePredictor
 import org.bindx.runtime.storage.AttentionLayout
 
 /** Text and vision context slider (ENG-16.3.2). Not powers of two. */
-const val TEXT_CONTEXT_SLIDER_MIN = 512
-const val TEXT_CONTEXT_SLIDER_MAX = 32_768
-const val TEXT_CONTEXT_SLIDER_STEP = 512
+const val TEXT_CONTEXT_SLIDER_MIN = org.bindx.runtime.common.TEXT_CONTEXT_SLIDER_MIN
+const val TEXT_CONTEXT_SLIDER_MAX = org.bindx.runtime.common.TEXT_CONTEXT_SLIDER_MAX
+const val TEXT_CONTEXT_SLIDER_STEP = org.bindx.runtime.common.TEXT_CONTEXT_SLIDER_STEP
 
 /** Typed context entry (ENG-16.3.3). Not rounded to [TEXT_CONTEXT_SLIDER_STEP]. */
-const val TEXT_CONTEXT_TYPED_MIN = 512
-const val TEXT_CONTEXT_TYPED_MAX = 262_144
+const val TEXT_CONTEXT_TYPED_MIN = org.bindx.runtime.common.TEXT_CONTEXT_TYPED_MIN
+const val TEXT_CONTEXT_TYPED_MAX = org.bindx.runtime.common.TEXT_CONTEXT_TYPED_MAX
 
 /** Compose [androidx.compose.material3.Slider] stops between the endpoints. */
-const val TEXT_CONTEXT_SLIDER_STOPS =
-    (TEXT_CONTEXT_SLIDER_MAX - TEXT_CONTEXT_SLIDER_MIN) / TEXT_CONTEXT_SLIDER_STEP - 1
+const val TEXT_CONTEXT_SLIDER_STOPS = org.bindx.runtime.common.TEXT_CONTEXT_SLIDER_STOPS
 
-fun textVisionContextSteps(): List<Int> = (TEXT_CONTEXT_SLIDER_MIN..TEXT_CONTEXT_SLIDER_MAX step TEXT_CONTEXT_SLIDER_STEP).toList()
+fun textVisionContextSteps(): List<Int> = org.bindx.runtime.common.textVisionContextSteps()
 
 /** Audio and image keep their preset lists. Everything else uses the linear text slider. */
-internal fun usesLinearContextSlider(modality: String): Boolean {
-    val mod = modality.trim().uppercase()
-    return mod != Modality.TTS && mod != Modality.STT && mod != Modality.TEXT_TO_IMAGE
-}
+internal fun usesLinearContextSlider(modality: String): Boolean = org.bindx.runtime.common.usesLinearContextSlider(modality)
 
 /** Clamp to the typed bounds. Does not round to the slider step. */
-fun clampTypedContext(value: Int): Int = value.coerceIn(TEXT_CONTEXT_TYPED_MIN, TEXT_CONTEXT_TYPED_MAX)
+fun clampTypedContext(value: Int): Int = org.bindx.runtime.common.clampTypedContext(value)
 
 /** Null when [raw] is not an integer. A value outside 512..262144 clamps to the nearer bound. */
-fun parseTypedContext(raw: String): Int? {
-    val value = raw.trim().toIntOrNull() ?: return null
-    return clampTypedContext(value)
-}
+fun parseTypedContext(raw: String): Int? = org.bindx.runtime.common.parseTypedContext(raw)
 
 /** Nearest slider step inside 512..[sliderMax]. Used only when the user moves the slider. */
-fun snapContextSlider(value: Int, sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX): Int {
-    val max = sliderCeiling(sliderMax)
-    val clamped = value.coerceIn(TEXT_CONTEXT_SLIDER_MIN, max)
-    val steps = ((clamped - TEXT_CONTEXT_SLIDER_MIN).toDouble() / TEXT_CONTEXT_SLIDER_STEP).roundToInt()
-    return (TEXT_CONTEXT_SLIDER_MIN + steps * TEXT_CONTEXT_SLIDER_STEP)
-        .coerceIn(TEXT_CONTEXT_SLIDER_MIN, max)
-}
+fun snapContextSlider(value: Int, sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX): Int = commonSnapSlider(value, sliderMax)
 
-fun contextSliderDown(current: Int, sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX): Int {
-    val max = sliderCeiling(sliderMax)
-    if (current > max) return max
-    val snapped = snapContextSlider(current, max)
-    val lower = if (snapped < current) snapped else snapped - TEXT_CONTEXT_SLIDER_STEP
-    return lower.coerceAtLeast(TEXT_CONTEXT_SLIDER_MIN)
-}
+fun contextSliderDown(current: Int, sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX): Int = commonSliderDown(current, sliderMax)
 
-fun contextSliderUp(current: Int, sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX): Int {
-    val max = sliderCeiling(sliderMax)
-    if (current >= max) return max
-    val snapped = snapContextSlider(current, max)
-    val higher = if (snapped > current) snapped else snapped + TEXT_CONTEXT_SLIDER_STEP
-    return higher.coerceAtMost(max)
-}
-
-private fun sliderCeiling(sliderMax: Int): Int = sliderMax.coerceIn(TEXT_CONTEXT_SLIDER_MIN, TEXT_CONTEXT_TYPED_MAX)
+fun contextSliderUp(current: Int, sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX): Int = commonSliderUp(current, sliderMax)
 
 /** Stops between the endpoints for a slider whose top is [sliderMax]. */
-fun contextSliderStops(sliderMax: Int): Int {
-    val max = sliderCeiling(sliderMax)
-    return ((max - TEXT_CONTEXT_SLIDER_MIN) / TEXT_CONTEXT_SLIDER_STEP - 1).coerceAtLeast(0)
-}
+fun contextSliderStops(sliderMax: Int): Int = org.bindx.runtime.common.contextSliderStops(sliderMax)
 
 /** Five labels from 512 to [sliderMax], on the 512 step. */
-fun contextSliderTickLabels(sliderMax: Int): List<Int> {
-    val max = sliderCeiling(sliderMax)
-    if (max == TEXT_CONTEXT_SLIDER_MIN) return listOf(max)
-    return (0..4).map { i ->
-        val raw = TEXT_CONTEXT_SLIDER_MIN + ((max - TEXT_CONTEXT_SLIDER_MIN) * i) / 4
-        snapContextSlider(raw, max)
-    }.distinct()
-}
+fun contextSliderTickLabels(sliderMax: Int): List<Int> = org.bindx.runtime.common.contextSliderTickLabels(sliderMax)
+
+internal fun formatContextLabel(tokens: Int): String = org.bindx.runtime.common.formatContextLabel(tokens)
 
 /**
  * Saved text/vision context stays as stored (clamped, not stepped).
@@ -92,127 +54,26 @@ internal fun initialContextSelection(
     linear: Boolean,
     savedOrRecommended: Int,
     steps: List<Int>,
-): Int {
-    if (linear) return clampTypedContext(savedOrRecommended)
-    if (steps.isEmpty()) return savedOrRecommended
-    return steps.minByOrNull { kotlin.math.abs(it - savedOrRecommended) } ?: steps.first()
-}
+): Int = org.bindx.runtime.common.initialContextSelection(linear, savedOrRecommended, steps)
 
-/**
- * Accelerator a text or vision load would use. Matches `TextInferencePath.loadAccelerator`:
- * LiteRT follows the tuning preference, a `.bin` is NPU, GGUF is GPU only on an explicit GPU choice, and everything else is CPU.
- */
 internal fun contextLoadAccelerator(
     fileUri: String,
     preference: AccelerationPreference,
-): LoadAccelerator {
-    val uri = fileUri.lowercase()
-    return when {
-        uri.endsWith(".litertlm") || uri.endsWith(".tflite") -> when (preference) {
-            AccelerationPreference.CPU_ONLY -> LoadAccelerator.CPU
-            AccelerationPreference.PREFER_NPU -> LoadAccelerator.NPU
-            else -> LoadAccelerator.GPU
-        }
+): LoadAccelerator = org.bindx.runtime.common.contextLoadAccelerator(fileUri, preference)
 
-        uri.endsWith(".bin") -> LoadAccelerator.NPU
+internal fun contextHasProjector(fileUri: String, projectorUri: String?): Boolean = org.bindx.runtime.common.contextHasProjector(fileUri, projectorUri)
 
-        // GGUF offloads to the Adreno GPU (llama.cpp OpenCL) only on an explicit GPU choice.
-        preference == AccelerationPreference.PREFER_GPU -> LoadAccelerator.GPU
-
-        else -> LoadAccelerator.CPU
-    }
-}
-
-internal fun contextHasProjector(fileUri: String, projectorUri: String?): Boolean {
-    if (projectorUri.isNullOrBlank()) return false
-    val uri = fileUri.lowercase()
-    val litert = uri.endsWith(".litertlm") || uri.endsWith(".tflite")
-    return !litert && !uri.endsWith(".bin")
-}
-
-data class ContextBudgetAssessment(
-    /** The context the user selected. The warning never replaces it. */
-    val contextTokens: Int,
-    val peak: PeakEstimate,
-    val permissibleBytes: Long?,
-    val overBudget: Boolean,
-    val warning: String?,
-) {
-    val peakBytes: Long get() = peak.totalBytes
-}
-
-object ContextBudget {
-    const val WARNING =
-        "This context is above the memory budget. The load may take several attempts, " +
-            "and each failed attempt restarts the inference worker."
-
-    /**
-     * While `lowMemory` is false this is total RAM minus headroom, not free RAM and not
-     * free RAM after residents. No ActivityManager reading means no warning.
-     * Null when the budget was not measured.
-     */
-    fun permissibleBytes(budget: MemoryBudget): Long? {
-        if (!budget.measured) return null
-        val headroom = ModalityResidencyPolicy.targetHeadroom(budget.totalMemBytes)
-        return if (budget.lowMemory) {
-            budget.availMemBytes - headroom
-        } else {
-            budget.commitCeiling(headroom)
-        }
-    }
-
-    fun assess(
-        nCtx: Int,
-        weightBytes: Long,
-        accelerator: LoadAccelerator,
-        budget: MemoryBudget,
-        hasProjector: Boolean = false,
-        cachedBinaryBytes: Long = 0L,
-    ): ContextBudgetAssessment {
-        val peak = PeakResourcePredictor.estimate(
-            PeakResourceInput(
-                weightBytes = weightBytes,
-                accelerator = accelerator,
-                nCtx = nCtx,
-                hasKvCache = true,
-                hasProjector = hasProjector,
-                cachedBinaryBytes = cachedBinaryBytes,
-            ),
-        )
-        val permissible = permissibleBytes(budget)
-        val over = permissible != null && peak.totalBytes > permissible
-        return ContextBudgetAssessment(
-            contextTokens = nCtx,
-            peak = peak,
-            permissibleBytes = permissible,
-            overBudget = over,
-            warning = if (over) WARNING else null,
-        )
-    }
-
-    fun lmkdMessage(rejected: Int, loaded: Int): String = "$rejected was too high and caused lmkd. The context that loaded is $loaded."
-}
+typealias ContextBudgetAssessment = org.bindx.runtime.common.ContextBudgetAssessment
+typealias ContextBudget = org.bindx.runtime.common.ContextBudget
 
 /** RAM left unused after weights, KV, and scratch. */
-const val CONTEXT_RAM_BUFFER_BYTES: Long = 2L * 1024L * 1024L * 1024L
-
-private const val CONTEXT_MIB = 1024L * 1024L
-
-private const val SCRATCH_AT_4K_BYTES = 250L * CONTEXT_MIB
-private const val SCRATCH_AT_256K_BYTES = 900L * CONTEXT_MIB
-private const val SCRATCH_CTX_HI = 262_144
+const val CONTEXT_RAM_BUFFER_BYTES: Long = org.bindx.runtime.common.CONTEXT_RAM_BUFFER_BYTES
 
 /**
  * Scratch grows from about 250 MB at 4K to about 900 MB at 256K.
  * Below 4K it stays at the 4K figure.
  */
-internal fun contextScratchBytes(nCtx: Int): Long {
-    if (nCtx <= 4096) return SCRATCH_AT_4K_BYTES
-    val span = SCRATCH_CTX_HI - 4096
-    val clamped = (nCtx - 4096).coerceAtMost(span)
-    val grown = ((SCRATCH_AT_256K_BYTES - SCRATCH_AT_4K_BYTES).toDouble() * clamped / span).toLong()
-    return SCRATCH_AT_4K_BYTES + grown
-}
+internal fun contextScratchBytes(nCtx: Int): Long = org.bindx.runtime.common.contextScratchBytes(nCtx)
 
 /**
  * KV bytes at [nCtx]. [layout] is the GGUF or manifest geometry, FP16.
@@ -231,17 +92,7 @@ internal fun contextFootprintBytes(nCtx: Int, weightBytes: Long, layout: Attenti
     return weights + contextKvBytes(nCtx, weights, layout) + contextScratchBytes(nCtx)
 }
 
-/**
- * Highest context the slider may offer.
- * A declared context above 32768 raises the top, up to 262144, on a 512 step.
- * A missing or smaller declaration keeps the 32768 top.
- */
-internal fun contextSliderCeiling(declaredContext: Int): Int {
-    if (declaredContext < TEXT_CONTEXT_SLIDER_MIN) return TEXT_CONTEXT_SLIDER_MAX
-    val offset = declaredContext - TEXT_CONTEXT_SLIDER_MIN
-    val snapped = declaredContext - offset % TEXT_CONTEXT_SLIDER_STEP
-    return maxOf(TEXT_CONTEXT_SLIDER_MAX, snapped).coerceAtMost(TEXT_CONTEXT_TYPED_MAX)
-}
+internal fun contextSliderCeiling(declaredContext: Int): Int = org.bindx.runtime.common.contextSliderCeiling(declaredContext)
 
 /**
  * Highest 512-step the slider may offer.

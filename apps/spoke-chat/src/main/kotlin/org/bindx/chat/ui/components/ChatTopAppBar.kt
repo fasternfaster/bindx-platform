@@ -20,11 +20,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.bindx.runtime.common.ui.ToolCapabilityGlyph
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.ui.statuschrome.ModelStatusParkingStrip
 import org.bindx.chat.ui.statuschrome.ResidentModalitySlot
+import org.bindx.runtime.common.ui.ToolCapabilityGlyph
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,6 +55,7 @@ fun ChatTopAppBar(
     onOpenSettings: (() -> Unit)? = null,
     toolsWarning: String? = null,
     showParkingToolsIcon: Boolean = false,
+    onOpenContextCapacity: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     TopAppBar(
@@ -256,6 +257,7 @@ fun ChatTopAppBar(
                 maxContextTokens = maxContextTokens,
                 modelName = currentModelName.substringBefore(" ("),
                 onCompressContext = onCompressContext,
+                onOpenDetails = onOpenContextCapacity,
                 modifier = Modifier.padding(end = 8.dp),
             )
             // Lev 2026-10-28: no + here; New Chat lives in the left drawer. Frees room for the parking strip.

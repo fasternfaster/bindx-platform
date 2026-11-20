@@ -10,6 +10,7 @@ fun ContextSpeedometerGauge(
     maxContextTokens: Int = 2048,
     modelName: String = "Assistant",
     onCompressContext: () -> Unit,
+    onOpenDetails: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     SharedContextSpeedometerGauge(
@@ -18,6 +19,7 @@ fun ContextSpeedometerGauge(
         modelName = modelName,
         onCompressContext = onCompressContext,
         actionLabel = "Compress Context Now",
+        onOpenDetails = onOpenDetails,
         modifier = modifier,
     )
 }

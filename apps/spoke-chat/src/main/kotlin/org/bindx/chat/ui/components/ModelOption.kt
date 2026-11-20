@@ -27,4 +27,8 @@ data class ModelOption(
     val favoriteModalities: String = "",
     /** Known tool-call capability. Null while that fact is still unknown. */
     val canCallTools: Boolean? = null,
+    /** Currently loaded context window length reported by the daemon, or 0 when not loaded. */
+    val loadedContextWindow: Int = 0,
+    /** Whether Grow-To-Ceiling context scaling is active for this model. */
+    val growContext: Boolean = false,
 )

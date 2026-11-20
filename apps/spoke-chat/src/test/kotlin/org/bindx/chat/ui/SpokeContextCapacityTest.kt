@@ -1,0 +1,273 @@
+package org.bindx.chat.ui
+
+import android.app.Activity
+import java.io.File
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import org.bindx.chat.data.ConversationTree
+import org.bindx.chat.ui.components.ModelOption
+import org.bindx.chat.ui.components.assessSpokeContextBudget
+import org.bindx.chat.ui.components.buildContextCapacityDisplayState
+import org.bindx.chat.ui.components.formatContextGrewNotice
+import org.bindx.chat.ui.components.resolveSpokeGaugeMaxContext
+import org.bindx.chat.viewmodel.InferenceCoordinator
+import org.bindx.client.BindXClient
+import org.bindx.client.InferenceEvent
+import org.bindx.client.ModelContextTuning
+import org.bindx.core.IBindXService
+import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceStats
+import org.bindx.core.Modality
+import org.bindx.runtime.common.ContextBudget
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class SpokeContextCapacityTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+    private fun localModel(
+        contextWindow: Int = 8192,
+        loadedContextWindow: Int = 0,
+        growContext: Boolean = false,
+    ) = ModelOption(
+        id = "gemma-4-2b",
+        name = "Gemma 4 2B",
+        modality = Modality.TEXT_LLM,
+        tier = "SMALL",
+        sizeText = "1.5 GB",
+        sizeBytes = 1_500_000_000L,
+        contextWindow = contextWindow,
+        loadedContextWindow = loadedContextWindow,
+        growContext = growContext,
+    )
+
+    private fun localTuning(
+        saved: Int = 8192,
+        loaded: Int = 2048,
+        grow: Boolean = false,
+        totalRamBytes: Long = 8L * 1024L * 1024L * 1024L,
+        availRamBytes: Long = 3L * 1024L * 1024L * 1024L,
+        lmkdRejected: Int = 0,
+        lmkdLoaded: Int = 0,
+    ) = ModelContextTuning(
+        modelId = "gemma-4-2b",
+        displayName = "Gemma 4 2B",
+        modality = Modality.TEXT_LLM,
+        isCloud = false,
+        supportsContextControl = true,
+        supportsGrow = true,
+        savedContextTokens = saved,
+        loadedContextTokens = loaded,
+        maxAnswerTokens = 1024,
+        growToCeiling = grow,
+        sliderMin = 512,
+        sliderStep = 512,
+        sliderMax = 32768,
+        typedMin = 512,
+        typedMax = 262144,
+        recommendedContext = 4096,
+        recommendedSource = "default",
+        weightBytes = 1_500_000_000L,
+        accelerator = "GPU",
+        hasProjector = false,
+        cachedBinaryBytes = 0L,
+        availRamBytes = availRamBytes,
+        totalRamBytes = totalRamBytes,
+        lowMemory = false,
+        memoryMeasured = totalRamBytes > 0L,
+        lmkdRejected = lmkdRejected,
+        lmkdLoaded = lmkdLoaded,
+    )
+
+    @Test
+    fun gaugeUsesLoadedWindowForLocalAndCeilingForWebApi() {
+        val local = localModel(contextWindow = 8192, loadedContextWindow = 2048, growContext = true)
+        assertEquals(3584, resolveSpokeGaugeMaxContext(local, activeLoadedWindow = 3584, tuning = null))
+        assertEquals(2048, resolveSpokeGaugeMaxContext(local, activeLoadedWindow = 0, tuning = null))
+
+        val unloaded = localModel(contextWindow = 8192, loadedContextWindow = 0, growContext = false)
+        assertEquals(8192, resolveSpokeGaugeMaxContext(unloaded, activeLoadedWindow = 0, tuning = null))
+
+        val cloud = ModelOption(
+            id = "webapi://openai/gpt-4o",
+            name = "GPT-4o",
+            modality = Modality.TEXT_LLM,
+            tier = "LARGE",
+            sizeText = "API",
+            isCloud = true,
+            contextWindow = 128000,
+            loadedContextWindow = 2048,
+        )
+        assertEquals(128000, resolveSpokeGaugeMaxContext(cloud, activeLoadedWindow = 2048, tuning = null))
+    }
+
+    @Test
+    fun displayStateEnablesRamAndGrowOnlyForOnDeviceTextAndVision() {
+        val localState = buildContextCapacityDisplayState(
+            usedTokens = 900,
+            effectiveWindow = 2048,
+            model = localModel(contextWindow = 8192, loadedContextWindow = 2048, growContext = true),
+            tuning = localTuning(saved = 8192, loaded = 2048, grow = true),
+        )
+        assertTrue(localState.showAdjustControls)
+        assertTrue(localState.showRamImpact)
+        assertTrue(localState.showGrowToggle)
+        assertFalse(localState.isCloud)
+        assertEquals(8192, localState.ceilingTokens)
+        assertEquals(2048, localState.loadedTokens)
+
+        val cloudModel = ModelOption(
+            id = "webapi://openai/gpt-4o",
+            name = "GPT-4o",
+            modality = Modality.TEXT_LLM,
+            tier = "LARGE",
+            sizeText = "API",
+            isCloud = true,
+            contextWindow = 65536,
+        )
+        val cloudTuning = localTuning().copy(
+            modelId = cloudModel.id,
+            displayName = "GPT-4o",
+            isCloud = true,
+            supportsContextControl = true,
+            supportsGrow = false,
+            savedContextTokens = 65536,
+            loadedContextTokens = 0,
+        )
+        val cloudState = buildContextCapacityDisplayState(
+            usedTokens = 1200,
+            effectiveWindow = 65536,
+            model = cloudModel,
+            tuning = cloudTuning,
+        )
+        assertTrue(cloudState.showAdjustControls)
+        assertFalse(cloudState.showRamImpact)
+        assertFalse(cloudState.showGrowToggle)
+        assertTrue(cloudState.isCloud)
+
+        val ttsModel = localModel().copy(modality = Modality.TTS)
+        val ttsState = buildContextCapacityDisplayState(0, 2048, ttsModel, tuning = null)
+        assertFalse(ttsState.showAdjustControls)
+    }
+
+    @Test
+    fun budgetAssessmentWarnsWithoutClampingSelectedTokensAndFormatsLmkd() {
+        val tightDevice = localTuning(
+            totalRamBytes = 4L * 1024L * 1024L * 1024L,
+            availRamBytes = 1500L * 1024L * 1024L,
+            lmkdRejected = 16384,
+            lmkdLoaded = 8192,
+        )
+        val assessment = assessSpokeContextBudget(contextTokens = 32768, tuning = tightDevice)
+        assertNotNull(assessment)
+        assertEquals(32768, assessment!!.contextTokens)
+        assertTrue(assessment.overBudget)
+        assertEquals(ContextBudget.WARNING, assessment.warning)
+
+        assertEquals(
+            "16384 was too high and caused lmkd. The context that loaded is 8192.",
+            ContextBudget.lmkdMessage(tightDevice.lmkdRejected, tightDevice.lmkdLoaded),
+        )
+
+        val cloudTuning = tightDevice.copy(isCloud = true, supportsGrow = false)
+        assertNull(assessSpokeContextBudget(contextTokens = 32768, tuning = cloudTuning))
+    }
+
+    @Test
+    fun growNoticeFormatsReloadAnnouncement() {
+        val stats = InferenceStats(
+            promptTokens = 1600,
+            completionTokens = 100,
+            loadedContextTokens = 3584,
+            contextGrew = true,
+        )
+        assertEquals(
+            "Context grew to ${stats.loadedContextTokens} tokens and the conversation was reloaded.",
+            formatContextGrewNotice(stats.loadedContextTokens),
+        )
+    }
+
+    @Test
+    fun streamInferenceForwardsLoadedContextStatsAndGrewFlag() {
+        val cacheDir = tempFolder.newFolder("spoke-ctx-test")
+        val fakePrefs = java.lang.reflect.Proxy.newProxyInstance(
+            android.content.SharedPreferences::class.java.classLoader,
+            arrayOf(android.content.SharedPreferences::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "contains" -> false
+                "getBoolean", "getInt", "getLong", "getFloat", "getString" -> args?.getOrNull(1)
+                "getAll" -> mutableMapOf<String, Any>()
+                else -> null
+            }
+        } as android.content.SharedPreferences
+        val fakeActivity = object : Activity() {
+            override fun getFilesDir(): File = cacheDir
+            override fun getCacheDir(): File = cacheDir
+            override fun getSharedPreferences(name: String?, mode: Int): android.content.SharedPreferences = fakePrefs
+        }
+        val fakeService = java.lang.reflect.Proxy.newProxyInstance(
+            IBindXService::class.java.classLoader,
+            arrayOf(IBindXService::class.java),
+        ) { _, method, _ ->
+            when (method.returnType) {
+                java.lang.Boolean.TYPE -> false
+                java.lang.Integer.TYPE -> 0
+                java.lang.Long.TYPE -> 0L
+                else -> null
+            }
+        } as IBindXService
+        val client = BindXClient(fakeActivity, fakeService)
+        val expectedStats = InferenceStats(
+            promptTokens = 1500,
+            completionTokens = 10,
+            contextTokens = 1510,
+            loadedContextTokens = 3584,
+            contextGrew = true,
+        )
+        val coordinator = object : InferenceCoordinator(fakeActivity) {
+            override fun openStream(client: BindXClient, request: InferenceRequest): Flow<InferenceEvent> = flowOf(
+                InferenceEvent.Token("Hi"),
+                InferenceEvent.Complete(
+                    finishReason = "STOP",
+                    promptTokens = 1500,
+                    completionTokens = 10,
+                    durationMs = 25L,
+                    stats = expectedStats,
+                ),
+            )
+        }
+        val tree = ConversationTree()
+        val user = tree.addRootMessage(sender = "USER", text = "Hello")
+        val ai = tree.appendChild(user.id, "AI", "")
+        val observedStats = mutableListOf<InferenceStats>()
+        runBlocking {
+            coordinator.streamInference(
+                scope = this,
+                client = client,
+                conversationTree = tree,
+                aiNodeId = ai.id,
+                prompt = "Hello",
+                currentModelName = "Gemma 4 2B",
+                availableModels = listOf(localModel(contextWindow = 8192, loadedContextWindow = 2048, growContext = true)),
+                customSystemPrompt = "",
+                onDisplayRefresh = {},
+                onVoiceTranscriptUpdated = {},
+                onInferenceCompleted = { _, _ -> },
+                onInferenceFailed = { _, _ -> },
+                onGenerationStateChanged = {},
+                onCompleteStats = { observedStats += it },
+            )
+        }
+        val captured = observedStats.single()
+        assertEquals(3584, captured.loadedContextTokens)
+        assertTrue(captured.contextGrew)
+    }
+}

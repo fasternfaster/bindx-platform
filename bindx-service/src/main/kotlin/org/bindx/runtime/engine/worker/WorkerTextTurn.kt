@@ -104,6 +104,9 @@ internal class WorkerTextTurn(
 
     @Volatile private var residentDraft: String? = null
 
+    /** Context window loaded on the resident lane (ENG-16.3.5). Zero until loaded or after unload. */
+    @Volatile private var residentNCtx: Int = 0
+
     /** [LlamaEngine.weightsEpoch] observed when this lane last loaded. A newer epoch means another lane replaced the weights. */
     @Volatile private var residentWeightsEpoch: Long = 0
     private var opened = false
@@ -171,6 +174,7 @@ internal class WorkerTextTurn(
         residentUri = null
         residentAccel = null
         residentDraft = null
+        residentNCtx = 0
         residentWeightsEpoch = 0
         if (!opened) return
         try {
@@ -258,6 +262,7 @@ internal class WorkerTextTurn(
                 residentUri != spec.modelUri ||
                 residentAccel != spec.acceleration ||
                 residentDraft != spec.draftUri.orEmpty() ||
+                residentNCtx != spec.nCtx ||
                 !engine.isReady()
             var loadDurationMs = 0L
             if (cold) {
@@ -268,6 +273,8 @@ internal class WorkerTextTurn(
                 }
                 val loadStarted = System.currentTimeMillis()
                 if (!load(engine, spec)) {
+                    residentUri = null
+                    residentNCtx = 0
                     val reason = engine.llamaEngine.lastLoadError?.let { " $it" }.orEmpty()
                     fail(writer, events, BindXError.ERROR_INTERNAL, "Failed to load model '${spec.displayName}' into native engine.$reason")
                     return
@@ -276,6 +283,7 @@ internal class WorkerTextTurn(
                 residentUri = spec.modelUri
                 residentAccel = spec.acceleration
                 residentDraft = spec.draftUri.orEmpty()
+                residentNCtx = spec.nCtx
                 residentWeightsEpoch = engine.llamaEngine.weightsEpoch
             }
             slots.bindModel(spec.modelId)

@@ -30,6 +30,7 @@ fun ContextSpeedometerGauge(
     modelName: String = "Assistant",
     onCompressContext: (() -> Unit)? = null,
     actionLabel: String = "Compress Context Now",
+    onOpenDetails: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val fraction = (usedTokens.toFloat() / maxContextTokens.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
@@ -109,7 +110,13 @@ fun ContextSpeedometerGauge(
 
     // Mini analog speedometer dial
     IconButton(
-        onClick = { showDetailsDialog = true },
+        onClick = {
+            if (onOpenDetails != null) {
+                onOpenDetails()
+            } else {
+                showDetailsDialog = true
+            }
+        },
         modifier = modifier,
     ) {
         Canvas(modifier = Modifier.size(30.dp)) {

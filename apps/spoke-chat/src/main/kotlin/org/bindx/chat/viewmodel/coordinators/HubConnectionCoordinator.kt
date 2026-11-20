@@ -23,12 +23,12 @@ import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.ModalityFirstPick
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.engine.TextModelPick
-import org.bindx.runtime.common.ModalityFavorites
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.client.BindXClient
 import org.bindx.client.BindXReconnectExhaustedException
 import org.bindx.client.HubSttMode
 import org.bindx.core.Modality
+import org.bindx.runtime.common.ModalityFavorites
 
 class HubConnectionCoordinator(
     private val application: Application,
@@ -230,6 +230,8 @@ class HubConnectionCoordinator(
                             providerName = m.providerName,
                             favoriteModalities = m.favoriteModalities,
                             canCallTools = m.canCallTools,
+                            loadedContextWindow = m.loadedContextWindow,
+                            growContext = m.growContext,
                         ),
                     )
                 }
@@ -279,7 +281,7 @@ class HubConnectionCoordinator(
                             it.note.contains("Active in RAM") &&
                                 ModalityFavorites.pickable(it.isCloud, it.isAvailable, it.classificationError)
                         } ?: orderedChat.firstOrNull() ?: chatModels.first()
-                    )
+                        )
                     if (matching != null && savedKey != matching.id) {
                         storedPrefs?.edit()?.putString("preferred_text_model", matching.id)?.apply()
                     }

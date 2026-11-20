@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.common.ui.CommonKnobHeaderRow
 
 /** Plain-English knob title + short help; optional gray technical alias (Advanced only). */
 @Composable
@@ -32,66 +33,13 @@ internal fun TuningKnobLabel(
     help: String,
     technicalAlias: String? = null,
     onValueClick: (() -> Unit)? = null,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    title,
-                    color = Color.White,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!technicalAlias.isNullOrBlank()) {
-                    Text(
-                        " ($technicalAlias)",
-                        color = Color(0xFF78909C),
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                    )
-                }
-            }
-            Text(
-                help,
-                fontSize = 11.sp,
-                color = Color.Gray,
-                lineHeight = 14.sp,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-        }
-        val valueLabel = @Composable {
-            Text(
-                text = valueText,
-                color = Color(0xFF80D8FF),
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            )
-        }
-        if (onValueClick != null) {
-            Surface(
-                onClick = onValueClick,
-                shape = RoundedCornerShape(8.dp),
-                color = Color(0xFF263238),
-            ) {
-                valueLabel()
-            }
-        } else {
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color(0xFF263238),
-            ) {
-                valueLabel()
-            }
-        }
-    }
-}
+) = CommonKnobHeaderRow(
+    title = title,
+    valueText = valueText,
+    help = help,
+    technicalAlias = technicalAlias,
+    onValueClick = onValueClick,
+)
 
 /**
  * Per-dial **Important!** Hub lock (IMG-01.2.3). When checked, Hub value always wins over app request;

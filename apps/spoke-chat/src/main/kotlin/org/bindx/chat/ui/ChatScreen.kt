@@ -110,6 +110,12 @@ fun ChatScreen(
 
     val fullscreenHost = remember { FullscreenImageHostState() }
 
+    LaunchedEffect(viewModel.growNoticeMessage) {
+        val notice = viewModel.growNoticeMessage ?: return@LaunchedEffect
+        android.widget.Toast.makeText(context, notice, android.widget.Toast.LENGTH_LONG).show()
+        viewModel.consumeGrowNotice()
+    }
+
     CompositionLocalProvider(LocalFullscreenImageHost provides fullscreenHost) {
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -166,7 +172,7 @@ fun ChatScreen(
                             availableModelsCount = viewModel.availableModels.size,
                             isHubConnected = viewModel.hubClient != null,
                             usedTokens = viewModel.liveContextTokens,
-                            maxContextTokens = viewModel.selectedTextModel?.contextWindow?.takeIf { it > 0 } ?: 2048,
+                            maxContextTokens = viewModel.effectiveContextWindow,
                             isLoadingModels = viewModel.isLoadingModels,
                             parkingSlots = rememberSpokeParkingSlots(
                                 hubConnected = viewModel.hubClient != null,
@@ -210,82 +216,85 @@ fun ChatScreen(
                             onOpenSettings = { viewModel.openSettings() },
                             toolsWarning = viewModel.toolsWarningText,
                             showParkingToolsIcon = viewModel.showParkingToolsIcon,
+                            onOpenContextCapacity = { viewModel.openContextCapacityDialog() },
                         )
                     },
                     bottomBar = {
                         Column(modifier = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
-                        val pendingApproval = viewModel.pendingApproval
-                        val pendingAsk = viewModel.pendingAsk
-                        if (pendingApproval != null) {
-                            ToolApprovalCard(
-                                prompt = pendingApproval,
-                                onAllow = { viewModel.allowPending(forChat = false) },
-                                onAllowForChat = { viewModel.allowPending(forChat = true) },
-                                onDeny = { viewModel.denyPending(it) },
-                            )
-                        } else if (pendingAsk != null) {
-                            AskUserCard(
-                                prompt = pendingAsk,
-                                onChoose = { viewModel.chooseAsk(it) },
-                            )
-                        }
-                        ChatInputDock(
-                            inputField = viewModel.composerField,
-                            sttInitializing = viewModel.sttInitializing,
-                            onInputFieldChange = { viewModel.updateComposerField(it) },
-                            rmsLevel = viewModel.rmsLevel,
-                            attachments = viewModel.pendingAttachments,
-                            onRemoveAttachment = { id -> viewModel.removePendingAttachment(id) },
-                            onAttachImageClick = {
-                                if (!viewModel.hasLocalVision) {
-                                    viewModel.showMissingCapabilityDialog(
-                                        Modality.VISION,
-                                        "Image understanding requires a Multimodal or Vision model (e.g. Gemma 4 E2B or paired mmproj). No vision model is currently installed or selected.",
-                                    )
-                                } else {
-                                    onAttachImageClick()
-                                }
-                            },
-                            onTakePhotoClick = {
-                                if (!viewModel.hasLocalVision) {
-                                    viewModel.showMissingCapabilityDialog(
-                                        Modality.VISION,
-                                        "Image understanding requires a Multimodal or Vision model (e.g. Gemma 4 E2B or paired mmproj). No vision model is currently installed or selected.",
-                                    )
-                                } else {
-                                    onTakePhotoClick()
-                                }
-                            },
-                            onAttachFileClick = onAttachFileClick,
-                            onAttachVideoClick = onAttachVideoClick,
-                            hasVideoModel = viewModel.hasVideoModel,
-                            isListening = viewModel.isListening,
-                            onMicClick = onMicClick,
-                            isGenerating = viewModel.isGenerating,
-                            replyInComposer = viewModel.pendingAsk != null,
-                            onSendClick = {
-                                when (val send = AskUser.composerSend(viewModel.pendingAsk != null, viewModel.composerText)) {
-                                    is ComposerDuringAsk.Answer -> {
-                                        viewModel.updateComposerText("")
-                                        viewModel.chooseAsk(send.text)
+                            val pendingApproval = viewModel.pendingApproval
+                            val pendingAsk = viewModel.pendingAsk
+                            if (pendingApproval != null) {
+                                ToolApprovalCard(
+                                    prompt = pendingApproval,
+                                    onAllow = { viewModel.allowPending(forChat = false) },
+                                    onAllowForChat = { viewModel.allowPending(forChat = true) },
+                                    onDeny = { viewModel.denyPending(it) },
+                                )
+                            } else if (pendingAsk != null) {
+                                AskUserCard(
+                                    prompt = pendingAsk,
+                                    onChoose = { viewModel.chooseAsk(it) },
+                                )
+                            }
+                            ChatInputDock(
+                                inputField = viewModel.composerField,
+                                sttInitializing = viewModel.sttInitializing,
+                                onInputFieldChange = { viewModel.updateComposerField(it) },
+                                rmsLevel = viewModel.rmsLevel,
+                                attachments = viewModel.pendingAttachments,
+                                onRemoveAttachment = { id -> viewModel.removePendingAttachment(id) },
+                                onAttachImageClick = {
+                                    if (!viewModel.hasLocalVision) {
+                                        viewModel.showMissingCapabilityDialog(
+                                            Modality.VISION,
+                                            "Image understanding requires a Multimodal or Vision model (e.g. Gemma 4 E2B or paired mmproj). No vision model is currently installed or selected.",
+                                        )
+                                    } else {
+                                        onAttachImageClick()
                                     }
-                                    ComposerDuringAsk.Ignore -> Unit
-                                    ComposerDuringAsk.NotAsking -> {
-                                        val prompt = viewModel.composerText.trim()
-                                        if (prompt.isNotBlank() || viewModel.pendingAttachments.isNotEmpty()) {
+                                },
+                                onTakePhotoClick = {
+                                    if (!viewModel.hasLocalVision) {
+                                        viewModel.showMissingCapabilityDialog(
+                                            Modality.VISION,
+                                            "Image understanding requires a Multimodal or Vision model (e.g. Gemma 4 E2B or paired mmproj). No vision model is currently installed or selected.",
+                                        )
+                                    } else {
+                                        onTakePhotoClick()
+                                    }
+                                },
+                                onAttachFileClick = onAttachFileClick,
+                                onAttachVideoClick = onAttachVideoClick,
+                                hasVideoModel = viewModel.hasVideoModel,
+                                isListening = viewModel.isListening,
+                                onMicClick = onMicClick,
+                                isGenerating = viewModel.isGenerating,
+                                replyInComposer = viewModel.pendingAsk != null,
+                                onSendClick = {
+                                    when (val send = AskUser.composerSend(viewModel.pendingAsk != null, viewModel.composerText)) {
+                                        is ComposerDuringAsk.Answer -> {
                                             viewModel.updateComposerText("")
-                                            viewModel.sendMessage(prompt)
+                                            viewModel.chooseAsk(send.text)
+                                        }
+
+                                        ComposerDuringAsk.Ignore -> Unit
+
+                                        ComposerDuringAsk.NotAsking -> {
+                                            val prompt = viewModel.composerText.trim()
+                                            if (prompt.isNotBlank() || viewModel.pendingAttachments.isNotEmpty()) {
+                                                viewModel.updateComposerText("")
+                                                viewModel.sendMessage(prompt)
+                                            }
                                         }
                                     }
-                                }
-                            },
-                            onStopClick = { viewModel.stopGeneration() },
-                            hasLocalVision = viewModel.hasLocalVision,
-                            isDictating = viewModel.isDictating,
-                            isTranscribing = viewModel.isTranscribingDictation,
-                            dictationElapsedMs = viewModel.dictationElapsedMs,
-                            recordingCapSec = if (viewModel.isBatchStt) 30 else 0,
-                        )
+                                },
+                                onStopClick = { viewModel.stopGeneration() },
+                                hasLocalVision = viewModel.hasLocalVision,
+                                isDictating = viewModel.isDictating,
+                                isTranscribing = viewModel.isTranscribingDictation,
+                                dictationElapsedMs = viewModel.dictationElapsedMs,
+                                recordingCapSec = if (viewModel.isBatchStt) 30 else 0,
+                            )
                         }
                     },
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -837,7 +846,7 @@ fun ChatScreen(
                         modelName = viewModel.currentModelName,
                         isConnected = viewModel.hubClient != null,
                         contextUsedTokens = viewModel.liveContextTokens,
-                        contextMaxTokens = 2048,
+                        contextMaxTokens = viewModel.effectiveContextWindow,
                         onAttachCamera = onTakePhotoClick,
                         onAttachDocument = onAttachFileClick,
                         attachedNames = viewModel.pendingAttachments.map { it.name },
@@ -912,6 +921,23 @@ fun ChatScreen(
                         onDismiss = {
                             viewModel.dismissPrivacyDegradation()
                         },
+                    )
+                }
+
+                // ENG-16.3.5: Spoke Context Capacity modal with RAM impact & Grow-To-Ceiling
+                if (viewModel.showContextCapacityDialog) {
+                    val textModel = viewModel.selectedTextModel
+                    SpokeContextCapacityDialog(
+                        usedTokens = viewModel.liveContextTokens,
+                        effectiveWindow = viewModel.effectiveContextWindow,
+                        modelName = viewModel.currentModelName.substringBefore(" ("),
+                        model = textModel,
+                        tuning = viewModel.contextTuningSnapshot?.takeIf { textModel == null || it.modelId == textModel.id },
+                        isLoadingTuning = viewModel.isLoadingContextTuning,
+                        isSavingTuning = viewModel.isSavingContextTuning,
+                        onCompressContext = { viewModel.compressActiveContext() },
+                        onSaveTuning = { ctx, grow -> viewModel.saveContextCapacity(ctx, grow) },
+                        onDismiss = { viewModel.dismissContextCapacityDialog() },
                     )
                 }
 

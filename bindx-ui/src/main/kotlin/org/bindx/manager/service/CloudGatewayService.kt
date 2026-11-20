@@ -436,6 +436,10 @@ class CloudGatewayService : Service() {
                 app.webApiRepo.removeModel(endpointId, modelId)
                 return true
             }
+
+            override fun getModelContextTuningJson(modelId: String): String = ""
+
+            override fun setModelContextTuning(modelId: String, contextTokens: Int, growToCeiling: Boolean): String = ""
         }
 
     private fun extractFrameImages(memories: List<SharedMemory>): List<org.bindx.manager.cloud.ImagePayload> {

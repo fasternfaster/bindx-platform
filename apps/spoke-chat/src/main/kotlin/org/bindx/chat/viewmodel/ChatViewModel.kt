@@ -7,8 +7,6 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.util.Log
 import android.widget.Toast
-import java.io.File
-import java.time.LocalDate
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,6 +15,8 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.File
+import java.time.LocalDate
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -37,18 +37,14 @@ import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.DisplayMessage
 import org.bindx.chat.data.SessionSummary
 import org.bindx.chat.engine.ConversationEngine
-import org.bindx.chat.engine.TextModelPick
 import org.bindx.chat.engine.SpeechInCatalog
-import org.bindx.chat.ui.components.LiveVoiceState
-import org.bindx.chat.ui.components.ModelOption
-import org.bindx.chat.ui.statuschrome.HubParkingStatus
-import org.bindx.chat.ui.statuschrome.ParkingModality
-import org.bindx.chat.tools.DocumentPrompt
-import org.bindx.chat.tools.DocumentStore
+import org.bindx.chat.engine.TextModelPick
 import org.bindx.chat.tools.ApprovalChoice
 import org.bindx.chat.tools.ApprovalPrompt
 import org.bindx.chat.tools.AskUserPrompt
 import org.bindx.chat.tools.ChatToolTrust
+import org.bindx.chat.tools.DocumentPrompt
+import org.bindx.chat.tools.DocumentStore
 import org.bindx.chat.tools.MemoryUndo
 import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
@@ -57,11 +53,19 @@ import org.bindx.chat.tools.SafWorkspace
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolSupport
+import org.bindx.chat.ui.components.LiveVoiceState
+import org.bindx.chat.ui.components.ModelOption
+import org.bindx.chat.ui.components.formatContextGrewNotice
+import org.bindx.chat.ui.components.resolveSpokeGaugeMaxContext
+import org.bindx.chat.ui.statuschrome.HubParkingStatus
+import org.bindx.chat.ui.statuschrome.ParkingModality
 import org.bindx.chat.ui.statuschrome.applyStreamHubPhase
 import org.bindx.chat.ui.statuschrome.applyVoiceHubStatus
 import org.bindx.chat.viewmodel.coordinators.*
 import org.bindx.client.BindXClient
 import org.bindx.client.HubSttMode
+import org.bindx.client.ModelContextTuning
+import org.bindx.core.InferenceStats
 import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.ToolCallCapability
 import org.bindx.runtime.common.ui.TtsOptionsPrefs
@@ -152,6 +156,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             visionLinkedProvider = { hubCoordinator.visionLinked },
             selectedVisionModelIdProvider = { hubCoordinator.selectedVisionModelId },
             onModelsRefresh = { hubCoordinator.refreshAvailableModels() },
+            onCompleteStats = { stats -> handleCompletedStats(stats) },
         )
     }
 
@@ -253,6 +258,35 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var liveContextTokens: Int by mutableStateOf(0)
         private set
 
+    /** Active context window backing the resident session (`ENG-16.3.5`). */
+    var activeLoadedContextTokens: Int by mutableStateOf(0)
+        private set
+
+    var showContextCapacityDialog: Boolean by mutableStateOf(false)
+        private set
+
+    var contextTuningSnapshot: ModelContextTuning? by mutableStateOf(null)
+        private set
+
+    var isLoadingContextTuning: Boolean by mutableStateOf(false)
+        private set
+
+    var isSavingContextTuning: Boolean by mutableStateOf(false)
+        private set
+
+    var growNoticeMessage: String? by mutableStateOf(null)
+        private set
+
+    private var lastNotifiedGrowWindow: Int = 0
+
+    /** Context window displayed in the speedometer gauge and Context Capacity modal. */
+    val effectiveContextWindow: Int
+        get() = resolveSpokeGaugeMaxContext(
+            model = selectedTextModel,
+            activeLoadedWindow = activeLoadedContextTokens,
+            tuning = contextTuningSnapshot,
+        )
+
     private var suffixCountJob: Job? = null
 
     /** Hub modality code for the in-flight turn (TEXT_LLM / TEXT_TO_IMAGE / VISION); drives parking chrome. */
@@ -331,7 +365,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 modelPreload.cancel()
                 preloadDeferred = true
             }
+
             PreloadGate.Keep -> preloadDeferred = false
+
             PreloadGate.Start -> {
                 preloadDeferred = false
                 modelPreload.start(steps, voice, auto, force)
@@ -645,6 +681,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTextModel(model: ModelOption) {
+        activeLoadedContextTokens = model.loadedContextWindow
+        contextTuningSnapshot = null
+        growNoticeMessage = null
+        lastNotifiedGrowWindow = 0
         showSplitNotice(hubCoordinator.selectTextModel(model, prefs))
         scheduleModelPreload(force = true)
     }
@@ -691,11 +731,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         sessionCoordinator.startNewChat()
         suffixCountJob?.cancel()
         liveContextTokens = 0
+        growNoticeMessage = null
+        lastNotifiedGrowWindow = 0
     }
     fun loadSession(sessionId: String) {
         if (sessionId != sessionCoordinator.conversationTree.sessionId) leaveChat()
         sessionCoordinator.loadSession(sessionId)
         liveContextTokens = 0
+        growNoticeMessage = null
+        lastNotifiedGrowWindow = 0
         InferenceTurnText.syncUserPrefill(sessionCoordinator.conversationTree)
         requestSuffixCount()
     }
@@ -817,6 +861,71 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         suffixCountJob?.cancel()
         liveContextTokens = count
         logGauge("engine_publish", "count=$count")
+    }
+
+    internal fun handleCompletedStats(stats: InferenceStats) {
+        if (stats.loadedContextTokens > 0) {
+            activeLoadedContextTokens = stats.loadedContextTokens
+        }
+        if (stats.contextGrew && stats.loadedContextTokens > 0 && lastNotifiedGrowWindow != stats.loadedContextTokens) {
+            lastNotifiedGrowWindow = stats.loadedContextTokens
+            growNoticeMessage = formatContextGrewNotice(stats.loadedContextTokens)
+        }
+    }
+
+    fun consumeGrowNotice() {
+        growNoticeMessage = null
+    }
+
+    fun openContextCapacityDialog() {
+        showContextCapacityDialog = true
+        val model = selectedTextModel ?: return
+        val client = hubCoordinator.hubClient ?: return
+        val requestedId = model.id
+        isLoadingContextTuning = true
+        viewModelScope.launch {
+            try {
+                val snapshot = client.getModelContextTuning(requestedId)
+                if (selectedTextModel?.id == requestedId && snapshot != null) {
+                    contextTuningSnapshot = snapshot
+                    if (!snapshot.isCloud && snapshot.loadedContextTokens > 0) {
+                        activeLoadedContextTokens = snapshot.loadedContextTokens
+                    }
+                }
+            } finally {
+                if (selectedTextModel?.id == requestedId || !showContextCapacityDialog) {
+                    isLoadingContextTuning = false
+                }
+            }
+        }
+    }
+
+    fun dismissContextCapacityDialog() {
+        showContextCapacityDialog = false
+    }
+
+    fun saveContextCapacity(contextTokens: Int, growToCeiling: Boolean) {
+        val model = selectedTextModel ?: return
+        val client = hubCoordinator.hubClient ?: return
+        val requestedId = model.id
+        isSavingContextTuning = true
+        viewModelScope.launch {
+            try {
+                val updated = client.setModelContextTuning(requestedId, contextTokens, growToCeiling)
+                if (updated != null && selectedTextModel?.id == requestedId) {
+                    contextTuningSnapshot = updated
+                    if (!updated.isCloud && updated.loadedContextTokens > 0) {
+                        activeLoadedContextTokens = updated.loadedContextTokens
+                    } else if (updated.loadedContextTokens == 0) {
+                        activeLoadedContextTokens = 0
+                    }
+                    hubCoordinator.refreshAvailableModels()
+                    showContextCapacityDialog = false
+                }
+            } finally {
+                isSavingContextTuning = false
+            }
+        }
     }
 
     /** One line each time the gauge value is set from somewhere other than a live beat. */
@@ -1350,8 +1459,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         refreshFactsInPrompt()
     }
 
-    private fun rememberedFacts(): RememberedFacts =
-        RememberedFacts(File(getApplication<Application>().filesDir, RememberedFacts.FILE_NAME))
+    private fun rememberedFacts(): RememberedFacts = RememberedFacts(File(getApplication<Application>().filesDir, RememberedFacts.FILE_NAME))
 
     fun openSettings() {
         refreshToolsSupported()

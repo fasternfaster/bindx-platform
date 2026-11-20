@@ -133,10 +133,10 @@ sealed class LoadPlan {
  * On the Galaxy S25 this line is 55% of swap: 3,460,296 kB of 6,291,452 kB, computed in pages.
  * `ro.slmk.swap_free_low_percentage` is 10 on that phone and does not match the kill.
  */
-internal const val LMK_SWAP_FREE_LOW_PERCENT: Int = 55
+const val LMK_SWAP_FREE_LOW_PERCENT: Int = 55
 
 /** SwapFree and SwapTotal from `/proc/meminfo`, in bytes. `-1` to `-1` when either line is missing. */
-internal fun parseSwapBytes(meminfo: String): Pair<Long, Long> {
+fun parseSwapBytes(meminfo: String): Pair<Long, Long> {
     var freeKb = -1L
     var totalKb = -1L
     for (line in meminfo.lineSequence()) {

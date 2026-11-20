@@ -15,14 +15,6 @@ import org.bindx.chat.data.LiveContextGauge
 import org.bindx.chat.data.MessageNode
 import org.bindx.chat.data.VocabCounts
 import org.bindx.chat.engine.ConversationEngine
-import org.bindx.chat.ui.components.ImagePanelDetails
-import org.bindx.chat.ui.components.applyApiClock
-import org.bindx.chat.ui.components.applyRuntimeClock
-import org.bindx.chat.ui.components.bubbleTimerMarks
-import org.bindx.chat.ui.components.freezeBubbleClock
-import org.bindx.chat.ui.components.shiftBubbleTimer
-import org.bindx.chat.ui.components.stampThinkingDuration
-import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.tools.ChatToolTranscript
 import org.bindx.chat.tools.DocumentPrompt
 import org.bindx.chat.tools.DocumentStore
@@ -31,6 +23,14 @@ import org.bindx.chat.tools.SpokeTool
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolLoop
 import org.bindx.chat.tools.ToolSupport
+import org.bindx.chat.ui.components.ImagePanelDetails
+import org.bindx.chat.ui.components.applyApiClock
+import org.bindx.chat.ui.components.applyRuntimeClock
+import org.bindx.chat.ui.components.bubbleTimerMarks
+import org.bindx.chat.ui.components.freezeBubbleClock
+import org.bindx.chat.ui.components.shiftBubbleTimer
+import org.bindx.chat.ui.components.stampThinkingDuration
+import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.ui.statuschrome.reduceHubParkingOnToken
 import org.bindx.chat.ui.statuschrome.reduceHubParkingStatus
 import org.bindx.chat.viewmodel.InferenceTurnText.buildFullContextPrompt
@@ -48,6 +48,7 @@ import org.bindx.core.AudioMemoryHelper
 import org.bindx.core.BindXError
 import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceStats
 import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
@@ -71,6 +72,7 @@ internal class InferenceStream(
     val onHubParkingStatus: ((HubParkingStatus?) -> Unit)?,
     val onContextTokens: ((Int) -> Unit)?,
     val onAudioChunk: ((ByteArray, Int) -> Unit)? = null,
+    val onCompleteStats: ((InferenceStats) -> Unit)? = null,
 ) {
     /** The assistant node this stream opened on. A later ask answer continues on a new node. */
     private val openedAiNode = turn.aiNode
@@ -120,6 +122,7 @@ internal class InferenceStream(
     var offeredTools: List<SpokeTool> = emptyList()
     var maxToolRounds: Int = SpokeTools.DEFAULT_MAX_ROUNDS
     var pendingToolCallsJson: String = ""
+
     /** The pass after the last allowed tool call. Schemas stay off, and a blank reply is filled in. */
     var answerOnly: Boolean = false
     private var answerClosed = false
@@ -263,7 +266,9 @@ internal class InferenceStream(
                 contextTokens,
                 pasteConverted,
             )
+
             offeredTools.isEmpty() -> null
+
             else -> ChatToolTranscript.messagesJson(
                 conversationTree,
                 aiNode.id,
@@ -712,12 +717,15 @@ internal class InferenceStream(
                 }
                 aiNode.promptTokens = when {
                     apiTimed -> stats?.promptTokens ?: 0
+
                     enginePublished -> VocabCounts.promptTokens(
                         enginePublished = true,
                         vocabulary = stats?.promptTokens ?: event.promptTokens,
                         textLength = prompt.length,
                     )
+
                     effectiveModality == Modality.TEXT_TO_IMAGE -> 0
+
                     else -> (stats?.promptTokens ?: event.promptTokens).takeIf { it > 0 }
                         ?: VocabCounts.promptTokens(false, 0, prompt.length)
                 }
@@ -748,6 +756,7 @@ internal class InferenceStream(
                         parent.prefillMs = 0L
                     }
                 }
+                stats?.let { onCompleteStats?.invoke(it) }
                 Log.i(
                     "SpokeChat",
                     spokeContextTurnLine(

@@ -77,6 +77,9 @@ class LifecycleManager(
     var loadedAccelerationPreference: AccelerationPreference? = null
     var loadedModelSizeBytes: Long = 0L
 
+    /** Context window (`n_ctx`) currently resident in the worker for [loadedModelId] (ENG-16.3.5). */
+    @Volatile var loadedNCtx: Int = 0
+
     // Master user kill-switches
     var isTextEnabled: Boolean = true
     var isAudioEnabled: Boolean = true
@@ -372,6 +375,7 @@ class LifecycleManager(
         loadedModelModality = null
         loadedAccelerationPreference = null
         loadedModelSizeBytes = 0L
+        loadedNCtx = 0
         if (parking != null) {
             HubModelChromeBus.removeModality(parking)
         }
@@ -412,6 +416,7 @@ class LifecycleManager(
         tier: String,
         accel: AccelerationPreference = AccelerationPreference.AUTO,
         sizeBytes: Long = 0L,
+        nCtx: Int = 0,
     ) {
         val previousModality = loadedModelModality
         val previousId = loadedModelId
@@ -421,6 +426,7 @@ class LifecycleManager(
         loadedModelTier = tier
         loadedAccelerationPreference = accel
         loadedModelSizeBytes = sizeBytes
+        loadedNCtx = nCtx
         holdJob?.cancel()
 
         // In-process chrome only. The request path emits AIDL onStatusUpdate (IPC-01.2).

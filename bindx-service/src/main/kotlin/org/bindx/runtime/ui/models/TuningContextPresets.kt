@@ -87,12 +87,6 @@ internal fun contextPresetsForModality(
     return steps to recommended
 }
 
-internal fun formatContextLabel(tokens: Int): String = when {
-    tokens >= 1024 && tokens % 1024 == 0 -> "${tokens / 1024}K"
-    tokens >= 1000 -> "${tokens / 1000}K"
-    else -> tokens.toString()
-}
-
 internal fun expectedSidecarFileNames(fileUriString: String): List<String> {
     val raw =
         try {

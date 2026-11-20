@@ -32,6 +32,8 @@ import org.bindx.core.TokenFrame
 import org.bindx.core.TokenPipeHelper
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.cloud.CloudGatewayBridge
+import org.bindx.runtime.common.ContextGrowthDecision
+import org.bindx.runtime.common.ContextGrowthPlan
 import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
@@ -86,7 +88,7 @@ internal class TextInferencePath(
     private val openingLock = Any()
     private val speechOpening = ArrayList<CompletableDeferred<Unit>>()
 
-    private data class OverlapResident(val modelId: String, val accelName: String)
+    private data class OverlapResident(val modelId: String, val accelName: String, val nCtx: Int = 0)
 
     suspend fun execute(
         request: InferenceRequest,
@@ -525,6 +527,8 @@ internal class TextInferencePath(
             contextTokens = reportedContext,
             toolCallsJson = toolCallsJson,
             apiTimings = reported.apiTimings,
+            loadedContextTokens = nCtx,
+            contextGrew = false,
         )
 
         // Hub Room audit logging parity (SEC-04.9, SEC-04.10)
@@ -859,20 +863,92 @@ internal class TextInferencePath(
             ?: ModelTuningPrefs.resolveAccelerationPreference(prefs, selectedModel.modelId, modelFormat, ggufGpu)
         val swapFromModality = app.lifecycleManager.loadedModelModality
         val swapFromModelId = app.lifecycleManager.loadedModelId
-        val lifecycleCurrent = app.lifecycleManager.loadedModelId == selectedModel.modelId &&
+        val modelId = selectedModel.modelId
+        val format = modelFormat(selectedModel.fileUriString)
+        val isCoupledSpeech = usesSpeechLane(request, selectedModel)
+        val askedText = request.textParams
+        val resolvedMax = ModelTuningPrefs.resolveMaxTokens(prefs, modelId, askedText?.maxTokens)
+        val resolvedTemp = ModelTuningPrefs.resolveTemperature(prefs, modelId, askedText?.temperature, selectedModel.defaultTemperature)
+        val maxTokens = resolvedMax.value
+        val temperature = resolvedTemp.value
+        val applyChatTemplate = askedText?.applyChatTemplate ?: true
+        val topK = ModelTuningPrefs.resolveTopK(prefs, modelId, selectedModel.defaultTopK, askedText?.topK)
+        val topP = ModelTuningPrefs.resolveTopP(prefs, modelId, askedText?.topP)
+        val askedThought = request.maxThoughtTokens ?: askedText?.maxThoughtTokens
+        // Room stores the client turn. The worker receives the replayed transcript.
+        val workerPrompt = promptForWorker(request)
+        val auditSystem = request.systemPrompt
+        val sameModelLoaded = app.lifecycleManager.loadedModelId == selectedModel.modelId &&
             app.lifecycleManager.loadedAccelerationPreference == accelPref &&
             app.lifecycleManager.isModelLoaded.get()
+        val rawLoadedNCtx = if (sameModelLoaded) app.lifecycleManager.loadedNCtx else 0
         // Speech reads this snapshot instead of the lifecycle fields. A matching snapshot means the
         // text turn already found the model resident, so this speech turn must not plan a load.
         val snapshot = overlapResident
         val snapshotCurrent = snapshot != null &&
             snapshot.modelId == selectedModel.modelId &&
             snapshot.accelName == accelPref.name &&
-            usesSpeechLane(request, selectedModel)
+            isCoupledSpeech
+
+        val modelDefaultNCtx = ModelTuningPrefs.modelDefaultNCtx(selectedModel.contextWindow, selectedModel.hasSidecar)
+        val ceilingNCtx = ModelTuningPrefs.resolveNCtx(prefs, modelId, modelDefaultNCtx)
+        val growEnabled = !isCoupledSpeech && ModelTuningPrefs.resolveGrowContext(prefs, modelId)
+        val growthDecision = when {
+            isCoupledSpeech -> {
+                val residentWindow = if (rawLoadedNCtx > 0) rawLoadedNCtx else (snapshot?.nCtx ?: 0)
+                ContextGrowthDecision(
+                    targetWindow = if (residentWindow > 0) residentWindow else ceilingNCtx,
+                    grew = false,
+                )
+            }
+
+            !growEnabled -> ContextGrowthDecision(targetWindow = ceilingNCtx, grew = false)
+
+            request.executionMode == ExecutionMode.PRELOAD && rawLoadedNCtx > 0 ->
+                ContextGrowthDecision(targetWindow = rawLoadedNCtx, grew = false)
+
+            request.executionMode == ExecutionMode.PRELOAD ->
+                ContextGrowthPlan.resolve(
+                    ceiling = ceilingNCtx,
+                    maxAnswerTokens = maxTokens,
+                    promptTokens = 0,
+                    currentLoadedWindow = 0,
+                    growEnabled = true,
+                )
+
+            else -> {
+                val promptTokens = measureOrEstimatePromptTokens(
+                    format = format,
+                    residentWindow = rawLoadedNCtx,
+                    systemPrompt = auditSystem.orEmpty(),
+                    prompt = workerPrompt,
+                    chatMessagesJson = request.chatMessagesJson.orEmpty(),
+                    toolsJson = request.toolsJson.orEmpty(),
+                    frameCount = request.frameMemories.size,
+                    audioMemories = request.audioMemories,
+                )
+                ContextGrowthPlan.resolve(
+                    ceiling = ceilingNCtx,
+                    maxAnswerTokens = maxTokens,
+                    promptTokens = promptTokens,
+                    currentLoadedWindow = rawLoadedNCtx,
+                    growEnabled = true,
+                )
+            }
+        }
+        val askedNCtx = growthDecision.targetWindow
+        val contextGrew = growthDecision.grew
+
+        val lifecycleCurrent = sameModelLoaded &&
+            (rawLoadedNCtx == askedNCtx || (!growEnabled && rawLoadedNCtx <= 0))
         val isModelCurrent = lifecycleCurrent || snapshotCurrent
         // A warm model is visible before the next token. A cold load stays unpublished until the
         // worker reports GENERATING, which is the first moment the resident URI is set.
-        overlapResident = if (isModelCurrent) OverlapResident(selectedModel.modelId, accelPref.name) else null
+        overlapResident = if (isModelCurrent) {
+            OverlapResident(selectedModel.modelId, accelPref.name, rawLoadedNCtx.takeIf { it > 0 } ?: askedNCtx)
+        } else {
+            null
+        }
         val modelName = selectedModel.displayName
         val turnModality = if (request.modality.equals("VISION", ignoreCase = true)) {
             "VISION"
@@ -881,7 +957,6 @@ internal class TextInferencePath(
         } else {
             selectedModel.modality.ifBlank { request.modality }
         }
-        val format = modelFormat(selectedModel.fileUriString)
         val backend = when (format) {
             ModelFormat.LITERT_BUNDLE -> when (accelPref) {
                 org.bindx.runtime.engine.AccelerationPreference.CPU_ONLY -> "CPU"
@@ -940,21 +1015,10 @@ internal class TextInferencePath(
         }
         callback.onRoutingDecided(route)
 
-        val modelId = selectedModel.modelId
-        val askedText = request.textParams
-        val resolvedMax = ModelTuningPrefs.resolveMaxTokens(prefs, modelId, askedText?.maxTokens)
-        val resolvedTemp = ModelTuningPrefs.resolveTemperature(prefs, modelId, askedText?.temperature, selectedModel.defaultTemperature)
-        val maxTokens = resolvedMax.value
-        val temperature = resolvedTemp.value
-        val applyChatTemplate = askedText?.applyChatTemplate ?: true
-        val topK = ModelTuningPrefs.resolveTopK(prefs, modelId, selectedModel.defaultTopK, askedText?.topK)
-        val topP = ModelTuningPrefs.resolveTopP(prefs, modelId, askedText?.topP)
-        val askedThought = request.maxThoughtTokens ?: askedText?.maxThoughtTokens
-        val modelDefaultNCtx = ModelTuningPrefs.modelDefaultNCtx(selectedModel.contextWindow, selectedModel.hasSidecar)
-        val askedNCtx = ModelTuningPrefs.resolveNCtx(prefs, modelId, modelDefaultNCtx)
         Log.i(
             tag,
-            "N_CTX model=$modelId asked=$askedNCtx hubSaved=${prefs.contains(ModelTuningPrefs.ctxKey(modelId))} " +
+            "N_CTX model=$modelId asked=$askedNCtx ceiling=$ceilingNCtx loaded=$rawLoadedNCtx grow=$growEnabled " +
+                "grew=$contextGrew hubSaved=${prefs.contains(ModelTuningPrefs.ctxKey(modelId))} " +
                 "modelDefault=$modelDefaultNCtx declared=${selectedModel.contextWindow} sidecar=${selectedModel.hasSidecar} cap=${ModelTuningPrefs.DECLARED_N_CTX_CAP}",
         )
         val isLiteRt = format == ModelFormat.LITERT_BUNDLE
@@ -1110,9 +1174,6 @@ internal class TextInferencePath(
                 null
             },
         )
-        // Room stores the client turn. The worker receives the replayed transcript.
-        val workerPrompt = promptForWorker(request)
-        val auditSystem = request.systemPrompt
         val promptLarge = TextPipeHelper.shouldUsePipe(workerPrompt)
         val systemLarge = auditSystem != null && TextPipeHelper.shouldUsePipe(auditSystem)
         if (promptLarge && workerPrompt.toByteArray(Charsets.UTF_8).size > LargePromptFrame.MAX_BYTES) {
@@ -1134,7 +1195,7 @@ internal class TextInferencePath(
                 // First token: the worker has already stored the resident URI. Publish before the
                 // reply returns so a TTS request does not sit on [executionMutex] for the whole turn.
                 if (statusCode == org.bindx.core.InferenceStatus.GENERATING) {
-                    overlapResident = OverlapResident(selectedModel.modelId, accelPref.name)
+                    overlapResident = OverlapResident(selectedModel.modelId, accelPref.name, nCtx)
                     signalSpeechOpening()
                 }
                 val detail = detailMessage.orEmpty()
@@ -1438,9 +1499,11 @@ internal class TextInferencePath(
                         selectedModel.tier,
                         accelPref,
                         sizeBytes = selectedModel.sizeBytes,
+                        nCtx = nCtx,
                     )
-                    overlapResident = OverlapResident(selectedModel.modelId, accelPref.name)
+                    overlapResident = OverlapResident(selectedModel.modelId, accelPref.name, nCtx)
                     activeJobs.remove(request.requestId)
+                    val actuallyGrew = contextGrew && nCtx > rawLoadedNCtx
                     callback.onComplete(
                         finishReason = finishReason,
                         promptTokens = outcome.promptTokens,
@@ -1464,6 +1527,8 @@ internal class TextInferencePath(
                         peakRssKb = audit?.optLong(org.bindx.runtime.engine.worker.WorkerPeakRss.AUDIT_KEY) ?: 0L,
                         generationMs = audit?.optLong("generationMs") ?: 0L,
                         toolCallsJson = toolCallsJson,
+                        loadedContextTokens = nCtx,
+                        contextGrew = actuallyGrew,
                     )
                 }
 
@@ -1482,6 +1547,63 @@ internal class TextInferencePath(
                 supervisor?.releaseClientHold()
                 supervisor?.close()
                 closeQuietly(tokenWriteEnd)
+            }
+        }
+    }
+
+    private suspend fun measureOrEstimatePromptTokens(
+        format: ModelFormat,
+        residentWindow: Int,
+        systemPrompt: String,
+        prompt: String,
+        chatMessagesJson: String,
+        toolsJson: String,
+        frameCount: Int,
+        audioMemories: List<android.os.SharedMemory>,
+    ): Int {
+        val audioDurationMs = estimateAudioDurationMs(audioMemories)
+        if (format == ModelFormat.GGUF && residentWindow > 0) {
+            val effectivePrompt = if (prompt == InferenceRequest.CHAT_MESSAGES_IN_PROMPT) "" else prompt
+            val textBody = buildString {
+                if (systemPrompt.isNotEmpty()) append(systemPrompt).append('\n')
+                if (effectivePrompt.isNotEmpty()) append(effectivePrompt)
+                if (chatMessagesJson.isNotEmpty()) append('\n').append(chatMessagesJson)
+                if (toolsJson.isNotEmpty()) append('\n').append(toolsJson)
+            }
+            if (textBody.isNotEmpty() && textBody.length <= 256_000) {
+                val measured = try {
+                    val worker = openWorker?.invoke() ?: app.workerProcessManager.getWorker()
+                    worker?.countContextSuffix(textBody) ?: -1
+                } catch (_: Exception) {
+                    -1
+                }
+                if (measured > 0) {
+                    val multimodalTokens = frameCount.coerceAtLeast(0) * 512 +
+                        (((audioDurationMs.coerceAtLeast(0L) + 999L) / 1000L).toInt() * 25)
+                    return measured + multimodalTokens + 16
+                }
+            }
+        }
+        return ContextGrowthPlan.estimatePromptTokens(
+            systemPrompt = systemPrompt,
+            prompt = prompt,
+            chatMessagesJson = chatMessagesJson,
+            toolsJson = toolsJson,
+            frameCount = frameCount,
+            audioDurationMs = audioDurationMs,
+        )
+    }
+
+    private fun estimateAudioDurationMs(audioMemories: List<android.os.SharedMemory>): Long {
+        if (audioMemories.isEmpty()) return 0L
+        return audioMemories.sumOf { mem ->
+            runCatching {
+                org.bindx.core.AudioMemoryHelper.map(mem, closeOnRelease = false).use { clip ->
+                    (clip.sampleCount.toLong() * 1000L) / org.bindx.core.AudioMemoryHelper.SAMPLE_RATE.coerceAtLeast(1)
+                }
+            }.getOrElse {
+                ((mem.size - org.bindx.core.AudioMemoryHelper.HEADER_BYTES).coerceAtLeast(0).toLong() * 1000L) /
+                    (org.bindx.core.AudioMemoryHelper.SAMPLE_RATE * 4L)
             }
         }
     }

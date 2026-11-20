@@ -212,4 +212,58 @@ class WorkerTextTurnCharacterizationTest {
         assertEquals("content://models/mtp-gemma.gguf", WorkerLoadSpec.fromJson(raw).draftUri)
         assertEquals(null, WorkerLoadSpec.fromJson(spec().toJson()).draftUri)
     }
+
+    @Test
+    fun contextWindowChangeForcesColdReloadAndDiscardsWarmKvInRam() {
+        val loadedConfigs = mutableListOf<org.bindx.runtime.engine.EngineConfig>()
+        val eng = mockk<CompositeInferenceEngine>(relaxed = true)
+        every { eng.isReady() } answers { loadedConfigs.isNotEmpty() }
+        every { eng.loadModel(any(), any(), any()) } answers {
+            loadedConfigs += arg<org.bindx.runtime.engine.EngineConfig>(2)
+            true
+        }
+        val tmpRoot = java.io.File.createTempFile("bindx_wt_", "_dir").apply {
+            delete()
+            mkdirs()
+        }
+        val localContext = mockk<Context>(relaxed = true).also {
+            every { it.getSystemService(any<String>()) } returns null
+            every { it.filesDir } returns tmpRoot
+        }
+        val localTurn = WorkerTextTurn(localContext, engines = { eng }, openModelFd = { 12 })
+        val pfd = mockk<android.os.ParcelFileDescriptor>(relaxed = true)
+        io.mockk.mockkStatic(android.net.Uri::class)
+        every { android.net.Uri.parse(any()) } returns mockk(relaxed = true)
+        io.mockk.mockkObject(org.bindx.core.TokenPipeHelper)
+        every { org.bindx.core.TokenPipeHelper.openWriter(any()) } returns TokenPipeWriter(ByteArrayOutputStream())
+        every { org.bindx.core.TokenPipeHelper.closePipe(any()) } returns Unit
+        try {
+            val preloadReq = request(chat).copy(executionMode = org.bindx.core.ExecutionMode.PRELOAD)
+            val events = Events()
+            localTurn.run(preloadReq, pfd, null, spec().copy(nCtx = 2048), events)
+            assertEquals("errors=${events.errors}", 1, loadedConfigs.size)
+            assertEquals(2048, loadedConfigs.last().contextLength)
+
+            localTurn.slots.bindModel("m")
+            localTurn.slots.switchTo(chat, null, permissibleBytes = 0L)
+            localTurn.slots.commit("hello", "world")
+            assertEquals(2, localTurn.slots.activeTurns.size)
+
+            // Same context keeps resident engine and warm KV slots.
+            localTurn.run(preloadReq, pfd, null, spec().copy(nCtx = 2048), events)
+            assertEquals(1, loadedConfigs.size)
+            assertEquals(2, localTurn.slots.activeTurns.size)
+
+            // Raised context triggers cold reload and clears warm KV in RAM only (no session_kv/ write).
+            localTurn.run(preloadReq, pfd, null, spec().copy(nCtx = 3584), events)
+            assertEquals(2, loadedConfigs.size)
+            assertEquals(3584, loadedConfigs.last().contextLength)
+            assertEquals(0, localTurn.slots.activeTurns.size)
+            assertFalse(java.io.File(tmpRoot, "session_kv").exists())
+        } finally {
+            io.mockk.unmockkObject(org.bindx.core.TokenPipeHelper)
+            io.mockk.unmockkStatic(android.net.Uri::class)
+            tmpRoot.deleteRecursively()
+        }
+    }
 }

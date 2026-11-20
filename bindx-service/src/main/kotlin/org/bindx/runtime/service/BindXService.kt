@@ -239,6 +239,7 @@ class BindXService : Service() {
                         put("modality", m.modality)
                         put("tier", m.tier)
                         put("sizeBytes", m.sizeBytes)
+                        val isLoadedModel = m.modelId == app.lifecycleManager.loadedModelId && app.lifecycleManager.isModelLoaded.get()
                         put("isResident", m.modelId == app.lifecycleManager.loadedModelId)
                         val catalogCtx = if (m.hasSidecar) {
                             m.contextWindow.takeIf { it > 0 } ?: org.bindx.runtime.ui.models.ModelTuningPrefs.DEFAULT_N_CTX
@@ -249,6 +250,18 @@ class BindXService : Service() {
                         put("maxImageEdge", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveVisionMaxEdge(tuningPrefs, m.modelId))
                         val isCloud = m.isCloud || m.fileUriString.startsWith("webapi://")
                         put("isCloud", isCloud)
+                        put(
+                            "loadedContextWindow",
+                            if (!isCloud && isLoadedModel) app.lifecycleManager.loadedNCtx else 0,
+                        )
+                        put(
+                            "growContext",
+                            if (isCloud || !org.bindx.runtime.ui.models.usesLinearContextSlider(m.modality)) {
+                                false
+                            } else {
+                                org.bindx.runtime.ui.models.ModelTuningPrefs.resolveGrowContext(tuningPrefs, m.modelId)
+                            },
+                        )
                         put("providerName", m.providerName)
                         put("isAvailable", m.isAvailable)
                         if (!m.classificationError.isNullOrBlank()) {
@@ -453,6 +466,140 @@ class BindXService : Service() {
                 ok
             }
         }
+
+        override fun getModelContextTuningJson(modelId: String): String {
+            val auth = runBlocking { app.appAuthenticator.authenticateCaller(Binder.getCallingUid()) }
+            if (auth !is AppAuthenticator.AuthResult.Approved) return ""
+            val model = runBlocking(Dispatchers.IO) {
+                app.syncIndexedModels().firstOrNull { it.modelId == modelId }
+            } ?: return ""
+            return buildModelContextTuningJson(model)
+        }
+
+        override fun setModelContextTuning(modelId: String, contextTokens: Int, growToCeiling: Boolean): String {
+            val auth = runBlocking { app.appAuthenticator.authenticateCaller(Binder.getCallingUid()) }
+            if (auth !is AppAuthenticator.AuthResult.Approved) return ""
+            val model = runBlocking(Dispatchers.IO) {
+                app.syncIndexedModels().firstOrNull { it.modelId == modelId }
+            } ?: return ""
+            val isCloud = model.isCloud || model.fileUriString.startsWith("webapi://")
+            val supportsGrow = !isCloud && org.bindx.runtime.ui.models.usesLinearContextSlider(model.modality)
+            val clamped = org.bindx.runtime.ui.models.clampTypedContext(contextTokens)
+            val tuningPrefs = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(this@BindXService)
+            val editor = tuningPrefs.edit()
+            val lmkd = if (!isCloud) org.bindx.runtime.ui.models.ModelTuningPrefs.lmkdContext(tuningPrefs, modelId) else null
+            org.bindx.runtime.ui.models.ModelTuningPrefs.applyContextSave(
+                editor = editor,
+                modelId = modelId,
+                contextSize = clamped,
+                previousLoaded = lmkd?.loaded ?: clamped,
+                flagSet = lmkd != null,
+            )
+            org.bindx.runtime.ui.models.ModelTuningPrefs.applyGrowContext(
+                editor = editor,
+                modelId = modelId,
+                grow = supportsGrow && growToCeiling,
+            )
+            editor.commit()
+            return buildModelContextTuningJson(model)
+        }
+    }
+
+    private fun buildModelContextTuningJson(model: org.bindx.runtime.data.db.LocalModelEntity): String {
+        val tuningPrefs = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(this)
+        val isCloud = model.isCloud || model.fileUriString.startsWith("webapi://")
+        val mod = model.modality.ifBlank { Modality.TEXT_LLM }
+        val supportsContextControl = org.bindx.runtime.ui.models.usesLinearContextSlider(mod)
+        val supportsGrow = !isCloud && supportsContextControl
+        val catalogCtx = when {
+            isCloud -> model.contextWindow.takeIf { it >= org.bindx.runtime.ui.models.TEXT_CONTEXT_TYPED_MIN }
+                ?: org.bindx.runtime.ui.models.ModelTuningPrefs.DEFAULT_N_CTX
+
+            model.hasSidecar -> model.contextWindow.takeIf { it > 0 }
+                ?: org.bindx.runtime.ui.models.ModelTuningPrefs.DEFAULT_N_CTX
+
+            else -> org.bindx.runtime.ui.models.ModelTuningPrefs.modelDefaultNCtx(model.contextWindow, hasSidecar = false)
+        }
+        val savedContextTokens = org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, model.modelId, catalogCtx)
+        val isResident = !isCloud && model.modelId == app.lifecycleManager.loadedModelId && app.lifecycleManager.isModelLoaded.get()
+        val loadedContextTokens = if (isResident) app.lifecycleManager.loadedNCtx else 0
+        val maxAnswerTokens = org.bindx.runtime.ui.models.ModelTuningPrefs.resolveMaxTokens(tuningPrefs, model.modelId, null).value
+        val growToCeiling = if (supportsGrow) org.bindx.runtime.ui.models.ModelTuningPrefs.resolveGrowContext(tuningPrefs, model.modelId) else false
+        val tuningBudget = org.bindx.runtime.ui.models.readTuningMemoryBudget(this)
+        val modelFormat = if (isCloud) "API" else org.bindx.runtime.ui.models.detectModelFormat(model.fileUriString, model.modality)
+        val ggufGpu = !isCloud && modelFormat.equals("GGUF", ignoreCase = true) && org.bindx.runtime.engine.LlamaGpuSupport.isAvailable()
+        val accelPref = if (isCloud) {
+            org.bindx.runtime.engine.AccelerationPreference.AUTO
+        } else {
+            org.bindx.runtime.ui.models.ModelTuningPrefs.resolveAccelerationPreference(tuningPrefs, model.modelId, modelFormat, ggufGpu)
+        }
+        val accelerator = if (isCloud) "" else org.bindx.runtime.ui.models.contextLoadAccelerator(model.fileUriString, accelPref).name
+        val hasProjector = !isCloud && org.bindx.runtime.ui.models.contextHasProjector(model.fileUriString, model.pairedProjectorUriString)
+        val cachedBinaryBytes = if (!isCloud && (model.fileUriString.lowercase().endsWith(".litertlm") || model.fileUriString.lowercase().endsWith(".tflite"))) {
+            val cache = when (accelerator) {
+                "CPU" -> org.bindx.runtime.storage.LiteRtPeakCache.CPU
+                "NPU" -> org.bindx.runtime.storage.LiteRtPeakCache.NPU
+                else -> org.bindx.runtime.storage.LiteRtPeakCache.GPU
+            }
+            runCatching { org.bindx.runtime.storage.LiteRtModelCache.sizeBytes(this, model, cache) }.getOrDefault(0L)
+        } else {
+            0L
+        }
+        val weightHeader = if (!isCloud && supportsContextControl) {
+            org.bindx.runtime.storage.ModelWeightHeader.read(model.fileUriString)
+        } else {
+            null
+        }
+        val weightBytes = if (isCloud) 0L else (weightHeader?.weightBytes?.takeIf { it > 0L } ?: model.sizeBytes)
+        val declaredCtx = maxOf(model.contextWindow, weightHeader?.declaredContext ?: 0)
+        val sliderMax = when {
+            !supportsContextControl -> 2048
+
+            isCloud -> model.contextWindow.coerceAtLeast(2048).coerceIn(
+                org.bindx.runtime.ui.models.TEXT_CONTEXT_SLIDER_MIN,
+                org.bindx.runtime.ui.models.TEXT_CONTEXT_TYPED_MAX,
+            )
+
+            else -> org.bindx.runtime.ui.models.maxContextSliderTokens(
+                weightBytes = weightBytes,
+                totalRamBytes = tuningBudget.totalMemBytes,
+                layout = weightHeader?.layout,
+                declaredContext = declaredCtx,
+            )
+        }
+        val (_, recCtx) = org.bindx.runtime.ui.models.contextPresetsForModality(mod, model.contextWindow, model.hasSidecar)
+        val recommendedContext = if (isCloud) catalogCtx else recCtx
+        val recommendedSource = if (isCloud) "provider" else org.bindx.runtime.ui.models.ModelTuningPrefs.contextSourceLabel(model.contextWindow, model.hasSidecar)
+        val lmkd = if (supportsGrow) org.bindx.runtime.ui.models.ModelTuningPrefs.lmkdContext(tuningPrefs, model.modelId) else null
+        return JSONObject()
+            .put("modelId", model.modelId)
+            .put("displayName", model.displayName)
+            .put("modality", mod)
+            .put("isCloud", isCloud)
+            .put("supportsContextControl", supportsContextControl)
+            .put("supportsGrow", supportsGrow)
+            .put("savedContextTokens", savedContextTokens)
+            .put("loadedContextTokens", loadedContextTokens)
+            .put("maxAnswerTokens", maxAnswerTokens)
+            .put("growToCeiling", growToCeiling)
+            .put("sliderMin", org.bindx.runtime.ui.models.TEXT_CONTEXT_SLIDER_MIN)
+            .put("sliderStep", org.bindx.runtime.ui.models.TEXT_CONTEXT_SLIDER_STEP)
+            .put("sliderMax", sliderMax)
+            .put("typedMin", org.bindx.runtime.ui.models.TEXT_CONTEXT_TYPED_MIN)
+            .put("typedMax", org.bindx.runtime.ui.models.TEXT_CONTEXT_TYPED_MAX)
+            .put("recommendedContext", recommendedContext)
+            .put("recommendedSource", recommendedSource)
+            .put("weightBytes", weightBytes)
+            .put("accelerator", accelerator)
+            .put("hasProjector", hasProjector)
+            .put("cachedBinaryBytes", cachedBinaryBytes)
+            .put("availRamBytes", tuningBudget.availMemBytes)
+            .put("totalRamBytes", tuningBudget.totalMemBytes)
+            .put("lowMemory", tuningBudget.lowMemory)
+            .put("memoryMeasured", tuningBudget.measured)
+            .put("lmkdRejected", lmkd?.rejected ?: 0)
+            .put("lmkdLoaded", lmkd?.loaded ?: 0)
+            .toString()
     }
 
     companion object {

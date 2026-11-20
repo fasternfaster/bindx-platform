@@ -20,13 +20,15 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlin.math.roundToInt
+import org.bindx.runtime.engine.MemoryBudget
+import org.bindx.runtime.engine.PeakEstimate
 
 data class CommonModelRamEstimate(
     val weightMb: Int,
     val kvCacheMb: Int,
     val contextTokens: Int,
     val scratchMb: Int,
-    val cacheOverheadMb: Int,
+    val cacheOverheadMb: Int = 0,
     val totalEstimatedMb: Int,
     val totalRamMb: Int,
     val availRamMb: Int,
@@ -34,6 +36,38 @@ data class CommonModelRamEstimate(
     val isHighPressure: Boolean,
     val isMildPressure: Boolean,
 )
+
+/** Builds a UI card estimate from an ENG-07.5 [PeakEstimate] and [MemoryBudget]. Pressure banners stay off. */
+fun peakRamEstimate(
+    peak: PeakEstimate,
+    budget: MemoryBudget,
+    contextTokens: Int,
+): CommonModelRamEstimate {
+    fun mb(bytes: Long) = (bytes / (1024 * 1024)).toInt()
+    val totalRamMb = mb(budget.totalMemBytes).coerceAtLeast(1)
+    val totalMb = mb(peak.totalBytes)
+    return CommonModelRamEstimate(
+        weightMb = mb(peak.weightBytes),
+        kvCacheMb = mb(peak.kvBytes),
+        contextTokens = contextTokens,
+        scratchMb = mb(peak.workspaceBytes + peak.projectorBytes + peak.cachedBinaryBytes),
+        cacheOverheadMb = 0,
+        totalEstimatedMb = totalMb,
+        totalRamMb = totalRamMb,
+        availRamMb = mb(budget.availMemBytes),
+        ofTotal = totalMb.toFloat() / totalRamMb,
+        isHighPressure = false,
+        isMildPressure = false,
+    )
+}
+
+/** Reads an [ActivityManager.MemoryInfo] snapshot into a [MemoryBudget]. Zeros mean unmeasured. */
+fun readTuningMemoryBudget(context: Context): MemoryBudget {
+    val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    val memInfo = ActivityManager.MemoryInfo()
+    activityManager?.getMemoryInfo(memInfo)
+    return MemoryBudget(memInfo.availMem, memInfo.totalMem, memInfo.lowMemory)
+}
 
 /** Estimates loaded RAM footprint across weights, KV cache (by context), scratch, and cache overhead. */
 fun estimateCommonModelRam(

@@ -499,13 +499,142 @@ class TextInferencePathHandoffTest {
         assertEquals(listOf("start:turn1", "end:turn1", "start:turn2", "end:turn2"), executionOrder)
     }
 
+    @Test
+    fun growToCeilingStepsUpByMaxAnswerPlus512AndReportsStats() = runBlocking {
+        val stored = mutableMapOf<String, Any>(
+            ModelTuningPrefs.ctxKey("m1") to 8192,
+            ModelTuningPrefs.growContextKey("m1") to true,
+            ModelTuningPrefs.maxTokensKey("m1") to 1024,
+        )
+        val prefs = mapPrefs(stored)
+        val capturedSpecs = mutableListOf<org.bindx.runtime.engine.worker.WorkerLoadSpec>()
+        lateinit var lifecycle: LifecycleManager
+        val path = path(
+            mutableListOf(),
+            residentModelId = "m1",
+            residentNCtx = 2048,
+            prefs = prefs,
+            onLifecycleCreated = { lifecycle = it },
+        ) { worker ->
+            every { worker.countContextSuffix(any()) } returns 1500
+            every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+                capturedSpecs += org.bindx.runtime.engine.worker.WorkerLoadSpec.fromJson(invocation.args[4] as String)
+                val callback = invocation.args[3] as IInferenceWorkerCallback
+                callback.onExecutionFinished(1, 1500, 20L, """{"responseText":"ok","completionTokens":4}""")
+            }
+        }
+        val statsSlot = slot<org.bindx.core.InferenceStats>()
+        val client = mockk<IInferenceCallback>(relaxed = true)
+        every { client.onComplete(capture(statsSlot)) } returns Unit
+        val statuses = mutableListOf<Int>()
+        every { client.onStatusUpdate(any(), any(), any()) } answers { statuses += invocation.args[0] as Int }
+        val piped = PipedCallback(client, null).also {
+            it.status = InferenceStatusNotifier(0L) { code, detail, elapsed -> it.onStatusUpdate(code, detail, elapsed) }
+        }
+        path.execute(
+            request = InferenceRequest(requestId = "grow1", prompt = "long prompt", modality = "TEXT_LLM"),
+            selectedModel = model(),
+            appInfo = appInfo(),
+            callback = piped,
+            startTime = 1L,
+            tokenWriteEnd = mockk(relaxed = true),
+        )
+        assertEquals(3584, capturedSpecs.single().nCtx)
+        assertTrue(statuses.contains(org.bindx.core.InferenceStatus.LOADING_WEIGHTS))
+        assertTrue(statsSlot.captured.contextGrew)
+        assertEquals(3584, statsSlot.captured.loadedContextTokens)
+        io.mockk.verify { lifecycle.setModelLoaded("m1", "TEXT_LLM", "NANO", any(), 10L, 3584) }
+    }
+
+    @Test
+    fun growDisabledLoadsAtSavedCeilingWithoutGrowing() = runBlocking {
+        val stored = mutableMapOf<String, Any>(
+            ModelTuningPrefs.ctxKey("m1") to 8192,
+            ModelTuningPrefs.growContextKey("m1") to false,
+            ModelTuningPrefs.maxTokensKey("m1") to 1024,
+        )
+        val prefs = mapPrefs(stored)
+        val capturedSpecs = mutableListOf<org.bindx.runtime.engine.worker.WorkerLoadSpec>()
+        val path = path(mutableListOf(), residentModelId = null, prefs = prefs) { worker ->
+            every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+                capturedSpecs += org.bindx.runtime.engine.worker.WorkerLoadSpec.fromJson(invocation.args[4] as String)
+                val callback = invocation.args[3] as IInferenceWorkerCallback
+                callback.onExecutionFinished(1, 5, 10L, """{"responseText":"ok","completionTokens":1}""")
+            }
+        }
+        val statsSlot = slot<org.bindx.core.InferenceStats>()
+        val client = mockk<IInferenceCallback>(relaxed = true)
+        every { client.onComplete(capture(statsSlot)) } returns Unit
+        path.execute(
+            request = InferenceRequest(requestId = "nogrow", prompt = "hi", modality = "TEXT_LLM"),
+            selectedModel = model(),
+            appInfo = appInfo(),
+            callback = PipedCallback(client, null),
+            startTime = 1L,
+            tokenWriteEnd = mockk(relaxed = true),
+        )
+        assertEquals(8192, capturedSpecs.single().nCtx)
+        assertFalse(statsSlot.captured.contextGrew)
+        assertEquals(8192, statsSlot.captured.loadedContextTokens)
+    }
+
+    @Test
+    fun coupledSpeechOutPreservesLoadedWindowWhenGrowIsEnabled() = runBlocking {
+        val stored = mutableMapOf<String, Any>(
+            ModelTuningPrefs.ctxKey("m1") to 8192,
+            ModelTuningPrefs.growContextKey("m1") to true,
+        )
+        val prefs = mapPrefs(stored)
+        val capturedSpecs = mutableListOf<org.bindx.runtime.engine.worker.WorkerLoadSpec>()
+        val path = path(
+            mutableListOf(),
+            residentModelId = "m1",
+            residentNCtx = 2048,
+            prefs = prefs,
+        ) { worker ->
+            every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+                capturedSpecs += org.bindx.runtime.engine.worker.WorkerLoadSpec.fromJson(invocation.args[4] as String)
+                val callback = invocation.args[3] as IInferenceWorkerCallback
+                callback.onExecutionFinished(1, 5, 10L, """{"responseText":"","completionTokens":0}""")
+            }
+        }
+        val statsSlot = slot<org.bindx.core.InferenceStats>()
+        val client = mockk<IInferenceCallback>(relaxed = true)
+        every { client.onComplete(capture(statsSlot)) } returns Unit
+        path.execute(
+            request = InferenceRequest(requestId = "tts1", prompt = "Speak this.", modality = org.bindx.core.Modality.TTS),
+            selectedModel = model().copy(
+                modalitiesCsv = "TEXT_LLM,TTS",
+                pairedProjectorUriString = "file:///tmp/mmproj.gguf",
+            ),
+            appInfo = appInfo(),
+            callback = PipedCallback(client, null),
+            startTime = 1L,
+            tokenWriteEnd = mockk(relaxed = true),
+        )
+        assertEquals(2048, capturedSpecs.single().nCtx)
+        assertFalse(statsSlot.captured.contextGrew)
+        assertEquals(2048, statsSlot.captured.loadedContextTokens)
+    }
+
+    private fun mapPrefs(stored: Map<String, Any>): SharedPreferences {
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        every { prefs.contains(any()) } answers { stored.containsKey(firstArg()) }
+        every { prefs.getInt(any(), any()) } answers { stored[firstArg()] as? Int ?: secondArg() }
+        every { prefs.getBoolean(any(), any()) } answers { stored[firstArg()] as? Boolean ?: secondArg() }
+        every { prefs.getString(any(), any()) } answers { stored[firstArg()] as? String ?: secondArg() }
+        return prefs
+    }
+
     private fun path(
         audits: MutableList<InferenceAuditLog>,
         open: (suspend () -> IInferenceWorker)? = null,
         context: android.content.Context = mockk(relaxed = true),
         residentModelId: String? = null,
+        residentNCtx: Int? = null,
         manager: WorkerProcessManager = mockk(relaxed = true),
         prefs: SharedPreferences = mockk(relaxed = true),
+        onLifecycleCreated: (LifecycleManager) -> Unit = {},
         stubWorker: (IInferenceWorker) -> Unit = {},
     ): TextInferencePath {
         val worker = mockk<IInferenceWorker>(relaxed = true)
@@ -515,6 +644,8 @@ class TextInferencePathHandoffTest {
         every { lifecycle.loadedModelId } returns residentModelId
         every { lifecycle.loadedModelModality } returns null
         every { lifecycle.loadedAccelerationPreference } returns residentModelId?.let { ModelTuningPrefs.resolveAccelerationPreference(prefs, it) }
+        every { lifecycle.loadedNCtx } returns (residentNCtx ?: if (residentModelId != null) 2048 else 0)
+        onLifecycleCreated(lifecycle)
         val app = mockk<BindXApplication>(relaxed = true)
         every { app.lifecycleManager } returns lifecycle
         every { app.workerProcessManager } returns manager

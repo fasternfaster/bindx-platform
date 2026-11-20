@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import org.bindx.runtime.common.ui.CommonLinearContextSlider
 
 /** "How much conversation to remember" preset slider. */
 @Composable
@@ -73,7 +74,7 @@ internal fun ModelContextKnob(
             modifier = Modifier.padding(top = 4.dp),
         )
         if (linear) {
-            LinearContextSlider(
+            CommonLinearContextSlider(
                 contextSize = contextSize,
                 onContextSizeChange = onContextSizeChange,
                 sliderMax = sliderMax,
@@ -107,67 +108,7 @@ internal fun ModelContextKnob(
 }
 
 /** Keeps a typed preset value inside the preset list's ends. Does not snap to a step. */
-internal fun parsePresetTypedContext(raw: String, steps: List<Int>): Int? {
-    if (steps.isEmpty()) return null
-    val value = raw.trim().toIntOrNull() ?: return null
-    return value.coerceIn(steps.min(), steps.max())
-}
-
-@Composable
-private fun LinearContextSlider(
-    contextSize: Int,
-    onContextSizeChange: (Int) -> Unit,
-    sliderMax: Int,
-) {
-    val max = sliderMax.coerceIn(TEXT_CONTEXT_SLIDER_MIN, TEXT_CONTEXT_TYPED_MAX)
-    val onStep = contextSize in TEXT_CONTEXT_SLIDER_MIN..max &&
-        (contextSize - TEXT_CONTEXT_SLIDER_MIN) % TEXT_CONTEXT_SLIDER_STEP == 0
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(
-            onClick = { onContextSizeChange(contextSliderDown(contextSize, max)) },
-            enabled = contextSize > TEXT_CONTEXT_SLIDER_MIN,
-            modifier = Modifier.size(32.dp),
-        ) {
-            Icon(Icons.Default.Remove, contentDescription = "Decrease context", tint = Color.LightGray)
-        }
-        Slider(
-            value = contextSize.coerceIn(TEXT_CONTEXT_SLIDER_MIN, max).toFloat(),
-            onValueChange = { raw ->
-                val snapped = snapContextSlider(raw.roundToInt(), max)
-                if (snapped != contextSize) onContextSizeChange(snapped)
-            },
-            valueRange = TEXT_CONTEXT_SLIDER_MIN.toFloat()..max.toFloat(),
-            steps = if (onStep) contextSliderStops(max) else 0,
-            modifier = Modifier.weight(1f),
-            colors = SliderDefaults.colors(
-                thumbColor = Color(0xFF00E676),
-                activeTrackColor = Color(0xFF00E676),
-            ),
-        )
-        IconButton(
-            onClick = { onContextSizeChange(contextSliderUp(contextSize, max)) },
-            enabled = contextSize < max,
-            modifier = Modifier.size(32.dp),
-        ) {
-            Icon(Icons.Default.Add, contentDescription = "Increase context", tint = Color.LightGray)
-        }
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        contextSliderTickLabels(max).forEach { tokens ->
-            Text(
-                formatContextLabel(tokens),
-                fontSize = 10.sp,
-                color = if (tokens == contextSize) Color(0xFF00E676) else Color.Gray,
-            )
-        }
-    }
-}
+internal fun parsePresetTypedContext(raw: String, steps: List<Int>): Int? = org.bindx.runtime.common.parsePresetTypedContext(raw, steps)
 
 @Composable
 private fun PresetContextSlider(

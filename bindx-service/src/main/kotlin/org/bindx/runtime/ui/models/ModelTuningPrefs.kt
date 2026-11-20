@@ -60,6 +60,15 @@ object ModelTuningPrefs {
 
     fun ctxKey(modelId: String) = "ctx_$modelId"
 
+    /** Grow-To-Ceiling flag for on-device text/vision models (ENG-16.3.5). Off by default. */
+    fun growContextKey(modelId: String) = "ctx_grow_$modelId"
+
+    fun resolveGrowContext(prefs: SharedPreferences, modelId: String): Boolean = prefs.getBoolean(growContextKey(modelId), false)
+
+    fun applyGrowContext(editor: SharedPreferences.Editor, modelId: String, grow: Boolean) {
+        editor.putBoolean(growContextKey(modelId), grow)
+    }
+
     fun threadsKey(modelId: String) = "threads_$modelId"
 
     fun maxTokensKey(modelId: String) = "max_tokens_$modelId"
