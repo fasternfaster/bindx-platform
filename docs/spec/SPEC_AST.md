@@ -770,6 +770,22 @@ Users can toggle loaded models globally or per calling application. Disabled mod
 **Summary:** Name Search On Hub, Model Manager, And Spoke Model Lists
 *   **Name Search ([`AST-05.3.3`](#req-ast-05-3-3)):** Every model list in BindX Service, Model Manager, and Spoke Chat has a name field above its filters. The match is a case-insensitive substring of the row name. A blank field keeps every row. `Reset` clears filter chips and does not clear the name field. The field stays visible when the list is too short to show the filter and sort row. Spoke platform rows (system speech) are included in the name match and stay at the top when they match. The Model Manager catalog, installed Models tab, Playground picker, benchmark candidate picker, curated-set model list, API tab, and the Web API discovery checklist all use this field. The Hugging Face marketplace keeps its own search box.
 
+#### AST-05.3.4 Model List Count
+###### req-ast-05-3-4
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-3-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Every model-list heading shows the count. A narrowed list uses `N of M` in the heading and on the filter summary.
+**Summary:** Model-list headings show how many models are listed
+*   **Filtered model count ([`AST-05.3.4`](#req-ast-05-3-4)):** Every model list in BindX Service, Model Manager, and Spoke Chat shows its count in the heading. Nothing narrowing the list writes the title plus `(M)`. A name query, a filter chip, or the origin cycle writes the title plus `(N of M)`. There is no space before the parenthesis. `N` is the rows still shown. `M` is the rows in that list before the name field, the chips, and the origin cycle. A Spoke modality list uses the modality name, so the text list reads `Text engine(M)` and, while filtered, `Text engine(N of M)`. The API tab heading reads `API Models(M)` and, while filtered, `API Models(N of M)`. The filter summary still shows `N of M` while the list is narrowed, and stays `Show: All` when it is not. `Reset` still clears only the chips. The Hugging Face marketplace is unchanged.
+
+#### AST-05.3.5 Local And API Origin Cycle
+###### req-ast-05-3-5
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-3-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** One button. Hidden when the list has no Web API row. On the API tab it replaces the Live switch. `API up` uses that switch's connected rule.
+**Summary:** Cycle All, Local, API, and API up
+*   **Origin cycle ([`AST-05.3.5`](#req-ast-05-3-5)):** A model list that contains at least one Web API model shows one button beside the filter summary. Each tap cycles `All`, `Local`, `API`, and `API up`, then back to `All`. The button is absent when that list has no Web API model. `All` shows local and Web API rows, including a disconnected Web API model. `Local` hides Web API rows. `API` shows only Web API rows, including disconnected ones. `API up` shows only Web API rows whose latest liveness check succeeded with no error, the connected rule in [`AST-05.10.7`](#req-ast-05-10-7). Disconnected rows keep the badge from [`AST-05.10.6`](#req-ast-05-10-6). `Reset` does not change the cycle. On the Model Manager API tab this button replaces the Live switch. The tab does not show both, and its `(i)` explains the cycle.
+
 ### AST-05.4 Modern Model Card Component
 ###### req-ast-05-4
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
@@ -799,6 +815,14 @@ Users can toggle loaded models globally or per calling application. Disabled mod
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Fixed: `ModelItemRow` observes `accel_$modelId` via OnSharedPreferenceChangeListener so the compact NPU/GPU/CPU chip refreshes immediately on tuning-sheet save (no tab switch).
 *   **Model Card Accelerator Chip Immediate Refresh ([`AST-05.4.2`](#req-ast-05-4-2)):** After the user changes acceleration (e.g. Gemma 4 NPU -> GPU) and taps Save, the compact target chip on the models list must update immediately to the chosen backend without requiring a tab leave/return to force recomposition.
+
+#### AST-05.4.3 Tool Capability Icon
+###### req-ast-05-4-3
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-4-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** A capability mark on the modality icon row. Not a loadable modality. The parking strip shows it while the model is working or calling tools.
+**Summary:** Tool icon on cards, and on the parking strip while tools run
+*   **Tool capability icon ([`AST-05.4.3`](#req-ast-05-4-3)):** A model that can call tools shows a tool icon on the modality icon row of its card in BindX Service, Model Manager, and Spoke Chat. The icon is not a modality the pipeline can load. While that model is working, or while a tool call is in flight, the Spoke parking strip shows this same tools icon ([`SPOKE-07.1`](SPEC_SPOKE.md#req-spoke-07-1)). An ordinary reply that is not working and is not calling tools does not show it. The modality filter gains a Tools value that keeps rows with the icon. A GGUF can call tools when its chat-template caps report `supports_tools`. A `.litertlm` can call tools. A Web API model can call tools when its protocol accepts tool schemas (OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, Gemini). Any other on-device format cannot. The icon stays hidden until that fact is known. A readable GGUF reports the caps from the template without loading the weights. Spoke uses the same fact on the toolbox ([`SPOKE-15`](SPEC_SPOKE.md#req-spoke-15)).
 
 ### AST-05.5 Help Text Pruning via Inline Tooltips (`?`)
 ###### req-ast-05-5
@@ -962,9 +986,20 @@ Comprehensive Web API model integration across Model Manager and BindX Hub:
 ###### req-ast-05-10-7
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-10-7) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Shipped 2026-11-16. Heading, shared filters, and the Live switch (`ApiCatalogFilterTest`). The API screen was not opened. Live defaults off, so the tab still lists every registered model until Live is turned on ([`AST-05.10.6`](#req-ast-05-10-6)).
+**Notes:** Shipped 2026-11-16. Heading, shared filters, and the Live switch (`ApiCatalogFilterTest`). The API screen was not opened. Decision 2026-11-19: [`AST-05.3.5`](#req-ast-05-3-5) replaces the Live switch. The connected rule stays in this row.
 **Summary:** API Tab Heading, Filters, Sort, And Live Provider Toggle
-*   **API Tab Heading, Filters, And Live Toggle ([`AST-05.10.7`](#req-ast-05-10-7)):** The API tab opens with the heading **API Models** and an `(i)` explanation of provider connection badges, name search, filters, and the Live switch. Filters and sort are the shared model-list bar ([`AST-05.3`](#req-ast-05-3)), including the name field ([`AST-05.3.3`](#req-ast-05-3-3)). The name field also matches the raw model id and the provider name. **Live** is a separate switch, off by default. While Live is on, models whose provider is not currently connected are omitted. A provider is connected only when its latest liveness check succeeded with no error. Models still being checked, and models from a disconnected provider, stay hidden until Live is turned off or the provider connects. Turning Live off restores the full registered list.
+*   **API Tab Heading, Filters, And Live Toggle ([`AST-05.10.7`](#req-ast-05-10-7)):** The API tab opens with the heading **API Models** and an `(i)` explanation of provider connection badges, name search, filters, and the Live switch. Filters and sort are the shared model-list bar ([`AST-05.3`](#req-ast-05-3)), including the name field ([`AST-05.3.3`](#req-ast-05-3-3)). The name field also matches the raw model id and the provider name. **Live** is a separate switch, off by default. While Live is on, models whose provider is not currently connected are omitted. A provider is connected only when its latest liveness check succeeded with no error. Models still being checked, and models from a disconnected provider, stay hidden until Live is turned off or the provider connects. Turning Live off restores the full registered list. The origin cycle ([`AST-05.3.5`](#req-ast-05-3-5)) replaces this switch. After that cycle is present, the tab has no separate Live control, and the `(i)` explains the cycle. `API up` uses the connected rule in this row. The heading count is [`AST-05.3.4`](#req-ast-05-3-4).
+
+### AST-05.11 One Favorite Per Modality
+###### req-ast-05-11
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-11) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** One local favorite per modality, and one per modality for each connected API provider. A Spoke app that takes the first model of a modality receives the first available favorite.
+**Summary:** One favorite per modality for local models and for each connected provider
+*   **One favorite per modality ([`AST-05.11`](#req-ast-05-11)):** Each modality has one favorite installed local model, and one favorite registered Web API model for each connected API provider. A marketplace row is not a favorite. Choosing a favorite replaces the previous favorite for that modality and that source. The local favorite does not replace a provider favorite, and one provider does not replace another. The service stores these choices and returns them with the model list clients already load. A Spoke app that starts and asks for the first model of a modality receives the first available row. The local favorite is first when that model is available. The favorite of each connected provider follows, in provider name order, when that model is available. The other available models follow in the active sort ([`AST-05.3.1`](#req-ast-05-3-1)). An unavailable favorite is skipped. A disconnected provider's favorite is not available.
+    *   *Card mark:* On the model card, to the left of the name, a favorite for one modality shows a star with that modality's icon inside the star. When the model is the favorite for more than one modality, that mark is a yellow badge with a yellow border instead of a star. A model that is not a favorite keeps the modality icon it already has and shows no star there.
+    *   *Action row:* The card action row that holds enable, Model Details, edit, and delete also holds a star. The star is an outline when this model is not a favorite, and filled when it is. On a model with one modality, a tap sets or clears that modality's favorite for the model's source. On a multimodal model, a tap asks the user to check a box for each modality the favorite should apply to.
+    *   *Tuning:* The model tuning window has a Set favorite action. It uses the same star, outline when unset and filled when set, and the same modality checkboxes on a multimodal model.
 
 ---
 

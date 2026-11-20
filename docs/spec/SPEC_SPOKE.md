@@ -151,7 +151,7 @@ graph TD
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Real-time context gauge and on-device semantic memory compression.
-The chat UI covers components and theme styling, markdown and math rendering, the context speedometer, inference-driven context compaction, greetings, ambient visuals, badge pruning and the voice waveform.
+The chat UI covers components and theme styling, markdown and math rendering, the context speedometer, inference-driven context compaction, greetings, ambient visuals, badge pruning and the voice waveform. Chat markdown renders markdown formatting of all kinds. A construct that does not render, including `\underline{...}`, is a defect of this requirement.
 
 ### SPOKE-02.1 UI Components & Theme Styling
 ###### req-spoke-02-1
@@ -200,6 +200,14 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 *   **Collapsed header ([`SPOKE-02.12`](#req-spoke-02-12)):** While a thought is streaming and the block is closed, the header is the latest finished sentence. A sentence ends at `?`, `!`, or `.`, or when the model starts the next line. The line still being written stays off the header. A line that does not fit ends in an ellipsis. When that pass finishes, the header is Thinking plus that pass's seconds (`Thinking 1.50s`). A zero clock is Thinking. A fast stream holds the sentence so it can be read, then jumps to the latest finished one. Tapping the row opens the full thought.
 *   **Expand thinking:** The Chat setting opens each thought and leaves it open, including while Default mode shows the short Working row. Off starts each thought closed.
 *   **Working row:** Default mode collapses a tool turn into one faint Working row with the time beside it, and Worked when the turn finishes. While it is running and closed, the last three finished lines sit under it. Each finished sentence is its own line, so the next sentence shifts all three. A sentence still being written is left out. A tool step or a finished thought shows at once. A fast stream holds the lines briefly, then jumps to the newest three. Verbose mode shows each thought and tool step. Each thinking pass in a tool loop is its own disclosure. A later think block does not replace the earlier one. Each pass keeps its own Gen time. The first tool call starts Working from the original send. When the answer finishes, that timer reads Worked and is the wall clock of the whole job.
+
+### SPOKE-02.13 Mermaid Diagrams
+###### req-spoke-02-13
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-13) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** A `mermaid` fence renders the full Mermaid.js diagram set in a local sandboxed view. No network fetch. A tap on the diagram pans and zooms it. A bad diagram keeps the source and shows the error.
+**Summary:** Render mermaid fences, with pan and zoom
+*   **Mermaid diagrams ([`SPOKE-02.13`](#req-spoke-02-13)):** A fenced block whose info string is `mermaid` renders as a diagram in the chat bubble. The renderer is the Mermaid.js build bundled with the app and implements the diagram types and directives of that build, not a BindX subset. It does not fetch a script. The view is sandboxed the same way as [`SPOKE-02.10`](#req-spoke-02-10): no parent DOM, no cookies, no storage, and no network. Tapping the rendered diagram pans and zooms it. A diagram that fails to parse shows the error and the source. The fence is not replaced with a blank. Other fences stay code blocks.
 
 ---
 
@@ -256,7 +264,7 @@ flowchart TD
 **Tests:** Manual
 **Notes:** Shipped product: resident-only single combined fixed-size pill outside model dropdown; client-side SWAPPING (from+to, 2.5s VoxelMorphEngine) on modality flip; bubble modality icon (green privacy badge removed); Tune lab kept. Hub phases come from shipped `onStatusUpdate` (`IPC-01.2`); first Lane 2 token/partial may promote GENERATING when it races ahead of code 4 (not from mic/TTS/client flags). Same-modality load unloads then loads one icon. Code 3 clocks the warmup laser. Legend/HTML multi-slot = Future (TODO). Hub Runtime does not sell this chrome. Selector is the text engine name only (`VIS-03`). Vision bubble heading is `Name · Vision`. Web API models render a cloud indicator pill inside the top-bar selector (blue when connected, red when degraded) and virtual resident modalities with a blue outline (`#80D8FF`) across all parking states.
 **Summary:** Spoke Status Chrome Parking Strip (outside model selector)
-*   **Spoke Status Chrome Parking Strip ([`SPOKE-07.1`](#req-spoke-07-1)):** Product chrome on the Spoke chat top bar **outside** the model-name dropdown (selector shows the text engine name only ([`VIS-03`](SPEC_VISION.md#req-vis-03)). The label stays on that text engine while a decoupled vision tool call is in flight). **Resident-only** slots for active inference modalities (typically one = the modality currently generating); not a permanent five-icon shelf. Rendered as a **single combined pill** with **fixed size** (does not grow on morph). When no in-flight Hub status is set, client-side modality flips (`TEXT_LLM` ↔ `TEXT_TO_IMAGE` / `VISION` / `STT` / `TTS`) emit `SWAPPING` with from+to slots for a **2.5s** `VoxelMorphEngine` corridor morph inside the pill. Generating modality comes from request routing. Icons may slide apart (Compose corridor gaps) when multi-resident; voxel morph runs in the active slot or corridor. No phase-word labels on the chrome itself. Inside the top bar model pill, when a Web API model is selected, a 4.dp rounded surface displays `Icons.Default.Cloud` with a white icon (`Color.White`) across all states, with a blue background and border (`#10283A`, `#1E88E5`) if connected, an amber/yellow background and border (`#FFB74D` with 15% / 50% alpha) while checking/unknown, and red (`#3E1A1A`, `#E53935`) if degraded or unavailable. Modalities provided virtually via Web API (reported with `WEB_API:` prefix from daemon `getResidentModalities()`) remain parked as loaded after generation completes and are rendered with a 1.dp blue outline (`#80D8FF`) across all parking states (IDLE, WARMING_UP, GENERATING, LOADING_WEIGHTS). Bubble headings show a **modality icon**; the green privacy badge is removed from bubble chrome. An in-flight `onStatusUpdate` ([`IPC-01.2`](SPEC_IPC.md#req-ipc-01-2) / [`IPC-01.9`](SPEC_IPC.md#req-ipc-01-9)) wins for the turn: a cross-modality code 1 uses that pair for the same 2.5s morph, then holds the destination slot loading until code 3 or 4. A same-modality code 1 keeps one icon and unloads it for 2.5s, then loads it for 2.5s, then holds the assembled icon until code 3 or 4. Code 3 clocks the warmup laser until code 4 replaces it. Hub `InferenceStatus` is the parking source of truth; when Lane 2 delivers the first streamed token/partial before Lane 1 status code 4, the client may promote parking to `GENERATING` (stream deduction, not invention). Do **not** invent `GENERATING` from mic-on/hold/VAD, local TTS playback, or client turn flags (`isGenerating`). Hub Runtime is a daemon and does **not** advertise this chrome as product UX; engine-side `HubModelChromeBus` stays in-process and does not cross Binder. Manager Tune lab remains for knobs. A vision turn reports modality `VISION` on the status detail and the parking icon even when the model's catalog primary is `TEXT_LLM`. While a turn is in flight the model pill keeps the text engine name. The parking icon follows the request in flight, including `VISION` on a decoupled describe call. The assistant bubble heading for a vision turn is `Name · Vision`. **Future:** legend / animated explainer on modality-icon tap (load/unload/parallel). **Future:** HTML lab multi-slot parking if needed for the website (app-side layout is authoritative).
+*   **Spoke Status Chrome Parking Strip ([`SPOKE-07.1`](#req-spoke-07-1)):** Product chrome on the Spoke chat top bar **outside** the model-name dropdown (selector shows the text engine name only ([`VIS-03`](SPEC_VISION.md#req-vis-03)). The label stays on that text engine while a decoupled vision tool call is in flight). **Resident-only** slots for active inference modalities (typically one = the modality currently generating); not a permanent five-icon shelf. Rendered as a **single combined pill** with **fixed size** (does not grow on morph). When no in-flight Hub status is set, client-side modality flips (`TEXT_LLM` ↔ `TEXT_TO_IMAGE` / `VISION` / `STT` / `TTS`) emit `SWAPPING` with from+to slots for a **2.5s** `VoxelMorphEngine` corridor morph inside the pill. Generating modality comes from request routing. Icons may slide apart (Compose corridor gaps) when multi-resident; voxel morph runs in the active slot or corridor. No phase-word labels on the chrome itself. Inside the top bar model pill, when a Web API model is selected, a 4.dp rounded surface displays `Icons.Default.Cloud` with a white icon (`Color.White`) across all states, with a blue background and border (`#10283A`, `#1E88E5`) if connected, an amber/yellow background and border (`#FFB74D` with 15% / 50% alpha) while checking/unknown, and red (`#3E1A1A`, `#E53935`) if degraded or unavailable. Modalities provided virtually via Web API (reported with `WEB_API:` prefix from daemon `getResidentModalities()`) remain parked as loaded after generation completes and are rendered with a 1.dp blue outline (`#80D8FF`) across all parking states (IDLE, WARMING_UP, GENERATING, LOADING_WEIGHTS). Bubble headings show a **modality icon**; the green privacy badge is removed from bubble chrome. An in-flight `onStatusUpdate` ([`IPC-01.2`](SPEC_IPC.md#req-ipc-01-2) / [`IPC-01.9`](SPEC_IPC.md#req-ipc-01-9)) wins for the turn: a cross-modality code 1 uses that pair for the same 2.5s morph, then holds the destination slot loading until code 3 or 4. A same-modality code 1 keeps one icon and unloads it for 2.5s, then loads it for 2.5s, then holds the assembled icon until code 3 or 4. Code 3 clocks the warmup laser until code 4 replaces it. Hub `InferenceStatus` is the parking source of truth; when Lane 2 delivers the first streamed token/partial before Lane 1 status code 4, the client may promote parking to `GENERATING` (stream deduction, not invention). Do **not** invent `GENERATING` from mic-on/hold/VAD, local TTS playback, or client turn flags (`isGenerating`). Hub Runtime is a daemon and does **not** advertise this chrome as product UX; engine-side `HubModelChromeBus` stays in-process and does not cross Binder. Manager Tune lab remains for knobs. A vision turn reports modality `VISION` on the status detail and the parking icon even when the model's catalog primary is `TEXT_LLM`. While a turn is in flight the model pill keeps the text engine name. The parking icon follows the request in flight, including `VISION` on a decoupled describe call. While the selected model is working, or while a tool call is in flight, the strip also shows the tools icon ([`AST-05.4.3`](SPEC_AST.md#req-ast-05-4-3)). That icon is not a resident engine. The assistant bubble heading for a vision turn is `Name · Vision`. **Future:** legend / animated explainer on modality-icon tap (load/unload/parallel). **Future:** HTML lab multi-slot parking if needed for the website (app-side layout is authoritative).
 
 ### SPOKE-07.2 Header Greeting & Name Preferences
 ###### req-spoke-07-2
@@ -337,6 +345,14 @@ flowchart TD
 **Summary:** Context Speedometer Real-Time Gauge (>70% Warning)
 *   **Context Speedometer Gauge ([`SPOKE-11.2`](#req-spoke-11-2)):** Live token utilization gauge bound to the active model's context window (`maxContextTokens`), triggering an amber/red warning at $>70\%$ capacity. The number on the gauge is the runtime context token count ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)). Spoke does not divide text by 4, does not count Lane 2 writes, and does not add a per-image constant. The gauge updates as the runtime pushes that count during the turn, including while thinking tokens occupy the cache, not only when the turn completes. The count starts at the last `Context Memory Anchor`, so turns still visible above the anchor do not raise the gauge. A compress asks the runtime to count that suffix and snaps `liveContextTokens` to the returned count in the same action. The number shown drops when the counted suffix is smaller. Phone 2026-10-08: compress lowered the shown context from 15% to 8%.
 
+### SPOKE-11.3 Compaction Prompt And Preserved Steps
+###### req-spoke-11-3
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-11-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Edited on the Chat tab of Spoke Chat settings. One prompt and one preserved-step count for the app. Default prompt opens with the SPOKE-11 sentence. Preserved steps default to 0.
+**Summary:** Compaction prompt and preserved steps on the Chat settings tab
+*   **Compaction prompt and preserved steps ([`SPOKE-11.3`](#req-spoke-11-3)):** Spoke Chat settings, on the Chat tab, edits one compaction prompt and one preserved-step count. They are app settings. They are not fields on the model tuner and they are not stored per model. The compaction request uses the active model. A Web API compaction is a normal Web API turn and keeps the cloud chip. The default prompt is `Summarize the preceding conversation into a dense memory anchor. Keep the decisions, names, numbers, and open questions needed to continue. Drop greetings and repeated wording.` A blank saved prompt uses that default. The first sentence is the prompt named in [`SPOKE-11`](#req-spoke-11). Preserved steps is an integer from 0 to 32, default 0. A step is one transcript message. When the count is `N`, the `N` most recent messages other than the anchor stay verbatim under the anchor and are left out of the summary. The trailing user turn with no reply still moves under the anchor and is not consumed by `N` ([`SPOKE-11.1`](#req-spoke-11-1)). The gauge and the model prompt still start at the last anchor.
+
 ---
 
 ## SPOKE-12 Scroll Position Indicator
@@ -372,6 +388,63 @@ Opening Spoke, resuming it, the model list arriving, finishing a turn, or leavin
 *   **The plan ([`SPOKE-14`](#req-spoke-14)):** three steps, in this order. The selected text model. Then speech-in on that same pack when the pack itself hears, so the audio encoder is built before the microphone opens ([`STT-05.1`](SPEC_STT.md#req-stt-05-1)). Then the auto-speak voice, last, and only when auto-speak is on and the voice is a BindX voice rather than a platform one ([`STT-03.15`](SPEC_STT.md#req-stt-03-15) keeps the platform row offered; it is never a load).
 *   **One plan at a time ([`SPOKE-14`](#req-spoke-14)):** a plan is skipped while a reply is generating, unless the change that scheduled it made the load necessary — opening, resuming, leaving the modality pipeline, and the model list arriving force it, and the end of a turn does not. A plan is remembered by its steps and its auto-speak setting, so a refresh that changes nothing loads nothing, and a plan that supersedes a running one replaces it rather than queueing behind it. While the modality pipeline is open, a changed plan cancels the load already running and waits. Closing the pipeline asks once. Opening it does not cancel a load of the model that is still selected.
 *   **A reply outranks a warm-up ([`SPOKE-14`](#req-spoke-14)):** starting a chat turn drops a speech-in or speech-out load so the reply is not stuck behind it, and leaves a text load alone, because that load is the reply's own load. A step that fails clears the phase it was reporting and the plan carries on with the next step. Nothing retries by itself: the next open, resume, or model change asks again.
+
+---
+
+## SPOKE-15 Toolbox When The Model Cannot Call Tools
+###### req-spoke-15
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-15) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** The warning is on the toolbox control. Saved tool switches stay. The turn sends no schemas.
+**Summary:** Toolbox shows that the selected model cannot call tools
+The toolbox shows when tools are enabled and the selected text model cannot call tools. The turn does not offer tools.
+*   **Toolbox indication ([`SPOKE-15`](#req-spoke-15)):** When a tool is enabled and the selected text model cannot call tools, the toolbox control says this model cannot use tools. The saved switches stay. The turn sends no tool schemas. When tools are off, the control does not show that warning. When the model can call tools, the control does not show it either. Capability uses the same rule as the tool icon ([`AST-05.4.3`](SPEC_AST.md#req-ast-05-4-3)). Until that fact is known, the control does not claim the model lacks tools.
+
+---
+
+## SPOKE-16 Spoke Skills
+###### req-spoke-16
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-16) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Skills run in Spoke on the existing tool loop. They do not run in the daemon. Settings has a Skills tab for add, edit, and remove.
+**Summary:** Skills tab in Spoke settings
+Spoke Chat settings has a Skills tab. A skill is a package the tool loop can offer. The guide and the settings skill are rows on that tab, with any skill the user adds.
+*   **Skills ([`SPOKE-16`](#req-spoke-16)):** Spoke Chat settings has a Skills tab beside the other settings tabs. A skill has a name, a short description, and the text or actions it contributes. The user can add a skill, edit those fields, and remove a skill. Spoke offers an enabled skill through the same tool loop as the other tools. The daemon does not load or run a skill ([`ENG-10.4`](SPEC_ENG.md#req-eng-10-4), [`SEC-01`](SPEC_SEC.md#req-sec-01)).
+
+### SPOKE-16.1 Guide Skill
+###### req-spoke-16-1
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-16-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Bundled help text. No network fetch. Default on when the tools master switch is on.
+**Summary:** Skill that explains Spoke Chat and BindX
+*   **Guide skill ([`SPOKE-16.1`](#req-spoke-16-1)):** The guide skill returns bundled text that explains the user-facing features, capabilities, and settings of Spoke Chat and of BindX. The text ships in the app. The skill does not fetch it and does not read private planning notes. It takes no arguments. It defaults on when the tools master switch is on. It is a row on the Skills tab and can be edited or removed there.
+
+### SPOKE-16.2 Spoke Settings Skill
+###### req-spoke-16-2
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-16-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Reads and writes Spoke Chat settings only. Default off. Existing confirmations stay.
+**Summary:** Skill that reads and writes Spoke Chat settings
+*   **Spoke settings skill ([`SPOKE-16.2`](#req-spoke-16-2)):** The settings skill reads the Spoke Chat settings the settings sheet already shows, and writes the ones that sheet already writes, through the same preferences. It defaults off. It does not change Hub, Model Manager, authorization, or another app. Turning on Web access still shows the explainer. A location or folder grant still uses the system permission or picker. The skill cannot skip those. It is a row on the Skills tab and can be edited or removed there.
+
+---
+
+## SPOKE-17 MCP Server Connections
+###### req-spoke-17
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-17) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Spoke opens the MCP HTTP connection. The daemon does not. A non-loopback server requires Web access.
+**Summary:** Spoke connects to MCP servers and offers their tools
+Spoke Chat connects to MCP servers and offers their tools on the tool loop. The daemon stays off the network.
+*   **MCP connections ([`SPOKE-17`](#req-spoke-17)):** Spoke Chat stores named MCP connections. Each connection is an MCP HTTP JSON-RPC base URL. `http://` is allowed only for a loopback or LAN host, the same host rule as [`SEC-04.8`](SPEC_SEC.md#req-sec-04-8). Any other host requires `https://`. A connection that is not loopback is offered only while Web access is on. Loopback does not require Web access. The daemon does not open the socket ([`SEC-01`](SPEC_SEC.md#req-sec-01)). A connected server's tools appear in the Tools section, labeled with the server name, each defaulting off. An enabled tool joins the same tool loop. A disconnected server shows as disconnected and its tools are not offered. A tool call is audited with the other tool rows when that app's capture is on.
+
+### SPOKE-17.1 Termux Loopback MCP Fixture
+###### req-spoke-17-1
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-17-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** A script the user runs in Termux. It is not installed with Spoke.
+**Summary:** Loopback MCP server for a Termux connection test
+*   **Termux fixture ([`SPOKE-17.1`](#req-spoke-17-1)):** A small MCP HTTP server script runs in Termux on loopback and exposes one tool with a fixed result. Spoke connects to that URL with Web access off and completes one call to that tool. The script is not part of the Spoke APK.
 
 ---
 
