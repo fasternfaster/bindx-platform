@@ -584,7 +584,7 @@ fun ChatScreen(
                                                     showMetrics = viewModel.showMetrics,
                                                     verboseTranscript = viewModel.verboseTranscript,
                                                     expandThinking = viewModel.expandThinking,
-                                                    extraToolTitles = viewModel.skillTitles,
+                                                    extraToolTitles = viewModel.extraToolTitles,
                                                 )
                                             }
                                         }
@@ -949,6 +949,16 @@ fun ChatScreen(
                         onAddSkill = { n, d, b -> viewModel.addSkill(n, d, b) },
                         onEditSkill = { id, n, d, b -> viewModel.editSkill(id, n, d, b) },
                         onRemoveSkill = { id -> viewModel.removeSkill(id) },
+                        mcpServers = viewModel.mcpServers,
+                        mcpStates = viewModel.mcpStates,
+                        onAddMcpServer = { name, url -> viewModel.addMcpServer(name, url) },
+                        onUpdateMcpServer = { id, name, url -> viewModel.updateMcpServer(id, name, url) },
+                        onRemoveMcpServer = { id -> viewModel.removeMcpServer(id) },
+                        onConnectMcpServer = { id -> viewModel.connectMcpServer(id) },
+                        onDisconnectMcpServer = { id -> viewModel.disconnectMcpServer(id) },
+                        onToggleMcpTool = { serverId, remoteName, enabled ->
+                            viewModel.toggleMcpTool(serverId, remoteName, enabled)
+                        },
                         onDismiss = { viewModel.showSettingsSheet = false },
                     )
                 }

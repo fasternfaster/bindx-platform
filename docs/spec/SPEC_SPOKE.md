@@ -431,9 +431,9 @@ Spoke Chat settings has a Skills tab. A skill is a package the tool loop can off
 
 ## SPOKE-17 MCP Server Connections
 ###### req-spoke-17
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-17) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-17) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Spoke opens the MCP HTTP connection. The daemon does not. A non-loopback server requires Web access.
+**Notes:** Shipped 2026-11-19. `WebAddress.isLoopback`, `McpAddressPolicy`, `McpStore`, `McpJsonRpcClient`/`HttpMcpTransport`, `McpManager`, `McpSettingsSection` in Tools tab, and `ChatViewModel`/`InferenceCoordinator` tool-loop & audit wiring (`:bindx-service` untouched). McpConnectionsTest passed 8/0 (`SpokeToolsTest` 11/0, `ToolLoopTest` 13/0, `WebToolsTest` 35/0). Screens were not opened.
 **Summary:** Spoke connects to MCP servers and offers their tools
 Spoke Chat connects to MCP servers and offers their tools on the tool loop. The daemon stays off the network.
 *   **MCP connections ([`SPOKE-17`](#req-spoke-17)):** Spoke Chat stores named MCP connections. Each connection is an MCP HTTP JSON-RPC base URL. `http://` is allowed only for a loopback or LAN host, the same host rule as [`SEC-04.8`](SPEC_SEC.md#req-sec-04-8). Any other host requires `https://`. A connection that is not loopback is offered only while Web access is on. Loopback does not require Web access. The daemon does not open the socket ([`SEC-01`](SPEC_SEC.md#req-sec-01)). A connected server's tools appear in the Tools section, labeled with the server name, each defaulting off. An enabled tool joins the same tool loop. A disconnected server shows as disconnected and its tools are not offered. A tool call is audited with the other tool rows when that app's capture is on.

@@ -58,6 +58,9 @@ import org.bindx.chat.tools.SpokeSkills
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolSupport
+import org.bindx.chat.tools.mcp.McpManager
+import org.bindx.chat.tools.mcp.McpServerConfig
+import org.bindx.chat.tools.mcp.McpServerState
 import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.components.formatContextGrewNotice
@@ -438,9 +441,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var toolSettings: SpokeToolSettings by mutableStateOf(SpokeToolSettings())
     var skills: List<SpokeSkill> by mutableStateOf(emptyList())
         private set
+    var mcpServers: List<McpServerConfig> by mutableStateOf(emptyList())
+        private set
+    var mcpStates: Map<String, McpServerState> by mutableStateOf(emptyMap())
+        private set
+
+    private val mcpManager: McpManager by lazy {
+        McpManager(
+            prefs = prefs,
+            extraReservedFunctions = { skills.mapTo(HashSet()) { it.functionName } },
+            onChange = ::syncMcpSnapshot,
+        )
+    }
 
     val skillTitles: Map<String, String>
         get() = skills.associate { it.functionName to it.name }
+
+    val extraToolTitles: Map<String, String>
+        get() = skillTitles + McpManager.toolTitles(mcpStates)
 
     /** Resident GGUF template caps: 1 able, 0 unable, -1 unknown. Does not load weights. */
     var ggufToolResident: Int by mutableStateOf(-1)
@@ -456,13 +474,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             sessionCoordinator.conversationTree.nodes.values.any { !it.liveToolName.isNullOrBlank() }
 
     val toolsWarningText: String?
-        get() = ToolCallCapability.warning(
-            selectedToolFact(),
-            SpokeTools.anyToolEnabled(
-                toolSettings,
-                SpokeSkills.offeredTools(skills, toolSettings.master),
-            ),
-        )
+        get() {
+            val mcpTools = McpManager.offeredTools(
+                servers = mcpServers,
+                states = mcpStates,
+                masterEnabled = toolSettings.master,
+                webAccess = toolSettings.webAccess,
+            )
+            return ToolCallCapability.warning(
+                selectedToolFact(),
+                SpokeTools.anyToolEnabled(
+                    toolSettings,
+                    SpokeSkills.offeredTools(skills, toolSettings.master) + mcpTools,
+                ),
+            )
+        }
 
     val showParkingToolsIcon: Boolean
         get() = ToolCallCapability.showParkingToolsIcon(
@@ -605,6 +631,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         inferenceCoordinator.askUser = { prompt -> awaitAskUser(prompt) }
         inferenceCoordinator.onAskSettled = { pendingAsk = null }
         inferenceCoordinator.settingsPort = settingsPort
+        inferenceCoordinator.mcpManager = mcpManager
         voiceCoordinator.bindSelectedTtsVoice { hubCoordinator.preferredTtsVoice }
         showMetrics = prefs.getBoolean("show_metrics", false)
         backgroundAnimations = prefs.getBoolean("background_animations", true)
@@ -622,6 +649,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         warnCloudSpeechFallback = privacyCoordinator.warnCloudSpeechFallback
         toolSettings = dropStaleWorkspace(SpokeTools.read(prefs))
         skills = SpokeSkills.read(prefs)
+        syncMcpSnapshot()
         // preferredTtsVoice is now getter to hubCoordinator, which reads from prefs in checkHubInstallationAndConnect
 
         voiceCoordinator.initialize(
@@ -1401,6 +1429,36 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val next = SpokeTools.normalize(settings)
         toolSettings = next
         SpokeTools.write(prefs, next)
+        mcpManager.onWebAccessChanged(next.webAccess)
+    }
+
+    fun addMcpServer(name: String, url: String): Result<Unit> =
+        mcpManager.addServer(name, url).map { }
+
+    fun updateMcpServer(id: String, name: String, url: String): Result<Unit> =
+        mcpManager.updateServer(id, name, url).map { }
+
+    fun removeMcpServer(id: String) {
+        mcpManager.removeServer(id)
+    }
+
+    fun connectMcpServer(id: String) {
+        viewModelScope.launch {
+            mcpManager.connect(id, toolSettings.webAccess)
+        }
+    }
+
+    fun disconnectMcpServer(id: String) {
+        mcpManager.disconnect(id)
+    }
+
+    fun toggleMcpTool(serverId: String, remoteName: String, enabled: Boolean) {
+        mcpManager.toggleTool(serverId, remoteName, enabled)
+    }
+
+    private fun syncMcpSnapshot() {
+        mcpServers = mcpManager.servers()
+        mcpStates = mcpManager.states()
     }
 
     fun toggleSkill(id: String, enabled: Boolean) {
@@ -1465,6 +1523,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         expandThinking = snapshot.expandThinking
         updateCustomSystemPrompt(snapshot.systemPrompt)
         toolSettings = SpokeTools.read(prefs)
+        mcpManager.onWebAccessChanged(toolSettings.webAccess)
     }
 
     internal suspend fun confirmWebAccessExplainerFromSkill(): Boolean = awaitSkillGate(
@@ -1635,6 +1694,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         refreshToolsSupported()
         refreshFactsInPrompt()
         skills = SpokeSkills.read(prefs)
+        syncMcpSnapshot()
         showSettingsSheet = true
     }
 

@@ -181,6 +181,7 @@ internal class InferenceStream(
         skills: List<SpokeSkill> = SpokeSkills.read(
             context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE),
         ),
+        mcpTools: List<OfferedTool> = emptyList(),
     ) {
         val prefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
         val settings = SpokeTools.read(prefs)
@@ -208,7 +209,7 @@ internal class InferenceStream(
             pictures,
             factsInPrompt,
             documentsInChat,
-            extraTools = skillTools,
+            extraTools = skillTools + mcpTools,
         )
     }
 

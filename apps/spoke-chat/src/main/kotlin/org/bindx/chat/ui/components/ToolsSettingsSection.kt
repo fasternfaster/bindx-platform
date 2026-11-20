@@ -63,6 +63,8 @@ import org.bindx.chat.tools.SpokeTool
 import org.bindx.chat.tools.SpokeToolId
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
+import org.bindx.chat.tools.mcp.McpServerConfig
+import org.bindx.chat.tools.mcp.McpServerState
 import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 
@@ -87,6 +89,14 @@ internal fun ToolsSettingsSection(
     factsInPrompt: Boolean = false,
     pictures: PictureAvailability = PictureAvailability(),
     documentsInChat: Boolean = false,
+    mcpServers: List<McpServerConfig> = emptyList(),
+    mcpStates: Map<String, McpServerState> = emptyMap(),
+    onAddMcpServer: (String, String) -> Result<Unit> = { _, _ -> Result.success(Unit) },
+    onUpdateMcpServer: (String, String, String) -> Result<Unit> = { _, _, _ -> Result.success(Unit) },
+    onRemoveMcpServer: (String) -> Unit = {},
+    onConnectMcpServer: (String) -> Unit = {},
+    onDisconnectMcpServer: (String) -> Unit = {},
+    onToggleMcpTool: (String, String, Boolean) -> Unit = { _, _, _ -> },
 ) {
     var infoTitle by remember { mutableStateOf<String?>(null) }
     var infoBody by remember { mutableStateOf("") }
@@ -312,6 +322,18 @@ internal fun ToolsSettingsSection(
                 },
             )
         }
+        McpSettingsSection(
+            servers = mcpServers,
+            states = mcpStates,
+            webAccess = settings.webAccess,
+            toolsSupported = toolsSupported,
+            onAddServer = onAddMcpServer,
+            onUpdateServer = onUpdateMcpServer,
+            onRemoveServer = onRemoveMcpServer,
+            onConnectServer = onConnectMcpServer,
+            onDisconnectServer = onDisconnectMcpServer,
+            onToggleTool = onToggleMcpTool,
+        )
     }
 
     if (explainingWeb) {

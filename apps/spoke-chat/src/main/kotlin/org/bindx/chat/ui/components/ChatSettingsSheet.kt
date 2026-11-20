@@ -50,6 +50,8 @@ import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
 import org.bindx.chat.tools.SpokeSkill
 import org.bindx.chat.tools.SpokeToolSettings
+import org.bindx.chat.tools.mcp.McpServerConfig
+import org.bindx.chat.tools.mcp.McpServerState
 import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.rememberMultiLineEntry
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
@@ -97,6 +99,14 @@ internal fun ChatSettingsSheet(
     onAddSkill: (String, String, String) -> Result<Unit> = { _, _, _ -> Result.success(Unit) },
     onEditSkill: (String, String, String, String) -> Result<Unit> = { _, _, _, _ -> Result.success(Unit) },
     onRemoveSkill: (String) -> Unit = {},
+    mcpServers: List<McpServerConfig> = emptyList(),
+    mcpStates: Map<String, McpServerState> = emptyMap(),
+    onAddMcpServer: (String, String) -> Result<Unit> = { _, _ -> Result.success(Unit) },
+    onUpdateMcpServer: (String, String, String) -> Result<Unit> = { _, _, _ -> Result.success(Unit) },
+    onRemoveMcpServer: (String) -> Unit = {},
+    onConnectMcpServer: (String) -> Unit = {},
+    onDisconnectMcpServer: (String) -> Unit = {},
+    onToggleMcpTool: (String, String, Boolean) -> Unit = { _, _, _ -> },
     onDismiss: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
@@ -209,6 +219,14 @@ internal fun ChatSettingsSheet(
                         factsInPrompt = factsInPrompt,
                         pictures = pictures,
                         documentsInChat = documentsInChat,
+                        mcpServers = mcpServers,
+                        mcpStates = mcpStates,
+                        onAddMcpServer = onAddMcpServer,
+                        onUpdateMcpServer = onUpdateMcpServer,
+                        onRemoveMcpServer = onRemoveMcpServer,
+                        onConnectMcpServer = onConnectMcpServer,
+                        onDisconnectMcpServer = onDisconnectMcpServer,
+                        onToggleMcpTool = onToggleMcpTool,
                     )
                     else -> SkillsSettingsSection(
                         skills = skills,

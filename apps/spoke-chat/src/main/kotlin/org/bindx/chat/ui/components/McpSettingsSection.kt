@@ -1,0 +1,551 @@
+package org.bindx.chat.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.bindx.chat.tools.mcp.McpAddressPolicy
+import org.bindx.chat.tools.mcp.McpBoundTool
+import org.bindx.chat.tools.mcp.McpConnectionStatus
+import org.bindx.chat.tools.mcp.McpServerConfig
+import org.bindx.chat.tools.mcp.McpServerState
+import org.bindx.runtime.common.ui.CompactSwitch
+
+private sealed interface McpEditorState {
+    data object Add : McpEditorState
+    data class Edit(val server: McpServerConfig) : McpEditorState
+}
+
+/**
+ * MCP Servers section rendered inside the Tools settings tab (`SPOKE-17`).
+ * Stores named MCP HTTP endpoints, enforces loopback vs Web-access gating, and lists
+ * discovered tools labeled with the server name (default OFF) while connected.
+ */
+@Composable
+internal fun McpSettingsSection(
+    servers: List<McpServerConfig>,
+    states: Map<String, McpServerState>,
+    webAccess: Boolean,
+    toolsSupported: Boolean,
+    onAddServer: (String, String) -> Result<Unit>,
+    onUpdateServer: (String, String, String) -> Result<Unit>,
+    onRemoveServer: (String) -> Unit,
+    onConnectServer: (String) -> Unit,
+    onDisconnectServer: (String) -> Unit,
+    onToggleTool: (String, String, Boolean) -> Unit,
+) {
+    var editorState by remember { mutableStateOf<McpEditorState?>(null) }
+    var pendingDelete by remember { mutableStateOf<McpServerConfig?>(null) }
+    var infoTool by remember { mutableStateOf<McpBoundTool?>(null) }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        HorizontalDivider(color = Color(0xFF2B3038))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "MCP Servers",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { editorState = McpEditorState.Add }) {
+                Text(
+                    text = "Add server",
+                    color = Color(0xFF64B5F6),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        Text(
+            text = "Loopback servers connect locally without Web access. LAN and remote servers require Web access.",
+            color = Color.Gray,
+            fontSize = 12.sp,
+        )
+        if (servers.isEmpty()) {
+            Surface(
+                color = Color(0xFF1B1E23),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, Color(0xFF2B3038)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "No MCP servers configured. Tap Add server to connect one.",
+                    color = Color(0xFFB0BEC5),
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(14.dp),
+                )
+            }
+        } else {
+            servers.forEach { server ->
+                McpServerCard(
+                    server = server,
+                    state = states[server.id] ?: McpServerState(),
+                    webAccess = webAccess,
+                    toolsSupported = toolsSupported,
+                    onConnect = { onConnectServer(server.id) },
+                    onDisconnect = { onDisconnectServer(server.id) },
+                    onEdit = { editorState = McpEditorState.Edit(server) },
+                    onRemove = { pendingDelete = server },
+                    onToggleTool = { remoteName, enabled ->
+                        onToggleTool(server.id, remoteName, enabled)
+                    },
+                    onShowToolInfo = { tool -> infoTool = tool },
+                )
+            }
+        }
+    }
+
+    val currentEditor = editorState
+    if (currentEditor != null) {
+        val editing = (currentEditor as? McpEditorState.Edit)?.server
+        McpServerEditorDialog(
+            editorKey = currentEditor,
+            initialServer = editing,
+            onDismiss = { editorState = null },
+            onSave = { name, url ->
+                if (editing == null) {
+                    onAddServer(name, url)
+                } else {
+                    onUpdateServer(editing.id, name, url)
+                }
+            },
+        )
+    }
+
+    val deleteTarget = pendingDelete
+    if (deleteTarget != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            containerColor = Color(0xFF1B1E23),
+            title = {
+                Text(
+                    text = "Remove ${deleteTarget.name}?",
+                    color = Color.White,
+                    fontWeight = FontWeight.Medium,
+                )
+            },
+            text = {
+                Text(
+                    text = "This removes the MCP server and its saved tool switches.",
+                    color = Color(0xFFDDDDDD),
+                    fontSize = 14.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onRemoveServer(deleteTarget.id)
+                        pendingDelete = null
+                    },
+                ) {
+                    Text("Remove", color = Color(0xFF64B5F6), fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text("Cancel", color = Color(0xFF9E9E9E))
+                }
+            },
+        )
+    }
+
+    val selectedTool = infoTool
+    if (selectedTool != null) {
+        val localityNote = if (selectedTool.leavesPhone) {
+            "Sends tool call over the network to ${selectedTool.serverName}"
+        } else {
+            "Stays on this phone (loopback)"
+        }
+        val desc = selectedTool.description.ifBlank { "MCP tool exposed by ${selectedTool.serverName}." }
+        AlertDialog(
+            onDismissRequest = { infoTool = null },
+            containerColor = Color(0xFF2A2A2A),
+            title = {
+                Text(
+                    text = "${selectedTool.remoteName} · ${selectedTool.serverName}",
+                    color = Color.White,
+                    fontWeight = FontWeight.Medium,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(desc, color = Color(0xFFDDDDDD), fontSize = 14.sp)
+                    Text("Server: ${selectedTool.serverName}", color = Color(0xFFB0BEC5), fontSize = 13.sp)
+                    Text(localityNote, color = Color(0xFF80D8FF), fontSize = 13.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { infoTool = null }) {
+                    Text("Close", color = Color(0xFF64B5F6))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun McpServerCard(
+    server: McpServerConfig,
+    state: McpServerState,
+    webAccess: Boolean,
+    toolsSupported: Boolean,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit,
+    onEdit: () -> Unit,
+    onRemove: () -> Unit,
+    onToggleTool: (String, Boolean) -> Unit,
+    onShowToolInfo: (McpBoundTool) -> Unit,
+) {
+    val requiresWebAccess = McpAddressPolicy.validate(server.url).getOrNull()?.requiresWebAccess == true
+    val blockedByWebAccess = requiresWebAccess && !webAccess
+    val isConnected = state.status == McpConnectionStatus.CONNECTED
+
+    Surface(
+        color = Color(0xFF1B1E23),
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, Color(0xFF2B3038)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = server.name,
+                        color = Color.White,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    McpStatusPill(state.status)
+                }
+                IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Edit ${server.name}",
+                        tint = Color(0xFF64B5F6),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                IconButton(onClick = onRemove, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Remove ${server.name}",
+                        tint = Color(0xFF9E9E9E),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            Text(
+                text = server.url,
+                color = Color(0xFFB0BEC5),
+                fontSize = 12.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val statusNote = buildStatusNote(state, blockedByWebAccess)
+            if (statusNote != null) {
+                Text(
+                    text = statusNote,
+                    color = Color(0xFFFFB74D),
+                    fontSize = 12.sp,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val actionLabel = when (state.status) {
+                    McpConnectionStatus.CONNECTED -> "Disconnect"
+                    McpConnectionStatus.CONNECTING -> "Connecting…"
+                    McpConnectionStatus.ERROR -> "Retry"
+                    McpConnectionStatus.DISCONNECTED -> "Connect"
+                }
+                TextButton(
+                    onClick = if (isConnected) onDisconnect else onConnect,
+                    enabled = state.status != McpConnectionStatus.CONNECTING,
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = actionLabel,
+                        color = if (state.status == McpConnectionStatus.CONNECTING) {
+                            Color(0xFF9E9E9E)
+                        } else {
+                            Color(0xFF64B5F6)
+                        },
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            if (isConnected) {
+                HorizontalDivider(color = Color(0xFF2B3038))
+                if (state.tools.isEmpty()) {
+                    Text(
+                        text = "Connected. No tools exposed by this server.",
+                        color = Color(0xFF9E9E9E),
+                        fontSize = 12.sp,
+                    )
+                } else {
+                    state.tools.forEach { tool ->
+                        McpToolRow(
+                            tool = tool,
+                            checked = tool.remoteName in server.enabledTools,
+                            enabled = toolsSupported,
+                            onCheckedChange = { enabled -> onToggleTool(tool.remoteName, enabled) },
+                            onInfo = { onShowToolInfo(tool) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun buildStatusNote(state: McpServerState, blockedByWebAccess: Boolean): String? {
+    if (state.status == McpConnectionStatus.CONNECTED || state.status == McpConnectionStatus.CONNECTING) {
+        return null
+    }
+    val detail = state.errorMessage?.trim().orEmpty()
+    if (state.status == McpConnectionStatus.ERROR && detail.isNotEmpty()) {
+        return "Disconnected — $detail"
+    }
+    if (blockedByWebAccess) {
+        return "Requires Web access"
+    }
+    if (detail.isNotEmpty()) {
+        return "Disconnected — $detail"
+    }
+    return null
+}
+
+@Composable
+private fun McpStatusPill(status: McpConnectionStatus) {
+    val (label, tint) = when (status) {
+        McpConnectionStatus.CONNECTED -> "Connected" to Color(0xFF81C784)
+        McpConnectionStatus.CONNECTING -> "Connecting…" to Color(0xFF64B5F6)
+        McpConnectionStatus.DISCONNECTED,
+        McpConnectionStatus.ERROR,
+        -> "Disconnected" to Color(0xFF9E9E9E)
+    }
+    Surface(
+        color = Color(0xFF121212),
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(1.dp, Color(0xFF2F3640)),
+    ) {
+        Text(
+            text = label,
+            color = tint,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+        )
+    }
+}
+
+@Composable
+private fun McpToolRow(
+    tool: McpBoundTool,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onInfo: () -> Unit,
+) {
+    val label = "${tool.remoteName} · ${tool.serverName}"
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                color = Color.White,
+                fontWeight = FontWeight.Medium,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            IconButton(onClick = onInfo, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.Filled.Info,
+                    contentDescription = "About $label",
+                    tint = Color(0xFF64B5F6),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        CompactSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+        )
+    }
+}
+
+/** Modal dialog for adding or editing a named MCP HTTP server endpoint. */
+@Composable
+private fun McpServerEditorDialog(
+    editorKey: McpEditorState,
+    initialServer: McpServerConfig?,
+    onDismiss: () -> Unit,
+    onSave: (String, String) -> Result<Unit>,
+) {
+    var name by remember(editorKey) { mutableStateOf(initialServer?.name.orEmpty()) }
+    var url by remember(editorKey) { mutableStateOf(initialServer?.url.orEmpty()) }
+    var submitError by remember(editorKey) { mutableStateOf<String?>(null) }
+
+    val liveUrlError = remember(url) {
+        if (url.isBlank()) {
+            null
+        } else {
+            McpAddressPolicy.validate(url).exceptionOrNull()?.message
+        }
+    }
+    val displayedError = submitError ?: liveUrlError
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF1B1E23),
+        title = {
+            Text(
+                text = if (initialServer == null) "Add MCP server" else "Edit MCP server",
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Name", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = {
+                            name = it
+                            submitError = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        placeholder = { Text("E.g. Termux Tools", color = Color.Gray) },
+                        colors = mcpFieldColors(),
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Base URL", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                    OutlinedTextField(
+                        value = url,
+                        onValueChange = {
+                            url = it
+                            submitError = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        placeholder = { Text("E.g. http://127.0.0.1:8080/mcp", color = Color.Gray) },
+                        colors = mcpFieldColors(),
+                    )
+                }
+                if (displayedError != null) {
+                    Text(
+                        text = displayedError,
+                        color = Color(0xFFFFB74D),
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val trimmedName = name.trim()
+                    if (trimmedName.isEmpty()) {
+                        submitError = "Server name is required."
+                        return@TextButton
+                    }
+                    val urlCheck = McpAddressPolicy.validate(url)
+                    if (urlCheck.isFailure) {
+                        submitError = urlCheck.exceptionOrNull()?.message
+                            ?: McpAddressPolicy.PUBLIC_HTTPS_REQUIRED
+                        return@TextButton
+                    }
+                    onSave(trimmedName, url)
+                        .onSuccess { onDismiss() }
+                        .onFailure { err -> submitError = err.message ?: "Could not save MCP server." }
+                },
+            ) {
+                Text("Save", color = Color(0xFF64B5F6), fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = Color(0xFF9E9E9E))
+            }
+        },
+    )
+}
+
+@Composable
+private fun mcpFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Color.White,
+    unfocusedTextColor = Color.White,
+    focusedBorderColor = Color(0xFF64B5F6),
+    unfocusedBorderColor = Color(0xFF444444),
+    cursorColor = Color.White,
+)

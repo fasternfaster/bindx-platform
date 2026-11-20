@@ -93,6 +93,18 @@ internal object WebAddress {
         return runCatching { URI(base).resolve(location).toString() }.getOrNull()
     }
 
+    /** Loopback host only: localhost, 127.0.0.0/8, or IPv6 ::1 forms. */
+    fun isLoopback(host: String): Boolean {
+        val h = host.trim().trimEnd('.').removePrefix("[").removeSuffix("]").trimEnd('.').lowercase()
+        if (h == "localhost") return true
+        if (h.contains(":")) return isLoopbackIpv6(h)
+        val parts = h.split(".")
+        if (parts.size != 4) return false
+        if (parts.any { it.isEmpty() || !it.all { ch -> ch in '0'..'9' } }) return false
+        val octets = parts.map { it.toIntOrNull() ?: return false }
+        return octets.all { it in 0..255 } && octets[0] == 127
+    }
+
     /** Loopback, LAN, link-local, Tailscale, localhost, .local, .ts.net, or a single-label name. */
     fun isLocal(host: String): Boolean {
         val h = host.trim().lowercase().removePrefix("[").removeSuffix("]")
@@ -110,6 +122,30 @@ internal object WebAddress {
         if (b0 == 172 && b1 in 16..31) return true
         if (b0 == 169 && b1 == 254) return true
         return b0 == 100 && b1 in 64..127
+    }
+
+    private fun isLoopbackIpv6(host: String): Boolean {
+        val doubleColon = host.indexOf("::")
+        if (doubleColon >= 0) {
+            if (host.indexOf("::", doubleColon + 2) >= 0) return false
+            val leftRaw = host.substring(0, doubleColon)
+            val rightRaw = host.substring(doubleColon + 2)
+            if (rightRaw.isEmpty()) return false
+            val left = if (leftRaw.isEmpty()) emptyList() else leftRaw.split(":")
+            val right = rightRaw.split(":")
+            if (left.size + right.size >= 8) return false
+            val all = left + right
+            return all.dropLast(1).all { parseHexGroup(it) == 0 } && parseHexGroup(all.last()) == 1
+        }
+        val groups = host.split(":")
+        if (groups.size != 8) return false
+        return groups.dropLast(1).all { parseHexGroup(it) == 0 } && parseHexGroup(groups.last()) == 1
+    }
+
+    private fun parseHexGroup(group: String): Int? {
+        if (group.isEmpty() || group.length > 4) return null
+        if (!group.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+        return group.toIntOrNull(16)
     }
 
     private fun isLocalIpv6(host: String): Boolean {

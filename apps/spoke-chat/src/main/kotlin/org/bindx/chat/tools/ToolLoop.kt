@@ -389,7 +389,11 @@ internal object ToolRoundText {
         SpokeSkills.SETTINGS_FUNCTION_NAME -> settingsSummary(arguments)
         else -> {
             val knownTitle = extraToolTitles[name]?.takeIf { it.isNotBlank() }
-            if (knownTitle != null && isEmptyArgs(arguments)) "skill" else oneLine(arguments)
+            when {
+                knownTitle != null && isEmptyArgs(arguments) ->
+                    if (name.startsWith("mcp_")) "MCP tool" else "skill"
+                else -> oneLine(arguments)
+            }
         }
     }
 

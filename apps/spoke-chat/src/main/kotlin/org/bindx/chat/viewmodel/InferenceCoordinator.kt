@@ -57,6 +57,7 @@ import org.bindx.chat.tools.WorkspaceEntry
 import org.bindx.chat.tools.WorkspacePlan
 import org.bindx.chat.tools.WorkspaceProposal
 import org.bindx.chat.tools.WorkspaceTools
+import org.bindx.chat.tools.mcp.McpManager
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.components.beginBubbleLoad
 import org.bindx.chat.ui.components.pauseGenerationClock
@@ -88,6 +89,9 @@ open class InferenceCoordinator(internal val context: Context) {
 
     /** Port for reading and writing Spoke Chat settings via [SkillKind.SETTINGS]. */
     internal var settingsPort: SpokeSettingsPort? = null
+
+    /** Manager for configured MCP server connections and tools (`SPOKE-17`). */
+    internal var mcpManager: McpManager? = null
 
     /** The assistant node voice should follow. An ask answer moves this to the next reply. */
     internal var replyNodeId: String? = null
@@ -269,10 +273,12 @@ open class InferenceCoordinator(internal val context: Context) {
                 onAudioChunk = onAudioChunk,
                 onCompleteStats = onCompleteStats,
             )
+            val mcpTools = mcpManager?.offeredTools(toolSettings.master, toolSettings.webAccess).orEmpty()
             stream.configureTools(
                 client,
                 PictureTools.availability(availableModels, turn.chosenTextModel, selectedVisionModelId),
                 turnSkills,
+                mcpTools,
             )
             try {
                 var executed = 0
@@ -442,15 +448,45 @@ open class InferenceCoordinator(internal val context: Context) {
                                                 } else {
                                                     null
                                                 }
-                                                if (matchedSkill?.kind == SkillKind.SETTINGS) {
-                                                    val port = settingsPort ?: PrefsSpokeSettingsPort(spokePrefs)
-                                                    SettingsSkill.run(
-                                                        arguments = arguments,
-                                                        port = port,
-                                                        contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
-                                                    )
+                                                val activeMcp = if (matchedSkill == null && toolSettings.master) {
+                                                    mcpManager?.takeIf { it.isMcpTool(name) }
                                                 } else {
-                                                    withContext(Dispatchers.IO) {
+                                                    null
+                                                }
+                                                when {
+                                                    matchedSkill?.kind == SkillKind.SETTINGS -> {
+                                                        val port = settingsPort ?: PrefsSpokeSettingsPort(spokePrefs)
+                                                        val outcome = SettingsSkill.run(
+                                                            arguments = arguments,
+                                                            port = port,
+                                                            contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                                        )
+                                                        mcpManager?.onWebAccessChanged(
+                                                            SpokeTools.read(spokePrefs).webAccess,
+                                                        )
+                                                        outcome
+                                                    }
+
+                                                    activeMcp != null -> {
+                                                        val liveSettings = SpokeTools.read(spokePrefs)
+                                                        if (!liveSettings.master) {
+                                                            ToolRun("Tools are turned off.", error = true)
+                                                        } else {
+                                                            val (leavesPhone, mcpRun) = activeMcp.callTool(
+                                                                functionName = name,
+                                                                argumentsJson = arguments,
+                                                                webAccess = liveSettings.webAccess,
+                                                                contextTokens = turn.chosenTextModel?.contextWindow
+                                                                    ?: 0,
+                                                            )
+                                                            if (leavesPhone && !stream.aiNode.usedWeb) {
+                                                                stream.aiNode.usedWeb = true
+                                                            }
+                                                            mcpRun
+                                                        }
+                                                    }
+
+                                                    else -> withContext(Dispatchers.IO) {
                                                         val skillOutcome = if (matchedSkill != null) {
                                                             SpokeSkills.runSkill(
                                                                 name = name,
