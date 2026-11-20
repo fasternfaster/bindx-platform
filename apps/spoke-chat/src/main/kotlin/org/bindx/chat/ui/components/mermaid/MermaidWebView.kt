@@ -203,7 +203,7 @@ private fun createSandboxedMermaidWebView(
     }
 
     addJavascriptInterface(
-        MermaidJsBridge(onRendered = onRendered, onError = onError),
+        MermaidJsBridge(renderedCallback = onRendered, errorCallback = onError),
         MermaidSandbox.JS_BRIDGE_NAME,
     )
     loadUrl(MermaidSandbox.HOST_URL)
@@ -228,19 +228,19 @@ private fun notFoundResponse(): WebResourceResponse = WebResourceResponse(
 )
 
 private class MermaidJsBridge(
-    private val onRendered: (Float, Float) -> Unit,
-    private val onError: (String) -> Unit,
+    private val renderedCallback: (Float, Float) -> Unit,
+    private val errorCallback: (String) -> Unit,
 ) {
     @JavascriptInterface
     fun onRendered(
         width: Double,
         height: Double,
     ) {
-        onRendered(width.toFloat(), height.toFloat())
+        renderedCallback(width.toFloat(), height.toFloat())
     }
 
     @JavascriptInterface
     fun onError(message: String) {
-        onError(message)
+        errorCallback(message)
     }
 }

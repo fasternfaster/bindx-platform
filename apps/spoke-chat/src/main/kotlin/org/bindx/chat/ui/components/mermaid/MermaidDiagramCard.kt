@@ -75,6 +75,7 @@ fun MermaidDiagramCard(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val errorSink = LocalMermaidErrorSink.current
     var showSource by remember(source) { mutableStateOf(false) }
     var renderState by remember(source) { mutableStateOf<MermaidRenderState>(MermaidRenderState.Loading) }
     val highlightedSource = remember(source) { SyntaxHighlighter.highlight(source, "mermaid") }
@@ -214,6 +215,7 @@ fun MermaidDiagramCard(
                                     renderState = MermaidRenderState.Rendered(w, h)
                                 },
                                 onError = { msg ->
+                                    if (renderState !is MermaidRenderState.Error) errorSink?.invoke(msg)
                                     renderState = MermaidRenderState.Error(msg)
                                 },
                                 modifier = Modifier.fillMaxSize(),

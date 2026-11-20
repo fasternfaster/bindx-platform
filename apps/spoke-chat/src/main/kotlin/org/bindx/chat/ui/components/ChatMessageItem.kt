@@ -38,6 +38,7 @@ import org.bindx.chat.data.MessageNode
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.ui.statuschrome.ParkingModality
+import org.bindx.chat.ui.components.mermaid.LocalMermaidErrorSink
 import org.bindx.runtime.common.stats.TurnPhases
 import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
 
@@ -60,9 +61,25 @@ fun ChatMessageItem(
     ttsPlaybackState: TtsPlaybackState = TtsPlaybackState.IDLE,
     ttsPlayingNodeId: String? = null,
     extraToolTitles: Map<String, String> = emptyMap(),
+    onMermaidError: (nodeId: String, error: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val node = item.node
+    // Only a reply seen streaming in this session is auto-repaired; reloaded history is left alone.
+    var sawGenerating by remember(node.id) { mutableStateOf(node.isGenerating) }
+    if (node.isGenerating) sawGenerating = true
+    val latestOnMermaidError by rememberUpdatedState(onMermaidError)
+    // Errors can arrive while the reply is still streaming; hold the first one until generation finishes.
+    var pendingMermaidError by remember(node.id) { mutableStateOf<String?>(null) }
+    val mermaidSink: (String) -> Unit = remember(node.id) {
+        { error -> if (sawGenerating && pendingMermaidError == null) pendingMermaidError = error }
+    }
+    val pendingError = pendingMermaidError
+    LaunchedEffect(pendingError, node.isGenerating) {
+        if (pendingError != null && !node.isGenerating) {
+            latestOnMermaidError(node.id, pendingError)
+        }
+    }
     val isUser = node.sender == "USER"
     val context = LocalContext.current
 
@@ -465,16 +482,18 @@ fun ChatMessageItem(
                                 !node.thinkingText.isNullOrBlank() -> hideRepeatedDisclosureHeading(node.text.trim(), "Thinking Process")
                                 else -> node.text.trim()
                             }
-                            MarkdownText(
-                                markdown = answerBody,
-                                baseTextColor = if (node.isError) Color(0xFFFF8A80) else MaterialTheme.colorScheme.onSurface,
-                                fontSize = 14.sp,
-                                bubbleId = "ai_${node.id}",
-                                speakerLabel = cleanModelName,
-                                latencyMs = node.latencyMs,
-                                showMetrics = showMetrics,
-                                imageSettingsJson = node.imageSettingsJson,
-                            )
+                            CompositionLocalProvider(LocalMermaidErrorSink provides mermaidSink) {
+                                MarkdownText(
+                                    markdown = answerBody,
+                                    baseTextColor = if (node.isError) Color(0xFFFF8A80) else MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp,
+                                    bubbleId = "ai_${node.id}",
+                                    speakerLabel = cleanModelName,
+                                    latencyMs = node.latencyMs,
+                                    showMetrics = showMetrics,
+                                    imageSettingsJson = node.imageSettingsJson,
+                                )
+                            }
                         }
                     }
 

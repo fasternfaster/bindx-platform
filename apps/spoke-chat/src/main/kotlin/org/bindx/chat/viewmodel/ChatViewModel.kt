@@ -1760,6 +1760,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    /** A closed mermaid block in [aiNodeId] failed to render; ask the model to fix it (max [MermaidRepair.MAX_ATTEMPTS]). */
+    fun onMermaidRenderError(aiNodeId: String, error: String) {
+        val tree = sessionCoordinator.conversationTree
+        val last = tree.findLastNode() ?: return
+        if (last.id != aiNodeId || last.isGenerating) return
+        val userTexts = tree.getActiveDisplayThread().map { it.node }.filter { it.sender == "USER" }.map { it.text }
+        if (!MermaidRepair.canRetry(userTexts)) return
+        sendMessage(MermaidRepair.prompt(error))
+    }
+
     fun branchAndExecute(
         targetUserNodeId: String,
         newText: String,

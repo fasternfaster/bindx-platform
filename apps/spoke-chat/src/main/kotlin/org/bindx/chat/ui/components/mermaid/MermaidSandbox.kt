@@ -112,6 +112,11 @@ object MermaidSandbox {
               background: #121417;
             }
             #sandbox {
+              position: fixed;
+              left: 0;
+              top: 0;
+              right: 0;
+              bottom: 0;
               border: 0;
               width: 100%;
               height: 100%;
@@ -208,8 +213,11 @@ object MermaidSandbox {
               justify-content: center;
             }
             #stage {
-              width: 100%;
-              height: 100%;
+              position: fixed;
+              left: 0;
+              top: 0;
+              right: 0;
+              bottom: 0;
               padding: 8px;
               box-sizing: border-box;
               display: flex;
@@ -217,6 +225,9 @@ object MermaidSandbox {
               justify-content: center;
               transform-origin: center center;
             }
+            #stage svg * { filter: none !important; }
+            #stage svg foreignObject { overflow: visible; }
+            #stage svg .nodeLabel, #stage svg .edgeLabel { white-space: normal; text-align: center; }
             #stage svg {
               max-width: 100%;
               max-height: 100%;
@@ -247,6 +258,27 @@ object MermaidSandbox {
                 return { width: rect.width || 0, height: rect.height || 0 };
               }
 
+              function angleGanttAxisLabels(svg) {
+                var ticks = svg.querySelectorAll('g.grid g.tick text');
+                if (ticks.length < 2) return;
+                var boxes = [];
+                for (var i = 0; i < ticks.length; i++) boxes.push(ticks[i].getBoundingClientRect());
+                var overlap = false;
+                for (var j = 1; j < boxes.length; j++) {
+                  if (boxes[j].left < boxes[j - 1].right + 2) { overlap = true; break; }
+                }
+                if (!overlap) return;
+                for (var k = 0; k < ticks.length; k++) {
+                  ticks[k].setAttribute('transform', 'rotate(-45)');
+                  ticks[k].setAttribute('text-anchor', 'end');
+                  ticks[k].style.textAnchor = 'end';
+                }
+                var vb = svg.viewBox && svg.viewBox.baseVal;
+                if (vb && vb.height > 0) {
+                  svg.setAttribute('viewBox', vb.x + ' ' + vb.y + ' ' + vb.width + ' ' + (vb.height + 40));
+                }
+              }
+
               function cleanupOrphanedRenderNodes(id) {
                 var stale = document.getElementById('d' + id);
                 if (stale && stale.parentNode) {
@@ -263,6 +295,11 @@ object MermaidSandbox {
                 startOnLoad: false,
                 securityLevel: 'strict',
                 theme: 'dark',
+                look: 'classic',
+                fontFamily: 'sans-serif',
+                themeVariables: { fontFamily: 'sans-serif', useGradient: false, dropShadow: 'none', taskBkgColor: '#3F7FD9', taskBorderColor: '#8CB8F5', activeTaskBkgColor: '#26A69A', activeTaskBorderColor: '#80CBC4', doneTaskBkgColor: '#78909C', doneTaskBorderColor: '#CFD8DC', critBkgColor: '#E5534B', critBorderColor: '#FFAB91', taskTextColor: '#FFFFFF', taskTextLightColor: '#FFFFFF', taskTextDarkColor: '#FFFFFF', taskTextOutsideColor: '#ECEFF1', taskTextClickableColor: '#ECEFF1', sectionBkgColor: '#1E2329', altSectionBkgColor: '#161A1F', gridColor: '#4A5560' },
+                flowchart: { htmlLabels: true, wrappingWidth: 160, padding: 12 },
+                gantt: { useMaxWidth: true, leftPadding: 90, rightPadding: 40, fontSize: 11, sectionFontSize: 12, barHeight: 22, barGap: 6, topPadding: 40 },
                 suppressErrorRendering: true
               });
 
@@ -294,6 +331,7 @@ object MermaidSandbox {
                     stage.innerHTML = result && result.svg ? result.svg : '';
                     var svg = stage.querySelector('svg');
                     if (svg) {
+                      angleGanttAxisLabels(svg);
                       svg.style.maxWidth = '100%';
                       svg.style.maxHeight = '100%';
                       svg.style.width = '100%';

@@ -565,6 +565,9 @@ fun ChatScreen(
                                                     onRetry = { aiNodeId ->
                                                         viewModel.retryResponse(aiNodeId)
                                                     },
+                                                    onMermaidError = { nodeId, error ->
+                                                        viewModel.onMermaidRenderError(nodeId, error)
+                                                    },
                                                     onRequestModality = { modality ->
                                                         viewModel.requestModalityFromHub(modality, context)
                                                     },

@@ -4,8 +4,13 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,6 +78,9 @@ class FullscreenMermaidHostState {
 }
 
 val LocalFullscreenMermaidHost = staticCompositionLocalOf<FullscreenMermaidHostState?> { null }
+
+/** Receives inline-card render errors so the chat can ask the model to fix the diagram. */
+val LocalMermaidErrorSink = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 /**
  * Fullscreen interactive pan/zoom viewer for Mermaid diagrams hosted inside Activity content.
@@ -254,12 +262,31 @@ fun FullscreenMermaidViewer(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .pointerInput(source) {
-                                    detectTransformGestures { _, pan, zoom, _ ->
-                                        viewport = viewport.applyGesture(
-                                            zoomChange = zoom,
-                                            panX = pan.x / density,
-                                            panY = pan.y / density,
-                                        )
+                                    // Two fingers zoom/pan immediately (no touch slop); one finger pans after slop.
+                                    awaitEachGesture {
+                                        awaitFirstDown(requireUnconsumed = false)
+                                        var slopPassed = false
+                                        var slopPan = Offset.Zero
+                                        do {
+                                            val event = awaitPointerEvent()
+                                            val multi = event.changes.count { it.pressed } >= 2
+                                            val zoom = event.calculateZoom()
+                                            val pan = event.calculatePan()
+                                            if (multi) {
+                                                slopPassed = true
+                                            } else if (!slopPassed) {
+                                                slopPan += pan
+                                                if (slopPan.getDistance() > viewConfiguration.touchSlop) slopPassed = true
+                                            }
+                                            if (slopPassed && (zoom != 1f || pan != Offset.Zero)) {
+                                                viewport = viewport.applyGesture(
+                                                    zoomChange = zoom,
+                                                    panX = pan.x / density,
+                                                    panY = pan.y / density,
+                                                )
+                                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                            }
+                                        } while (event.changes.any { it.pressed })
                                     }
                                 }
                                 .pointerInput(source) {
