@@ -818,9 +818,9 @@ Users can toggle loaded models globally or per calling application. Disabled mod
 
 #### AST-05.4.3 Tool Capability Icon
 ###### req-ast-05-4-3
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-4-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-4-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** A capability mark on the modality icon row. Not a loadable modality. The parking strip shows it while the model is working or calling tools.
+**Notes:** Shipped 2026-11-19. `ToolCallCapabilityTest` passed 4/0 and `GgufChatTemplateTest` passed 2/0. Screens were not opened.
 **Summary:** Tool icon on cards, and on the parking strip while tools run
 *   **Tool capability icon ([`AST-05.4.3`](#req-ast-05-4-3)):** A model that can call tools shows a tool icon on the modality icon row of its card in BindX Service, Model Manager, and Spoke Chat. The icon is not a modality the pipeline can load. While that model is working, or while a tool call is in flight, the Spoke parking strip shows this same tools icon ([`SPOKE-07.1`](SPEC_SPOKE.md#req-spoke-07-1)). An ordinary reply that is not working and is not calling tools does not show it. The modality filter gains a Tools value that keeps rows with the icon. A GGUF can call tools when its chat-template caps report `supports_tools`. A `.litertlm` can call tools. A Web API model can call tools when its protocol accepts tool schemas (OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, Gemini). Any other on-device format cannot. The icon stays hidden until that fact is known. A readable GGUF reports the caps from the template without loading the weights. Spoke uses the same fact on the toolbox ([`SPOKE-15`](SPEC_SPOKE.md#req-spoke-15)).
 

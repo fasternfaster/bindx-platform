@@ -12,7 +12,11 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -25,7 +29,7 @@ import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.ModelListKeys
 import org.bindx.runtime.common.ui.availableHardwareBackendFilters
-import org.bindx.runtime.common.ui.availableModalityFilters
+import org.bindx.runtime.common.ui.availableModalityFiltersOf
 import org.bindx.runtime.common.ui.detectHardwareBackendTags
 import org.bindx.runtime.common.ui.filterAndSortModels
 import org.bindx.runtime.common.ui.formatModelListCount
@@ -36,7 +40,10 @@ import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.AccelerationPreference
 import org.bindx.runtime.engine.HardwareAssetMatrix
 import org.bindx.runtime.engine.OptimizationTier
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.bindx.runtime.storage.SafModelLoader
+import org.bindx.runtime.storage.localModelCanCallTools
 import org.bindx.runtime.ui.dashboard.ModelStorageCard
 import org.bindx.runtime.ui.dashboard.rememberScannedFolderTotalBytes
 import org.bindx.runtime.ui.dashboard.resolveTotalModelStorageBytes
@@ -77,6 +84,13 @@ fun ModelsTabContent(
     }
     val tuningPrefs = remember { ModelTuningPrefs.prefs(context) }
     val filterState = rememberModalityListState()
+    var toolFacts by remember { mutableStateOf<Map<String, Boolean?>>(emptyMap()) }
+    LaunchedEffect(models.map { it.modelId to it.fileUriString }) {
+        val snapshot = models
+        toolFacts = withContext(Dispatchers.IO) {
+            snapshot.associate { it.modelId to localModelCanCallTools(context, it) }
+        }
+    }
     val modelKeys = { m: LocalModelEntity ->
         val fmt = detectModelFormat(m.fileUriString, m.modality)
         val accelPref = ModelTuningPrefs.resolveAccelerationPreference(tuningPrefs, m.modelId)
@@ -120,10 +134,11 @@ fun ModelsTabContent(
             currentAccel = currentAccel,
             isWebApi = webApi,
             webApiConnected = webApi && org.bindx.runtime.common.ui.webApiLivenessSucceeded(m.isAvailable, m.classificationError),
+            canCallTools = toolFacts[m.modelId],
         )
     }
     val keyedAll = models.map { modelKeys(it) }
-    val availableFilters = availableModalityFilters(keyedAll.map { it.tags })
+    val availableFilters = availableModalityFiltersOf(keyedAll)
     val availableHardware = availableHardwareBackendFilters(keyedAll.map { it.backendTags })
     val shownModels = filterAndSortModels(
         items = models,
@@ -315,6 +330,7 @@ fun ModelsTabContent(
                     model = model,
                     onClick = { onTuneModel(it) },
                     cacheRevision = cacheRevision,
+                    callsTools = toolFacts[model.modelId] == true,
                 )
             }
         }

@@ -203,7 +203,7 @@ fun BenchmarkCandidateDropdownSelector(
                                 .padding(end = 8.dp),
                         ) {
                             val pgKeys = PlaygroundModel::toModelListKeys
-                            val pgFilters = availableModalityFilters(eligibleModels.map { pgKeys(it).tags })
+                            val pgFilters = availableModalityFiltersOf(eligibleModels.map { pgKeys(it) })
                             val shownModels = filterAndSortModels(
                                 eligibleModels,
                                 pgFilterState,

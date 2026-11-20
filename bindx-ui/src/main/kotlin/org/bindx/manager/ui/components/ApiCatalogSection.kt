@@ -26,7 +26,7 @@ import org.bindx.runtime.common.ui.InfoIconButton
 import org.bindx.runtime.common.ui.favoriteModalitiesShown
 import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.formatModelListCount
-import org.bindx.runtime.common.ui.availableModalityFilters
+import org.bindx.runtime.common.ui.availableModalityFiltersOf
 import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 import org.bindx.runtime.common.ui.rememberModalityListState
 
@@ -52,14 +52,20 @@ fun ApiCatalogSection(
         livenessMap[id] ?: app.livenessChecker.getCachedLiveness(id)
     }
     val endpointNameOf: (String) -> String = { id -> endpointMap[id]?.name.orEmpty() }
+    val endpointProtocolOf: (String) -> String = { id -> endpointMap[id]?.protocol?.name.orEmpty() }
     val modelCount = registeredModels.size
-    val shown = filterApiCatalog(registeredModels, filterState, livenessOf, endpointNameOf)
+    val shown = filterApiCatalog(registeredModels, filterState, livenessOf, endpointNameOf, endpointProtocolOf)
     val keyed = remember(registeredModels, endpoints, livenessMap) {
         registeredModels.map {
-            apiModelListKeys(it, endpointNameOf(it.endpointId), apiEndpointIsLive(livenessOf(it.endpointId)))
+            apiModelListKeys(
+                it,
+                endpointNameOf(it.endpointId),
+                apiEndpointIsLive(livenessOf(it.endpointId)),
+                endpointProtocolOf(it.endpointId),
+            )
         }
     }
-    val available = remember(keyed) { availableModalityFilters(keyed.map { it.tags }) }
+    val available = remember(keyed) { availableModalityFiltersOf(keyed) }
 
     LaunchedEffect(endpoints) {
         if (endpoints.isEmpty()) return@LaunchedEffect

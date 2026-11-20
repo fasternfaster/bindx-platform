@@ -3,6 +3,7 @@ package org.bindx.chat.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -47,6 +48,7 @@ fun ToolboxBadgePopup(
     settings: SpokeToolSettings,
     onSettingsChange: (SpokeToolSettings) -> Unit,
     onDismiss: () -> Unit,
+    warning: String? = null,
 ) {
     val density = LocalDensity.current
     Popup(
@@ -54,27 +56,38 @@ fun ToolboxBadgePopup(
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val allOn = SpokeTools.allCategoriesOn(settings)
-            ToolboxBadge(
-                icon = Icons.Filled.HomeRepairService,
-                label = "Tools",
-                on = allOn,
-                onClick = { onSettingsChange(SpokeTools.withAllCategories(settings, !allOn)) },
-            )
-            ToolboxCategory.entries.forEach { category ->
-                val icon = when (category) {
-                    ToolboxCategory.WORKSPACE -> Icons.Filled.Folder
-                    ToolboxCategory.WEB -> Icons.Filled.Public
-                    ToolboxCategory.CODE -> Icons.Filled.Terminal
-                }
-                val on = SpokeTools.categoryOn(settings, category)
-                ToolboxBadge(
-                    icon = icon,
-                    label = category.title,
-                    on = on,
-                    onClick = { onSettingsChange(SpokeTools.withCategory(settings, category, !on)) },
+        Column {
+            if (warning != null) {
+                Text(
+                    text = warning,
+                    color = Color(0xFFFFB74D),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(bottom = 6.dp),
                 )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val allOn = SpokeTools.allCategoriesOn(settings)
+                ToolboxBadge(
+                    icon = Icons.Filled.HomeRepairService,
+                    label = "Tools",
+                    on = allOn,
+                    onClick = { onSettingsChange(SpokeTools.withAllCategories(settings, !allOn)) },
+                )
+                ToolboxCategory.entries.forEach { category ->
+                    val icon = when (category) {
+                        ToolboxCategory.WORKSPACE -> Icons.Filled.Folder
+                        ToolboxCategory.WEB -> Icons.Filled.Public
+                        ToolboxCategory.CODE -> Icons.Filled.Terminal
+                    }
+                    val on = SpokeTools.categoryOn(settings, category)
+                    ToolboxBadge(
+                        icon = icon,
+                        label = category.title,
+                        on = on,
+                        onClick = { onSettingsChange(SpokeTools.withCategory(settings, category, !on)) },
+                    )
+                }
             }
         }
     }

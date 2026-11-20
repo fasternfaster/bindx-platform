@@ -4,6 +4,7 @@ import org.bindx.client.DiscoveredModel
 import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.ModelListKeys
+import org.bindx.runtime.common.ui.ToolCallCapability
 import org.bindx.runtime.common.ui.detectHardwareBackendTags
 import org.bindx.runtime.common.ui.resolveDefaultCurrentAccel
 import org.bindx.runtime.common.ui.webApiLivenessSucceeded
@@ -31,6 +32,8 @@ data class PlaygroundModel(
     val classificationError: String? = null,
     /** Modalities this model is the stored favorite for. Empty when it is not. */
     val favoriteModalities: String = "",
+    /** Known tool-call capability from the daemon. Null while that fact is still unknown. */
+    val canCallTools: Boolean? = null,
 ) {
     val sizeMb: Long get() = sizeBytes / (1024 * 1024)
 
@@ -56,6 +59,7 @@ data class PlaygroundModel(
         currentAccel = resolveDefaultCurrentAccel(id, modality, format, acceleration),
         isWebApi = isCloud,
         webApiConnected = isCloud && webApiLivenessSucceeded(isAvailable, classificationError),
+        canCallTools = ToolCallCapability.publish(canCallTools, format, "", isCloud),
     )
 }
 
@@ -101,6 +105,7 @@ object PlaygroundCatalog {
                     isAvailable = dm.isAvailable,
                     classificationError = dm.classificationError,
                     favoriteModalities = dm.favoriteModalities,
+                    canCallTools = dm.canCallTools,
                 ),
             )
         }

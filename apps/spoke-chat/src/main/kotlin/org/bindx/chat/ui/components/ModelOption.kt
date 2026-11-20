@@ -25,4 +25,6 @@ data class ModelOption(
     val providerName: String = "",
     /** Modalities this model is the stored favorite for. Empty when it is not. */
     val favoriteModalities: String = "",
+    /** Known tool-call capability. Null while that fact is still unknown. */
+    val canCallTools: Boolean? = null,
 )

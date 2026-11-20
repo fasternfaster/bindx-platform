@@ -35,6 +35,8 @@ import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.BindXModelCard
 import org.bindx.runtime.common.ui.FavoriteCardMark
+import org.bindx.runtime.common.ui.ToolCallCapability
+import org.bindx.runtime.common.ui.ToolCapabilityGlyph
 import org.bindx.runtime.common.ui.favoriteModalitiesShown
 import org.bindx.runtime.common.ui.modalityOutlineColor
 import org.bindx.runtime.common.ui.modelTierLevel
@@ -193,7 +195,16 @@ fun SpokeModelCard(
         } else {
             { FavoriteCardMark(favoriteTags) }
         },
-        modality = { SpokeModalityBadge(badgeTitle, badgeColor, spokeModalityTags(model), activeModality, activeModalities) },
+        modality = {
+            SpokeModalityBadge(
+                badgeTitle,
+                badgeColor,
+                spokeModalityTags(model),
+                activeModality,
+                activeModalities,
+                callsTools = ToolCallCapability.publish(model.canCallTools, model.format, "", model.isCloud) == true,
+            )
+        },
         line1Extra = line1Extra,
         line2Note = effectiveLine2Note,
         line2Extra = effectiveLine2Extra,
@@ -301,6 +312,7 @@ private fun SpokeModalityBadge(
     tags: List<String>,
     activeModality: org.bindx.chat.ui.statuschrome.ParkingModality? = null,
     activeModalities: Set<org.bindx.chat.ui.statuschrome.ParkingModality>? = null,
+    callsTools: Boolean = false,
 ) {
     val multimodal = tags.size > 1
     var showModalityInfo by remember { mutableStateOf(false) }
@@ -342,6 +354,10 @@ private fun SpokeModalityBadge(
                         modifier = Modifier.padding(horizontal = 1.dp).size(11.dp),
                     )
                 }
+            }
+            if (callsTools) {
+                Spacer(modifier = Modifier.width(3.dp))
+                ToolCapabilityGlyph()
             }
         }
     }

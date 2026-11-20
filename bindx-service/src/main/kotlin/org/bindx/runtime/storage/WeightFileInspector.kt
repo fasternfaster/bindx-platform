@@ -358,6 +358,48 @@ internal object WeightFileInspector {
         }
     }
 
+    /** The default chat template and the named `tool_use` template, when the GGUF header can be read. */
+    data class ChatTemplateSources(
+        val defaultTemplate: String,
+        val toolUseTemplate: String,
+    )
+
+    /**
+     * Reads `tokenizer.chat_template` and `tokenizer.chat_template.tool_use` from the GGUF KV section.
+     * Other values are skipped by length, so the tensor data is not loaded.
+     * Null when the file is not a readable GGUF. Empty strings when the header is readable and the keys are absent.
+     */
+    fun chatTemplateSources(input: InputStream, fileName: String): ChatTemplateSources? {
+        if (!fileName.endsWith(".gguf", ignoreCase = true)) return null
+        return try {
+            val reader = LittleEndianReader(input)
+            if (reader.readU32().toInt() != GGUF_MAGIC) return null
+            reader.readU32() // version
+            reader.readU64() // tensor count
+            val kvCount = reader.readU64()
+            if (kvCount < 0 || kvCount > MAX_KV) return null
+            var defaultTemplate: String? = null
+            var toolUseTemplate: String? = null
+            for (i in 0 until kvCount.toInt()) {
+                val key = reader.readString() ?: return null
+                val type = reader.readU32().toInt()
+                when {
+                    key == "tokenizer.chat_template" && type == GGUF_TYPE_STRING -> {
+                        defaultTemplate = reader.readString() ?: return null
+                    }
+                    key == "tokenizer.chat_template.tool_use" && type == GGUF_TYPE_STRING -> {
+                        toolUseTemplate = reader.readString() ?: return null
+                    }
+                    else -> if (!reader.skipValue(type)) return null
+                }
+                if (defaultTemplate != null && toolUseTemplate != null) break
+            }
+            ChatTemplateSources(defaultTemplate.orEmpty(), toolUseTemplate.orEmpty())
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /**
      * Reads the whisper.cpp GGML header (magic + 11 int32 hparams, 48 bytes). Returns null when the
      * magic differs (GGUF, QNN context binaries, random bytes), the file is truncated, or the hparams

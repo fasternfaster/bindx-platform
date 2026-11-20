@@ -37,6 +37,25 @@ class LlamaEngine(
          */
         @JvmStatic
         external fun gpuDeviceNameNative(): String?
+
+        /**
+         * 1 when [defaultTemplate] or [toolUseTemplate] can call tools, 0 when it cannot,
+         * -1 when the template cannot be parsed or the native library is absent.
+         * Empty strings are the chatml default and return 1 without a native call.
+         * Does not load weights.
+         */
+        @JvmStatic
+        fun templateCapsSupportsTools(defaultTemplate: String, toolUseTemplate: String): Int {
+            if (defaultTemplate.isEmpty() && toolUseTemplate.isEmpty()) return 1
+            return try {
+                templateCapsSupportsToolsNative(defaultTemplate, toolUseTemplate)
+            } catch (_: UnsatisfiedLinkError) {
+                -1
+            }
+        }
+
+        @JvmStatic
+        private external fun templateCapsSupportsToolsNative(defaultTemplate: String, toolUseTemplate: String): Int
     }
 
     /** Why the last [loadModel] returned false, when Kotlin knows. Null otherwise. */

@@ -81,7 +81,8 @@ import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.ModelListKeys
 import org.bindx.runtime.common.ui.ScrollAwareTopBar
 import org.bindx.runtime.common.ui.availableHardwareBackendFilters
-import org.bindx.runtime.common.ui.availableModalityFilters
+import org.bindx.runtime.common.ui.ToolCallCapability
+import org.bindx.runtime.common.ui.availableModalityFiltersOf
 import org.bindx.runtime.common.ui.detectHardwareBackendTags
 import org.bindx.runtime.common.ui.filterAndSortModels
 import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
@@ -888,11 +889,14 @@ fun ManagerDashboard(
                                         tier = m.tier,
                                         currentAccel = resolveDefaultCurrentAccel(m.downloadUrl, m.modalityCode, fmt),
                                         isWebApi = webApi,
+                                        canCallTools = ToolCallCapability.asNullable(
+                                            ToolCallCapability.fact(fmt, m.downloadUrl, webApi, "", null),
+                                        ),
                                     )
                                 }
                                 val eligibleCatalog = catalog.filter { it.isCompatibleWith(detectedSoc) }
                                 val keyedCatalog = eligibleCatalog.map { catalogKeys(it) }
-                                val catalogFilters = availableModalityFilters(keyedCatalog.map { it.tags })
+                                val catalogFilters = availableModalityFiltersOf(keyedCatalog)
                                 val catalogHardwareFilters = availableHardwareBackendFilters(keyedCatalog.map { it.backendTags })
                                 val filtered = filterAndSortModels(
                                     items = eligibleCatalog,

@@ -34,6 +34,7 @@ import org.bindx.manager.ui.model.ModelVariant
 import org.bindx.runtime.common.ui.CommonFormatBadge
 import org.bindx.runtime.common.ui.CommonGatedBadge
 import org.bindx.runtime.common.ui.CommonModalityBadge
+import org.bindx.runtime.common.ui.ToolCallCapability
 import org.bindx.runtime.common.ui.CommonSttModeBadge
 import org.bindx.runtime.common.ui.CommonTierBadge
 import org.bindx.runtime.common.ui.InfoTooltipDialog
@@ -285,6 +286,15 @@ fun ModelCatalogCard(
                             taskTag = if (detectedTags == null) model.taskTag else "",
                             taskColor = model.taskColor,
                             modalitiesCsv = if (detectedTags == null) model.modalitiesCsv else modalityTags.drop(1).joinToString(","),
+                            callsTools = ToolCallCapability.showsIcon(
+                                ToolCallCapability.fact(
+                                    formatLabel,
+                                    selectedVariant.downloadUrl.ifBlank { model.downloadUrl },
+                                    webApi = false,
+                                    protocol = "",
+                                    ggufSupportsTools = null,
+                                ),
+                            ),
                         )
                     }
                 }

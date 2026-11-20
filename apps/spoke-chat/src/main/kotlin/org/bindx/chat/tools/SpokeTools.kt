@@ -651,6 +651,10 @@ internal object SpokeTools {
     fun anyCategoryOn(settings: SpokeToolSettings): Boolean =
         ToolboxCategory.entries.any { categoryOn(settings, it) }
 
+    /** Master is on and at least one saved tool switch is on. Saved switches are not rewritten. */
+    fun anyToolEnabled(settings: SpokeToolSettings): Boolean =
+        settings.master && CATALOG.any { saved(settings, it.id) }
+
     fun withAllCategories(settings: SpokeToolSettings, on: Boolean): SpokeToolSettings =
         ToolboxCategory.entries.fold(settings) { acc, category -> withCategory(acc, category, on) }
 

@@ -55,7 +55,9 @@ import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.ModelListKeys
 import org.bindx.runtime.common.ui.MultimodalWhite
-import org.bindx.runtime.common.ui.availableModalityFilters
+import org.bindx.runtime.common.ui.ToolCapabilityGlyph
+import org.bindx.runtime.common.ui.ToolCallCapability
+import org.bindx.runtime.common.ui.availableModalityFiltersOf
 import org.bindx.runtime.common.ui.chat.ContextSpeedometerGauge
 import org.bindx.runtime.common.ui.filterAndSortModels
 import org.bindx.runtime.common.ui.modalityOutlineColor
@@ -238,7 +240,7 @@ fun TestWorkspaceSection(
                                         .padding(end = 8.dp),
                                 ) {
                                     val pgKeys = PlaygroundModel::toModelListKeys
-                                    val pgFilters = availableModalityFilters(models.map { pgKeys(it).tags })
+                                    val pgFilters = availableModalityFiltersOf(models.map { pgKeys(it) })
                                     val shownModels = filterAndSortModels(models, pgFilterState, pgKeys, pgFilters)
                                     ModalityFilterBar(
                                         sortFirst = true,
@@ -737,12 +739,25 @@ internal fun PlaygroundListBadge(model: PlaygroundModel) {
                         modifier = Modifier.padding(horizontal = 1.dp).size(12.dp),
                     )
                 }
+                if (playgroundCallsTools(model)) {
+                    Spacer(modifier = Modifier.width(3.dp))
+                    ToolCapabilityGlyph(size = 12.dp)
+                }
             }
         }
     } else {
-        PlaygroundTestBadge(tag = tags.firstOrNull() ?: model.modality, selected = false, onClick = null)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PlaygroundTestBadge(tag = tags.firstOrNull() ?: model.modality, selected = false, onClick = null)
+            if (playgroundCallsTools(model)) {
+                Spacer(modifier = Modifier.width(3.dp))
+                ToolCapabilityGlyph(size = 12.dp)
+            }
+        }
     }
 }
+
+private fun playgroundCallsTools(model: PlaygroundModel): Boolean =
+    ToolCallCapability.publish(model.canCallTools, model.format, "", model.isCloud) == true
 
 /** One tappable modality. A null [onClick] draws the chip on a list row, where the card handles the tap. */
 @Composable

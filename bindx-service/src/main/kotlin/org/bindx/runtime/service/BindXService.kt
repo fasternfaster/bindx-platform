@@ -280,6 +280,8 @@ class BindXService : Service() {
                             }
                             .joinToString(",")
                         put("favoriteModalities", favoriteCsv)
+                        val canCallTools = org.bindx.runtime.storage.localModelCanCallTools(this@BindXService, m)
+                        if (canCallTools != null) put("canCallTools", canCallTools)
                         var stageMs = android.os.SystemClock.elapsedRealtime()
                         put("fileSha256s", JSONArray(org.bindx.runtime.storage.ModelFileDigest.digestsFor(this@BindXService, m)))
                         put("digestSettled", org.bindx.runtime.storage.ModelFileDigest.isSettled(this@BindXService, m))

@@ -136,12 +136,22 @@ enum class ModalityFilter(val label: String, val tag: String?, val color: Color)
     IMAGE_GEN("Image Gen", "TEXT_TO_IMAGE", Color(0xFFF06292)),
     IMAGE_EDIT("Img Edit", "IMAGE_EDIT", Color(0xFFFF8A65)),
     EMBEDDINGS("Embed", "EMBEDDINGS", Color(0xFF06B6D4)),
+
+    /** Filter only. Not a pipeline modality and not a parking slot (AST-05.4.3). */
+    TOOLS("Tools", null, Color(0xFF80D8FF)),
     ;
 
     fun matches(tags: List<String>): Boolean = when (this) {
         ALL -> true
         MULTIMODAL -> tags.size > 1
+        TOOLS -> false
         else -> tag in tags
+    }
+
+    /** Tools keeps a row only when its tool capability is known and true. */
+    fun matchesKeys(keys: ModelListKeys): Boolean = when (this) {
+        TOOLS -> keys.canCallTools == true
+        else -> matches(keys.tags)
     }
 }
 
@@ -329,6 +339,8 @@ data class ModelListKeys(
     val isWebApi: Boolean = false,
     /** Latest liveness check succeeded with no error. Ignored unless [isWebApi]. */
     val webApiConnected: Boolean = false,
+    /** Known tool-call capability. Null is still unknown and does not match Tools. */
+    val canCallTools: Boolean? = null,
 ) {
     fun nameHaystack(): String = searchText.ifBlank { name }
 }
@@ -376,7 +388,7 @@ fun matchesNameQuery(haystack: String, query: String): Boolean {
 
 /** Whether [keys] satisfies a single [ModelFilterChip]. */
 fun matchesFilterChip(keys: ModelListKeys, chip: ModelFilterChip): Boolean = when (chip.category) {
-    FilterCategory.MODALITY -> runCatching { ModalityFilter.valueOf(chip.id) }.getOrNull()?.matches(keys.tags) ?: false
+    FilterCategory.MODALITY -> runCatching { ModalityFilter.valueOf(chip.id) }.getOrNull()?.matchesKeys(keys) ?: false
     FilterCategory.TIER -> normalizeTierFilterLabel(keys.tier).equals(chip.id, ignoreCase = true)
     FilterCategory.FORMAT -> normalizeFormatFilterLabel(keys.format).equals(chip.id, ignoreCase = true)
     FilterCategory.ACCEL_CAPABILITY -> runCatching { HardwareBackendFilter.valueOf(chip.id) }.getOrNull()?.matches(keys.backendTags) ?: false
@@ -392,7 +404,7 @@ fun availableHierarchicalFilters(
         .filter { f ->
             f != ModalityFilter.ALL &&
                 (allowedModalities == null || f in allowedModalities) &&
-                keyedItems.any { f.matches(it.tags) }
+                keyedItems.any { f.matchesKeys(it) }
         }
         .map { ModelFilterChip.fromModality(it) }
 
@@ -443,7 +455,7 @@ fun <T> filterAndSortModels(
 ): List<T> {
     val keyed = items
         .map { it to keys(it) }
-        .filter { (_, k) -> filter.matches(k.tags) && hardwareFilter.matches(k.backendTags) }
+        .filter { (_, k) -> filter.matchesKeys(k) && hardwareFilter.matches(k.backendTags) }
     val byName = compareBy<Pair<T, ModelListKeys>> { it.second.name.lowercase() }
     val bySizeDesc = compareByDescending<Pair<T, ModelListKeys>> { it.second.sizeBytes }
     val comparator: Comparator<Pair<T, ModelListKeys>> = when (sort) {
@@ -479,7 +491,7 @@ fun <T> filterAndSortModels(
 ): List<T> {
     val matching = items.filter { item ->
         val k = keys(item)
-        filters.all { it.matches(k.tags) } && hardwareFilter.matches(k.backendTags)
+        filters.all { it.matchesKeys(k) } && hardwareFilter.matches(k.backendTags)
     }
     return filterAndSortModels(matching, ModalityFilter.ALL, sort, keys, HardwareBackendFilter.ALL, sortAscending)
 }
@@ -506,10 +518,10 @@ fun <T> filterAndSortModels(
         if (!matchesOriginCycle(state.origin, k.isWebApi, k.webApiConnected)) return@filter false
         val modalityMatch = if (requiredModalities.isEmpty()) {
             val f = if (availableModalities != null) state.filterIn(availableModalities) else state.filter
-            f.matches(k.tags) && state.extra.all { it.matches(k.tags) }
+            f.matchesKeys(k) && state.extra.all { it.matchesKeys(k) }
         } else {
             val extras = if (availableModalities != null) state.extraIn(availableModalities, requiredModalities) else state.extra
-            extras.all { it.matches(k.tags) }
+            extras.all { it.matchesKeys(k) }
         }
         val hwMatch = state.hardwareFilter.matches(k.backendTags)
         val chipsMatch = activeChips.all { chip -> matchesFilterChip(k, chip) }
@@ -541,6 +553,12 @@ fun sizeTextToBytes(text: String): Long {
 
 /** ALL plus every filter that matches at least one model, so the bar never offers an empty filter. */
 fun availableModalityFilters(tags: List<List<String>>): List<ModalityFilter> = ModalityFilter.entries.filter { f -> f == ModalityFilter.ALL || tags.any { f.matches(it) } }
+
+/** Same bar, plus Tools when a row is known able to call tools. */
+fun availableModalityFiltersOf(keys: List<ModelListKeys>): List<ModalityFilter> {
+    val base = availableModalityFilters(keys.map { it.tags })
+    return if (keys.any { it.canCallTools == true }) base + ModalityFilter.TOOLS else base
+}
 
 /** Name, user chip, or origin cycle. A blank or whitespace name is not a narrow (`AST-05.3.4`). */
 fun modelListIsNarrowed(
@@ -1195,6 +1213,7 @@ fun filterChipIconRes(chip: ModelFilterChip): Int? = when (chip.category) {
         ModalityFilter.STT -> R.drawable.ic_task_stt
         ModalityFilter.TTS -> R.drawable.ic_task_tts
         ModalityFilter.IMAGE_GEN, ModalityFilter.IMAGE_EDIT -> R.drawable.ic_task_image
+        ModalityFilter.TOOLS -> R.drawable.ic_task_tools
         else -> null
     }
 

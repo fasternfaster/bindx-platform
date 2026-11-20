@@ -42,6 +42,7 @@ import org.bindx.manager.ui.readme.ReadmeHtml
 import org.bindx.manager.ui.readme.ReadmeRemoteImage
 import org.bindx.runtime.common.ui.CommonFormatBadge
 import org.bindx.runtime.common.ui.CommonModalityBadge
+import org.bindx.runtime.common.ui.ToolCallCapability
 import org.bindx.runtime.common.ui.CommonModalityFlowGraphic
 import org.bindx.runtime.common.ui.InfoTooltipDialog
 import org.bindx.runtime.common.ui.markdown.CommonMarkdownRenderer
@@ -330,6 +331,15 @@ fun ApiModelDetailsScreen(
                         CommonModalityBadge(
                             modalityCode = modalityList.firstOrNull() ?: "TEXT",
                             modalitiesCsv = if (modalityList.size > 1) modalityList.drop(1).joinToString(",") else "",
+                            callsTools = endpoint != null && ToolCallCapability.showsIcon(
+                                ToolCallCapability.fact(
+                                    "API",
+                                    "",
+                                    webApi = true,
+                                    protocol = endpoint.protocol.name,
+                                    ggufSupportsTools = null,
+                                ),
+                            ),
                         )
                     }
 

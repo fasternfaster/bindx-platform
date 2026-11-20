@@ -16,9 +16,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.common.ui.ToolCapabilityGlyph
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.ui.statuschrome.ModelStatusParkingStrip
@@ -51,6 +53,8 @@ fun ChatTopAppBar(
     isCloudChecking: Boolean = false,
     isCloudConnected: Boolean = true,
     onOpenSettings: (() -> Unit)? = null,
+    toolsWarning: String? = null,
+    showParkingToolsIcon: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     TopAppBar(
@@ -63,16 +67,32 @@ fun ChatTopAppBar(
             ) {
                 Box {
                     val armed = toolSettings?.let { SpokeTools.anyCategoryOn(it) } == true
-                    IconButton(
-                        onClick = onToolboxClick,
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Icon(
-                            Icons.Default.HomeRepairService,
-                            contentDescription = "Toolbox",
-                            tint = if (toolboxOpen || armed) Color(0xFF80D8FF) else Color.White,
-                            modifier = Modifier.size(22.dp),
-                        )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(
+                            onClick = onToolboxClick,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.HomeRepairService,
+                                contentDescription = toolsWarning ?: "Toolbox",
+                                tint = when {
+                                    toolsWarning != null -> Color(0xFFFFB74D)
+                                    toolboxOpen || armed -> Color(0xFF80D8FF)
+                                    else -> Color.White
+                                },
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        if (toolsWarning != null) {
+                            Text(
+                                text = toolsWarning,
+                                color = Color(0xFFFFB74D),
+                                fontSize = 8.sp,
+                                lineHeight = 9.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.width(104.dp),
+                            )
+                        }
                     }
                     val settings = toolSettings
                     val change = onToolSettingsChange
@@ -81,6 +101,7 @@ fun ChatTopAppBar(
                             settings = settings,
                             onSettingsChange = change,
                             onDismiss = onToolboxDismiss,
+                            warning = toolsWarning,
                         )
                     }
                 }
@@ -217,6 +238,12 @@ fun ChatTopAppBar(
         },
         actions = {
             // SPOKE-07.1: parking strip RIGHT of model picker, LEFT of context speedometer.
+            if (showParkingToolsIcon) {
+                ToolCapabilityGlyph(
+                    size = 16.dp,
+                    modifier = Modifier.padding(end = 4.dp),
+                )
+            }
             if (parkingSlots.isNotEmpty()) {
                 ModelStatusParkingStrip(
                     slots = parkingSlots,

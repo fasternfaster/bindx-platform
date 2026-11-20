@@ -60,6 +60,7 @@ import org.bindx.manager.ui.readme.ReadmeRemoteImage
 import org.bindx.runtime.common.ui.CommonFormatBadge
 import org.bindx.runtime.common.ui.CommonGatedBadge
 import org.bindx.runtime.common.ui.CommonModalityBadge
+import org.bindx.runtime.common.ui.ToolCallCapability
 import org.bindx.runtime.common.ui.CommonModalityFlowGraphic
 import org.bindx.runtime.common.ui.CommonSttModeBadge
 import org.bindx.runtime.common.ui.CommonTierBadge
@@ -472,6 +473,15 @@ fun ModelDetailsScreen(
                                 taskTag = if (detectedTags == null) model.taskTag else "",
                                 taskColor = model.taskColor,
                                 modalitiesCsv = modalitiesCsv,
+                                callsTools = ToolCallCapability.showsIcon(
+                                    ToolCallCapability.fact(
+                                        formatLabel,
+                                        activeUrl,
+                                        webApi = false,
+                                        protocol = "",
+                                        ggufSupportsTools = null,
+                                    ),
+                                ),
                             )
                         }
                     }

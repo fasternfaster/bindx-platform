@@ -100,6 +100,10 @@ fun ChatScreen(
         viewModel.setModalityPipelineOpen(showModelSheet)
     }
 
+    LaunchedEffect(viewModel.selectedTextModelId) {
+        viewModel.refreshToolsSupported()
+    }
+
     val currentClipboard = LocalClipboardManager.current
     val conversationalClipboard = remember(currentClipboard) {
         ConversationalClipboardManager(currentClipboard)
@@ -208,6 +212,8 @@ fun ChatScreen(
                             } ?: false,
                             isCloudConnected = viewModel.selectedTextModel?.let { it.isAvailable && it.classificationError == null } ?: true,
                             onOpenSettings = { viewModel.openSettings() },
+                            toolsWarning = viewModel.toolsWarningText,
+                            showParkingToolsIcon = viewModel.showParkingToolsIcon,
                         )
                     },
                     bottomBar = {

@@ -58,6 +58,7 @@ import org.bindx.chat.viewmodel.coordinators.*
 import org.bindx.client.BindXClient
 import org.bindx.client.HubSttMode
 import org.bindx.core.Modality
+import org.bindx.runtime.common.ui.ToolCallCapability
 import org.bindx.runtime.common.ui.TtsOptionsPrefs
 import org.bindx.runtime.common.ui.TtsRuleOptions
 
@@ -385,6 +386,28 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var customSystemPrompt: String by mutableStateOf("")
     var warnCloudSpeechFallback: Boolean by mutableStateOf(false)
     var toolSettings: SpokeToolSettings by mutableStateOf(SpokeToolSettings())
+
+    /** Resident GGUF template caps: 1 able, 0 unable, -1 unknown. Does not load weights. */
+    var ggufToolResident: Int by mutableStateOf(-1)
+        private set
+
+    val toolCallInFlight: Boolean
+        get() = pendingApproval != null ||
+            pendingAsk != null ||
+            inferenceCoordinator.awaitingUser ||
+            sessionCoordinator.conversationTree.nodes.values.any { !it.liveToolName.isNullOrBlank() }
+
+    val toolsWarningText: String?
+        get() = ToolCallCapability.warning(selectedToolFact(), SpokeTools.anyToolEnabled(toolSettings))
+
+    val showParkingToolsIcon: Boolean
+        get() = ToolCallCapability.showParkingToolsIcon(
+            ToolCallCapability.asNullable(selectedToolFact()),
+            working = isGenerating && (activeInferenceModality == null || activeInferenceModality == Modality.TEXT_LLM),
+            toolCallInFlight = toolCallInFlight,
+        )
+
+    private fun selectedToolFact() = ToolSupport.resolvedFact(selectedTextModel, ggufToolResident)
     internal var pendingApproval: ApprovalPrompt? by mutableStateOf(null)
         private set
     private var approvalDecision: CompletableDeferred<ApprovalChoice>? = null
@@ -1262,6 +1285,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             runCatching { hubCoordinator.hubClient?.templateSupportsTools() ?: -1 }.getOrDefault(-1)
         }
+        ggufToolResident = resident
         toolsUnsupportedReason = ToolSupport.unsupportedReason(model, resident)
         toolsSupported = toolsUnsupportedReason == null
     }

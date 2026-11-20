@@ -5,13 +5,19 @@ import org.bindx.manager.cloud.RegisteredApiModel
 import org.bindx.runtime.common.ui.ModalityListState
 import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.ModelListKeys
+import org.bindx.runtime.common.ui.ToolCallCapability
 import org.bindx.runtime.common.ui.filterAndSortModels
 
 /** A provider is live when its last check reached the endpoint and reported no error. */
 fun apiEndpointIsLive(liveness: EndpointLiveness?): Boolean =
     liveness != null && liveness.isAccessible && liveness.error.isNullOrBlank()
 
-fun apiModelListKeys(model: RegisteredApiModel, endpointName: String, connected: Boolean = false): ModelListKeys {
+fun apiModelListKeys(
+    model: RegisteredApiModel,
+    endpointName: String,
+    connected: Boolean = false,
+    protocol: String = "",
+): ModelListKeys {
     val modalities = model.supportedModalities.joinToString(",")
     return ModelListKeys(
         tags = ModalityTags.of(modalities.substringBefore(",").ifBlank { "TEXT_LLM" }, modalities),
@@ -22,6 +28,9 @@ fun apiModelListKeys(model: RegisteredApiModel, endpointName: String, connected:
             .joinToString(" "),
         isWebApi = true,
         webApiConnected = connected,
+        canCallTools = ToolCallCapability.asNullable(
+            ToolCallCapability.fact("API", "", webApi = true, protocol = protocol, ggufSupportsTools = null),
+        ),
     )
 }
 
@@ -35,6 +44,7 @@ fun filterApiCatalog(
     state: ModalityListState,
     livenessOf: (String) -> EndpointLiveness?,
     endpointNameOf: (String) -> String,
+    endpointProtocolOf: (String) -> String = { "" },
 ): List<RegisteredApiModel> = filterAndSortModels(
     items = models,
     state = state,
@@ -43,6 +53,7 @@ fun filterApiCatalog(
             model,
             endpointNameOf(model.endpointId),
             apiEndpointIsLive(livenessOf(model.endpointId)),
+            endpointProtocolOf(model.endpointId),
         )
     },
 )

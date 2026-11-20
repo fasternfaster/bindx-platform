@@ -393,9 +393,9 @@ Opening Spoke, resuming it, the model list arriving, finishing a turn, or leavin
 
 ## SPOKE-15 Toolbox When The Model Cannot Call Tools
 ###### req-spoke-15
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-15) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-15) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** The warning is on the toolbox control. Saved tool switches stay. The turn sends no schemas.
+**Notes:** Shipped 2026-11-19. `ToolLoopTest` passed 13/0 and `CodeSandboxTest` passed 10/0. Screens were not opened.
 **Summary:** Toolbox shows that the selected model cannot call tools
 The toolbox shows when tools are enabled and the selected text model cannot call tools. The turn does not offer tools.
 *   **Toolbox indication ([`SPOKE-15`](#req-spoke-15)):** When a tool is enabled and the selected text model cannot call tools, the toolbox control says this model cannot use tools. The saved switches stay. The turn sends no tool schemas. When tools are off, the control does not show that warning. When the model can call tools, the control does not show it either. Capability uses the same rule as the tool icon ([`AST-05.4.3`](SPEC_AST.md#req-ast-05-4-3)). Until that fact is known, the control does not claim the model lacks tools.

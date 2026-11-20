@@ -63,7 +63,7 @@ class CodeSandboxTest {
             ToolSupport.toolsForTurn(local.copy(contextWindow = SpokeTools.SMALL_CONTEXT), both, resident = 1)
                 .map { it.functionName },
         )
-        val cloud = local.copy(isCloud = true, contextWindow = 8_192)
+        val cloud = local.copy(isCloud = true, contextWindow = 8_192, canCallTools = true)
         assertEquals(
             listOf("clock", "search_chat", "run_javascript", "run_python"),
             ToolSupport.toolsForTurn(cloud, both, resident = 0).map { it.functionName },

@@ -262,9 +262,32 @@ internal object ToolSupport {
     fun sheetEnabled(model: ModelOption?, resident: Int): Boolean = unsupportedReason(model, resident) == null
 
     /**
-     * Schemas for this turn. A cloud model uses the provider tool API. LiteRT uses the
-     * conversation tool API and still counts as a local model for the context diet.
-     * A template that cannot call tools sends none.
+     * Catalog [ModelOption.canCallTools] wins. A resident GGUF fills an unknown GGUF only.
+     * LiteRT and a tool-capable Web API protocol are able without that probe.
+     */
+    fun resolvedFact(model: ModelOption?, resident: Int): org.bindx.runtime.common.ui.ToolCallFact {
+        if (model == null) return org.bindx.runtime.common.ui.ToolCallFact.UNKNOWN
+        when (model.canCallTools) {
+            true -> return org.bindx.runtime.common.ui.ToolCallFact.ABLE
+            false -> return org.bindx.runtime.common.ui.ToolCallFact.UNABLE
+            null -> Unit
+        }
+        if (isGguf(model)) {
+            if (resident == 1) return org.bindx.runtime.common.ui.ToolCallFact.ABLE
+            if (resident == 0) return org.bindx.runtime.common.ui.ToolCallFact.UNABLE
+        }
+        return org.bindx.runtime.common.ui.ToolCallCapability.fact(
+            format = model.format,
+            path = "",
+            webApi = model.isCloud,
+            protocol = "",
+            ggufSupportsTools = null,
+        )
+    }
+
+    /**
+     * Schemas for this turn. Known-unable and still-unknown models send none.
+     * A model that can call tools keeps the offer list. Saved switches are not rewritten.
      */
     fun toolsForTurn(
         model: ModelOption?,
@@ -274,29 +297,22 @@ internal object ToolSupport {
         factsInPrompt: Boolean = false,
         documentsInChat: Boolean = false,
     ): List<SpokeTool> {
-        val contextTokens = model?.contextWindow ?: 0
-        if (model?.isCloud == true || (model != null && isLiteRt(model))) {
-            return SpokeTools.offered(
-                settings,
-                templateSupportsTools = true,
-                pictures,
-                factsInPrompt,
-                contextTokens,
-                localModel = model?.isCloud != true,
-                documentsInChat,
-            )
-        }
-        if (model != null && model.format.isNotBlank() && !isGguf(model)) return emptyList()
-        if (resident == 0) return emptyList()
-        return SpokeTools.offered(
+        val today = SpokeTools.offered(
             settings,
             templateSupportsTools = true,
             pictures,
             factsInPrompt,
-            contextTokens,
-            localModel = true,
+            contextTokens = model?.contextWindow ?: 0,
+            localModel = model?.isCloud != true,
             documentsInChat,
         )
+        val gate = org.bindx.runtime.common.ui.ToolCallCapability.schemaGate(
+            fact = resolvedFact(model, resident),
+            toolsOn = SpokeTools.anyToolEnabled(settings),
+            todayWouldSend = today.isNotEmpty(),
+            todaySendsWheneverToolsOn = true,
+        )
+        return if (gate.sendSchemas) today else emptyList()
     }
 }
 

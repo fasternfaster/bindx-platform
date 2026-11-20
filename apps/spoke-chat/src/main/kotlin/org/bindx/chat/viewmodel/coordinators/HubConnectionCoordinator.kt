@@ -229,6 +229,7 @@ class HubConnectionCoordinator(
                             classificationError = m.classificationError,
                             providerName = m.providerName,
                             favoriteModalities = m.favoriteModalities,
+                            canCallTools = m.canCallTools,
                         ),
                     )
                 }

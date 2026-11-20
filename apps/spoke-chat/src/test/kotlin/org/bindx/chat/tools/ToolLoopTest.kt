@@ -239,8 +239,9 @@ class ToolLoopTest {
             sizeText = "",
             note = "",
             isCloud = true,
+            canCallTools = true,
         )
-        val gguf = cloud.copy(id = "local", name = "Local", isCloud = false, format = "GGUF")
+        val gguf = cloud.copy(id = "local", name = "Local", isCloud = false, format = "GGUF", canCallTools = null)
         val litert = gguf.copy(format = "LiteRT")
         val settings = SpokeToolSettings(master = true)
         assertEquals(
@@ -251,10 +252,12 @@ class ToolLoopTest {
         assertTrue(ToolSupport.sheetEnabled(cloud, resident = 0))
         assertTrue(ToolSupport.toolsForTurn(gguf, settings, resident = 0).isEmpty())
         assertFalse(ToolSupport.sheetEnabled(gguf, resident = 0))
-        assertEquals(
-            listOf("clock", "calculator", "search_chat"),
-            ToolSupport.toolsForTurn(gguf, settings, resident = -1).map { it.functionName },
-        )
+        assertTrue(ToolSupport.toolsForTurn(gguf, settings, resident = -1).isEmpty())
+        assertTrue(settings.clock)
+        assertTrue(settings.master)
+        val unable = gguf.copy(canCallTools = false)
+        assertTrue(ToolSupport.toolsForTurn(unable, settings, resident = 1).isEmpty())
+        assertTrue(unable.canCallTools == false)
         assertEquals(
             listOf("clock", "calculator", "search_chat"),
             ToolSupport.toolsForTurn(litert, settings, resident = -1).map { it.functionName },

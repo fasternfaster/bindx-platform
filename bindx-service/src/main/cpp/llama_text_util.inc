@@ -747,3 +747,45 @@ Java_org_bindx_runtime_engine_LlamaEngine_templateSupportsToolsNative(
     if (!lock.owns_lock() || !g_active.templates) return -1;
     return resident_template_supports_tools() ? 1 : 0;
 }
+
+// Caps of a template string copied from the GGUF header. Does not load weights.
+// An empty string is the chatml default, which can call tools. A parse failure stays unknown.
+static int template_string_supports_tools(const std::string& tool_use, const std::string& fallback) {
+    const std::string& src = !tool_use.empty() ? tool_use : fallback;
+    if (src.empty()) return 1;
+    try {
+        auto tmpls = common_chat_templates_init(nullptr, src);
+        if (!tmpls) return -1;
+        const common_json caps = common_chat_templates_get_caps(tmpls.get());
+        if (!caps.contains("supports_tools") || !caps.at("supports_tools").is_boolean()) return 1;
+        return caps.at("supports_tools").get<bool>() ? 1 : 0;
+    } catch (...) {
+        return -1;
+    }
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_templateCapsSupportsToolsNative(
+    JNIEnv* env,
+    jobject /* thiz */,
+    jstring jdefault,
+    jstring jtool
+) {
+    std::string fallback;
+    std::string tool_use;
+    if (jdefault != nullptr) {
+        const char* chars = env->GetStringUTFChars(jdefault, nullptr);
+        if (chars != nullptr) {
+            fallback.assign(chars);
+            env->ReleaseStringUTFChars(jdefault, chars);
+        }
+    }
+    if (jtool != nullptr) {
+        const char* chars = env->GetStringUTFChars(jtool, nullptr);
+        if (chars != nullptr) {
+            tool_use.assign(chars);
+            env->ReleaseStringUTFChars(jtool, chars);
+        }
+    }
+    return template_string_supports_tools(tool_use, fallback);
+}

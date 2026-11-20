@@ -310,6 +310,12 @@ internal fun pickListKeys(model: ModelOption) = org.bindx.runtime.common.ui.Mode
     org.bindx.runtime.common.ui.resolveDefaultCurrentAccel(model.id, model.modality, model.format.ifBlank { "GGUF" }, model.acceleration),
     isWebApi = model.isCloud,
     webApiConnected = model.isCloud && org.bindx.runtime.common.ui.webApiLivenessSucceeded(model.isAvailable, model.classificationError),
+    canCallTools = org.bindx.runtime.common.ui.ToolCallCapability.publish(
+        model.canCallTools,
+        model.format.ifBlank { "GGUF" },
+        "",
+        model.isCloud,
+    ),
 )
 
 /** Pick-list filter + sort; platform rows (system voice / recognizer) stay first, unfiltered. */
@@ -567,16 +573,16 @@ fun PipelinePickList(
         val filterState = org.bindx.runtime.common.ui.rememberModalityListState()
         val keyedModels = remember(models) { models.map(::pickListKeys) }
         val available = remember(keyedModels) {
-            org.bindx.runtime.common.ui.availableModalityFilters(keyedModels.map { it.tags })
+            org.bindx.runtime.common.ui.availableModalityFiltersOf(keyedModels)
         }
         val isTtsPicker = activeModality == ParkingModality.TTS || title.equals("Speech out", ignoreCase = true)
         val isSttPicker = activeModality == ParkingModality.STT || title.equals("Speech in", ignoreCase = true)
         val isVisionPicker = activeModality == ParkingModality.VISION || title.equals("Vision", ignoreCase = true)
         val isTextPicker = activeModality == ParkingModality.TEXT || title.equals("Text engine", ignoreCase = true) || title.equals("Text & reasoning", ignoreCase = true)
         val availableFilters = when {
-            isSttPicker -> available.filter { it == org.bindx.runtime.common.ui.ModalityFilter.ALL || it == org.bindx.runtime.common.ui.ModalityFilter.MULTIMODAL || it == org.bindx.runtime.common.ui.ModalityFilter.STT }
-            isTtsPicker -> available.filter { it == org.bindx.runtime.common.ui.ModalityFilter.ALL || it == org.bindx.runtime.common.ui.ModalityFilter.MULTIMODAL || it == org.bindx.runtime.common.ui.ModalityFilter.TTS }
-            isVisionPicker -> available.filter { it == org.bindx.runtime.common.ui.ModalityFilter.ALL || it == org.bindx.runtime.common.ui.ModalityFilter.MULTIMODAL || it == org.bindx.runtime.common.ui.ModalityFilter.VISION }
+            isSttPicker -> available.filter { it == org.bindx.runtime.common.ui.ModalityFilter.ALL || it == org.bindx.runtime.common.ui.ModalityFilter.MULTIMODAL || it == org.bindx.runtime.common.ui.ModalityFilter.STT || it == org.bindx.runtime.common.ui.ModalityFilter.TOOLS }
+            isTtsPicker -> available.filter { it == org.bindx.runtime.common.ui.ModalityFilter.ALL || it == org.bindx.runtime.common.ui.ModalityFilter.MULTIMODAL || it == org.bindx.runtime.common.ui.ModalityFilter.TTS || it == org.bindx.runtime.common.ui.ModalityFilter.TOOLS }
+            isVisionPicker -> available.filter { it == org.bindx.runtime.common.ui.ModalityFilter.ALL || it == org.bindx.runtime.common.ui.ModalityFilter.MULTIMODAL || it == org.bindx.runtime.common.ui.ModalityFilter.VISION || it == org.bindx.runtime.common.ui.ModalityFilter.TOOLS }
             else -> available
         }
         val shownModels = filterPickList(models, filterState, availableFilters)

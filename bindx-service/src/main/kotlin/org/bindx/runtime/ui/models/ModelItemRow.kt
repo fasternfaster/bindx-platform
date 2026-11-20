@@ -54,6 +54,7 @@ fun ModelItemRow(
     onClick: (LocalModelEntity) -> Unit,
     modifier: Modifier = Modifier,
     cacheRevision: Int = 0,
+    callsTools: Boolean = false,
 ) {
     val context = LocalContext.current
     val unclassified = !Modality.isUsable(model.modality)
@@ -251,6 +252,7 @@ fun ModelItemRow(
                 CommonModalityBadge(
                     modalityCode = model.modality,
                     modalitiesCsv = model.modalitiesCsv,
+                    callsTools = callsTools,
                 )
             }
         },

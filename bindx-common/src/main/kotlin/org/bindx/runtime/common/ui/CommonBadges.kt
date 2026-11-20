@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.common.R
 
 /**
  * Explainer for modalities (Text LLM, Vision, STT, TTS, Image Gen, etc.)
@@ -81,8 +82,20 @@ fun gatedModelExplainer(hasToken: Boolean): Pair<String, String> = if (hasToken)
     "Gated Model (Access Token Required)" to "This model is gated by its authors on Hugging Face. You must accept the model's agreement on Hugging Face and provide an access token to download it."
 }
 
+/** The tools glyph. Not a modality the pipeline can load. */
+@Composable
+fun ToolCapabilityGlyph(modifier: Modifier = Modifier, size: Dp = 11.dp) {
+    Icon(
+        painter = painterResource(id = R.drawable.ic_task_tools),
+        contentDescription = "Tools",
+        tint = Color(0xFF80D8FF),
+        modifier = modifier.size(size),
+    )
+}
+
 /**
  * Common interactive Modality Badge supporting single and multimodal models with internal icons.
+ * [callsTools] draws the tools glyph on the same row. It is not another modality.
  */
 @Composable
 fun CommonModalityBadge(
@@ -92,6 +105,7 @@ fun CommonModalityBadge(
     modalitiesCsv: String = "",
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    callsTools: Boolean = false,
 ) {
     val tags = ModalityTags.of(modalityCode, modalitiesCsv)
     val isMulti = tags.size > 1
@@ -155,6 +169,10 @@ fun CommonModalityBadge(
                         }
                     }
                 }
+                if (callsTools) {
+                    Spacer(modifier = Modifier.width(3.dp))
+                    ToolCapabilityGlyph()
+                }
             }
         }
     } else {
@@ -191,6 +209,10 @@ fun CommonModalityBadge(
                     fontWeight = FontWeight.Bold,
                     fontSize = 10.sp,
                 )
+                if (callsTools) {
+                    Spacer(modifier = Modifier.width(3.dp))
+                    ToolCapabilityGlyph()
+                }
             }
         }
     }
