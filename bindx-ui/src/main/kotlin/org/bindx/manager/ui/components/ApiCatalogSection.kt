@@ -16,11 +16,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import org.bindx.client.DiscoveredModel
 import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.cloud.EndpointLiveness
 import org.bindx.manager.cloud.RegisteredApiModel
 import org.bindx.manager.cloud.WebApiEndpoint
+import org.bindx.runtime.common.WebApiModelIds
 import org.bindx.runtime.common.ui.InfoIconButton
+import org.bindx.runtime.common.ui.favoriteModalitiesShown
 import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.formatModelListCount
 import org.bindx.runtime.common.ui.availableModalityFilters
@@ -39,6 +42,7 @@ fun ApiCatalogSection(
     onTestInPlayground: (RegisteredApiModel) -> Unit,
     onTuneInHub: (RegisteredApiModel) -> Unit,
     modifier: Modifier = Modifier,
+    daemonModels: List<DiscoveredModel> = emptyList(),
 ) {
     val listState = rememberLazyListState()
     val filterState = rememberModalityListState()
@@ -133,11 +137,20 @@ fun ApiCatalogSection(
                     model = model,
                     endpoint = endpoint,
                     liveness = liveness,
+                    favoriteTags = apiFavoriteTags(daemonModels, model),
                     onOpenDetails = { onOpenDetails(model) },
                 )
             }
         }
     }
+}
+
+internal fun apiFavoriteTags(daemonModels: List<DiscoveredModel>, model: RegisteredApiModel): List<String> {
+    val row = daemonModels.firstOrNull { dm ->
+        WebApiModelIds.endpointId(dm.id) == model.endpointId &&
+            WebApiModelIds.providerModelId(dm.id).equals(model.modelId, ignoreCase = true)
+    } ?: return emptyList()
+    return favoriteModalitiesShown(row.favoriteModalities, row.modality, row.modalitiesCsv)
 }
 
 private const val API_MODELS_INFO =

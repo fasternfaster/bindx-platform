@@ -1013,6 +1013,7 @@ fun ManagerDashboard(
                             app = app,
                             endpoints = webApiEndpoints,
                             registeredModels = registeredApiModels,
+                            daemonModels = daemonModels,
                             onOpenDetails = { openApiModelDetails = it },
                             onTestInPlayground = { apiModel ->
                                 // Route to Playground tab

@@ -49,6 +49,8 @@ import org.bindx.manager.ui.model.playgroundSurface
 import org.bindx.runtime.common.stats.TurnMetrics
 import org.bindx.runtime.common.stats.TurnPhase
 import org.bindx.runtime.common.ui.BindXModelCard
+import org.bindx.runtime.common.ui.FavoriteCardMark
+import org.bindx.runtime.common.ui.favoriteModalitiesShown
 import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.ModelListKeys
@@ -249,6 +251,7 @@ fun TestWorkspaceSection(
                                         keyedModels = models.map(pgKeys),
                                     )
                                     shownModels.forEach { model ->
+                                        val favoriteTags = favoriteModalitiesShown(model.favoriteModalities, model.modality, model.modalitiesCsv)
                                         BindXModelCard(
                                             name = model.displayName,
                                             detail = playgroundDetail(model),
@@ -263,6 +266,9 @@ fun TestWorkspaceSection(
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                             selected = model.id == selectedModel?.id,
                                             tier = if (model.isCloud) "" else model.tier,
+                                            leading = if (favoriteTags.isEmpty()) null else {
+                                                { FavoriteCardMark(favoriteTags) }
+                                            },
                                             modality = { PlaygroundListBadge(model) },
                                             line2Extra = if (model.isCloud) {
                                                 {

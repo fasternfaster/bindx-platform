@@ -34,6 +34,8 @@ import org.bindx.chat.R
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.BindXModelCard
+import org.bindx.runtime.common.ui.FavoriteCardMark
+import org.bindx.runtime.common.ui.favoriteModalitiesShown
 import org.bindx.runtime.common.ui.modalityOutlineColor
 import org.bindx.runtime.common.ui.modelTierLevel
 
@@ -71,6 +73,7 @@ fun SpokeModelCard(
     below: @Composable (() -> Unit)? = null,
 ) {
     val (badgeTitle, badgeColor) = resolveSpokeModalityBadge(model)
+    val favoriteTags = favoriteModalitiesShown(model.favoriteModalities, model.modality, model.modalitiesCsv)
     val formatLabel = if (model.isCloud) "" else model.format.ifBlank { "GGUF" }
     val platform = SpeechInCatalog.isPlatformRow(model)
     // Platform rows: no size/tier badge (Lev UX) — privacy detail via (i) info.
@@ -185,6 +188,11 @@ fun SpokeModelCard(
         detailColor = detailColor,
         detailFontWeight = detailFontWeight,
         tier = if (platform || model.isCloud) "" else model.tier,
+        leading = if (favoriteTags.isEmpty()) {
+            null
+        } else {
+            { FavoriteCardMark(favoriteTags) }
+        },
         modality = { SpokeModalityBadge(badgeTitle, badgeColor, spokeModalityTags(model), activeModality, activeModalities) },
         line1Extra = line1Extra,
         line2Note = effectiveLine2Note,

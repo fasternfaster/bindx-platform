@@ -19,6 +19,7 @@ import org.bindx.manager.cloud.RegisteredApiModel
 import org.bindx.manager.cloud.WebApiEndpoint
 import org.bindx.runtime.common.ui.CommonFormatBadge
 import org.bindx.runtime.common.ui.CommonModalityBadge
+import org.bindx.runtime.common.ui.FavoriteCardMark
 import org.bindx.runtime.common.ui.InfoTooltipDialog
 
 /**
@@ -35,6 +36,7 @@ fun ApiModelCatalogCard(
     onOpenDetails: () -> Unit,
     modifier: Modifier = Modifier,
     liveness: org.bindx.manager.cloud.EndpointLiveness? = null,
+    favoriteTags: List<String> = emptyList(),
 ) {
     val authorLabel = endpoint?.name ?: model.author
     val isChecking = liveness == null
@@ -110,23 +112,32 @@ fun ApiModelCatalogCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(modifier = Modifier.weight(1f, fill = false)) {
-                    Text(
-                        text = model.displayName,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (model.displayName != model.modelId) {
+                Row(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (favoriteTags.isNotEmpty()) {
+                        FavoriteCardMark(favoriteTags)
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f, fill = false)) {
                         Text(
-                            text = model.modelId,
-                            color = Color(0xFF888888),
-                            fontSize = 11.sp,
+                            text = model.displayName,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            fontSize = 15.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (model.displayName != model.modelId) {
+                            Text(
+                                text = model.modelId,
+                                color = Color(0xFF888888),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
 

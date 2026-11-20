@@ -22,4 +22,7 @@ data class ModelOption(
     val acceleration: String = "",
     val isAvailable: Boolean = true,
     val classificationError: String? = null,
+    val providerName: String = "",
+    /** Modalities this model is the stored favorite for. Empty when it is not. */
+    val favoriteModalities: String = "",
 )

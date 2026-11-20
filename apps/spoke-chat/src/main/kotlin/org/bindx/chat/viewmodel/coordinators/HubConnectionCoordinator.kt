@@ -20,8 +20,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.chat.engine.ConversationEngine
+import org.bindx.chat.engine.ModalityFirstPick
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.engine.TextModelPick
+import org.bindx.runtime.common.ModalityFavorites
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.client.BindXClient
 import org.bindx.client.BindXReconnectExhaustedException
@@ -225,6 +227,8 @@ class HubConnectionCoordinator(
                             acceleration = m.acceleration,
                             isAvailable = m.isAvailable,
                             classificationError = m.classificationError,
+                            providerName = m.providerName,
+                            favoriteModalities = m.favoriteModalities,
                         ),
                     )
                 }
@@ -267,7 +271,14 @@ class HubConnectionCoordinator(
                 if (chatModels.isNotEmpty()) {
                     val savedKey = selectedTextModelId
                     val matching: ModelOption? = TextModelPick.resolve(chatModels, savedKey)
-                    val selected = matching ?: (chatModels.find { it.note.contains("Active in RAM") } ?: chatModels.first())
+                    val orderedChat = ModalityFirstPick.ordered(chatModels, Modality.TEXT_LLM)
+                    val favoriteChat = orderedChat.firstOrNull()?.takeIf { ModalityFirstPick.isFavorite(it, Modality.TEXT_LLM) }
+                    val selected = matching ?: favoriteChat ?: (
+                        chatModels.find {
+                            it.note.contains("Active in RAM") &&
+                                ModalityFavorites.pickable(it.isCloud, it.isAvailable, it.classificationError)
+                        } ?: orderedChat.firstOrNull() ?: chatModels.first()
+                    )
                     if (matching != null && savedKey != matching.id) {
                         storedPrefs?.edit()?.putString("preferred_text_model", matching.id)?.apply()
                     }
@@ -287,7 +298,8 @@ class HubConnectionCoordinator(
                     } else if (chosenChatModel != null && visionModels.any { it.id == chosenChatModel.id }) {
                         selectedVisionModelId = chosenChatModel.id
                     } else {
-                        selectedVisionModelId = visionModels.first().id
+                        selectedVisionModelId = ModalityFirstPick.ordered(visionModels, Modality.VISION).firstOrNull()?.id
+                            ?: visionModels.first().id
                     }
                 } else {
                     selectedVisionModelId = null
@@ -320,8 +332,11 @@ class HubConnectionCoordinator(
                         }
 
                         dedicated.isNotEmpty() -> {
-                            preferredTtsVoice =
-                                dedicated.find { it.id.contains("ryan", ignoreCase = true) }?.id ?: dedicated.first().id
+                            val orderedTts = ModalityFirstPick.ordered(dedicated, Modality.TTS)
+                            val favoriteTts = orderedTts.firstOrNull()?.takeIf { ModalityFirstPick.isFavorite(it, Modality.TTS) }
+                            preferredTtsVoice = favoriteTts?.id
+                                ?: dedicated.find { it.id.contains("ryan", ignoreCase = true) }?.id
+                                ?: dedicated.first().id
                         }
 
                         else -> preferredTtsVoice = SpeechInCatalog.PLATFORM_TTS_ID
@@ -336,7 +351,9 @@ class HubConnectionCoordinator(
 
                     sttModels.isNotEmpty() -> {
                         val matching = sttModels.find { it.id == selectedSttModelId }
-                        selectedSttModelId = matching?.id ?: sttModels.first().id
+                        selectedSttModelId = matching?.id
+                            ?: ModalityFirstPick.ordered(sttModels, Modality.STT).firstOrNull()?.id
+                            ?: sttModels.first().id
                     }
 
                     else -> {
@@ -347,7 +364,9 @@ class HubConnectionCoordinator(
                 // 5. Image Gen selection
                 if (imageModels.isNotEmpty()) {
                     val matching = imageModels.find { it.id == selectedImageGenModelId }
-                    selectedImageGenModelId = matching?.id ?: imageModels.first().id
+                    selectedImageGenModelId = matching?.id
+                        ?: ModalityFirstPick.ordered(imageModels, Modality.TEXT_TO_IMAGE).firstOrNull()?.id
+                        ?: imageModels.first().id
                 } else {
                     selectedImageGenModelId = null
                 }
@@ -376,7 +395,8 @@ class HubConnectionCoordinator(
         } else {
             visionLinked = false
             if (selectedVisionModelId == null) {
-                availableModels.firstOrNull { ConversationEngine.isVisionCapable(it) }?.let {
+                val capable = availableModels.filter { ConversationEngine.isVisionCapable(it) }
+                ModalityFirstPick.ordered(capable, Modality.VISION).firstOrNull()?.let {
                     selectedVisionModelId = it.id
                     edit?.putString("preferred_vision_model", it.id)
                 }

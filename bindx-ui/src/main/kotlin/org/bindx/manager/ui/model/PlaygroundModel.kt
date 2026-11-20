@@ -29,6 +29,8 @@ data class PlaygroundModel(
     val providerName: String = "",
     val isAvailable: Boolean = true,
     val classificationError: String? = null,
+    /** Modalities this model is the stored favorite for. Empty when it is not. */
+    val favoriteModalities: String = "",
 ) {
     val sizeMb: Long get() = sizeBytes / (1024 * 1024)
 
@@ -98,6 +100,7 @@ object PlaygroundCatalog {
                     providerName = dm.providerName,
                     isAvailable = dm.isAvailable,
                     classificationError = dm.classificationError,
+                    favoriteModalities = dm.favoriteModalities,
                 ),
             )
         }

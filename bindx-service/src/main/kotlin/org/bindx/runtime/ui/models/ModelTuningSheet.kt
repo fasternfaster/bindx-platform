@@ -65,7 +65,9 @@ import kotlinx.coroutines.withContext
 import org.bindx.client.BindXClient
 import org.bindx.core.Modality
 import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.common.ModalityFavorites
 import org.bindx.runtime.common.ui.CompactSwitch
+import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.TtsOptionsContent
 import org.bindx.runtime.common.ui.TtsOptionsPrefs
 import org.bindx.runtime.common.ui.TtsRuleOptions
@@ -103,6 +105,31 @@ fun ModelTuningSheet(
         }
     }
     val prefs = ModelTuningPrefs.prefs(app)
+    val favoriteTags = remember(model.modelId, model.modality, model.modalitiesCsv) {
+        ModalityTags.of(model.modality, model.modalitiesCsv)
+    }
+    val favoriteSource = remember(model.modelId, model.fileUriString, isCloud) {
+        ModalityFavorites.sourceKey(model.modelId, model.fileUriString, isCloud)
+    }
+    var favoriteBook by remember(model.modelId) { mutableStateOf(ModalityFavoriteStore.read(prefs)) }
+    var favoriteDialog by remember(model.modelId) { mutableStateOf(false) }
+    val favoriteChecked = favoriteTags.filter { favoriteBook.modelId(it, favoriteSource) == model.modelId }.toSet()
+    val onFavoriteClick: () -> Unit = {
+        when {
+            favoriteTags.isEmpty() -> Unit
+            favoriteTags.size == 1 -> {
+                val tag = favoriteTags.first()
+                val next = if (tag in favoriteChecked) {
+                    favoriteBook.clear(tag, favoriteSource)
+                } else {
+                    favoriteBook.set(tag, favoriteSource, model.modelId)
+                }
+                ModalityFavoriteStore.write(prefs, next)
+                favoriteBook = next
+            }
+            else -> favoriteDialog = true
+        }
+    }
     val deviceDefaultThreads = remember { defaultCpuThreads() }
     val maxThreads = remember { Runtime.getRuntime().availableProcessors().coerceAtLeast(1) }
 
@@ -445,6 +472,8 @@ fun ModelTuningSheet(
                         }
                     },
                     isCloud = isCloud,
+                    onFavorite = if (favoriteTags.isEmpty()) null else onFavoriteClick,
+                    favoriteSet = favoriteChecked.isNotEmpty(),
                     onOpenDetails = {
                         scope.launch {
                             val digests = ModelFileDigest.digestsFor(app, model)
@@ -473,6 +502,15 @@ fun ModelTuningSheet(
                         }
                     },
                 )
+
+                if (favoriteTags.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    ModelFavoriteStarButton(
+                        filled = favoriteChecked.isNotEmpty(),
+                        onClick = onFavoriteClick,
+                        label = "Set favorite",
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
                 HorizontalDivider(color = Color(0xFF333333))
@@ -1127,6 +1165,22 @@ fun ModelTuningSheet(
                 }
             }
         }
+    }
+    if (favoriteDialog) {
+        ModelFavoriteDialog(
+            tags = favoriteTags,
+            checked = favoriteChecked,
+            onChecked = { tag, on ->
+                val next = if (on) {
+                    favoriteBook.set(tag, favoriteSource, model.modelId)
+                } else {
+                    favoriteBook.clear(tag, favoriteSource)
+                }
+                ModalityFavoriteStore.write(prefs, next)
+                favoriteBook = next
+            },
+            onDismiss = { favoriteDialog = false },
+        )
     }
 }
 

@@ -222,6 +222,7 @@ class BindXService : Service() {
             }
             // IPC-01.5: expose Hub-tuned n_ctx (ModelTuningPrefs) so Spoke gauge/default matches Manager.
             val tuningPrefs = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(this@BindXService)
+            val favoriteBook = org.bindx.runtime.ui.models.ModalityFavoriteStore.read(tuningPrefs)
             org.bindx.runtime.storage.ModelFileDigest.schedule(this@BindXService, models)
             // One line per catalog build. The pipeline panel polls this and the client awaits it on its main
             // thread, so a two-second build is six hundred dropped frames; the stages are timed so the next
@@ -269,6 +270,16 @@ class BindXService : Service() {
                             },
                         )
                         put("modalitiesCsv", m.modalitiesCsv)
+                        val favoriteSource = org.bindx.runtime.common.ModalityFavorites.sourceKey(m.modelId, m.fileUriString, isCloud)
+                        val modelTags = org.bindx.runtime.common.ui.ModalityTags.of(m.modality, m.modalitiesCsv).toSet()
+                        val favoriteCsv = favoriteBook.modalitiesFor(m.modelId, favoriteSource)
+                            .filter { it in modelTags }
+                            .sortedBy { tag ->
+                                val index = org.bindx.runtime.common.ui.ModalityTags.ORDER.indexOf(tag)
+                                if (index < 0) Int.MAX_VALUE else index
+                            }
+                            .joinToString(",")
+                        put("favoriteModalities", favoriteCsv)
                         var stageMs = android.os.SystemClock.elapsedRealtime()
                         put("fileSha256s", JSONArray(org.bindx.runtime.storage.ModelFileDigest.digestsFor(this@BindXService, m)))
                         put("digestSettled", org.bindx.runtime.storage.ModelFileDigest.isSettled(this@BindXService, m))

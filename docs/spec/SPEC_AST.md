@@ -992,9 +992,9 @@ Comprehensive Web API model integration across Model Manager and BindX Hub:
 
 ### AST-05.11 One Favorite Per Modality
 ###### req-ast-05-11
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-11) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-11) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** One local favorite per modality, and one per modality for each connected API provider. A Spoke app that takes the first model of a modality receives the first available favorite.
+**Notes:** Shipped 2026-11-19. Favorite order and slot replacement (`ModalityFavoriteOrderTest`, 7 passed). Screens were not opened.
 **Summary:** One favorite per modality for local models and for each connected provider
 *   **One favorite per modality ([`AST-05.11`](#req-ast-05-11)):** Each modality has one favorite installed local model, and one favorite registered Web API model for each connected API provider. A marketplace row is not a favorite. Choosing a favorite replaces the previous favorite for that modality and that source. The local favorite does not replace a provider favorite, and one provider does not replace another. The service stores these choices and returns them with the model list clients already load. A Spoke app that starts and asks for the first model of a modality receives the first available row. The local favorite is first when that model is available. The favorite of each connected provider follows, in provider name order, when that model is available. The other available models follow in the active sort ([`AST-05.3.1`](#req-ast-05-3-1)). An unavailable favorite is skipped. A disconnected provider's favorite is not available.
     *   *Card mark:* On the model card, to the left of the name, a favorite for one modality shows a star with that modality's icon inside the star. When the model is the favorite for more than one modality, that mark is a yellow badge with a yellow border instead of a star. A model that is not a favorite keeps the modality icon it already has and shows no star there.

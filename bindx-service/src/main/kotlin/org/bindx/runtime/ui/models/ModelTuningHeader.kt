@@ -16,6 +16,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +45,8 @@ internal fun ModelTuningHeader(
     onDelete: (() -> Unit)?,
     onOpenDetails: () -> Unit,
     isCloud: Boolean = false,
+    onFavorite: (() -> Unit)? = null,
+    favoriteSet: Boolean = false,
 ) {
     Row(
         modifier = Modifier.padding(end = 20.dp),
@@ -103,6 +107,19 @@ internal fun ModelTuningHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            if (onFavorite != null) {
+                IconButton(
+                    onClick = onFavorite,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = if (favoriteSet) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        contentDescription = if (favoriteSet) "Favorite" else "Set favorite",
+                        tint = if (favoriteSet) Color(0xFFFFC107) else Color(0xFFB0BEC5),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
             if (onRename != null) {
                 IconButton(
                     onClick = onRename,

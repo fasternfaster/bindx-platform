@@ -47,6 +47,8 @@ import org.bindx.manager.ui.components.playgroundDetail
 import org.bindx.manager.ui.components.playgroundMenuHeightPx
 import org.bindx.manager.ui.model.PlaygroundModel
 import org.bindx.runtime.common.ui.*
+import org.bindx.runtime.common.ui.FavoriteCardMark
+import org.bindx.runtime.common.ui.favoriteModalitiesShown
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 /**
@@ -254,6 +256,7 @@ fun BenchmarkCandidateDropdownSelector(
                                     // Tapping toggles the model (all its voices); a new TTS pick starts on the first voice.
                                     val isSelected = selectedCandidates.any { it.model.id == model.id }
                                     val candidate = BenchmarkAcceleration.newCandidate(model, accelerationTask, if (isSelected) null else voicesFor(model).firstOrNull())
+                                    val favoriteTags = favoriteModalitiesShown(model.favoriteModalities, model.modality, model.modalitiesCsv)
 
                                     BindXModelCard(
                                         name = model.displayName,
@@ -266,6 +269,9 @@ fun BenchmarkCandidateDropdownSelector(
                                         },
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                         selected = isSelected,
+                                        leading = if (favoriteTags.isEmpty()) null else {
+                                            { FavoriteCardMark(favoriteTags) }
+                                        },
                                         // In the benchmark: thick green border (no checkbox).
                                         strokeColor = if (isSelected) Color(0xFF00E676) else null,
                                         strokeWidth = if (isSelected) 2.dp else 1.dp,

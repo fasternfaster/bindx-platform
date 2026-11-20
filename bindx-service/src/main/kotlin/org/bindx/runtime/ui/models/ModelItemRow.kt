@@ -33,8 +33,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.core.Modality
 import org.bindx.runtime.R
+import org.bindx.runtime.common.ModalityFavorites
 import org.bindx.runtime.common.ui.BindXModelCard
 import org.bindx.runtime.common.ui.CommonModalityBadge
+import org.bindx.runtime.common.ui.FavoriteCardMark
+import org.bindx.runtime.common.ui.favoriteModalitiesShown
 import org.bindx.runtime.common.ui.modalityOutlineColor
 import org.bindx.runtime.common.ui.modelTierLevel
 import org.bindx.runtime.data.db.LocalModelEntity
@@ -57,6 +60,16 @@ fun ModelItemRow(
     val isDisabled = !model.isAvailable
 
     val tuningPrefs = remember { ModelTuningPrefs.prefs(context) }
+    var favoriteBook by remember { mutableStateOf(ModalityFavoriteStore.read(tuningPrefs)) }
+    DisposableEffect(tuningPrefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == ModalityFavoriteStore.PREF_KEY) {
+                favoriteBook = ModalityFavoriteStore.read(tuningPrefs)
+            }
+        }
+        tuningPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { tuningPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     val accelKey = remember(model.modelId) { ModelTuningPrefs.accelKey(model.modelId) }
     // SPEC_AST AST-05.4.2: observe accel_$modelId so the compact chip refreshes on save
     // without leaving the Models tab (remember(modelId) alone never re-reads prefs).
@@ -105,6 +118,14 @@ fun ModelItemRow(
     }
 
     val isCloud = model.isCloud || model.fileUriString.startsWith("webapi://")
+    val favoriteTags = favoriteModalitiesShown(
+        favoriteBook.modalitiesFor(
+            model.modelId,
+            ModalityFavorites.sourceKey(model.modelId, model.fileUriString, isCloud),
+        ),
+        model.modality,
+        model.modalitiesCsv,
+    )
     val missingMeta = remember(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString, isCloud) {
         if (isCloud) emptyList() else missingRequiredMetadata(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString)
     }
@@ -182,26 +203,34 @@ fun ModelItemRow(
         detailColor = if (isDisabled) Color(0xFF757575) else Color(0xFFAAAAAA),
         tier = model.tier,
         strokeColor = stateStroke,
-        leading = if (isDisabled) {
+        leading = if (favoriteTags.isEmpty() && !isDisabled) {
+            null
+        } else {
             {
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = Color(0xFF323232),
-                    border = BorderStroke(1.dp, Color(0xFF484848)),
-                    modifier = Modifier.size(18.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Default.Block,
-                            contentDescription = "Model Disabled",
-                            tint = Color(0xFFB0BEC5),
-                            modifier = Modifier.size(11.dp),
-                        )
+                    if (favoriteTags.isNotEmpty()) FavoriteCardMark(favoriteTags)
+                    if (isDisabled) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = Color(0xFF323232),
+                            border = BorderStroke(1.dp, Color(0xFF484848)),
+                            modifier = Modifier.size(18.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.Block,
+                                    contentDescription = "Model Disabled",
+                                    tint = Color(0xFFB0BEC5),
+                                    modifier = Modifier.size(11.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
-        } else {
-            null
         },
         modality = {
             if (unclassified) {
