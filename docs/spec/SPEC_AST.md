@@ -780,9 +780,9 @@ Users can toggle loaded models globally or per calling application. Disabled mod
 
 #### AST-05.3.5 Local And API Origin Cycle
 ###### req-ast-05-3-5
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-3-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-3-5) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** One button. Hidden when the list has no Web API row. On the API tab it replaces the Live switch. `API up` uses that switch's connected rule.
+**Notes:** Shipped 2026-11-19. Origin cycle (`OriginCycleTest`, 5 passed; `ApiCatalogFilterTest`, 2 passed; `ModalityFilterTest`, 10 passed; `ModelListCountTest`, 7 passed). Screens were not opened.
 **Summary:** Cycle All, Local, API, and API up
 *   **Origin cycle ([`AST-05.3.5`](#req-ast-05-3-5)):** A model list that contains at least one Web API model shows one button beside the filter summary. Each tap cycles `All`, `Local`, `API`, and `API up`, then back to `All`. The button is absent when that list has no Web API model. `All` shows local and Web API rows, including a disconnected Web API model. `Local` hides Web API rows. `API` shows only Web API rows, including disconnected ones. `API up` shows only Web API rows whose latest liveness check succeeded with no error, the connected rule in [`AST-05.10.7`](#req-ast-05-10-7). Disconnected rows keep the badge from [`AST-05.10.6`](#req-ast-05-10-6). `Reset` does not change the cycle. On the Model Manager API tab this button replaces the Live switch. The tab does not show both, and its `(i)` explains the cycle.
 
@@ -986,7 +986,7 @@ Comprehensive Web API model integration across Model Manager and BindX Hub:
 ###### req-ast-05-10-7
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-10-7) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Shipped 2026-11-16. Heading, shared filters, and the Live switch (`ApiCatalogFilterTest`). The API screen was not opened. Decision 2026-11-19: [`AST-05.3.5`](#req-ast-05-3-5) replaces the Live switch. The connected rule stays in this row.
+**Notes:** Shipped 2026-11-16. Heading, shared filters, and the Live switch (`ApiCatalogFilterTest`). The API screen was not opened. Decision 2026-11-19: [`AST-05.3.5`](#req-ast-05-3-5) replaces the Live switch. The connected rule stays in this row. The origin cycle replaced the Live switch on 2026-11-19.
 **Summary:** API Tab Heading, Filters, Sort, And Live Provider Toggle
 *   **API Tab Heading, Filters, And Live Toggle ([`AST-05.10.7`](#req-ast-05-10-7)):** The API tab opens with the heading **API Models** and an `(i)` explanation of provider connection badges, name search, filters, and the Live switch. Filters and sort are the shared model-list bar ([`AST-05.3`](#req-ast-05-3)), including the name field ([`AST-05.3.3`](#req-ast-05-3-3)). The name field also matches the raw model id and the provider name. **Live** is a separate switch, off by default. While Live is on, models whose provider is not currently connected are omitted. A provider is connected only when its latest liveness check succeeded with no error. Models still being checked, and models from a disconnected provider, stay hidden until Live is turned off or the provider connects. Turning Live off restores the full registered list. The origin cycle ([`AST-05.3.5`](#req-ast-05-3-5)) replaces this switch. After that cycle is present, the tab has no separate Live control, and the `(i)` explains the cycle. `API up` uses the connected rule in this row. The heading count is [`AST-05.3.4`](#req-ast-05-3-4).
 

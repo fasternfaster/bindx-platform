@@ -325,9 +325,47 @@ data class ModelListKeys(
     val currentAccel: String = "",
     /** Extra text the name field matches, such as a raw model id. Blank uses [name] only. */
     val searchText: String = "",
+    /** Web API row. Local files stay false, so the origin button stays hidden. */
+    val isWebApi: Boolean = false,
+    /** Latest liveness check succeeded with no error. Ignored unless [isWebApi]. */
+    val webApiConnected: Boolean = false,
 ) {
     fun nameHaystack(): String = searchText.ifBlank { name }
 }
+
+/** Origin cycle beside the filter summary (`AST-05.3.5`). [label] is the button text. */
+enum class ModelOriginCycle(val label: String) {
+    ALL("All"),
+    LOCAL("Local"),
+    API("API"),
+    API_UP("API up"),
+    ;
+
+    fun next(): ModelOriginCycle = when (this) {
+        ALL -> LOCAL
+        LOCAL -> API
+        API -> API_UP
+        API_UP -> ALL
+    }
+}
+
+/**
+ * Latest liveness check succeeded with no error.
+ * A blank error is no error. A check still running, or a missing check, is not success.
+ */
+fun webApiLivenessSucceeded(isAvailable: Boolean, error: String?): Boolean =
+    isAvailable && error.isNullOrBlank()
+
+/** `All` keeps every row. `Local` drops Web API rows. `API` keeps Web API rows. `API up` keeps connected ones. */
+fun matchesOriginCycle(cycle: ModelOriginCycle, isWebApi: Boolean, connected: Boolean): Boolean = when (cycle) {
+    ModelOriginCycle.ALL -> true
+    ModelOriginCycle.LOCAL -> !isWebApi
+    ModelOriginCycle.API -> isWebApi
+    ModelOriginCycle.API_UP -> isWebApi && connected
+}
+
+/** The origin button is shown only when the list contains a Web API row. */
+fun showsOriginCycleButton(webApiFlags: Iterable<Boolean>): Boolean = webApiFlags.any { it }
 
 /** Blank query matches every row. Otherwise [haystack] must contain the trimmed query, ignoring case. */
 fun matchesNameQuery(haystack: String, query: String): Boolean {
@@ -465,6 +503,7 @@ fun <T> filterAndSortModels(
     val matching = items.filter { item ->
         val k = keys(item)
         if (!matchesNameQuery(k.nameHaystack(), state.nameQuery)) return@filter false
+        if (!matchesOriginCycle(state.origin, k.isWebApi, k.webApiConnected)) return@filter false
         val modalityMatch = if (requiredModalities.isEmpty()) {
             val f = if (availableModalities != null) state.filterIn(availableModalities) else state.filter
             f.matches(k.tags) && state.extra.all { it.matches(k.tags) }
@@ -513,7 +552,7 @@ fun modelListIsNarrowed(
 /**
  * `Title(M)` when nothing narrows the list, otherwise `Title(N of M)`.
  * No space before `(`. [total] is the row count before the name field, the chips, and the origin cycle.
- * [shown] is the rows still shown. [originNarrowed] is for the later origin cycle and defaults off.
+ * [shown] is the rows still shown. [originNarrowed] is the origin cycle when it is not `All`.
  */
 fun formatModelListCount(
     title: String,
@@ -552,12 +591,23 @@ class ModalityListState(
     sortAscending: Boolean = true,
     activeChips: List<ModelFilterChip> = emptyList(),
     nameQuery: String = "",
+    origin: ModelOriginCycle = ModelOriginCycle.ALL,
 ) {
     var filter by mutableStateOf(filter)
     var sort by mutableStateOf(sort)
 
     /** Substring matched against each row's name. Blank keeps every name. */
     var nameQuery by mutableStateOf(nameQuery)
+
+    /** `All`, `Local`, `API`, or `API up`. [resetFilters] does not change this. */
+    var origin by mutableStateOf(origin)
+
+    /** True when the cycle is not `All`, so the heading and summary use `N of M`. */
+    fun isOriginNarrowed(): Boolean = origin != ModelOriginCycle.ALL
+
+    fun cycleOrigin() {
+        origin = origin.next()
+    }
 
     /** Chips the user added on top of locked ([ModalityFilterBar] `required`) chips; AND-ed together. */
     var extra by mutableStateOf(extra)
@@ -619,7 +669,7 @@ class ModalityListState(
         syncLegacyFieldsFromChips(required)
     }
 
-    /** Clears all user-selected filters back to `"Show: All"` (preserving locked `required` chips). */
+    /** Clears user-selected chips. Does not clear the name query or the origin cycle. */
     fun resetFilters() {
         filter = ModalityFilter.ALL
         extra = emptySet()
@@ -687,6 +737,7 @@ class ModalityListState(
                     state.sortAscending.toString(),
                     state.activeChips.joinToString(";") { c -> "${c.category.name}|${c.id}|${c.label}|${c.color.value}" },
                     state.nameQuery,
+                    state.origin.name,
                 )
             },
             restore = { saved ->
@@ -712,6 +763,9 @@ class ModalityListState(
                     sortAscending = saved.getOrNull(4)?.toBooleanStrictOrNull() ?: true,
                     activeChips = restoredChips,
                     nameQuery = saved.getOrNull(6).orEmpty(),
+                    origin = saved.getOrNull(7)?.let { name ->
+                        runCatching { ModelOriginCycle.valueOf(name) }.getOrDefault(ModelOriginCycle.ALL)
+                    } ?: ModelOriginCycle.ALL,
                 )
             },
         )
@@ -732,9 +786,11 @@ fun rememberModalityListState(): ModalityListState = rememberSaveable(saver = Mo
  * - Name field: case-insensitive substring on the row name. Shown for any non-empty list.
  * - Left side: `"Show: All"`, or `"N of M"` while a name, chip, or origin narrows the list. The button opens a
  *   hierarchical category picker (`Modality`, `Tier`, `Format`, `Accel Capability`, `Current Accel`) with a `Reset` action.
+ *   When the list has a Web API model, the origin button sits beside that summary and cycles `All`, `Local`, `API`, `API up`.
  * - Right side: `"Sort: <Key> ↑/↓"` button that opens a sort popover to toggle ascending/descending order
  *   or select a different sort key.
- * The filter and sort row is hidden when the list has fewer than [minModels] models. The name field stays.
+ * The filter and sort row is hidden when the list has fewer than [minModels] models, unless the origin button is shown.
+ * The name field stays.
  */
 @Composable
 fun ModalityFilterBar(
@@ -743,7 +799,7 @@ fun ModalityFilterBar(
     modelCount: Int,
     /** Rows still shown after the name field, chips, and origin cycle. Defaults to [modelCount]. */
     shownCount: Int = modelCount,
-    /** Later origin cycle. Off until that control exists. */
+    /** True when the origin cycle is not `All`. Callers pass [ModalityListState.isOriginNarrowed]. */
     originNarrowed: Boolean = false,
     modifier: Modifier = Modifier,
     minModels: Int = 4,
@@ -769,7 +825,8 @@ fun ModalityFilterBar(
             query = state.nameQuery,
             onQueryChange = { state.nameQuery = it },
         )
-        if (modelCount >= minModels) {
+        val showOrigin = showsOriginCycleButton(keyedModels.map { it.isWebApi })
+        if (modelCount >= minModels || showOrigin) {
             FilterSortRow(
                 state = state,
                 available = available,
@@ -779,9 +836,23 @@ fun ModalityFilterBar(
                 totalCount = modelCount,
                 shownCount = shownCount,
                 originNarrowed = originNarrowed,
+                showOrigin = showOrigin,
             )
         }
     }
+}
+
+/** Origin cycle control. The visible label is [ModelOriginCycle.label]. */
+@Composable
+fun ModelOriginCycleButton(cycle: ModelOriginCycle, onCycle: () -> Unit) {
+    val narrowed = cycle != ModelOriginCycle.ALL
+    FilterPill(
+        label = cycle.label,
+        color = if (narrowed) Color(0xFF80D8FF) else Color(0xFFB0BEC5),
+        selected = narrowed,
+        description = "Origin ${cycle.label}",
+        onClick = onCycle,
+    )
 }
 
 /** Case-insensitive name field shared by every model list (`AST-05.3.3`). */
@@ -855,6 +926,7 @@ private fun FilterSortRow(
     totalCount: Int,
     shownCount: Int,
     originNarrowed: Boolean,
+    showOrigin: Boolean,
 ) {
     val availableMap = remember(keyedModels, available, availableHardware, required) {
         if (keyedModels.isNotEmpty()) {
@@ -904,6 +976,9 @@ private fun FilterSortRow(
                     description = summary,
                     onClick = { showFilterMenu = true },
                 )
+                if (showOrigin) {
+                    ModelOriginCycleButton(cycle = state.origin, onCycle = { state.cycleOrigin() })
+                }
                 lockedModalityChips.forEach { lockedChip ->
                     FilterPill(
                         label = "\uD83D\uDD12 ${lockedChip.label}",

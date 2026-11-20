@@ -244,6 +244,7 @@ fun TestWorkspaceSection(
                                         available = pgFilters,
                                         modelCount = models.size,
                                         shownCount = shownModels.size,
+                                        originNarrowed = pgFilterState.isOriginNarrowed(),
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                         keyedModels = models.map(pgKeys),
                                     )

@@ -6,6 +6,7 @@ import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.ModelListKeys
 import org.bindx.runtime.common.ui.detectHardwareBackendTags
 import org.bindx.runtime.common.ui.resolveDefaultCurrentAccel
+import org.bindx.runtime.common.ui.webApiLivenessSucceeded
 
 data class PlaygroundModel(
     val id: String,
@@ -26,6 +27,8 @@ data class PlaygroundModel(
     val sttMode: String = "",
     val isCloud: Boolean = false,
     val providerName: String = "",
+    val isAvailable: Boolean = true,
+    val classificationError: String? = null,
 ) {
     val sizeMb: Long get() = sizeBytes / (1024 * 1024)
 
@@ -49,6 +52,8 @@ data class PlaygroundModel(
         backendTags = detectHardwareBackendTags(id, modality, format, acceleration),
         tier = tier,
         currentAccel = resolveDefaultCurrentAccel(id, modality, format, acceleration),
+        isWebApi = isCloud,
+        webApiConnected = isCloud && webApiLivenessSucceeded(isAvailable, classificationError),
     )
 }
 
@@ -91,6 +96,8 @@ object PlaygroundCatalog {
                     sttMode = dm.sttMode,
                     isCloud = isCloud,
                     providerName = dm.providerName,
+                    isAvailable = dm.isAvailable,
+                    classificationError = dm.classificationError,
                 ),
             )
         }

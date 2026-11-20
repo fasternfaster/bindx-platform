@@ -874,6 +874,7 @@ fun ManagerDashboard(
                                         cleanUrl.endsWith(".bin") -> if (m.modalityCode.equals("STT", ignoreCase = true)) "GGML" else "BIN"
                                         else -> cleanUrl.substringAfterLast('.', "").uppercase()
                                     }
+                                    val webApi = m.id.startsWith("webapi://") || m.downloadUrl.startsWith("webapi://")
                                     ModelListKeys(
                                         tags = ModalityTags.of(m.modalityCode, m.modalitiesCsv),
                                         name = m.name,
@@ -886,6 +887,7 @@ fun ManagerDashboard(
                                         ),
                                         tier = m.tier,
                                         currentAccel = resolveDefaultCurrentAccel(m.downloadUrl, m.modalityCode, fmt),
+                                        isWebApi = webApi,
                                     )
                                 }
                                 val eligibleCatalog = catalog.filter { it.isCompatibleWith(detectedSoc) }
@@ -906,6 +908,7 @@ fun ManagerDashboard(
                                                 available = catalogFilters,
                                                 modelCount = eligibleCatalog.size,
                                                 shownCount = filtered.size,
+                                                originNarrowed = catalogFilterState.isOriginNarrowed(),
                                                 availableHardware = catalogHardwareFilters,
                                                 keyedModels = keyedCatalog,
                                             )

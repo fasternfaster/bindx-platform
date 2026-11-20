@@ -6,12 +6,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -23,7 +20,6 @@ import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.cloud.EndpointLiveness
 import org.bindx.manager.cloud.RegisteredApiModel
 import org.bindx.manager.cloud.WebApiEndpoint
-import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.InfoIconButton
 import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.formatModelListCount
@@ -46,17 +42,18 @@ fun ApiCatalogSection(
 ) {
     val listState = rememberLazyListState()
     val filterState = rememberModalityListState()
-    var liveOnly by rememberSaveable { mutableStateOf(false) }
     val endpointMap = remember(endpoints) { endpoints.associateBy { it.id } }
     var livenessMap by remember { mutableStateOf<Map<String, EndpointLiveness>>(emptyMap()) }
     val livenessOf: (String) -> EndpointLiveness? = { id ->
         livenessMap[id] ?: app.livenessChecker.getCachedLiveness(id)
     }
     val endpointNameOf: (String) -> String = { id -> endpointMap[id]?.name.orEmpty() }
-    val shown = filterApiCatalog(registeredModels, filterState, liveOnly, livenessOf, endpointNameOf)
-    val keyed = remember(registeredModels, endpoints, liveOnly, livenessMap) {
-        val pool = if (liveOnly) registeredModels.filter { apiEndpointIsLive(livenessOf(it.endpointId)) } else registeredModels
-        pool.map { apiModelListKeys(it, endpointNameOf(it.endpointId)) }
+    val modelCount = registeredModels.size
+    val shown = filterApiCatalog(registeredModels, filterState, livenessOf, endpointNameOf)
+    val keyed = remember(registeredModels, endpoints, livenessMap) {
+        registeredModels.map {
+            apiModelListKeys(it, endpointNameOf(it.endpointId), apiEndpointIsLive(livenessOf(it.endpointId)))
+        }
     }
     val available = remember(keyed) { availableModalityFilters(keyed.map { it.tags }) }
 
@@ -93,10 +90,11 @@ fun ApiCatalogSection(
                         Text(
                             text = formatModelListCount(
                                 "API Models",
-                                keyed.size,
+                                modelCount,
                                 shown.size,
                                 filterState.nameQuery,
                                 filterState.hasNarrowingChip(),
+                                filterState.isOriginNarrowed(),
                             ),
                             color = Color.White,
                             fontSize = 16.sp,
@@ -108,35 +106,12 @@ fun ApiCatalogSection(
                             infoText = API_MODELS_INFO,
                         )
                     }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Live",
-                                color = Color(0xFFCBD5E1),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                text = "Connected providers only",
-                                color = Color(0xFF94A3B8),
-                                fontSize = 11.sp,
-                            )
-                        }
-                        CompactSwitch(
-                            checked = liveOnly,
-                            onCheckedChange = { liveOnly = it },
-                            modifier = Modifier.semantics { contentDescription = "Live connected models" },
-                        )
-                    }
                     ModalityFilterBar(
                         state = filterState,
                         available = available,
-                        modelCount = keyed.size,
+                        modelCount = modelCount,
                         shownCount = shown.size,
+                        originNarrowed = filterState.isOriginNarrowed(),
                         minModels = 1,
                         keyedModels = keyed,
                     )
@@ -145,11 +120,7 @@ fun ApiCatalogSection(
             if (shown.isEmpty()) {
                 item(key = "api-list-empty") {
                     Text(
-                        text = if (liveOnly) {
-                            "No connected API models. Turn Live off to see models from disconnected providers."
-                        } else {
-                            "No models match."
-                        },
+                        text = "No models match.",
                         color = Color(0xFF94A3B8),
                         fontSize = 13.sp,
                     )
@@ -173,4 +144,6 @@ private const val API_MODELS_INFO =
     "Models from the Web API providers you added in Settings. A blue cloud means that provider is connected. " +
         "A red cloud means it is disconnected.\n\n" +
         "Search finds a model by name, id, or provider. Filters and sort work the same way as the other model lists.\n\n" +
-        "Live hides every model whose provider is disconnected. Turn Live off to see those models again."
+        "The origin button cycles All, Local, API, and API up. All shows local and Web API models, including a disconnected Web API model. " +
+        "Local hides Web API models. API shows only Web API models, including disconnected ones. " +
+        "API up shows only Web API models whose latest check succeeded with no error."

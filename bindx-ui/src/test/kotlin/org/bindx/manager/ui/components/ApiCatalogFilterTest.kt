@@ -6,6 +6,7 @@ import org.bindx.manager.cloud.RegisteredApiModel
 import org.bindx.runtime.common.ui.ModalityFilter
 import org.bindx.runtime.common.ui.ModalityListState
 import org.bindx.runtime.common.ui.ModelFilterChip
+import org.bindx.runtime.common.ui.ModelOriginCycle
 import org.bindx.runtime.common.ui.ModelSort
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,29 +48,41 @@ class ApiCatalogFilterTest {
     private fun names(models: List<RegisteredApiModel>) = models.map { it.displayName }
 
     @Test
-    fun liveToggleDropsDisconnectedProviders() {
+    fun apiUpDropsDisconnectedAndUncheckedProviders() {
         assertFalse(apiEndpointIsLive(null))
         assertFalse(apiEndpointIsLive(down))
+        assertFalse(apiEndpointIsLive(EndpointLiveness(isAccessible = true, error = "Connectivity check in progress")))
         assertTrue(apiEndpointIsLive(live))
         val state = ModalityListState(sort = ModelSort.NAME)
         assertEquals(
             listOf("Claude", "GPT-4o mini", "Llama 3"),
-            names(filterApiCatalog(all, state, liveOnly = false, ::liveness) { it }),
+            names(filterApiCatalog(all, state, ::liveness) { it }),
         )
+        state.origin = ModelOriginCycle.LOCAL
+        assertEquals(emptyList<String>(), names(filterApiCatalog(all, state, ::liveness) { it }))
+        state.origin = ModelOriginCycle.API
         assertEquals(
-            listOf("GPT-4o mini"),
-            names(filterApiCatalog(all, state, liveOnly = true, ::liveness) { it }),
+            listOf("Claude", "GPT-4o mini", "Llama 3"),
+            names(filterApiCatalog(all, state, ::liveness) { it }),
         )
+        state.origin = ModelOriginCycle.API_UP
+        assertEquals(listOf("GPT-4o mini"), names(filterApiCatalog(all, state, ::liveness) { it }))
     }
 
     @Test
-    fun nameAndModalityApplyAfterTheLiveGate() {
+    fun nameAndModalityApplyWithTheOriginCycle() {
         val state = ModalityListState(sort = ModelSort.NAME)
+        state.origin = ModelOriginCycle.API
         state.nameQuery = "gpt-4o"
-        assertEquals(listOf("GPT-4o mini"), names(filterApiCatalog(all, state, liveOnly = false, ::liveness) { it }))
+        assertEquals(listOf("GPT-4o mini"), names(filterApiCatalog(all, state, ::liveness) { it }))
         state.nameQuery = "claude"
         state.toggleChip(ModelFilterChip.fromModality(ModalityFilter.VISION))
-        assertEquals(listOf("Claude"), names(filterApiCatalog(all, state, liveOnly = false, ::liveness) { it }))
-        assertEquals(emptyList<String>(), names(filterApiCatalog(all, state, liveOnly = true, ::liveness) { it }))
+        assertEquals(listOf("Claude"), names(filterApiCatalog(all, state, ::liveness) { it }))
+        state.origin = ModelOriginCycle.API_UP
+        assertEquals(emptyList<String>(), names(filterApiCatalog(all, state, ::liveness) { it }))
+        state.resetFilters()
+        assertEquals("claude", state.nameQuery)
+        assertEquals(ModelOriginCycle.API_UP, state.origin)
+        assertFalse(state.hasNarrowingChip())
     }
 }

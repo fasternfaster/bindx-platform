@@ -104,6 +104,7 @@ fun ModelsTabContent(
             OptimizationTier.PLATFORM_NATIVE,
             -> "CPU"
         }.ifBlank { resolveDefaultCurrentAccel(m.fileUriString, m.modality, fmt, preferredBackend) }
+        val webApi = m.isCloud || m.fileUriString.startsWith("webapi://")
         ModelListKeys(
             tags = ModalityTags.of(m.modality, m.modalitiesCsv),
             name = m.displayName,
@@ -117,6 +118,8 @@ fun ModelsTabContent(
             ),
             tier = m.tier,
             currentAccel = currentAccel,
+            isWebApi = webApi,
+            webApiConnected = webApi && org.bindx.runtime.common.ui.webApiLivenessSucceeded(m.isAvailable, m.classificationError),
         )
     }
     val keyedAll = models.map { modelKeys(it) }
@@ -215,6 +218,7 @@ fun ModelsTabContent(
                             shownModels.size,
                             filterState.nameQuery,
                             filterState.hasNarrowingChip(),
+                            filterState.isOriginNarrowed(),
                         ),
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
@@ -301,6 +305,7 @@ fun ModelsTabContent(
                     available = availableFilters,
                     modelCount = models.size,
                     shownCount = shownModels.size,
+                    originNarrowed = filterState.isOriginNarrowed(),
                     availableHardware = availableHardware,
                     keyedModels = keyedAll,
                 )

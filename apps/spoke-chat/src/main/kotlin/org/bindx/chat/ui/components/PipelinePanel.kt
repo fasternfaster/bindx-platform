@@ -308,6 +308,8 @@ internal fun pickListKeys(model: ModelOption) = org.bindx.runtime.common.ui.Mode
     org.bindx.runtime.common.ui.detectHardwareBackendTags(model.id, model.modality, model.format.ifBlank { "GGUF" }, model.acceleration),
     model.tier,
     org.bindx.runtime.common.ui.resolveDefaultCurrentAccel(model.id, model.modality, model.format.ifBlank { "GGUF" }, model.acceleration),
+    isWebApi = model.isCloud,
+    webApiConnected = model.isCloud && org.bindx.runtime.common.ui.webApiLivenessSucceeded(model.isAvailable, model.classificationError),
 )
 
 /** Pick-list filter + sort; platform rows (system voice / recognizer) stay first, unfiltered. */
@@ -326,7 +328,11 @@ internal fun filterPickList(
     availableModalities: List<org.bindx.runtime.common.ui.ModalityFilter>? = null,
 ): List<ModelOption> {
     val (platform, installed) = models.partition { SpeechInCatalog.isPlatformRow(it) }
-    val namedPlatform = platform.filter { org.bindx.runtime.common.ui.matchesNameQuery(it.name, state.nameQuery) }
+    val namedPlatform = platform.filter { model ->
+        val keys = pickListKeys(model)
+        org.bindx.runtime.common.ui.matchesNameQuery(keys.nameHaystack(), state.nameQuery) &&
+            org.bindx.runtime.common.ui.matchesOriginCycle(state.origin, keys.isWebApi, keys.webApiConnected)
+    }
     return namedPlatform + org.bindx.runtime.common.ui.filterAndSortModels(installed, state, ::pickListKeys, availableModalities)
 }
 
@@ -581,6 +587,7 @@ fun PipelinePickList(
                 shownModels.size,
                 filterState.nameQuery,
                 filterState.hasNarrowingChip(),
+                filterState.isOriginNarrowed(),
             ),
             onBack = onDismiss,
         )
@@ -594,6 +601,7 @@ fun PipelinePickList(
             available = available,
             modelCount = models.size,
             shownCount = shownModels.size,
+            originNarrowed = filterState.isOriginNarrowed(),
             keyedModels = keyedModels,
         )
         val pickListContext = androidx.compose.ui.platform.LocalContext.current

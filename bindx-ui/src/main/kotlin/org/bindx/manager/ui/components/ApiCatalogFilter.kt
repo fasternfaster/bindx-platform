@@ -11,7 +11,7 @@ import org.bindx.runtime.common.ui.filterAndSortModels
 fun apiEndpointIsLive(liveness: EndpointLiveness?): Boolean =
     liveness != null && liveness.isAccessible && liveness.error.isNullOrBlank()
 
-fun apiModelListKeys(model: RegisteredApiModel, endpointName: String): ModelListKeys {
+fun apiModelListKeys(model: RegisteredApiModel, endpointName: String, connected: Boolean = false): ModelListKeys {
     val modalities = model.supportedModalities.joinToString(",")
     return ModelListKeys(
         tags = ModalityTags.of(modalities.substringBefore(",").ifBlank { "TEXT_LLM" }, modalities),
@@ -20,24 +20,29 @@ fun apiModelListKeys(model: RegisteredApiModel, endpointName: String): ModelList
         searchText = listOf(model.displayName, model.modelId, model.author, endpointName)
             .filter { it.isNotBlank() }
             .joinToString(" "),
+        isWebApi = true,
+        webApiConnected = connected,
     )
 }
 
 /**
- * API tab list. [liveOnly] drops every model whose provider is not currently connected.
- * Name, modality, and sort then follow [state].
+ * API tab list. Name, chips, origin, and sort follow [state].
+ * [livenessOf] is the connected rule: the latest check succeeded with no error.
+ * The caller counts [models] before this filter, so `M` is not shrunk by the cycle.
  */
 fun filterApiCatalog(
     models: List<RegisteredApiModel>,
     state: ModalityListState,
-    liveOnly: Boolean,
     livenessOf: (String) -> EndpointLiveness?,
     endpointNameOf: (String) -> String,
-): List<RegisteredApiModel> {
-    val pool = if (liveOnly) models.filter { apiEndpointIsLive(livenessOf(it.endpointId)) } else models
-    return filterAndSortModels(
-        items = pool,
-        state = state,
-        keys = { model -> apiModelListKeys(model, endpointNameOf(model.endpointId)) },
-    )
-}
+): List<RegisteredApiModel> = filterAndSortModels(
+    items = models,
+    state = state,
+    keys = { model ->
+        apiModelListKeys(
+            model,
+            endpointNameOf(model.endpointId),
+            apiEndpointIsLive(livenessOf(model.endpointId)),
+        )
+    },
+)
