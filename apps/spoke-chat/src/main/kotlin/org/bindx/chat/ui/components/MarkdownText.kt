@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.bindx.chat.ui.components.mermaid.LocalFullscreenMermaidHost
+import org.bindx.chat.ui.components.mermaid.MermaidDiagramCard
 import org.bindx.runtime.common.ui.MathSymbolFormatter
 import org.bindx.runtime.common.ui.markdown.CommonMarkdownRenderer
 import org.bindx.runtime.common.ui.markdown.MarkdownCodeBlockCard
@@ -63,6 +65,7 @@ fun MarkdownText(
     val detailLines = remember(imageSettingsJson) {
         imageSettingsJson?.let { ImagePanelDetails.linesFromJson(it) }.orEmpty()
     }
+    val fullscreenMermaidHost = LocalFullscreenMermaidHost.current
 
     CommonMarkdownRenderer(
         markdown = markdown,
@@ -87,6 +90,19 @@ fun MarkdownText(
                     showMetrics = showMetrics,
                     detailLines = detailLines,
                 )
+            }
+        },
+        renderCodeBlock = { block ->
+            if (block.isClosed && MarkdownParser.isMermaidLanguage(block.language)) {
+                DisableSelection {
+                    MermaidDiagramCard(
+                        source = block.code,
+                        onOpenFullscreen = { fullscreenMermaidHost?.open(block.code) },
+                    )
+                }
+                true
+            } else {
+                false
             }
         },
     )

@@ -649,4 +649,18 @@ class SpeechTextSanitizerTest {
         assertTrue(result.contains("42"))
         assertFalse(result.contains("forty-two"))
     }
+
+    @Test
+    fun subAndSupTagsInsertSpacesAndStripUnderlineWrappers() {
+        assertEquals("min int", SpeechTextSanitizer.sanitizeForSpeech("min<sub>int</sub>"))
+        assertEquals("a b c", SpeechTextSanitizer.sanitizeForSpeech("a  <sub> b </sub>  c"))
+        assertEquals("x 2", SpeechTextSanitizer.sanitizeForSpeech("x<sup>2</sup>"))
+
+        val noneOptions = TtsRuleOptions.fromPreset("None")
+        assertEquals("min int", SpeechTextSanitizer.sanitizeForSpeech("min<sub>int</sub>", noneOptions))
+
+        assertEquals("important", SpeechTextSanitizer.sanitizeForSpeech("<u>important</u>"))
+        assertEquals("term", SpeechTextSanitizer.sanitizeForSpeech("\\underline{term}"))
+        assertEquals("x squared", SpeechTextSanitizer.sanitizeForSpeech("\\underline{x^{2}}"))
+    }
 }

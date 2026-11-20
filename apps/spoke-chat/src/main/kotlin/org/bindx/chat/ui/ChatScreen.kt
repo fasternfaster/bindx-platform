@@ -37,6 +37,9 @@ import org.bindx.chat.tools.AskUser
 import org.bindx.chat.tools.ComposerDuringAsk
 import org.bindx.chat.tools.PictureTools
 import org.bindx.chat.ui.components.*
+import org.bindx.chat.ui.components.mermaid.FullscreenMermaidHostState
+import org.bindx.chat.ui.components.mermaid.FullscreenMermaidViewer
+import org.bindx.chat.ui.components.mermaid.LocalFullscreenMermaidHost
 import org.bindx.chat.ui.statuschrome.rememberSpokeParkingSlots
 import org.bindx.chat.viewmodel.ChatViewModel
 import org.bindx.client.BindXClient
@@ -109,6 +112,7 @@ fun ChatScreen(
     }
 
     val fullscreenHost = remember { FullscreenImageHostState() }
+    val fullscreenMermaidHost = remember { FullscreenMermaidHostState() }
 
     LaunchedEffect(viewModel.growNoticeMessage) {
         val notice = viewModel.growNoticeMessage ?: return@LaunchedEffect
@@ -116,10 +120,16 @@ fun ChatScreen(
         viewModel.consumeGrowNotice()
     }
 
-    CompositionLocalProvider(LocalFullscreenImageHost provides fullscreenHost) {
+    CompositionLocalProvider(
+        LocalFullscreenImageHost provides fullscreenHost,
+        LocalFullscreenMermaidHost provides fullscreenMermaidHost,
+    ) {
         ModalNavigationDrawer(
             drawerState = drawerState,
-            gesturesEnabled = !viewModel.showVoiceOverlay && fullscreenHost.request == null && !viewModel.showSettingsSheet,
+            gesturesEnabled = !viewModel.showVoiceOverlay &&
+                fullscreenHost.request == null &&
+                fullscreenMermaidHost.source == null &&
+                !viewModel.showSettingsSheet,
             drawerContent = {
                 ChatDrawerContent(
                     sessions = viewModel.sessionsList,
@@ -982,9 +992,18 @@ fun ChatScreen(
                         },
                     )
                 }
+
+                // SPOKE-02.13: Activity-hosted fullscreen Mermaid pan/zoom overlay.
+                val fullscreenMermaidSource = fullscreenMermaidHost.source
+                if (fullscreenMermaidSource != null) {
+                    FullscreenMermaidViewer(
+                        source = fullscreenMermaidSource,
+                        onDismiss = { fullscreenMermaidHost.dismiss() },
+                    )
+                }
             }
         }
-    } // CompositionLocalProvider LocalFullscreenImageHost
+    } // CompositionLocalProvider LocalFullscreenImageHost & LocalFullscreenMermaidHost
 }
 
 private fun isTranscriptGesture(source: NestedScrollSource): Boolean = source == NestedScrollSource.UserInput || source == NestedScrollSource.SideEffect

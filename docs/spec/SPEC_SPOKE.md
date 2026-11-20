@@ -203,9 +203,9 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 
 ### SPOKE-02.13 Mermaid Diagrams
 ###### req-spoke-02-13
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-13) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-13) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** A `mermaid` fence renders the full Mermaid.js diagram set in a local sandboxed view. No network fetch. A tap on the diagram pans and zooms it. A bad diagram keeps the source and shows the error.
+**Notes:** Shipped 2026-11-19. Bundled Mermaid 12.3.0 renders in an opaque sandboxed iframe with no network fetch, fullscreen pan/zoom, and error+source fallback; also added `\underline{...}` rendering and `sub`/`sup` speech spacing. JVM: `MermaidRenderingTest` 6/0, `MarkdownTextTest` 19/0, `InlineMarkdownLinkTest` 3/0, `SpeechTextSanitizerTest` 48/0, `PiperTtsEngineConfigTest` 7/0. Screens were not opened.
 **Summary:** Render mermaid fences, with pan and zoom
 *   **Mermaid diagrams ([`SPOKE-02.13`](#req-spoke-02-13)):** A fenced block whose info string is `mermaid` renders as a diagram in the chat bubble. The renderer is the Mermaid.js build bundled with the app and implements the diagram types and directives of that build, not a BindX subset. It does not fetch a script. The view is sandboxed the same way as [`SPOKE-02.10`](#req-spoke-02-10): no parent DOM, no cookies, no storage, and no network. Tapping the rendered diagram pans and zooms it. A diagram that fails to parse shows the error and the source. The fence is not replaced with a blank. Other fences stay code blocks.
 

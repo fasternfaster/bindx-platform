@@ -47,6 +47,7 @@ fun CommonMarkdownRenderer(
     tagText: ((AnnotatedString) -> AnnotatedString)? = null,
     highlightCode: ((code: String, language: String) -> AnnotatedString)? = null,
     renderImageBlock: (@Composable (alt: String, url: String) -> Unit)? = null,
+    renderCodeBlock: (@Composable (MarkdownBlock.CodeBlock) -> Boolean)? = null,
 ) {
     val context = LocalContext.current
     val blocks = remember(markdown) { MarkdownParser.parseMarkdownBlocks(markdown) }
@@ -78,21 +79,23 @@ fun CommonMarkdownRenderer(
                 }
 
                 is MarkdownBlock.CodeBlock -> {
-                    val formattedCode = remember(block.code, block.language) {
-                        highlightCode?.invoke(block.code, block.language)
-                            ?: SyntaxHighlighter.highlight(block.code, block.language)
+                    if (renderCodeBlock?.invoke(block) != true) {
+                        val formattedCode = remember(block.code, block.language) {
+                            highlightCode?.invoke(block.code, block.language)
+                                ?: SyntaxHighlighter.highlight(block.code, block.language)
+                        }
+                        MarkdownCodeBlockCard(
+                            language = block.language,
+                            code = tag(formattedCode),
+                            onCopy = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                val clip = ClipData.newPlainText(block.language.ifBlank { "Code" }, block.code)
+                                clipboard?.setPrimaryClip(clip)
+                                Toast.makeText(context, "Code copied to clipboard", Toast.LENGTH_SHORT).show()
+                            },
+                            codeColor = Color(0xFFECEFF1),
+                        )
                     }
-                    MarkdownCodeBlockCard(
-                        language = block.language,
-                        code = tag(formattedCode),
-                        onCopy = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            val clip = ClipData.newPlainText(block.language.ifBlank { "Code" }, block.code)
-                            clipboard?.setPrimaryClip(clip)
-                            Toast.makeText(context, "Code copied to clipboard", Toast.LENGTH_SHORT).show()
-                        },
-                        codeColor = Color(0xFFECEFF1),
-                    )
                 }
 
                 is MarkdownBlock.BulletItem -> {

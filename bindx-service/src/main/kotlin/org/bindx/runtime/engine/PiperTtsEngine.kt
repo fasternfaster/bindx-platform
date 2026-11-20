@@ -56,6 +56,8 @@ class PiperTtsEngine(
             s = s.replace(Regex("""<\s*think(?:ing)?\b[^>]*>[\s\S]*?<\s*/\s*think(?:ing)?\b[^>]*>""", RegexOption.IGNORE_CASE), " ")
             s = s.replace(Regex("""<\s*think(?:ing)?\b[^>]*>?[\s\S]*$""", RegexOption.IGNORE_CASE), " ")
             s = s.replace(Regex("""<\s*/?\s*think(?:ing)?\b[^>]*>?""", RegexOption.IGNORE_CASE), " ")
+            s = s.replace(Regex("""</?(?:sub|sup)\b[^>]*>""", RegexOption.IGNORE_CASE), " ")
+            s = s.replace(Regex("""</?u\b[^>]*>""", RegexOption.IGNORE_CASE), "")
             s = s.replace(Regex("```[\\s\\S]*?```"), " ")
             s = s.replace(Regex("`([^`]+)`"), " $1 ")
             s = s.replace(Regex("!\\[[^\\]]*\\]\\([^)]*\\)"), " ")

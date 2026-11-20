@@ -2,7 +2,7 @@ package org.bindx.runtime.common.ui.markdown
 
 sealed class MarkdownBlock {
     data class Header(val level: Int, val text: String) : MarkdownBlock()
-    data class CodeBlock(val language: String, val code: String) : MarkdownBlock()
+    data class CodeBlock(val language: String, val code: String, val isClosed: Boolean = true) : MarkdownBlock()
     data class ImageBlock(val alt: String, val url: String) : MarkdownBlock()
     data class BulletItem(val bullet: String, val text: String, val indentLevel: Int = 0) : MarkdownBlock()
     data class Paragraph(val text: String) : MarkdownBlock()
@@ -22,6 +22,9 @@ object MarkdownParser {
     private const val DATA_MARK = "](data:image/"
 
     fun splitTableRow(line: String): List<String> = line.trim().removePrefix("|").removeSuffix("|").split("|").map { it.trim() }
+
+    fun isMermaidLanguage(language: String): Boolean =
+        language.trim().split(Regex("\\s+")).firstOrNull()?.equals("mermaid", ignoreCase = true) == true
 
     fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
         val blocks = mutableListOf<MarkdownBlock>()
@@ -64,7 +67,8 @@ object MarkdownParser {
                     codeBuilder.append(lines[i]).append("\n")
                     i++
                 }
-                blocks.add(MarkdownBlock.CodeBlock(language, codeBuilder.toString().trimEnd()))
+                val isClosed = i < lines.size
+                blocks.add(MarkdownBlock.CodeBlock(language, codeBuilder.toString().trimEnd(), isClosed = isClosed))
                 i++
                 continue
             }
@@ -320,7 +324,9 @@ object MarkdownParser {
                 is MarkdownBlock.CodeBlock -> {
                     prose.add("```${block.language}")
                     prose.add(block.code)
-                    prose.add("```")
+                    if (block.isClosed) {
+                        prose.add("```")
+                    }
                 }
 
                 is MarkdownBlock.Table -> {

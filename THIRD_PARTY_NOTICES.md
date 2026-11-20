@@ -45,6 +45,7 @@ LiteRT-LM does not compile against those headers. `LiteRtLlmEngine` loads `libQn
 | slf4j-api 1.7.25 | Maven `org.slf4j:slf4j-api`, pulled by Readability4J. No logger binding is packaged | MIT | No |
 | quickjs4j 0.1.1 | Maven `io.roastedroot:quickjs4j`, Spoke Chat JavaScript sandbox | Apache-2.0. Embeds QuickJS (MIT) and runs it with Endive 1.1.0. Endive pulls Jackson | No |
 | MicroPython WASI | `apps/spoke-chat/src/main/resources/sandbox/micropython-wasi.wasm` | MIT. Copyright (c) Damien P. George and the MicroPython contributors. The binary is the WASI artifact from `simonw/micropython-wasm` (MicroPython v1.27.0-preview). The notice sits beside the binary | No |
+| Mermaid 12.3.0 | `apps/spoke-chat/src/main/assets/mermaid/mermaid.min.js` | MIT. Copyright (c) 2014 - 2022 Knut Sveidqvist. Self-contained classic bundle for Spoke Chat offline diagram rendering. Upstream notice sits beside the bundle in `LICENSE.txt` | No |
 | Qualcomm QNN SDK | Local `qnn/include/` and `jniLibs/arm64-v8a/libQnn*.so`. Both gitignored. See `qnn/README.md` | Qualcomm proprietary. Object code may ship inside the APK. Headers stay off git | No |
 | bindx-open | Sibling repository, Gradle `includeBuild("../bindx-open")` | Apache-2.0. The platform build does not relicense it | Yes, as the separate open-source SDK |
 

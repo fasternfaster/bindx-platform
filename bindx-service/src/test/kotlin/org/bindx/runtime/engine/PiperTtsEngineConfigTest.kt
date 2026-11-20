@@ -117,4 +117,12 @@ class PiperTtsEngineConfigTest {
         val clean = PiperTtsEngine.sanitizeForSpeech(raw)
         assertEquals("Col A, Col B. Row 1 Val A, Row 1 Val B.", clean)
     }
+
+    @Test
+    fun sanitizeForSpeech_separatesSubAndSupTagsWithSpacesAndStripsUnderlineTags() {
+        assertEquals("min int", PiperTtsEngine.sanitizeForSpeech("min<sub>int</sub>"))
+        assertEquals("a b c", PiperTtsEngine.sanitizeForSpeech("a  <sub> b </sub>  c"))
+        assertEquals("x 2", PiperTtsEngine.sanitizeForSpeech("x<sup>2</sup>"))
+        assertEquals("important", PiperTtsEngine.sanitizeForSpeech("<u>important</u>"))
+    }
 }

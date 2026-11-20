@@ -337,4 +337,64 @@ class MarkdownTextTest {
         assertEquals("a red fox", img.alt)
         assertTrue(img.url.startsWith("data:image/png;base64,"))
     }
+
+    @Test
+    fun underlineMacroAndHtmlTagApplyUnderlineWhilePreservingMathAndSubSup() {
+        val plain = org.bindx.runtime.common.ui.MathSymbolFormatter.parseInlineMarkdownWithMath(
+            "See \\underline{important} and \\underline{x_{12}} and <u>html</u>",
+            Color.White,
+        )
+        assertEquals("See important and x₁₂ and html", plain.text)
+        assertFalse(plain.text.contains("\\underline"))
+        assertFalse(plain.text.contains("<u>"))
+        val underlinedText = plain.spanStyles
+            .filter { it.item.textDecoration == androidx.compose.ui.text.style.TextDecoration.Underline }
+            .map { plain.text.substring(it.start, it.end) }
+        assertTrue(underlinedText.contains("important"))
+        assertTrue(underlinedText.contains("x₁₂"))
+        assertTrue(underlinedText.contains("html"))
+
+        val mathInline = org.bindx.runtime.common.ui.MathSymbolFormatter.parseInlineMarkdownWithMath(
+            "\$\\underline{x_{12}} + \\underline{y^2}\$",
+            Color.White,
+        )
+        assertEquals("x₁₂ + y²", mathInline.text)
+        val mathUnderlined = mathInline.spanStyles
+            .filter { it.item.textDecoration == androidx.compose.ui.text.style.TextDecoration.Underline }
+            .map { mathInline.text.substring(it.start, it.end) }
+        assertTrue(mathUnderlined.contains("x₁₂"))
+        assertTrue(mathUnderlined.contains("y²"))
+
+        val mathBlock = org.bindx.runtime.common.ui.MathSymbolFormatter.formatMathBlock("\\underline{e^{i\\pi}}")
+        assertEquals("eiπ", mathBlock.text)
+        assertTrue(
+            mathBlock.spanStyles.any {
+                it.item.textDecoration == androidx.compose.ui.text.style.TextDecoration.Underline &&
+                    mathBlock.text.substring(it.start, it.end) == "eiπ"
+            },
+        )
+        assertTrue(
+            mathBlock.spanStyles.any {
+                it.item.baselineShift == androidx.compose.ui.text.style.BaselineShift.Superscript
+            },
+        )
+
+        val subSup = org.bindx.runtime.common.ui.MathSymbolFormatter.parseInlineMarkdownWithMath(
+            "min<sub>int</sub> and x<sup>2</sup>",
+            Color.White,
+        )
+        assertEquals("minint and x2", subSup.text)
+        assertTrue(
+            subSup.spanStyles.any {
+                it.item.baselineShift == androidx.compose.ui.text.style.BaselineShift.Subscript &&
+                    subSup.text.substring(it.start, it.end) == "int"
+            },
+        )
+        assertTrue(
+            subSup.spanStyles.any {
+                it.item.baselineShift == androidx.compose.ui.text.style.BaselineShift.Superscript &&
+                    subSup.text.substring(it.start, it.end) == "2"
+            },
+        )
+    }
 }

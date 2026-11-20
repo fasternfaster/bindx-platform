@@ -1,6 +1,7 @@
 package org.bindx.runtime.common.audio
 
 import java.util.Locale
+import org.bindx.runtime.common.ui.MathSymbolFormatter
 import org.bindx.runtime.common.ui.TtsRuleOptions
 
 /**
@@ -25,6 +26,8 @@ object SpeechTextSanitizer {
             RegexOption.IGNORE_CASE,
         )
     private val htmlComment = Regex("""<!--[\s\S]*?-->""")
+    private val subSupTags = Regex("""</?(?:sub|sup)\b[^>]*>""", RegexOption.IGNORE_CASE)
+    private val underlineHtmlTags = Regex("""</?u\b[^>]*>""", RegexOption.IGNORE_CASE)
     private val dataUri = Regex("""data:image/[A-Za-z0-9+/=;,._\-]+""")
     private val codeFence = Regex("```[\\s\\S]*?```")
     private val inlineCode = Regex("`([^`]+)`")
@@ -39,7 +42,7 @@ object SpeechTextSanitizer {
 
     // Semantic LaTeX unwrapping
     private val latexTextWrappers =
-        Regex("""\\(?:text|mathrm|mathbf|mathit|textbf|textit)\{([^{}]+)\}""")
+        Regex("""\\(?:text|mathrm|mathbf|mathit|textbf|textit|underline)(?![a-zA-Z])""")
     private val latexFrac = Regex("""\\frac\{([^{}]+)\}\{([^{}]+)\}""")
     private val latexSqrt = Regex("""\\sqrt\{([^{}]+)\}""")
     private val mathBlockDelim = Regex("""\$\$""")
@@ -207,12 +210,31 @@ object SpeechTextSanitizer {
     private val multiSpace = Regex("\\s{2,}")
     private val sentenceSplit = Regex("(?<=[.!?])\\s+|\\r?\\n+")
 
+    private fun unwrapLatexTextWrappers(text: String): String {
+        var s = text
+        var searchFrom = 0
+        while (true) {
+            val match = latexTextWrappers.find(s, searchFrom) ?: break
+            val braces = MathSymbolFormatter.extractBalancedBraces(s, match.range.last + 1)
+            if (braces == null) {
+                searchFrom = match.range.last + 1
+                continue
+            }
+            val (inner, endIdx) = braces
+            val unwrappedInner = unwrapLatexTextWrappers(inner)
+            val replacement = " $unwrappedInner "
+            s = s.substring(0, match.range.first) + replacement + s.substring(endIdx)
+            searchFrom = match.range.first + replacement.length
+        }
+        return s
+    }
+
     internal fun sanitizeMathContent(content: String): String {
         var m = content
         var prev: String
         do {
             prev = m
-            m = latexTextWrappers.replace(m, " $1 ")
+            m = unwrapLatexTextWrappers(m)
             m = latexFrac.replace(m, " $1 over $2 ")
             m = latexSqrt.replace(m, " square root of $1 ")
         } while (m != prev)
@@ -292,6 +314,8 @@ object SpeechTextSanitizer {
         s = thinkBlockUnclosed.replace(s, " ")
         s = thinkTagFragments.replace(s, " ")
         s = htmlComment.replace(s, " ")
+        s = subSupTags.replace(s, " ")
+        s = underlineHtmlTags.replace(s, "")
         s = dataUri.replace(s, " ")
         s = codeFence.replace(s, " ")
         s = imageMd.replace(s, " ")
@@ -349,7 +373,7 @@ object SpeechTextSanitizer {
             var prev: String
             do {
                 prev = s
-                s = latexTextWrappers.replace(s, " $1 ")
+                s = unwrapLatexTextWrappers(s)
                 s = latexFrac.replace(s, " $1 over $2 ")
                 s = latexSqrt.replace(s, " square root of $1 ")
             } while (s != prev)

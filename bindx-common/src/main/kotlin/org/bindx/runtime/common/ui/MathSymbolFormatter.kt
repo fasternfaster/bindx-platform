@@ -217,6 +217,11 @@ object MathSymbolFormatter {
     private val bracedSubscriptRegex = Regex("""_\{([^{}]*)\}""")
     private val subscriptRegex = Regex("""(?<=[A-Za-z0-9\])}])_([0-9a-zα-ω+\-()=]+)""")
     private val chemicalSubscriptRegex = Regex("""(?<=[A-Z][a-z]?)_([0-9]+)""")
+    private val underlinePrefixRegex = Regex("""\\underline(?![a-zA-Z])""")
+    private val inlineHtmlOpenTagRegex = Regex("""<(u|sup|sub)>""", RegexOption.IGNORE_CASE)
+    private val inlineMarkdownRegex = Regex(
+        """(\$\$([\s\S]+?)\$\$)|(\\\[([\s\S]+?)\\\])|(\\\(([\s\S]+?)\\\))|(\$(?!\s)([^\$\n]+?)(?<!\s)\$)|(\*\*([^*]+)\*\*)|(\*([^*]+)\*)|(`([^`]+)`)|(<sup>([^<]+)</sup>)|(<sub>([^<]+)</sub>)|(\\times(?![a-zA-Z])|\\approx(?![a-zA-Z])|\\cdot(?![a-zA-Z])|\\neq(?![a-zA-Z])|\\leq(?![a-zA-Z])|\\geq(?![a-zA-Z])|\\pm(?![a-zA-Z])|\\mp(?![a-zA-Z])|\\sqrt(?![a-zA-Z])|\\frac(?![a-zA-Z])|\\sum(?![a-zA-Z])|\\int(?![a-zA-Z])|\\alpha(?![a-zA-Z])|\\beta(?![a-zA-Z])|\\gamma(?![a-zA-Z])|\\pi(?![a-zA-Z])|\\degree(?![a-zA-Z]))|(\[([^\]\n]+)\]\((https?://[^)\s]+)\))""",
+    )
 
     /**
      * Extracts balanced curly braces `{...}` starting at [startIndex] (skipping any leading whitespace).
@@ -378,6 +383,29 @@ object MathSymbolFormatter {
         return s
     }
 
+    private fun formatUnderlines(
+        text: String,
+        math: Boolean,
+    ): String {
+        var s = text
+        var searchFrom = 0
+        while (true) {
+            val match = underlinePrefixRegex.find(s, searchFrom) ?: break
+            val startIdx = match.range.first
+            val braces = extractBalancedBraces(s, match.range.last + 1)
+            if (braces == null) {
+                searchFrom = match.range.last + 1
+                continue
+            }
+            val (innerRaw, endIdx) = braces
+            val innerFormatted = formatSymbols(innerRaw, math = math)
+            val replacement = "<u>$innerFormatted</u>"
+            s = s.substring(0, startIdx) + replacement + s.substring(endIdx)
+            searchFrom = startIdx + replacement.length
+        }
+        return s
+    }
+
     private fun formatEnvironments(input: String): String {
         val envRegex = Regex("""\\begin\{([a-zA-Z*]+)\}(?:\{[^{}]*\})?([\s\S]*?)\\end\{\1\}""")
         return envRegex.replace(input) { match ->
@@ -456,6 +484,9 @@ object MathSymbolFormatter {
         // 4. Binomial coefficients (\binom{n}{k})
         s = formatBinomials(s)
 
+        // 4b. Underlined spans (\underline{...}) with balanced braces
+        s = formatUnderlines(s, math = math)
+
         // 5. Blackboard bold: \mathbb{R} -> ℝ
         s = Regex("""\\mathbb\{([A-Za-z0-9])\}""").replace(s) { match ->
             val ch = match.groupValues[1].firstOrNull() ?: ' '
@@ -522,23 +553,97 @@ object MathSymbolFormatter {
         return s
     }
 
+    private data class InlineTagMatch(
+        val tag: String,
+        val openStart: Int,
+        val openEnd: Int,
+        val closeStart: Int,
+        val closeEnd: Int,
+    )
+
+    private fun findNextBalancedInlineTag(
+        text: String,
+        startIndex: Int = 0,
+        onlyTag: String? = null,
+    ): InlineTagMatch? {
+        var searchFrom = startIndex
+        while (searchFrom < text.length) {
+            val openMatch = inlineHtmlOpenTagRegex.find(text, searchFrom) ?: return null
+            val tag = openMatch.groupValues[1].lowercase()
+            if (onlyTag != null && tag != onlyTag) {
+                searchFrom = openMatch.range.last + 1
+                continue
+            }
+            val tagPairRegex = Regex("""<(/?)$tag>""", RegexOption.IGNORE_CASE)
+            var depth = 1
+            var scanFrom = openMatch.range.last + 1
+            while (true) {
+                val next = tagPairRegex.find(text, scanFrom) ?: break
+                if (next.groupValues[1].isEmpty()) {
+                    depth++
+                } else {
+                    depth--
+                    if (depth == 0) {
+                        return InlineTagMatch(
+                            tag = tag,
+                            openStart = openMatch.range.first,
+                            openEnd = openMatch.range.last + 1,
+                            closeStart = next.range.first,
+                            closeEnd = next.range.last + 1,
+                        )
+                    }
+                }
+                scanFrom = next.range.last + 1
+            }
+            searchFrom = openMatch.range.last + 1
+        }
+        return null
+    }
+
+    private fun findFirstUnderlineMacro(
+        text: String,
+        startIndex: Int,
+    ): Triple<Int, String, Int>? {
+        var searchFrom = startIndex
+        while (searchFrom < text.length) {
+            val match = underlinePrefixRegex.find(text, searchFrom) ?: return null
+            val braces = extractBalancedBraces(text, match.range.last + 1)
+            if (braces != null) {
+                return Triple(match.range.first, braces.first, braces.second)
+            }
+            searchFrom = match.range.last + 1
+        }
+        return null
+    }
+
     private fun AnnotatedString.Builder.appendFormattedWithSubSuper(content: String) {
-        val tagRegex = Regex("""(<sup>([^<]+)</sup>)|(<sub>([^<]+)</sub>)""")
         var cursor = 0
-        for (m in tagRegex.findAll(content)) {
-            if (m.range.first > cursor) {
-                append(content.substring(cursor, m.range.first))
+        while (cursor < content.length) {
+            val tagMatch = findNextBalancedInlineTag(content, cursor) ?: break
+            if (tagMatch.openStart > cursor) {
+                append(content.substring(cursor, tagMatch.openStart))
             }
-            if (m.value.startsWith("<sup>")) {
-                pushStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.75.em))
-                append(formatSymbols(m.groupValues[2], math = true))
-                pop()
-            } else if (m.value.startsWith("<sub>")) {
-                pushStyle(SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.75.em))
-                append(formatSymbols(m.groupValues[4], math = true))
-                pop()
+            val inner = content.substring(tagMatch.openEnd, tagMatch.closeStart)
+            when (tagMatch.tag) {
+                "u" -> {
+                    pushStyle(SpanStyle(textDecoration = TextDecoration.Underline))
+                    appendFormattedWithSubSuper(inner)
+                    pop()
+                }
+
+                "sup" -> {
+                    pushStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.75.em))
+                    appendFormattedWithSubSuper(formatSymbols(inner, math = true))
+                    pop()
+                }
+
+                "sub" -> {
+                    pushStyle(SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.75.em))
+                    appendFormattedWithSubSuper(formatSymbols(inner, math = true))
+                    pop()
+                }
             }
-            cursor = m.range.last + 1
+            cursor = tagMatch.closeEnd
         }
         if (cursor < content.length) {
             append(content.substring(cursor))
@@ -546,34 +651,62 @@ object MathSymbolFormatter {
     }
 
     /**
-     * Parses inline markdown and math delimiters ($...$, $$...$$, \(...\), \[...\], **bold**, *italic*, `code`, <sup>...</sup>, <sub>...</sub>, [text](https://url))
+     * Parses inline markdown and math delimiters ($...$, $$...$$, \(...\), \[...\], **bold**, *italic*, `code`, <sup>...</sup>, <sub>...</sub>, <u>...</u>, \underline{...}, [text](https://url))
      * into an [AnnotatedString] styled for dark UI.
      */
     fun parseInlineMarkdownWithMath(text: String, defaultColor: Color): AnnotatedString = buildAnnotatedString {
         var cursor = 0
-        // Match patterns in priority order:
-        // 1. $$block math$$
-        // 2. \[block math\]
-        // 3. \(inline math\)
-        // 4. $inline math$
-        // 5. **bold**
-        // 6. *italic*
-        // 7. `code`
-        // 8. <sup>superscript</sup>
-        // 9. <sub>subscript</sub>
-        // 10. Lone symbol macros
-        val regex = Regex(
-            """(\$\$([\s\S]+?)\$\$)|(\\\[([\s\S]+?)\\\])|(\\\(([\s\S]+?)\\\))|(\$(?!\s)([^\$\n]+?)(?<!\s)\$)|(\*\*([^*]+)\*\*)|(\*([^*]+)\*)|(`([^`]+)`)|(<sup>([^<]+)</sup>)|(<sub>([^<]+)</sub>)|(\\times(?![a-zA-Z])|\\approx(?![a-zA-Z])|\\cdot(?![a-zA-Z])|\\neq(?![a-zA-Z])|\\leq(?![a-zA-Z])|\\geq(?![a-zA-Z])|\\pm(?![a-zA-Z])|\\mp(?![a-zA-Z])|\\sqrt(?![a-zA-Z])|\\frac(?![a-zA-Z])|\\sum(?![a-zA-Z])|\\int(?![a-zA-Z])|\\alpha(?![a-zA-Z])|\\beta(?![a-zA-Z])|\\gamma(?![a-zA-Z])|\\pi(?![a-zA-Z])|\\degree(?![a-zA-Z]))|(\[([^\]\n]+)\]\((https?://[^)\s]+)\))""",
-        )
-        val matches = regex.findAll(text)
+        while (cursor < text.length) {
+            val regexMatch = inlineMarkdownRegex.find(text, cursor)
+            val underlineMacro = findFirstUnderlineMacro(text, cursor)
+            val inlineTag = findNextBalancedInlineTag(text, cursor)
 
-        for (match in matches) {
-            val range = match.range
-            if (range.first > cursor) {
-                val plainChunk = text.substring(cursor, range.first)
+            val nextStart = listOfNotNull(
+                regexMatch?.range?.first,
+                underlineMacro?.first,
+                inlineTag?.openStart,
+            ).minOrNull() ?: break
+
+            if (nextStart > cursor) {
+                val plainChunk = text.substring(cursor, nextStart)
                 appendFormattedWithSubSuper(formatSymbols(plainChunk))
             }
 
+            if (underlineMacro != null && underlineMacro.first == nextStart) {
+                pushStyle(SpanStyle(textDecoration = TextDecoration.Underline))
+                append(parseInlineMarkdownWithMath(underlineMacro.second, defaultColor))
+                pop()
+                cursor = underlineMacro.third
+                continue
+            }
+
+            if (inlineTag != null && inlineTag.openStart == nextStart) {
+                val inner = text.substring(inlineTag.openEnd, inlineTag.closeStart)
+                when (inlineTag.tag) {
+                    "u" -> {
+                        pushStyle(SpanStyle(textDecoration = TextDecoration.Underline))
+                        append(parseInlineMarkdownWithMath(inner, defaultColor))
+                        pop()
+                    }
+
+                    "sup" -> {
+                        pushStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.75.em))
+                        appendFormattedWithSubSuper(formatSymbols(inner, math = true))
+                        pop()
+                    }
+
+                    "sub" -> {
+                        pushStyle(SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.75.em))
+                        appendFormattedWithSubSuper(formatSymbols(inner, math = true))
+                        pop()
+                    }
+                }
+                cursor = inlineTag.closeEnd
+                continue
+            }
+
+            val match = regexMatch!!
+            val range = match.range
             val v = match.value
             when {
                 // $$block math$$
@@ -675,7 +808,7 @@ object MathSymbolFormatter {
                 v.startsWith("<sup>") && v.endsWith("</sup>") -> {
                     val inner = match.groupValues[16]
                     pushStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.75.em))
-                    append(formatSymbols(inner, math = true))
+                    appendFormattedWithSubSuper(formatSymbols(inner, math = true))
                     pop()
                 }
 
@@ -683,7 +816,7 @@ object MathSymbolFormatter {
                 v.startsWith("<sub>") && v.endsWith("</sub>") -> {
                     val inner = match.groupValues[18]
                     pushStyle(SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.75.em))
-                    append(formatSymbols(inner, math = true))
+                    appendFormattedWithSubSuper(formatSymbols(inner, math = true))
                     pop()
                 }
 
