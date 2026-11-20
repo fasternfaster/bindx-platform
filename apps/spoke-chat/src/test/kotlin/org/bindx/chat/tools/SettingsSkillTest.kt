@@ -140,7 +140,7 @@ class SettingsSkillTest {
         assertEquals(SpokeSkills.SETTINGS_FUNCTION_NAME, settings.functionName)
         assertEquals(SkillKind.SETTINGS, settings.kind)
         assertFalse(settings.enabled)
-        assertEquals(2, prefs.getInt(SpokeSkills.PREFS_KEY_SEED_VERSION, 0))
+        assertEquals(SpokeSkills.CURRENT_SEED_VERSION, prefs.getInt(SpokeSkills.PREFS_KEY_SEED_VERSION, 0))
 
         // Default off: only bindx_guide is offered when master is on.
         assertEquals(
@@ -209,7 +209,7 @@ class SettingsSkillTest {
         }
         val upgraded = SpokeSkills.read(upgradePrefs)
         assertEquals(listOf(SpokeSkills.SETTINGS_SKILL_ID), upgraded.map { it.id })
-        assertEquals(2, upgradePrefs.getInt(SpokeSkills.PREFS_KEY_SEED_VERSION, 0))
+        assertEquals(SpokeSkills.CURRENT_SEED_VERSION, upgradePrefs.getInt(SpokeSkills.PREFS_KEY_SEED_VERSION, 0))
     }
 
     @Test

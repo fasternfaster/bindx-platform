@@ -485,4 +485,130 @@ class SpokeSkillsCrudTest {
         assertTrue(requests[1].chatMessagesJson!!.contains(skillBody))
         assertEquals("- First\n- Second\n- Third", ai.text)
     }
+
+    @Test
+    fun parseMarkdownSkillHandlesFrontmatterMultilineAndFallbacks() {
+        val bundled = SpokeSkills.loadBundledGuideParsed()
+        assertEquals("BindX Guide", bundled.name)
+        assertTrue(bundled.description.contains("Call this tool whenever the user asks about this app"))
+        assertFalse(bundled.body.startsWith("---"))
+        assertTrue(bundled.body.startsWith("# Spoke Chat and BindX User Guide"))
+
+        val multilineYaml = """
+            ---
+            name: "Code Review"
+            description: >
+              Checks Kotlin changes for style,
+              safety, and test coverage.
+            ---
+
+            # Code Review Checklist
+
+            Verify edge cases and unit tests.
+        """.trimIndent()
+        val parsedMulti = SpokeSkills.parseMarkdownSkill(multilineYaml)
+        assertEquals("Code Review", parsedMulti.name)
+        assertEquals("Checks Kotlin changes for style, safety, and test coverage.", parsedMulti.description)
+        assertTrue(parsedMulti.body.startsWith("# Code Review Checklist"))
+
+        val noFrontmatter = """
+            # Release Notes Helper
+
+            Summarize user-facing changes in plain language
+            across one or more sentences.
+        """.trimIndent()
+        val parsedPlainNoFile = SpokeSkills.parseMarkdownSkill(noFrontmatter)
+        assertEquals("Release Notes Helper", parsedPlainNoFile.name)
+        assertEquals("Summarize user-facing changes in plain language across one or more sentences.", parsedPlainNoFile.description)
+        assertTrue(parsedPlainNoFile.missingFields.isEmpty())
+
+        val noHeadingOrFrontmatter = "Always format output as a Markdown table."
+        val parsedFromFileStem = SpokeSkills.parseMarkdownSkill(noHeadingOrFrontmatter, fileName = "table_formatter.md")
+        assertEquals("Table Formatter", parsedFromFileStem.name)
+        assertEquals("Always format output as a Markdown table.", parsedFromFileStem.description)
+        assertTrue(parsedFromFileStem.missingFields.isEmpty())
+
+        val formatted = SpokeSkills.formatMarkdownSkill(
+            name = parsedPlainNoFile.name,
+            description = parsedPlainNoFile.description,
+            body = parsedPlainNoFile.body,
+        )
+        assertTrue(formatted.startsWith("---\nname: Release Notes Helper\ndescription: Summarize user-facing changes"))
+        val reparsed = SpokeSkills.parseMarkdownSkill(formatted)
+        assertEquals(parsedPlainNoFile, reparsed)
+    }
+
+    @Test
+    fun importFolderSkillsAutoImportsAllMarkdownFilesDisabledAndTracksFilenames() {
+        val prefs = FakeSharedPreferences()
+        val initial = SpokeSkills.read(prefs)
+
+        val folderFiles = listOf(
+            SpokeSkills.FolderSkillFile(
+                fileName = "alpha_style.md",
+                content = """
+                    ---
+                    name: Alpha Style
+                    description: Write in crisp bullet points.
+                    ---
+
+                    # Alpha Rules
+                    Keep sentences under twenty words.
+                """.trimIndent(),
+            ),
+            SpokeSkills.FolderSkillFile(
+                fileName = "plain_note.md",
+                content = """
+                    # Plain Note
+
+                    Fallback description from the first paragraph.
+                """.trimIndent(),
+            ),
+            SpokeSkills.FolderSkillFile(
+                fileName = "ignored.txt",
+                content = "Not a markdown skill",
+            ),
+        )
+
+        val imported = SpokeSkills.importFolderSkills(initial, folderFiles)
+        assertEquals(initial.size + 2, imported.size)
+
+        val alpha = imported.first { it.folderFileName == "alpha_style.md" }
+        assertEquals("Alpha Style", alpha.name)
+        assertEquals("Write in crisp bullet points.", alpha.description)
+        assertEquals("# Alpha Rules\nKeep sentences under twenty words.", alpha.body)
+        assertFalse(alpha.enabled)
+        assertEquals(SkillKind.CUSTOM, alpha.kind)
+
+        val plain = imported.first { it.folderFileName == "plain_note.md" }
+        assertEquals("Plain Note", plain.name)
+        assertEquals("Fallback description from the first paragraph.", plain.description)
+        assertFalse(plain.enabled)
+        assertEquals("plain_note.md", SpokeSkills.targetFolderFileName(plain))
+
+        // Re-importing the folder updates existing skills in place without duplicating them and keeps them disabled.
+        val enabledAndEdited = SpokeSkills.toggleSkill(imported, alpha.id, enabled = true)
+        val updatedFiles = listOf(
+            SpokeSkills.FolderSkillFile(
+                fileName = "alpha_style.md",
+                content = SpokeSkills.formatMarkdownSkill(
+                    name = "Alpha Style v2",
+                    description = "Updated folder description",
+                    body = "Updated folder body.",
+                ),
+            ),
+        )
+        val reimported = SpokeSkills.importFolderSkills(enabledAndEdited, updatedFiles)
+        assertEquals(imported.size, reimported.size)
+        val alphaAfter = reimported.first { it.id == alpha.id }
+        assertEquals("Alpha Style v2", alphaAfter.name)
+        assertEquals("Updated folder description", alphaAfter.description)
+        assertEquals("Updated folder body.", alphaAfter.body)
+        assertEquals("alpha_style.md", alphaAfter.folderFileName)
+        assertFalse(alphaAfter.enabled)
+
+        SpokeSkills.write(prefs, reimported)
+        val reloaded = SpokeSkills.read(prefs)
+        assertEquals("alpha_style.md", reloaded.first { it.id == alpha.id }.folderFileName)
+    }
 }

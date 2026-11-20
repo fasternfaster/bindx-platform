@@ -1,3 +1,8 @@
+---
+name: BindX Guide
+description: Call this tool whenever the user asks about this app, what you can do, your capabilities, features, settings, or how Spoke Chat and BindX work. Returns the bundled user guide.
+---
+
 # Spoke Chat and BindX User Guide
 
 ## Spoke Chat

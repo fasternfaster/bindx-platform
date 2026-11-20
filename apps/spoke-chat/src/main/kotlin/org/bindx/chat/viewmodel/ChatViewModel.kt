@@ -1467,17 +1467,38 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         skills = next
     }
 
-    fun addSkill(name: String, description: String, body: String): Result<Unit> =
-        SpokeSkills.addCustomSkill(skills, name, description, body).map { next ->
+    fun addSkill(
+        name: String,
+        description: String,
+        body: String,
+        enabled: Boolean = true,
+        folderFileName: String? = null,
+    ): Result<SpokeSkill> =
+        SpokeSkills.addCustomSkill(skills, name, description, body, enabled, folderFileName).map { next ->
             SpokeSkills.write(prefs, next)
             skills = next
+            next.last()
         }
 
-    fun editSkill(id: String, name: String, description: String, body: String): Result<Unit> =
-        SpokeSkills.updateSkill(skills, id, name, description, body).map { next ->
+    fun editSkill(
+        id: String,
+        name: String,
+        description: String,
+        body: String,
+        folderFileName: String? = null,
+    ): Result<SpokeSkill> =
+        SpokeSkills.updateSkill(skills, id, name, description, body, folderFileName).map { next ->
             SpokeSkills.write(prefs, next)
             skills = next
+            next.first { it.id == id }
         }
+
+    internal fun importFolderSkills(files: List<SpokeSkills.FolderSkillFile>): List<SpokeSkill> {
+        val next = SpokeSkills.importFolderSkills(skills, files)
+        SpokeSkills.write(prefs, next)
+        skills = next
+        return next
+    }
 
     fun removeSkill(id: String) {
         val next = SpokeSkills.removeSkill(skills, id)

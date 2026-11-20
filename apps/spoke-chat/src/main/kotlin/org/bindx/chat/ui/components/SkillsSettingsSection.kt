@@ -56,7 +56,10 @@ import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 private sealed interface SkillEditorState {
     data object Add : SkillEditorState
-    data class Import(val parsed: SpokeSkills.ParsedMarkdownSkill) : SkillEditorState
+    data class Import(
+        val parsed: SpokeSkills.ParsedMarkdownSkill,
+        val sourceFileName: String? = null,
+    ) : SkillEditorState
     data class Edit(val skill: SpokeSkill) : SkillEditorState
 }
 
@@ -69,8 +72,9 @@ internal fun SkillsSettingsSection(
     skills: List<SpokeSkill>,
     toolsMasterOn: Boolean,
     onToggleSkill: (String, Boolean) -> Unit,
-    onAddSkill: (String, String, String) -> Result<Unit>,
-    onEditSkill: (String, String, String, String) -> Result<Unit>,
+    onAddSkill: (String, String, String, String?) -> Result<SpokeSkill>,
+    onEditSkill: (String, String, String, String, String?) -> Result<SpokeSkill>,
+    onImportFolderSkills: (List<SpokeSkills.FolderSkillFile>) -> List<SpokeSkill>,
     onRemoveSkill: (String) -> Unit,
 ) {
     var editorState by remember { mutableStateOf<SkillEditorState?>(null) }
@@ -83,12 +87,17 @@ internal fun SkillsSettingsSection(
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         runCatching {
-            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+            val fileName = DocumentFile.fromSingleUri(context, uri)?.name ?: uri.lastPathSegment
+            val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
                 it.readText()
             } ?: error("Could not read file.")
-        }.onSuccess { raw ->
+            fileName to raw
+        }.onSuccess { (fileName, raw) ->
             importError = null
-            editorState = SkillEditorState.Import(SpokeSkills.parseMarkdownSkill(raw))
+            editorState = SkillEditorState.Import(
+                parsed = SpokeSkills.parseMarkdownSkill(raw, fileName = fileName),
+                sourceFileName = fileName,
+            )
         }.onFailure { err ->
             importError = err.message ?: "Could not read markdown file."
         }
@@ -97,7 +106,21 @@ internal fun SkillsSettingsSection(
     var skillsTreeUri by remember {
         mutableStateOf(safPrefs.getString("skills_saf_tree_uri", null)?.let(Uri::parse))
     }
-    var showFolderPicker by remember { mutableStateOf(false) }
+
+    fun syncFromSafFolder(treeUri: Uri) {
+        runCatching {
+            val files = readAllSkillsFromSafFolder(context, treeUri)
+            onImportFolderSkills(files)
+            importError = if (files.isEmpty()) {
+                "No .md files found in the selected folder."
+            } else {
+                null
+            }
+        }.onFailure { err ->
+            importError = err.message ?: "Could not read skills folder."
+        }
+    }
+
     val folderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri: Uri? ->
@@ -110,7 +133,7 @@ internal fun SkillsSettingsSection(
         }
         safPrefs.edit().putString("skills_saf_tree_uri", uri.toString()).apply()
         skillsTreeUri = uri
-        importError = null
+        syncFromSafFolder(uri)
     }
 
     Column(
@@ -183,13 +206,17 @@ internal fun SkillsSettingsSection(
                     )
                 }
                 if (skillsTreeUri != null) {
-                    TextButton(onClick = { showFolderPicker = true }) {
-                        Text("Import", color = Color(0xFF64B5F6), fontSize = 12.sp)
+                    TextButton(onClick = { skillsTreeUri?.let(::syncFromSafFolder) }) {
+                        Text("Sync", color = Color(0xFF64B5F6), fontSize = 12.sp)
+                    }
+                    TextButton(onClick = { folderLauncher.launch(skillsTreeUri) }) {
+                        Text("Change", color = Color(0xFF64B5F6), fontSize = 12.sp)
                     }
                     TextButton(
                         onClick = {
                             safPrefs.edit().remove("skills_saf_tree_uri").apply()
                             skillsTreeUri = null
+                            importError = null
                         },
                     ) {
                         Text("Clear", color = Color(0xFFB0BEC5), fontSize = 12.sp)
@@ -263,81 +290,65 @@ internal fun SkillsSettingsSection(
         )
     }
 
-    if (showFolderPicker && skillsTreeUri != null) {
-        val mdFiles = remember(skillsTreeUri) {
-            DocumentFile.fromTreeUri(context, skillsTreeUri!!)?.listFiles()
-                ?.filter { it.isFile && (it.name?.endsWith(".md", ignoreCase = true) == true) }
-                ?.sortedBy { it.name?.lowercase() }
-                ?: emptyList()
-        }
-        AlertDialog(
-            onDismissRequest = { showFolderPicker = false },
-            containerColor = Color(0xFF1B1E23),
-            title = {
-                Text("Import from Skills folder", color = Color.White, fontWeight = FontWeight.Bold)
-            },
-            text = {
-                if (mdFiles.isEmpty()) {
-                    Text("No .md files found in this folder.", color = Color(0xFFB0BEC5), fontSize = 13.sp)
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        mdFiles.forEach { file ->
-                            TextButton(
-                                onClick = {
-                                    showFolderPicker = false
-                                    runCatching {
-                                        context.contentResolver.openInputStream(file.uri)
-                                            ?.bufferedReader(Charsets.UTF_8)
-                                            ?.use { it.readText() }
-                                            ?: error("Could not read ${file.name}.")
-                                    }.onSuccess { raw ->
-                                        importError = null
-                                        editorState = SkillEditorState.Import(SpokeSkills.parseMarkdownSkill(raw))
-                                    }.onFailure { err ->
-                                        importError = err.message ?: "Could not read ${file.name}."
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    text = file.name ?: "skill.md",
-                                    color = Color(0xFF64B5F6),
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showFolderPicker = false }) {
-                    Text("Close", color = Color(0xFFB0BEC5))
-                }
-            },
-        )
-    }
-
     val currentEditor = editorState
     if (currentEditor != null) {
         val editingSkill = (currentEditor as? SkillEditorState.Edit)?.skill
-        val importedParsed = (currentEditor as? SkillEditorState.Import)?.parsed
+        val importState = currentEditor as? SkillEditorState.Import
+        val importedParsed = importState?.parsed
         SkillEditorDialog(
             editorKey = currentEditor,
             initialSkill = editingSkill,
             initialParsed = importedParsed,
             onDismiss = { editorState = null },
             onSave = { name, description, body ->
-                if (editingSkill == null) {
-                    onAddSkill(name, description, body)
-                } else if (editingSkill.kind != SkillKind.CUSTOM) {
-                    onAddSkill(name, description, body).onSuccess {
-                        onToggleSkill(editingSkill.id, false)
-                        skillsTreeUri?.let { treeUri ->
-                            writeSkillToSafFolder(context, treeUri, name, description, body)
+                val activeTreeUri = skillsTreeUri
+                when {
+                    editingSkill == null -> {
+                        val preferredFileName = importState?.sourceFileName?.takeIf {
+                            it.endsWith(".md", ignoreCase = true)
+                        } ?: if (activeTreeUri != null) {
+                            "${SpokeSkills.normalizeFunctionName(name).ifBlank { "custom_skill" }}.md"
+                        } else {
+                            null
+                        }
+                        onAddSkill(name, description, body, preferredFileName).map { created ->
+                            if (activeTreeUri != null) {
+                                writeSkillToSafFolder(context, activeTreeUri, created)
+                            }
                         }
                     }
-                } else {
-                    onEditSkill(editingSkill.id, name, description, body)
+
+                    editingSkill.kind != SkillKind.CUSTOM -> {
+                        val preferredFileName = if (activeTreeUri != null) {
+                            "${SpokeSkills.normalizeFunctionName(name).ifBlank { "custom_skill" }}.md"
+                        } else {
+                            null
+                        }
+                        onAddSkill(name, description, body, preferredFileName).map { created ->
+                            onToggleSkill(editingSkill.id, false)
+                            if (activeTreeUri != null) {
+                                writeSkillToSafFolder(context, activeTreeUri, created)
+                            }
+                        }
+                    }
+
+                    else -> {
+                        val targetFileName = editingSkill.folderFileName ?: if (activeTreeUri != null) {
+                            SpokeSkills.targetFolderFileName(editingSkill.copy(name = name))
+                        } else {
+                            null
+                        }
+                        onEditSkill(editingSkill.id, name, description, body, targetFileName).map { updated ->
+                            if (activeTreeUri != null) {
+                                writeSkillToSafFolder(
+                                    context = context,
+                                    treeUri = activeTreeUri,
+                                    skill = updated,
+                                    previousFileName = editingSkill.folderFileName,
+                                )
+                            }
+                        }
+                    }
                 }
             },
         )
@@ -356,8 +367,14 @@ internal fun SkillsSettingsSection(
                 )
             },
             text = {
+                val hasFolderFile = skillsTreeUri != null &&
+                    (deleteTarget.folderFileName != null || deleteTarget.kind == SkillKind.CUSTOM)
                 Text(
-                    text = "This removes the skill from Spoke Chat settings.",
+                    text = if (hasFolderFile) {
+                        "This removes the skill from Spoke Chat settings and deletes its markdown file from the Skills folder."
+                    } else {
+                        "This removes the skill from Spoke Chat settings."
+                    },
                     color = Color(0xFFDDDDDD),
                     fontSize = 14.sp,
                 )
@@ -365,6 +382,9 @@ internal fun SkillsSettingsSection(
             confirmButton = {
                 TextButton(
                     onClick = {
+                        skillsTreeUri?.let { treeUri ->
+                            deleteSkillFromSafFolder(context, treeUri, deleteTarget)
+                        }
                         onRemoveSkill(deleteTarget.id)
                         pendingDelete = null
                     },
@@ -716,30 +736,77 @@ private fun MultiLineSkillField(
     }
 }
 
+private fun readAllSkillsFromSafFolder(
+    context: Context,
+    treeUri: Uri,
+): List<SpokeSkills.FolderSkillFile> {
+    val dir = DocumentFile.fromTreeUri(context, treeUri) ?: return emptyList()
+    val mdFiles = dir.listFiles()
+        .filter { it.isFile && (it.name?.endsWith(".md", ignoreCase = true) == true) }
+        .sortedBy { it.name?.lowercase() }
+    val out = ArrayList<SpokeSkills.FolderSkillFile>(mdFiles.size)
+    for (file in mdFiles) {
+        val fileName = file.name ?: continue
+        val content = runCatching {
+            context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                it.readText()
+            }
+        }.getOrNull() ?: continue
+        out.add(SpokeSkills.FolderSkillFile(fileName = fileName, content = content))
+    }
+    return out
+}
+
+private fun findFileIgnoreCase(dir: DocumentFile, fileName: String): DocumentFile? =
+    dir.findFile(fileName) ?: dir.listFiles().firstOrNull {
+        it.isFile && it.name.equals(fileName, ignoreCase = true)
+    }
+
 private fun writeSkillToSafFolder(
     context: Context,
     treeUri: Uri,
-    name: String,
-    description: String,
-    body: String,
+    skill: SpokeSkill,
+    previousFileName: String? = null,
 ) {
     runCatching {
         val dir = DocumentFile.fromTreeUri(context, treeUri) ?: return
-        val slug = SpokeSkills.normalizeFunctionName(name).ifBlank { "custom_skill" }
-        val fileName = "$slug.md"
-        dir.findFile(fileName)?.delete()
-        val doc = dir.createFile("text/markdown", fileName) ?: return
-        val content = buildString {
-            appendLine("---")
-            appendLine("name: $name")
-            appendLine("description: $description")
-            appendLine("---")
-            appendLine()
-            append(body.trim())
-            appendLine()
+        val targetFileName = SpokeSkills.targetFolderFileName(skill)
+        if (!previousFileName.isNullOrBlank() && !previousFileName.equals(targetFileName, ignoreCase = true)) {
+            findFileIgnoreCase(dir, previousFileName)?.delete()
         }
-        context.contentResolver.openOutputStream(doc.uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+        val doc = findFileIgnoreCase(dir, targetFileName)
+            ?: dir.createFile("text/markdown", targetFileName)
+            ?: dir.createFile("text/plain", targetFileName)
+            ?: return
+        val content = SpokeSkills.formatMarkdownSkill(
+            name = skill.name,
+            description = skill.description,
+            body = skill.body,
+        )
+        val out = context.contentResolver.openOutputStream(doc.uri, "wt")
+            ?: context.contentResolver.openOutputStream(doc.uri)
+            ?: return
+        out.bufferedWriter(Charsets.UTF_8).use {
             it.write(content)
+        }
+    }
+}
+
+private fun deleteSkillFromSafFolder(
+    context: Context,
+    treeUri: Uri,
+    skill: SpokeSkill,
+) {
+    runCatching {
+        val dir = DocumentFile.fromTreeUri(context, treeUri) ?: return
+        val candidates = buildSet {
+            skill.folderFileName?.takeIf { it.isNotBlank() }?.let(::add)
+            if (skill.kind == SkillKind.CUSTOM) {
+                add(SpokeSkills.targetFolderFileName(skill))
+            }
+        }
+        for (fileName in candidates) {
+            findFileIgnoreCase(dir, fileName)?.delete()
         }
     }
 }

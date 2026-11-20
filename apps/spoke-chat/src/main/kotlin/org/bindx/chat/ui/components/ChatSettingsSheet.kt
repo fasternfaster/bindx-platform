@@ -96,8 +96,9 @@ internal fun ChatSettingsSheet(
     documentsInChat: Boolean = false,
     skills: List<SpokeSkill> = emptyList(),
     onToggleSkill: (String, Boolean) -> Unit = { _, _ -> },
-    onAddSkill: (String, String, String) -> Result<Unit> = { _, _, _ -> Result.success(Unit) },
-    onEditSkill: (String, String, String, String) -> Result<Unit> = { _, _, _, _ -> Result.success(Unit) },
+    onAddSkill: (String, String, String, String?) -> Result<SpokeSkill> = { _, _, _, _ -> Result.failure(UnsupportedOperationException()) },
+    onEditSkill: (String, String, String, String, String?) -> Result<SpokeSkill> = { _, _, _, _, _ -> Result.failure(UnsupportedOperationException()) },
+    onImportFolderSkills: (List<org.bindx.chat.tools.SpokeSkills.FolderSkillFile>) -> List<SpokeSkill> = { emptyList() },
     onRemoveSkill: (String) -> Unit = {},
     mcpServers: List<McpServerConfig> = emptyList(),
     mcpStates: Map<String, McpServerState> = emptyMap(),
@@ -234,6 +235,7 @@ internal fun ChatSettingsSheet(
                         onToggleSkill = onToggleSkill,
                         onAddSkill = onAddSkill,
                         onEditSkill = onEditSkill,
+                        onImportFolderSkills = onImportFolderSkills,
                         onRemoveSkill = onRemoveSkill,
                     )
                 }

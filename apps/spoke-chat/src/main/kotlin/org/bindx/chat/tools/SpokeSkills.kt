@@ -21,6 +21,7 @@ data class SpokeSkill(
     val body: String,
     val kind: SkillKind,
     val enabled: Boolean,
+    val folderFileName: String? = null,
 )
 
 /**
@@ -31,8 +32,6 @@ internal object SpokeSkills {
     const val GUIDE_SKILL_ID = "builtin_guide"
     const val GUIDE_FUNCTION_NAME = "bindx_guide"
     const val GUIDE_SKILL_NAME = "BindX Guide"
-    const val GUIDE_SKILL_DESCRIPTION =
-        "Call this tool whenever the user asks about this app, what you can do, your capabilities, features, settings, or how Spoke Chat and BindX work. Returns the bundled user guide."
     const val SETTINGS_SKILL_ID = "builtin_settings"
     const val SETTINGS_FUNCTION_NAME = "spoke_settings"
     const val SETTINGS_SKILL_NAME = "Spoke Settings"
@@ -42,7 +41,7 @@ internal object SpokeSkills {
         "Reads and writes Spoke Chat settings only. Turning on Web access, location, or workspace folder always asks for user confirmation."
     const val PREFS_KEY_SKILLS = "spoke_skills_json"
     const val PREFS_KEY_SEED_VERSION = "spoke_skills_seed_version"
-    const val CURRENT_SEED_VERSION = 2
+    const val CURRENT_SEED_VERSION = 3
 
     private const val GUIDE_RESOURCE_PATH = "/skills/bindx_guide.md"
     private const val GUIDE_CLASSPATH = "skills/bindx_guide.md"
@@ -52,24 +51,35 @@ internal object SpokeSkills {
     private const val MAX_FUNCTION_NAME_LENGTH = 48
     private val VALID_FUNCTION_NAME = Regex("^[a-z][a-z0-9_]*$")
 
-    /** Loads the bundled Spoke Chat and BindX user guide text from app resources. */
-    fun loadBundledGuideText(): String {
+    /** Loads the raw bundled Spoke Chat and BindX user guide markdown (including frontmatter) from app resources. */
+    fun loadBundledGuideRaw(): String {
         val stream = SpokeSkills::class.java.getResourceAsStream(GUIDE_RESOURCE_PATH)
             ?: SpokeSkills::class.java.classLoader?.getResourceAsStream(GUIDE_CLASSPATH)
             ?: error("Bundled guide resource $GUIDE_RESOURCE_PATH is missing.")
         return stream.bufferedReader(Charsets.UTF_8).use { it.readText().trim() }
     }
 
+    /** Loads and parses the bundled Spoke Chat and BindX user guide markdown from app resources. */
+    fun loadBundledGuideParsed(): ParsedMarkdownSkill =
+        parseMarkdownSkill(loadBundledGuideRaw())
+
+    /** Loads the bundled Spoke Chat and BindX user guide body text from app resources. */
+    fun loadBundledGuideText(): String =
+        loadBundledGuideParsed().body
+
     /** Creates the default bundled Guide skill, enabled by default when the master switch is on. */
-    fun defaultGuideSkill(): SpokeSkill = SpokeSkill(
-        id = GUIDE_SKILL_ID,
-        name = GUIDE_SKILL_NAME,
-        functionName = GUIDE_FUNCTION_NAME,
-        description = GUIDE_SKILL_DESCRIPTION,
-        body = loadBundledGuideText(),
-        kind = SkillKind.GUIDE,
-        enabled = true,
-    )
+    fun defaultGuideSkill(): SpokeSkill {
+        val parsed = loadBundledGuideParsed()
+        return SpokeSkill(
+            id = GUIDE_SKILL_ID,
+            name = parsed.name.ifBlank { GUIDE_SKILL_NAME },
+            functionName = GUIDE_FUNCTION_NAME,
+            description = parsed.description,
+            body = parsed.body,
+            kind = SkillKind.GUIDE,
+            enabled = true,
+        )
+    }
 
     /** Creates the default bundled Settings skill, disabled by default until enabled by the user. */
     fun defaultSettingsSkill(): SpokeSkill = SpokeSkill(
@@ -94,6 +104,21 @@ internal object SpokeSkills {
         if (seedVersion < 2 && seeded.none { it.id == SETTINGS_SKILL_ID }) {
             seeded = seeded + defaultSettingsSkill()
         }
+        if (seedVersion in 1 until 3 && seeded.any { it.id == GUIDE_SKILL_ID }) {
+            val freshGuide = defaultGuideSkill()
+            seeded = seeded.map { skill ->
+                if (skill.id == GUIDE_SKILL_ID) {
+                    val cleanBody = parseMarkdownSkill(skill.body).body.ifBlank { freshGuide.body }
+                    skill.copy(
+                        name = skill.name.ifBlank { freshGuide.name },
+                        description = freshGuide.description,
+                        body = cleanBody,
+                    )
+                } else {
+                    skill
+                }
+            }
+        }
         persistSeed(prefs, seeded)
         return seeded
     }
@@ -104,7 +129,7 @@ internal object SpokeSkills {
     }
 
     /**
-     * Validates inputs, creates an enabled [SkillKind.CUSTOM] skill with a unique ID and
+     * Validates inputs, creates a [SkillKind.CUSTOM] skill with a unique ID and
      * collision-free function name, and appends it to [current].
      */
     fun addCustomSkill(
@@ -112,6 +137,8 @@ internal object SpokeSkills {
         name: String,
         description: String,
         body: String,
+        enabled: Boolean = true,
+        folderFileName: String? = null,
     ): Result<List<SpokeSkill>> {
         val trimmedName = name.trim()
         val trimmedDescription = description.trim()
@@ -132,7 +159,8 @@ internal object SpokeSkills {
             description = trimmedDescription,
             body = trimmedBody,
             kind = SkillKind.CUSTOM,
-            enabled = true,
+            enabled = enabled,
+            folderFileName = folderFileName?.trim()?.takeIf { it.isNotEmpty() },
         )
         return Result.success(current + created)
     }
@@ -147,6 +175,7 @@ internal object SpokeSkills {
         name: String,
         description: String,
         body: String,
+        folderFileName: String? = null,
     ): Result<List<SpokeSkill>> {
         val existing = current.firstOrNull { it.id == id }
             ?: return Result.failure(IllegalArgumentException("Skill not found."))
@@ -175,11 +204,13 @@ internal object SpokeSkills {
                 }
             }
         }
+        val resolvedFolderFile = folderFileName?.trim()?.takeIf { it.isNotEmpty() } ?: existing.folderFileName
         val updated = existing.copy(
             name = trimmedName,
             functionName = nextFunctionName,
             description = trimmedDescription,
             body = trimmedBody,
+            folderFileName = resolvedFolderFile,
         )
         return Result.success(current.map { if (it.id == id) updated else it })
     }
@@ -312,16 +343,18 @@ internal object SpokeSkills {
     ) {
         val arr = JSONArray()
         for (skill in skills) {
-            arr.put(
-                JSONObject()
-                    .put("id", skill.id)
-                    .put("name", skill.name)
-                    .put("functionName", skill.functionName)
-                    .put("description", skill.description)
-                    .put("body", skill.body)
-                    .put("kind", skill.kind.name)
-                    .put("enabled", skill.enabled),
-            )
+            val obj = JSONObject()
+                .put("id", skill.id)
+                .put("name", skill.name)
+                .put("functionName", skill.functionName)
+                .put("description", skill.description)
+                .put("body", skill.body)
+                .put("kind", skill.kind.name)
+                .put("enabled", skill.enabled)
+            if (!skill.folderFileName.isNullOrBlank()) {
+                obj.put("folderFileName", skill.folderFileName)
+            }
+            arr.put(obj)
         }
         val nextVersion = prefs.getInt(PREFS_KEY_SEED_VERSION, 0).coerceAtLeast(CURRENT_SEED_VERSION)
         editor
@@ -340,6 +373,7 @@ internal object SpokeSkills {
             if (id.isEmpty()) continue
             val kind = SkillKind.entries.firstOrNull { it.name == obj.optString("kind") }
                 ?: SkillKind.CUSTOM
+            val folderFileName = obj.optString("folderFileName").trim().takeIf { it.isNotEmpty() }
             list.add(
                 SpokeSkill(
                     id = id,
@@ -349,6 +383,7 @@ internal object SpokeSkills {
                     body = obj.optString("body"),
                     kind = kind,
                     enabled = obj.optBoolean("enabled", false),
+                    folderFileName = folderFileName,
                 ),
             )
         }
@@ -369,40 +404,191 @@ internal object SpokeSkills {
             }
     }
 
+    /** Formats a skill into standard markdown with YAML frontmatter (`name` and `description`). */
+    fun formatMarkdownSkill(name: String, description: String, body: String): String = buildString {
+        appendLine("---")
+        appendLine("name: ${name.trim().replace('\n', ' ')}")
+        appendLine("description: ${description.trim().replace('\n', ' ')}")
+        appendLine("---")
+        appendLine()
+        append(body.trim())
+        appendLine()
+    }
+
     /**
      * Parses a standard markdown skill file. Supports YAML frontmatter delimited by `---`
      * containing `name` and `description`, with the remaining markdown as `body`.
+     * When frontmatter is absent or omits `name`/`description`, derives `name` from the first
+     * `# ` heading (or `fileName` stem when available) and `description` from the first paragraph.
      */
-    fun parseMarkdownSkill(raw: String): ParsedMarkdownSkill {
-        val normalized = raw.replace("\r\n", "\n").replace("\r", "\n").trimStart()
-        if (!normalized.startsWith("---\n") && normalized != "---") {
-            return ParsedMarkdownSkill(name = "", description = "", body = raw.trim())
-        }
-        val afterFirst = normalized.removePrefix("---\n")
-        val endIdx = afterFirst.indexOf("\n---")
-        if (endIdx < 0) {
-            return ParsedMarkdownSkill(name = "", description = "", body = raw.trim())
-        }
-        val frontmatter = afterFirst.substring(0, endIdx)
-        val afterClose = afterFirst.substring(endIdx + 4)
-        val body = afterClose.removePrefix("\n").trim()
-
+    fun parseMarkdownSkill(raw: String, fileName: String? = null): ParsedMarkdownSkill {
+        val normalized = raw.replace("\r\n", "\n").replace("\r", "\n")
+            .removePrefix("\uFEFF")
+            .trimStart()
+        val hasFrontmatter = normalized.startsWith("---\n") || normalized == "---"
         var name = ""
         var description = ""
-        for (line in frontmatter.lines()) {
-            val trimmed = line.trim()
-            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
-            val colon = trimmed.indexOf(':')
-            if (colon <= 0) continue
-            val key = trimmed.substring(0, colon).trim().lowercase()
-            val value = unquoteYamlValue(trimmed.substring(colon + 1).trim())
-            when (key) {
-                "name" -> name = value
-                "description" -> description = value
+        val body: String
+        if (hasFrontmatter) {
+            val afterFirst = normalized.removePrefix("---\n")
+            val endMatch = Regex("(?m)^---\\s*$").find(afterFirst)
+            if (endMatch != null) {
+                val frontmatter = afterFirst.substring(0, endMatch.range.first)
+                val afterClose = afterFirst.substring(endMatch.range.last + 1)
+                body = afterClose.removePrefix("\n").trim()
+                val lines = frontmatter.lines()
+                var i = 0
+                while (i < lines.size) {
+                    val trimmed = lines[i].trim()
+                    if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+                        i++
+                        continue
+                    }
+                    val colon = trimmed.indexOf(':')
+                    if (colon <= 0) {
+                        i++
+                        continue
+                    }
+                    val key = trimmed.substring(0, colon).trim().lowercase()
+                    val rawVal = trimmed.substring(colon + 1).trim()
+                    val value = if (rawVal == "|" || rawVal == ">" || rawVal == "|-" || rawVal == ">-" || rawVal.isEmpty()) {
+                        val block = ArrayList<String>()
+                        i++
+                        while (i < lines.size) {
+                            val nextLine = lines[i]
+                            if (nextLine.isNotEmpty() && !nextLine[0].isWhitespace() && nextLine.contains(':')) {
+                                break
+                            }
+                            if (nextLine.trim().isNotEmpty()) {
+                                block.add(nextLine.trim())
+                            }
+                            i++
+                        }
+                        block.joinToString(" ").trim()
+                    } else {
+                        i++
+                        unquoteYamlValue(rawVal)
+                    }
+                    when (key) {
+                        "name" -> name = value
+                        "description" -> description = value
+                    }
+                }
+            } else {
+                body = normalized.trim()
             }
+        } else {
+            body = normalized.trim()
+        }
+
+        if (name.isBlank()) {
+            name = deriveNameFromHeadingOrFile(body, fileName)
+        }
+        if (description.isBlank()) {
+            description = deriveDescriptionFromBody(body, name.takeIf { it.isNotBlank() && fileName != null })
         }
         return ParsedMarkdownSkill(name = name, description = description, body = body)
     }
+
+    private fun deriveNameFromHeadingOrFile(body: String, fileName: String?): String {
+        val heading = body.lineSequence()
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("# ") && it.removePrefix("# ").isNotBlank() }
+            ?.removePrefix("# ")
+            ?.trim()
+        if (!heading.isNullOrBlank()) return heading
+        if (fileName.isNullOrBlank()) return ""
+        val stem = fileName.substringBeforeLast('.').replace(Regex("[_\\-]+"), " ").trim()
+        if (stem.isEmpty()) return "Imported Skill"
+        return stem.split(Regex("\\s+")).joinToString(" ") { word ->
+            word.replaceFirstChar { ch -> ch.uppercaseChar() }
+        }
+    }
+
+    private fun deriveDescriptionFromBody(body: String, fallbackName: String?): String {
+        val lines = body.lines()
+        val paragraphLines = ArrayList<String>()
+        var inCodeFence = false
+        for (rawLine in lines) {
+            val trimmed = rawLine.trim()
+            if (trimmed.startsWith("```")) {
+                inCodeFence = !inCodeFence
+                if (paragraphLines.isNotEmpty()) break
+                continue
+            }
+            if (inCodeFence) continue
+            if (trimmed.isEmpty() || trimmed.startsWith("#") || trimmed.startsWith("---")) {
+                if (paragraphLines.isNotEmpty()) break
+                continue
+            }
+            val cleaned = trimmed.removePrefix("- ").removePrefix("* ").trim()
+            if (cleaned.isNotEmpty()) {
+                paragraphLines.add(cleaned)
+            }
+        }
+        if (paragraphLines.isNotEmpty()) {
+            val joined = paragraphLines.joinToString(" ")
+            return if (joined.length > 200) joined.take(197).trimEnd() + "..." else joined
+        }
+        return if (!fallbackName.isNullOrBlank()) "Skill imported from $fallbackName." else ""
+    }
+
+    /** File entry inside a user-picked skills folder. */
+    data class FolderSkillFile(
+        val fileName: String,
+        val content: String,
+    )
+
+    /**
+     * Imports all `.md` files from [files] into [current] as disabled [SkillKind.CUSTOM] skills.
+     * Existing skills matching the same [SpokeSkill.folderFileName] are updated in place (and disabled);
+     * new files are added as disabled custom skills linked to their [FolderSkillFile.fileName].
+     */
+    fun importFolderSkills(
+        current: List<SpokeSkill>,
+        files: List<FolderSkillFile>,
+    ): List<SpokeSkill> {
+        var result = current
+        for (file in files.sortedBy { it.fileName.lowercase() }) {
+            val cleanFileName = file.fileName.trim()
+            if (cleanFileName.isEmpty() || !cleanFileName.endsWith(".md", ignoreCase = true)) continue
+            val parsed = parseMarkdownSkill(file.content, fileName = cleanFileName)
+            val body = parsed.body.ifBlank { file.content.trim() }
+            if (body.isEmpty()) continue
+            val name = parsed.name.ifBlank { deriveNameFromHeadingOrFile(body, cleanFileName) }
+            val description = parsed.description.ifBlank { deriveDescriptionFromBody(body, name) }
+            val existing = result.firstOrNull {
+                it.folderFileName?.equals(cleanFileName, ignoreCase = true) == true
+            }
+            result = if (existing != null) {
+                updateSkill(
+                    current = result,
+                    id = existing.id,
+                    name = name,
+                    description = description,
+                    body = body,
+                    folderFileName = cleanFileName,
+                ).getOrDefault(result).map {
+                    if (it.id == existing.id) it.copy(enabled = false) else it
+                }
+            } else {
+                addCustomSkill(
+                    current = result,
+                    name = name,
+                    description = description,
+                    body = body,
+                    enabled = false,
+                    folderFileName = cleanFileName,
+                ).getOrDefault(result)
+            }
+        }
+        return result
+    }
+
+    /** Canonical markdown filename for a skill inside a skills folder. */
+    fun targetFolderFileName(skill: SpokeSkill): String =
+        skill.folderFileName?.takeIf { it.isNotBlank() }
+            ?: "${normalizeFunctionName(skill.name).ifBlank { "custom_skill" }}.md"
 
     private fun unquoteYamlValue(value: String): String {
         if (value.length >= 2) {
