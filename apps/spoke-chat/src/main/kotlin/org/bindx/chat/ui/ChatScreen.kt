@@ -1,6 +1,9 @@
 package org.bindx.chat.ui
 
+import android.Manifest
 import android.content.res.Configuration
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -118,6 +121,33 @@ fun ChatScreen(
         val notice = viewModel.growNoticeMessage ?: return@LaunchedEffect
         android.widget.Toast.makeText(context, notice, android.widget.Toast.LENGTH_LONG).show()
         viewModel.consumeGrowNotice()
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        viewModel.resolveLocationPermission(granted)
+    }
+
+    LaunchedEffect(viewModel.pendingLocationPermissionNonce) {
+        if (viewModel.pendingLocationPermissionNonce > 0L) {
+            runCatching {
+                locationPermissionLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                    ),
+                )
+            }.onFailure { viewModel.resolveLocationPermission(false) }
+        }
+    }
+
+    LaunchedEffect(viewModel.pendingWorkspacePickNonce) {
+        if (viewModel.pendingWorkspacePickNonce > 0L) {
+            runCatching { onChooseWorkspace() }.onFailure { viewModel.resolveWorkspacePick(null) }
+        }
     }
 
     CompositionLocalProvider(
@@ -915,6 +945,14 @@ fun ChatScreen(
                         ),
                         documentsInChat = viewModel.chatHasCachedDocument(),
                         onDismiss = { viewModel.showSettingsSheet = false },
+                    )
+                }
+
+                // SPOKE-16.2: Web access explainer confirmation requested via Spoke Settings skill.
+                if (viewModel.pendingWebAccessExplainer) {
+                    WebAccessExplainerDialog(
+                        onEnable = { viewModel.resolveWebAccessExplainer(true) },
+                        onDismiss = { viewModel.resolveWebAccessExplainer(false) },
                     )
                 }
 

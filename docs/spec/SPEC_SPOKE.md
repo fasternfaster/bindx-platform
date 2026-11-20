@@ -421,9 +421,9 @@ Spoke Chat settings has a Skills tab. A skill is a package the tool loop can off
 
 ### SPOKE-16.2 Spoke Settings Skill
 ###### req-spoke-16-2
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-16-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-16-2) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Reads and writes Spoke Chat settings only. Default off. Existing confirmations stay.
+**Notes:** Shipped 2026-11-19. `SpokeSkills` seed v2 adds default-off `spoke_settings` (`SkillKind.SETTINGS`), `SettingsSkill`, `SpokeSettingsPort`/`PrefsSpokeSettingsPort`, `InferenceCoordinator` dispatch, and `ChatViewModel`/`ChatScreen`/`MainActivity` confirmation gates. SettingsSkillTest passed 8/0 (`GuideSkillTest` 9/0, `SpokeToolsTest` 11/0, `ToolLoopTest` 13/0). Screens were not opened.
 **Summary:** Skill that reads and writes Spoke Chat settings
 *   **Spoke settings skill ([`SPOKE-16.2`](#req-spoke-16-2)):** The settings skill reads the Spoke Chat settings the settings sheet already shows, and writes the ones that sheet already writes, through the same preferences. It defaults off. It does not change Hub, Model Manager, authorization, or another app. Turning on Web access still shows the explainer. A location or folder grant still uses the system permission or picker. The skill cannot skip those. It is a row on the Skills tab and can be edited or removed there.
 

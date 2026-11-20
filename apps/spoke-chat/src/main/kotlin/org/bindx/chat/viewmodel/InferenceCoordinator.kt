@@ -36,8 +36,12 @@ import org.bindx.chat.tools.DocumentStore
 import org.bindx.chat.tools.PageCache
 import org.bindx.chat.tools.ParsedToolCall
 import org.bindx.chat.tools.PictureTools
+import org.bindx.chat.tools.PrefsSpokeSettingsPort
 import org.bindx.chat.tools.RememberedFacts
 import org.bindx.chat.tools.SafWorkspace
+import org.bindx.chat.tools.SettingsSkill
+import org.bindx.chat.tools.SkillKind
+import org.bindx.chat.tools.SpokeSettingsPort
 import org.bindx.chat.tools.SpokeSkills
 import org.bindx.chat.tools.SpokeToolRunner
 import org.bindx.chat.tools.SpokeTools
@@ -81,6 +85,9 @@ open class InferenceCoordinator(internal val context: Context) {
 
     /** Clears the ask card after the choice is on the thread. The card stays up until then. */
     internal var onAskSettled: () -> Unit = {}
+
+    /** Port for reading and writing Spoke Chat settings via [SkillKind.SETTINGS]. */
+    internal var settingsPort: SpokeSettingsPort? = null
 
     /** The assistant node voice should follow. An ask answer moves this to the next reply. */
     internal var replyNodeId: String? = null
@@ -426,40 +433,56 @@ open class InferenceCoordinator(internal val context: Context) {
                                                 onHubParkingStatus = onHubParkingStatus,
                                             )
 
-                                            else -> withContext(Dispatchers.IO) {
-                                                val skillOutcome = if (
+                                            else -> {
+                                                val matchedSkill = if (
                                                     toolSettings.master &&
                                                     SpokeTools.byFunction(name) == null
                                                 ) {
-                                                    SpokeSkills.runSkill(
-                                                        name = name,
-                                                        arguments = arguments,
-                                                        skills = turnSkills,
-                                                        contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
-                                                    )
+                                                    SpokeSkills.findEnabledSkill(name, turnSkills)
                                                 } else {
                                                     null
                                                 }
-                                                skillOutcome ?: SpokeToolRunner.run(
-                                                    name,
-                                                    arguments,
-                                                    ToolTurnContext(
-                                                        turns = ChatSearch.earlierTurns(conversationTree, stream.aiNode.id),
-                                                        facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
-                                                        cancelled = { !isActive },
-                                                        workspace = openWorkspace(),
-                                                        sandbox = IsolatedCodeSandbox(context),
+                                                if (matchedSkill?.kind == SkillKind.SETTINGS) {
+                                                    val port = settingsPort ?: PrefsSpokeSettingsPort(spokePrefs)
+                                                    SettingsSkill.run(
+                                                        arguments = arguments,
+                                                        port = port,
                                                         contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
-                                                        documents = ChatDocuments(
-                                                            DocumentPrompt.idsIn(conversationTree),
-                                                            documentStore,
-                                                        ),
-                                                        pages = pageCache,
-                                                        chatId = conversationTree.sessionId,
-                                                        clipboard = AndroidClipboard(context),
-                                                        location = AndroidLocation(context),
-                                                    ),
-                                                )
+                                                    )
+                                                } else {
+                                                    withContext(Dispatchers.IO) {
+                                                        val skillOutcome = if (matchedSkill != null) {
+                                                            SpokeSkills.runSkill(
+                                                                name = name,
+                                                                arguments = arguments,
+                                                                skills = turnSkills,
+                                                                contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                                            )
+                                                        } else {
+                                                            null
+                                                        }
+                                                        skillOutcome ?: SpokeToolRunner.run(
+                                                            name,
+                                                            arguments,
+                                                            ToolTurnContext(
+                                                                turns = ChatSearch.earlierTurns(conversationTree, stream.aiNode.id),
+                                                                facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
+                                                                cancelled = { !isActive },
+                                                                workspace = openWorkspace(),
+                                                                sandbox = IsolatedCodeSandbox(context),
+                                                                contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                                                documents = ChatDocuments(
+                                                                    DocumentPrompt.idsIn(conversationTree),
+                                                                    documentStore,
+                                                                ),
+                                                                pages = pageCache,
+                                                                chatId = conversationTree.sessionId,
+                                                                clipboard = AndroidClipboard(context),
+                                                                location = AndroidLocation(context),
+                                                            ),
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }

@@ -117,7 +117,10 @@ class MainActivity : ComponentActivity() {
 
     private val openWorkspaceLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-            if (uri == null) return@registerForActivityResult
+            if (uri == null) {
+                viewModel.resolveWorkspacePick(null)
+                return@registerForActivityResult
+            }
             viewModel.keepWorkspace(uri)
         }
 
@@ -199,7 +202,9 @@ class MainActivity : ComponentActivity() {
                         leaveForCapture { openDocumentLauncher.launch(arrayOf("*/*")) }
                     },
                     onChooseWorkspace = {
-                        leaveForCapture { openWorkspaceLauncher.launch(null) }
+                        leaveForCapture(onFailed = { viewModel.resolveWorkspacePick(null) }) {
+                            openWorkspaceLauncher.launch(null)
+                        }
                     },
                     onAttachVideoClick = {
                         leaveForCapture { openDocumentLauncher.launch(arrayOf("video/*")) }
@@ -251,12 +256,16 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
-    private fun leaveForCapture(launch: () -> Unit) {
+    private fun leaveForCapture(
+        onFailed: () -> Unit = {},
+        launch: () -> Unit,
+    ) {
         viewModel.noteLeavingForCapture()
         try {
             launch()
         } catch (e: Exception) {
             viewModel.cancelLeavingForCapture()
+            onFailed()
             Toast.makeText(this, "Could not open the picker", Toast.LENGTH_SHORT).show()
             Log.w("SpokeChat", "Picker launch failed: ${e.message}")
         }

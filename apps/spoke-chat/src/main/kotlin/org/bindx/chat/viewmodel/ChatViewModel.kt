@@ -46,10 +46,13 @@ import org.bindx.chat.tools.ChatToolTrust
 import org.bindx.chat.tools.DocumentPrompt
 import org.bindx.chat.tools.DocumentStore
 import org.bindx.chat.tools.MemoryUndo
+import org.bindx.chat.tools.PrefsSpokeSettingsPort
 import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
 import org.bindx.chat.tools.RememberedFacts
 import org.bindx.chat.tools.SafWorkspace
+import org.bindx.chat.tools.SpokeSettingsPort
+import org.bindx.chat.tools.SpokeSettingsSnapshot
 import org.bindx.chat.tools.SpokeSkill
 import org.bindx.chat.tools.SpokeSkills
 import org.bindx.chat.tools.SpokeToolSettings
@@ -446,6 +449,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val toolCallInFlight: Boolean
         get() = pendingApproval != null ||
             pendingAsk != null ||
+            pendingWebAccessExplainer ||
+            locationPermissionDecision != null ||
+            workspacePickDecision != null ||
             inferenceCoordinator.awaitingUser ||
             sessionCoordinator.conversationTree.nodes.values.any { !it.liveToolName.isNullOrBlank() }
 
@@ -481,6 +487,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         private set
     private var askDecision: CompletableDeferred<String?>? = null
         private set
+    var pendingWebAccessExplainer: Boolean by mutableStateOf(false)
+        private set
+    var pendingLocationPermissionNonce: Long by mutableStateOf(0L)
+        private set
+    var pendingWorkspacePickNonce: Long by mutableStateOf(0L)
+        private set
+    private var nextSkillGateNonce: Long = 0L
+    private var webAccessExplainerDecision: CompletableDeferred<Boolean>? = null
+    private var locationPermissionDecision: CompletableDeferred<Boolean>? = null
+    private var workspacePickDecision: CompletableDeferred<String?>? = null
+    private val settingsPort: SpokeSettingsPort by lazy {
+        PrefsSpokeSettingsPort(
+            prefs = prefs,
+            onApplied = ::applySkillSettingsSnapshot,
+            confirmWebAccess = ::confirmWebAccessExplainerFromSkill,
+            requestLocation = ::requestLocationPermissionFromSkill,
+            pickWorkspace = ::pickWorkspaceFolderFromSkill,
+            clearWorkspace = ::clearWorkspace,
+        )
+    }
 
     /** False only when the selected on-device model cannot call tools. Cloud and LiteRT stay enabled. */
     var toolsSupported: Boolean by mutableStateOf(true)
@@ -578,6 +604,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         inferenceCoordinator.confirmAction = { prompt -> awaitApproval(prompt) }
         inferenceCoordinator.askUser = { prompt -> awaitAskUser(prompt) }
         inferenceCoordinator.onAskSettled = { pendingAsk = null }
+        inferenceCoordinator.settingsPort = settingsPort
         voiceCoordinator.bindSelectedTtsVoice { hubCoordinator.preferredTtsVoice }
         showMetrics = prefs.getBoolean("show_metrics", false)
         backgroundAnimations = prefs.getBoolean("background_animations", true)
@@ -760,11 +787,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Drops this chat's trust. An in-flight turn cannot add hosts to the next chat. */
     private fun leaveChat() {
-        val busy = pendingApproval != null || isGenerating
+        val busy = pendingApproval != null ||
+            pendingWebAccessExplainer ||
+            locationPermissionDecision != null ||
+            workspacePickDecision != null ||
+            isGenerating
         if (pendingApproval != null) {
             pendingApproval = null
             approvalDecision?.cancel()
         }
+        cancelPendingSkillGates()
         if (busy) stopGeneration()
         toolTrust.clear()
     }
@@ -1295,6 +1327,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stopGeneration() {
+        cancelPendingSkillGates()
         inferenceOrchestrator.cancel()
         isGenerating = false
         activeInferenceModality = null
@@ -1375,22 +1408,121 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val app = getApplication<Application>()
         if (!SafWorkspace.take(app, uri)) {
             Toast.makeText(app, "Could not keep that folder.", Toast.LENGTH_SHORT).show()
+            resolveWorkspacePick(null)
             return
         }
         val previous = toolSettings.workspaceUri
         val next = uri.toString()
         if (previous.isNotBlank() && previous != next) SafWorkspace.release(app, previous)
+        val displayName = SafWorkspace.displayName(app, uri)
         updateToolSettings(
             toolSettings.copy(
                 workspaceUri = next,
-                workspaceName = SafWorkspace.displayName(app, uri),
+                workspaceName = displayName,
             ),
         )
+        resolveWorkspacePick(displayName)
     }
 
     fun clearWorkspace() {
         SafWorkspace.release(getApplication(), toolSettings.workspaceUri)
         updateToolSettings(toolSettings.copy(workspaceUri = "", workspaceName = ""))
+    }
+
+    private fun applySkillSettingsSnapshot(snapshot: SpokeSettingsSnapshot) {
+        showMetrics = snapshot.showMetrics
+        backgroundAnimations = snapshot.backgroundAnimations
+        setWarnCloudSpeechFallbackSetting(snapshot.warnCloudSpeechFallback)
+        autoCompress = snapshot.autoCompress
+        compactionPrompt = snapshot.compactionPrompt
+        preservedSteps = snapshot.preservedSteps
+        includeTime = snapshot.includeTime
+        verboseTranscript = snapshot.verboseTranscript
+        expandThinking = snapshot.expandThinking
+        updateCustomSystemPrompt(snapshot.systemPrompt)
+        toolSettings = SpokeTools.read(prefs)
+    }
+
+    internal suspend fun confirmWebAccessExplainerFromSkill(): Boolean = awaitSkillGate(
+        onOpen = { gate ->
+            webAccessExplainerDecision?.complete(false)
+            webAccessExplainerDecision = gate
+            pendingWebAccessExplainer = true
+        },
+        onClose = { gate ->
+            if (webAccessExplainerDecision === gate) {
+                webAccessExplainerDecision = null
+                pendingWebAccessExplainer = false
+            }
+        },
+    )
+
+    fun resolveWebAccessExplainer(approved: Boolean) {
+        pendingWebAccessExplainer = false
+        webAccessExplainerDecision?.complete(approved)
+    }
+
+    internal suspend fun requestLocationPermissionFromSkill(): Boolean = awaitSkillGate(
+        onOpen = { gate ->
+            locationPermissionDecision?.complete(false)
+            locationPermissionDecision = gate
+            pendingLocationPermissionNonce = ++nextSkillGateNonce
+        },
+        onClose = { gate ->
+            if (locationPermissionDecision === gate) {
+                locationPermissionDecision = null
+                pendingLocationPermissionNonce = 0L
+            }
+        },
+    )
+
+    fun resolveLocationPermission(granted: Boolean) {
+        pendingLocationPermissionNonce = 0L
+        locationPermissionDecision?.complete(granted)
+    }
+
+    internal suspend fun pickWorkspaceFolderFromSkill(): String? = awaitSkillGate(
+        onOpen = { gate ->
+            workspacePickDecision?.complete(null)
+            workspacePickDecision = gate
+            pendingWorkspacePickNonce = ++nextSkillGateNonce
+        },
+        onClose = { gate ->
+            if (workspacePickDecision === gate) {
+                workspacePickDecision = null
+                pendingWorkspacePickNonce = 0L
+            }
+        },
+    )
+
+    fun resolveWorkspacePick(name: String?) {
+        pendingWorkspacePickNonce = 0L
+        workspacePickDecision?.complete(name)
+    }
+
+    private suspend fun <T> awaitSkillGate(
+        onOpen: (CompletableDeferred<T>) -> Unit,
+        onClose: (CompletableDeferred<T>) -> Unit,
+    ): T {
+        val gate = CompletableDeferred<T>()
+        withContext(Dispatchers.Main) { onOpen(gate) }
+        return try {
+            gate.await()
+        } finally {
+            withContext(NonCancellable + Dispatchers.Main) { onClose(gate) }
+        }
+    }
+
+    private fun cancelPendingSkillGates() {
+        pendingWebAccessExplainer = false
+        webAccessExplainerDecision?.complete(false)
+        webAccessExplainerDecision = null
+        pendingLocationPermissionNonce = 0L
+        locationPermissionDecision?.complete(false)
+        locationPermissionDecision = null
+        pendingWorkspacePickNonce = 0L
+        workspacePickDecision?.complete(null)
+        workspacePickDecision = null
     }
 
     fun allowPending(forChat: Boolean) {
@@ -1597,6 +1729,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
+        cancelPendingSkillGates()
         voiceCoordinator.release()
         hubCoordinator.unbind()
     }

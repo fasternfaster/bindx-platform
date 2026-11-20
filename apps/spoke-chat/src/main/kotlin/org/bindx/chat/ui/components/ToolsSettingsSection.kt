@@ -315,26 +315,12 @@ internal fun ToolsSettingsSection(
     }
 
     if (explainingWeb) {
-        AlertDialog(
-            onDismissRequest = { explainingWeb = false },
-            containerColor = Color(0xFF2A2A2A),
-            title = { Text("Web access", color = Color.White, fontWeight = FontWeight.Medium) },
-            text = { Text(SpokeTools.WEB_ACCESS_EXPLAINER, color = Color(0xFFDDDDDD), fontSize = 14.sp) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        explainingWeb = false
-                        onSettingsChange(settings.copy(webAccess = true, webAccessExplained = true))
-                    },
-                ) {
-                    Text("Enable", color = Color(0xFF64B5F6))
-                }
+        WebAccessExplainerDialog(
+            onEnable = {
+                explainingWeb = false
+                onSettingsChange(settings.copy(webAccess = true, webAccessExplained = true))
             },
-            dismissButton = {
-                TextButton(onClick = { explainingWeb = false }) {
-                    Text("Not now", color = Color(0xFF9E9E9E))
-                }
-            },
+            onDismiss = { explainingWeb = false },
         )
     }
 
@@ -777,4 +763,28 @@ private fun InfoIcon(contentDescription: String, onClick: () -> Unit) {
             modifier = Modifier.size(18.dp),
         )
     }
+}
+
+/** Confirmation dialog explaining external network calls before enabling Web access. */
+@Composable
+internal fun WebAccessExplainerDialog(
+    onEnable: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF2A2A2A),
+        title = { Text("Web access", color = Color.White, fontWeight = FontWeight.Medium) },
+        text = { Text(SpokeTools.WEB_ACCESS_EXPLAINER, color = Color(0xFFDDDDDD), fontSize = 14.sp) },
+        confirmButton = {
+            TextButton(onClick = onEnable) {
+                Text("Enable", color = Color(0xFF64B5F6))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Not now", color = Color(0xFF9E9E9E))
+            }
+        },
+    )
 }

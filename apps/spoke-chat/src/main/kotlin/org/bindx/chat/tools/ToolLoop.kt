@@ -386,6 +386,7 @@ internal object ToolRoundText {
         SpokeTools.SEARCH_FILES.functionName, "grep" -> oneLine(WorkspaceTools.queryOf(arguments).ifBlank { arguments })
         SpokeSkills.GUIDE_FUNCTION_NAME ->
             if (isEmptyArgs(arguments)) "Spoke Chat and BindX guide" else oneLine(arguments)
+        SpokeSkills.SETTINGS_FUNCTION_NAME -> settingsSummary(arguments)
         else -> {
             val knownTitle = extraToolTitles[name]?.takeIf { it.isNotBlank() }
             if (knownTitle != null && isEmptyArgs(arguments)) "skill" else oneLine(arguments)
@@ -432,6 +433,7 @@ internal object ToolRoundText {
             "Searching document for: ${target(SpokeToolRunner.stringField(arguments, "query"), arguments)}",
         )
         SpokeSkills.GUIDE_FUNCTION_NAME -> "Reading ${title(name, extraToolTitles)}"
+        SpokeSkills.SETTINGS_FUNCTION_NAME -> settingsStepLine(arguments)
         else -> {
             val knownTitle = extraToolTitles[name]?.takeIf { it.isNotBlank() }
             if (knownTitle != null) {
@@ -479,6 +481,26 @@ internal object ToolRoundText {
         val text = SpokeToolRunner.stringField(arguments, "text").orEmpty().trim()
         val body = listOf(name, text).filter { it.isNotEmpty() }.joinToString(": ")
         return oneLine(body.ifEmpty { arguments })
+    }
+
+    private fun settingsSummary(arguments: String): String {
+        val action = SpokeToolRunner.stringField(arguments, "action").orEmpty().trim().lowercase()
+        val setting = SpokeToolRunner.stringField(arguments, "setting").orEmpty().trim()
+        return when (action) {
+            "read" -> oneLine(if (setting.isEmpty()) "read settings" else "read $setting")
+            "write" -> oneLine(if (setting.isEmpty()) "write setting" else "write $setting")
+            else -> oneLine(arguments.ifBlank { "settings" })
+        }
+    }
+
+    private fun settingsStepLine(arguments: String): String {
+        val action = SpokeToolRunner.stringField(arguments, "action").orEmpty().trim().lowercase()
+        val setting = SpokeToolRunner.stringField(arguments, "setting").orEmpty().trim()
+        return when (action) {
+            "read" -> oneLine(if (setting.isEmpty()) "Reading Spoke Settings" else "Reading setting: $setting")
+            "write" -> oneLine(if (setting.isEmpty()) "Updating Spoke Settings" else "Updating setting: $setting")
+            else -> "Running ${SpokeSkills.SETTINGS_SKILL_NAME}"
+        }
     }
 
     fun oneLine(text: String): String {

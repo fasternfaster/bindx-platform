@@ -32,13 +32,22 @@ internal object SpokeSkills {
     const val GUIDE_SKILL_NAME = "BindX Guide"
     const val GUIDE_SKILL_DESCRIPTION =
         "Returns the bundled user guide explaining Spoke Chat and BindX features, capabilities, and settings."
+    const val SETTINGS_SKILL_ID = "builtin_settings"
+    const val SETTINGS_FUNCTION_NAME = "spoke_settings"
+    const val SETTINGS_SKILL_NAME = "Spoke Settings"
+    const val SETTINGS_SKILL_DESCRIPTION =
+        "Reads and writes Spoke Chat settings shown on the Settings sheet. Cannot change Hub, Model Manager, or permissions without confirmation."
+    const val SETTINGS_SKILL_BODY =
+        "Reads and writes Spoke Chat settings only. Turning on Web access, location, or workspace folder always asks for user confirmation."
     const val PREFS_KEY_SKILLS = "spoke_skills_json"
     const val PREFS_KEY_SEED_VERSION = "spoke_skills_seed_version"
-    const val CURRENT_SEED_VERSION = 1
+    const val CURRENT_SEED_VERSION = 2
 
     private const val GUIDE_RESOURCE_PATH = "/skills/bindx_guide.md"
     private const val GUIDE_CLASSPATH = "skills/bindx_guide.md"
     private const val NO_ARG_PARAMETERS_JSON = """{"type":"object","properties":{}}"""
+    private const val SETTINGS_PARAMETERS_JSON =
+        """{"type":"object","properties":{"action":{"type":"string","enum":["read","write"],"description":"Read current Spoke Chat settings or write one setting."},"setting":{"type":"string","description":"Setting key (optional for read; required for write)."},"value":{"description":"New value for write (boolean, integer, or string; for workspace_folder use 'choose' or 'clear')."}},"required":["action"]}"""
     private const val MAX_FUNCTION_NAME_LENGTH = 48
 
     /** Loads the bundled Spoke Chat and BindX user guide text from app resources. */
@@ -60,15 +69,28 @@ internal object SpokeSkills {
         enabled = true,
     )
 
-    /** Reads saved skills from [prefs], seeding the Guide skill once when seed version < 1. */
+    /** Creates the default bundled Settings skill, disabled by default until enabled by the user. */
+    fun defaultSettingsSkill(): SpokeSkill = SpokeSkill(
+        id = SETTINGS_SKILL_ID,
+        name = SETTINGS_SKILL_NAME,
+        functionName = SETTINGS_FUNCTION_NAME,
+        description = SETTINGS_SKILL_DESCRIPTION,
+        body = SETTINGS_SKILL_BODY,
+        kind = SkillKind.SETTINGS,
+        enabled = false,
+    )
+
+    /** Reads saved skills from [prefs], seeding built-in skills once per seed version. */
     fun read(prefs: SharedPreferences): List<SpokeSkill> {
         val parsed = parseSkills(prefs.getString(PREFS_KEY_SKILLS, null).orEmpty())
         val seedVersion = prefs.getInt(PREFS_KEY_SEED_VERSION, 0)
         if (seedVersion >= CURRENT_SEED_VERSION) return parsed
-        val seeded = if (parsed.any { it.id == GUIDE_SKILL_ID }) {
-            parsed
-        } else {
-            listOf(defaultGuideSkill()) + parsed
+        var seeded = parsed
+        if (seedVersion < 1 && seeded.none { it.id == GUIDE_SKILL_ID }) {
+            seeded = listOf(defaultGuideSkill()) + seeded
+        }
+        if (seedVersion < 2 && seeded.none { it.id == SETTINGS_SKILL_ID }) {
+            seeded = seeded + defaultSettingsSkill()
         }
         persistSeed(prefs, seeded)
         return seeded
@@ -79,19 +101,23 @@ internal object SpokeSkills {
         writeWithEditor(prefs, skills, prefs.edit())
     }
 
-    /** Maps enabled guide and custom skills into tool schemas when [masterEnabled] is true. */
+    /** Maps enabled skills into tool schemas when [masterEnabled] is true. */
     fun offeredTools(skills: List<SpokeSkill>, masterEnabled: Boolean): List<DynamicTool> {
         if (!masterEnabled) return emptyList()
         return skills.mapNotNull { skill ->
             if (!skill.enabled) return@mapNotNull null
-            if (skill.kind != SkillKind.GUIDE && skill.kind != SkillKind.CUSTOM) return@mapNotNull null
             val fn = skill.functionName.trim()
             if (fn.isEmpty()) return@mapNotNull null
+            val parametersJson = if (skill.kind == SkillKind.SETTINGS) {
+                SETTINGS_PARAMETERS_JSON
+            } else {
+                NO_ARG_PARAMETERS_JSON
+            }
             DynamicTool(
                 functionName = fn,
                 title = skill.name.ifBlank { fn },
                 modelDescription = skill.description.ifBlank { skill.name.ifBlank { fn } },
-                parametersJson = NO_ARG_PARAMETERS_JSON,
+                parametersJson = parametersJson,
                 leavesPhone = false,
             )
         }
@@ -151,6 +177,7 @@ internal object SpokeSkills {
     /** Returns the default display title for a built-in skill function name, if known. */
     fun builtInTitle(functionName: String): String? = when (functionName) {
         GUIDE_FUNCTION_NAME -> GUIDE_SKILL_NAME
+        SETTINGS_FUNCTION_NAME -> SETTINGS_SKILL_NAME
         else -> null
     }
 
