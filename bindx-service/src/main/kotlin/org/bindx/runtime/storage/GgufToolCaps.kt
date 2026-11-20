@@ -15,10 +15,12 @@ import org.bindx.runtime.ui.models.detectModelFormat
  * The weights are not loaded. A file that cannot be read stays unknown.
  */
 internal object GgufToolCaps {
+    private const val PREFS_NAME = "gguf_tool_caps"
     private data class Cached(val length: Long, val modified: Long, val value: Boolean)
 
     private val cache = ConcurrentHashMap<String, Cached>()
 
+    @Synchronized
     fun supportsTools(context: Context, uriString: String): Boolean? {
         val file = plainFile(uriString)
         if (file != null) {
@@ -29,8 +31,15 @@ internal object GgufToolCaps {
             return value
         }
         cache[uriString]?.let { return it.value }
+        val prefs = runCatching { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }.getOrNull()
+        if (prefs != null && prefs.contains(uriString)) {
+            val persisted = prefs.getBoolean(uriString, false)
+            cache[uriString] = Cached(-1L, -1L, persisted)
+            return persisted
+        }
         val value = read(context, uriString) ?: return null
         cache[uriString] = Cached(-1L, -1L, value)
+        prefs?.edit()?.putBoolean(uriString, value)?.apply()
         return value
     }
 

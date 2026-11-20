@@ -175,12 +175,24 @@ class BindXApplication : Application() {
         val prefs = getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
         val schema = prefs.getInt(PREFS_CLASSIFICATION_SCHEMA, 0)
         val indexed = dao.getAllIndexedModels()
-        val stamp = runCatching { safModelLoader.modelFolderStamp() }.getOrNull()
-        val folderChanged = stamp == null || stamp != lastIndexedFolderStamp
-        if (indexed.isEmpty() || schema < ModelModalityClassifier.CLASSIFICATION_SCHEMA || folderChanged) {
-            val discovered = safModelLoader.scanAllAvailableModels()
-            commitIndexedModels(discovered)
-            if (stamp != null) lastIndexedFolderStamp = stamp
+        if (!force && indexed.isNotEmpty() && schema >= ModelModalityClassifier.CLASSIFICATION_SCHEMA) {
+            appScope.launch {
+                val stamp = runCatching { safModelLoader.modelFolderStamp() }.getOrNull()
+                val folderChanged = stamp == null || stamp != lastIndexedFolderStamp
+                if (folderChanged) {
+                    val discovered = safModelLoader.scanAllAvailableModels()
+                    commitIndexedModels(discovered)
+                    if (stamp != null) lastIndexedFolderStamp = stamp
+                }
+            }
+        } else {
+            val stamp = runCatching { safModelLoader.modelFolderStamp() }.getOrNull()
+            val folderChanged = stamp == null || stamp != lastIndexedFolderStamp
+            if (indexed.isEmpty() || schema < ModelModalityClassifier.CLASSIFICATION_SCHEMA || folderChanged) {
+                val discovered = safModelLoader.scanAllAvailableModels()
+                commitIndexedModels(discovered)
+                if (stamp != null) lastIndexedFolderStamp = stamp
+            }
         }
         // Fetch external cloud models from CloudGatewayService if registered
         try {

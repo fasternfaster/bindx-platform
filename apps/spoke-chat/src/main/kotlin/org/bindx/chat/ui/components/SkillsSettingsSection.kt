@@ -1,10 +1,17 @@
 package org.bindx.chat.ui.components
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -12,9 +19,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -30,19 +39,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import org.bindx.chat.tools.SkillKind
 import org.bindx.chat.tools.SpokeSkill
+import org.bindx.chat.tools.SpokeSkills
 import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.rememberMultiLineEntry
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 private sealed interface SkillEditorState {
     data object Add : SkillEditorState
+    data class Import(val parsed: SpokeSkills.ParsedMarkdownSkill) : SkillEditorState
     data class Edit(val skill: SpokeSkill) : SkillEditorState
 }
 
@@ -60,7 +74,44 @@ internal fun SkillsSettingsSection(
     onRemoveSkill: (String) -> Unit,
 ) {
     var editorState by remember { mutableStateOf<SkillEditorState?>(null) }
+    var viewingSkill by remember { mutableStateOf<SpokeSkill?>(null) }
     var pendingDelete by remember { mutableStateOf<SpokeSkill?>(null) }
+    var importError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                it.readText()
+            } ?: error("Could not read file.")
+        }.onSuccess { raw ->
+            importError = null
+            editorState = SkillEditorState.Import(SpokeSkills.parseMarkdownSkill(raw))
+        }.onFailure { err ->
+            importError = err.message ?: "Could not read markdown file."
+        }
+    }
+    val safPrefs = remember { context.getSharedPreferences("spoke_skills_saf", Context.MODE_PRIVATE) }
+    var skillsTreeUri by remember {
+        mutableStateOf(safPrefs.getString("skills_saf_tree_uri", null)?.let(Uri::parse))
+    }
+    var showFolderPicker by remember { mutableStateOf(false) }
+    val folderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
+        safPrefs.edit().putString("skills_saf_tree_uri", uri.toString()).apply()
+        skillsTreeUri = uri
+        importError = null
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -78,6 +129,15 @@ internal fun SkillsSettingsSection(
                 fontSize = 15.sp,
                 modifier = Modifier.weight(1f),
             )
+            TextButton(
+                onClick = { importLauncher.launch(arrayOf("text/markdown", "text/plain", "*/*")) },
+            ) {
+                Text(
+                    text = "Import .md",
+                    color = Color(0xFF64B5F6),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
             TextButton(onClick = { editorState = SkillEditorState.Add }) {
                 Text(
                     text = "Add skill",
@@ -91,6 +151,64 @@ internal fun SkillsSettingsSection(
             color = Color.Gray,
             fontSize = 12.sp,
         )
+        Surface(
+            color = Color(0xFF1B1E23),
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, Color(0xFF2B3038)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val folderName = skillsTreeUri?.let { uri ->
+                    DocumentFile.fromTreeUri(context, uri)?.name ?: uri.lastPathSegment
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Skills folder",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = folderName ?: "Not set",
+                        color = Color(0xFFB0BEC5),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (skillsTreeUri != null) {
+                    TextButton(onClick = { showFolderPicker = true }) {
+                        Text("Import", color = Color(0xFF64B5F6), fontSize = 12.sp)
+                    }
+                    TextButton(
+                        onClick = {
+                            safPrefs.edit().remove("skills_saf_tree_uri").apply()
+                            skillsTreeUri = null
+                        },
+                    ) {
+                        Text("Clear", color = Color(0xFFB0BEC5), fontSize = 12.sp)
+                    }
+                } else {
+                    TextButton(onClick = { folderLauncher.launch(null) }) {
+                        Text("Choose", color = Color(0xFF64B5F6), fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+        val errText = importError
+        if (errText != null) {
+            Text(
+                text = errText,
+                color = Color(0xFFFF8A80),
+                fontSize = 12.sp,
+            )
+        }
         if (!toolsMasterOn) {
             Surface(
                 color = Color(0xFF282012),
@@ -124,6 +242,7 @@ internal fun SkillsSettingsSection(
             skills.forEach { skill ->
                 SkillRow(
                     skill = skill,
+                    onView = { viewingSkill = skill },
                     onToggle = { enabled -> onToggleSkill(skill.id, enabled) },
                     onEdit = { editorState = SkillEditorState.Edit(skill) },
                     onRemove = { pendingDelete = skill },
@@ -132,16 +251,91 @@ internal fun SkillsSettingsSection(
         }
     }
 
+    val currentViewing = viewingSkill
+    if (currentViewing != null) {
+        SkillMarkdownViewerDialog(
+            skill = currentViewing,
+            onDismiss = { viewingSkill = null },
+            onEdit = {
+                viewingSkill = null
+                editorState = SkillEditorState.Edit(currentViewing)
+            },
+        )
+    }
+
+    if (showFolderPicker && skillsTreeUri != null) {
+        val mdFiles = remember(skillsTreeUri) {
+            DocumentFile.fromTreeUri(context, skillsTreeUri!!)?.listFiles()
+                ?.filter { it.isFile && (it.name?.endsWith(".md", ignoreCase = true) == true) }
+                ?.sortedBy { it.name?.lowercase() }
+                ?: emptyList()
+        }
+        AlertDialog(
+            onDismissRequest = { showFolderPicker = false },
+            containerColor = Color(0xFF1B1E23),
+            title = {
+                Text("Import from Skills folder", color = Color.White, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                if (mdFiles.isEmpty()) {
+                    Text("No .md files found in this folder.", color = Color(0xFFB0BEC5), fontSize = 13.sp)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        mdFiles.forEach { file ->
+                            TextButton(
+                                onClick = {
+                                    showFolderPicker = false
+                                    runCatching {
+                                        context.contentResolver.openInputStream(file.uri)
+                                            ?.bufferedReader(Charsets.UTF_8)
+                                            ?.use { it.readText() }
+                                            ?: error("Could not read ${file.name}.")
+                                    }.onSuccess { raw ->
+                                        importError = null
+                                        editorState = SkillEditorState.Import(SpokeSkills.parseMarkdownSkill(raw))
+                                    }.onFailure { err ->
+                                        importError = err.message ?: "Could not read ${file.name}."
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = file.name ?: "skill.md",
+                                    color = Color(0xFF64B5F6),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFolderPicker = false }) {
+                    Text("Close", color = Color(0xFFB0BEC5))
+                }
+            },
+        )
+    }
+
     val currentEditor = editorState
     if (currentEditor != null) {
         val editingSkill = (currentEditor as? SkillEditorState.Edit)?.skill
+        val importedParsed = (currentEditor as? SkillEditorState.Import)?.parsed
         SkillEditorDialog(
             editorKey = currentEditor,
             initialSkill = editingSkill,
+            initialParsed = importedParsed,
             onDismiss = { editorState = null },
             onSave = { name, description, body ->
                 if (editingSkill == null) {
                     onAddSkill(name, description, body)
+                } else if (editingSkill.kind != SkillKind.CUSTOM) {
+                    onAddSkill(name, description, body).onSuccess {
+                        onToggleSkill(editingSkill.id, false)
+                        skillsTreeUri?.let { treeUri ->
+                            writeSkillToSafFolder(context, treeUri, name, description, body)
+                        }
+                    }
                 } else {
                     onEditSkill(editingSkill.id, name, description, body)
                 }
@@ -190,11 +384,13 @@ internal fun SkillsSettingsSection(
 @Composable
 private fun SkillRow(
     skill: SpokeSkill,
+    onView: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onRemove: () -> Unit,
 ) {
     Surface(
+        onClick = onView,
         color = Color(0xFF1B1E23),
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, Color(0xFF2B3038)),
@@ -277,18 +473,110 @@ private fun SkillKindChip(kind: SkillKind) {
     }
 }
 
+/** Full-screen formatted markdown reader for inspecting a skill without raw markdown noise. */
+@Composable
+private fun SkillMarkdownViewerDialog(
+    skill: SpokeSkill,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+) {
+    val scrollState = rememberScrollState()
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            color = Color(0xFF121417),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = skill.name,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    SkillKindChip(skill.kind)
+                    Spacer(modifier = Modifier.weight(1f))
+                    IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Edit ${skill.name}",
+                            tint = Color(0xFF64B5F6),
+                        )
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = Color(0xFFB0BEC5),
+                        )
+                    }
+                }
+                HorizontalDivider(color = Color(0xFF2B3038))
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScrollWithIndicator(scrollState)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (skill.description.isNotBlank()) {
+                        Text(
+                            text = skill.description,
+                            color = Color(0xFFB0BEC5),
+                            fontSize = 13.sp,
+                        )
+                        HorizontalDivider(color = Color(0xFF23272E))
+                    }
+                    MarkdownText(
+                        markdown = skill.body,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** Modal dialog for adding a custom skill or editing an existing Guide, Settings, or Custom skill. */
 @Composable
 private fun SkillEditorDialog(
     editorKey: SkillEditorState,
     initialSkill: SpokeSkill?,
+    initialParsed: SpokeSkills.ParsedMarkdownSkill? = null,
     onDismiss: () -> Unit,
     onSave: (String, String, String) -> Result<Unit>,
 ) {
-    var name by remember(editorKey) { mutableStateOf(initialSkill?.name.orEmpty()) }
-    var description by remember(editorKey) { mutableStateOf(initialSkill?.description.orEmpty()) }
-    var body by remember(editorKey) { mutableStateOf(initialSkill?.body.orEmpty()) }
-    var errorText by remember(editorKey) { mutableStateOf<String?>(null) }
+    var name by remember(editorKey) {
+        mutableStateOf(initialSkill?.name ?: initialParsed?.name.orEmpty())
+    }
+    var description by remember(editorKey) {
+        mutableStateOf(initialSkill?.description ?: initialParsed?.description.orEmpty())
+    }
+    var body by remember(editorKey) {
+        mutableStateOf(initialSkill?.body ?: initialParsed?.body.orEmpty())
+    }
+    var errorText by remember(editorKey) {
+        val missing = initialParsed?.missingFields.orEmpty()
+        mutableStateOf(
+            if (missing.isNotEmpty()) {
+                "Missing required fields: ${missing.joinToString(", ")}. Fill them in before saving."
+            } else {
+                null
+            },
+        )
+    }
     val dialogScroll = rememberScrollState()
 
     AlertDialog(
@@ -425,5 +713,33 @@ private fun MultiLineSkillField(
                 cursorColor = Color.White,
             ),
         )
+    }
+}
+
+private fun writeSkillToSafFolder(
+    context: Context,
+    treeUri: Uri,
+    name: String,
+    description: String,
+    body: String,
+) {
+    runCatching {
+        val dir = DocumentFile.fromTreeUri(context, treeUri) ?: return
+        val slug = SpokeSkills.normalizeFunctionName(name).ifBlank { "custom_skill" }
+        val fileName = "$slug.md"
+        dir.findFile(fileName)?.delete()
+        val doc = dir.createFile("text/markdown", fileName) ?: return
+        val content = buildString {
+            appendLine("---")
+            appendLine("name: $name")
+            appendLine("description: $description")
+            appendLine("---")
+            appendLine()
+            append(body.trim())
+            appendLine()
+        }
+        context.contentResolver.openOutputStream(doc.uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+            it.write(content)
+        }
     }
 }

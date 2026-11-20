@@ -32,7 +32,7 @@ internal object SpokeSkills {
     const val GUIDE_FUNCTION_NAME = "bindx_guide"
     const val GUIDE_SKILL_NAME = "BindX Guide"
     const val GUIDE_SKILL_DESCRIPTION =
-        "Returns the bundled user guide explaining Spoke Chat and BindX features, capabilities, and settings."
+        "Call this tool whenever the user asks about this app, what you can do, your capabilities, features, settings, or how Spoke Chat and BindX work. Returns the bundled user guide."
     const val SETTINGS_SKILL_ID = "builtin_settings"
     const val SETTINGS_FUNCTION_NAME = "spoke_settings"
     const val SETTINGS_SKILL_NAME = "Spoke Settings"
@@ -353,5 +353,65 @@ internal object SpokeSkills {
             )
         }
         return list
+    }
+
+    /** Result of parsing a standard markdown skill file with optional YAML frontmatter. */
+    data class ParsedMarkdownSkill(
+        val name: String,
+        val description: String,
+        val body: String,
+    ) {
+        val missingFields: List<String>
+            get() = buildList {
+                if (name.isBlank()) add("Name")
+                if (description.isBlank()) add("Description")
+                if (body.isBlank()) add("Body")
+            }
+    }
+
+    /**
+     * Parses a standard markdown skill file. Supports YAML frontmatter delimited by `---`
+     * containing `name` and `description`, with the remaining markdown as `body`.
+     */
+    fun parseMarkdownSkill(raw: String): ParsedMarkdownSkill {
+        val normalized = raw.replace("\r\n", "\n").replace("\r", "\n").trimStart()
+        if (!normalized.startsWith("---\n") && normalized != "---") {
+            return ParsedMarkdownSkill(name = "", description = "", body = raw.trim())
+        }
+        val afterFirst = normalized.removePrefix("---\n")
+        val endIdx = afterFirst.indexOf("\n---")
+        if (endIdx < 0) {
+            return ParsedMarkdownSkill(name = "", description = "", body = raw.trim())
+        }
+        val frontmatter = afterFirst.substring(0, endIdx)
+        val afterClose = afterFirst.substring(endIdx + 4)
+        val body = afterClose.removePrefix("\n").trim()
+
+        var name = ""
+        var description = ""
+        for (line in frontmatter.lines()) {
+            val trimmed = line.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
+            val colon = trimmed.indexOf(':')
+            if (colon <= 0) continue
+            val key = trimmed.substring(0, colon).trim().lowercase()
+            val value = unquoteYamlValue(trimmed.substring(colon + 1).trim())
+            when (key) {
+                "name" -> name = value
+                "description" -> description = value
+            }
+        }
+        return ParsedMarkdownSkill(name = name, description = description, body = body)
+    }
+
+    private fun unquoteYamlValue(value: String): String {
+        if (value.length >= 2) {
+            val first = value.first()
+            val last = value.last()
+            if ((first == '"' && last == '"') || (first == '\'' && last == '\'')) {
+                return value.substring(1, value.length - 1).trim()
+            }
+        }
+        return value
     }
 }

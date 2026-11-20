@@ -156,6 +156,7 @@ class HubConnectionCoordinator(
                     Modality.STT,
                 ),
                 onReady = { client: BindXClient ->
+                    Log.i("HubConnectionCoordinator", "BindXClient.connect onReady; refreshing models")
                     hubClient = client
                     onHubClientReady(client)
                     refreshAvailableModels()
@@ -163,6 +164,7 @@ class HubConnectionCoordinator(
                 // The SDK reconnects on its own, at most BindXRetry.MAX_RETRIES times (the same limit as the
                 // 508 retry). Spoke does not start a second loop; onResume starts a fresh connection.
                 onError = { error: Throwable ->
+                    Log.w("HubConnectionCoordinator", "BindXClient.connect onError: ${error.message}")
                     hubClient = null
                     isLoadingModels = false
                     currentModelName =
@@ -172,6 +174,8 @@ class HubConnectionCoordinator(
             )
     }
 
+    private var refreshJob: kotlinx.coroutines.Job? = null
+
     fun refreshAvailableModels() {
         val client: BindXClient =
             hubClient ?: run {
@@ -179,14 +183,22 @@ class HubConnectionCoordinator(
                 return
             }
         isLoadingModels = true
-        scopeProvider().launch(Dispatchers.IO) {
-            val textModels = client.getAvailableModels(Modality.TEXT_LLM)
-            val visionModels = client.getAvailableModels(Modality.VISION)
-            val imageModels = client.getAvailableModels(Modality.TEXT_TO_IMAGE)
-            val ttsModels = client.getAvailableModels(Modality.TTS)
-            val sttModels = client.getAvailableModels(Modality.STT)
-            // Combine all discovered models, deduplicating by ID while preserving modalities
-            val all = (textModels + visionModels + imageModels + ttsModels + sttModels).distinctBy { it.id }
+        refreshJob?.cancel()
+        refreshJob = scopeProvider().launch(Dispatchers.IO) {
+            Log.i("HubConnectionCoordinator", "refreshAvailableModels: fetching catalog")
+            val all = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+                val textModels = client.getAvailableModels(Modality.TEXT_LLM)
+                val visionModels = client.getAvailableModels(Modality.VISION)
+                val imageModels = client.getAvailableModels(Modality.TEXT_TO_IMAGE)
+                val ttsModels = client.getAvailableModels(Modality.TTS)
+                val sttModels = client.getAvailableModels(Modality.STT)
+                // Combine all discovered models, deduplicating by ID while preserving modalities
+                (textModels + visionModels + imageModels + ttsModels + sttModels).distinctBy { it.id }
+            } ?: run {
+                Log.w("HubConnectionCoordinator", "refreshAvailableModels: timed out after 15s")
+                emptyList()
+            }
+            Log.i("HubConnectionCoordinator", "refreshAvailableModels: fetched ${all.size} models")
             withContext(Dispatchers.Main) {
                 availableModels.clear()
                 for (m in all) {

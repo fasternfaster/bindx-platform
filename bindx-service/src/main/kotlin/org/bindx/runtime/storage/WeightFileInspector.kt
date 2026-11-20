@@ -755,22 +755,36 @@ internal object WeightFileInspector {
     }
 
     private class LittleEndianReader(
-        private val input: InputStream,
+        rawInput: InputStream,
     ) {
+        private val input: InputStream =
+            if (rawInput is java.io.BufferedInputStream) rawInput else java.io.BufferedInputStream(rawInput, 64 * 1024)
+        private val scratch = ByteArray(8)
+
         fun readU32(): Long {
-            val b = readExact(4)
-            return (b[0].toLong() and 0xFF) or
-                ((b[1].toLong() and 0xFF) shl 8) or
-                ((b[2].toLong() and 0xFF) shl 16) or
-                ((b[3].toLong() and 0xFF) shl 24)
+            readExactInto(scratch, 4)
+            return (scratch[0].toLong() and 0xFF) or
+                ((scratch[1].toLong() and 0xFF) shl 8) or
+                ((scratch[2].toLong() and 0xFF) shl 16) or
+                ((scratch[3].toLong() and 0xFF) shl 24)
         }
 
-        fun readU8(): Int = readExact(1)[0].toInt() and 0xFF
+        fun readU8(): Int {
+            val b = input.read()
+            if (b < 0) throw java.io.EOFException()
+            return b and 0xFF
+        }
 
         fun readU64(): Long {
-            val lo = readU32()
-            val hi = readU32()
-            return (hi shl 32) or lo
+            readExactInto(scratch, 8)
+            return (scratch[0].toLong() and 0xFF) or
+                ((scratch[1].toLong() and 0xFF) shl 8) or
+                ((scratch[2].toLong() and 0xFF) shl 16) or
+                ((scratch[3].toLong() and 0xFF) shl 24) or
+                ((scratch[4].toLong() and 0xFF) shl 32) or
+                ((scratch[5].toLong() and 0xFF) shl 40) or
+                ((scratch[6].toLong() and 0xFF) shl 48) or
+                ((scratch[7].toLong() and 0xFF) shl 56)
         }
 
         fun readString(): String? {
@@ -911,13 +925,17 @@ internal object WeightFileInspector {
 
         private fun readExact(n: Int): ByteArray {
             val buf = ByteArray(n)
+            readExactInto(buf, n)
+            return buf
+        }
+
+        private fun readExactInto(buf: ByteArray, n: Int) {
             var offset = 0
             while (offset < n) {
                 val r = input.read(buf, offset, n - offset)
                 if (r < 0) throw java.io.EOFException()
                 offset += r
             }
-            return buf
         }
     }
 

@@ -65,18 +65,18 @@ class CloudGatewayService : Service() {
             .build()
     }
 
-    private fun warmUpEndpoints() {
+    private fun warmUpEndpoints(force: Boolean = false) {
         val app = applicationContext as? ModelManagerApp ?: return
         serviceScope.launch {
             app.webApiRepo.endpoints.value.forEach { ep ->
-                launch { runCatching { livenessChecker.getOrCheckLiveness(ep) } }
+                launch { runCatching { livenessChecker.getOrCheckLiveness(ep, force = force) } }
             }
         }
     }
 
     override fun onCreate() {
         super.onCreate()
-        warmUpEndpoints()
+        warmUpEndpoints(force = false)
     }
 
     private val binder =
@@ -84,7 +84,7 @@ class CloudGatewayService : Service() {
             override fun getServiceVersion(): Int = 1
 
             override fun registerSession(requestedModalities: List<String>?) {
-                warmUpEndpoints()
+                warmUpEndpoints(force = true)
             }
 
             override fun hasCapability(
