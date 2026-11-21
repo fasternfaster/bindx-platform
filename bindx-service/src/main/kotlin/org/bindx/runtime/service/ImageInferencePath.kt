@@ -296,16 +296,17 @@ internal class ImageInferencePath(
                     val loadDurationMs = audit?.optLong("loadDurationMs") ?: 0L
                     val ttftMs = audit?.optLong("ttftMs") ?: 0L
                     val coldLoad = audit?.optBoolean("coldLoad") ?: false
-                    val response = imageMarkdown(request.prompt, audit?.optString("imageFile").orEmpty())
+                    val imageUri = imageFileUri(audit?.optString("imageFile").orEmpty())
                     val applied = audit?.optString("appliedParamsJson").orEmpty().ifBlank { null }
                     writeAudit(
                         request = request,
                         appInfo = appInfo,
-                        response = response,
+                        response = if (imageUri != null) "" else "[image file missing]",
                         promptTokens = promptTokens,
                         route = route,
                         durationMs = end.durationMs,
                         appliedParamsJson = applied,
+                        imageUri = imageUri,
                     )
                     recordTurnTokens(app, recordAppTokens, appInfo, (promptTokens + ROOM_COMPLETION_TOKENS).toLong(), tag)
                     stages.mark("audit_write")
@@ -344,18 +345,16 @@ internal class ImageInferencePath(
     }
 
     /**
-     * Audit markdown for a generated image. References the worker's PNG by `file://` URI instead
-     * of inlining Base64: a ~0.7 MB data URI in `responseText` froze the Inspector Raw view
-     * (Inspector ANR).
+     * File URI for a generated image PNG stored in the typed `imageUri` column instead of
+     * embedding markdown or Base64 in `responseText`.
      */
-    private fun imageMarkdown(prompt: String, path: String): String {
+    private fun imageFileUri(path: String): String? {
         val file = File(path)
         if (path.isBlank() || !file.isFile) {
             Log.w(tag, "image audit file missing: $path")
-            return "[image file missing]"
+            return null
         }
-        val alt = prompt.replace('[', '(').replace(']', ')').replace('\n', ' ').trim()
-        return "![$alt](file://${file.absolutePath})\n\n"
+        return "file://${file.absolutePath}"
     }
 
     private suspend fun writeAudit(
@@ -366,6 +365,7 @@ internal class ImageInferencePath(
         route: String,
         durationMs: Long,
         appliedParamsJson: String?,
+        imageUri: String? = null,
     ) {
         val canonicalSessionId = CanonicalSessionId.canonicalize(
             callingUid = android.os.Binder.getCallingUid(),
@@ -386,6 +386,7 @@ internal class ImageInferencePath(
             routeUsed = route,
             durationMs = durationMs,
             appliedParamsJson = appliedParamsJson,
+            imageUri = imageUri,
             parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
             branchId = CanonicalSessionId.storedBranch(request.branchId),
         )

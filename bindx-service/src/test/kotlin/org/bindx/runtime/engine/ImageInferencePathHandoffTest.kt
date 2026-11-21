@@ -99,9 +99,9 @@ class ImageInferencePathHandoffTest {
         assertEquals(2, row.promptTokens)
         assertEquals(4, row.completionTokens)
         assertEquals(40L, row.durationMs)
-        // Audit references the PNG by file URI; inline Base64 froze the Inspector Raw view.
-        assertEquals("![a cat](file://${image.absolutePath})\n\n", row.responseText)
-        assertTrue(!row.responseText!!.contains("base64"))
+        // Audit references the PNG by typed imageUri; inline Base64 froze the Inspector Raw view.
+        assertEquals("file://${image.absolutePath}", row.imageUri)
+        assertEquals("", row.responseText)
         assertTrue(row.appliedParamsJson!!.contains("loadDurationMs"))
     }
 

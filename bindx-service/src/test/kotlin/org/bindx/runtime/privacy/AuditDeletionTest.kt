@@ -13,7 +13,13 @@ class AuditDeletionTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    private fun log(id: Long, response: String?, attachment: String? = null, audio: String? = null) = InferenceAuditLog(
+    private fun log(
+        id: Long,
+        response: String?,
+        attachment: String? = null,
+        audio: String? = null,
+        image: String? = null,
+    ) = InferenceAuditLog(
         id = id,
         requestId = "r$id",
         sessionId = "s",
@@ -28,6 +34,7 @@ class AuditDeletionTest {
         durationMs = 1,
         attachmentUri = attachment,
         audioUri = audio,
+        imageUri = image,
     )
 
     @Test
@@ -36,6 +43,10 @@ class AuditDeletionTest {
         val attachDir = File(owned, "attachment_cache").apply { mkdirs() }
         val outside = tempFolder.newFolder("outside")
         val img = File(owned, "generated_images/a.png").apply {
+            parentFile!!.mkdirs()
+            writeText("x")
+        }
+        val textOnlyImg = File(owned, "generated_images/text_only.png").apply {
             parentFile!!.mkdirs()
             writeText("x")
         }
@@ -53,12 +64,13 @@ class AuditDeletionTest {
 
         val files = AuditDeletion.referencedMediaFiles(
             logs = listOf(
-                log(1, "![a](file://${img.absolutePath})", attachment = "req_1.jpg"),
-                log(2, "![b](file://${foreign.absolutePath}) and ![c](file://$escape)"),
-                log(3, null, attachment = "file:///does/not/exist.jpg"),
+                log(1, null, attachment = "req_1.jpg", image = "file://${img.absolutePath}"),
+                log(2, null, image = "file://${foreign.absolutePath}"),
+                log(3, null, attachment = "file:///does/not/exist.jpg", image = "file://$escape"),
                 log(4, null, audio = "file://${wav.absolutePath}"),
-                // Bracketed audio text is not a reference: only the typed audioUri column is.
+                // Bracketed audio text and markdown file links are not references: only typed columns are.
                 log(5, "[WAV Audio: 1 bytes, file: ${textOnlyWav.absolutePath}]"),
+                log(6, "![textOnly](file://${textOnlyImg.absolutePath})"),
             ),
             roots = listOf(owned),
             attachmentDir = attachDir,
@@ -67,5 +79,6 @@ class AuditDeletionTest {
         assertEquals(setOf(img.canonicalFile, attach.canonicalFile, wav.canonicalFile), files)
         assertTrue(foreign.exists())
         assertTrue(textOnlyWav.exists())
+        assertTrue(textOnlyImg.exists())
     }
 }

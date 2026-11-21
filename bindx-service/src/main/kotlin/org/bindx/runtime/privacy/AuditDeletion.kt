@@ -14,7 +14,6 @@ import org.bindx.runtime.data.db.InferenceAuditLog
 object AuditDeletion {
     private const val TAG = "AuditDeletion"
     private const val SQLITE_IN_CHUNK = 500
-    private val fileUriRegex = Regex("""file://([^)\s"'>]+)""")
 
     /** Hub-owned roots whose files may be deleted alongside their audit rows. */
     fun ownedMediaRoots(context: Context): List<File> = listOfNotNull(
@@ -54,8 +53,8 @@ object AuditDeletion {
     }
 
     /**
-     * Files referenced by [logs] (attachment URIs, typed `audioUri`, `file://` links) that resolve
-     * inside one of [roots]. Relative names resolve against [attachmentDir] like the Inspector does.
+     * Files referenced by [logs] via typed columns (`attachmentUri`, `audioUri`, `imageUri`) that
+     * resolve inside one of [roots]. Relative names resolve against [attachmentDir] like the Inspector does.
      */
     fun referencedMediaFiles(
         logs: List<InferenceAuditLog>,
@@ -67,9 +66,7 @@ object AuditDeletion {
         for (log in logs) {
             log.attachmentUri?.let { candidates += it }
             log.audioUri?.let { candidates += it }
-            for (text in listOfNotNull(log.responseText, log.promptText)) {
-                fileUriRegex.findAll(text).forEach { candidates += it.groupValues[1] }
-            }
+            log.imageUri?.let { candidates += it }
         }
         return candidates.mapNotNull { raw ->
             val path = raw.removePrefix("file://").trim()

@@ -115,6 +115,11 @@ data class InferenceAuditLog(
     val audioUri: String? = null,
     /** Size in bytes of the WAV behind [audioUri]. Null when [audioUri] is null. */
     val audioBytes: Long? = null,
+    /**
+     * `file://` URI of the generated image PNG for image-output turns (`TEXT_TO_IMAGE` / `IMAGE_EDIT`).
+     * Inspector rendering and audit deletion read this column instead of scanning `responseText` for `file://`.
+     */
+    val imageUri: String? = null,
     /** Canonical id of the session this turn forked from. Null on a trunk. */
     val parentSessionId: String? = null,
     /** Client branch token, stored trimmed and not namespaced. Null on a trunk. */

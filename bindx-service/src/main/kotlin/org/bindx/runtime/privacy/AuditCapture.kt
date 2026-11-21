@@ -108,7 +108,7 @@ object AuditCapture {
         }
         if (!allows(app, row.packageName)) {
             Log.i(TAG, "skip package=${row.packageName} modality=${row.modality} requestId=${row.requestId}")
-            discardUnrecorded(app, row.requestId, row.audioUri, row.attachmentUri)
+            discardUnrecorded(app, row.requestId, row.audioUri, row.attachmentUri, row.imageUri)
             return
         }
         app.database.inferenceAuditDao().insertLog(row)
@@ -141,9 +141,11 @@ internal fun discardUnrecorded(
     requestId: String,
     audioUri: String?,
     attachmentUri: String?,
+    imageUri: String? = null,
 ) {
     discardOwnedFile(context, audioUri)
     discardOwnedFile(context, attachmentUri)
+    discardOwnedFile(context, imageUri)
     val safeId = requestId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64)
     if (safeId.isBlank()) return
     val dir = File(context.cacheDir, AuditRetention.ATTACHMENT_CACHE_DIR)

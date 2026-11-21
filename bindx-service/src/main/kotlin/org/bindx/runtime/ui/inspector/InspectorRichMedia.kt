@@ -58,6 +58,8 @@ fun InspectorRichMediaContent(
     modality: String,
     /** Typed audit `audioUri` for this bubble (TTS output or STT input); drives the audio player. */
     audioUri: String? = null,
+    /** Typed audit `imageUri` for this bubble (generated image PNG); drives the image viewer without scanning `text`. */
+    imageUri: String? = null,
     baseTextColor: Color = Color(0xFFE8F5E9),
     bubbleId: String? = null,
     speakerLabel: String? = null,
@@ -85,7 +87,7 @@ fun InspectorRichMediaContent(
         androidx.compose.ui.text.AnnotatedString(raw.toString())
     }
 
-    if (text.isBlank()) {
+    if (text.isBlank() && imageUri.isNullOrBlank() && audioUri.isNullOrBlank()) {
         Text(
             text = "(No content recorded)",
             fontSize = 12.sp,
@@ -94,14 +96,14 @@ fun InspectorRichMediaContent(
         return
     }
 
-    // 1. Image Detection: Markdown image ![alt](data:image/... or file/url)
+    // 1. Image Detection: typed `imageUri` first, falling back to Markdown image ![alt](...) for user attachments.
     val imageRegex = Regex("!\\[(.*?)\\]\\((.*?)\\)")
-    val imageMatch = imageRegex.find(text)
+    val imageMatch = if (imageUri.isNullOrBlank()) imageRegex.find(text) else null
+    val imageUrl = imageUri?.takeIf { it.isNotBlank() } ?: imageMatch?.groupValues?.get(2)
 
-    if (imageMatch != null) {
-        val altText = imageMatch.groupValues[1]
-        val imageUrl = imageMatch.groupValues[2]
-        val textWithoutImage = text.replace(imageMatch.value, "").trim()
+    if (imageUrl != null) {
+        val altText = if (!imageUri.isNullOrBlank()) "" else imageMatch?.groupValues?.get(1).orEmpty()
+        val textWithoutImage = if (imageMatch != null) text.replace(imageMatch.value, "").trim() else text.trim()
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (textWithoutImage.isNotBlank()) {

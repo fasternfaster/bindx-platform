@@ -218,65 +218,65 @@ fun NormalChatTurnItem(
             currentPrompt.contains("![") ||
             (log.promptText?.contains("![") == true)
         if (!hideUserBubble) {
-        val userPromptToRender = if (log.attachmentUri != null && !currentPrompt.contains("![")) {
-            if (currentPrompt.isBlank() || currentPrompt == "(No prompt text recorded)") {
-                "![Attached Image](${log.attachmentUri})"
+            val userPromptToRender = if (log.attachmentUri != null && !currentPrompt.contains("![")) {
+                if (currentPrompt.isBlank() || currentPrompt == "(No prompt text recorded)") {
+                    "![Attached Image](${log.attachmentUri})"
+                } else {
+                    "![Attached Image](${log.attachmentUri})\n\n$currentPrompt"
+                }
             } else {
-                "![Attached Image](${log.attachmentUri})\n\n$currentPrompt"
+                currentPrompt.ifBlank { "(No prompt text recorded)" }
             }
-        } else {
-            currentPrompt.ifBlank { "(No prompt text recorded)" }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-        ) {
-            Surface(
-                shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 14.dp, bottomEnd = 2.dp),
-                color = Color(0xFF1B3A57),
-                border = BorderStroke(1.dp, Color(0xFF2C537A)),
-                modifier = Modifier.widthIn(max = if (hasAttachedImage) 340.dp else 280.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
             ) {
-                Column(modifier = Modifier.padding(10.dp)) {
-                    DisableSelection {
-                        Text(
-                            text = "User",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF80D8FF),
-                            modifier = Modifier.padding(bottom = 2.dp),
-                        )
-                    }
-                    InspectorRichMediaContent(
-                        text = userPromptToRender,
-                        modality = log.modality,
-                        audioUri = log.audioUri.takeIf { log.modality.trim().equals("STT", ignoreCase = true) },
-                        baseTextColor = Color.White,
-                        bubbleId = "user_${log.id}",
-                        speakerLabel = "User",
-                        sessionId = sessionId,
-                        sessionHeader = sessionHeader,
-                        // INSP-06.1: attachment metadata for Info (i); RichMedia also falls back from URL.
-                        detailLines = if (hasAttachedImage) {
-                            inspectorAttachmentDetailLines(log.attachmentUri.orEmpty(), "")
-                        } else {
-                            emptyList()
-                        },
-                    )
-                    // User-turn STT: always attach chrome when coalesce found a preceding STT row.
-                    // Speak bar when mic WAV exists; otherwise show retention hint (Keep user voice).
-                    if (precedingStt != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 14.dp, bottomEnd = 2.dp),
+                    color = Color(0xFF1B3A57),
+                    border = BorderStroke(1.dp, Color(0xFF2C537A)),
+                    modifier = Modifier.widthIn(max = if (hasAttachedImage) 340.dp else 280.dp),
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
                         DisableSelection {
-                            SttVoiceChrome(
-                                stt = precedingStt,
-                                showDetails = showVoiceDetails,
+                            Text(
+                                text = "User",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF80D8FF),
+                                modifier = Modifier.padding(bottom = 2.dp),
                             )
+                        }
+                        InspectorRichMediaContent(
+                            text = userPromptToRender,
+                            modality = log.modality,
+                            audioUri = log.audioUri.takeIf { log.modality.trim().equals("STT", ignoreCase = true) },
+                            baseTextColor = Color.White,
+                            bubbleId = "user_${log.id}",
+                            speakerLabel = "User",
+                            sessionId = sessionId,
+                            sessionHeader = sessionHeader,
+                            // INSP-06.1: attachment metadata for Info (i); RichMedia also falls back from URL.
+                            detailLines = if (hasAttachedImage) {
+                                inspectorAttachmentDetailLines(log.attachmentUri.orEmpty(), "")
+                            } else {
+                                emptyList()
+                            },
+                        )
+                        // User-turn STT: always attach chrome when coalesce found a preceding STT row.
+                        // Speak bar when mic WAV exists; otherwise show retention hint (Keep user voice).
+                        if (precedingStt != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            DisableSelection {
+                                SttVoiceChrome(
+                                    stt = precedingStt,
+                                    showDetails = showVoiceDetails,
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
         }
 
         // C. Assistant Response Bubble (Left-biased normal chat bubble)
@@ -340,6 +340,7 @@ fun NormalChatTurnItem(
 
                 if (isRawMode) {
                     // Raw, unformatted token response view (INSP-01.2.6)
+                    val rawDisplay = rawResponse.ifBlank { log.imageUri.orEmpty() }
                     Spacer(modifier = Modifier.height(6.dp))
                     Surface(
                         shape = RoundedCornerShape(6.dp),
@@ -363,14 +364,14 @@ fun NormalChatTurnItem(
                                     letterSpacing = 0.5.sp,
                                 )
                                 Text(
-                                    text = "${rawResponse.length} chars",
+                                    text = "${rawDisplay.length} chars",
                                     fontSize = 9.sp,
                                     color = Color(0xFF78909C),
                                 )
                             }
                             // Never lay out inline Base64 / multi-100 KB text: StaticLayout ANRs on large payloads.
-                            val taggedRaw = remember(log.id, rawResponse, sessionId) {
-                                if (rawResponse.isBlank()) {
+                            val taggedRaw = remember(log.id, rawDisplay, sessionId) {
+                                if (rawDisplay.isBlank()) {
                                     androidx.compose.ui.text.AnnotatedString("(No response text recorded)")
                                 } else {
                                     ConversationalClipboardManager.tagBubbleText(
@@ -378,7 +379,7 @@ fun NormalChatTurnItem(
                                         speakerLabel = cleanModel,
                                         sessionId = sessionId,
                                         sessionHeader = sessionHeader,
-                                        text = inspectorSafeText(rawResponse),
+                                        text = inspectorSafeText(rawDisplay),
                                     )
                                 }
                             }
@@ -471,9 +472,14 @@ fun NormalChatTurnItem(
                         AppliedImageGenSettings.fromJson(log.appliedParamsJson)
                     }
                     InspectorRichMediaContent(
-                        text = cleanResponse.ifBlank { if (rawResponse.isBlank()) "(No response text)" else "(Response generated via streaming)" },
+                        text = if (!log.imageUri.isNullOrBlank()) {
+                            cleanResponse
+                        } else {
+                            cleanResponse.ifBlank { if (rawResponse.isBlank()) "(No response text)" else "(Response generated via streaming)" }
+                        },
                         modality = log.modality,
                         audioUri = log.audioUri.takeIf { !log.modality.trim().equals("STT", ignoreCase = true) },
+                        imageUri = log.imageUri,
                         baseTextColor = Color(0xFFE8F5E9),
                         bubbleId = "ai_${log.id}",
                         speakerLabel = cleanModel,
@@ -653,6 +659,7 @@ fun NormalChatTurnItem(
  * Compact TTS/STT row when not attached to a text turn.
  * Text-first: transcript/spoken text + chat-style speaker + optional details.
  */
+
 /** One tool call and its result. Hiding the Tools filter omits the whole turn. */
 @Composable
 internal fun ToolAuditTurnItem(
