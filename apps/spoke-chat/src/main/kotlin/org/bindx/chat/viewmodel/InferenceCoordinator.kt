@@ -573,6 +573,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                 imageUri = outcome.imageUri,
                                 attachImageToModel = outcome.attachImageToModel,
                                 memoryUndo = outcome.memoryUndo,
+                                debugImageUri = outcome.debugImageUri,
                             )
                             withContext(Dispatchers.IO) {
                                 recordToolAudit(

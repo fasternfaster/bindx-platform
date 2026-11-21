@@ -3,6 +3,7 @@ package org.bindx.chat.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -159,12 +160,23 @@ internal fun ToolRoundBlock(
                 modifier = Modifier.padding(start = 22.dp, top = 4.dp),
             )
         }
-        if (round.imageUri.isNotBlank()) {
-            Column(modifier = Modifier.padding(start = 22.dp, top = 4.dp)) {
-                ImagePreviewCard(
-                    alt = ToolRoundText.summary(round.name, round.arguments, extraToolTitles),
-                    url = round.imageUri,
-                )
+        if (round.debugImageUri.isNotBlank() || round.imageUri.isNotBlank()) {
+            Column(
+                modifier = Modifier.padding(start = 22.dp, top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (round.debugImageUri.isNotBlank()) {
+                    ImagePreviewCard(
+                        alt = "Click target",
+                        url = round.debugImageUri,
+                    )
+                }
+                if (round.imageUri.isNotBlank()) {
+                    ImagePreviewCard(
+                        alt = ToolRoundText.summary(round.name, round.arguments, extraToolTitles),
+                        url = round.imageUri,
+                    )
+                }
             }
         }
         if (showMetrics && showRead) {

@@ -23,6 +23,7 @@ internal enum class SpokeToolId {
     READ_PAGE,
     VIEW_PAGE,
     SCROLL_PAGE,
+    CLICK_PAGE,
     WEB_REQUEST,
     GENERATE_IMAGE,
     ASK_PICTURE,
@@ -447,8 +448,8 @@ internal object SpokeTools {
         id = SpokeToolId.VIEW_PAGE,
         title = "View page",
         functionName = "view_page",
-        userDescription = "Renders one web page in a WebView with images enabled and sends a screenshot of the visible viewport to a vision-capable Web API model. Offered only when Web access is on and the active Web API model can see pictures.",
-        modelDescription = "Renders one web page in a browser viewport and returns a screenshot of the visible area along with title, viewport size, scroll_y, page_height, and can_scroll_down. Call scroll_page to scroll down or up.",
+        userDescription = "Renders one web page in a WebView with images enabled and sends a screenshot of the visible viewport to a vision-capable Web API model (also enables scroll_page and click_page). Offered only when Web access is on and the active Web API model can see pictures.",
+        modelDescription = "Renders one web page in a browser viewport and returns a screenshot of the visible area along with title, viewport size, scroll_y, page_height, and can_scroll_down. After viewing, use scroll_page to scroll or click_page(x, y) with normalized 0..1000 coordinates to click links, buttons, or popups.",
         compactSignature = "view_page(url, refresh)",
         touches = "Loads the address and its page resources in a WebView. Changes nothing stored on the phone.",
         leavesPhone = true,
@@ -462,11 +463,25 @@ internal object SpokeTools {
         title = "Scroll page",
         functionName = "scroll_page",
         userDescription = "Scrolls the currently viewed web page down or up and sends a new viewport screenshot to the vision model.",
-        modelDescription = "Scrolls the currently viewed web page down or up and returns a new viewport screenshot along with updated scroll_y, page_height, and can_scroll_down.",
+        modelDescription = "Scrolls the currently viewed web page down or up (call after view_page) and returns a new viewport screenshot along with updated scroll_y, page_height, and can_scroll_down.",
         compactSignature = "scroll_page(direction, screens)",
         touches = "Scrolls the active rendered page in this turn. Does not open a new address.",
         leavesPhone = false,
         parametersJson = """{"type":"object","properties":{"direction":{"type":"string","enum":["down","up"],"description":"Scroll direction. Defaults to down."},"screens":{"type":"number","description":"How many viewport screens to scroll (default 1.0)."},"url":{"type":"string","description":"Optional address of the currently viewed page."}},"required":[]}""",
+        defaultEnabled = false,
+        inSettings = false,
+    )
+
+    val CLICK_PAGE = SpokeTool(
+        id = SpokeToolId.CLICK_PAGE,
+        title = "Click page",
+        functionName = "click_page",
+        userDescription = "Clicks at normalized (0..1000) coordinates on the currently viewed web page and sends a new viewport screenshot to the vision model.",
+        modelDescription = "Clicks any visible element (links, buttons, tabs, cookie banners, dialogs, or form controls) at normalized (0..1000) coordinates on the currently viewed web page and returns a new viewport screenshot along with updated url, title, scroll_y, page_height, and can_scroll_down.",
+        compactSignature = "click_page(x, y)",
+        touches = "Clicks the active rendered page in this turn. Following a link may load a new page.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"x":{"type":"number","description":"Horizontal position from 0 (left edge) to 1000 (right edge) of the screenshot."},"y":{"type":"number","description":"Vertical position from 0 (top edge) to 1000 (bottom edge) of the screenshot."},"url":{"type":"string","description":"Optional address of the currently viewed page."}},"required":["x","y"]}""",
         defaultEnabled = false,
         inSettings = false,
     )
@@ -641,6 +656,7 @@ internal object SpokeTools {
         READ_PAGE,
         VIEW_PAGE,
         SCROLL_PAGE,
+        CLICK_PAGE,
         WEB_REQUEST,
     )
 
@@ -739,6 +755,7 @@ internal object SpokeTools {
                     settings.askPicture && !pictures.centerSeesImages && pictures.visionModelSelected
                 SpokeToolId.VIEW_PAGE,
                 SpokeToolId.SCROLL_PAGE,
+                SpokeToolId.CLICK_PAGE,
                 -> settings.webAccess && settings.viewPage && pictures.centerSeesImages && !localModel
                 SpokeToolId.READ_DOCUMENT,
                 SpokeToolId.SEARCH_DOCUMENT,
@@ -798,12 +815,15 @@ internal object SpokeTools {
         if (tool.leavesPhone && !settings.webAccess) return null
         if ((tool.id == SpokeToolId.SEARCH_PAGE ||
                 tool.id == SpokeToolId.READ_PAGE ||
-                tool.id == SpokeToolId.SCROLL_PAGE) &&
+                tool.id == SpokeToolId.SCROLL_PAGE ||
+                tool.id == SpokeToolId.CLICK_PAGE) &&
             !settings.webAccess
         ) {
             return null
         }
-        if ((tool.id == SpokeToolId.VIEW_PAGE || tool.id == SpokeToolId.SCROLL_PAGE) &&
+        if ((tool.id == SpokeToolId.VIEW_PAGE ||
+                tool.id == SpokeToolId.SCROLL_PAGE ||
+                tool.id == SpokeToolId.CLICK_PAGE) &&
             (!pictures.centerSeesImages || localModel)
         ) {
             return null
@@ -895,6 +915,7 @@ internal object SpokeTools {
         SpokeToolId.READ_PAGE -> settings.openPage
         SpokeToolId.VIEW_PAGE -> settings.viewPage
         SpokeToolId.SCROLL_PAGE -> settings.viewPage
+        SpokeToolId.CLICK_PAGE -> settings.viewPage
         SpokeToolId.WEB_REQUEST -> settings.webRequest
         SpokeToolId.GENERATE_IMAGE -> settings.generateImage
         SpokeToolId.ASK_PICTURE -> settings.askPicture
@@ -927,6 +948,7 @@ internal object SpokeTools {
         SpokeToolId.READ_PAGE -> settings.webAccess && settings.openPage
         SpokeToolId.VIEW_PAGE -> settings.webAccess && settings.viewPage
         SpokeToolId.SCROLL_PAGE -> settings.webAccess && settings.viewPage
+        SpokeToolId.CLICK_PAGE -> settings.webAccess && settings.viewPage
         SpokeToolId.WEB_REQUEST -> settings.webAccess && settings.webRequest
         SpokeToolId.GENERATE_IMAGE -> settings.generateImage
         SpokeToolId.ASK_PICTURE -> settings.askPicture
@@ -963,6 +985,7 @@ internal object SpokeTools {
             SpokeToolId.READ_PAGE -> settings.copy(openPage = enabled)
             SpokeToolId.VIEW_PAGE -> settings.copy(viewPage = enabled)
             SpokeToolId.SCROLL_PAGE -> settings.copy(viewPage = enabled)
+            SpokeToolId.CLICK_PAGE -> settings.copy(viewPage = enabled)
             SpokeToolId.WEB_REQUEST -> settings.copy(webRequest = enabled)
             SpokeToolId.GENERATE_IMAGE -> settings.copy(generateImage = enabled)
             SpokeToolId.ASK_PICTURE -> settings.copy(askPicture = enabled)

@@ -28,6 +28,8 @@ data class ToolRound(
     val attachImageToModel: Boolean = false,
     /** Snapshot for a Remember or Forget undo chip. Empty when this call has nothing to undo. */
     val memoryUndo: String = "",
+    /** Optional UI-only inspection image (e.g. click target marked with a red X). */
+    val debugImageUri: String = "",
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -46,6 +48,7 @@ data class ToolRound(
         .put("apiTimings", apiTimings)
         .put("imageUri", imageUri)
         .put("memoryUndo", memoryUndo)
+        .put("debugImageUri", debugImageUri)
 
     companion object {
         fun fromJson(obj: JSONObject): ToolRound = ToolRound(
@@ -65,6 +68,7 @@ data class ToolRound(
             apiTimings = obj.optBoolean("apiTimings", false),
             imageUri = obj.optString("imageUri"),
             memoryUndo = obj.optString("memoryUndo"),
+            debugImageUri = obj.optString("debugImageUri"),
         )
     }
 }

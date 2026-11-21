@@ -4,9 +4,13 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
@@ -31,11 +35,13 @@ internal data class PageViewResult(
     val imageUri: String = "",
     val error: Boolean = false,
     val finalUrl: String = "",
+    val debugImageUri: String = "",
 )
 
 internal interface PageViewer : AutoCloseable {
     fun view(url: String, refresh: Boolean, cancelled: () -> Boolean): PageViewResult
     fun scroll(direction: String, screens: Double, url: String?, cancelled: () -> Boolean): PageViewResult
+    fun click(x: Double, y: Double, url: String?, cancelled: () -> Boolean): PageViewResult
     override fun close() {}
 }
 
@@ -55,6 +61,13 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
     @Volatile
     private var lastTitle: String = ""
 
+    private val pageGeneration = AtomicInteger(0)
+    private val lastMainStatus = AtomicInteger(0)
+    private val pendingNavFinish = AtomicReference<((PageViewResult) -> Unit)?>(null)
+    private var pendingSettle: Runnable? = null
+    @Volatile
+    private var pendingClickDebugUri: String = ""
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun view(url: String, refresh: Boolean, cancelled: () -> Boolean): PageViewResult {
         if (cancelled()) throw CancellationException()
@@ -65,7 +78,7 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
         WebAddress.refusal(trimmed)?.let { return PageViewResult(it, error = true) }
 
         if (!refresh && loadedUrl != null && samePage(loadedUrl!!, trimmed)) {
-            return runOnWebView(cancelled) { wv, finish ->
+            return runOnWebView(cancelled, SCROLL_TIMEOUT_MS, "The page scroll timed out.") { wv, finish ->
                 wv.evaluateJavascript("window.scrollTo(0, 0);") {
                     mainHandler.postDelayed({
                         captureViewport(wv, trimmed, finish)
@@ -79,6 +92,7 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
         val resultRef = AtomicReference<PageViewResult?>()
 
         fun finish(result: PageViewResult) {
+            pendingNavFinish.compareAndSet(::finish, null)
             if (completed.compareAndSet(false, true)) {
                 resultRef.set(result)
                 latch.countDown()
@@ -96,71 +110,11 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
                 finish(PageViewResult(WebExchange.safeFailure(e), error = true))
                 return@post
             }
-
-            val generation = AtomicInteger(0)
-            val lastMainStatus = AtomicInteger(0)
-            var pendingSettle: Runnable? = null
-
-            webView.webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    if (request?.isForMainFrame == true) {
-                        val target = request.url?.toString().orEmpty()
-                        if (WebAddress.refusal(target) != null) return true
-                    }
-                    return false
-                }
-
-                override fun onPageStarted(view: WebView?, startedUrl: String?, favicon: Bitmap?) {
-                    generation.incrementAndGet()
-                    pendingSettle?.let { mainHandler.removeCallbacks(it) }
-                    pendingSettle = null
-                }
-
-                override fun onReceivedHttpError(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                    errorResponse: WebResourceResponse?,
-                ) {
-                    if (request?.isForMainFrame == true && errorResponse != null) {
-                        lastMainStatus.set(errorResponse.statusCode)
-                    }
-                }
-
-                override fun onReceivedError(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                    error: WebResourceError?,
-                ) {
-                    if (request?.isForMainFrame == true) {
-                        val message = error?.description?.toString()?.trim().orEmpty()
-                            .ifEmpty { "The site could not be reached." }
-                        finish(PageViewResult(message, error = true))
-                    }
-                }
-
-                override fun onPageFinished(view: WebView?, finishedUrl: String?) {
-                    val expectedGen = generation.get()
-                    pendingSettle?.let { mainHandler.removeCallbacks(it) }
-                    val settle = Runnable {
-                        if (completed.get() || generation.get() != expectedGen || closed.get()) return@Runnable
-                        val active = webViewRef.get() ?: return@Runnable
-                        val status = lastMainStatus.get()
-                        if (status >= 400) {
-                            finish(PageViewResult("The site returned HTTP $status.", error = true))
-                            return@Runnable
-                        }
-                        captureViewport(active, finishedUrl ?: trimmed) { result ->
-                            if (!result.error) {
-                                loadedUrl = result.finalUrl.ifBlank { trimmed }
-                            }
-                            finish(result)
-                        }
-                    }
-                    pendingSettle = settle
-                    mainHandler.postDelayed(settle, LOAD_SETTLE_MS)
-                }
-            }
-
+            lastMainStatus.set(0)
+            pendingClickDebugUri = ""
+            pendingSettle?.let { mainHandler.removeCallbacks(it) }
+            pendingSettle = null
+            pendingNavFinish.set(::finish)
             webView.loadUrl(trimmed)
         }
 
@@ -168,39 +122,95 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
     }
 
     override fun scroll(direction: String, screens: Double, url: String?, cancelled: () -> Boolean): PageViewResult {
-        if (cancelled()) throw CancellationException()
-        if (closed.get()) return PageViewResult("Page viewer is closed.", error = true)
-
-        val activeUrl = loadedUrl
-        if (activeUrl == null) {
-            return PageViewResult("No page is currently open. Call view_page(url) first.", error = true)
-        }
-        val requestedUrl = url?.trim().orEmpty()
-        if (requestedUrl.isNotEmpty() && !samePage(activeUrl, requestedUrl)) {
-            return PageViewResult(
-                "That address is not currently open. Call view_page(url) first.",
-                error = true,
-            )
-        }
+        val activeUrl = checkActivePage(url, cancelled) ?: return PageViewResult("Page viewer is closed.", error = true)
+        if (activeUrl.errorResult != null) return activeUrl.errorResult
 
         val up = direction.trim().equals("up", ignoreCase = true)
         val clampedScreens = screens.coerceIn(MIN_SCREENS, MAX_SCREENS)
         val deltaPx = (VIEWPORT_HEIGHT * clampedScreens * SCROLL_OVERLAP_FACTOR).roundToInt()
             .let { if (up) -it else it }
 
-        return runOnWebView(cancelled) { wv, finish ->
+        return runOnWebView(cancelled, SCROLL_TIMEOUT_MS, "The page scroll timed out.") { wv, finish ->
             wv.evaluateJavascript("window.scrollBy(0, $deltaPx);") {
                 mainHandler.postDelayed({
-                    captureViewport(wv, activeUrl, finish)
+                    captureViewport(wv, activeUrl.url, finish)
                 }, SCROLL_SETTLE_MS)
             }
         }
     }
 
+    override fun click(x: Double, y: Double, url: String?, cancelled: () -> Boolean): PageViewResult {
+        val activeUrl = checkActivePage(url, cancelled) ?: return PageViewResult("Page viewer is closed.", error = true)
+        if (activeUrl.errorResult != null) return activeUrl.errorResult
+        if (!x.isFinite() || !y.isFinite() || x < 0.0 || x > NORM_SCALE || y < 0.0 || y > NORM_SCALE) {
+            return PageViewResult(
+                "Coordinates must be normalized in 0..1000 (got x=$x, y=$y).",
+                error = true,
+            )
+        }
+
+        val px = normalizedToViewportPx(x, VIEWPORT_WIDTH).toFloat()
+        val py = normalizedToViewportPx(y, VIEWPORT_HEIGHT).toFloat()
+
+        return runOnWebView(cancelled, LOAD_TIMEOUT_MS, "The page click timed out.") { wv, finish ->
+            val startGen = pageGeneration.get()
+            lastMainStatus.set(0)
+            val debugUri = runCatching { captureClickDebugOverlay(wv, px, py) }.getOrDefault("")
+            pendingClickDebugUri = debugUri
+            pendingNavFinish.set(finish)
+
+            val downTime = SystemClock.uptimeMillis()
+            val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, px, py, 0)
+            val up = MotionEvent.obtain(downTime, downTime + CLICK_HOLD_MS, MotionEvent.ACTION_UP, px, py, 0)
+            wv.dispatchTouchEvent(down)
+            wv.dispatchTouchEvent(up)
+            down.recycle()
+            up.recycle()
+
+            mainHandler.postDelayed({
+                if (closed.get()) return@postDelayed
+                // If no navigation started, capture the updated DOM in place; otherwise onPageFinished handles it.
+                if (pageGeneration.get() == startGen && pendingNavFinish.compareAndSet(finish, null)) {
+                    val clickDebug = pendingClickDebugUri
+                    pendingClickDebugUri = ""
+                    captureViewport(wv, activeUrl.url) { result ->
+                        if (!result.error && result.finalUrl.isNotBlank()) {
+                            loadedUrl = result.finalUrl
+                        }
+                        finish(result.copy(debugImageUri = clickDebug))
+                    }
+                }
+            }, CLICK_SETTLE_MS)
+        }
+    }
+
+    private data class ActivePageCheck(val url: String = "", val errorResult: PageViewResult? = null)
+
+    private fun checkActivePage(url: String?, cancelled: () -> Boolean): ActivePageCheck? {
+        if (cancelled()) throw CancellationException()
+        if (closed.get()) return null
+
+        val activeUrl = loadedUrl
+            ?: return ActivePageCheck(errorResult = PageViewResult("No page is currently open. Call view_page(url) first.", error = true))
+        val requestedUrl = url?.trim().orEmpty()
+        if (requestedUrl.isNotEmpty() && !samePage(activeUrl, requestedUrl)) {
+            return ActivePageCheck(
+                errorResult = PageViewResult(
+                    "That address is not currently open. Call view_page(url) first.",
+                    error = true,
+                ),
+            )
+        }
+        return ActivePageCheck(url = activeUrl)
+    }
+
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         loadedUrl = null
+        pendingNavFinish.set(null)
         mainHandler.post {
+            pendingSettle?.let { mainHandler.removeCallbacks(it) }
+            pendingSettle = null
             webViewRef.getAndSet(null)?.let { wv ->
                 runCatching {
                     wv.stopLoading()
@@ -235,9 +245,75 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
                 setAcceptThirdPartyCookies(webView, false)
             }
         }
+        webView.webViewClient = createWebViewClient()
         layoutViewport(webView)
         webViewRef.set(webView)
         return webView
+    }
+
+    private fun createWebViewClient(): WebViewClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+            if (request?.isForMainFrame == true) {
+                val target = request.url?.toString().orEmpty()
+                if (WebAddress.refusal(target) != null) return true
+            }
+            return false
+        }
+
+        override fun onPageStarted(view: WebView?, startedUrl: String?, favicon: Bitmap?) {
+            pageGeneration.incrementAndGet()
+            pendingSettle?.let { mainHandler.removeCallbacks(it) }
+            pendingSettle = null
+        }
+
+        override fun onReceivedHttpError(
+            view: WebView?,
+            request: WebResourceRequest?,
+            errorResponse: WebResourceResponse?,
+        ) {
+            if (request?.isForMainFrame == true && errorResponse != null) {
+                lastMainStatus.set(errorResponse.statusCode)
+            }
+        }
+
+        override fun onReceivedError(
+            view: WebView?,
+            request: WebResourceRequest?,
+            error: WebResourceError?,
+        ) {
+            if (request?.isForMainFrame == true) {
+                val message = error?.description?.toString()?.trim().orEmpty()
+                    .ifEmpty { "The site could not be reached." }
+                pendingNavFinish.getAndSet(null)?.invoke(PageViewResult(message, error = true))
+            }
+        }
+
+        override fun onPageFinished(view: WebView?, finishedUrl: String?) {
+            val finish = pendingNavFinish.get() ?: return
+            val expectedGen = pageGeneration.get()
+            pendingSettle?.let { mainHandler.removeCallbacks(it) }
+            val settle = Runnable {
+                if (pageGeneration.get() != expectedGen || closed.get()) return@Runnable
+                val active = webViewRef.get() ?: return@Runnable
+                if (!pendingNavFinish.compareAndSet(finish, null)) return@Runnable
+                val status = lastMainStatus.get()
+                if (status >= 400) {
+                    finish(PageViewResult("The site returned HTTP $status.", error = true))
+                    return@Runnable
+                }
+                val fallback = finishedUrl ?: loadedUrl.orEmpty()
+                val clickDebug = pendingClickDebugUri
+                pendingClickDebugUri = ""
+                captureViewport(active, fallback) { result ->
+                    if (!result.error) {
+                        loadedUrl = result.finalUrl.ifBlank { fallback }
+                    }
+                    finish(if (clickDebug.isNotBlank()) result.copy(debugImageUri = clickDebug) else result)
+                }
+            }
+            pendingSettle = settle
+            mainHandler.postDelayed(settle, LOAD_SETTLE_MS)
+        }
     }
 
     private fun layoutViewport(webView: WebView) {
@@ -249,6 +325,8 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
 
     private fun runOnWebView(
         cancelled: () -> Boolean,
+        timeoutMs: Long,
+        timeoutMessage: String,
         block: (WebView, (PageViewResult) -> Unit) -> Unit,
     ): PageViewResult {
         val latch = CountDownLatch(1)
@@ -256,6 +334,7 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
         val resultRef = AtomicReference<PageViewResult?>()
 
         fun finish(result: PageViewResult) {
+            pendingNavFinish.compareAndSet(::finish, null)
             if (completed.compareAndSet(false, true)) {
                 resultRef.set(result)
                 latch.countDown()
@@ -276,7 +355,7 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
             block(wv, ::finish)
         }
 
-        return awaitLatch(latch, completed, resultRef, cancelled, SCROLL_TIMEOUT_MS, "The page scroll timed out.")
+        return awaitLatch(latch, completed, resultRef, cancelled, timeoutMs, timeoutMessage)
     }
 
     private fun captureViewport(
@@ -318,6 +397,36 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
                     finalUrl = meta.url,
                 ),
             )
+        }
+    }
+
+    private fun captureClickDebugOverlay(webView: WebView, px: Float, py: Float): String {
+        layoutViewport(webView)
+        val bitmap = Bitmap.createBitmap(VIEWPORT_WIDTH, VIEWPORT_HEIGHT, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(bitmap)
+            webView.draw(canvas)
+            val arm = CLICK_MARKER_HALF_SIZE
+            val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                strokeWidth = 10f
+                strokeCap = Paint.Cap.ROUND
+                style = Paint.Style.STROKE
+            }
+            val redPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.RED
+                strokeWidth = 6f
+                strokeCap = Paint.Cap.ROUND
+                style = Paint.Style.STROKE
+            }
+            for (paint in listOf(outlinePaint, redPaint)) {
+                canvas.drawLine(px - arm, py - arm, px + arm, py + arm, paint)
+                canvas.drawLine(px - arm, py + arm, px + arm, py - arm, paint)
+                canvas.drawCircle(px, py, arm * 0.6f, paint)
+            }
+            return saveBitmap(bitmap)
+        } finally {
+            bitmap.recycle()
         }
     }
 
@@ -386,10 +495,11 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
         appendLine("can_scroll_down: ${meta.canScrollDown}")
         appendLine("can_scroll_up: ${meta.canScrollUp}")
         if (meta.canScrollDown) {
-            append("More content lies below. Call scroll_page(direction=\"down\") to view further down.")
+            appendLine("More content lies below. Call scroll_page(direction=\"down\") to view further down.")
         } else {
-            append("Reached the bottom of the page.")
+            appendLine("Reached the bottom of the page.")
         }
+        append("To click a visible link, button, or popup/cookie banner, call click_page(x, y) with 0..1000 coordinates.")
     }.trimEnd()
 
     private fun samePage(a: String, b: String): Boolean {
@@ -401,15 +511,22 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
     companion object {
         const val VIEWPORT_WIDTH = 900
         const val VIEWPORT_HEIGHT = 1440
+        const val NORM_SCALE = 1000.0
         private const val JPEG_QUALITY = 88
         private const val SCROLL_OVERLAP_FACTOR = 0.85
         private const val MIN_SCREENS = 0.25
         private const val MAX_SCREENS = 3.0
         private const val LOAD_SETTLE_MS = 700L
         private const val SCROLL_SETTLE_MS = 250L
+        private const val CLICK_HOLD_MS = 25L
+        private const val CLICK_SETTLE_MS = 450L
+        private const val CLICK_MARKER_HALF_SIZE = 22f
         private const val LOAD_TIMEOUT_MS = 20_000L
         private const val SCROLL_TIMEOUT_MS = 5_000L
         private const val POLL_MS = 50L
+
+        internal fun normalizedToViewportPx(norm: Double, size: Int): Int =
+            ((norm / NORM_SCALE) * size).roundToInt().coerceIn(0, (size - 1).coerceAtLeast(0))
 
         private const val METRICS_JS =
             "(function(){var d=document.documentElement;var b=document.body;" +

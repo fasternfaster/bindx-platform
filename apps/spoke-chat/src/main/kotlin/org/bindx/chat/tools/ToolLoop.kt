@@ -23,6 +23,7 @@ internal data class ToolRun(
     val imageUri: String = "",
     val attachImageToModel: Boolean = false,
     val memoryUndo: String = "",
+    val debugImageUri: String = "",
 ) {
     /**
      * The string the model reads. A failure starts with "Error:" so the next round can recover.
@@ -168,6 +169,7 @@ internal object SpokeToolRunner {
             )
             SpokeTools.VIEW_PAGE.functionName -> viewPage(arguments, context)
             SpokeTools.SCROLL_PAGE.functionName -> scrollPage(arguments, context)
+            SpokeTools.CLICK_PAGE.functionName -> clickPage(arguments, context)
             SpokeTools.WEB_REQUEST.functionName -> WebTools.request(arguments, context.web, context.cancelled, budget)
             SpokeTools.RUN_JAVASCRIPT.functionName,
             SpokeTools.RUN_PYTHON.functionName,
@@ -198,12 +200,7 @@ internal object SpokeToolRunner {
         val url = stringField(arguments, "url").orEmpty()
         val refresh = flag(arguments, false, "refresh")
         val res = viewer.view(url, refresh, context.cancelled)
-        return ToolRun(
-            text = res.text,
-            error = res.error,
-            imageUri = res.imageUri,
-            attachImageToModel = !res.error && res.imageUri.isNotBlank(),
-        )
+        return pageViewToolRun(res)
     }
 
     private fun scrollPage(arguments: String, context: ToolTurnContext): ToolRun {
@@ -212,13 +209,28 @@ internal object SpokeToolRunner {
         val screens = doubleField(arguments, "screens") ?: 1.0
         val url = stringField(arguments, "url")
         val res = viewer.scroll(direction, screens, url, context.cancelled)
-        return ToolRun(
-            text = res.text,
-            error = res.error,
-            imageUri = res.imageUri,
-            attachImageToModel = !res.error && res.imageUri.isNotBlank(),
-        )
+        return pageViewToolRun(res)
     }
+
+    private fun clickPage(arguments: String, context: ToolTurnContext): ToolRun {
+        val viewer = context.pageViewer ?: return ToolRun("Page viewer is not available.", error = true)
+        val x = doubleField(arguments, "x")
+        val y = doubleField(arguments, "y")
+        if (x == null || y == null) {
+            return ToolRun("Provide numeric x and y coordinates in 0..1000.", error = true)
+        }
+        val url = stringField(arguments, "url")
+        val res = viewer.click(x, y, url, context.cancelled)
+        return pageViewToolRun(res)
+    }
+
+    private fun pageViewToolRun(res: PageViewResult): ToolRun = ToolRun(
+        text = res.text,
+        error = res.error,
+        imageUri = res.imageUri,
+        attachImageToModel = !res.error && res.imageUri.isNotBlank(),
+        debugImageUri = res.debugImageUri,
+    )
 
     private fun doubleField(arguments: String, key: String): Double? {
         val obj = runCatching { JSONObject(arguments) }.getOrNull() ?: return null
@@ -422,6 +434,7 @@ internal object ToolRoundText {
             val dir = SpokeToolRunner.stringField(arguments, "direction").orEmpty().ifBlank { "down" }
             if (dir.equals("up", ignoreCase = true)) "Scrolled up" else "Scrolled down"
         }
+        SpokeTools.CLICK_PAGE.functionName -> "Clicked page"
         SpokeTools.WEB_REQUEST.functionName -> webRequestSummary(arguments)
         SpokeTools.GENERATE_IMAGE.functionName ->
             oneLine(PictureTools.imageDescription(PictureTools.promptOf(arguments)))
@@ -475,6 +488,7 @@ internal object ToolRoundText {
             val dir = SpokeToolRunner.stringField(arguments, "direction").orEmpty().ifBlank { "down" }
             if (dir.equals("up", ignoreCase = true)) "Scrolling up" else "Scrolling down"
         }
+        SpokeTools.CLICK_PAGE.functionName -> "Clicking on the page"
         SpokeTools.WEB_REQUEST.functionName -> webRequestLine(arguments)
         SpokeTools.GENERATE_IMAGE.functionName ->
             oneLine("Generating an image: ${target(PictureTools.imageDescription(PictureTools.promptOf(arguments)), arguments)}")
