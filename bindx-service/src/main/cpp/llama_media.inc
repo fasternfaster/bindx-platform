@@ -301,9 +301,12 @@ static bool eval_media_prompt(const std::string& formatted, const std::vector<mt
         return false;
     }
 
-    llama_memory_t mem = llama_get_memory(g_active.ctx);
-    if (mem) {
-        llama_memory_clear(mem, true);
+    {
+        ScopedGpuComputeLock gpu(LockRole::Chat);
+        llama_memory_t mem = llama_get_memory(g_active.ctx);
+        if (mem) {
+            llama_memory_clear(mem, true);
+        }
     }
 
     int32_t n_batch = (int32_t)llama_n_batch(g_active.ctx);
@@ -330,24 +333,32 @@ static bool eval_media_prompt(const std::string& formatted, const std::vector<mt
             char detail[64];
             snprintf(detail, sizeof(detail), "index=%d tokens=%zu", image_index, mtmd_input_chunk_get_n_tokens(chunk));
             const auto t_encode = phase_clock::now();
-            eres = mtmd_encode_chunk(g_active.mtmd, chunk);
+            {
+                ScopedGpuComputeLock gpu(LockRole::Chat);
+                eres = mtmd_encode_chunk(g_active.mtmd, chunk);
+            }
             const double encode_ms = ms_since(t_encode);
             image_encode_ms += encode_ms;
             image_tokens += static_cast<int>(mtmd_input_chunk_get_n_tokens(chunk));
             log_phase("image_encode", encode_ms, detail);
             if (eres != 0) break;
             const auto t_decode = phase_clock::now();
-            eres = mtmd_helper_decode_image_chunk(g_active.mtmd, g_active.ctx, chunk,
-                                                  mtmd_get_output_embd(g_active.mtmd),
-                                                  new_n_past, 0, n_batch, &new_n_past, nullptr, nullptr);
-            const double submit_ms = ms_since(t_decode);
-            // llama_decode only queues the GPU work. Without this wait the prefill compute of the image
-            // tokens was billed to the next text chunk (an 8-token chunk "took" 0.7-1.1 s) because the
-            // following blocking input upload waits on the in-order OpenCL queue. Waiting here bills it
-            // to the image; total eval time is unchanged. decode_ms = submit_ms + gpu_wait_ms.
-            const auto t_sync = phase_clock::now();
-            llama_synchronize(g_active.ctx);
-            const double gpu_wait_ms = ms_since(t_sync);
+            double submit_ms = 0.0;
+            double gpu_wait_ms = 0.0;
+            {
+                ScopedGpuComputeLock gpu(LockRole::Chat);
+                eres = mtmd_helper_decode_image_chunk(g_active.mtmd, g_active.ctx, chunk,
+                                                      mtmd_get_output_embd(g_active.mtmd),
+                                                      new_n_past, 0, n_batch, &new_n_past, nullptr, nullptr);
+                submit_ms = ms_since(t_decode);
+                // llama_decode only queues the GPU work. Without this wait the prefill compute of the image
+                // tokens was billed to the next text chunk (an 8-token chunk "took" 0.7-1.1 s) because the
+                // following blocking input upload waits on the in-order OpenCL queue. Waiting here bills it
+                // to the image; total eval time is unchanged. decode_ms = submit_ms + gpu_wait_ms.
+                const auto t_sync = phase_clock::now();
+                llama_synchronize(g_active.ctx);
+                gpu_wait_ms = ms_since(t_sync);
+            }
             const double decode_ms = ms_since(t_decode);
             image_decode_ms += decode_ms;
             char decode_detail[128];
@@ -364,8 +375,11 @@ static bool eval_media_prompt(const std::string& formatted, const std::vector<mt
             char detail[64];
             snprintf(detail, sizeof(detail), "chunk=%zu tokens=%zu", i, n_text);
             const auto t_text = phase_clock::now();
-            eres = mtmd_helper_eval_chunk_single(g_active.mtmd, g_active.ctx, chunk, new_n_past, 0, n_batch,
-                                                 last_chunk, &new_n_past);
+            {
+                ScopedGpuComputeLock gpu(LockRole::Chat);
+                eres = mtmd_helper_eval_chunk_single(g_active.mtmd, g_active.ctx, chunk, new_n_past, 0, n_batch,
+                                                     last_chunk, &new_n_past);
+            }
             const double text_ms = ms_since(t_text);
             text_decode_ms += text_ms;
             log_phase("text_decode", text_ms, detail);
@@ -381,7 +395,10 @@ static bool eval_media_prompt(const std::string& formatted, const std::vector<mt
             char detail[64];
             snprintf(detail, sizeof(detail), "index=%d tokens=%zu", audio_index, mtmd_input_chunk_get_n_tokens(chunk));
             const auto t_encode = phase_clock::now();
-            eres = mtmd_encode_chunk(g_active.mtmd, chunk);
+            {
+                ScopedGpuComputeLock gpu(LockRole::Chat);
+                eres = mtmd_encode_chunk(g_active.mtmd, chunk);
+            }
             const double encode_ms = ms_since(t_encode);
             audio_encode_ms += encode_ms;
             audio_tokens += static_cast<int>(mtmd_input_chunk_get_n_tokens(chunk));
@@ -414,10 +431,13 @@ static bool eval_media_prompt(const std::string& formatted, const std::vector<mt
                 }
             }
             const auto t_decode = phase_clock::now();
-            eres = mtmd_helper_decode_image_chunk(g_active.mtmd, g_active.ctx, chunk,
-                                                  mtmd_get_output_embd(g_active.mtmd),
-                                                  new_n_past, 0, n_batch, &new_n_past, nullptr, nullptr);
-            llama_synchronize(g_active.ctx);
+            {
+                ScopedGpuComputeLock gpu(LockRole::Chat);
+                eres = mtmd_helper_decode_image_chunk(g_active.mtmd, g_active.ctx, chunk,
+                                                      mtmd_get_output_embd(g_active.mtmd),
+                                                      new_n_past, 0, n_batch, &new_n_past, nullptr, nullptr);
+                llama_synchronize(g_active.ctx);
+            }
             log_phase("audio_embd_decode", ms_since(t_decode), detail);
             ++audio_index;
             tokens_read += static_cast<int>(mtmd_input_chunk_get_n_tokens(chunk));

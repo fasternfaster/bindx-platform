@@ -15,6 +15,7 @@
         bool id_last_in_kv = false;
 
         auto drop_tail = [&](llama_pos from) -> bool {
+            ScopedGpuComputeLock gpu(LockRole::Chat);
             llama_memory_t mem = llama_get_memory(g_active.ctx);
             if (mem == nullptr || !llama_memory_seq_rm(mem, 0, from, -1)) {
                 __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP seq_rm failed at pos %d", (int) from);
@@ -32,6 +33,7 @@
 
         // Writes id into the KV at n_past and advances the speculator. Does not sample or sampler-accept.
         auto decode_hold = [&](llama_token id) -> bool {
+            ScopedGpuComputeLock gpu(LockRole::Chat);
             common_batch held(g_active.ctx);
             held.add(id, n_past, 0, true);
             if (llama_process(g_active.ctx, LLAMA_PROCESS_TYPE_DECODE, held.get()) != 0) return false;
@@ -95,6 +97,7 @@
 
             llama_tokens draft;
             if (n_draft_max > 0) {
+                ScopedGpuComputeLock gpu(LockRole::Chat);
                 common_speculative_draft_params& slot = common_speculative_get_draft_params(g_active.spec, 0);
                 slot.drafting = true;
                 slot.n_max = n_draft_max;
@@ -120,17 +123,20 @@
             for (size_t i = 0; i < draft.size(); ++i) {
                 batch.add(draft[i], start + 1 + (llama_pos) i, 0, true);
             }
-            if (llama_process(g_active.ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
-                __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP verify llama_process failed");
-                stop_failed = true;
-                hit_cap = false;
-                break;
-            }
-            if (!common_speculative_process(g_active.spec, batch)) {
-                __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP verify common_speculative_process failed");
-                stop_failed = true;
-                hit_cap = false;
-                break;
+            {
+                ScopedGpuComputeLock gpu(LockRole::Chat);
+                if (llama_process(g_active.ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
+                    __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP verify llama_process failed");
+                    stop_failed = true;
+                    hit_cap = false;
+                    break;
+                }
+                if (!common_speculative_process(g_active.spec, batch)) {
+                    __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP verify common_speculative_process failed");
+                    stop_failed = true;
+                    hit_cap = false;
+                    break;
+                }
             }
 
             llama_tokens ids;

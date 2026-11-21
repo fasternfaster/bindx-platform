@@ -28,9 +28,19 @@ struct ModelInstance {
 };
 
 static ModelInstance g_active;
-static std::mutex g_active_mutex;
+// Lock hierarchy (outer -> inner; strictly acyclic):
+//   1. g_weights_mutex (shared for active inference & queries; exclusive for load/unload/mmproj/draft register)
+//   2. Per-context decode locks: g_chat_mutex, g_speech_mutex, g_live_mutex (independent peers; mixed-audio
+//      chat nests g_chat_mutex -> g_speech_mutex only)
+//   3. g_mtmd_mutex (shared for projector reads/streams; exclusive for lazy init/reload)
+//   4. g_gpu_gate (leaf lock; active only when g_active.use_gpu == true to serialize ggml-opencl's
+//      singleton cl_kernel/cl_command_queue per compute step, never held across turns or JNI callbacks)
+static std::shared_mutex g_weights_mutex;
+static std::mutex g_chat_mutex;
+static std::mutex g_speech_mutex;
+static std::mutex g_live_mutex;
+static std::shared_mutex g_mtmd_mutex;
 // Second context on the same weights. Speech-out uses it so a TTS turn does not clear the chat KV.
-// Text and speech take turns on this mutex: one GPU, one sentence at a time.
 static llama_context * g_speech_ctx = nullptr;
 // Third context on the same weights: the live speech-in session (SPEC STT-05.1). Declared beside the
 // speech context so unload frees it with the weights it was made on.
@@ -38,28 +48,18 @@ static llama_context * g_live_ctx = nullptr;
 // One sentence: system line, the text, and about four audio rows per text token.
 // 512 fits that. 1024 only doubled the KV. The chat context is unchanged.
 static constexpr int k_speech_n_ctx = 512;
-static std::condition_variable g_turn_cv;
 static std::atomic<bool> g_text_wants{false};
 static std::atomic<bool> g_speech_pending{false};
-// Spoke reports unplayed WAV and speech text not yet sent. At or above 2s of
-// queued audio, speech yields the GPU. Under 0.8s, text yields. A negative
-// report, or one older than 500ms, keeps the sentence-boundary yield.
+// Spoke reports unplayed WAV and speech text not yet sent (retained for pacing telemetry / JNI parity).
 static constexpr int k_pace_speech_yield_ms = 2000;
 static constexpr int k_pace_text_yield_ms = 800;
 static constexpr long long k_pace_fresh_ms = 500;
 static std::atomic<int> g_pace_queued_ms{-1};
 static std::atomic<int> g_pace_unsent{-1};
 static std::atomic<long long> g_pace_at_ms{0};
-// True from the moment speech wants the GPU until speechOutNative holds g_active_mutex.
-// Text yields on the next piece while this is set, then only at a sentence boundary.
 static std::atomic<bool> g_speech_blocked{false};
-// True while the live speech-in session has a 960 ms window to decode. Text yields on it the way it yields to
-// speech waiting on the mutex, with one difference: a recognizer has no playback buffer to absorb a stall, so
-// it yields now rather than at a sentence boundary (SPEC STT-05.1).
 static std::atomic<bool> g_live_window_waiting{false};
 static std::atomic<bool> g_live_active{false};
-static int g_text_grant = 0;
-static int g_speech_consumed = 0;
 static bool g_thought_span_known = true;
 static llama_pos g_thought_lo = -1;
 static llama_pos g_thought_hi = -1;
@@ -289,47 +289,11 @@ static void record_dual_asr_window(bool overlap, double arrival_ms, double wait_
     if (decode_ms > g_dual_stats.asr_decode_ms_max) g_dual_stats.asr_decode_ms_max = decode_ms;
 }
 
-class ScopedActiveLock {
+// Exclusive weights/lifecycle lock (loadModel, unload, mmproj/draft register).
+class ScopedWeightsWriteLock {
 public:
-    explicit ScopedActiveLock(LockRole role) : role_(role) {
-        if (g_active_mutex.try_lock()) {
-            contended_ = false;
-            wait_us_ = 0;
-            t_hold_ = phase_clock::now();
-        } else {
-            contended_ = true;
-            const auto t_req = phase_clock::now();
-            g_active_mutex.lock();
-            t_hold_ = phase_clock::now();
-            wait_us_ = static_cast<uint64_t>(
-                std::chrono::duration_cast<std::chrono::microseconds>(t_hold_ - t_req).count());
-        }
-    }
-
-    ~ScopedActiveLock() {
-        const auto t_end = phase_clock::now();
-        const uint64_t hold_us = static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::microseconds>(t_end - t_hold_).count());
-        g_active_mutex.unlock();
-        record_lock_sample(role_, wait_us_, hold_us, contended_);
-    }
-
-    ScopedActiveLock(const ScopedActiveLock&) = delete;
-    ScopedActiveLock& operator=(const ScopedActiveLock&) = delete;
-
-    uint64_t wait_us() const { return wait_us_; }
-
-private:
-    LockRole role_;
-    bool contended_ = false;
-    uint64_t wait_us_ = 0;
-    phase_clock::time_point t_hold_;
-};
-
-class TimedUniqueActiveLock {
-public:
-    explicit TimedUniqueActiveLock(LockRole role)
-        : role_(role), lock_(g_active_mutex, std::defer_lock) {
+    explicit ScopedWeightsWriteLock(LockRole role)
+        : role_(role), lock_(g_weights_mutex, std::defer_lock) {
         if (lock_.try_lock()) {
             contended_ = false;
             wait_us_ = 0;
@@ -344,37 +308,97 @@ public:
         }
     }
 
-    ~TimedUniqueActiveLock() {
-        if (lock_.owns_lock()) {
-            const auto t_end = phase_clock::now();
-            const uint64_t hold_us = static_cast<uint64_t>(
-                std::chrono::duration_cast<std::chrono::microseconds>(t_end - t_hold_).count());
-            lock_.unlock();
-            record_lock_sample(role_, wait_us_, hold_us, contended_);
-        }
-    }
-
-    TimedUniqueActiveLock(const TimedUniqueActiveLock&) = delete;
-    TimedUniqueActiveLock& operator=(const TimedUniqueActiveLock&) = delete;
-
-    std::unique_lock<std::mutex>& ref() { return lock_; }
-
-    template <typename Pred>
-    void wait_cv(std::condition_variable& cv, Pred pred) {
-        const auto t_yield = phase_clock::now();
+    ~ScopedWeightsWriteLock() {
+        const auto t_end = phase_clock::now();
         const uint64_t hold_us = static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::microseconds>(t_yield - t_hold_).count());
+            std::chrono::duration_cast<std::chrono::microseconds>(t_end - t_hold_).count());
+        lock_.unlock();
         record_lock_sample(role_, wait_us_, hold_us, contended_);
-        cv.wait(lock_, pred);
-        t_hold_ = phase_clock::now();
-        wait_us_ = static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::microseconds>(t_hold_ - t_yield).count());
-        contended_ = wait_us_ > 0;
     }
+
+    ScopedWeightsWriteLock(const ScopedWeightsWriteLock&) = delete;
+    ScopedWeightsWriteLock& operator=(const ScopedWeightsWriteLock&) = delete;
 
 private:
     LockRole role_;
-    std::unique_lock<std::mutex> lock_;
+    std::unique_lock<std::shared_mutex> lock_;
+    bool contended_ = false;
+    uint64_t wait_us_ = 0;
+    phase_clock::time_point t_hold_;
+};
+
+// Leaf GPU compute gate for ggml-opencl's process-wide singleton cl_kernel/cl_command_queue.
+// Normal callers (Chat, SpeechOut) take FIFO tickets so concurrent turns strictly alternate step-by-step
+// (~15-30 ms each) without starving one another. High-priority callers (LiveAsrInit, LiveAsrStep) jump
+// ahead of normal tickets so live ASR windows never miss their 960 ms budget. On CPU-only models
+// (g_active.use_gpu == false), ScopedGpuComputeLock is a no-op and contexts decode in true parallel.
+struct GpuComputeGate {
+    std::mutex m;
+    std::condition_variable cv;
+    bool busy = false;
+    uint64_t prio_waiters = 0;
+    uint64_t next_ticket = 0;
+    uint64_t serving_ticket = 0;
+};
+
+static GpuComputeGate g_gpu_gate;
+
+class ScopedGpuComputeLock {
+public:
+    explicit ScopedGpuComputeLock(LockRole role, bool high_priority = false, bool force = false)
+        : role_(role), active_(force || g_active.use_gpu) {
+        if (!active_) return;
+        std::unique_lock<std::mutex> lk(g_gpu_gate.m);
+        if (!g_gpu_gate.busy && (high_priority || g_gpu_gate.prio_waiters == 0) &&
+            g_gpu_gate.next_ticket == g_gpu_gate.serving_ticket) {
+            g_gpu_gate.busy = true;
+            contended_ = false;
+            wait_us_ = 0;
+            t_hold_ = phase_clock::now();
+            return;
+        }
+        contended_ = true;
+        const auto t_req = phase_clock::now();
+        if (high_priority) {
+            g_gpu_gate.prio_waiters++;
+            g_gpu_gate.cv.wait(lk, [] { return !g_gpu_gate.busy; });
+            g_gpu_gate.prio_waiters--;
+            g_gpu_gate.busy = true;
+        } else {
+            const uint64_t my_ticket = g_gpu_gate.next_ticket++;
+            g_gpu_gate.cv.wait(lk, [my_ticket] {
+                return !g_gpu_gate.busy && g_gpu_gate.prio_waiters == 0 &&
+                       g_gpu_gate.serving_ticket == my_ticket;
+            });
+            g_gpu_gate.serving_ticket++;
+            g_gpu_gate.busy = true;
+        }
+        t_hold_ = phase_clock::now();
+        wait_us_ = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(t_hold_ - t_req).count());
+    }
+
+    ~ScopedGpuComputeLock() {
+        if (!active_) return;
+        const auto t_end = phase_clock::now();
+        const uint64_t hold_us = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(t_end - t_hold_).count());
+        {
+            std::lock_guard<std::mutex> lk(g_gpu_gate.m);
+            g_gpu_gate.busy = false;
+        }
+        g_gpu_gate.cv.notify_all();
+        record_lock_sample(role_, wait_us_, hold_us, contended_);
+    }
+
+    ScopedGpuComputeLock(const ScopedGpuComputeLock&) = delete;
+    ScopedGpuComputeLock& operator=(const ScopedGpuComputeLock&) = delete;
+
+    uint64_t wait_us() const { return wait_us_; }
+
+private:
+    LockRole role_;
+    bool active_ = false;
     bool contended_ = false;
     uint64_t wait_us_ = 0;
     phase_clock::time_point t_hold_;
@@ -542,8 +566,8 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* /* vm */, void* /* reserved */) {
     return JNI_VERSION_1_6;
 }
 
-// Joins the Lane 4 live worker. Defined in llama_live_asr.inc. Caller must not hold g_active_mutex:
-// the worker takes that lock per window, and joining while holding it deadlocks.
+// Joins the Lane 4 live worker. Defined in llama_live_asr.inc. Caller must not hold g_weights_mutex
+// exclusively or g_live_mutex: the worker takes those locks per window, and joining while holding them deadlocks.
 static void live_asr_join_worker();
 
 static void unload_locked() {
@@ -615,7 +639,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_unloadModel(
     jobject /* this */
 ) {
     live_asr_join_worker();
-    std::lock_guard<std::mutex> lock(g_active_mutex);
+    ScopedWeightsWriteLock lock(LockRole::Other);
     unload_locked();
 }
 
@@ -624,7 +648,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_isModelResident(
     JNIEnv* /* env */,
     jobject /* this */
 ) {
-    std::lock_guard<std::mutex> lock(g_active_mutex);
+    std::shared_lock<std::shared_mutex> lock(g_weights_mutex);
     return g_active.model != nullptr ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -633,7 +657,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_getResidentSize(
     JNIEnv* /* env */,
     jobject /* this */
 ) {
-    std::lock_guard<std::mutex> lock(g_active_mutex);
+    std::shared_lock<std::shared_mutex> lock(g_weights_mutex);
     return static_cast<jlong>(g_active.size);
 }
 
@@ -714,19 +738,28 @@ Java_org_bindx_runtime_engine_LlamaEngine_releaseAuxiliaryContextsNative(
     JNIEnv* /* env */,
     jobject /* this */
 ) {
-    ScopedActiveLock lock(LockRole::Other);
+    std::shared_lock<std::shared_mutex> weights_lock(g_weights_mutex);
     size_t freed = 0;
-    if (g_speech_ctx != nullptr &&
-        !g_speech_pending.load(std::memory_order_acquire) &&
-        !g_speech_blocked.load(std::memory_order_acquire)) {
-        llama_free(g_speech_ctx);
-        g_speech_ctx = nullptr;
-        freed += ledger_clear_context("speech_out");
+    {
+        std::unique_lock<std::mutex> speech_lock(g_speech_mutex, std::try_to_lock);
+        if (speech_lock.owns_lock() && g_speech_ctx != nullptr &&
+            !g_speech_pending.load(std::memory_order_acquire) &&
+            !g_speech_blocked.load(std::memory_order_acquire)) {
+            ScopedGpuComputeLock gpu(LockRole::Other);
+            llama_free(g_speech_ctx);
+            g_speech_ctx = nullptr;
+            freed += ledger_clear_context("speech_out");
+        }
     }
-    if (g_live_ctx != nullptr && !g_live_active.load(std::memory_order_acquire)) {
-        llama_free(g_live_ctx);
-        g_live_ctx = nullptr;
-        freed += ledger_clear_context("live_asr");
+    {
+        std::unique_lock<std::mutex> live_lock(g_live_mutex, std::try_to_lock);
+        if (live_lock.owns_lock() && g_live_ctx != nullptr &&
+            !g_live_active.load(std::memory_order_acquire)) {
+            ScopedGpuComputeLock gpu(LockRole::Other);
+            llama_free(g_live_ctx);
+            g_live_ctx = nullptr;
+            freed += ledger_clear_context("live_asr");
+        }
     }
     __android_log_print(ANDROID_LOG_INFO, TAG, "LLAMA_AUX_CTX_RELEASED freed_bytes=%zu", freed);
     return static_cast<jlong>(freed);

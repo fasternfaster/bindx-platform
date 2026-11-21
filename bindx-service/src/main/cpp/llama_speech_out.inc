@@ -5,30 +5,57 @@
 // Sprint 23 Task 7: LFM3-Audio / LFM3-Omni speech-out. The mmproj speech-out decoder (codec + feedback
 // embedding, and the depthformer unless the NPU file owns it) is built by mtmd_init_from_file. A
 // speech-out turn on a model with no media context yet builds one without the audio encoder when it can.
-// Caller holds g_active_mutex. [skip_depth] leaves the depthformer blocks in the file.
+// [skip_depth] leaves the depthformer blocks in the file.
 static std::string g_speech_out_error;
 // The last successful speech-out's phases in ms: the text prompt read, and the frame loop with the audio
 // decoder (flush included). Setup (mmproj, NPU graph, context) is in neither. Read right after the call.
 static double g_speech_out_prompt_ms = 0;
 static double g_speech_out_gen_ms = 0;
 
-static bool ensure_speech_out_locked(bool skip_depth) {
+// Caller holds shared_lock(g_weights_mutex) and g_speech_mutex, and must NOT hold g_mtmd_mutex.
+// [skip_depth] requests leaving the depthformer blocks in the file (HTP owns them).
+// If live ASR is active and mtmd is already loaded with a different skip_depth, we keep the resident
+// mtmd rather than freeing it out from under the active audio stream and report the actual mode in
+// [effective_skip_depth].
+static bool ensure_speech_out_locked(bool skip_depth, bool* effective_skip_depth = nullptr) {
+    {
+        std::shared_lock<std::shared_mutex> mtmd_read(g_mtmd_mutex);
+        if (g_active.mtmd != nullptr) {
+            if (mtmd_gen_audio_get_info(g_active.mtmd).type != MTMD_GEN_AUDIO_TYPE_LFM3A) {
+                g_speech_out_error = "the loaded mmproj has no LFM3 speech-out decoder";
+                return false;
+            }
+            const bool current_ext = mtmd_gen_depth_external(g_active.mtmd);
+            if (current_ext == skip_depth || g_live_active.load(std::memory_order_acquire)) {
+                if (effective_skip_depth != nullptr) *effective_skip_depth = current_ext;
+                return true;
+            }
+        }
+    }
+    if (g_active.model == nullptr || g_active.mmproj_path.empty()) {
+        g_speech_out_error = "no mmproj is paired with this model, so it has no speech-out decoder";
+        return false;
+    }
+    std::unique_lock<std::shared_mutex> mtmd_write(g_mtmd_mutex);
     bool keep_audio = false;
     if (g_active.mtmd != nullptr) {
         if (mtmd_gen_audio_get_info(g_active.mtmd).type != MTMD_GEN_AUDIO_TYPE_LFM3A) {
             g_speech_out_error = "the loaded mmproj has no LFM3 speech-out decoder";
             return false;
         }
-        if (mtmd_gen_depth_external(g_active.mtmd) == skip_depth) return true;
+        const bool current_ext = mtmd_gen_depth_external(g_active.mtmd);
+        if (current_ext == skip_depth || g_live_active.load(std::memory_order_acquire)) {
+            if (effective_skip_depth != nullptr) *effective_skip_depth = current_ext;
+            return true;
+        }
         keep_audio = g_active.mtmd_has_audio;
         __android_log_print(ANDROID_LOG_INFO, TAG, "MMPROJ_RELOAD speech_out skip_depth=%d", skip_depth ? 1 : 0);
-        mtmd_free(g_active.mtmd);
+        {
+            ScopedGpuComputeLock gpu(LockRole::SpeechOut);
+            mtmd_free(g_active.mtmd);
+        }
         g_active.mtmd = nullptr;
         g_active.mtmd_has_audio = false;
-    }
-    if (g_active.model == nullptr || g_active.mmproj_path.empty()) {
-        g_speech_out_error = "no mmproj is paired with this model, so it has no speech-out decoder";
-        return false;
     }
     mtmd_context_params params = mtmd_context_params_default();
     params.use_gpu = g_active.use_gpu;
@@ -41,20 +68,25 @@ static bool ensure_speech_out_locked(bool skip_depth) {
     params.gen_audio_use_gpu = true;
     params.skip_gen_depthformer = skip_depth;
     const auto t_start = phase_clock::now();
-    mtmd_context* mtmd = mtmd_init_from_file(g_active.mmproj_path.c_str(), g_active.model, params);
+    mtmd_context* mtmd = nullptr;
     bool with_audio_in = keep_audio;
-    if (mtmd == nullptr && !keep_audio) {
-        // An audio-only mmproj (LFM3-Audio) has no vision encoder, so skipping the audio encoder leaves mtmd
-        // nothing to init with: load it whole (the speech-in encoder then serves later speech-in turns too).
-        params.skip_audio = false;
+    {
+        ScopedGpuComputeLock gpu(LockRole::SpeechOut);
         mtmd = mtmd_init_from_file(g_active.mmproj_path.c_str(), g_active.model, params);
-        with_audio_in = mtmd != nullptr;
+        if (mtmd == nullptr && !keep_audio) {
+            // An audio-only mmproj (LFM3-Audio) has no vision encoder, so skipping the audio encoder leaves mtmd
+            // nothing to init with: load it whole (the speech-in encoder then serves later speech-in turns too).
+            params.skip_audio = false;
+            mtmd = mtmd_init_from_file(g_active.mmproj_path.c_str(), g_active.model, params);
+            with_audio_in = mtmd != nullptr;
+        }
     }
     if (mtmd == nullptr) {
         g_speech_out_error = "the mmproj failed to load: " + g_active.mmproj_path;
         return false;
     }
     if (mtmd_gen_audio_get_info(mtmd).type != MTMD_GEN_AUDIO_TYPE_LFM3A) {
+        ScopedGpuComputeLock gpu(LockRole::SpeechOut);
         mtmd_free(mtmd);
         g_speech_out_error = "the mmproj has no LFM3 speech-out decoder";
         return false;
@@ -62,6 +94,7 @@ static bool ensure_speech_out_locked(bool skip_depth) {
     log_phase("mmproj_speech_out_lazy_load", ms_since(t_start), "trigger=first_speech_out_turn");
     g_active.mtmd = mtmd;
     g_active.mtmd_has_audio = with_audio_in;
+    if (effective_skip_depth != nullptr) *effective_skip_depth = mtmd_gen_depth_external(mtmd);
     __android_log_print(ANDROID_LOG_INFO, TAG,
                         "MMPROJ_LOADED vision=%d audio=%d speech_out=1 lazy=1 gpu=%d gen_gpu=%d threads=%d depth_skipped_bytes=%lld",
                         mtmd_support_vision(mtmd) ? 1 : 0, with_audio_in ? 1 : 0, params.use_gpu ? 1 : 0,
@@ -423,42 +456,7 @@ static bool pace_fresh(int * queued, int * unsent) {
     return true;
 }
 
-// Speech waiting on the mutex yields immediately. A fresh thin buffer yields now so playback
-// does not underrun. A full buffer keeps the GPU on text. Unknown pace stays on a sentence boundary.
-static bool text_should_yield(const std::string & text) {
-    // A live recognizer with a window waiting yields text immediately, ahead of the speech-out pace test: the
-    // Lane 4 ring holds about 2 s and a skipped slice is a hole in the transcript with no resync.
-    if (g_live_window_waiting.load(std::memory_order_acquire)) return true;
-    if (!g_speech_pending.load(std::memory_order_acquire)) return false;
-    if (g_speech_blocked.load(std::memory_order_acquire)) return true;
-    int queued = -1, unsent = -1;
-    if (!pace_fresh(&queued, &unsent)) return sentence_piece_boundary(text);
-    // unsent is logged on the yield. The middle band stays on a sentence boundary so a
-    // full-enough buffer is not handed back on every token.
-    (void) unsent;
-    if (queued >= k_pace_speech_yield_ms) return false;
-    if (queued < k_pace_text_yield_ms) return true;
-    return sentence_piece_boundary(text);
-}
-
-// Text holds the mutex for a reply. When speech is blocked on that mutex, drop it on the next
-// piece. After speech has the mutex, further yields follow the playback buffer.
-static void yield_to_speech_locked(TimedUniqueActiveLock& lock, uint64_t* yield_counter = nullptr) {
-    if (!g_speech_pending.load(std::memory_order_acquire)) return;
-    ++g_text_grant;
-    if (yield_counter != nullptr) ++(*yield_counter);
-    int queued = -1, unsent = -1;
-    pace_fresh(&queued, &unsent);
-    __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3_TURN text yields grant=%d queued_ms=%d unsent=%d",
-                        g_text_grant, queued, unsent);
-    const int grant = g_text_grant;
-    g_turn_cv.notify_all();
-    lock.wait_cv(g_turn_cv, [&] {
-        return !g_speech_pending.load(std::memory_order_acquire) || g_speech_consumed >= grant;
-    });
-}
-
-// Lazy context on the resident weights. Same thread count as text: only one side runs at a time.
+// Lazy context on the resident weights. Caller holds shared_lock(g_weights_mutex) and g_speech_mutex.
 static llama_context * ensure_speech_ctx_locked() {
     if (g_speech_ctx != nullptr) return g_speech_ctx;
     if (g_active.model == nullptr) return nullptr;
@@ -469,7 +467,10 @@ static llama_context * ensure_speech_ctx_locked() {
     cparams.n_threads = g_active.n_threads;
     cparams.n_threads_batch = g_active.n_threads;
     cparams.embeddings = true;
-    g_speech_ctx = llama_init_from_model(g_active.model, cparams);
+    {
+        ScopedGpuComputeLock gpu(LockRole::SpeechOut);
+        g_speech_ctx = llama_init_from_model(g_active.model, cparams);
+    }
     if (g_speech_ctx == nullptr) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "SPEECH_CTX alloc failed n_ctx=%d", k_speech_n_ctx);
     } else {
@@ -479,26 +480,14 @@ static llama_context * ensure_speech_ctx_locked() {
     return g_speech_ctx;
 }
 
-// Kotlin arms this before pipe setup so a live text reply yields and stays inside generateTokens.
-// Clearing takes the mutex only while the flag is still set, then wakes a yielded text reply.
+// Publishes speech-out demand for overlap telemetry (per-context decode locks no longer block chat).
 extern "C" JNIEXPORT void JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_setSpeechPendingNative(
     JNIEnv* /* env */, jobject /* thiz */, jboolean pending
 ) {
-    if (pending == JNI_TRUE) {
-        g_speech_pending.store(true, std::memory_order_release);
-        g_speech_blocked.store(true, std::memory_order_release);
-        return;
-    }
-    if (!g_speech_pending.load(std::memory_order_acquire) &&
-        !g_speech_blocked.load(std::memory_order_acquire)) {
-        return;
-    }
-    std::lock_guard<std::mutex> lock(g_active_mutex);
-    g_speech_pending.store(false, std::memory_order_release);
-    g_speech_blocked.store(false, std::memory_order_release);
-    g_speech_consumed = g_text_grant;
-    g_turn_cv.notify_all();
+    const bool on = (pending == JNI_TRUE);
+    g_speech_pending.store(on, std::memory_order_release);
+    g_speech_blocked.store(on, std::memory_order_release);
 }
 
 // Stores the client's playback backlog. Does not take the generation mutex.
@@ -527,17 +516,15 @@ extern "C" JNIEXPORT jbyteArray JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
     JNIEnv* env, jobject thiz, jstring jtext, jstring jlang, jstring jvoice, jint max_frames, jint seed, jobject progress
 ) {
-    // Published before the lock so a text reply can yield on its next piece instead of running to the end.
     g_speech_pending.store(true, std::memory_order_release);
     g_speech_blocked.store(true, std::memory_order_release);
-    TimedUniqueActiveLock lock(LockRole::SpeechOut);
+    std::shared_lock<std::shared_mutex> weights_lock(g_weights_mutex);
+    std::lock_guard<std::mutex> speech_lock(g_speech_mutex);
     g_speech_blocked.store(false, std::memory_order_release);
     struct SpeechPendingOff {
         ~SpeechPendingOff() {
             g_speech_pending.store(false, std::memory_order_release);
             g_speech_blocked.store(false, std::memory_order_release);
-            g_speech_consumed = g_text_grant;
-            g_turn_cv.notify_all();
         }
     } speech_pending_off;
     g_speech_out_error.clear();
@@ -547,15 +534,24 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
     if (g_active.model == nullptr || g_active.ctx == nullptr) { g_speech_out_error = "no model is resident"; return nullptr; }
     if (text.empty()) { g_speech_out_error = "nothing to speak"; return nullptr; }
     std::string plan_err;
-    const DepthOpen plan = speech_depth_plan(env, thiz, plan_err);
+    DepthOpen plan = speech_depth_plan(env, thiz, plan_err);
     if (plan == DepthOpen::Failed) {
         g_speech_out_error = plan_err;
         __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s", g_speech_out_error.c_str());
         return nullptr;
     }
     // Load the mmproj before the NPU file so the depthformer blocks are never allocated beside it.
-    if (!ensure_speech_out_locked(plan == DepthOpen::Htp)) {
+    bool effective_skip_depth = (plan == DepthOpen::Htp);
+    if (!ensure_speech_out_locked(plan == DepthOpen::Htp, &effective_skip_depth)) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s", g_speech_out_error.c_str());
+        return nullptr;
+    }
+    if (!effective_skip_depth && plan == DepthOpen::Htp) {
+        plan = DepthOpen::Gguf;
+    }
+    std::shared_lock<std::shared_mutex> mtmd_lock(g_mtmd_mutex);
+    if (g_active.mtmd == nullptr) {
+        g_speech_out_error = "mmproj is not resident";
         return nullptr;
     }
     std::string htp_err;
@@ -614,6 +610,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
         llama_context* c;
         ~EmbeddingsOff() {
             llama_set_embeddings(c, false);
+            ScopedGpuComputeLock gpu(LockRole::SpeechOut);
             if (llama_memory_t m = llama_get_memory(c)) llama_memory_clear(m, true);
         }
     } emb_off{ctx};
@@ -678,9 +675,12 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
     };
     // ISTFT overlap of the sentence just spoken. Must run before the next set_input, which clears the PCM.
     auto drain = [&]() -> bool {
-        if (gen.flush() != 0) {
-            g_speech_out_error = "speech-out flush failed";
-            return false;
+        {
+            ScopedGpuComputeLock gpu(LockRole::SpeechOut);
+            if (gen.flush() != 0) {
+                g_speech_out_error = "speech-out flush failed";
+                return false;
+            }
         }
         const int pulled = pull();
         if (pulled == -2) return false;
@@ -690,33 +690,6 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
             return false;
         }
         return true;
-    };
-    // Let a waiting text reply use the GPU. The caller has already flushed any ISTFT tail
-    // that had to finish first. cv.wait releases the mutex while text runs.
-    auto handoff_if_text_waiting = [&]() {
-        if (!g_text_wants.load(std::memory_order_acquire)) return;
-        g_speech_consumed = g_text_grant;
-        const int seen = g_text_grant;
-        int queued = -1, unsent = -1;
-        pace_fresh(&queued, &unsent);
-        __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3_TURN speech yields grant=%d queued_ms=%d unsent=%d",
-                            seen, queued, unsent);
-        g_turn_cv.notify_all();
-        lock.wait_cv(g_turn_cv, [&] {
-            return !g_text_wants.load(std::memory_order_acquire) || g_text_grant > seen;
-        });
-    };
-    // Known pace: keep synthesizing while the playback buffer is under 2s.
-    // Unknown pace: hand off between pieces, which is the old sentence turn.
-    auto handoff_for_pace = [&](bool between_pieces) {
-        int queued = -1, unsent = -1;
-        const bool fresh = pace_fresh(&queued, &unsent);
-        (void) unsent;
-        if (fresh) {
-            if (queued >= k_pace_speech_yield_ms) handoff_if_text_waiting();
-            return;
-        }
-        if (between_pieces) handoff_if_text_waiting();
     };
     // Same count set_input uses (add_special false). A negative llama_tokenize result is the size.
     auto prompt_token_count = [](const std::string & prompt) -> int {
@@ -763,9 +736,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
             }
             gen_ms += ms_since(t_tail);
             drop_header = true;
-            handoff_for_pace(true);
         }
-        if (llama_memory_t mem = llama_get_memory(ctx)) llama_memory_clear(mem, true);
         mtmd_helper_gen_audio_inp inp = mtmd_helper_gen_audio_inp_default();
         inp.seq_id = 0;
         inp.prompt = prompt.c_str();
@@ -776,11 +747,15 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
         inp.out_type = MTMD_HELPER_GEN_AUDIO_OUTTYPE_WAV;
         inp.stream = true;
         const auto t_prompt = phase_clock::now();
-        if (gen.set_input(&inp) != 0) { g_speech_out_error = "speech-out input was rejected"; return nullptr; }
-        for (;;) {
-            const int32_t left = gen.step_prompt(k_speech_n_ctx);
-            if (left < 0) { g_speech_out_error = "speech-out prompt decode failed"; return nullptr; }
-            if (left == 0) break;
+        {
+            ScopedGpuComputeLock gpu(LockRole::SpeechOut);
+            if (llama_memory_t mem = llama_get_memory(ctx)) llama_memory_clear(mem, true);
+            if (gen.set_input(&inp) != 0) { g_speech_out_error = "speech-out input was rejected"; return nullptr; }
+            for (;;) {
+                const int32_t left = gen.step_prompt(k_speech_n_ctx);
+                if (left < 0) { g_speech_out_error = "speech-out prompt decode failed"; return nullptr; }
+                if (left == 0) break;
+            }
         }
         prompt_ms += ms_since(t_prompt);
         const float* h_state = llama_get_embeddings_ith(ctx, -1);
@@ -792,9 +767,12 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
         while (!stop && piece_frames < budget) {
             if (gen.next_is_text()) { g_speech_out_error = "the model switched to text during speech-out"; return nullptr; }
             const float* h_next = nullptr;
-            if (gen.step_gen(LLAMA_TOKEN_NULL, h_state, &h_next, &stop) != 0) {
-                g_speech_out_error = "speech-out failed at frame " + std::to_string(frames);
-                return nullptr;
+            {
+                ScopedGpuComputeLock gpu(LockRole::SpeechOut);
+                if (gen.step_gen(LLAMA_TOKEN_NULL, h_state, &h_next, &stop) != 0) {
+                    g_speech_out_error = "speech-out failed at frame " + std::to_string(frames);
+                    return nullptr;
+                }
             }
             if (h_next == nullptr) break;
             frames++;
@@ -807,8 +785,6 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
             if (on_frame != nullptr && !env->CallBooleanMethod(progress, on_frame, frames)) { cancelled = true; }
             if (env->ExceptionCheck()) return nullptr;
             if (cancelled) break;
-            // The buffer is ahead of playback. Give the text reply the GPU until it runs low.
-            handoff_for_pace(false);
         }
         gen_ms += ms_since(t_piece);
         const bool hit_cap = !stop && !cancelled && piece_frames >= budget;
@@ -888,7 +864,8 @@ Java_org_bindx_runtime_engine_LlamaEngine_hasVisionProjectorNative(
     JNIEnv* /* env */,
     jobject /* this */
 ) {
-    std::lock_guard<std::mutex> lock(g_active_mutex);
+    std::shared_lock<std::shared_mutex> weights_lock(g_weights_mutex);
+    std::shared_lock<std::shared_mutex> mtmd_lock(g_mtmd_mutex);
     const bool can_see = g_active.model != nullptr &&
         (g_active.mtmd != nullptr || !g_active.mmproj_path.empty());
     return can_see ? JNI_TRUE : JNI_FALSE;

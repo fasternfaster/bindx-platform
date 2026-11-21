@@ -116,7 +116,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     jboolean use_gpu
 ) {
     live_asr_join_worker();
-    ScopedActiveLock lock(LockRole::Load);
+    ScopedWeightsWriteLock lock(LockRole::Load);
     unload_locked();
 
     if (!cpu_has_required_isa()) {
@@ -326,7 +326,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_getChatTemplateNative(
     JNIEnv* env,
     jobject /* this */
 ) {
-    std::lock_guard<std::mutex> lock(g_active_mutex);
+    std::shared_lock<std::shared_mutex> lock(g_weights_mutex);
     if (!g_active.model) return nullptr;
     const char* chat_tmpl = resolve_chat_template(g_active.model, g_active.vocab);
     if (!chat_tmpl) return nullptr;
@@ -342,7 +342,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_asrPresetNative(
     jobject /* this */,
     jstring jlanguage
 ) {
-    std::lock_guard<std::mutex> lock(g_active_mutex);
+    std::shared_lock<std::shared_mutex> lock(g_weights_mutex);
     if (!g_active.model || !g_active.templates) return nullptr;
     const char* lang_c = jlanguage ? env->GetStringUTFChars(jlanguage, nullptr) : nullptr;
     const std::string language = lang_c ? lang_c : "";
@@ -368,7 +368,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_registerMmprojNative(
 ) {
     // Replacing the projector frees mtmd out from under a live session.
     live_asr_join_worker();
-    std::lock_guard<std::mutex> lock(g_active_mutex);
+    ScopedWeightsWriteLock lock(LockRole::Other);
     const auto t_register_start = phase_clock::now();
 
     std::string path_str;
@@ -424,18 +424,22 @@ Java_org_bindx_runtime_engine_LlamaEngine_registerMmprojNative(
     return JNI_TRUE;
 }
 
-// Builds the mmproj encoders. Caller holds g_active_mutex.
-// An image turn needs the vision encoder; a speech-in turn also needs the audio encoder. A context built
-// for vision only (skip_audio) is rebuilt with audio on the first speech-in turn and then kept, so image
-// turns that follow reuse it. Fails fast: the model stays resident and the turn errors.
+// Builds the mmproj encoders. Caller holds shared_lock(g_weights_mutex) and must NOT hold g_mtmd_mutex.
+// Fast path takes shared_lock(g_mtmd_mutex) so concurrent turns never block when mtmd is already ready.
 static bool ensure_media_locked(bool need_audio) {
-    if (g_active.mtmd != nullptr && (!need_audio || g_active.mtmd_has_audio)) return true;
+    {
+        std::shared_lock<std::shared_mutex> mtmd_read(g_mtmd_mutex);
+        if (g_active.mtmd != nullptr && (!need_audio || g_active.mtmd_has_audio)) return true;
+    }
     if (g_active.model == nullptr || g_active.mmproj_path.empty()) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, need_audio ? "TEST_GEMMA_SPEECH_IN_FAIL no projector" : "TEST_VIS_01_4_NO_PROJECTOR");
         return false;
     }
+    std::unique_lock<std::shared_mutex> mtmd_write(g_mtmd_mutex);
+    if (g_active.mtmd != nullptr && (!need_audio || g_active.mtmd_has_audio)) return true;
     // Free the vision-only context before building the one with audio, so both are never resident at once.
     if (g_active.mtmd != nullptr) {
+        ScopedGpuComputeLock gpu(LockRole::Other);
         mtmd_free(g_active.mtmd);
         g_active.mtmd = nullptr;
         g_active.mtmd_has_audio = false;
@@ -455,7 +459,11 @@ static bool ensure_media_locked(bool need_audio) {
                         need_audio ? "media + audio (first speech-in turn)" : "vision (first image turn)",
                         g_active.mmproj_path.c_str());
     const auto t_start = phase_clock::now();
-    mtmd_context* mtmd = mtmd_init_from_file(g_active.mmproj_path.c_str(), g_active.model, params);
+    mtmd_context* mtmd = nullptr;
+    {
+        ScopedGpuComputeLock gpu(LockRole::Other);
+        mtmd = mtmd_init_from_file(g_active.mmproj_path.c_str(), g_active.model, params);
+    }
     if (mtmd == nullptr) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "%s lazy encoder load failed for '%s'",
                             need_audio ? "TEST_GEMMA_SPEECH_IN_FAIL" : "TEST_VIS_01_4_FAIL",
@@ -558,7 +566,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_registerDraftNative(
 ) {
     // A failed draft unloads the text model, which the live session is still decoding on.
     live_asr_join_worker();
-    std::lock_guard<std::mutex> lock(g_active_mutex);
+    ScopedWeightsWriteLock lock(LockRole::Other);
 
     std::string path_str;
     if (jpath != nullptr) {

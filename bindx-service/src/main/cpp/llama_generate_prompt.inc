@@ -2,11 +2,11 @@
 // translation unit and its file-static state stays private. Not compiled on its own.
 
     g_text_wants.store(true, std::memory_order_release);
-    TimedUniqueActiveLock timed_lock(LockRole::Chat);
+    std::shared_lock<std::shared_mutex> weights_lock(g_weights_mutex);
+    std::lock_guard<std::mutex> chat_lock(g_chat_mutex);
     struct TextWantsOff {
         ~TextWantsOff() {
             g_text_wants.store(false, std::memory_order_release);
-            g_turn_cv.notify_all();
         }
     } text_wants_off;
 
@@ -46,6 +46,8 @@
     const bool has_audio = jaudio_clips != nullptr && env->GetArrayLength(jaudio_clips) > 0;
     if (has_images || has_audio) {
         if (!ensure_media_locked(has_audio)) return JNI_FALSE;
+        std::shared_lock<std::shared_mutex> mtmd_lock(g_mtmd_mutex);
+        if (g_active.mtmd == nullptr) return JNI_FALSE;
         if (has_images && !bitmaps_from_frames(env, jframes, jframe_widths, jframe_heights, &frame_bitmaps)) return JNI_FALSE;
         if (is_video && !wrap_video_frames(&frame_bitmaps, &video_feed)) return JNI_FALSE;
         const size_t image_count = frame_bitmaps.size();
@@ -130,6 +132,7 @@
         if (!build_warm_turn(source, max_thought_tokens, framed)) return JNI_FALSE;
         llama_memory_t mem = llama_get_memory(g_active.ctx);
         if (incoming_lo >= 0 && incoming_hi > incoming_lo && mem) {
+            ScopedGpuComputeLock gpu(LockRole::Chat);
             if (!llama_memory_seq_rm(mem, 0, incoming_lo, incoming_hi)) {
                 __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_RT_04_6_MISS seq_rm failed");
                 return JNI_FALSE;
@@ -194,6 +197,8 @@
     double prefill_ms = 0.0;
     MediaEvalStats media_stats;
     if (!frame_bitmaps.empty()) {
+        std::shared_lock<std::shared_mutex> mtmd_lock(g_mtmd_mutex);
+        if (g_active.mtmd == nullptr) return JNI_FALSE;
         const char* marker = mtmd_get_marker(g_active.mtmd);
         if (marker != nullptr) {
             const std::string marker_str(marker);
@@ -249,6 +254,7 @@
 
     // Clear KV memory before evaluating a new prompt. A warm suffix keeps the cache.
     if (!warm) {
+        ScopedGpuComputeLock gpu(LockRole::Chat);
         llama_memory_t mem = llama_get_memory(g_active.ctx);
         if (mem) {
             llama_memory_clear(mem, true);
@@ -287,13 +293,16 @@
             for (int j = 0; j < chunk_size; ++j) {
                 prefill.add(mtp_prompt[i + j], context_base + i + j, 0, false);
             }
-            if (llama_process(g_active.ctx, LLAMA_PROCESS_TYPE_DECODE, prefill.get()) != 0) {
-                __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP prefill llama_process failed");
-                return JNI_FALSE;
-            }
-            if (!common_speculative_process(g_active.spec, prefill)) {
-                __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP prefill common_speculative_process failed");
-                return JNI_FALSE;
+            {
+                ScopedGpuComputeLock gpu(LockRole::Chat);
+                if (llama_process(g_active.ctx, LLAMA_PROCESS_TYPE_DECODE, prefill.get()) != 0) {
+                    __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP prefill llama_process failed");
+                    return JNI_FALSE;
+                }
+                if (!common_speculative_process(g_active.spec, prefill)) {
+                    __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP prefill common_speculative_process failed");
+                    return JNI_FALSE;
+                }
             }
             call_turn_beat(env, thiz, beatMethod, context_base + i + chunk_size);
         }
@@ -305,9 +314,12 @@
         for (int i = 0; i < n_tokens; i += n_batch) {
             int chunk_size = std::min(n_batch, n_tokens - i);
             llama_batch batch = llama_batch_get_one(prompt_tokens.data() + i, chunk_size);
-            if (llama_decode(g_active.ctx, batch) != 0) {
-                __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_decode failed on prompt chunk");
-                return JNI_FALSE;
+            {
+                ScopedGpuComputeLock gpu(LockRole::Chat);
+                if (llama_decode(g_active.ctx, batch) != 0) {
+                    __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_decode failed on prompt chunk");
+                    return JNI_FALSE;
+                }
             }
             call_turn_beat(env, thiz, beatMethod, context_base + i + chunk_size);
         }

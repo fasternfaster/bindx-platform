@@ -177,9 +177,6 @@
             __android_log_print(ANDROID_LOG_WARN, TAG, "Token listener threw; stopping generation");
             return false;
         }
-        if (keep_going && text_should_yield(text)) {
-            yield_to_speech_locked(timed_lock, &dual_yield_count);
-        }
         return keep_going;
     };
 
@@ -235,13 +232,22 @@
         }
     };
 
+    std::unique_lock<std::mutex> mixed_speech_lock(g_speech_mutex, std::defer_lock);
+    std::shared_lock<std::shared_mutex> mixed_mtmd_lock(g_mtmd_mutex, std::defer_lock);
     if (mixed_audio_active) {
+        mixed_speech_lock.lock();
         std::string plan_err;
-        const DepthOpen plan = speech_depth_plan(env, thiz, plan_err);
-        if (plan == DepthOpen::Failed || !ensure_speech_out_locked(plan == DepthOpen::Htp)) {
+        DepthOpen plan = speech_depth_plan(env, thiz, plan_err);
+        bool effective_skip_depth = (plan == DepthOpen::Htp);
+        if (plan == DepthOpen::Failed || !ensure_speech_out_locked(plan == DepthOpen::Htp, &effective_skip_depth)) {
             __android_log_print(ANDROID_LOG_WARN, TAG, "Mixed audio disabled: speech out init failed (%s)", plan_err.c_str());
             mixed_audio_active = false;
+            mixed_speech_lock.unlock();
         } else {
+            if (!effective_skip_depth && plan == DepthOpen::Htp) {
+                plan = DepthOpen::Gguf;
+            }
+            mixed_mtmd_lock.lock();
             std::string htp_err;
             mixed_depth = plan == DepthOpen::Htp ? htp_depth_open(env, thiz, htp_err) : DepthOpen::Gguf;
             if (mixed_depth == DepthOpen::Htp) {
@@ -269,17 +275,25 @@
                 inp.seed = LLAMA_DEFAULT_SEED;
                 // LFM3 set_input ignores voice and lang. The voice is the system sentence already in the KV.
                 __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3 mixed continue at n_past=%d", kv_end);
+                int set_ret = -1;
+                if (kv_end > 0) {
+                    ScopedGpuComputeLock gpu(LockRole::Chat);
+                    set_ret = mixed_gen.set_input(&inp);
+                }
                 if (kv_end <= 0) {
                     __android_log_print(ANDROID_LOG_WARN, TAG, "Mixed audio disabled: KV end is %d", kv_end);
                     mixed_audio_active = false;
                     mixed_gen.reset();
-                } else if (mixed_gen.set_input(&inp) != 0) {
+                } else if (set_ret != 0) {
                     __android_log_print(ANDROID_LOG_WARN, TAG, "Mixed audio disabled: set_input failed");
                     mixed_audio_active = false;
                     mixed_gen.reset();
                 } else {
                     int32_t prompt_ret = 0;
-                    while ((prompt_ret = mixed_gen.step_prompt(512)) > 0) {}
+                    {
+                        ScopedGpuComputeLock gpu(LockRole::Chat);
+                        while ((prompt_ret = mixed_gen.step_prompt(512)) > 0) {}
+                    }
                     if (prompt_ret < 0) {
                         __android_log_print(ANDROID_LOG_WARN, TAG, "Mixed audio disabled: step_prompt failed");
                         mixed_audio_active = false;
@@ -338,7 +352,12 @@
 
         if (mixed_audio_active && !in_thinking) {
             const float* h_next = nullptr;
-            if (mixed_gen.step_gen(new_token_id, mixed_h_state.data(), &h_next, &stop_gen) != 0) {
+            int step_res = 0;
+            {
+                ScopedGpuComputeLock gpu(LockRole::Chat);
+                step_res = mixed_gen.step_gen(new_token_id, mixed_h_state.data(), &h_next, &stop_gen);
+            }
+            if (step_res != 0) {
                 __android_log_print(ANDROID_LOG_ERROR, TAG, "mixed_gen.step_gen failed during step %d", step);
                 mixed_kv_unsafe = true;
                 hit_cap = false;
@@ -371,7 +390,12 @@
             llama_batch single_batch = llama_batch_get_one(&new_token_id, 1);
             n_cur++;
 
-            if (llama_decode(g_active.ctx, single_batch) != 0) {
+            int decode_res = 0;
+            {
+                ScopedGpuComputeLock gpu(LockRole::Chat);
+                decode_res = llama_decode(g_active.ctx, single_batch);
+            }
+            if (decode_res != 0) {
                 __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_decode failed during step %d", step);
                 if (mixed_audio_active) mixed_kv_unsafe = true;
                 hit_cap = false;
@@ -498,7 +522,12 @@
                 closure_tokens.resize(n_closure);
                 for (int c = 0; c < n_closure; ++c) {
                     llama_batch close_batch = llama_batch_get_one(&closure_tokens[c], 1);
-                    if (llama_decode(g_active.ctx, close_batch) == 0) {
+                    int close_res = 0;
+                    {
+                        ScopedGpuComputeLock gpu(LockRole::Chat);
+                        close_res = llama_decode(g_active.ctx, close_batch);
+                    }
+                    if (close_res == 0) {
                         n_cur++;
                         llama_sampler_accept(smpl, closure_tokens[c]);
                     }

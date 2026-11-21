@@ -38,6 +38,7 @@
         llama_memory_t mem = llama_get_memory(g_active.ctx);
         bool excised = mem != nullptr && llama_memory_can_shift(mem);
         if (excised) {
+            ScopedGpuComputeLock gpu(LockRole::Chat);
             std::sort(mixed_drop.begin(), mixed_drop.end());
             mixed_drop.erase(std::unique(mixed_drop.begin(), mixed_drop.end()), mixed_drop.end());
             for (auto it = mixed_drop.rbegin(); it != mixed_drop.rend(); ++it) {

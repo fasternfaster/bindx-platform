@@ -728,7 +728,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_nativeCountTokens(
     jobject /* thiz */,
     jstring jtext
 ) {
-    std::unique_lock<std::mutex> lock(g_active_mutex, std::try_to_lock);
+    std::shared_lock<std::shared_mutex> lock(g_weights_mutex, std::try_to_lock);
     if (!lock.owns_lock()) return -1;
     if (jtext == nullptr) return -1;
     const char* chars = env->GetStringUTFChars(jtext, nullptr);
@@ -743,7 +743,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_templateSupportsToolsNative(
     JNIEnv* /* env */,
     jobject /* thiz */
 ) {
-    std::unique_lock<std::mutex> lock(g_active_mutex, std::try_to_lock);
+    std::shared_lock<std::shared_mutex> lock(g_weights_mutex, std::try_to_lock);
     if (!lock.owns_lock() || !g_active.templates) return -1;
     return resident_template_supports_tools() ? 1 : 0;
 }

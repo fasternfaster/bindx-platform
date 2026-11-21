@@ -4,6 +4,7 @@
 #include <android/log.h>
 #include <functional>
 #include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -87,10 +88,14 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_clearKvNative(JNIEnv*, jobject) {
-    std::lock_guard<std::mutex> lock(g_active_mutex);
+    std::shared_lock<std::shared_mutex> weights_lock(g_weights_mutex);
+    std::lock_guard<std::mutex> chat_lock(g_chat_mutex);
     if (!g_active.ctx) return;
-    llama_memory_t mem = llama_get_memory(g_active.ctx);
-    if (mem) llama_memory_clear(mem, true);
+    {
+        ScopedGpuComputeLock gpu(LockRole::Other);
+        llama_memory_t mem = llama_get_memory(g_active.ctx);
+        if (mem) llama_memory_clear(mem, true);
+    }
     g_thought_span_known = true;
     g_thought_lo = -1;
     g_thought_hi = -1;
@@ -98,27 +103,34 @@ Java_org_bindx_runtime_engine_LlamaEngine_clearKvNative(JNIEnv*, jobject) {
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_thoughtSpanKnownNative(JNIEnv*, jobject) {
-    std::lock_guard<std::mutex> lock(g_active_mutex);
+    std::shared_lock<std::shared_mutex> weights_lock(g_weights_mutex);
+    std::lock_guard<std::mutex> chat_lock(g_chat_mutex);
     return g_thought_span_known ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_stateSizeNative(JNIEnv*, jobject) {
-    std::lock_guard<std::mutex> lock(g_active_mutex);
+    std::shared_lock<std::shared_mutex> weights_lock(g_weights_mutex);
+    std::lock_guard<std::mutex> chat_lock(g_chat_mutex);
     if (!g_active.ctx) return 0;
     return (jlong)llama_state_get_size(g_active.ctx);
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_captureStateNative(JNIEnv* env, jobject) {
-    std::lock_guard<std::mutex> lock(g_active_mutex);
+    std::shared_lock<std::shared_mutex> weights_lock(g_weights_mutex);
+    std::lock_guard<std::mutex> chat_lock(g_chat_mutex);
     if (!g_active.ctx) return nullptr;
     size_t n = llama_state_get_size(g_active.ctx);
     if (n == 0 || n > static_cast<size_t>(std::numeric_limits<jsize>::max())) return nullptr;
     jbyteArray arr = env->NewByteArray(static_cast<jsize>(n));
     if (arr == nullptr) return nullptr;
     std::vector<uint8_t> buf(n);
-    size_t copied = llama_state_get_data(g_active.ctx, buf.data(), n);
+    size_t copied = 0;
+    {
+        ScopedGpuComputeLock gpu(LockRole::Other);
+        copied = llama_state_get_data(g_active.ctx, buf.data(), n);
+    }
     if (copied == 0) return nullptr;
     env->SetByteArrayRegion(arr, 0, static_cast<jsize>(copied), reinterpret_cast<const jbyte*>(buf.data()));
     return arr;
@@ -126,12 +138,17 @@ Java_org_bindx_runtime_engine_LlamaEngine_captureStateNative(JNIEnv* env, jobjec
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_restoreStateNative(JNIEnv* env, jobject, jbyteArray bytes) {
-    std::lock_guard<std::mutex> lock(g_active_mutex);
+    std::shared_lock<std::shared_mutex> weights_lock(g_weights_mutex);
+    std::lock_guard<std::mutex> chat_lock(g_chat_mutex);
     if (!g_active.ctx || bytes == nullptr) return JNI_FALSE;
     jsize n = env->GetArrayLength(bytes);
     if (n <= 0) return JNI_FALSE;
     std::vector<uint8_t> buf(static_cast<size_t>(n));
     env->GetByteArrayRegion(bytes, 0, n, reinterpret_cast<jbyte*>(buf.data()));
-    size_t read = llama_state_set_data(g_active.ctx, buf.data(), static_cast<size_t>(n));
+    size_t read = 0;
+    {
+        ScopedGpuComputeLock gpu(LockRole::Other);
+        read = llama_state_set_data(g_active.ctx, buf.data(), static_cast<size_t>(n));
+    }
     return read > 0 ? JNI_TRUE : JNI_FALSE;
 }

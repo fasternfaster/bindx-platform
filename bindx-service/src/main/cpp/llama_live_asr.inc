@@ -88,7 +88,7 @@ llama_context* ensure_live_ctx_locked() {
     return g_live_ctx;
 }
 
-// The tokens that open the stream. Caller holds g_active_mutex.
+// The tokens that open the stream. Caller holds shared_lock(g_weights_mutex).
 //
 // A named asr template is source, not a prompt. It is used only when it already spells the chat turn
 // (the markers, and no Jinja). Otherwise [system_line] is wrapped the way that template would render.
@@ -164,7 +164,7 @@ void live_asr_append(llama_token id, std::string& utf8) {
     }
 }
 
-// Record a session-ending failure. Never call this while holding g_active_mutex: the API threads take
+// Record a session-ending failure. Never call this while holding g_weights_mutex/g_live_mutex: the API threads take
 // g_live.m and then the engine lock, and the opposite order deadlocks an unload against this worker.
 void live_asr_fail(const char* why) {
     std::lock_guard<std::mutex> lk(g_live.m);
@@ -175,8 +175,9 @@ void live_asr_fail(const char* why) {
     g_live.cv.notify_all();
 }
 
-// The session thread: audio in, rows out, text into g_live.text. Holds g_active_mutex only while it touches
-// the context, never while it waits for the microphone, and never while it holds g_live.m.
+// The session thread: audio in, rows out, text into g_live.text. Holds shared_lock(g_weights_mutex) +
+// g_live_mutex (+ g_gpu_gate on GPU) only while it touches the context, never while it waits for the
+// microphone, and never while it holds g_live.m.
 void live_asr_worker(std::vector<llama_token> open_prompt) {
     g_live_active.store(true, std::memory_order_release);
     struct LiveActiveOff {
@@ -192,11 +193,15 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
     size_t n_embd = 0;
     const char* init_error = nullptr;
     {
-        // The projector and the context are freed by unload once this thread has been joined. Building the
-        // stream under the same lock is what keeps that free from landing between init and the first window.
-        ScopedActiveLock engine_init(LockRole::LiveAsrInit);
+        // Shared weights lock + live context lock + shared mtmd lock; high-priority GPU gate only when on GPU.
+        std::shared_lock<std::shared_mutex> weights_lock(g_weights_mutex);
+        std::lock_guard<std::mutex> live_lock(g_live_mutex);
+        std::shared_lock<std::shared_mutex> mtmd_lock(g_mtmd_mutex);
+        ScopedGpuComputeLock gpu_init(LockRole::LiveAsrInit, /*high_priority=*/true);
         if (ensure_live_ctx_locked() == nullptr) {
             init_error = "no context for the live session";
+        } else if (g_active.mtmd == nullptr) {
+            init_error = "mmproj is not resident";
         } else {
             if (llama_memory_t fresh = llama_get_memory(g_live_ctx)) {
                 llama_memory_clear(fresh, false); // the previous utterance is not this utterance's context
@@ -246,7 +251,9 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
 
         const char* push_error = nullptr;
         {
-            ScopedActiveLock engine(LockRole::LiveAsrPush);
+            // Pure CPU PCM ring append; holds only shared weights/mtmd locks (no GPU gate).
+            std::shared_lock<std::shared_mutex> weights_lock(g_weights_mutex);
+            std::shared_lock<std::shared_mutex> mtmd_lock(g_mtmd_mutex);
             if (!pcm.empty() && mtmd_audio_stream_push(stream.get(), pcm.data(), pcm.size()) != 0) {
                 push_error = "audio stream rejected the PCM";
             } else if (ending && !flushed) {
@@ -284,8 +291,11 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
             double arrival_to_compute_ms = 0.0;
             const bool overlap_text = g_text_wants.load(std::memory_order_acquire);
             {
-                ScopedActiveLock engine(LockRole::LiveAsrStep);
-                lock_wait_ms = static_cast<double>(engine.wait_us()) / 1000.0;
+                std::shared_lock<std::shared_mutex> weights_lock(g_weights_mutex);
+                std::lock_guard<std::mutex> live_lock(g_live_mutex);
+                std::shared_lock<std::shared_mutex> mtmd_lock(g_mtmd_mutex);
+                ScopedGpuComputeLock gpu_step(LockRole::LiveAsrStep, /*high_priority=*/true);
+                lock_wait_ms = static_cast<double>(gpu_step.wait_us()) / 1000.0;
                 const auto t_compute_start = phase_clock::now();
                 if (have_arrival) {
                     arrival_to_compute_ms = std::chrono::duration<double, std::milli>(t_compute_start - t_arrived).count();
@@ -393,7 +403,7 @@ std::mutex g_live_api;
 
 } // namespace
 
-// Caller must not hold g_live_api. Joining while g_active_mutex is held deadlocks: the worker takes that
+// Caller must not hold g_live_api. Joining while holding g_weights_mutex exclusively or g_live_mutex deadlocks:
 // lock for each window.
 static void live_asr_signal_and_join() {
     {
@@ -441,7 +451,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrStart(
     std::string refuse;
     std::vector<llama_token> open_prompt;
     {
-        ScopedActiveLock engine(LockRole::LiveAsrInit);
+        std::shared_lock<std::shared_mutex> weights_lock(g_weights_mutex);
         if (g_active.ctx == nullptr) {
             refuse = "no model is loaded on this slot";
         } else if (g_active.mmproj_path.empty()) {
@@ -450,12 +460,15 @@ Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrStart(
             // Builds the audio encoder now, during warm-up rather than inside the first window, so the first
             // partial does not pay for it on top of the model's own 960 ms floor (SPEC STT-05.1).
             refuse = "the audio encoder would not build from this projector";
-        } else if (!mtmd_support_audio_stream(g_active.mtmd)) {
-            refuse = "this projector has a hearing encoder but not a streaming one";
         } else {
-            const int rate = mtmd_get_audio_sample_rate(g_active.mtmd);
-            if (rate != 16000) {
-                refuse = "the pack wants " + std::to_string(rate) + " Hz and the lane delivers 16000 Hz";
+            std::shared_lock<std::shared_mutex> mtmd_lock(g_mtmd_mutex);
+            if (g_active.mtmd == nullptr || !mtmd_support_audio_stream(g_active.mtmd)) {
+                refuse = "this projector has a hearing encoder but not a streaming one";
+            } else {
+                const int rate = mtmd_get_audio_sample_rate(g_active.mtmd);
+                if (rate != 16000) {
+                    refuse = "the pack wants " + std::to_string(rate) + " Hz and the lane delivers 16000 Hz";
+                }
             }
         }
         if (refuse.empty()) {
@@ -584,7 +597,9 @@ Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrCancel(JNIEnv * env, 
     // and the next start assigns over a still-joinable thread.
     live_asr_signal_and_join();
     {
-        ScopedActiveLock engine(LockRole::Other);
+        std::shared_lock<std::shared_mutex> weights_lock(g_weights_mutex);
+        std::lock_guard<std::mutex> live_lock(g_live_mutex);
+        ScopedGpuComputeLock gpu(LockRole::Other);
         llama_memory_t mem = g_live_ctx ? llama_get_memory(g_live_ctx) : nullptr;
         if (mem) {
             llama_memory_seq_rm(mem, 0, 0, -1);
