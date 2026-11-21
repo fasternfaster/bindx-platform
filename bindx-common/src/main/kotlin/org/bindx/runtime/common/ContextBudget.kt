@@ -215,8 +215,8 @@ object ContextBudget {
     fun lmkdMessage(rejected: Int, loaded: Int): String = "$rejected was too high and caused lmkd. The context that loaded is $loaded."
 }
 
-/** RAM left unused after weights, KV, and scratch. */
-const val CONTEXT_RAM_BUFFER_BYTES: Long = 2L * 1024L * 1024L * 1024L
+/** RAM left unused after weights, KV, and scratch (11 GB ceiling on 12 GB RAM, 7 GB on 8 GB RAM). */
+const val CONTEXT_RAM_BUFFER_BYTES: Long = 1L * 1024L * 1024L * 1024L
 
 private const val CONTEXT_MIB = 1024L * 1024L
 private const val SCRATCH_AT_4K_BYTES = 250L * CONTEXT_MIB

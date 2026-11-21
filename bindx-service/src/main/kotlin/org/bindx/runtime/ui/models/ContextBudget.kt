@@ -5,6 +5,7 @@ import org.bindx.runtime.common.contextSliderUp as commonSliderUp
 import org.bindx.runtime.common.snapContextSlider as commonSnapSlider
 import org.bindx.runtime.engine.AccelerationPreference
 import org.bindx.runtime.engine.LoadAccelerator
+import org.bindx.runtime.engine.PeakResourceInput
 import org.bindx.runtime.engine.PeakResourcePredictor
 import org.bindx.runtime.storage.AttentionLayout
 
@@ -96,7 +97,8 @@ internal fun contextSliderCeiling(declaredContext: Int): Int = org.bindx.runtime
 
 /**
  * Highest 512-step the slider may offer.
- * Weights + KV + scratch stay within [totalRamBytes] minus a 2 GB buffer.
+ * Weights + KV + scratch (plus projector / caches / accelerator workspace) stay within
+ * [totalRamBytes] minus a 1 GB buffer (11 GB on a 12 GB phone, 7 GB on an 8 GB phone).
  * Unread RAM keeps the 32768 ceiling.
  */
 internal fun maxContextSliderTokens(
@@ -104,11 +106,33 @@ internal fun maxContextSliderTokens(
     totalRamBytes: Long,
     layout: AttentionLayout? = null,
     declaredContext: Int = layout?.declaredContext ?: 0,
+    accelerator: LoadAccelerator = LoadAccelerator.CPU,
+    hasProjector: Boolean = false,
+    cachedBinaryBytes: Long = 0L,
 ): Int {
     val ceiling = contextSliderCeiling(declaredContext)
     if (totalRamBytes <= 0L) return minOf(TEXT_CONTEXT_SLIDER_MAX, ceiling)
     val budget = totalRamBytes - CONTEXT_RAM_BUFFER_BYTES
-    fun fits(n: Int) = contextFootprintBytes(n, weightBytes, layout) <= budget
+    val extraBytes = (if (hasProjector) PeakResourcePredictor.PROJECTOR_BYTES else 0L) +
+        cachedBinaryBytes.coerceAtLeast(0L)
+    fun fits(n: Int): Boolean {
+        val layoutFootprint = contextFootprintBytes(n, weightBytes, layout) + extraBytes
+        if (layoutFootprint > budget) return false
+        if (layout == null) {
+            val peak = PeakResourcePredictor.estimate(
+                PeakResourceInput(
+                    weightBytes = weightBytes,
+                    accelerator = accelerator,
+                    nCtx = n,
+                    hasKvCache = true,
+                    hasProjector = hasProjector,
+                    cachedBinaryBytes = cachedBinaryBytes,
+                ),
+            )
+            if (peak.totalBytes > budget) return false
+        }
+        return true
+    }
     if (!fits(TEXT_CONTEXT_SLIDER_MIN)) return TEXT_CONTEXT_SLIDER_MIN
     if (fits(ceiling)) return ceiling
     var best = TEXT_CONTEXT_SLIDER_MIN

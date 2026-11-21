@@ -109,15 +109,16 @@ class ContextBudgetTest {
     }
 
     @Test
-    fun sliderTopLeavesTwoGigabytesAfterWeightsKvAndScratch() {
+    fun sliderTopLeavesOneGigabyteAfterWeightsKvAndScratch() {
         val gib = 1024L * 1024L * 1024L
+        assertEquals(1L * gib, CONTEXT_RAM_BUFFER_BYTES)
         val weights = (1.05 * gib).toLong()
         val hybrid = hybridLayout(declaredContext = 262_144)
         assertEquals(262_144, maxContextSliderTokens(weights, 12L * gib, hybrid, 262_144))
-        val hybridOnSix = maxContextSliderTokens(weights, 6L * gib, hybrid, 262_144)
-        assertTrue(hybridOnSix < 262_144)
-        assertTrue(contextFootprintBytes(hybridOnSix, weights, hybrid) <= 6L * gib - CONTEXT_RAM_BUFFER_BYTES)
-        assertTrue(contextFootprintBytes(hybridOnSix + 512, weights, hybrid) > 6L * gib - CONTEXT_RAM_BUFFER_BYTES)
+        val hybridOnFive = maxContextSliderTokens(weights, 5L * gib, hybrid, 262_144)
+        assertTrue(hybridOnFive < 262_144)
+        assertTrue(contextFootprintBytes(hybridOnFive, weights, hybrid) <= 5L * gib - CONTEXT_RAM_BUFFER_BYTES)
+        assertTrue(contextFootprintBytes(hybridOnFive + 512, weights, hybrid) > 5L * gib - CONTEXT_RAM_BUFFER_BYTES)
 
         val dense = AttentionLayout(
             kvHeadsPerLayer = List(24) { 4 },
@@ -129,8 +130,40 @@ class ContextBudgetTest {
             embeddingLength = 2048,
             declaredContext = 262_144,
         )
-        val denseOnSix = maxContextSliderTokens(weights, 6L * gib, dense, 262_144)
-        assertTrue(denseOnSix < hybridOnSix)
+        val denseOnFive = maxContextSliderTokens(weights, 5L * gib, dense, 262_144)
+        assertTrue(denseOnFive < hybridOnFive)
+
+        // 12 GB phone -> 11 GB ceiling; 8 GB phone -> 7 GB ceiling (including GPU + projector).
+        val top12 = maxContextSliderTokens(
+            weightBytes = 3L * gib,
+            totalRamBytes = 12L * gib,
+            layout = null,
+            declaredContext = 131_072,
+            accelerator = LoadAccelerator.GPU,
+            hasProjector = true,
+        )
+        val peak12 = PeakResourcePredictor.estimate(
+            PeakResourceInput(3L * gib, LoadAccelerator.GPU, nCtx = top12, hasProjector = true),
+        )
+        assertTrue(peak12.totalBytes <= 11L * gib)
+        val peak12Next = PeakResourcePredictor.estimate(
+            PeakResourceInput(3L * gib, LoadAccelerator.GPU, nCtx = top12 + 512, hasProjector = true),
+        )
+        assertTrue(peak12Next.totalBytes > 11L * gib)
+
+        val top8 = maxContextSliderTokens(
+            weightBytes = 3L * gib,
+            totalRamBytes = 8L * gib,
+            layout = null,
+            declaredContext = 131_072,
+            accelerator = LoadAccelerator.GPU,
+            hasProjector = true,
+        )
+        val peak8 = PeakResourcePredictor.estimate(
+            PeakResourceInput(3L * gib, LoadAccelerator.GPU, nCtx = top8, hasProjector = true),
+        )
+        assertTrue(peak8.totalBytes <= 7L * gib)
+        assertTrue(top8 < top12)
 
         // No header: the name is not a stand-in for the layer mix, so 256K does not fit.
         val unnamed = maxContextSliderTokens(weights, 12L * gib, null, 262_144)

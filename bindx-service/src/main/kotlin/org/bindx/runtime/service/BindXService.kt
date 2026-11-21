@@ -571,6 +571,9 @@ class BindXService : Service() {
                 totalRamBytes = tuningBudget.totalMemBytes,
                 layout = weightHeader?.layout,
                 declaredContext = declaredCtx,
+                accelerator = org.bindx.runtime.engine.LoadAccelerator.valueOf(accelerator),
+                hasProjector = hasProjector,
+                cachedBinaryBytes = cachedBinaryBytes,
             )
         }
         val (_, recCtx) = org.bindx.runtime.ui.models.contextPresetsForModality(mod, model.contextWindow, model.hasSidecar)

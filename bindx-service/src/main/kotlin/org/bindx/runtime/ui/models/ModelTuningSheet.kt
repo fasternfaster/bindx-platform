@@ -757,7 +757,15 @@ fun ModelTuningSheet(
                                     val contextSliderMax = if (linearContext) {
                                         val weights = weightHeader.weightBytes.takeIf { it > 0L } ?: model.sizeBytes
                                         val declared = maxOf(model.contextWindow, weightHeader.declaredContext)
-                                        maxContextSliderTokens(weights, tuningBudget.totalMemBytes, weightHeader.layout, declared)
+                                        maxContextSliderTokens(
+                                            weightBytes = weights,
+                                            totalRamBytes = tuningBudget.totalMemBytes,
+                                            layout = weightHeader.layout,
+                                            declaredContext = declared,
+                                            accelerator = accelerator,
+                                            hasProjector = contextHasProjector(model.fileUriString, model.pairedProjectorUriString),
+                                            cachedBinaryBytes = cachedBinaryBytes,
+                                        )
                                     } else {
                                         TEXT_CONTEXT_SLIDER_MAX
                                     }
