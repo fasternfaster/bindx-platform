@@ -76,6 +76,7 @@
             note_think(piece_str);
             n_cur++;
             generated++;
+            record_token_interval();
             call_turn_beat(env, thiz, beatMethod, context_base + n_cur);
             return keep_going;
         };

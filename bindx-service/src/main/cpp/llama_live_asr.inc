@@ -39,6 +39,8 @@ struct LiveAsrSession {
     std::string text;         // transcript so far, polled by the runtime
     std::string error;        // set once, ends the session
     int n_chunks = 0;         // steps decoded (one per 960 ms of audio)
+    phase_clock::time_point pending_pcm_arrived{};
+    bool has_pending_pcm_ts = false;
 };
 
 LiveAsrSession g_live;
@@ -79,6 +81,7 @@ llama_context* ensure_live_ctx_locked() {
     if (g_live_ctx == nullptr) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "LIVE_ASR_CTX alloc failed n_ctx=%d", k_live_asr_n_ctx);
     } else {
+        ledger_set_context("live_asr", measure_llama_context(g_live_ctx, g_active.n_threads, false), g_active.size);
         __android_log_print(ANDROID_LOG_INFO, TAG, "LIVE_ASR_CTX n_ctx=%d threads=%d", k_live_asr_n_ctx,
                             g_active.n_threads);
     }
@@ -175,6 +178,11 @@ void live_asr_fail(const char* why) {
 // The session thread: audio in, rows out, text into g_live.text. Holds g_active_mutex only while it touches
 // the context, never while it waits for the microphone, and never while it holds g_live.m.
 void live_asr_worker(std::vector<llama_token> open_prompt) {
+    g_live_active.store(true, std::memory_order_release);
+    struct LiveActiveOff {
+        ~LiveActiveOff() { g_live_active.store(false, std::memory_order_release); }
+    } live_active_off;
+
     std::string utf8;
     bool eos = false;
     bool flushed = false;
@@ -186,7 +194,7 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
     {
         // The projector and the context are freed by unload once this thread has been joined. Building the
         // stream under the same lock is what keeps that free from landing between init and the first window.
-        std::lock_guard<std::mutex> engine_init(g_active_mutex);
+        ScopedActiveLock engine_init(LockRole::LiveAsrInit);
         if (ensure_live_ctx_locked() == nullptr) {
             init_error = "no context for the live session";
         } else {
@@ -217,6 +225,8 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
         // second signal path.
         std::vector<float> pcm;
         bool ending = false;
+        phase_clock::time_point t_arrived = phase_clock::now();
+        bool have_arrival = false;
         {
             std::unique_lock<std::mutex> lk(g_live.m);
             g_live.cv.wait_for(lk, std::chrono::milliseconds(40), [] {
@@ -226,12 +236,17 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
                 break;
             }
             pcm.swap(g_live.pcm);
+            have_arrival = g_live.has_pending_pcm_ts;
+            if (have_arrival) {
+                t_arrived = g_live.pending_pcm_arrived;
+                g_live.has_pending_pcm_ts = false;
+            }
             ending = g_live.finish;
         }
 
         const char* push_error = nullptr;
         {
-            std::lock_guard<std::mutex> engine(g_active_mutex);
+            ScopedActiveLock engine(LockRole::LiveAsrPush);
             if (!pcm.empty() && mtmd_audio_stream_push(stream.get(), pcm.data(), pcm.size()) != 0) {
                 push_error = "audio stream rejected the PCM";
             } else if (ending && !flushed) {
@@ -264,8 +279,20 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
             llama_token sampled = LLAMA_TOKEN_NULL;
             int32_t n_rows = 0;
             const char* step_error = nullptr;
+            double lock_wait_ms = 0.0;
+            double decode_ms = 0.0;
+            double arrival_to_compute_ms = 0.0;
+            const bool overlap_text = g_text_wants.load(std::memory_order_acquire);
             {
-                std::lock_guard<std::mutex> engine(g_active_mutex);
+                ScopedActiveLock engine(LockRole::LiveAsrStep);
+                lock_wait_ms = static_cast<double>(engine.wait_us()) / 1000.0;
+                const auto t_compute_start = phase_clock::now();
+                if (have_arrival) {
+                    arrival_to_compute_ms = std::chrono::duration<double, std::milli>(t_compute_start - t_arrived).count();
+                    have_arrival = false;
+                } else {
+                    arrival_to_compute_ms = lock_wait_ms;
+                }
                 n_rows = mtmd_audio_stream_step(stream.get(), g_live_sampled);
                 if (n_rows > 0 && mtmd_audio_stream_is_seq_start(stream.get())) {
                     // The stream's own restart (about 15 s of audio, 30 s of conversation). Legal here because
@@ -281,10 +308,28 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
                         step_error = "row decode failed";
                     } else {
                         g_live_sampled = sampled;
+                        decode_ms = ms_since(t_compute_start);
                     }
                 } else if (n_rows == -2) {
                     step_error = "audio stream error";
                 }
+            }
+            if (n_rows > 0 && step_error == nullptr) {
+                record_dual_asr_window(overlap_text, arrival_to_compute_ms, lock_wait_ms, decode_ms);
+                int chunk_index = 0;
+                {
+                    std::lock_guard<std::mutex> lk(g_live.m);
+                    chunk_index = g_live.n_chunks + 1;
+                }
+                __android_log_print(
+                    ANDROID_LOG_INFO,
+                    TAG,
+                    "DUAL_STREAM_ASR_WINDOW chunk=%d overlap_text=%d wait_ms=%.1f decode_ms=%.1f arrival_to_compute_ms=%.1f",
+                    chunk_index,
+                    overlap_text ? 1 : 0,
+                    lock_wait_ms,
+                    decode_ms,
+                    arrival_to_compute_ms);
             }
             if (step_error != nullptr) {
                 live_asr_fail(step_error);
@@ -396,7 +441,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrStart(
     std::string refuse;
     std::vector<llama_token> open_prompt;
     {
-        std::lock_guard<std::mutex> engine(g_active_mutex);
+        ScopedActiveLock engine(LockRole::LiveAsrInit);
         if (g_active.ctx == nullptr) {
             refuse = "no model is loaded on this slot";
         } else if (g_active.mmproj_path.empty()) {
@@ -458,12 +503,17 @@ Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrPush(JNIEnv * env, jc
         // Append, never overwrite. The worker may still be holding the previous slice, and a skipped 100 ms
         // is a hole in the encoder's audio: the transcript goes wrong rather than merely late, and
         // mtmd_audio_stream has no resync (SPEC STT-05.1).
+        if (!g_live.has_pending_pcm_ts) {
+            g_live.pending_pcm_arrived = phase_clock::now();
+            g_live.has_pending_pcm_ts = true;
+        }
         g_live.pcm.insert(g_live.pcm.end(), data, data + n);
         if (g_live.pcm.size() > k_live_asr_max_backlog) {
             // Recognition is losing to the microphone. Say so instead of drifting: the words already delivered
             // stay, and this session ends with a reason.
             g_live.error = "the recognizer fell behind the microphone";
             g_live.pcm.clear();
+            g_live.has_pending_pcm_ts = false;
         }
     }
     env->ReleaseFloatArrayElements(pcm, data, JNI_ABORT);
@@ -534,7 +584,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_nativeLfm3LiveAsrCancel(JNIEnv * env, 
     // and the next start assigns over a still-joinable thread.
     live_asr_signal_and_join();
     {
-        std::lock_guard<std::mutex> engine(g_active_mutex);
+        ScopedActiveLock engine(LockRole::Other);
         llama_memory_t mem = g_live_ctx ? llama_get_memory(g_live_ctx) : nullptr;
         if (mem) {
             llama_memory_seq_rm(mem, 0, 0, -1);

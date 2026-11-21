@@ -57,6 +57,7 @@ static std::atomic<bool> g_speech_blocked{false};
 // speech waiting on the mutex, with one difference: a recognizer has no playback buffer to absorb a stall, so
 // it yields now rather than at a sentence boundary (SPEC STT-05.1).
 static std::atomic<bool> g_live_window_waiting{false};
+static std::atomic<bool> g_live_active{false};
 static int g_text_grant = 0;
 static int g_speech_consumed = 0;
 static bool g_thought_span_known = true;
@@ -75,6 +76,309 @@ static void log_phase(const char* name, double ms, const char* detail = "") {
     __android_log_print(ANDROID_LOG_INFO, TAG, "PHASE name=%s ms=%lld%s%s",
                         name, static_cast<long long>(std::llround(ms)), detail[0] != '\0' ? " " : "", detail);
 }
+
+static void read_proc_status_kb(long* vm_rss_kb, long* vm_hwm_kb) {
+    long rss = 0;
+    long hwm = 0;
+    if (FILE* f = std::fopen("/proc/self/status", "r")) {
+        char line[256];
+        while (std::fgets(line, sizeof(line), f) != nullptr) {
+            long v = 0;
+            if (std::sscanf(line, "VmRSS: %ld kB", &v) == 1) {
+                rss = v;
+            } else if (std::sscanf(line, "VmHWM: %ld kB", &v) == 1) {
+                hwm = v;
+            }
+        }
+        std::fclose(f);
+    }
+    if (vm_rss_kb != nullptr) *vm_rss_kb = rss;
+    if (vm_hwm_kb != nullptr) *vm_hwm_kb = hwm;
+}
+
+struct ResidentContextInfo {
+    int n_ctx = 0;
+    int n_threads = 0;
+    size_t kv_bytes = 0;
+    size_t compute_bytes = 0;
+};
+
+struct ResidentContextLedger {
+    size_t model_bytes = 0;
+    ResidentContextInfo chat;
+    ResidentContextInfo speech_out;
+    ResidentContextInfo live_asr;
+    ResidentContextInfo draft;
+};
+
+static std::mutex g_ctx_ledger_mutex;
+static ResidentContextLedger g_ctx_ledger;
+
+static ResidentContextInfo measure_llama_context(
+    const llama_context* ctx,
+    int n_threads,
+    bool shares_kv_with_chat = false
+) {
+    ResidentContextInfo info;
+    if (ctx == nullptr) return info;
+    info.n_ctx = static_cast<int>(llama_n_ctx(ctx));
+    info.n_threads = n_threads;
+    const std::vector<common_memory_breakdown_row> rows = common_memory_breakdown_rows(ctx);
+    for (const auto& row : rows) {
+        info.kv_bytes += row.context;
+        info.compute_bytes += row.compute;
+    }
+    if (shares_kv_with_chat) {
+        info.kv_bytes = 0;
+    }
+    return info;
+}
+
+static ResidentContextInfo* ledger_slot_for(ResidentContextLedger& ledger, const char* role) {
+    if (role == nullptr) return nullptr;
+    if (std::strcmp(role, "chat") == 0) return &ledger.chat;
+    if (std::strcmp(role, "speech_out") == 0) return &ledger.speech_out;
+    if (std::strcmp(role, "live_asr") == 0) return &ledger.live_asr;
+    if (std::strcmp(role, "draft") == 0) return &ledger.draft;
+    return nullptr;
+}
+
+static size_t ledger_total_bytes(const ResidentContextLedger& ledger) {
+    auto slot_bytes = [](const ResidentContextInfo& s) -> size_t {
+        return s.n_ctx > 0 ? (s.kv_bytes + s.compute_bytes) : 0;
+    };
+    return slot_bytes(ledger.chat) + slot_bytes(ledger.speech_out) +
+        slot_bytes(ledger.live_asr) + slot_bytes(ledger.draft);
+}
+
+static void ledger_set_context(const char* role, const ResidentContextInfo& info, size_t model_bytes) {
+    size_t total_ctx_bytes = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_ctx_ledger_mutex);
+        g_ctx_ledger.model_bytes = model_bytes;
+        if (ResidentContextInfo* slot = ledger_slot_for(g_ctx_ledger, role)) {
+            *slot = info;
+        }
+        total_ctx_bytes = ledger_total_bytes(g_ctx_ledger);
+    }
+    long rss_kb = 0;
+    long hwm_kb = 0;
+    read_proc_status_kb(&rss_kb, &hwm_kb);
+    __android_log_print(
+        ANDROID_LOG_INFO,
+        TAG,
+        "LLAMA_CTX_ALLOC role=%s n_ctx=%d n_threads=%d kv_bytes=%zu compute_bytes=%zu total_ctx_bytes=%zu vm_rss_kb=%ld vm_hwm_kb=%ld",
+        role != nullptr ? role : "unknown",
+        info.n_ctx,
+        info.n_threads,
+        info.kv_bytes,
+        info.compute_bytes,
+        total_ctx_bytes,
+        rss_kb,
+        hwm_kb);
+}
+
+static size_t ledger_clear_context(const char* role) {
+    std::lock_guard<std::mutex> lk(g_ctx_ledger_mutex);
+    ResidentContextInfo* slot = ledger_slot_for(g_ctx_ledger, role);
+    if (slot == nullptr || slot->n_ctx <= 0) return 0;
+    const size_t freed = slot->kv_bytes + slot->compute_bytes;
+    *slot = ResidentContextInfo{};
+    return freed;
+}
+
+static void ledger_clear_all() {
+    std::lock_guard<std::mutex> lk(g_ctx_ledger_mutex);
+    g_ctx_ledger = ResidentContextLedger{};
+}
+
+enum class LockRole : int {
+    Chat = 0,
+    SpeechOut,
+    LiveAsrInit,
+    LiveAsrPush,
+    LiveAsrStep,
+    Load,
+    Other,
+    Count,
+};
+
+static const char* lock_role_name(LockRole role) {
+    switch (role) {
+        case LockRole::Chat: return "chat";
+        case LockRole::SpeechOut: return "speech_out";
+        case LockRole::LiveAsrInit: return "live_asr_init";
+        case LockRole::LiveAsrPush: return "live_asr_push";
+        case LockRole::LiveAsrStep: return "live_asr_step";
+        case LockRole::Load: return "load";
+        case LockRole::Other: return "other";
+        default: return "unknown";
+    }
+}
+
+struct LockRoleStats {
+    uint64_t acquires = 0;
+    uint64_t contended = 0;
+    uint64_t wait_us_total = 0;
+    uint64_t wait_us_max = 0;
+    uint64_t hold_us_total = 0;
+    uint64_t hold_us_max = 0;
+};
+
+struct DualStreamStats {
+    uint64_t text_solo_tokens = 0;
+    double text_solo_ms_total = 0.0;
+    double text_solo_ms_max = 0.0;
+    uint64_t text_overlap_tokens = 0;
+    double text_overlap_ms_total = 0.0;
+    double text_overlap_ms_max = 0.0;
+    uint64_t text_yield_count = 0;
+    uint64_t asr_windows = 0;
+    uint64_t asr_overlap_windows = 0;
+    double asr_arrival_to_compute_ms_total = 0.0;
+    double asr_arrival_to_compute_ms_max = 0.0;
+    double asr_lock_wait_ms_max = 0.0;
+    double asr_decode_ms_total = 0.0;
+    double asr_decode_ms_max = 0.0;
+};
+
+static std::mutex g_lock_stats_mutex;
+static LockRoleStats g_lock_stats[static_cast<size_t>(LockRole::Count)];
+static DualStreamStats g_dual_stats;
+
+static void record_lock_sample(LockRole role, uint64_t wait_us, uint64_t hold_us, bool contended) {
+    const size_t idx = static_cast<size_t>(role);
+    if (idx >= static_cast<size_t>(LockRole::Count)) return;
+    std::lock_guard<std::mutex> lk(g_lock_stats_mutex);
+    LockRoleStats& s = g_lock_stats[idx];
+    s.acquires++;
+    if (contended) s.contended++;
+    s.wait_us_total += wait_us;
+    if (wait_us > s.wait_us_max) s.wait_us_max = wait_us;
+    s.hold_us_total += hold_us;
+    if (hold_us > s.hold_us_max) s.hold_us_max = hold_us;
+}
+
+static void record_dual_text_turn(
+    uint64_t solo_tok,
+    double solo_ms,
+    double solo_max,
+    uint64_t ovl_tok,
+    double ovl_ms,
+    double ovl_max,
+    uint64_t yields
+) {
+    std::lock_guard<std::mutex> lk(g_lock_stats_mutex);
+    g_dual_stats.text_solo_tokens += solo_tok;
+    g_dual_stats.text_solo_ms_total += solo_ms;
+    if (solo_max > g_dual_stats.text_solo_ms_max) g_dual_stats.text_solo_ms_max = solo_max;
+    g_dual_stats.text_overlap_tokens += ovl_tok;
+    g_dual_stats.text_overlap_ms_total += ovl_ms;
+    if (ovl_max > g_dual_stats.text_overlap_ms_max) g_dual_stats.text_overlap_ms_max = ovl_max;
+    g_dual_stats.text_yield_count += yields;
+}
+
+static void record_dual_asr_window(bool overlap, double arrival_ms, double wait_ms, double decode_ms) {
+    std::lock_guard<std::mutex> lk(g_lock_stats_mutex);
+    g_dual_stats.asr_windows++;
+    if (overlap) g_dual_stats.asr_overlap_windows++;
+    g_dual_stats.asr_arrival_to_compute_ms_total += arrival_ms;
+    if (arrival_ms > g_dual_stats.asr_arrival_to_compute_ms_max) g_dual_stats.asr_arrival_to_compute_ms_max = arrival_ms;
+    if (wait_ms > g_dual_stats.asr_lock_wait_ms_max) g_dual_stats.asr_lock_wait_ms_max = wait_ms;
+    g_dual_stats.asr_decode_ms_total += decode_ms;
+    if (decode_ms > g_dual_stats.asr_decode_ms_max) g_dual_stats.asr_decode_ms_max = decode_ms;
+}
+
+class ScopedActiveLock {
+public:
+    explicit ScopedActiveLock(LockRole role) : role_(role) {
+        if (g_active_mutex.try_lock()) {
+            contended_ = false;
+            wait_us_ = 0;
+            t_hold_ = phase_clock::now();
+        } else {
+            contended_ = true;
+            const auto t_req = phase_clock::now();
+            g_active_mutex.lock();
+            t_hold_ = phase_clock::now();
+            wait_us_ = static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::microseconds>(t_hold_ - t_req).count());
+        }
+    }
+
+    ~ScopedActiveLock() {
+        const auto t_end = phase_clock::now();
+        const uint64_t hold_us = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(t_end - t_hold_).count());
+        g_active_mutex.unlock();
+        record_lock_sample(role_, wait_us_, hold_us, contended_);
+    }
+
+    ScopedActiveLock(const ScopedActiveLock&) = delete;
+    ScopedActiveLock& operator=(const ScopedActiveLock&) = delete;
+
+    uint64_t wait_us() const { return wait_us_; }
+
+private:
+    LockRole role_;
+    bool contended_ = false;
+    uint64_t wait_us_ = 0;
+    phase_clock::time_point t_hold_;
+};
+
+class TimedUniqueActiveLock {
+public:
+    explicit TimedUniqueActiveLock(LockRole role)
+        : role_(role), lock_(g_active_mutex, std::defer_lock) {
+        if (lock_.try_lock()) {
+            contended_ = false;
+            wait_us_ = 0;
+            t_hold_ = phase_clock::now();
+        } else {
+            contended_ = true;
+            const auto t_req = phase_clock::now();
+            lock_.lock();
+            t_hold_ = phase_clock::now();
+            wait_us_ = static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::microseconds>(t_hold_ - t_req).count());
+        }
+    }
+
+    ~TimedUniqueActiveLock() {
+        if (lock_.owns_lock()) {
+            const auto t_end = phase_clock::now();
+            const uint64_t hold_us = static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::microseconds>(t_end - t_hold_).count());
+            lock_.unlock();
+            record_lock_sample(role_, wait_us_, hold_us, contended_);
+        }
+    }
+
+    TimedUniqueActiveLock(const TimedUniqueActiveLock&) = delete;
+    TimedUniqueActiveLock& operator=(const TimedUniqueActiveLock&) = delete;
+
+    std::unique_lock<std::mutex>& ref() { return lock_; }
+
+    template <typename Pred>
+    void wait_cv(std::condition_variable& cv, Pred pred) {
+        const auto t_yield = phase_clock::now();
+        const uint64_t hold_us = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(t_yield - t_hold_).count());
+        record_lock_sample(role_, wait_us_, hold_us, contended_);
+        cv.wait(lock_, pred);
+        t_hold_ = phase_clock::now();
+        wait_us_ = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(t_hold_ - t_yield).count());
+        contended_ = wait_us_ > 0;
+    }
+
+private:
+    LockRole role_;
+    std::unique_lock<std::mutex> lock_;
+    bool contended_ = false;
+    uint64_t wait_us_ = 0;
+    phase_clock::time_point t_hold_;
+};
 
 // ggml-opencl's program-binary cache reports HIT/MISS/SAVE only on stderr
 // (GGML_OPENCL_KERNEL_CACHE_DEBUG=1), and Android discards stderr. This tap reads that pipe,
@@ -301,6 +605,7 @@ static void unload_locked() {
     g_active.n_batch = 0;
     g_active.size = 0;
     g_active.use_gpu = false;
+    ledger_clear_all();
     __android_log_print(ANDROID_LOG_INFO, TAG, "Active llama model unloaded.");
 }
 
@@ -346,4 +651,158 @@ Java_org_bindx_runtime_engine_LlamaEngine_setNativeLibraryDirNative(
         __android_log_print(ANDROID_LOG_INFO, TAG, "ADSP_LIBRARY_PATH configured: %s", adsp_path.c_str());
         env->ReleaseStringUTFChars(jlib_dir, lib_dir);
     }
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_residentContextsJsonNative(
+    JNIEnv* env,
+    jobject /* this */
+) {
+    ResidentContextLedger snap;
+    {
+        std::lock_guard<std::mutex> lk(g_ctx_ledger_mutex);
+        snap = g_ctx_ledger;
+    }
+    long rss_kb = 0;
+    long hwm_kb = 0;
+    read_proc_status_kb(&rss_kb, &hwm_kb);
+
+    struct Slot {
+        const char* role;
+        const ResidentContextInfo& info;
+    };
+    const Slot slots[4] = {
+        {"chat", snap.chat},
+        {"speech_out", snap.speech_out},
+        {"live_asr", snap.live_asr},
+        {"draft", snap.draft},
+    };
+    size_t total_kv = 0;
+    size_t total_compute = 0;
+    std::ostringstream arr;
+    arr << "[";
+    bool first = true;
+    for (const auto& s : slots) {
+        if (s.info.n_ctx <= 0) continue;
+        total_kv += s.info.kv_bytes;
+        total_compute += s.info.compute_bytes;
+        if (!first) arr << ",";
+        first = false;
+        arr << "{\"role\":\"" << s.role << "\""
+            << ",\"nCtx\":" << s.info.n_ctx
+            << ",\"nThreads\":" << s.info.n_threads
+            << ",\"kvBytes\":" << s.info.kv_bytes
+            << ",\"computeBytes\":" << s.info.compute_bytes
+            << "}";
+    }
+    arr << "]";
+
+    std::ostringstream out;
+    out << "{\"modelBytes\":" << snap.model_bytes
+        << ",\"totalKvBytes\":" << total_kv
+        << ",\"totalComputeBytes\":" << total_compute
+        << ",\"totalContextBytes\":" << (total_kv + total_compute)
+        << ",\"vmRssKb\":" << rss_kb
+        << ",\"vmHwmKb\":" << hwm_kb
+        << ",\"contexts\":" << arr.str()
+        << "}";
+    return env->NewStringUTF(out.str().c_str());
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_releaseAuxiliaryContextsNative(
+    JNIEnv* /* env */,
+    jobject /* this */
+) {
+    ScopedActiveLock lock(LockRole::Other);
+    size_t freed = 0;
+    if (g_speech_ctx != nullptr &&
+        !g_speech_pending.load(std::memory_order_acquire) &&
+        !g_speech_blocked.load(std::memory_order_acquire)) {
+        llama_free(g_speech_ctx);
+        g_speech_ctx = nullptr;
+        freed += ledger_clear_context("speech_out");
+    }
+    if (g_live_ctx != nullptr && !g_live_active.load(std::memory_order_acquire)) {
+        llama_free(g_live_ctx);
+        g_live_ctx = nullptr;
+        freed += ledger_clear_context("live_asr");
+    }
+    __android_log_print(ANDROID_LOG_INFO, TAG, "LLAMA_AUX_CTX_RELEASED freed_bytes=%zu", freed);
+    return static_cast<jlong>(freed);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_lockTelemetryJsonNative(
+    JNIEnv* env,
+    jobject /* this */,
+    jboolean jreset
+) {
+    LockRoleStats role_copy[static_cast<size_t>(LockRole::Count)];
+    DualStreamStats dual_copy;
+    {
+        std::lock_guard<std::mutex> lk(g_lock_stats_mutex);
+        std::memcpy(role_copy, g_lock_stats, sizeof(role_copy));
+        dual_copy = g_dual_stats;
+        if (jreset == JNI_TRUE) {
+            std::memset(g_lock_stats, 0, sizeof(g_lock_stats));
+            g_dual_stats = DualStreamStats{};
+        }
+    }
+    long rss_kb = 0;
+    long hwm_kb = 0;
+    read_proc_status_kb(&rss_kb, &hwm_kb);
+
+    auto fmt_d = [](double v) -> std::string {
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%.2f", std::isfinite(v) ? v : 0.0);
+        return std::string(buf);
+    };
+
+    std::ostringstream roles;
+    roles << "{";
+    for (size_t i = 0; i < static_cast<size_t>(LockRole::Count); ++i) {
+        if (i > 0) roles << ",";
+        const LockRoleStats& s = role_copy[i];
+        roles << "\"" << lock_role_name(static_cast<LockRole>(i)) << "\":{"
+              << "\"acquires\":" << s.acquires
+              << ",\"contended\":" << s.contended
+              << ",\"waitUsTotal\":" << s.wait_us_total
+              << ",\"waitUsMax\":" << s.wait_us_max
+              << ",\"holdUsTotal\":" << s.hold_us_total
+              << ",\"holdUsMax\":" << s.hold_us_max
+              << "}";
+    }
+    roles << "}";
+
+    const double solo_avg = dual_copy.text_solo_tokens > 0
+        ? dual_copy.text_solo_ms_total / static_cast<double>(dual_copy.text_solo_tokens) : 0.0;
+    const double ovl_avg = dual_copy.text_overlap_tokens > 0
+        ? dual_copy.text_overlap_ms_total / static_cast<double>(dual_copy.text_overlap_tokens) : 0.0;
+    const double asr_arr_avg = dual_copy.asr_windows > 0
+        ? dual_copy.asr_arrival_to_compute_ms_total / static_cast<double>(dual_copy.asr_windows) : 0.0;
+    const double asr_dec_avg = dual_copy.asr_windows > 0
+        ? dual_copy.asr_decode_ms_total / static_cast<double>(dual_copy.asr_windows) : 0.0;
+
+    std::ostringstream out;
+    out << "{\"vmRssKb\":" << rss_kb
+        << ",\"vmHwmKb\":" << hwm_kb
+        << ",\"lockRoles\":" << roles.str()
+        << ",\"dualStream\":{"
+        << "\"textSoloTokens\":" << dual_copy.text_solo_tokens
+        << ",\"textSoloAvgMs\":" << fmt_d(solo_avg)
+        << ",\"textSoloMaxMs\":" << fmt_d(dual_copy.text_solo_ms_max)
+        << ",\"textOverlapTokens\":" << dual_copy.text_overlap_tokens
+        << ",\"textOverlapAvgMs\":" << fmt_d(ovl_avg)
+        << ",\"textOverlapMaxMs\":" << fmt_d(dual_copy.text_overlap_ms_max)
+        << ",\"textYieldCount\":" << dual_copy.text_yield_count
+        << ",\"asrWindows\":" << dual_copy.asr_windows
+        << ",\"asrOverlapWindows\":" << dual_copy.asr_overlap_windows
+        << ",\"asrArrivalToComputeAvgMs\":" << fmt_d(asr_arr_avg)
+        << ",\"asrArrivalToComputeMaxMs\":" << fmt_d(dual_copy.asr_arrival_to_compute_ms_max)
+        << ",\"asrLockWaitMaxMs\":" << fmt_d(dual_copy.asr_lock_wait_ms_max)
+        << ",\"asrDecodeAvgMs\":" << fmt_d(asr_dec_avg)
+        << ",\"asrDecodeMaxMs\":" << fmt_d(dual_copy.asr_decode_ms_max)
+        << "}}";
+    return env->NewStringUTF(out.str().c_str());
 }

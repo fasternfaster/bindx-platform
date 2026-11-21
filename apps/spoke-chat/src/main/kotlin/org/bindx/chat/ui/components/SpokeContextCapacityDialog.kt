@@ -427,6 +427,14 @@ fun SpokeContextCapacityDialog(
                                             lineHeight = 15.sp,
                                         )
                                     }
+                                    if (assessment.coResidencyNote != null) {
+                                        Text(
+                                            text = assessment.coResidencyNote!!,
+                                            fontSize = 11.sp,
+                                            color = Color(0xFFFFE082),
+                                            lineHeight = 15.sp,
+                                        )
+                                    }
                                     if (tuning.lmkdRejected > 0) {
                                         Text(
                                             text = ContextBudget.lmkdMessage(tuning.lmkdRejected, tuning.lmkdLoaded),

@@ -21,10 +21,12 @@
 #include <cstdlib>
 #include <dirent.h>
 #include <sys/stat.h>
+#include <sstream>
 #include "llama.h"
 #include "chat.h"
 #include "mtmd.h"
 #include "mtmd-helper.h"
+#include "fit.h"
 #include "pipe_signal.h"
 #include "warm_frame.h"
 #include "thought_skip.h"

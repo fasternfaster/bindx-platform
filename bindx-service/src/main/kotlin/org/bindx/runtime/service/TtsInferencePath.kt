@@ -13,12 +13,15 @@ import kotlinx.coroutines.withContext
 import org.bindx.core.BindXError
 import org.bindx.core.ExecutionMode
 import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceStatus
+import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.common.ui.TtsOptionsPrefs
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.engine.StreamAdmission
 import org.bindx.runtime.engine.worker.WorkerLoadSpec
 import org.bindx.runtime.internal.IInferenceWorker
 import org.bindx.runtime.privacy.AuditCapture
@@ -37,6 +40,7 @@ internal class TtsInferencePath(
     private val openWorker: (suspend () -> IInferenceWorker)? = null,
     private val insertAudit: (suspend (InferenceAuditLog) -> Unit)? = null,
     private val recordAppTokens: (suspend (String, String, Long) -> Unit)? = null,
+    private val memory: InferenceMemoryStaging? = null,
 ) {
     private val tag = "InferencePipeline"
 
@@ -102,6 +106,57 @@ internal class TtsInferencePath(
             try {
                 tokenWriteEnd.close()
             } catch (_: Exception) {
+            }
+        }
+        if (ttsWarm.modelId != modelId) {
+            val candidateBytes = selectedModel?.sizeBytes?.takeIf { it > 0L }
+                ?: InferenceMemoryStaging.TTS_RESIDENT_BYTES
+            val admission = memory?.planAuxiliaryAdmission(
+                modality = Modality.TTS,
+                candidateBytes = candidateBytes,
+                candidateThreads = 1,
+                isPreload = effectiveRequest.executionMode == ExecutionMode.PRELOAD,
+                ttsResidentModelId = ttsWarm.modelId,
+            )
+            when (admission) {
+                is StreamAdmission.SkipPreload -> {
+                    Log.i(tag, "PRELOAD_SKIPPED_HIGH_CONTEXT modality=TTS model=$modelId ${admission.reason}")
+                    InferenceAckSupport.emitInferenceAckIfNeeded(
+                        callback = callback,
+                        request = effectiveRequest,
+                        selectedModelId = modelId,
+                        selectedModelTier = selectedModel?.tier,
+                        textResolutions = emptyList(),
+                        imageResolutions = emptyList(),
+                        providedText = null,
+                        providedImage = null,
+                        resourceNote = admission.reason,
+                    )
+                    callback.workerOwnsPipe = false
+                    callback.onStatusUpdate(
+                        InferenceStatus.IDLE,
+                        InferenceStatusDetail.encode(Modality.TTS, modelId, "", ""),
+                        0L,
+                    )
+                    ttsJobs.remove(effectiveRequest.requestId)
+                    if (activeTtsRequestId == effectiveRequest.requestId) activeTtsRequestId = null
+                    activeJobs.remove(effectiveRequest.requestId)
+                    writeClosed = true
+                    callback.onComplete(finishReason = "STOP", promptTokens = 0, completionTokens = 0, durationMs = 1L)
+                    return
+                }
+
+                is StreamAdmission.Refuse -> {
+                    callback.workerOwnsPipe = false
+                    ttsJobs.remove(effectiveRequest.requestId)
+                    if (activeTtsRequestId == effectiveRequest.requestId) activeTtsRequestId = null
+                    activeJobs.remove(effectiveRequest.requestId)
+                    callback.onError(BindXError.ERROR_OOM, admission.reason)
+                    closeWrite()
+                    return
+                }
+
+                else -> Unit
             }
         }
         val swapFromModality = app.lifecycleManager.loadedModelModality

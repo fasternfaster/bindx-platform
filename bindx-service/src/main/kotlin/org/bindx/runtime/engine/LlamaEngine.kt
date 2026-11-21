@@ -908,4 +908,31 @@ class LlamaEngine(
     private external fun isModelResident(): Boolean
 
     private external fun getResidentSize(): Long
+
+    /** JSON summary of all resident native llama contexts (KV bytes, compute bytes, threads) and process RSS. */
+    fun residentContextsJson(): String = try {
+        residentContextsJsonNative().orEmpty().ifBlank { "{}" }
+    } catch (_: UnsatisfiedLinkError) {
+        "{}"
+    }
+
+    /** Frees idle auxiliary llama contexts (speech_out, live_asr) while keeping weights and chat KV intact. */
+    fun releaseAuxiliaryContexts(): Long = try {
+        releaseAuxiliaryContextsNative()
+    } catch (_: UnsatisfiedLinkError) {
+        0L
+    }
+
+    /** JSON telemetry for g_active_mutex hold/wait stats and dual-stream solo vs overlap timings. */
+    fun lockTelemetryJson(reset: Boolean = false): String = try {
+        lockTelemetryJsonNative(reset).orEmpty().ifBlank { "{}" }
+    } catch (_: UnsatisfiedLinkError) {
+        "{}"
+    }
+
+    private external fun residentContextsJsonNative(): String?
+
+    private external fun releaseAuxiliaryContextsNative(): Long
+
+    private external fun lockTelemetryJsonNative(reset: Boolean): String?
 }

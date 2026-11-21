@@ -58,6 +58,19 @@ object PeakResourcePredictor {
 
     /** Fixed runtime overhead plus a fraction of weights for activations/compute buffers per accelerator. */
     const val BASE_WORKSPACE_BYTES: Long = 64L * MIB
+
+    /** Context length of the native coupled speech-out context (`k_speech_n_ctx`). */
+    const val SPEECH_OUT_N_CTX: Int = 512
+
+    /** Context length of the native live speech-in context (`k_live_asr_n_ctx`). */
+    const val LIVE_ASR_N_CTX: Int = 1024
+
+    /** Per-context compute buffer allowance when estimating an unopened auxiliary llama context. */
+    const val AUXILIARY_COMPUTE_BUFFER_BYTES: Long = 32L * MIB
+
+    /** Remaining RAM margin below which high text context leaves no comfortable room for concurrent modalities. */
+    const val CONCURRENT_AUXILIARY_RESERVE_BYTES: Long = 300L * MIB
+
     fun workspaceRatio(accel: LoadAccelerator): Double = when (accel) {
         LoadAccelerator.CPU -> 0.10
         LoadAccelerator.GPU -> 0.25
@@ -67,6 +80,19 @@ object PeakResourcePredictor {
     fun kvBytesPerToken(weightBytes: Long): Long {
         val perToken = (weightBytes.toDouble() / (1024.0 * MIB) * KV_BYTES_PER_TOKEN_PER_GB).toLong()
         return maxOf(perToken, MIN_KV_BYTES_PER_TOKEN)
+    }
+
+    /** Estimates KV (plus optional compute buffer) for one context of [nCtx] tokens. */
+    fun estimateContextBytes(
+        weightBytes: Long,
+        nCtx: Int,
+        includeComputeBuffer: Boolean = true,
+    ): Long {
+        if (nCtx <= 0) return 0L
+        val weights = weightBytes.takeIf { it > 0L } ?: DEFAULT_TEXT_WEIGHT_BYTES
+        val kv = nCtx.toLong() * kvBytesPerToken(weights)
+        val compute = if (includeComputeBuffer) AUXILIARY_COMPUTE_BUFFER_BYTES else 0L
+        return kv + compute
     }
 
     fun estimate(input: PeakResourceInput): PeakEstimate {
@@ -234,7 +260,12 @@ fun textLoadAccelerator(format: ModelFormat, preference: AccelerationPreference)
 }
 
 /** Plan result plus the context window the load will actually use (ENG-07.5.2). */
-data class ContextFitPlan(val plan: LoadPlan, val nCtx: Int)
+data class ContextFitPlan(
+    val plan: LoadPlan,
+    val nCtx: Int,
+    val droppedModalities: List<String> = emptyList(),
+    val tightForCoResidency: Boolean = false,
+)
 
 object ContextFitPlanner {
     const val MIN_CONTEXT_TOKENS: Int = 512
@@ -247,7 +278,7 @@ object ContextFitPlanner {
     fun plan(input: PeakResourceInput, budget: MemoryBudget, residents: List<ResidentModel>): ContextFitPlan {
         val first = LoadPlanner.plan(PeakResourcePredictor.estimate(input), budget, residents)
         if (first !is LoadPlan.Refuse || !input.hasKvCache || input.nCtx <= MIN_CONTEXT_TOKENS) {
-            return ContextFitPlan(first, input.nCtx)
+            return finishPlan(input, budget, residents, first, input.nCtx)
         }
         val peak = PeakResourcePredictor.estimate(input)
         val headroom = ModalityResidencyPolicy.targetHeadroom(budget.totalMemBytes)
@@ -261,13 +292,44 @@ object ContextFitPlanner {
         val fixed = peak.totalBytes - peak.kvBytes
         val fitTokens = ((permissibleAllStaged - fixed) / perToken).coerceAtMost(input.nCtx.toLong()).toInt()
         if (fitTokens < MIN_CONTEXT_TOKENS) {
-            return ContextFitPlan(
+            return finishPlan(
+                input,
+                budget,
+                residents,
                 LoadPlan.Refuse(first.evict, "${first.reason}; even $MIN_CONTEXT_TOKENS context tokens do not fit"),
                 input.nCtx,
             )
         }
         val shrunk = input.copy(nCtx = fitTokens)
-        return ContextFitPlan(LoadPlanner.plan(PeakResourcePredictor.estimate(shrunk), budget, residents), fitTokens)
+        val shrunkPlan = LoadPlanner.plan(PeakResourcePredictor.estimate(shrunk), budget, residents)
+        return finishPlan(shrunk, budget, residents, shrunkPlan, fitTokens)
+    }
+
+    private fun finishPlan(
+        input: PeakResourceInput,
+        budget: MemoryBudget,
+        residents: List<ResidentModel>,
+        plan: LoadPlan,
+        nCtx: Int,
+    ): ContextFitPlan {
+        val dropped = (plan as? LoadPlan.Stage)?.evict?.map { it.kind }.orEmpty()
+        val tight = if (!budget.measured || plan is LoadPlan.Refuse) {
+            budget.measured && plan is LoadPlan.Refuse
+        } else {
+            val peak = PeakResourcePredictor.estimate(input)
+            val headroom = ModalityResidencyPolicy.targetHeadroom(budget.totalMemBytes)
+            val evictedSet = dropped.toSet()
+            val live = residents.filter { it.bytes > 0L }
+            val permissibleAfterEvict = if (budget.lowMemory) {
+                val freedBytes = live.filter { it.kind in evictedSet }.sumOf { it.bytes }
+                budget.availMemBytes - headroom + freedBytes
+            } else {
+                val stayingBytes = live.filter { it.kind !in evictedSet }.sumOf { it.bytes }
+                budget.commitCeiling(headroom) - stayingBytes
+            }
+            peak.totalBytes > permissibleAfterEvict - PeakResourcePredictor.CONCURRENT_AUXILIARY_RESERVE_BYTES
+        }
+        return ContextFitPlan(plan = plan, nCtx = nCtx, droppedModalities = dropped, tightForCoResidency = tight)
     }
 
     /** Tokens dropped after each pre-token worker death (ENG-07.5.3). */
@@ -282,6 +344,68 @@ object ContextFitPlanner {
         if (diedAt <= MIN_CONTEXT_TOKENS) return null
         val next = diedAt - LMKD_CONTEXT_STEP
         return if (next < MIN_CONTEXT_TOKENS) MIN_CONTEXT_TOKENS else next
+    }
+}
+
+/**
+ * Multi-context memory admission for auxiliary streams (`STT`, `TTS`) running beside a resident
+ * text LLM (`GAP-IPC-03`).
+ */
+object ContextAdmissionPlanner {
+    fun residentTextBytes(
+        weightBytes: Long,
+        loadedNCtx: Int,
+        snapshot: ResidentContextSnapshot,
+        fallbackBytes: Long,
+    ): Long {
+        val baseWeights = maxOf(weightBytes, snapshot.modelBytes).takeIf { it > 0L } ?: fallbackBytes
+        val contextBytes = when {
+            snapshot.contexts.isNotEmpty() -> snapshot.totalContextBytes
+            loadedNCtx > 0 -> PeakResourcePredictor.estimateContextBytes(baseWeights, loadedNCtx, includeComputeBuffer = false)
+            else -> 0L
+        }
+        return baseWeights + contextBytes
+    }
+
+    fun planAuxiliaryAdmission(
+        modality: String,
+        candidateBytes: Long,
+        candidateThreads: Int,
+        budget: MemoryBudget,
+        committedResidents: List<ResidentModel>,
+        isPreload: Boolean,
+        residentTextNCtx: Int = 0,
+    ): StreamAdmission {
+        if (!budget.measured) {
+            return StreamAdmission.Admit("no memory reading; admitting $modality (threads=$candidateThreads)")
+        }
+        if (candidateBytes <= 0L) {
+            return StreamAdmission.Admit("$modality context already resident (threads=$candidateThreads)")
+        }
+        val headroom = ModalityResidencyPolicy.targetHeadroom(budget.totalMemBytes)
+        val committed = committedResidents.filter { it.bytes > 0L }.sumOf { it.bytes }
+        val permissible = if (budget.lowMemory) {
+            budget.availMemBytes - headroom
+        } else {
+            budget.commitCeiling(headroom) - committed
+        }
+        if (permissible >= candidateBytes) {
+            return StreamAdmission.Admit(
+                "$modality fits (need=${mb(candidateBytes)}MB threads=$candidateThreads committed=${mb(committed)}MB permissible=${mb(permissible)}MB)",
+            )
+        }
+        val ctxText = if (residentTextNCtx > 0) " (${residentTextNCtx}-token text context)" else ""
+        val availMb = mb(permissible.coerceAtLeast(0L))
+        val needMb = mb(candidateBytes)
+        return if (isPreload) {
+            StreamAdmission.SkipPreload(
+                "Skipped automatic $modality preload: resident text model$ctxText leaves ${availMb}MB < ${needMb}MB needed for concurrent $modality.",
+            )
+        } else {
+            StreamAdmission.Refuse(
+                "Not enough memory to open concurrent $modality context beside resident text model$ctxText (need ${needMb}MB, available ${availMb}MB). Lower the text context window or unload the text model first.",
+            )
+        }
     }
 }
 

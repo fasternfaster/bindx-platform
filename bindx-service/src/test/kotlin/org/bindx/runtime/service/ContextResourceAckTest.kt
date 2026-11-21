@@ -46,4 +46,28 @@ class ContextResourceAckTest {
         assertEquals(null, emit(ContextResolution(asked = 4096, provided = 4096, cause = "x")))
         assertEquals(null, emit(null))
     }
+
+    @Test
+    fun resourceNoteEmitsResourceConstraintEvenWhenContextDidNotShrink() {
+        val client = mockk<IInferenceCallback>(relaxed = true)
+        val captured = slot<InferenceAck>()
+        every { client.onParamsAcknowledged(capture(captured)) } returns Unit
+        val request = InferenceRequest(requestId = "r2", prompt = "hi", modality = "TEXT_LLM")
+        val note = "Dropped TTS context(s) to fit 32768-token text context."
+        InferenceAckSupport.emitInferenceAckIfNeeded(
+            callback = PipedCallback(client, null),
+            request = request,
+            selectedModelId = null,
+            selectedModelTier = null,
+            textResolutions = emptyList(),
+            imageResolutions = emptyList(),
+            providedText = null,
+            providedImage = null,
+            context = ContextResolution(asked = 32768, provided = 32768, cause = ""),
+            resourceNote = note,
+        )
+        assertTrue(captured.isCaptured)
+        assertEquals(listOf(InferenceAckReason.RESOURCE_CONSTRAINT), captured.captured.reasonList())
+        assertTrue(captured.captured.message.contains(note))
+    }
 }

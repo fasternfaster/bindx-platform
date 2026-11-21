@@ -52,6 +52,7 @@ internal object InferenceAckSupport {
         providedImage: ImageGenerationParams?,
         context: ContextResolution? = null,
         systemPrompt: ResolvedSystemPrompt? = null,
+        resourceNote: String? = null,
     ) {
         val reasons = linkedSetOf<String>()
         val details = mutableListOf<String>()
@@ -90,6 +91,10 @@ internal object InferenceAckSupport {
         if (context != null && context.provided < context.asked) {
             reasons += InferenceAckReason.RESOURCE_CONSTRAINT
             details += "context ${context.asked} -> ${context.provided} tokens (${context.cause})"
+        }
+        if (!resourceNote.isNullOrBlank()) {
+            reasons += InferenceAckReason.RESOURCE_CONSTRAINT
+            details += resourceNote
         }
 
         if (systemPrompt != null) {

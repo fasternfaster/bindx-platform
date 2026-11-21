@@ -84,6 +84,64 @@
 
     ThoughtStandardizer standardizer(thought_session.get(), tools_requested);
     auto t_gen_start = std::chrono::steady_clock::now();
+    auto t_prev_token = phase_clock::now();
+    uint64_t dual_solo_tokens = 0;
+    double dual_solo_ms_total = 0.0;
+    double dual_solo_ms_max = 0.0;
+    uint64_t dual_overlap_tokens = 0;
+    double dual_overlap_ms_total = 0.0;
+    double dual_overlap_ms_max = 0.0;
+    uint64_t dual_yield_count = 0;
+    auto record_token_interval = [&]() {
+        const auto now = phase_clock::now();
+        const double dt_ms = std::chrono::duration<double, std::milli>(now - t_prev_token).count();
+        t_prev_token = now;
+        const bool overlapping = g_speech_pending.load(std::memory_order_acquire) ||
+            g_live_window_waiting.load(std::memory_order_acquire) ||
+            g_live_active.load(std::memory_order_acquire);
+        if (overlapping) {
+            dual_overlap_tokens++;
+            dual_overlap_ms_total += dt_ms;
+            if (dt_ms > dual_overlap_ms_max) dual_overlap_ms_max = dt_ms;
+        } else {
+            dual_solo_tokens++;
+            dual_solo_ms_total += dt_ms;
+            if (dt_ms > dual_solo_ms_max) dual_solo_ms_max = dt_ms;
+        }
+    };
+    struct DualTextTurnFlush {
+        uint64_t& solo_tokens;
+        double& solo_ms_total;
+        double& solo_ms_max;
+        uint64_t& overlap_tokens;
+        double& overlap_ms_total;
+        double& overlap_ms_max;
+        uint64_t& yield_count;
+        ~DualTextTurnFlush() {
+            if (solo_tokens == 0 && overlap_tokens == 0 && yield_count == 0) return;
+            record_dual_text_turn(
+                solo_tokens, solo_ms_total, solo_ms_max,
+                overlap_tokens, overlap_ms_total, overlap_ms_max,
+                yield_count);
+            const double solo_avg = solo_tokens > 0 ? solo_ms_total / static_cast<double>(solo_tokens) : 0.0;
+            const double ovl_avg = overlap_tokens > 0 ? overlap_ms_total / static_cast<double>(overlap_tokens) : 0.0;
+            __android_log_print(
+                ANDROID_LOG_INFO,
+                TAG,
+                "DUAL_STREAM_TEXT_SUMMARY solo_tokens=%llu solo_avg_ms=%.1f solo_max_ms=%.1f overlap_tokens=%llu overlap_avg_ms=%.1f overlap_max_ms=%.1f yields=%llu",
+                static_cast<unsigned long long>(solo_tokens),
+                solo_avg,
+                solo_ms_max,
+                static_cast<unsigned long long>(overlap_tokens),
+                ovl_avg,
+                overlap_ms_max,
+                static_cast<unsigned long long>(yield_count));
+        }
+    } dual_turn_flush{
+        dual_solo_tokens, dual_solo_ms_total, dual_solo_ms_max,
+        dual_overlap_tokens, dual_overlap_ms_total, dual_overlap_ms_max,
+        dual_yield_count
+    };
 
     std::string utf8_stream_buf;
     bool keep_going = true;
@@ -120,7 +178,7 @@
             return false;
         }
         if (keep_going && text_should_yield(text)) {
-            yield_to_speech_locked(lock);
+            yield_to_speech_locked(timed_lock, &dual_yield_count);
         }
         return keep_going;
     };
@@ -298,6 +356,7 @@
             }
             pull_mixed_audio();
             n_cur++;
+            record_token_interval();
             call_turn_beat(env, thiz, beatMethod, context_base + n_cur);
 
             if (new_token_id != LLAMA_TOKEN_NULL && !stop_gen) {
@@ -318,6 +377,7 @@
                 hit_cap = false;
                 break;
             }
+            record_token_interval();
             call_turn_beat(env, thiz, beatMethod, context_base + n_cur);
             if (mixed_audio_active) {
                 if (mixed_marker(new_token_id)) {

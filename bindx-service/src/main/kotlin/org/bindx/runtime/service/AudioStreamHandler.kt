@@ -25,6 +25,8 @@ import org.bindx.core.Modality
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
+import org.bindx.runtime.engine.PeakResourcePredictor
+import org.bindx.runtime.engine.StreamAdmission
 import org.bindx.runtime.internal.IInferenceWorker
 import org.bindx.runtime.internal.IInferenceWorkerCallback
 import org.bindx.runtime.privacy.AuditCapture
@@ -47,6 +49,7 @@ class AudioStreamHandler(
     private val keepVoice: (() -> Boolean)? = null,
     private val handlerScope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
 ) {
+    private val staging by lazy { InferenceMemoryStaging(context, app) }
     companion object {
         private const val TAG = "AudioStreamHandler"
     }
@@ -312,6 +315,36 @@ class AudioStreamHandler(
             }
             val worker = openWorker?.invoke() ?: app.workerProcessManager.awaitWorker(context)
             val workerRequest = resolveStreamingFavoriteRequest(request)
+            if (!app.workerResidency.stt.get()) {
+                val loadedTextId = app.lifecycleManager.loadedModelId
+                val requestedId = workerRequest.preferredModelId.orEmpty()
+                val isCoupledLive = app.lifecycleManager.isModelLoaded.get() &&
+                    !loadedTextId.isNullOrBlank() &&
+                    requestedId == loadedTextId
+                val candidateBytes = if (isCoupledLive) {
+                    PeakResourcePredictor.estimateContextBytes(
+                        weightBytes = app.lifecycleManager.loadedModelSizeBytes,
+                        nCtx = PeakResourcePredictor.LIVE_ASR_N_CTX,
+                    )
+                } else {
+                    InferenceMemoryStaging.STT_RESIDENT_BYTES
+                }
+                val admission = staging.planAuxiliaryAdmission(
+                    modality = Modality.STT,
+                    candidateBytes = candidateBytes,
+                    candidateThreads = 4,
+                    isPreload = false,
+                    coupledLlamaRole = if (isCoupledLive) "live_asr" else null,
+                )
+                if (admission is StreamAdmission.Refuse) {
+                    Log.w(TAG, "AUX_STREAM_REFUSED modality=STT req=${session.requestId} ${admission.reason}")
+                    try {
+                        session.callback.onError(BindXError.ERROR_OOM, admission.reason)
+                    } catch (_: Exception) {
+                    }
+                    return
+                }
+            }
             worker.startAudioSession(workerRequest, session.audioMemory, workerCallback)
             for (bytesWritten in session.pointerChannel) {
                 var available = (bytesWritten - session.totalBytesRead).toInt()

@@ -35,6 +35,7 @@ internal fun ModelContextKnob(
     budgetWarning: String?,
     lmkdNote: String?,
     sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX,
+    coResidencyNote: String? = null,
 ) {
     val entry = rememberExactEntry()
     fun applyTyped(raw: String?) {
@@ -91,6 +92,15 @@ internal fun ModelContextKnob(
                 budgetWarning,
                 fontSize = 11.sp,
                 color = Color(0xFFFFB74D),
+                lineHeight = 15.sp,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+        if (coResidencyNote != null) {
+            Text(
+                coResidencyNote,
+                fontSize = 11.sp,
+                color = Color(0xFFFFE082),
                 lineHeight = 15.sp,
                 modifier = Modifier.padding(top = 6.dp),
             )

@@ -2,7 +2,7 @@
 // translation unit and its file-static state stays private. Not compiled on its own.
 
     g_text_wants.store(true, std::memory_order_release);
-    std::unique_lock<std::mutex> lock(g_active_mutex);
+    TimedUniqueActiveLock timed_lock(LockRole::Chat);
     struct TextWantsOff {
         ~TextWantsOff() {
             g_text_wants.store(false, std::memory_order_release);

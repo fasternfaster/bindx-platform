@@ -119,6 +119,7 @@ class InferenceWorkerService : Service() {
         piper = { piper() },
         whisper = { whisper() },
         sherpa = { sherpa() },
+        llama = { engines?.llamaEngine },
     ).also { diagnostics = it }
 
     private fun eventsFor(callback: IInferenceWorkerCallback, peak: WorkerPeakRss? = null) = object : WorkerTurnEvents {
@@ -426,6 +427,10 @@ class InferenceWorkerService : Service() {
         override fun reportSpeechPace(queuedAudioMs: Int, unsentChars: Int) {
             engines?.llamaEngine?.setSpeechPace(queuedAudioMs, unsentChars)
         }
+
+        override fun getResidentContextsJson(): String = engines?.llamaEngine?.residentContextsJson() ?: "{}"
+
+        override fun releaseAuxiliaryContexts(): Long = engines?.llamaEngine?.releaseAuxiliaryContexts() ?: 0L
     }
 
     override fun onBind(intent: Intent?): IBinder = binder

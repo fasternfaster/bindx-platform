@@ -12,6 +12,7 @@ import org.bindx.runtime.engine.EpContextInpaintPipeline
 import org.bindx.runtime.engine.EpContextModel
 import org.bindx.runtime.engine.EpContextUNetResidency
 import org.bindx.runtime.engine.InpaintConditioning
+import org.bindx.runtime.engine.LlamaEngine
 import org.bindx.runtime.engine.PiperTtsEngine
 import org.bindx.runtime.engine.RawImageDecoder
 import org.bindx.runtime.engine.SherpaSttEngine
@@ -29,6 +30,7 @@ internal class WorkerDiagnostics(
     private val piper: () -> PiperTtsEngine,
     private val whisper: () -> WhisperEngine,
     private val sherpa: () -> SherpaSttEngine,
+    private val llama: () -> LlamaEngine? = { null },
 ) {
     private val tag = "TestControlReceiver"
 
@@ -45,6 +47,7 @@ internal class WorkerDiagnostics(
                 "INPAINT_INPUTS_CHECK" -> inpaintInputsCheck(bundle)
                 "INPAINT_E2E_CHECK" -> inpaintE2eCheck(bundle)
                 "RAW_DECODE_CHECK" -> rawDecodeCheck(bundle)
+                "DUAL_STREAM_TELEMETRY_CHECK" -> dualStreamTelemetryCheck(bundle)
                 else -> errorJson("unknown probe ${probeType.orEmpty()}")
             }
         } catch (e: Exception) {
@@ -456,6 +459,21 @@ internal class WorkerDiagnostics(
         val diff = raw.argb.indices.count { (raw.argb[it] and 0xFFFFFF) != (defPx[it] and 0xFFFFFF) }
         Log.i(tag, "TEST_RAW_DECODE ${raw.width}x${raw.height} colorSpace=${def.colorSpace} pixelsDifferFromDefault=$diff")
         return JSONObject().put("ok", true).put("width", raw.width).put("height", raw.height).put("differFromDefault", diff).toString()
+    }
+
+    /** Reports g_active_mutex hold/wait stats, solo vs overlap timings, and resident llama contexts. */
+    private fun dualStreamTelemetryCheck(args: Bundle): String {
+        val reset = args.getBoolean("reset", false)
+        val engine = llama()
+        val telemetry = runCatching { JSONObject(engine?.lockTelemetryJson(reset) ?: "{}") }.getOrDefault(JSONObject())
+        val contexts = runCatching { JSONObject(engine?.residentContextsJson() ?: "{}") }.getOrDefault(JSONObject())
+        Log.i(tag, "TEST_DUAL_STREAM_TELEMETRY reset=$reset telemetry=$telemetry contexts=$contexts")
+        return JSONObject()
+            .put("ok", true)
+            .put("resident", engine != null)
+            .put("telemetry", telemetry)
+            .put("residentContexts", contexts)
+            .toString()
     }
 
     private fun writeF32(file: File, data: FloatArray) {

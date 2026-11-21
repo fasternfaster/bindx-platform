@@ -150,6 +150,8 @@ data class ContextBudgetAssessment(
     val permissibleBytes: Long?,
     val overBudget: Boolean,
     val warning: String?,
+    val tightForCoResidency: Boolean = false,
+    val coResidencyNote: String? = null,
 ) {
     val peakBytes: Long get() = peak.totalBytes
 }
@@ -158,6 +160,9 @@ object ContextBudget {
     const val WARNING =
         "This context is above the memory budget. The load may take several attempts, " +
             "and each failed attempt restarts the inference worker."
+
+    const val CO_RESIDENCY_NOTE =
+        "High context leaves limited RAM for concurrent modalities. Other modality contexts may be dropped when loading this context, and voice/STT models will not be preloaded automatically."
 
     /**
      * While `lowMemory` is false this is total RAM minus headroom, not free RAM and not
@@ -194,12 +199,16 @@ object ContextBudget {
         )
         val permissible = permissibleBytes(budget)
         val over = permissible != null && peak.totalBytes > permissible
+        val tightCoRes = permissible != null &&
+            (over || peak.totalBytes > permissible - PeakResourcePredictor.CONCURRENT_AUXILIARY_RESERVE_BYTES)
         return ContextBudgetAssessment(
             contextTokens = nCtx,
             peak = peak,
             permissibleBytes = permissible,
             overBudget = over,
             warning = if (over) WARNING else null,
+            tightForCoResidency = tightCoRes,
+            coResidencyNote = if (tightCoRes) CO_RESIDENCY_NOTE else null,
         )
     }
 

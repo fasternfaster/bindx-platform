@@ -53,4 +53,14 @@ interface IInferenceWorker {
      * Latest playback backlog from the client. Negative values mean "not reporting".
      */
     oneway void reportSpeechPace(int queuedAudioMs, int unsentChars);
+
+    /**
+     * Non-blocking JSON snapshot of resident native llama contexts (KV + compute bytes and threads).
+     */
+    String getResidentContextsJson();
+
+    /**
+     * Frees idle auxiliary llama contexts (speech_out, live_asr) and returns freed bytes.
+     */
+    long releaseAuxiliaryContexts();
 }

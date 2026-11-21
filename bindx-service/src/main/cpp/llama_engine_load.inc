@@ -116,7 +116,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     jboolean use_gpu
 ) {
     live_asr_join_worker();
-    std::lock_guard<std::mutex> lock(g_active_mutex);
+    ScopedActiveLock lock(LockRole::Load);
     unload_locked();
 
     if (!cpu_has_required_isa()) {
@@ -266,6 +266,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     g_active.n_batch = batch;
     g_active.use_gpu = gpu_dev != nullptr;
     g_active.size = file_size > 0 ? static_cast<size_t>(file_size) : static_cast<size_t>(llama_model_size(model));
+    ledger_set_context("chat", measure_llama_context(ctx, threads, false), g_active.size);
     try {
         g_active.templates = common_chat_templates_init(model, "");
         g_active.template_can_think = common_chat_templates_support_enable_thinking(g_active.templates.get());
@@ -704,6 +705,8 @@ Java_org_bindx_runtime_engine_LlamaEngine_registerDraftNative(
     g_active.draft_model = draft_model;
     g_active.draft_ctx = draft_ctx;
     g_active.spec = spec;
+    const bool shared_kv = llama_get_memory(draft_ctx) == llama_get_memory(g_active.ctx);
+    ledger_set_context("draft", measure_llama_context(draft_ctx, g_active.n_threads, shared_kv), g_active.size);
     __android_log_print(ANDROID_LOG_INFO, TAG,
                         "TEST_ENG_01_6_DRAFT nextn=%d n_embd_out=%d gpu=%d heads_gpu=%d heads_cpu=%d",
                         nextn, embd_draft, gpu_dev != nullptr ? 1 : 0, heads.gpu, heads.cpu);

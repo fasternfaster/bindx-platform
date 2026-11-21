@@ -771,6 +771,7 @@ fun ModelTuningSheet(
                                         budgetWarning = contextBudget?.warning,
                                         lmkdNote = lmkdNote,
                                         sliderMax = contextSliderMax,
+                                        coResidencyNote = contextBudget?.coResidencyNote,
                                     )
                                     ModelThreadKnob(
                                         threadCount = threadCount,

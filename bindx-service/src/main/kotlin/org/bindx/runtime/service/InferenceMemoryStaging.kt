@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.util.Log
 import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.engine.ContextAdmissionPlanner
 import org.bindx.runtime.engine.ContextFitPlan
 import org.bindx.runtime.engine.ContextFitPlanner
 import org.bindx.runtime.engine.LoadPlan
@@ -13,7 +14,9 @@ import org.bindx.runtime.engine.ModalityResidencyPolicy
 import org.bindx.runtime.engine.ModalityResidencySnapshot
 import org.bindx.runtime.engine.PeakResourceInput
 import org.bindx.runtime.engine.ResidencyEviction
+import org.bindx.runtime.engine.ResidentContextSnapshot
 import org.bindx.runtime.engine.ResidentModel
+import org.bindx.runtime.engine.StreamAdmission
 import org.bindx.runtime.engine.parseSwapBytes
 
 /**
@@ -37,8 +40,22 @@ internal class InferenceMemoryStaging(
         const val TEXT_RESIDENT_FALLBACK_BYTES: Long = 1500L * 1024 * 1024
     }
 
-    private fun residentBytes(kind: String): Long = when (kind) {
-        ResidencyEviction.TEXT -> app.lifecycleManager.loadedModelSizeBytes.takeIf { it > 0 } ?: TEXT_RESIDENT_FALLBACK_BYTES
+    fun readResidentContexts(): ResidentContextSnapshot {
+        val raw = runCatching { app.workerProcessManager.getWorker()?.getResidentContextsJson() }.getOrNull()
+        return ResidentContextSnapshot.fromJson(raw)
+    }
+
+    private fun residentBytes(
+        kind: String,
+        snapshot: ResidentContextSnapshot = ResidentContextSnapshot.EMPTY,
+    ): Long = when (kind) {
+        ResidencyEviction.TEXT -> ContextAdmissionPlanner.residentTextBytes(
+            weightBytes = app.lifecycleManager.loadedModelSizeBytes,
+            loadedNCtx = app.lifecycleManager.loadedNCtx,
+            snapshot = snapshot,
+            fallbackBytes = TEXT_RESIDENT_FALLBACK_BYTES,
+        )
+
         ResidencyEviction.IMAGE -> ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES
         ResidencyEviction.TTS -> TTS_RESIDENT_BYTES
         ResidencyEviction.STT -> STT_RESIDENT_BYTES
@@ -80,25 +97,41 @@ internal class InferenceMemoryStaging(
      * not reach the worker.
      */
     fun planTextLoad(input: PeakResourceInput, ttsResidentModelId: String?): ContextFitPlan {
+        val ctxSnap = readResidentContexts()
         val residents = buildList {
             if (app.lifecycleManager.isModelLoaded.get()) {
-                add(ResidentModel(ResidencyEviction.TEXT, residentBytes(ResidencyEviction.TEXT)))
+                add(ResidentModel(ResidencyEviction.TEXT, residentBytes(ResidencyEviction.TEXT, ctxSnap)))
             }
             if (app.workerResidency.image.get()) {
-                add(ResidentModel(ResidencyEviction.IMAGE, residentBytes(ResidencyEviction.IMAGE)))
+                add(ResidentModel(ResidencyEviction.IMAGE, residentBytes(ResidencyEviction.IMAGE, ctxSnap)))
             }
-            if (ttsResidentModelId != null) add(ResidentModel(ResidencyEviction.TTS, TTS_RESIDENT_BYTES))
+            if (app.workerResidency.stt.get()) {
+                add(ResidentModel(ResidencyEviction.STT, residentBytes(ResidencyEviction.STT, ctxSnap)))
+            }
+            if (ttsResidentModelId != null || app.workerResidency.tts.get()) {
+                add(ResidentModel(ResidencyEviction.TTS, TTS_RESIDENT_BYTES))
+            }
         }
         val fit = ContextFitPlanner.plan(input, budget(), residents)
         val plan = fit.plan
         Log.i(
             TAG,
             "ENG-07.5 load plan (estimate computed in the BindX daemon for the worker load; not a measurement of either process) " +
-                "plan=${plan::class.simpleName} nCtx=${input.nCtx}->${fit.nCtx} ${plan.reason}",
+                "plan=${plan::class.simpleName} nCtx=${input.nCtx}->${fit.nCtx} " +
+                "ctxKvMb=${ctxSnap.totalKvBytes shr 20} ctxThreads=${ctxSnap.totalThreads} tightCoRes=${fit.tightForCoResidency} ${plan.reason}",
         )
         if (residents.any { it.kind == "IMAGE" }) {
             val evictImage = plan is LoadPlan.Stage && plan.evict.any { it.kind == "IMAGE" }
             Log.i(TAG, "diffusion decision=${if (evictImage) "EVICT" else "KEEP"}")
+        }
+        val droppedAux = mutableListOf<String>()
+        if ((plan is LoadPlan.Stage || fit.tightForCoResidency) && ctxSnap.auxiliaryContextBytes > 0L) {
+            val auxRoles = ctxSnap.auxiliaryRoles
+            val freed = runCatching { app.workerProcessManager.getWorker()?.releaseAuxiliaryContexts() ?: 0L }.getOrDefault(0L)
+            if (freed > 0L) {
+                droppedAux += auxRoles
+                Log.i(TAG, "Released idle auxiliary contexts roles=${auxRoles.joinToString(",")} freedMb=${freed shr 20}")
+            }
         }
         if (plan is LoadPlan.Stage) {
             Log.i(TAG, "TEST_KEEP_WARM_EVICT order=${plan.evict.joinToString(",") { it.kind }} reason=text load ${plan.reason}")
@@ -107,7 +140,86 @@ internal class InferenceMemoryStaging(
                 app.lifecycleManager.evictKind(it.kind)
             }
         }
-        return fit
+        return if (droppedAux.isEmpty()) {
+            fit
+        } else {
+            fit.copy(droppedModalities = (fit.droppedModalities + droppedAux).distinct())
+        }
+    }
+
+    /**
+     * Price an auxiliary modality load (`STT`, `TTS`, or coupled `speech_out` / `live_asr`) against
+     * already resident models + native contexts (`GAP-IPC-03`). Automatic preloads skip cleanly on
+     * tight high-context devices; interactive requests drop idle non-chat auxiliaries or refuse with OOM.
+     */
+    fun planAuxiliaryAdmission(
+        modality: String,
+        candidateBytes: Long,
+        candidateThreads: Int,
+        isPreload: Boolean,
+        ttsResidentModelId: String? = null,
+        coupledLlamaRole: String? = null,
+    ): StreamAdmission {
+        var ctxSnap = readResidentContexts()
+        if (coupledLlamaRole != null && ctxSnap.hasRole(coupledLlamaRole)) {
+            return StreamAdmission.Admit("$coupledLlamaRole context already resident")
+        }
+        fun committedList(snap: ResidentContextSnapshot): List<ResidentModel> = buildList {
+            if (app.lifecycleManager.isModelLoaded.get()) {
+                add(ResidentModel(ResidencyEviction.TEXT, residentBytes(ResidencyEviction.TEXT, snap)))
+            }
+            if (app.workerResidency.image.get()) {
+                add(ResidentModel(ResidencyEviction.IMAGE, residentBytes(ResidencyEviction.IMAGE, snap)))
+            }
+            if (!modality.equals(ResidencyEviction.STT, ignoreCase = true) && app.workerResidency.stt.get()) {
+                add(ResidentModel(ResidencyEviction.STT, STT_RESIDENT_BYTES))
+            }
+            if (!modality.equals(ResidencyEviction.TTS, ignoreCase = true) &&
+                (ttsResidentModelId != null || app.workerResidency.tts.get())
+            ) {
+                add(ResidentModel(ResidencyEviction.TTS, TTS_RESIDENT_BYTES))
+            }
+        }
+
+        val memBudget = budget()
+        var decision = ContextAdmissionPlanner.planAuxiliaryAdmission(
+            modality = modality,
+            candidateBytes = candidateBytes,
+            candidateThreads = candidateThreads,
+            budget = memBudget,
+            committedResidents = committedList(ctxSnap),
+            isPreload = isPreload,
+            residentTextNCtx = app.lifecycleManager.loadedNCtx,
+        )
+        if (!isPreload && decision is StreamAdmission.Refuse && app.lifecycleManager.activeTurns() == 0) {
+            var freedAny = false
+            if (app.workerResidency.image.get()) {
+                app.lifecycleManager.evictKind(ResidencyEviction.IMAGE)
+                freedAny = true
+            }
+            val hasOtherAux = ctxSnap.auxiliaryRoles.any { it != coupledLlamaRole }
+            if (hasOtherAux) {
+                val freed = runCatching { app.workerProcessManager.getWorker()?.releaseAuxiliaryContexts() ?: 0L }.getOrDefault(0L)
+                if (freed > 0L) freedAny = true
+            }
+            if (freedAny) {
+                ctxSnap = readResidentContexts()
+                decision = ContextAdmissionPlanner.planAuxiliaryAdmission(
+                    modality = modality,
+                    candidateBytes = candidateBytes,
+                    candidateThreads = candidateThreads,
+                    budget = budget(),
+                    committedResidents = committedList(ctxSnap),
+                    isPreload = false,
+                    residentTextNCtx = app.lifecycleManager.loadedNCtx,
+                )
+            }
+        }
+        Log.i(
+            TAG,
+            "AUX_STREAM_ADMISSION modality=$modality preload=$isPreload decision=${decision::class.simpleName} ${decision.reason}",
+        )
+        return decision
     }
 
     /**

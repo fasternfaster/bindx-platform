@@ -443,16 +443,17 @@ static bool text_should_yield(const std::string & text) {
 
 // Text holds the mutex for a reply. When speech is blocked on that mutex, drop it on the next
 // piece. After speech has the mutex, further yields follow the playback buffer.
-static void yield_to_speech_locked(std::unique_lock<std::mutex> & lock) {
+static void yield_to_speech_locked(TimedUniqueActiveLock& lock, uint64_t* yield_counter = nullptr) {
     if (!g_speech_pending.load(std::memory_order_acquire)) return;
     ++g_text_grant;
+    if (yield_counter != nullptr) ++(*yield_counter);
     int queued = -1, unsent = -1;
     pace_fresh(&queued, &unsent);
     __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3_TURN text yields grant=%d queued_ms=%d unsent=%d",
                         g_text_grant, queued, unsent);
     const int grant = g_text_grant;
     g_turn_cv.notify_all();
-    g_turn_cv.wait(lock, [&] {
+    lock.wait_cv(g_turn_cv, [&] {
         return !g_speech_pending.load(std::memory_order_acquire) || g_speech_consumed >= grant;
     });
 }
@@ -472,6 +473,7 @@ static llama_context * ensure_speech_ctx_locked() {
     if (g_speech_ctx == nullptr) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "SPEECH_CTX alloc failed n_ctx=%d", k_speech_n_ctx);
     } else {
+        ledger_set_context("speech_out", measure_llama_context(g_speech_ctx, g_active.n_threads, false), g_active.size);
         __android_log_print(ANDROID_LOG_INFO, TAG, "SPEECH_CTX n_ctx=%d threads=%d", k_speech_n_ctx, g_active.n_threads);
     }
     return g_speech_ctx;
@@ -528,7 +530,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
     // Published before the lock so a text reply can yield on its next piece instead of running to the end.
     g_speech_pending.store(true, std::memory_order_release);
     g_speech_blocked.store(true, std::memory_order_release);
-    std::unique_lock<std::mutex> lock(g_active_mutex);
+    TimedUniqueActiveLock lock(LockRole::SpeechOut);
     g_speech_blocked.store(false, std::memory_order_release);
     struct SpeechPendingOff {
         ~SpeechPendingOff() {
@@ -700,7 +702,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
         __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3_TURN speech yields grant=%d queued_ms=%d unsent=%d",
                             seen, queued, unsent);
         g_turn_cv.notify_all();
-        g_turn_cv.wait(lock, [&] {
+        lock.wait_cv(g_turn_cv, [&] {
             return !g_text_wants.load(std::memory_order_acquire) || g_text_grant > seen;
         });
     };

@@ -40,7 +40,7 @@ class InferencePipeline(
         ImageInferencePath(context, app, memory, activeJobs)
     }
     private val ttsPath by lazy {
-        TtsInferencePath(app, activeJobs, ttsJobs, ttsWarm)
+        TtsInferencePath(app, activeJobs, ttsJobs, ttsWarm, memory = memory)
     }
     private val sttPath by lazy {
         SttInferencePath(context, app, activeJobs)
