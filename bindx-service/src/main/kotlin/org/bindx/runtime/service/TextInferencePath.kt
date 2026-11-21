@@ -1094,63 +1094,18 @@ internal class TextInferencePath(
                 Log.i(tag, "HIGH_CONTEXT_CORESIDENCY_TIGHT model=$modelId nCtx=$nCtx")
             }
         }
-        val isCoupledSttPreload = request.modality.equals(Modality.STT, ignoreCase = true) &&
-            request.executionMode == ExecutionMode.PRELOAD
-        if (isModelCurrent && (isCoupledSttPreload || isCoupledSpeech)) {
-            val coupledRole = if (isCoupledSttPreload) "live_asr" else "speech_out"
-            val auxNCtx = if (isCoupledSttPreload) {
-                org.bindx.runtime.engine.PeakResourcePredictor.LIVE_ASR_N_CTX
-            } else {
-                org.bindx.runtime.engine.PeakResourcePredictor.SPEECH_OUT_N_CTX
-            }
-            val candidateBytes = org.bindx.runtime.engine.PeakResourcePredictor.estimateContextBytes(
-                weightBytes = selectedModel.sizeBytes,
-                nCtx = auxNCtx,
+        if (isModelCurrent &&
+            !admitCoupledAuxiliaryOrAbort(
+                request = request,
+                selectedModel = selectedModel,
+                prefs = prefs,
+                turnModality = turnModality,
+                isCoupledSpeech = isCoupledSpeech,
+                callback = callback,
+                tokenWriteEnd = tokenWriteEnd,
             )
-            val admission = memory.planAuxiliaryAdmission(
-                modality = if (isCoupledSttPreload) Modality.STT else Modality.TTS,
-                candidateBytes = candidateBytes,
-                candidateThreads = ModelTuningPrefs.resolveThreads(prefs, modelId),
-                isPreload = request.executionMode == ExecutionMode.PRELOAD,
-                ttsResidentModelId = ttsWarm.modelId,
-                coupledLlamaRole = coupledRole,
-            )
-            when (admission) {
-                is org.bindx.runtime.engine.StreamAdmission.SkipPreload -> {
-                    Log.i(tag, "PRELOAD_SKIPPED_HIGH_CONTEXT modality=${request.modality} model=$modelId ${admission.reason}")
-                    InferenceAckSupport.emitInferenceAckIfNeeded(
-                        callback = callback,
-                        request = request,
-                        selectedModelId = modelId,
-                        selectedModelTier = selectedModel.tier,
-                        textResolutions = emptyList(),
-                        imageResolutions = emptyList(),
-                        providedText = null,
-                        providedImage = null,
-                        resourceNote = admission.reason,
-                    )
-                    callback.workerOwnsPipe = false
-                    callback.onStatusUpdate(
-                        InferenceStatus.IDLE,
-                        InferenceStatusDetail.encode(turnModality, modelId, "", ""),
-                        0L,
-                    )
-                    activeJobs.remove(request.requestId)
-                    callback.onComplete(finishReason = "STOP", promptTokens = 0, completionTokens = 0, durationMs = 1L)
-                    org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
-                    org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
-                    return
-                }
-
-                is org.bindx.runtime.engine.StreamAdmission.Refuse -> {
-                    failBeforeHandoff(callback, tokenWriteEnd, BindXError.ERROR_OOM, admission.reason)
-                    org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
-                    org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
-                    return
-                }
-
-                else -> Unit
-            }
+        ) {
+            return
         }
         val askedThoughtTier = request.textParams?.thoughtTier?.lowercase()
         val resolvedThought = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, modelId, askedThought, nCtx, requestThoughtTier = askedThoughtTier)
@@ -1777,6 +1732,75 @@ internal class TextInferencePath(
             branchId = CanonicalSessionId.storedBranch(request.branchId),
         )
         AuditCapture.commit(app, row, insertAudit)
+    }
+
+    private fun admitCoupledAuxiliaryOrAbort(
+        request: InferenceRequest,
+        selectedModel: LocalModelEntity,
+        prefs: SharedPreferences,
+        turnModality: String,
+        isCoupledSpeech: Boolean,
+        callback: PipedCallback,
+        tokenWriteEnd: ParcelFileDescriptor?,
+    ): Boolean {
+        val isCoupledSttPreload = request.modality.equals(Modality.STT, ignoreCase = true) &&
+            request.executionMode == ExecutionMode.PRELOAD
+        if (!isCoupledSttPreload && !isCoupledSpeech) return true
+        val modelId = selectedModel.modelId
+        val coupledRole = if (isCoupledSttPreload) "live_asr" else "speech_out"
+        val auxNCtx = if (isCoupledSttPreload) {
+            org.bindx.runtime.engine.PeakResourcePredictor.LIVE_ASR_N_CTX
+        } else {
+            org.bindx.runtime.engine.PeakResourcePredictor.SPEECH_OUT_N_CTX
+        }
+        val candidateBytes = org.bindx.runtime.engine.PeakResourcePredictor.estimateContextBytes(
+            weightBytes = selectedModel.sizeBytes,
+            nCtx = auxNCtx,
+        )
+        val admission = memory.planAuxiliaryAdmission(
+            modality = if (isCoupledSttPreload) Modality.STT else Modality.TTS,
+            candidateBytes = candidateBytes,
+            candidateThreads = ModelTuningPrefs.resolveThreads(prefs, modelId),
+            isPreload = request.executionMode == ExecutionMode.PRELOAD,
+            ttsResidentModelId = ttsWarm.modelId,
+            coupledLlamaRole = coupledRole,
+        )
+        return when (admission) {
+            is org.bindx.runtime.engine.StreamAdmission.SkipPreload -> {
+                Log.i(tag, "PRELOAD_SKIPPED_HIGH_CONTEXT modality=${request.modality} model=$modelId ${admission.reason}")
+                InferenceAckSupport.emitInferenceAckIfNeeded(
+                    callback = callback,
+                    request = request,
+                    selectedModelId = modelId,
+                    selectedModelTier = selectedModel.tier,
+                    textResolutions = emptyList(),
+                    imageResolutions = emptyList(),
+                    providedText = null,
+                    providedImage = null,
+                    resourceNote = admission.reason,
+                )
+                callback.workerOwnsPipe = false
+                callback.onStatusUpdate(
+                    InferenceStatus.IDLE,
+                    InferenceStatusDetail.encode(turnModality, modelId, "", ""),
+                    0L,
+                )
+                activeJobs.remove(request.requestId)
+                callback.onComplete(finishReason = "STOP", promptTokens = 0, completionTokens = 0, durationMs = 1L)
+                org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+                org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
+                false
+            }
+
+            is org.bindx.runtime.engine.StreamAdmission.Refuse -> {
+                failBeforeHandoff(callback, tokenWriteEnd, BindXError.ERROR_OOM, admission.reason)
+                org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+                org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
+                false
+            }
+
+            else -> true
+        }
     }
 
     private fun failBeforeHandoff(
