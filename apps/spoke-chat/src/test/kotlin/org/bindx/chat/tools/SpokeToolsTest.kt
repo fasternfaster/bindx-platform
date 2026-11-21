@@ -187,7 +187,8 @@ class SpokeToolsTest {
             assertTrue(
                 tool.modelDescription.contains(WebTools.RESULT_CAP.toString()) ||
                     tool.functionName == "web_search" ||
-                    tool.functionName == "open_page",
+                    tool.functionName == "open_page" ||
+                    tool.functionName == "view_page",
             )
         }
         SpokeTools.CATALOG.filter { !it.leavesPhone }.forEach { tool ->
@@ -261,6 +262,7 @@ class SpokeToolsTest {
                 "Edit file",
                 "Web search",
                 "Open page",
+                "View page",
                 "Web request",
                 "JavaScript",
                 "Python",

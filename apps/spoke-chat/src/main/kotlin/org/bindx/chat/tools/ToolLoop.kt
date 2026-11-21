@@ -21,6 +21,7 @@ internal data class ToolRun(
     val text: String,
     val error: Boolean,
     val imageUri: String = "",
+    val attachImageToModel: Boolean = false,
     val memoryUndo: String = "",
 ) {
     /**
@@ -58,6 +59,7 @@ internal data class ToolTurnContext(
     val chatId: String = "",
     val clipboard: ClipboardPort = ClipboardPort.NONE,
     val location: LocationPort = LocationPort.NONE,
+    val pageViewer: PageViewer? = null,
 )
 
 /**
@@ -164,6 +166,8 @@ internal object SpokeToolRunner {
                 context.now,
                 context.contextTokens,
             )
+            SpokeTools.VIEW_PAGE.functionName -> viewPage(arguments, context)
+            SpokeTools.SCROLL_PAGE.functionName -> scrollPage(arguments, context)
             SpokeTools.WEB_REQUEST.functionName -> WebTools.request(arguments, context.web, context.cancelled, budget)
             SpokeTools.RUN_JAVASCRIPT.functionName,
             SpokeTools.RUN_PYTHON.functionName,
@@ -189,6 +193,43 @@ internal object SpokeToolRunner {
         }
 
     /** Calculator arguments are a JSON object. Anything else is the expression itself. */
+    private fun viewPage(arguments: String, context: ToolTurnContext): ToolRun {
+        val viewer = context.pageViewer ?: return ToolRun("Page viewer is not available.", error = true)
+        val url = stringField(arguments, "url").orEmpty()
+        val refresh = flag(arguments, false, "refresh")
+        val res = viewer.view(url, refresh, context.cancelled)
+        return ToolRun(
+            text = res.text,
+            error = res.error,
+            imageUri = res.imageUri,
+            attachImageToModel = !res.error && res.imageUri.isNotBlank(),
+        )
+    }
+
+    private fun scrollPage(arguments: String, context: ToolTurnContext): ToolRun {
+        val viewer = context.pageViewer ?: return ToolRun("Page viewer is not available.", error = true)
+        val direction = stringField(arguments, "direction").orEmpty().ifBlank { "down" }
+        val screens = doubleField(arguments, "screens") ?: 1.0
+        val url = stringField(arguments, "url")
+        val res = viewer.scroll(direction, screens, url, context.cancelled)
+        return ToolRun(
+            text = res.text,
+            error = res.error,
+            imageUri = res.imageUri,
+            attachImageToModel = !res.error && res.imageUri.isNotBlank(),
+        )
+    }
+
+    private fun doubleField(arguments: String, key: String): Double? {
+        val obj = runCatching { JSONObject(arguments) }.getOrNull() ?: return null
+        val raw = obj.opt(key) ?: return null
+        return when (raw) {
+            is Number -> raw.toDouble()
+            is String -> raw.trim().toDoubleOrNull()
+            else -> null
+        }?.takeIf { it.isFinite() }
+    }
+
     fun expressionOf(arguments: String): String {
         val field = stringField(arguments, "expression")
         if (field != null) return field
@@ -373,9 +414,14 @@ internal object ToolRoundText {
         SpokeTools.OPEN_PAGE.functionName,
         SpokeTools.SEARCH_PAGE.functionName,
         SpokeTools.READ_PAGE.functionName,
+        SpokeTools.VIEW_PAGE.functionName,
         -> oneLine(
             SpokeToolRunner.stringField(arguments, "url").orEmpty().ifBlank { arguments },
         )
+        SpokeTools.SCROLL_PAGE.functionName -> {
+            val dir = SpokeToolRunner.stringField(arguments, "direction").orEmpty().ifBlank { "down" }
+            if (dir.equals("up", ignoreCase = true)) "Scrolled up" else "Scrolled down"
+        }
         SpokeTools.WEB_REQUEST.functionName -> webRequestSummary(arguments)
         SpokeTools.GENERATE_IMAGE.functionName ->
             oneLine(PictureTools.imageDescription(PictureTools.promptOf(arguments)))
@@ -424,6 +470,11 @@ internal object ToolRoundText {
         SpokeTools.OPEN_PAGE.functionName -> oneLine("Opening web page: ${target(SpokeToolRunner.stringField(arguments, "url"), arguments)}")
         SpokeTools.SEARCH_PAGE.functionName -> searchPageLine(arguments)
         SpokeTools.READ_PAGE.functionName -> oneLine("Reading the page: ${target(SpokeToolRunner.stringField(arguments, "url"), arguments)}")
+        SpokeTools.VIEW_PAGE.functionName -> oneLine("Viewing web page: ${target(SpokeToolRunner.stringField(arguments, "url"), arguments)}")
+        SpokeTools.SCROLL_PAGE.functionName -> {
+            val dir = SpokeToolRunner.stringField(arguments, "direction").orEmpty().ifBlank { "down" }
+            if (dir.equals("up", ignoreCase = true)) "Scrolling up" else "Scrolling down"
+        }
         SpokeTools.WEB_REQUEST.functionName -> webRequestLine(arguments)
         SpokeTools.GENERATE_IMAGE.functionName ->
             oneLine("Generating an image: ${target(PictureTools.imageDescription(PictureTools.promptOf(arguments)), arguments)}")

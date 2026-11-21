@@ -786,7 +786,7 @@ class CloudStreamer(
                     break
                 }
             }
-            if (targetIdx == -1) {
+            if (targetIdx == -1 || array.optJSONObject(targetIdx)?.optString("role") != "user") {
                 targetIdx = array.length()
                 array.put(
                     JSONObject().apply {
@@ -843,7 +843,7 @@ class CloudStreamer(
                     break
                 }
             }
-            if (targetIdx == -1) {
+            if (targetIdx == -1 || array.optJSONObject(targetIdx)?.optString("role") != "user") {
                 targetIdx = array.length()
                 array.put(
                     JSONObject().apply {
@@ -1014,7 +1014,25 @@ class CloudStreamer(
                 if (resolvedMessages != null) {
                     val instructions = WebApiTools.systemText(resolvedMessages, systemPrompt)
                     if (!instructions.isNullOrBlank()) put("instructions", instructions)
-                    put("input", WebApiTools.responsesInput(resolvedMessages))
+                    val input = WebApiTools.responsesInput(resolvedMessages)
+                    if (images.isNotEmpty()) {
+                        val contentArray = JSONArray()
+                        for (img in images) {
+                            contentArray.put(
+                                JSONObject().apply {
+                                    put("type", "input_image")
+                                    put("image_url", "data:${img.mimeType};base64,${img.base64Data}")
+                                },
+                            )
+                        }
+                        input.put(
+                            JSONObject().apply {
+                                put("role", "user")
+                                put("content", contentArray)
+                            },
+                        )
+                    }
+                    put("input", input)
                 } else {
                     if (!systemPrompt.isNullOrBlank()) put("instructions", systemPrompt)
                     put("input", formatOpenAiMessages(prompt, null, images))
@@ -1112,15 +1130,20 @@ class CloudStreamer(
                     }
                     if (targetIdx != -1) {
                         val targetObj = messagesArray.getJSONObject(targetIdx)
-                        val existingContent = targetObj.optString("content", "")
-                        val contentArray = JSONArray()
-                        if (existingContent.isNotEmpty()) {
-                            contentArray.put(
-                                JSONObject().apply {
-                                    put("type", "text")
-                                    put("text", existingContent)
-                                },
-                            )
+                        val existingRaw = targetObj.opt("content")
+                        val contentArray = when (existingRaw) {
+                            is JSONArray -> existingRaw
+                            is String -> JSONArray().apply {
+                                if (existingRaw.isNotEmpty()) {
+                                    put(
+                                        JSONObject().apply {
+                                            put("type", "text")
+                                            put("text", existingRaw)
+                                        },
+                                    )
+                                }
+                            }
+                            else -> JSONArray()
                         }
                         for (img in images) {
                             contentArray.put(

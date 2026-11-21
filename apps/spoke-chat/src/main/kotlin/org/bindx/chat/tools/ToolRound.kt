@@ -24,6 +24,8 @@ data class ToolRound(
     /** True when [loadMs] is time to the first token and the row says TTFT. */
     val apiTimings: Boolean = false,
     val imageUri: String = "",
+    /** True when this round's [imageUri] should be attached as a vision frame on the next pass. */
+    val attachImageToModel: Boolean = false,
     /** Snapshot for a Remember or Forget undo chip. Empty when this call has nothing to undo. */
     val memoryUndo: String = "",
 ) {

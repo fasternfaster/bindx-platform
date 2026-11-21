@@ -21,6 +21,8 @@ internal enum class SpokeToolId {
     OPEN_PAGE,
     SEARCH_PAGE,
     READ_PAGE,
+    VIEW_PAGE,
+    SCROLL_PAGE,
     WEB_REQUEST,
     GENERATE_IMAGE,
     ASK_PICTURE,
@@ -76,6 +78,7 @@ data class SpokeToolSettings(
     val webAccessExplained: Boolean = false,
     val webSearch: Boolean = false,
     val openPage: Boolean = false,
+    val viewPage: Boolean = false,
     val webRequest: Boolean = false,
     val generateImage: Boolean = false,
     val askPicture: Boolean = false,
@@ -171,6 +174,7 @@ internal object SpokeTools {
     const val KEY_WEB_ACCESS_EXPLAINED = "tools_web_access_explained"
     const val KEY_WEB_SEARCH = "tools_web_search"
     const val KEY_OPEN_PAGE = "tools_open_page"
+    const val KEY_VIEW_PAGE = "tools_view_page"
     const val KEY_WEB_REQUEST = "tools_web_request"
     const val KEY_GENERATE_IMAGE = "tools_generate_image"
     const val KEY_ASK_PICTURE = "tools_ask_picture"
@@ -439,6 +443,34 @@ internal object SpokeTools {
         inSettings = false,
     )
 
+    val VIEW_PAGE = SpokeTool(
+        id = SpokeToolId.VIEW_PAGE,
+        title = "View page",
+        functionName = "view_page",
+        userDescription = "Renders one web page in a WebView with images enabled and sends a screenshot of the visible viewport to a vision-capable Web API model. Offered only when Web access is on and the active Web API model can see pictures.",
+        modelDescription = "Renders one web page in a browser viewport and returns a screenshot of the visible area along with title, viewport size, scroll_y, page_height, and can_scroll_down. Call scroll_page to scroll down or up.",
+        compactSignature = "view_page(url, refresh)",
+        touches = "Loads the address and its page resources in a WebView. Changes nothing stored on the phone.",
+        leavesPhone = true,
+        parametersJson = """{"type":"object","properties":{"url":{"type":"string","description":"http or https address of the page to render."},"refresh":{"type":"boolean","description":"When true, reloads the page instead of reusing the current view."}},"required":["url"]}""",
+        defaultEnabled = false,
+        approval = ApprovalPolicy.DYNAMIC_NETWORK,
+    )
+
+    val SCROLL_PAGE = SpokeTool(
+        id = SpokeToolId.SCROLL_PAGE,
+        title = "Scroll page",
+        functionName = "scroll_page",
+        userDescription = "Scrolls the currently viewed web page down or up and sends a new viewport screenshot to the vision model.",
+        modelDescription = "Scrolls the currently viewed web page down or up and returns a new viewport screenshot along with updated scroll_y, page_height, and can_scroll_down.",
+        compactSignature = "scroll_page(direction, screens)",
+        touches = "Scrolls the active rendered page in this turn. Does not open a new address.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"direction":{"type":"string","enum":["down","up"],"description":"Scroll direction. Defaults to down."},"screens":{"type":"number","description":"How many viewport screens to scroll (default 1.0)."},"url":{"type":"string","description":"Optional address of the currently viewed page."}},"required":[]}""",
+        defaultEnabled = false,
+        inSettings = false,
+    )
+
     val WEB_REQUEST = SpokeTool(
         id = SpokeToolId.WEB_REQUEST,
         title = "Web request",
@@ -607,6 +639,8 @@ internal object SpokeTools {
         OPEN_PAGE,
         SEARCH_PAGE,
         READ_PAGE,
+        VIEW_PAGE,
+        SCROLL_PAGE,
         WEB_REQUEST,
     )
 
@@ -623,6 +657,7 @@ internal object SpokeTools {
         -> ToolboxCategory.WORKSPACE
         SpokeToolId.WEB_SEARCH,
         SpokeToolId.OPEN_PAGE,
+        SpokeToolId.VIEW_PAGE,
         SpokeToolId.WEB_REQUEST,
         -> ToolboxCategory.WEB
         SpokeToolId.RUN_JAVASCRIPT,
@@ -702,6 +737,9 @@ internal object SpokeTools {
                 SpokeToolId.GENERATE_IMAGE -> settings.generateImage && pictures.imageModelInstalled
                 SpokeToolId.ASK_PICTURE ->
                     settings.askPicture && !pictures.centerSeesImages && pictures.visionModelSelected
+                SpokeToolId.VIEW_PAGE,
+                SpokeToolId.SCROLL_PAGE,
+                -> settings.webAccess && settings.viewPage && pictures.centerSeesImages && !localModel
                 SpokeToolId.READ_DOCUMENT,
                 SpokeToolId.SEARCH_DOCUMENT,
                 -> settings.documents && documentsInChat
@@ -758,7 +796,16 @@ internal object SpokeTools {
         val category = toolboxCategory(tool.id)
         if (category != null && !categoryOn(settings, category)) return null
         if (tool.leavesPhone && !settings.webAccess) return null
-        if ((tool.id == SpokeToolId.SEARCH_PAGE || tool.id == SpokeToolId.READ_PAGE) && !settings.webAccess) {
+        if ((tool.id == SpokeToolId.SEARCH_PAGE ||
+                tool.id == SpokeToolId.READ_PAGE ||
+                tool.id == SpokeToolId.SCROLL_PAGE) &&
+            !settings.webAccess
+        ) {
+            return null
+        }
+        if ((tool.id == SpokeToolId.VIEW_PAGE || tool.id == SpokeToolId.SCROLL_PAGE) &&
+            (!pictures.centerSeesImages || localModel)
+        ) {
             return null
         }
         if (tool.needsWorkspace && settings.workspaceUri.isBlank()) return null
@@ -846,6 +893,8 @@ internal object SpokeTools {
         SpokeToolId.OPEN_PAGE -> settings.openPage
         SpokeToolId.SEARCH_PAGE -> settings.openPage
         SpokeToolId.READ_PAGE -> settings.openPage
+        SpokeToolId.VIEW_PAGE -> settings.viewPage
+        SpokeToolId.SCROLL_PAGE -> settings.viewPage
         SpokeToolId.WEB_REQUEST -> settings.webRequest
         SpokeToolId.GENERATE_IMAGE -> settings.generateImage
         SpokeToolId.ASK_PICTURE -> settings.askPicture
@@ -876,6 +925,8 @@ internal object SpokeTools {
         SpokeToolId.OPEN_PAGE -> settings.webAccess && settings.openPage
         SpokeToolId.SEARCH_PAGE -> settings.webAccess && settings.openPage
         SpokeToolId.READ_PAGE -> settings.webAccess && settings.openPage
+        SpokeToolId.VIEW_PAGE -> settings.webAccess && settings.viewPage
+        SpokeToolId.SCROLL_PAGE -> settings.webAccess && settings.viewPage
         SpokeToolId.WEB_REQUEST -> settings.webAccess && settings.webRequest
         SpokeToolId.GENERATE_IMAGE -> settings.generateImage
         SpokeToolId.ASK_PICTURE -> settings.askPicture
@@ -910,6 +961,8 @@ internal object SpokeTools {
             SpokeToolId.OPEN_PAGE -> settings.copy(openPage = enabled)
             SpokeToolId.SEARCH_PAGE -> settings.copy(openPage = enabled)
             SpokeToolId.READ_PAGE -> settings.copy(openPage = enabled)
+            SpokeToolId.VIEW_PAGE -> settings.copy(viewPage = enabled)
+            SpokeToolId.SCROLL_PAGE -> settings.copy(viewPage = enabled)
             SpokeToolId.WEB_REQUEST -> settings.copy(webRequest = enabled)
             SpokeToolId.GENERATE_IMAGE -> settings.copy(generateImage = enabled)
             SpokeToolId.ASK_PICTURE -> settings.copy(askPicture = enabled)
@@ -942,6 +995,7 @@ internal object SpokeTools {
             webAccessExplained = prefs.getBoolean(KEY_WEB_ACCESS_EXPLAINED, false),
             webSearch = prefs.getBoolean(KEY_WEB_SEARCH, false),
             openPage = prefs.getBoolean(KEY_OPEN_PAGE, false),
+            viewPage = prefs.getBoolean(KEY_VIEW_PAGE, false),
             webRequest = prefs.getBoolean(KEY_WEB_REQUEST, false),
             generateImage = prefs.getBoolean(KEY_GENERATE_IMAGE, false),
             askPicture = prefs.getBoolean(KEY_ASK_PICTURE, false),
@@ -981,6 +1035,7 @@ internal object SpokeTools {
             .putBoolean(KEY_WEB_ACCESS_EXPLAINED, next.webAccessExplained)
             .putBoolean(KEY_WEB_SEARCH, next.webSearch)
             .putBoolean(KEY_OPEN_PAGE, next.openPage)
+            .putBoolean(KEY_VIEW_PAGE, next.viewPage)
             .putBoolean(KEY_WEB_REQUEST, next.webRequest)
             .putBoolean(KEY_GENERATE_IMAGE, next.generateImage)
             .putBoolean(KEY_ASK_PICTURE, next.askPicture)

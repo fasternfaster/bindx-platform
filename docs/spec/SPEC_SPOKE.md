@@ -448,6 +448,17 @@ Spoke Chat connects to MCP servers and offers their tools on the tool loop. The 
 
 ---
 
+## SPOKE-18 Visual Web Page Viewing & Scrolling
+###### req-spoke-18
+[![](https://img.shields.io/badge/-In%20Progress-d29922)](../TRACE.md#req-spoke-18) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** In progress 2026-11-20. Web API vision-capable center models first (`chosenModel.isCloud && centerSeesImages`).
+**Summary:** Vision-capable models render a web page in a WebView and scroll down
+Spoke Chat offers `view_page` and `scroll_page` to vision-capable Web API chat models when Web access is on.
+*   **Visual page render & scroll ([`SPOKE-18`](#req-spoke-18)):** `view_page` renders a web page in an offscreen Chromium `WebView` with images enabled, captures the current viewport as an image, and returns page metadata (URL, title, viewport dimensions, `scroll_y`, `page_height`, `can_scroll_down`) along with the screenshot attached to the next tool-loop pass. `scroll_page` scrolls the active rendered `WebView` down or up by viewport screens and returns the new viewport screenshot and updated scroll metadata. `view_page` lives under the Web toolbox category, defaults off, and uses `ApprovalPolicy.DYNAMIC_NETWORK` with the same `WebAddress` host/scheme rules as `open_page`; `scroll_page` follows `view_page` (hidden from Settings) and requires an already-viewed page in the active turn. Both tools are offered only when Web access is on and the active chat model is a vision-capable Web API model (`centerSeesImages && !localModel`).
+
+---
+
 ## 3-Level Conversation Inspector
 
 *Specified in [`SPEC_INSPECTOR.md`](SPEC_INSPECTOR.md#req-insp-01) ([`INSP-01`](SPEC_INSPECTOR.md#req-insp-01)); this section is the Spoke-side summary.*

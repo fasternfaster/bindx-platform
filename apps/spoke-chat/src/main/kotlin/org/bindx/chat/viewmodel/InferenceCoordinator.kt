@@ -54,6 +54,7 @@ import org.bindx.chat.tools.ToolRun
 import org.bindx.chat.tools.ToolTurnContext
 import org.bindx.chat.tools.TurnSecurityState
 import org.bindx.chat.tools.WebViewHop
+import org.bindx.chat.tools.WebViewPageViewer
 import org.bindx.chat.tools.WorkspaceEntry
 import org.bindx.chat.tools.WorkspacePlan
 import org.bindx.chat.tools.WorkspaceProposal
@@ -281,6 +282,7 @@ open class InferenceCoordinator(internal val context: Context) {
                 turnSkills,
                 mcpTools,
             )
+            val pageViewer = WebViewPageViewer(context)
             try {
                 var executed = 0
                 var answerOnly = false
@@ -517,6 +519,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                                                 chatId = conversationTree.sessionId,
                                                                 clipboard = AndroidClipboard(context),
                                                                 location = AndroidLocation(context),
+                                                                pageViewer = pageViewer,
                                                             ),
                                                         )
                                                     }
@@ -568,6 +571,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                 loadMs = roundLoadMs,
                                 apiTimings = roundApiTimings,
                                 imageUri = outcome.imageUri,
+                                attachImageToModel = outcome.attachImageToModel,
                                 memoryUndo = outcome.memoryUndo,
                             )
                             withContext(Dispatchers.IO) {
@@ -596,6 +600,7 @@ open class InferenceCoordinator(internal val context: Context) {
             } catch (_: CancellationException) {
                 stream.applyCancellation()
             } finally {
+                pageViewer.close()
                 stream.finishTurn(scope)
             }
         }

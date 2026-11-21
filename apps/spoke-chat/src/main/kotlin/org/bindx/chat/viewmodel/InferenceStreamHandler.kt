@@ -342,7 +342,12 @@ internal class InferenceStream(
             // not add the session's stored rows, which also hold discarded and regenerated turns.
             historyInPrompt = true,
         )
-        if (videoFrames != null || nativeFrames.isNotEmpty() || requestAudio.isNotEmpty()) {
+        val toolImageRound = if (videoFrames == null && nativeFrames.isEmpty()) {
+            aiNode.toolRounds.lastOrNull()?.takeIf { it.attachImageToModel && it.imageUri.isNotBlank() }
+        } else {
+            null
+        }
+        if (videoFrames != null || nativeFrames.isNotEmpty() || toolImageRound != null || requestAudio.isNotEmpty()) {
             request = withContext(Dispatchers.IO) {
                 var req = request
                 if (videoFrames != null) {
@@ -351,6 +356,14 @@ internal class InferenceStream(
                     // One request carries every picture, in order. streamEvents closes the regions when
                     // the call returns, so each attempt attaches again.
                     req = FrameMemoryHelper.attachFrames(req, nativeFrames.map { it.toFrameInput() })
+                } else if (toolImageRound != null) {
+                    val maxEdge = chosenModel?.maxImageEdge?.takeIf { it > 0 } ?: org.bindx.chat.frame.RgbaFrame.MAX_PATCH_EDGE
+                    val frame = org.bindx.chat.frame.ImageFrameLoader.load(
+                        context,
+                        android.net.Uri.parse(toolImageRound.imageUri),
+                        maxEdge,
+                    )
+                    req = FrameMemoryHelper.attachFrames(req, listOf(frame.toFrameInput()))
                 }
                 if (requestAudio.isNotEmpty()) {
                     // Beside the prompt and any pictures; replaces neither. Closed with the frames.
