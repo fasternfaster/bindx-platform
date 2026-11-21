@@ -74,14 +74,6 @@ import org.bindx.chat.tools.mcp.McpServerConfig
 import org.bindx.chat.tools.mcp.McpServerState
 import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 
-private val MEMORY_TOOL_IDS = setOf(
-    SpokeToolId.SEARCH_CHAT,
-    SpokeToolId.REMEMBER,
-    SpokeToolId.RECALL_ALL,
-    SpokeToolId.RECALL_ITEM,
-    SpokeToolId.FORGET,
-)
-
 /**
  * Tools block in Chat & Model Settings. Each tool is a name, an info icon, and a switch.
  * The row has no subtitle. The info icon holds what the tool does, and how this model receives it.
@@ -115,6 +107,7 @@ internal fun ToolsSettingsSection(
     hasWebApiEndpoints: Boolean = false,
     onToggleMcpToolMode: (String, String, ApiScopeToggle) -> Unit = { s, t, m -> onToggleMcpTool(s, t, m.isEnabled()) },
     onToggleAllMcpToolsMode: (String, ApiScopeToggle) -> Unit = { s, m -> onToggleAllMcpTools(s, m.isEnabled()) },
+    searchQuery: String = "",
 ) {
     var infoTitle by remember { mutableStateOf<String?>(null) }
     var infoBody by remember { mutableStateOf("") }
@@ -129,10 +122,16 @@ internal fun ToolsSettingsSection(
     var roundsText by remember(settings.maxRounds) {
         mutableStateOf(if (isUnlimitedRounds) "" else settings.maxRounds.toString())
     }
+    val trimmedQuery = searchQuery.trim()
+    val isSearching = trimmedQuery.isNotEmpty()
     var generalExpanded by rememberSaveable { mutableStateOf(false) }
     var memoryExpanded by rememberSaveable { mutableStateOf(false) }
     var workspaceExpanded by rememberSaveable { mutableStateOf(false) }
     var webAccessExpanded by rememberSaveable { mutableStateOf(false) }
+    var searchGeneralExpanded by remember(trimmedQuery) { mutableStateOf(true) }
+    var searchMemoryExpanded by remember(trimmedQuery) { mutableStateOf(true) }
+    var searchWorkspaceExpanded by remember(trimmedQuery) { mutableStateOf(true) }
+    var searchWebAccessExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     var editingFacts by remember { mutableStateOf(false) }
     var pendingWebAccessMode by remember { mutableStateOf<ApiScopeToggle?>(null) }
     var factRows by remember { mutableStateOf<List<FactEditorRow>>(emptyList()) }
@@ -149,14 +148,13 @@ internal fun ToolsSettingsSection(
         }
     }
 
-    val generalTools = remember {
-        SpokeTools.CATALOG.filter {
-            !it.leavesPhone && !it.needsWorkspace && !it.documentReader && it.inSettings && it.id !in MEMORY_TOOL_IDS
-        }
+    val generalTools = remember { SettingsSearch.generalTools() }
+    val memoryTools = remember { SettingsSearch.memoryTools() }
+    val workspaceTools = remember { SettingsSearch.workspaceTools() }
+    val webTools = remember { SettingsSearch.webTools() }
+    val matches = remember(trimmedQuery, settings, mcpServers, mcpStates) {
+        SettingsSearch.matchTools(trimmedQuery, settings, mcpServers, mcpStates)
     }
-    val memoryTools = remember { SpokeTools.CATALOG.filter { it.id in MEMORY_TOOL_IDS } }
-    val workspaceTools = remember { SpokeTools.CATALOG.filter { it.needsWorkspace } }
-    val webTools = remember { SpokeTools.CATALOG.filter { it.leavesPhone } }
 
     val showInfo: (String, String, String?) -> Unit = { title, body, reason ->
         infoTitle = title
@@ -188,317 +186,379 @@ internal fun ToolsSettingsSection(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        if (!isSearching || matches.master) {
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    "Tools",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                )
-                InfoIcon(
-                    contentDescription = "About tools",
-                    onClick = { showInfo("Tools", ToolTokenEstimator.TOOLS_MASTER_INFO, null) },
-                )
-                Text(
-                    text = ToolTokenEstimator.formatTokens(totalToolsCost.tokens),
-                    color = if (settings.master && totalToolsCost.tokens > 0) Color(0xFF90CAF9) else Color(0xFF9E9E9E),
-                    fontSize = 11.sp,
-                    maxLines = 1,
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Tools",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                    )
+                    InfoIcon(
+                        contentDescription = "About tools",
+                        onClick = { showInfo("Tools", ToolTokenEstimator.TOOLS_MASTER_INFO, null) },
+                    )
+                    Text(
+                        text = ToolTokenEstimator.formatTokens(totalToolsCost.tokens),
+                        color = if (settings.master && totalToolsCost.tokens > 0) Color(0xFF90CAF9) else Color(0xFF9E9E9E),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                    )
+                }
+                ApiScopeSwitch(
+                    value = SpokeTools.masterMode(settings),
+                    onValueChange = { onSettingsChange(SpokeTools.withMasterMode(settings, it)) },
+                    showThreeState = hasWebApiEndpoints,
+                    enabled = toolsSupported,
                 )
             }
-            ApiScopeSwitch(
-                value = SpokeTools.masterMode(settings),
-                onValueChange = { onSettingsChange(SpokeTools.withMasterMode(settings, it)) },
-                showThreeState = hasWebApiEndpoints,
-                enabled = toolsSupported,
-            )
         }
-        if (!toolsSupported) {
+        if (!toolsSupported && (!isSearching || matches.any)) {
             Text(
                 toolsUnsupportedReason ?: SpokeTools.TEMPLATE_REASON,
                 color = Color(0xFFFFB74D),
                 fontSize = 12.sp,
             )
         }
-        RoundsRow(
-            roundsText = roundsText,
-            unlimited = isUnlimitedRounds,
-            enabled = toolsSupported,
-            onInfo = { showInfo("Max tool rounds", SpokeTools.ROUNDS_INFO, null) },
-            onToggleUnlimited = {
-                if (isUnlimitedRounds) {
-                    onSettingsChange(settings.copy(maxRounds = lastFiniteRounds))
-                } else {
-                    lastFiniteRounds = SpokeTools.clampRounds(settings.maxRounds)
-                    onSettingsChange(settings.copy(maxRounds = SpokeTools.UNLIMITED_ROUNDS))
-                }
-            },
-            onRoundsText = { digits ->
-                roundsText = digits
-                val parsed = digits.toIntOrNull() ?: return@RoundsRow
-                val clamped = SpokeTools.clampRounds(parsed)
-                if (clamped > SpokeTools.UNLIMITED_ROUNDS) {
-                    lastFiniteRounds = clamped
-                }
-                onSettingsChange(settings.copy(maxRounds = clamped))
-            },
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "Tool sections",
-                color = Color(0xFFB0BEC5),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            TextButton(
-                onClick = {
-                    val next = !allExpanded
-                    generalExpanded = next
-                    memoryExpanded = next
-                    workspaceExpanded = next
-                    webAccessExpanded = next
-                },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-            ) {
-                Text(
-                    if (allExpanded) "Collapse all" else "Expand all",
-                    color = Color(0xFF64B5F6),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-
-        val generalOnCount = generalTools.count { SpokeTools.enabled(settings, it.id) } + if (settings.documents) 1 else 0
-        val generalCost = remember(settings, generalTools) {
-            ToolTokenEstimator.sectionEnabledCost(settings, generalTools, includeDocuments = true)
-        }
-        CollapsibleSettingsSection(
-            title = "General",
-            expanded = generalExpanded,
-            onToggle = { generalExpanded = !generalExpanded },
-            summary = "$generalOnCount/${generalTools.size + 1} on",
-            costSummary = ToolTokenEstimator.formatSectionCost(generalCost),
-            onInfo = { showInfo("General tools", ToolTokenEstimator.GENERAL_SECTION_INFO, null) },
-        ) {
-            generalTools.forEach { tool ->
-                CatalogToolRow(
-                    tool = tool,
-                    mode = SpokeTools.savedMode(settings, tool.id),
-                    showThreeState = hasWebApiEndpoints,
-                    enabled = toolsSupported,
-                    indent = false,
-                    settings = settings,
-                    toolsSupported = toolsSupported,
-                    modelLoaded = modelLoaded,
-                    contextTokens = contextTokens,
-                    localModel = localModel,
-                    factsInPrompt = factsInPrompt,
-                    pictures = pictures,
-                    documentsInChat = documentsInChat,
-                    onModeChange = { mode ->
-                        onSettingsChange(SpokeTools.withMode(settings, tool.id, mode))
-                        if (mode.isEnabled() && tool.id == SpokeToolId.GET_LOCATION) {
-                            locationPermission.launch(
-                                arrayOf(
-                                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                                    Manifest.permission.ACCESS_FINE_LOCATION,
-                                ),
-                            )
-                        }
-                    },
-                    onShowInfo = showInfo,
-                )
-                if (tool.id == SpokeToolId.ASK_USER) {
-                    val documentTool = SpokeTools.READ_DOCUMENT
-                    val documentDelivery = contextDelivery(
-                        documentTool,
-                        settings,
-                        toolsSupported,
-                        modelLoaded,
-                        contextTokens,
-                        localModel,
-                        factsInPrompt,
-                        pictures,
-                        documentsInChat,
-                    )
-                    DocumentsRow(
-                        mode = SpokeTools.documentsMode(settings),
-                        showThreeState = hasWebApiEndpoints,
-                        enabled = toolsSupported,
-                        contextMark = contextMarkLabel(documentDelivery),
-                        onModeChange = { onSettingsChange(SpokeTools.withDocumentsMode(settings, it)) },
-                        onInfo = {
-                            val body = if (documentDelivery == null) {
-                                SpokeTools.DOCUMENTS_INFO
-                            } else {
-                                SpokeTools.DOCUMENTS_INFO + "\n\n" + SpokeTools.contextMark(documentDelivery)
-                            }
-                            showInfo("Documents", body, null)
-                        },
-                    )
-                }
-            }
-        }
-
-        val memoryOnCount = memoryTools.count { SpokeTools.enabled(settings, it.id) }
-        val memoryCost = remember(settings, memoryTools) {
-            ToolTokenEstimator.sectionEnabledCost(settings, memoryTools)
-        }
-        CollapsibleSettingsSection(
-            title = "Memory",
-            expanded = memoryExpanded,
-            onToggle = { memoryExpanded = !memoryExpanded },
-            summary = "$memoryOnCount/${memoryTools.size} on",
-            costSummary = ToolTokenEstimator.formatSectionCost(memoryCost),
-            onInfo = { showInfo("Memory tools", ToolTokenEstimator.MEMORY_SECTION_INFO, null) },
-        ) {
-            memoryTools.forEach { tool ->
-                CatalogToolRow(
-                    tool = tool,
-                    mode = SpokeTools.savedMode(settings, tool.id),
-                    showThreeState = hasWebApiEndpoints,
-                    enabled = toolsSupported,
-                    indent = false,
-                    settings = settings,
-                    toolsSupported = toolsSupported,
-                    modelLoaded = modelLoaded,
-                    contextTokens = contextTokens,
-                    localModel = localModel,
-                    factsInPrompt = factsInPrompt,
-                    pictures = pictures,
-                    documentsInChat = documentsInChat,
-                    onModeChange = { mode ->
-                        onSettingsChange(SpokeTools.withMode(settings, tool.id, mode))
-                    },
-                    onShowInfo = showInfo,
-                    onEditFacts = if (tool.id == SpokeToolId.REMEMBER) openFactsEditor else null,
-                )
-            }
-        }
-
-        val workspaceOnCount = workspaceTools.count { SpokeTools.saved(settings, it.id) }
-        val workspaceSummary = if (settings.workspaceUri.isBlank()) {
-            "No folder"
-        } else {
-            "$workspaceOnCount/${workspaceTools.size} on"
-        }
-        val workspaceCost = remember(settings, workspaceTools) {
-            ToolTokenEstimator.sectionEnabledCost(settings, workspaceTools, requireWorkspace = true)
-        }
-        CollapsibleSettingsSection(
-            title = "Workspace",
-            expanded = workspaceExpanded,
-            onToggle = { workspaceExpanded = !workspaceExpanded },
-            summary = workspaceSummary,
-            costSummary = ToolTokenEstimator.formatSectionCost(workspaceCost),
-            onInfo = { showInfo("Workspace tools", ToolTokenEstimator.WORKSPACE_SECTION_INFO, null) },
-        ) {
-            WorkspaceRow(
-                path = workspaceFolderPath(settings),
-                chosen = settings.workspaceUri.isNotBlank(),
-                onChoose = onChooseWorkspace,
-                onClear = if (settings.workspaceUri.isBlank()) null else onClearWorkspace,
-                onInfo = { showInfo("Workspace", SpokeTools.WORKSPACE_INFO, null) },
-            )
-            workspaceTools.forEach { tool ->
-                CatalogToolRow(
-                    tool = tool,
-                    mode = SpokeTools.savedMode(settings, tool.id),
-                    showThreeState = hasWebApiEndpoints,
-                    enabled = toolsSupported && settings.workspaceUri.isNotBlank(),
-                    indent = true,
-                    settings = settings,
-                    toolsSupported = toolsSupported,
-                    modelLoaded = modelLoaded,
-                    contextTokens = contextTokens,
-                    localModel = localModel,
-                    factsInPrompt = factsInPrompt,
-                    pictures = pictures,
-                    documentsInChat = documentsInChat,
-                    onModeChange = { onSettingsChange(SpokeTools.withMode(settings, tool.id, it)) },
-                    onShowInfo = showInfo,
-                )
-            }
-        }
-
-        val webOnCount = webTools.count { SpokeTools.saved(settings, it.id) }
-        val webSummary = if (!settings.webAccess) "Off" else "$webOnCount/${webTools.size} on"
-        val webCost = remember(settings, webTools) {
-            ToolTokenEstimator.sectionEnabledCost(settings, webTools, requireWebAccess = true)
-        }
-        CollapsibleSettingsSection(
-            title = "Web Access",
-            expanded = webAccessExpanded,
-            onToggle = { webAccessExpanded = !webAccessExpanded },
-            summary = webSummary,
-            costSummary = ToolTokenEstimator.formatSectionCost(webCost),
-            onInfo = { showInfo("Web access tools", ToolTokenEstimator.WEB_SECTION_INFO, null) },
-        ) {
-            WebAccessRow(
-                mode = SpokeTools.webAccessMode(settings),
-                showThreeState = hasWebApiEndpoints,
+        if (!isSearching || matches.maxRounds) {
+            RoundsRow(
+                roundsText = roundsText,
+                unlimited = isUnlimitedRounds,
                 enabled = toolsSupported,
-                onModeChange = { want ->
-                    if (!want.isEnabled()) {
-                        onSettingsChange(SpokeTools.withWebAccessMode(settings, ApiScopeToggle.OFF))
-                    } else if (settings.webAccessExplained) {
-                        onSettingsChange(SpokeTools.withWebAccessMode(settings, want))
+                onInfo = { showInfo("Max tool rounds", SpokeTools.ROUNDS_INFO, null) },
+                onToggleUnlimited = {
+                    if (isUnlimitedRounds) {
+                        onSettingsChange(settings.copy(maxRounds = lastFiniteRounds))
                     } else {
-                        pendingWebAccessMode = want
+                        lastFiniteRounds = SpokeTools.clampRounds(settings.maxRounds)
+                        onSettingsChange(settings.copy(maxRounds = SpokeTools.UNLIMITED_ROUNDS))
                     }
                 },
-                onInfo = { showInfo("Web access", SpokeTools.WEB_ACCESS_INFO, null) },
+                onRoundsText = { digits ->
+                    roundsText = digits
+                    val parsed = digits.toIntOrNull() ?: return@RoundsRow
+                    val clamped = SpokeTools.clampRounds(parsed)
+                    if (clamped > SpokeTools.UNLIMITED_ROUNDS) {
+                        lastFiniteRounds = clamped
+                    }
+                    onSettingsChange(settings.copy(maxRounds = clamped))
+                },
             )
-            webTools.forEach { tool ->
-                CatalogToolRow(
-                    tool = tool,
-                    mode = SpokeTools.savedMode(settings, tool.id),
-                    showThreeState = hasWebApiEndpoints,
-                    enabled = toolsSupported && settings.webAccess,
-                    indent = true,
-                    settings = settings,
-                    toolsSupported = toolsSupported,
-                    modelLoaded = modelLoaded,
-                    contextTokens = contextTokens,
-                    localModel = localModel,
-                    factsInPrompt = factsInPrompt,
-                    pictures = pictures,
-                    documentsInChat = documentsInChat,
-                    onModeChange = { onSettingsChange(SpokeTools.withMode(settings, tool.id, it)) },
-                    onShowInfo = showInfo,
+        }
+        if (!isSearching) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Tool sections",
+                    color = Color(0xFFB0BEC5),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
                 )
+                TextButton(
+                    onClick = {
+                        val next = !allExpanded
+                        generalExpanded = next
+                        memoryExpanded = next
+                        workspaceExpanded = next
+                        webAccessExpanded = next
+                    },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        if (allExpanded) "Collapse all" else "Expand all",
+                        color = Color(0xFF64B5F6),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
 
-        McpSettingsSection(
-            servers = mcpServers,
-            states = mcpStates,
-            webAccess = settings.webAccess,
-            toolsSupported = toolsSupported,
-            hasWebApiEndpoints = hasWebApiEndpoints,
-            onAddServer = onAddMcpServer,
-            onUpdateServer = onUpdateMcpServer,
-            onRemoveServer = onRemoveMcpServer,
-            onConnectServer = onConnectMcpServer,
-            onDisconnectServer = onDisconnectMcpServer,
-            onToggleTool = onToggleMcpTool,
-            onToggleAllTools = onToggleAllMcpTools,
-            onToggleToolMode = onToggleMcpToolMode,
-            onToggleAllToolsMode = onToggleAllMcpToolsMode,
-        )
+        val shownGeneralTools = if (isSearching) matches.generalTools else generalTools
+        val showDocuments = !isSearching || matches.documents
+        if (!isSearching || matches.generalAny) {
+            val generalOnCount = generalTools.count { SpokeTools.enabled(settings, it.id) } + if (settings.documents) 1 else 0
+            val generalCost = remember(settings, generalTools) {
+                ToolTokenEstimator.sectionEnabledCost(settings, generalTools, includeDocuments = true)
+            }
+            CollapsibleSettingsSection(
+                title = "General",
+                expanded = if (isSearching) searchGeneralExpanded else generalExpanded,
+                onToggle = {
+                    if (isSearching) {
+                        searchGeneralExpanded = !searchGeneralExpanded
+                    } else {
+                        generalExpanded = !generalExpanded
+                    }
+                },
+                summary = "$generalOnCount/${generalTools.size + 1} on",
+                costSummary = ToolTokenEstimator.formatSectionCost(generalCost),
+                onInfo = { showInfo("General tools", ToolTokenEstimator.GENERAL_SECTION_INFO, null) },
+            ) {
+                var documentsRendered = false
+                shownGeneralTools.forEach { tool ->
+                    CatalogToolRow(
+                        tool = tool,
+                        mode = SpokeTools.savedMode(settings, tool.id),
+                        showThreeState = hasWebApiEndpoints,
+                        enabled = toolsSupported,
+                        indent = false,
+                        settings = settings,
+                        toolsSupported = toolsSupported,
+                        modelLoaded = modelLoaded,
+                        contextTokens = contextTokens,
+                        localModel = localModel,
+                        factsInPrompt = factsInPrompt,
+                        pictures = pictures,
+                        documentsInChat = documentsInChat,
+                        searchCaption = if (isSearching) SettingsSearch.toolSearchCaption(tool) else null,
+                        onModeChange = { mode ->
+                            onSettingsChange(SpokeTools.withMode(settings, tool.id, mode))
+                            if (mode.isEnabled() && tool.id == SpokeToolId.GET_LOCATION) {
+                                locationPermission.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                    ),
+                                )
+                            }
+                        },
+                        onShowInfo = showInfo,
+                    )
+                    if (tool.id == SpokeToolId.ASK_USER && showDocuments) {
+                        documentsRendered = true
+                        DocumentsCatalogRow(
+                            settings = settings,
+                            hasWebApiEndpoints = hasWebApiEndpoints,
+                            toolsSupported = toolsSupported,
+                            modelLoaded = modelLoaded,
+                            contextTokens = contextTokens,
+                            localModel = localModel,
+                            factsInPrompt = factsInPrompt,
+                            pictures = pictures,
+                            documentsInChat = documentsInChat,
+                            searchCaption = if (isSearching) SettingsSearch.documentsSearchCaption() else null,
+                            onSettingsChange = onSettingsChange,
+                            onShowInfo = showInfo,
+                        )
+                    }
+                }
+                if (showDocuments && !documentsRendered) {
+                    DocumentsCatalogRow(
+                        settings = settings,
+                        hasWebApiEndpoints = hasWebApiEndpoints,
+                        toolsSupported = toolsSupported,
+                        modelLoaded = modelLoaded,
+                        contextTokens = contextTokens,
+                        localModel = localModel,
+                        factsInPrompt = factsInPrompt,
+                        pictures = pictures,
+                        documentsInChat = documentsInChat,
+                        searchCaption = if (isSearching) SettingsSearch.documentsSearchCaption() else null,
+                        onSettingsChange = onSettingsChange,
+                        onShowInfo = showInfo,
+                    )
+                }
+            }
+        }
+
+        val shownMemoryTools = if (isSearching) matches.memoryTools else memoryTools
+        if (!isSearching || matches.memoryAny) {
+            val memoryOnCount = memoryTools.count { SpokeTools.enabled(settings, it.id) }
+            val memoryCost = remember(settings, memoryTools) {
+                ToolTokenEstimator.sectionEnabledCost(settings, memoryTools)
+            }
+            CollapsibleSettingsSection(
+                title = "Memory",
+                expanded = if (isSearching) searchMemoryExpanded else memoryExpanded,
+                onToggle = {
+                    if (isSearching) {
+                        searchMemoryExpanded = !searchMemoryExpanded
+                    } else {
+                        memoryExpanded = !memoryExpanded
+                    }
+                },
+                summary = "$memoryOnCount/${memoryTools.size} on",
+                costSummary = ToolTokenEstimator.formatSectionCost(memoryCost),
+                onInfo = { showInfo("Memory tools", ToolTokenEstimator.MEMORY_SECTION_INFO, null) },
+            ) {
+                shownMemoryTools.forEach { tool ->
+                    CatalogToolRow(
+                        tool = tool,
+                        mode = SpokeTools.savedMode(settings, tool.id),
+                        showThreeState = hasWebApiEndpoints,
+                        enabled = toolsSupported,
+                        indent = false,
+                        settings = settings,
+                        toolsSupported = toolsSupported,
+                        modelLoaded = modelLoaded,
+                        contextTokens = contextTokens,
+                        localModel = localModel,
+                        factsInPrompt = factsInPrompt,
+                        pictures = pictures,
+                        documentsInChat = documentsInChat,
+                        searchCaption = if (isSearching) SettingsSearch.toolSearchCaption(tool) else null,
+                        onModeChange = { mode ->
+                            onSettingsChange(SpokeTools.withMode(settings, tool.id, mode))
+                        },
+                        onShowInfo = showInfo,
+                        onEditFacts = if (tool.id == SpokeToolId.REMEMBER) openFactsEditor else null,
+                    )
+                }
+            }
+        }
+
+        val shownWorkspaceTools = if (isSearching) matches.workspaceTools else workspaceTools
+        val showWorkspaceFolder = !isSearching || matches.workspaceFolder
+        if (!isSearching || matches.workspaceAny) {
+            val workspaceOnCount = workspaceTools.count { SpokeTools.saved(settings, it.id) }
+            val workspaceSummary = if (settings.workspaceUri.isBlank()) {
+                "No folder"
+            } else {
+                "$workspaceOnCount/${workspaceTools.size} on"
+            }
+            val workspaceCost = remember(settings, workspaceTools) {
+                ToolTokenEstimator.sectionEnabledCost(settings, workspaceTools, requireWorkspace = true)
+            }
+            CollapsibleSettingsSection(
+                title = "Workspace",
+                expanded = if (isSearching) searchWorkspaceExpanded else workspaceExpanded,
+                onToggle = {
+                    if (isSearching) {
+                        searchWorkspaceExpanded = !searchWorkspaceExpanded
+                    } else {
+                        workspaceExpanded = !workspaceExpanded
+                    }
+                },
+                summary = workspaceSummary,
+                costSummary = ToolTokenEstimator.formatSectionCost(workspaceCost),
+                onInfo = { showInfo("Workspace tools", ToolTokenEstimator.WORKSPACE_SECTION_INFO, null) },
+            ) {
+                if (showWorkspaceFolder) {
+                    WorkspaceRow(
+                        path = workspaceFolderPath(settings),
+                        chosen = settings.workspaceUri.isNotBlank(),
+                        onChoose = onChooseWorkspace,
+                        onClear = if (settings.workspaceUri.isBlank()) null else onClearWorkspace,
+                        onInfo = { showInfo("Workspace", SpokeTools.WORKSPACE_INFO, null) },
+                    )
+                }
+                shownWorkspaceTools.forEach { tool ->
+                    CatalogToolRow(
+                        tool = tool,
+                        mode = SpokeTools.savedMode(settings, tool.id),
+                        showThreeState = hasWebApiEndpoints,
+                        enabled = toolsSupported && settings.workspaceUri.isNotBlank(),
+                        indent = showWorkspaceFolder,
+                        settings = settings,
+                        toolsSupported = toolsSupported,
+                        modelLoaded = modelLoaded,
+                        contextTokens = contextTokens,
+                        localModel = localModel,
+                        factsInPrompt = factsInPrompt,
+                        pictures = pictures,
+                        documentsInChat = documentsInChat,
+                        searchCaption = if (isSearching) SettingsSearch.toolSearchCaption(tool) else null,
+                        onModeChange = { onSettingsChange(SpokeTools.withMode(settings, tool.id, it)) },
+                        onShowInfo = showInfo,
+                    )
+                }
+            }
+        }
+
+        val shownWebTools = if (isSearching) matches.webTools else webTools
+        val showWebAccessGate = !isSearching || matches.webAccessGate
+        if (!isSearching || matches.webAny) {
+            val webOnCount = webTools.count { SpokeTools.saved(settings, it.id) }
+            val webSummary = if (!settings.webAccess) "Off" else "$webOnCount/${webTools.size} on"
+            val webCost = remember(settings, webTools) {
+                ToolTokenEstimator.sectionEnabledCost(settings, webTools, requireWebAccess = true)
+            }
+            CollapsibleSettingsSection(
+                title = "Web Access",
+                expanded = if (isSearching) searchWebAccessExpanded else webAccessExpanded,
+                onToggle = {
+                    if (isSearching) {
+                        searchWebAccessExpanded = !searchWebAccessExpanded
+                    } else {
+                        webAccessExpanded = !webAccessExpanded
+                    }
+                },
+                summary = webSummary,
+                costSummary = ToolTokenEstimator.formatSectionCost(webCost),
+                onInfo = { showInfo("Web access tools", ToolTokenEstimator.WEB_SECTION_INFO, null) },
+            ) {
+                if (showWebAccessGate) {
+                    WebAccessRow(
+                        mode = SpokeTools.webAccessMode(settings),
+                        showThreeState = hasWebApiEndpoints,
+                        enabled = toolsSupported,
+                        onModeChange = { want ->
+                            if (!want.isEnabled()) {
+                                onSettingsChange(SpokeTools.withWebAccessMode(settings, ApiScopeToggle.OFF))
+                            } else if (settings.webAccessExplained) {
+                                onSettingsChange(SpokeTools.withWebAccessMode(settings, want))
+                            } else {
+                                pendingWebAccessMode = want
+                            }
+                        },
+                        onInfo = { showInfo("Web access", SpokeTools.WEB_ACCESS_INFO, null) },
+                    )
+                }
+                shownWebTools.forEach { tool ->
+                    CatalogToolRow(
+                        tool = tool,
+                        mode = SpokeTools.savedMode(settings, tool.id),
+                        showThreeState = hasWebApiEndpoints,
+                        enabled = toolsSupported && settings.webAccess,
+                        indent = showWebAccessGate,
+                        settings = settings,
+                        toolsSupported = toolsSupported,
+                        modelLoaded = modelLoaded,
+                        contextTokens = contextTokens,
+                        localModel = localModel,
+                        factsInPrompt = factsInPrompt,
+                        pictures = pictures,
+                        documentsInChat = documentsInChat,
+                        searchCaption = if (isSearching) SettingsSearch.toolSearchCaption(tool) else null,
+                        onModeChange = { onSettingsChange(SpokeTools.withMode(settings, tool.id, it)) },
+                        onShowInfo = showInfo,
+                    )
+                }
+            }
+        }
+
+        if (!isSearching || matches.showMcpSection) {
+            McpSettingsSection(
+                servers = mcpServers,
+                states = mcpStates,
+                webAccess = settings.webAccess,
+                toolsSupported = toolsSupported,
+                hasWebApiEndpoints = hasWebApiEndpoints,
+                onAddServer = onAddMcpServer,
+                onUpdateServer = onUpdateMcpServer,
+                onRemoveServer = onRemoveMcpServer,
+                onConnectServer = onConnectMcpServer,
+                onDisconnectServer = onDisconnectMcpServer,
+                onToggleTool = onToggleMcpTool,
+                onToggleAllTools = onToggleAllMcpTools,
+                onToggleToolMode = onToggleMcpToolMode,
+                onToggleAllToolsMode = onToggleAllMcpToolsMode,
+                searchQuery = trimmedQuery,
+                showTopDivider = !isSearching || matches.hasBuiltInMatches,
+            )
+        }
     }
 
     val pendingWebMode = pendingWebAccessMode
@@ -589,6 +649,7 @@ private fun CatalogToolRow(
     factsInPrompt: Boolean,
     pictures: PictureAvailability,
     documentsInChat: Boolean,
+    searchCaption: String? = null,
     onModeChange: (ApiScopeToggle) -> Unit,
     onShowInfo: (String, String, String?) -> Unit,
     onEditFacts: (() -> Unit)? = null,
@@ -611,6 +672,7 @@ private fun CatalogToolRow(
         enabled = enabled,
         indent = indent,
         contextMark = contextMarkLabel(delivery),
+        searchCaption = searchCaption,
         onModeChange = onModeChange,
         onInfo = {
             onShowInfo(
@@ -620,6 +682,51 @@ private fun CatalogToolRow(
             )
         },
         onEditFacts = onEditFacts,
+    )
+}
+
+@Composable
+private fun DocumentsCatalogRow(
+    settings: SpokeToolSettings,
+    hasWebApiEndpoints: Boolean,
+    toolsSupported: Boolean,
+    modelLoaded: Boolean,
+    contextTokens: Int,
+    localModel: Boolean,
+    factsInPrompt: Boolean,
+    pictures: PictureAvailability,
+    documentsInChat: Boolean,
+    searchCaption: String? = null,
+    onSettingsChange: (SpokeToolSettings) -> Unit,
+    onShowInfo: (String, String, String?) -> Unit,
+) {
+    val documentTool = SpokeTools.READ_DOCUMENT
+    val documentDelivery = contextDelivery(
+        documentTool,
+        settings,
+        toolsSupported,
+        modelLoaded,
+        contextTokens,
+        localModel,
+        factsInPrompt,
+        pictures,
+        documentsInChat,
+    )
+    DocumentsRow(
+        mode = SpokeTools.documentsMode(settings),
+        showThreeState = hasWebApiEndpoints,
+        enabled = toolsSupported,
+        contextMark = contextMarkLabel(documentDelivery),
+        searchCaption = searchCaption,
+        onModeChange = { onSettingsChange(SpokeTools.withDocumentsMode(settings, it)) },
+        onInfo = {
+            val body = if (documentDelivery == null) {
+                SpokeTools.DOCUMENTS_INFO
+            } else {
+                SpokeTools.DOCUMENTS_INFO + "\n\n" + SpokeTools.contextMark(documentDelivery)
+            }
+            onShowInfo("Documents", body, null)
+        },
     )
 }
 
@@ -785,26 +892,39 @@ private fun DocumentsRow(
     onModeChange: (ApiScopeToggle) -> Unit,
     onInfo: () -> Unit,
     contextMark: String? = null,
+    searchCaption: String? = null,
 ) {
     val costText = remember { ToolTokenEstimator.formatTokens(ToolTokenEstimator.documentsToolCost().tokens) }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            InfoLabel("Documents", "About documents", onInfo, modifier = Modifier.weight(1f, fill = false))
-            if (contextMark != null) {
-                IconButton(onClick = onInfo, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        Icons.Filled.Warning,
-                        contentDescription = contextMark,
-                        tint = Color(0xFFFFB74D),
-                        modifier = Modifier.size(18.dp),
-                    )
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                InfoLabel("Documents", "About documents", onInfo, modifier = Modifier.weight(1f, fill = false))
+                if (contextMark != null) {
+                    IconButton(onClick = onInfo, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            Icons.Filled.Warning,
+                            contentDescription = contextMark,
+                            tint = Color(0xFFFFB74D),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
+            }
+            if (!searchCaption.isNullOrBlank()) {
+                Text(
+                    text = searchCaption,
+                    color = Color(0xFF9E9E9E),
+                    fontSize = 11.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
             }
         }
         Text(
@@ -836,6 +956,7 @@ private fun ToolRow(
     onInfo: () -> Unit,
     indent: Boolean = false,
     contextMark: String? = null,
+    searchCaption: String? = null,
     onEditFacts: (() -> Unit)? = null,
 ) {
     val costText = remember(tool.id) {
@@ -847,30 +968,42 @@ private fun ToolRow(
             .padding(start = if (indent) 24.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            InfoLabel(tool.title, "About ${tool.title}", onInfo, modifier = Modifier.weight(1f, fill = false))
-            if (contextMark != null) {
-                IconButton(onClick = onInfo, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        Icons.Filled.Warning,
-                        contentDescription = contextMark,
-                        tint = Color(0xFFFFB74D),
-                        modifier = Modifier.size(18.dp),
-                    )
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                InfoLabel(tool.title, "About ${tool.title}", onInfo, modifier = Modifier.weight(1f, fill = false))
+                if (contextMark != null) {
+                    IconButton(onClick = onInfo, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            Icons.Filled.Warning,
+                            contentDescription = contextMark,
+                            tint = Color(0xFFFFB74D),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                if (onEditFacts != null) {
+                    IconButton(onClick = onEditFacts, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            Icons.Filled.Edit,
+                            contentDescription = "Edit remembered facts",
+                            tint = Color(0xFF64B5F6),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
-            if (onEditFacts != null) {
-                IconButton(onClick = onEditFacts, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        Icons.Filled.Edit,
-                        contentDescription = "Edit remembered facts",
-                        tint = Color(0xFF64B5F6),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+            if (!searchCaption.isNullOrBlank()) {
+                Text(
+                    text = searchCaption,
+                    color = Color(0xFF9E9E9E),
+                    fontSize = 11.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
             }
         }
         Text(

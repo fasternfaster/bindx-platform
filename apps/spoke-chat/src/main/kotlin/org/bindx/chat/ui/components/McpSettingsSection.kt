@@ -81,16 +81,26 @@ internal fun McpSettingsSection(
     hasWebApiEndpoints: Boolean = false,
     onToggleToolMode: (String, String, ApiScopeToggle) -> Unit = { s, t, m -> onToggleTool(s, t, m.isEnabled()) },
     onToggleAllToolsMode: (String, ApiScopeToggle) -> Unit = { s, m -> onToggleAllTools(s, m.isEnabled()) },
+    searchQuery: String = "",
+    showTopDivider: Boolean = true,
 ) {
     var editorState by remember { mutableStateOf<McpEditorState?>(null) }
     var pendingDelete by remember { mutableStateOf<McpServerConfig?>(null) }
     var infoTool by remember { mutableStateOf<McpBoundTool?>(null) }
+    val trimmedQuery = searchQuery.trim()
+    val isSearching = trimmedQuery.isNotEmpty()
+    val serverMatches = remember(trimmedQuery, servers, states) {
+        SettingsSearch.filterMcpServers(trimmedQuery, servers, states)
+    }
+    val showAddButton = !isSearching || SettingsSearch.matchesMcpSectionHeader(trimmedQuery)
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        HorizontalDivider(color = Color(0xFF2B3038))
+        if (showTopDivider) {
+            HorizontalDivider(color = Color(0xFF2B3038))
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -103,19 +113,23 @@ internal fun McpSettingsSection(
                 fontSize = 15.sp,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = { editorState = McpEditorState.Add }) {
-                Text(
-                    text = "Add server",
-                    color = Color(0xFF64B5F6),
-                    fontWeight = FontWeight.SemiBold,
-                )
+            if (showAddButton) {
+                TextButton(onClick = { editorState = McpEditorState.Add }) {
+                    Text(
+                        text = "Add server",
+                        color = Color(0xFF64B5F6),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
-        Text(
-            text = "Loopback servers connect locally without Web access. LAN and remote servers require Web access.",
-            color = Color.Gray,
-            fontSize = 12.sp,
-        )
+        if (!isSearching) {
+            Text(
+                text = "Loopback servers connect locally without Web access. LAN and remote servers require Web access.",
+                color = Color.Gray,
+                fontSize = 12.sp,
+            )
+        }
         if (servers.isEmpty()) {
             Surface(
                 color = Color(0xFF1B1E23),
@@ -131,10 +145,16 @@ internal fun McpSettingsSection(
                 )
             }
         } else {
-            servers.forEach { server ->
+            serverMatches.forEach { match ->
+                val server = match.server
                 McpServerCard(
                     server = server,
                     state = states[server.id] ?: McpServerState(),
+                    toolsToShow = match.tools,
+                    totalToolsCount = match.totalTools,
+                    isSearching = isSearching,
+                    isFilteredSubset = isSearching && !match.serverMatched,
+                    searchKey = trimmedQuery,
                     webAccess = webAccess,
                     toolsSupported = toolsSupported,
                     hasWebApiEndpoints = hasWebApiEndpoints,
@@ -246,6 +266,11 @@ internal fun McpSettingsSection(
 private fun McpServerCard(
     server: McpServerConfig,
     state: McpServerState,
+    toolsToShow: List<McpBoundTool>,
+    totalToolsCount: Int,
+    isSearching: Boolean,
+    isFilteredSubset: Boolean,
+    searchKey: String,
     webAccess: Boolean,
     toolsSupported: Boolean,
     hasWebApiEndpoints: Boolean,
@@ -260,7 +285,16 @@ private fun McpServerCard(
     val requiresWebAccess = McpAddressPolicy.validate(server.url).getOrNull()?.requiresWebAccess == true
     val blockedByWebAccess = requiresWebAccess && !webAccess
     val isConnected = state.status == McpConnectionStatus.CONNECTED
-    var expanded by rememberSaveable(server.id) { mutableStateOf(true) }
+    var savedExpanded by rememberSaveable(server.id) { mutableStateOf(true) }
+    var searchExpanded by remember(searchKey, server.id) { mutableStateOf(true) }
+    val expanded = if (isSearching) searchExpanded else savedExpanded
+    val toggleExpanded = {
+        if (isSearching) {
+            searchExpanded = !searchExpanded
+        } else {
+            savedExpanded = !savedExpanded
+        }
+    }
 
     Surface(
         color = Color(0xFF1B1E23),
@@ -275,7 +309,7 @@ private fun McpServerCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { expanded = !expanded },
+                    .clickable(onClick = toggleExpanded),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
@@ -310,7 +344,7 @@ private fun McpServerCard(
                         modifier = Modifier.size(18.dp),
                     )
                 }
-                IconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = toggleExpanded, modifier = Modifier.size(34.dp)) {
                     Icon(
                         imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = if (expanded) "Collapse ${server.name}" else "Expand ${server.name}",
@@ -319,100 +353,111 @@ private fun McpServerCard(
                     )
                 }
             }
-            if (isConnected && state.tools.isNotEmpty()) {
-                val enabledCount = state.tools.count { it.remoteName in server.enabledTools }
-                val serverCost = remember(server, state) {
-                    ToolTokenEstimator.mcpServerEnabledCost(server, state)
-                }
-                val allMode = when {
-                    state.tools.all { server.toolMode(it.remoteName) == ApiScopeToggle.API } -> ApiScopeToggle.API
-                    state.tools.all { it.remoteName in server.enabledTools } -> ApiScopeToggle.ON
-                    else -> ApiScopeToggle.OFF
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(
-                            text = "All tools ($enabledCount/${state.tools.size})",
-                            color = Color(0xFFB0BEC5),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            text = ToolTokenEstimator.formatSectionCost(serverCost),
-                            color = if (serverCost.tokens > 0) Color(0xFF90CAF9) else Color(0xFF9E9E9E),
-                            fontSize = 11.sp,
+            if (isConnected && totalToolsCount > 0) {
+                if (!isFilteredSubset) {
+                    val enabledCount = state.tools.count { it.remoteName in server.enabledTools }
+                    val serverCost = remember(server, state) {
+                        ToolTokenEstimator.mcpServerEnabledCost(server, state)
+                    }
+                    val allMode = when {
+                        state.tools.all { server.toolMode(it.remoteName) == ApiScopeToggle.API } -> ApiScopeToggle.API
+                        state.tools.all { it.remoteName in server.enabledTools } -> ApiScopeToggle.ON
+                        else -> ApiScopeToggle.OFF
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "All tools ($enabledCount/$totalToolsCount)",
+                                color = Color(0xFFB0BEC5),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = ToolTokenEstimator.formatSectionCost(serverCost),
+                                color = if (serverCost.tokens > 0) Color(0xFF90CAF9) else Color(0xFF9E9E9E),
+                                fontSize = 11.sp,
+                            )
+                        }
+                        ApiScopeSwitch(
+                            value = allMode,
+                            onValueChange = onToggleAllToolsMode,
+                            showThreeState = hasWebApiEndpoints,
+                            enabled = toolsSupported,
                         )
                     }
-                    ApiScopeSwitch(
-                        value = allMode,
-                        onValueChange = onToggleAllToolsMode,
-                        showThreeState = hasWebApiEndpoints,
-                        enabled = toolsSupported,
+                } else {
+                    Text(
+                        text = "Showing ${toolsToShow.size} of $totalToolsCount matching tools",
+                        color = Color(0xFF90CAF9),
+                        fontSize = 11.sp,
                     )
                 }
             }
             AnimatedVisibility(visible = expanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = server.url,
-                        color = Color(0xFFB0BEC5),
-                        fontSize = 12.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val statusNote = buildStatusNote(state, blockedByWebAccess)
-                    if (statusNote != null) {
+                    if (!isFilteredSubset) {
                         Text(
-                            text = statusNote,
-                            color = Color(0xFFFFB74D),
+                            text = server.url,
+                            color = Color(0xFFB0BEC5),
                             fontSize = 12.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val actionLabel = when (state.status) {
-                            McpConnectionStatus.CONNECTED -> "Disconnect"
-                            McpConnectionStatus.CONNECTING -> "Connecting…"
-                            McpConnectionStatus.ERROR -> "Retry"
-                            McpConnectionStatus.DISCONNECTED -> "Connect"
-                        }
-                        TextButton(
-                            onClick = if (isConnected) onDisconnect else onConnect,
-                            enabled = state.status != McpConnectionStatus.CONNECTING,
-                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-                        ) {
+                        val statusNote = buildStatusNote(state, blockedByWebAccess)
+                        if (statusNote != null) {
                             Text(
-                                text = actionLabel,
-                                color = if (state.status == McpConnectionStatus.CONNECTING) {
-                                    Color(0xFF9E9E9E)
-                                } else {
-                                    Color(0xFF64B5F6)
-                                },
-                                fontWeight = FontWeight.SemiBold,
+                                text = statusNote,
+                                color = Color(0xFFFFB74D),
+                                fontSize = 12.sp,
                             )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val actionLabel = when (state.status) {
+                                McpConnectionStatus.CONNECTED -> "Disconnect"
+                                McpConnectionStatus.CONNECTING -> "Connecting…"
+                                McpConnectionStatus.ERROR -> "Retry"
+                                McpConnectionStatus.DISCONNECTED -> "Connect"
+                            }
+                            TextButton(
+                                onClick = if (isConnected) onDisconnect else onConnect,
+                                enabled = state.status != McpConnectionStatus.CONNECTING,
+                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = actionLabel,
+                                    color = if (state.status == McpConnectionStatus.CONNECTING) {
+                                        Color(0xFF9E9E9E)
+                                    } else {
+                                        Color(0xFF64B5F6)
+                                    },
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                     }
                     if (isConnected) {
                         HorizontalDivider(color = Color(0xFF2B3038))
-                        if (state.tools.isEmpty()) {
+                        if (totalToolsCount == 0) {
                             Text(
                                 text = "Connected. No tools exposed by this server.",
                                 color = Color(0xFF9E9E9E),
                                 fontSize = 12.sp,
                             )
                         } else {
-                            state.tools.forEach { tool ->
+                            toolsToShow.forEach { tool ->
                                 McpToolRow(
                                     tool = tool,
                                     mode = server.toolMode(tool.remoteName),
                                     showThreeState = hasWebApiEndpoints,
                                     enabled = toolsSupported,
+                                    showDescription = isSearching,
                                     onModeChange = { mode -> onToggleToolMode(tool.remoteName, mode) },
                                     onInfo = { onShowToolInfo(tool) },
                                 )
@@ -472,6 +517,7 @@ private fun McpToolRow(
     mode: ApiScopeToggle,
     showThreeState: Boolean,
     enabled: Boolean,
+    showDescription: Boolean = false,
     onModeChange: (ApiScopeToggle) -> Unit,
     onInfo: () -> Unit,
 ) {
@@ -485,25 +531,37 @@ private fun McpToolRow(
             .padding(start = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = label,
-                color = Color.White,
-                fontWeight = FontWeight.Medium,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            IconButton(onClick = onInfo, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    imageVector = Icons.Filled.Info,
-                    contentDescription = "About $label",
-                    tint = Color(0xFF64B5F6),
-                    modifier = Modifier.size(18.dp),
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = label,
+                    color = Color.White,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                IconButton(onClick = onInfo, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = Icons.Filled.Info,
+                        contentDescription = "About $label",
+                        tint = Color(0xFF64B5F6),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            if (showDescription && tool.description.isNotBlank()) {
+                Text(
+                    text = tool.description,
+                    color = Color(0xFF9E9E9E),
+                    fontSize = 11.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(bottom = 4.dp),
                 )
             }
         }

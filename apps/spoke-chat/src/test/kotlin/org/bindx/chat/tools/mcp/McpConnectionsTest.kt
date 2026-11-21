@@ -1399,4 +1399,44 @@ class McpConnectionsTest {
         assertTrue(manager.offeredTools(masterEnabled = true, webAccess = false, localModel = true).isEmpty())
         assertEquals(2, manager.offeredTools(masterEnabled = true, webAccess = false, localModel = false).size)
     }
+
+    @Test
+    fun discoveredToolsAreSortedAlphabeticallyCaseInsensitively() {
+        val prefs = InMemorySharedPreferences()
+        val client = McpJsonRpcClient { _, _, jsonBody ->
+            val method = JSONObject(jsonBody).getString("method")
+            when (method) {
+                "initialize" -> """{"protocolVersion":"2025-03-26","capabilities":{"tools":{}}}"""
+                "notifications/initialized" -> ""
+                "tools/list" -> """{"tools":[
+                    {"name":"zeta_tool","description":"Zeta","inputSchema":{"type":"object"}},
+                    {"name":"Beta_tool","description":"Beta upper","inputSchema":{"type":"object"}},
+                    {"name":"alpha_tool","description":"Alpha","inputSchema":{"type":"object"}},
+                    {"name":"beta_tool","description":"Beta lower","inputSchema":{"type":"object"}}
+                ]}"""
+                else -> error("unexpected method $method")
+            }.let { McpHttpResponse(200, "application/json", null, null, """{"jsonrpc":"2.0","id":1,"result":$it}""") }
+        }
+        val manager = McpManager(prefs, client)
+        val server = manager.addServer("Zed Server", "http://127.0.0.1:8080/mcp").getOrThrow()
+        runBlocking {
+            assertTrue(manager.connect(server.id, webAccess = false).isSuccess)
+        }
+
+        val expectedOrder = listOf("alpha_tool", "Beta_tool", "beta_tool", "zeta_tool")
+        assertEquals(expectedOrder, manager.stateOf(server.id).tools.map { it.remoteName })
+
+        manager.toggleAllTools(server.id, enabled = true)
+        assertEquals(
+            expectedOrder.map { "$it · Zed Server" },
+            manager.offeredTools(masterEnabled = true, webAccess = false).map { it.title },
+        )
+
+        val renamed = manager.updateServer(server.id, "Alpha Server", "http://127.0.0.1:8080/mcp").getOrThrow()
+        assertEquals(expectedOrder, manager.stateOf(renamed.id).tools.map { it.remoteName })
+        assertEquals(
+            expectedOrder.map { "$it · Alpha Server" },
+            manager.offeredTools(masterEnabled = true, webAccess = false).map { it.title },
+        )
+    }
 }

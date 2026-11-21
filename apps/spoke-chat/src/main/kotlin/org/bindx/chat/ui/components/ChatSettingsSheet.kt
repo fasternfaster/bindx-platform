@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,6 +56,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -142,16 +144,47 @@ internal fun ChatSettingsSheet(
     onToggleAllMcpToolsMode: (String, ApiScopeToggle) -> Unit = { s, m -> onToggleAllMcpTools(s, m.isEnabled()) },
     onDismiss: () -> Unit,
 ) {
-    BackHandler(onBack = onDismiss)
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val searchFocusRequester = remember { FocusRequester() }
+    val trimmedSearch = searchQuery.trim()
+    val isSearching = trimmedSearch.isNotEmpty()
+    LaunchedEffect(searchOpen) {
+        if (searchOpen) {
+            searchFocusRequester.requestFocus()
+        }
+    }
+    BackHandler(
+        onBack = {
+            if (searchQuery.isNotEmpty() || searchOpen) {
+                searchQuery = ""
+                searchOpen = false
+            } else {
+                onDismiss()
+            }
+        },
+    )
     var tab by rememberSaveable { mutableStateOf(0) }
     val scroll = rememberScrollState()
-    LaunchedEffect(tab) { scroll.scrollTo(0) }
-    val toolsBadgeCount = remember(toolSettings, mcpServers, mcpStates) {
-        ToolTokenEstimator.countEnabledTools(toolSettings, mcpServers, mcpStates)
+    LaunchedEffect(tab, trimmedSearch) { scroll.scrollTo(0) }
+    val toolsBadgeCount = ToolTokenEstimator.countEnabledTools(toolSettings, mcpServers, mcpStates)
+    val skillsBadgeCount = ToolTokenEstimator.countEnabledSkills(skills, skillsMaster)
+    val displayMatches = remember(trimmedSearch) {
+        if (isSearching) SettingsSearch.matchDisplay(trimmedSearch) else null
     }
-    val skillsBadgeCount = remember(skills, skillsMaster) {
-        ToolTokenEstimator.countEnabledSkills(skills, skillsMaster)
+    val chatMatches = remember(trimmedSearch, personaPresets, systemPrompt) {
+        if (isSearching) SettingsSearch.matchChat(trimmedSearch, personaPresets, systemPrompt) else null
     }
+    val toolsMatches = remember(trimmedSearch, toolSettings, mcpServers, mcpStates) {
+        if (isSearching) SettingsSearch.matchTools(trimmedSearch, toolSettings, mcpServers, mcpStates) else null
+    }
+    val skillsMatches = remember(trimmedSearch, skills) {
+        if (isSearching) SettingsSearch.matchSkills(trimmedSearch, skills) else null
+    }
+    val totalMatches = (displayMatches?.count ?: 0) +
+        (chatMatches?.count ?: 0) +
+        (toolsMatches?.count ?: 0) +
+        (skillsMatches?.count ?: 0)
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
@@ -178,42 +211,75 @@ internal fun ChatSettingsSheet(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
+                IconButton(
+                    onClick = {
+                        if (searchOpen) {
+                            searchQuery = ""
+                            searchOpen = false
+                        } else {
+                            searchOpen = true
+                        }
+                    },
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = if (searchOpen) "Close settings search" else "Search settings",
+                        tint = if (searchOpen) Color(0xFF80D8FF) else Color(0xFFB0BEC5),
+                    )
+                }
                 TextButton(onClick = onDismiss) {
                     Text("Back", color = Color(0xFFB0BEC5), fontWeight = FontWeight.SemiBold)
                 }
             }
-            TabRow(
-                selectedTabIndex = tab,
-                containerColor = Color(0xFF121212),
-                contentColor = Color.White,
-                indicator = { positions ->
-                    if (tab < positions.size) {
-                        TabRowDefaults.SecondaryIndicator(
-                            Modifier.tabIndicatorOffset(positions[tab]),
-                            color = Color(0xFF64B5F6),
-                        )
-                    }
-                },
-                divider = { HorizontalDivider(color = Color(0xFF333333)) },
-            ) {
-                SETTINGS_TABS.forEachIndexed { index, label ->
-                    val badgeCount = when (index) {
-                        2 -> toolsBadgeCount
-                        3 -> skillsBadgeCount
-                        else -> null
-                    }
-                    Tab(
-                        selected = tab == index,
-                        onClick = { tab = index },
-                        text = {
+            AnimatedVisibility(visible = searchOpen) {
+                SettingsSearchBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    focusRequester = searchFocusRequester,
+                    onClose = {
+                        searchQuery = ""
+                        searchOpen = false
+                    },
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                )
+            }
+            if (!isSearching) {
+                TabRow(
+                    selectedTabIndex = tab,
+                    containerColor = Color(0xFF121212),
+                    contentColor = Color.White,
+                    indicator = { positions ->
+                        if (tab < positions.size) {
+                            TabRowDefaults.SecondaryIndicator(
+                                Modifier.tabIndicatorOffset(positions[tab]),
+                                color = Color(0xFF64B5F6),
+                            )
+                        }
+                    },
+                    divider = { HorizontalDivider(color = Color(0xFF333333)) },
+                ) {
+                    SETTINGS_TABS.forEachIndexed { index, label ->
+                        val badgeCount = when (index) {
+                            2 -> toolsBadgeCount
+                            3 -> skillsBadgeCount
+                            else -> null
+                        }
+                        Tab(
+                            selected = tab == index,
+                            onClick = { tab = index },
+                            selectedContentColor = Color.White,
+                            unselectedContentColor = Color(0xFF9E9E9E),
+                        ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Text(
                                     label,
                                     fontWeight = if (tab == index) FontWeight.SemiBold else FontWeight.Normal,
                                     maxLines = 1,
+                                    softWrap = false,
                                 )
                                 if (badgeCount != null) {
                                     Surface(
@@ -225,17 +291,18 @@ internal fun ChatSettingsSheet(
                                             color = if (badgeCount > 0) Color(0xFF80D8FF) else Color(0xFF9E9E9E),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                             maxLines = 1,
+                                            softWrap = false,
                                         )
                                     }
                                 }
                             }
-                        },
-                        selectedContentColor = Color.White,
-                        unselectedContentColor = Color(0xFF9E9E9E),
-                    )
+                        }
+                    }
                 }
+            } else {
+                HorizontalDivider(color = Color(0xFF333333))
             }
             Column(
                 modifier = Modifier
@@ -244,75 +311,131 @@ internal fun ChatSettingsSheet(
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                when (tab) {
-                    0 -> DisplaySettings(
-                        showMetrics = showMetrics,
-                        onShowMetricsChange = onShowMetricsChange,
-                        backgroundAnimations = backgroundAnimations,
-                        onBackgroundAnimationsChange = onBackgroundAnimationsChange,
-                        warnCloudSpeechFallback = warnCloudSpeechFallback,
-                        onWarnCloudSpeechFallbackChange = onWarnCloudSpeechFallbackChange,
-                    )
-                    1 -> ChatBehaviorSettings(
-                        autoCompress = autoCompress,
-                        onAutoCompressChange = onAutoCompressChange,
-                        compactionPrompt = compactionPrompt,
-                        onCompactionPromptChange = onCompactionPromptChange,
-                        preservedSteps = preservedSteps,
-                        onPreservedStepsChange = onPreservedStepsChange,
-                        includeTime = includeTime,
-                        onIncludeTimeChange = onIncludeTimeChange,
-                        verboseTranscript = verboseTranscript,
-                        onVerboseTranscriptChange = onVerboseTranscriptChange,
-                        expandThinking = expandThinking,
-                        onExpandThinkingChange = onExpandThinkingChange,
-                        hasWebApiEndpoints = hasWebApiEndpoints,
-                        systemPrompt = systemPrompt,
-                        onSystemPromptChange = onSystemPromptChange,
-                        personaPresets = personaPresets,
-                        onAddPersona = onAddPersona,
-                        onUpdatePersona = onUpdatePersona,
-                        onDeletePersona = onDeletePersona,
-                    )
-                    2 -> ToolsSettingsSection(
-                        settings = toolSettings,
-                        onSettingsChange = onToolSettingsChange,
-                        toolsSupported = toolsSupported,
-                        toolsUnsupportedReason = toolsUnsupportedReason,
-                        onReadRememberedFacts = onReadRememberedFacts,
-                        onWriteRememberedFacts = onWriteRememberedFacts,
-                        onChooseWorkspace = onChooseWorkspace,
-                        onClearWorkspace = onClearWorkspace,
-                        modelLoaded = modelLoaded,
-                        contextTokens = contextTokens,
-                        localModel = localModel,
-                        factsInPrompt = factsInPrompt,
-                        pictures = pictures,
-                        documentsInChat = documentsInChat,
-                        mcpServers = mcpServers,
-                        mcpStates = mcpStates,
-                        onAddMcpServer = onAddMcpServer,
-                        onUpdateMcpServer = onUpdateMcpServer,
-                        onRemoveMcpServer = onRemoveMcpServer,
-                        onConnectMcpServer = onConnectMcpServer,
-                        onDisconnectMcpServer = onDisconnectMcpServer,
-                        onToggleMcpTool = onToggleMcpTool,
-                        onToggleAllMcpTools = onToggleAllMcpTools,
-                        hasWebApiEndpoints = hasWebApiEndpoints,
-                        onToggleMcpToolMode = onToggleMcpToolMode,
-                        onToggleAllMcpToolsMode = onToggleAllMcpToolsMode,
-                    )
-                    else -> SkillsSettingsSection(
-                        skills = skills,
-                        skillsMaster = skillsMaster,
-                        onSkillsMasterChange = onSkillsMasterChange,
-                        toolsMasterOn = toolSettings.master,
-                        onToggleSkill = onToggleSkill,
-                        onAddSkill = onAddSkill,
-                        onEditSkill = onEditSkill,
-                        onImportFolderSkills = onImportFolderSkills,
-                        onRemoveSkill = onRemoveSkill,
-                    )
+                if (isSearching && totalMatches == 0) {
+                    Surface(
+                        color = Color(0xFF1B1E23),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, Color(0xFF2B3038)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "No settings match \"$trimmedSearch\".",
+                                color = Color(0xFFB0BEC5),
+                                fontSize = 14.sp,
+                            )
+                            TextButton(
+                                onClick = { searchQuery = "" },
+                                contentPadding = PaddingValues(0.dp),
+                            ) {
+                                Text(
+                                    text = "Clear search",
+                                    color = Color(0xFF64B5F6),
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    if (isSearching) {
+                        Text(
+                            text = "$totalMatches ${if (totalMatches == 1) "match" else "matches"}",
+                            color = Color(0xFF9E9E9E),
+                            fontSize = 12.sp,
+                        )
+                    }
+                    val showDisplay = if (isSearching) displayMatches?.any == true else tab == 0
+                    val showChat = if (isSearching) chatMatches?.any == true else tab == 1
+                    val showTools = if (isSearching) toolsMatches?.any == true else tab == 2
+                    val showSkills = if (isSearching) skillsMatches?.any == true else tab == 3
+
+                    if (showDisplay) {
+                        if (isSearching) SettingsSearchGroupHeader("Display")
+                        DisplaySettings(
+                            showMetrics = showMetrics,
+                            onShowMetricsChange = onShowMetricsChange,
+                            backgroundAnimations = backgroundAnimations,
+                            onBackgroundAnimationsChange = onBackgroundAnimationsChange,
+                            warnCloudSpeechFallback = warnCloudSpeechFallback,
+                            onWarnCloudSpeechFallbackChange = onWarnCloudSpeechFallbackChange,
+                            searchQuery = trimmedSearch,
+                        )
+                    }
+                    if (showChat) {
+                        if (isSearching) SettingsSearchGroupHeader("Chat")
+                        ChatBehaviorSettings(
+                            autoCompress = autoCompress,
+                            onAutoCompressChange = onAutoCompressChange,
+                            compactionPrompt = compactionPrompt,
+                            onCompactionPromptChange = onCompactionPromptChange,
+                            preservedSteps = preservedSteps,
+                            onPreservedStepsChange = onPreservedStepsChange,
+                            includeTime = includeTime,
+                            onIncludeTimeChange = onIncludeTimeChange,
+                            verboseTranscript = verboseTranscript,
+                            onVerboseTranscriptChange = onVerboseTranscriptChange,
+                            expandThinking = expandThinking,
+                            onExpandThinkingChange = onExpandThinkingChange,
+                            hasWebApiEndpoints = hasWebApiEndpoints,
+                            systemPrompt = systemPrompt,
+                            onSystemPromptChange = onSystemPromptChange,
+                            personaPresets = personaPresets,
+                            onAddPersona = onAddPersona,
+                            onUpdatePersona = onUpdatePersona,
+                            onDeletePersona = onDeletePersona,
+                            searchQuery = trimmedSearch,
+                        )
+                    }
+                    if (showTools) {
+                        if (isSearching) SettingsSearchGroupHeader("Tools")
+                        ToolsSettingsSection(
+                            settings = toolSettings,
+                            onSettingsChange = onToolSettingsChange,
+                            toolsSupported = toolsSupported,
+                            toolsUnsupportedReason = toolsUnsupportedReason,
+                            onReadRememberedFacts = onReadRememberedFacts,
+                            onWriteRememberedFacts = onWriteRememberedFacts,
+                            onChooseWorkspace = onChooseWorkspace,
+                            onClearWorkspace = onClearWorkspace,
+                            modelLoaded = modelLoaded,
+                            contextTokens = contextTokens,
+                            localModel = localModel,
+                            factsInPrompt = factsInPrompt,
+                            pictures = pictures,
+                            documentsInChat = documentsInChat,
+                            mcpServers = mcpServers,
+                            mcpStates = mcpStates,
+                            onAddMcpServer = onAddMcpServer,
+                            onUpdateMcpServer = onUpdateMcpServer,
+                            onRemoveMcpServer = onRemoveMcpServer,
+                            onConnectMcpServer = onConnectMcpServer,
+                            onDisconnectMcpServer = onDisconnectMcpServer,
+                            onToggleMcpTool = onToggleMcpTool,
+                            onToggleAllMcpTools = onToggleAllMcpTools,
+                            hasWebApiEndpoints = hasWebApiEndpoints,
+                            onToggleMcpToolMode = onToggleMcpToolMode,
+                            onToggleAllMcpToolsMode = onToggleAllMcpToolsMode,
+                            searchQuery = trimmedSearch,
+                        )
+                    }
+                    if (showSkills) {
+                        if (isSearching) SettingsSearchGroupHeader("Skills")
+                        SkillsSettingsSection(
+                            skills = skills,
+                            skillsMaster = skillsMaster,
+                            onSkillsMasterChange = onSkillsMasterChange,
+                            toolsMasterOn = toolSettings.master,
+                            onToggleSkill = onToggleSkill,
+                            onAddSkill = onAddSkill,
+                            onEditSkill = onEditSkill,
+                            onImportFolderSkills = onImportFolderSkills,
+                            onRemoveSkill = onRemoveSkill,
+                            searchQuery = trimmedSearch,
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
             }
@@ -328,25 +451,36 @@ private fun DisplaySettings(
     onBackgroundAnimationsChange: (Boolean) -> Unit,
     warnCloudSpeechFallback: Boolean,
     onWarnCloudSpeechFallbackChange: (Boolean) -> Unit,
+    searchQuery: String = "",
 ) {
-    SwitchRow(
-        title = "Show Performance Metrics",
-        subtitle = "Display response latency (ms/s) and generation speed (t/s) below responses.",
-        checked = showMetrics,
-        onCheckedChange = onShowMetricsChange,
-    )
-    SwitchRow(
-        title = "Background animations",
-        subtitle = null,
-        checked = backgroundAnimations,
-        onCheckedChange = onBackgroundAnimationsChange,
-    )
-    SwitchRow(
-        title = "Warn on Cloud Speech Fallback",
-        subtitle = "Prompt for privacy confirmation when audio recording/TTS falls back to device cloud services.",
-        checked = warnCloudSpeechFallback,
-        onCheckedChange = onWarnCloudSpeechFallbackChange,
-    )
+    val trimmedQuery = searchQuery.trim()
+    val isSearching = trimmedQuery.isNotEmpty()
+    val matches = remember(trimmedQuery) { SettingsSearch.matchDisplay(trimmedQuery) }
+
+    if (!isSearching || matches.showMetrics) {
+        SwitchRow(
+            title = "Show Performance Metrics",
+            subtitle = "Display response latency (ms/s) and generation speed (t/s) below responses.",
+            checked = showMetrics,
+            onCheckedChange = onShowMetricsChange,
+        )
+    }
+    if (!isSearching || matches.backgroundAnimations) {
+        SwitchRow(
+            title = "Background animations",
+            subtitle = null,
+            checked = backgroundAnimations,
+            onCheckedChange = onBackgroundAnimationsChange,
+        )
+    }
+    if (!isSearching || matches.warnCloudSpeechFallback) {
+        SwitchRow(
+            title = "Warn on Cloud Speech Fallback",
+            subtitle = "Prompt for privacy confirmation when audio recording/TTS falls back to device cloud services.",
+            checked = warnCloudSpeechFallback,
+            onCheckedChange = onWarnCloudSpeechFallbackChange,
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -371,203 +505,248 @@ private fun ChatBehaviorSettings(
     onAddPersona: (String, String) -> Unit,
     onUpdatePersona: (String, String, String) -> Unit,
     onDeletePersona: (String) -> Unit,
+    searchQuery: String = "",
 ) {
+    val trimmedQuery = searchQuery.trim()
+    val isSearching = trimmedQuery.isNotEmpty()
+    val matches = remember(trimmedQuery, personaPresets, systemPrompt) {
+        SettingsSearch.matchChat(trimmedQuery, personaPresets, systemPrompt)
+    }
     var contextExpanded by rememberSaveable { mutableStateOf(false) }
     var toolExecutionExpanded by rememberSaveable { mutableStateOf(false) }
     var personaExpanded by rememberSaveable { mutableStateOf(false) }
+    var searchContextExpanded by remember(trimmedQuery) { mutableStateOf(true) }
+    var searchToolExecutionExpanded by remember(trimmedQuery) { mutableStateOf(true) }
+    var searchPersonaExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     var editingPersona by remember { mutableStateOf<PersonaPreset?>(null) }
     var addingPersona by remember { mutableStateOf(false) }
 
-    CollapsibleSettingsSection(
-        title = "Context",
-        expanded = contextExpanded,
-        onToggle = { contextExpanded = !contextExpanded },
-    ) {
-        SwitchRow(
-            title = "Auto-Compress Context",
-            subtitle = "Automatically compacts historical turns into a memory anchor when approaching context limits.",
-            checked = autoCompress,
-            onCheckedChange = onAutoCompressChange,
-        )
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text("Compaction prompt", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-            Text(
-                "One prompt for this app. A blank value uses the standard prompt when compacting.",
-                color = Color.Gray,
-                fontSize = 12.sp,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            val promptEntry = rememberMultiLineEntry(
-                maxLines = 8,
-                minHeight = 90.dp,
-                maxHeight = 150.dp,
-                shape = OutlinedTextFieldDefaults.shape,
-                focusedBorderColor = Color(0xFF4285F4),
-                unfocusedBorderColor = Color(0xFF444444),
-            )
-            OutlinedTextField(
-                value = compactionPrompt,
-                onValueChange = onCompactionPromptChange,
-                modifier = Modifier.fillMaxWidth().then(promptEntry.modifier),
-                interactionSource = promptEntry.interactionSource,
-                maxLines = promptEntry.fieldMaxLines,
-                placeholder = { Text(CompactionSplit.DEFAULT_PROMPT) },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = Color.Transparent,
-                    unfocusedBorderColor = Color.Transparent,
-                ),
-            )
+    if (!isSearching || matches.contextAny) {
+        CollapsibleSettingsSection(
+            title = "Context",
+            expanded = if (isSearching) searchContextExpanded else contextExpanded,
+            onToggle = {
+                if (isSearching) {
+                    searchContextExpanded = !searchContextExpanded
+                } else {
+                    contextExpanded = !contextExpanded
+                }
+            },
+        ) {
+            if (!isSearching || matches.autoCompress) {
+                SwitchRow(
+                    title = "Auto-Compress Context",
+                    subtitle = "Automatically compacts historical turns into a memory anchor when approaching context limits.",
+                    checked = autoCompress,
+                    onCheckedChange = onAutoCompressChange,
+                )
+            }
+            if (!isSearching || matches.compactionPrompt) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text("Compaction prompt", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    Text(
+                        "One prompt for this app. A blank value uses the standard prompt when compacting.",
+                        color = Color.Gray,
+                        fontSize = 12.sp,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val promptEntry = rememberMultiLineEntry(
+                        maxLines = 8,
+                        minHeight = 90.dp,
+                        maxHeight = 150.dp,
+                        shape = OutlinedTextFieldDefaults.shape,
+                        focusedBorderColor = Color(0xFF4285F4),
+                        unfocusedBorderColor = Color(0xFF444444),
+                    )
+                    OutlinedTextField(
+                        value = compactionPrompt,
+                        onValueChange = onCompactionPromptChange,
+                        modifier = Modifier.fillMaxWidth().then(promptEntry.modifier),
+                        interactionSource = promptEntry.interactionSource,
+                        maxLines = promptEntry.fieldMaxLines,
+                        placeholder = { Text(CompactionSplit.DEFAULT_PROMPT) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
+                        ),
+                    )
+                }
+            }
+            if (!isSearching || matches.preservedSteps) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text("Preserved steps", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    Text(
+                        "Recent messages left verbatim under the anchor, from 0 to 32. The unanswered user turn is kept either way.",
+                        color = Color.Gray,
+                        fontSize = 12.sp,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    var stepsText by remember(preservedSteps) { mutableStateOf(preservedSteps.toString()) }
+                    OutlinedTextField(
+                        value = stepsText,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }
+                            if (digits.isEmpty()) {
+                                stepsText = ""
+                            } else {
+                                val parsed = CompactionSplit.parsePreserved(digits)
+                                if (parsed != null) {
+                                    stepsText = parsed.toString()
+                                    if (parsed != preservedSteps) onPreservedStepsChange(parsed)
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        placeholder = { Text("0") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = Color(0xFF4285F4),
+                            unfocusedBorderColor = Color(0xFF444444),
+                        ),
+                    )
+                }
+            }
         }
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text("Preserved steps", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-            Text(
-                "Recent messages left verbatim under the anchor, from 0 to 32. The unanswered user turn is kept either way.",
-                color = Color.Gray,
-                fontSize = 12.sp,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            var stepsText by remember(preservedSteps) { mutableStateOf(preservedSteps.toString()) }
-            OutlinedTextField(
-                value = stepsText,
-                onValueChange = { raw ->
-                    val digits = raw.filter { it.isDigit() }
-                    if (digits.isEmpty()) {
-                        stepsText = ""
-                    } else {
-                        val parsed = CompactionSplit.parsePreserved(digits)
-                        if (parsed != null) {
-                            stepsText = parsed.toString()
-                            if (parsed != preservedSteps) onPreservedStepsChange(parsed)
+    }
+
+    if (!isSearching || matches.toolExecutionAny) {
+        CollapsibleSettingsSection(
+            title = "Tool Execution",
+            expanded = if (isSearching) searchToolExecutionExpanded else toolExecutionExpanded,
+            onToggle = {
+                if (isSearching) {
+                    searchToolExecutionExpanded = !searchToolExecutionExpanded
+                } else {
+                    toolExecutionExpanded = !toolExecutionExpanded
+                }
+            },
+        ) {
+            if (!isSearching || matches.verboseTranscript) {
+                LocalScopeSwitchRow(
+                    title = "Verbose transcript",
+                    subtitle = "Shows each thought and tool step. Off keeps a short Working line and the answer.",
+                    value = verboseTranscript,
+                    onValueChange = onVerboseTranscriptChange,
+                    showThreeState = hasWebApiEndpoints,
+                )
+            }
+            if (!isSearching || matches.expandThinking) {
+                LocalScopeSwitchRow(
+                    title = "Expand thinking",
+                    subtitle = "Opens each thought and leaves it open. Off shows a short line until you open it.",
+                    value = expandThinking,
+                    onValueChange = onExpandThinkingChange,
+                    showThreeState = hasWebApiEndpoints,
+                )
+            }
+        }
+    }
+
+    if (!isSearching || matches.includeTime) {
+        SwitchRow(
+            title = "Include time",
+            subtitle = "Puts the device time at the end of each message the model sees. A later message shows that time moved.",
+            checked = includeTime,
+            onCheckedChange = onIncludeTimeChange,
+        )
+    }
+    val activePersona = personaPresets.firstOrNull { it.prompt.trim() == systemPrompt.trim() }
+    if (!isSearching || matches.persona) {
+        CollapsibleSettingsSection(
+            title = "Persona",
+            expanded = if (isSearching) searchPersonaExpanded else personaExpanded,
+            onToggle = {
+                if (isSearching) {
+                    searchPersonaExpanded = !searchPersonaExpanded
+                } else {
+                    personaExpanded = !personaExpanded
+                }
+            },
+            summary = activePersona?.name ?: "Custom",
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Presets", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (activePersona != null) {
+                        TextButton(
+                            onClick = { editingPersona = activePersona },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text("Edit", color = Color(0xFFB0BEC5), fontSize = 13.sp)
                         }
                     }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                placeholder = { Text("0") },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = Color(0xFF4285F4),
-                    unfocusedBorderColor = Color(0xFF444444),
-                ),
-            )
-        }
-    }
-
-    CollapsibleSettingsSection(
-        title = "Tool Execution",
-        expanded = toolExecutionExpanded,
-        onToggle = { toolExecutionExpanded = !toolExecutionExpanded },
-    ) {
-        LocalScopeSwitchRow(
-            title = "Verbose transcript",
-            subtitle = "Shows each thought and tool step. Off keeps a short Working line and the answer.",
-            value = verboseTranscript,
-            onValueChange = onVerboseTranscriptChange,
-            showThreeState = hasWebApiEndpoints,
-        )
-        LocalScopeSwitchRow(
-            title = "Expand thinking",
-            subtitle = "Opens each thought and leaves it open. Off shows a short line until you open it.",
-            value = expandThinking,
-            onValueChange = onExpandThinkingChange,
-            showThreeState = hasWebApiEndpoints,
-        )
-    }
-
-    SwitchRow(
-        title = "Include time",
-        subtitle = "Puts the device time at the end of each message the model sees. A later message shows that time moved.",
-        checked = includeTime,
-        onCheckedChange = onIncludeTimeChange,
-    )
-    val activePersona = personaPresets.firstOrNull { it.prompt.trim() == systemPrompt.trim() }
-    CollapsibleSettingsSection(
-        title = "Persona",
-        expanded = personaExpanded,
-        onToggle = { personaExpanded = !personaExpanded },
-        summary = activePersona?.name ?: "Custom",
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Presets", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (activePersona != null) {
                     TextButton(
-                        onClick = { editingPersona = activePersona },
+                        onClick = { addingPersona = true },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     ) {
-                        Text("Edit", color = Color(0xFFB0BEC5), fontSize = 13.sp)
+                        Text("+ Add", color = Color(0xFF64B5F6), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
-                TextButton(
-                    onClick = { addingPersona = true },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+            }
+            if (personaPresets.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("+ Add", color = Color(0xFF64B5F6), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-        if (personaPresets.isNotEmpty()) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                personaPresets.forEach { preset ->
-                    val selected = preset.id == activePersona?.id
-                    Surface(
-                        color = if (selected) Color(0xFF1E3A5F) else Color(0xFF1F2329),
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) Color(0xFF64B5F6) else Color(0xFF444444),
-                        ),
-                        modifier = Modifier.clickable { onSystemPromptChange(preset.prompt) },
-                    ) {
-                        Text(
-                            text = preset.name,
-                            color = if (selected) Color(0xFF90CAF9) else Color(0xFFE0E0E0),
-                            fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
+                    personaPresets.forEach { preset ->
+                        val selected = preset.id == activePersona?.id
+                        Surface(
+                            color = if (selected) Color(0xFF1E3A5F) else Color(0xFF1F2329),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) Color(0xFF64B5F6) else Color(0xFF444444),
+                            ),
+                            modifier = Modifier.clickable { onSystemPromptChange(preset.prompt) },
+                        ) {
+                            Text(
+                                text = preset.name,
+                                color = if (selected) Color(0xFF90CAF9) else Color(0xFFE0E0E0),
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
                     }
                 }
             }
-        }
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text("Custom System Instructions", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-            Text("Persona and rules applied to every inference turn.", color = Color.Gray, fontSize = 12.sp)
-            Spacer(modifier = Modifier.height(8.dp))
-            val entry = rememberMultiLineEntry(
-                maxLines = 8,
-                minHeight = 90.dp,
-                maxHeight = 150.dp,
-                shape = OutlinedTextFieldDefaults.shape,
-                focusedBorderColor = Color(0xFF4285F4),
-                unfocusedBorderColor = Color(0xFF444444),
-            )
-            OutlinedTextField(
-                value = systemPrompt,
-                onValueChange = onSystemPromptChange,
-                modifier = Modifier.fillMaxWidth().then(entry.modifier),
-                interactionSource = entry.interactionSource,
-                maxLines = entry.fieldMaxLines,
-                placeholder = { Text("E.g. You are a helpful, concise AI assistant...") },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = Color.Transparent,
-                    unfocusedBorderColor = Color.Transparent,
-                ),
-            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text("Custom System Instructions", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                Text("Persona and rules applied to every inference turn.", color = Color.Gray, fontSize = 12.sp)
+                Spacer(modifier = Modifier.height(8.dp))
+                val entry = rememberMultiLineEntry(
+                    maxLines = 8,
+                    minHeight = 90.dp,
+                    maxHeight = 150.dp,
+                    shape = OutlinedTextFieldDefaults.shape,
+                    focusedBorderColor = Color(0xFF4285F4),
+                    unfocusedBorderColor = Color(0xFF444444),
+                )
+                OutlinedTextField(
+                    value = systemPrompt,
+                    onValueChange = onSystemPromptChange,
+                    modifier = Modifier.fillMaxWidth().then(entry.modifier),
+                    interactionSource = entry.interactionSource,
+                    maxLines = entry.fieldMaxLines,
+                    placeholder = { Text("E.g. You are a helpful, concise AI assistant...") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                    ),
+                )
+            }
         }
     }
 

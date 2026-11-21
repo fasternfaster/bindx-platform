@@ -1,6 +1,7 @@
 package org.bindx.chat.tools.mcp
 
 import android.content.SharedPreferences
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -516,8 +517,9 @@ internal class McpManager(
         leavesPhone: Boolean,
     ): List<McpBoundTool> {
         val reserved = collectReservedFunctionsLocked(excludeServerId = server.id)
-        val bound = ArrayList<McpBoundTool>(discovered.size)
-        for (tool in discovered) {
+        val sortedDiscovered = discovered.sortedWith(DISCOVERED_TOOL_COMPARATOR)
+        val bound = ArrayList<McpBoundTool>(sortedDiscovered.size)
+        for (tool in sortedDiscovered) {
             val fn = allocateFunctionName(server.name, tool.remoteName, reserved)
             reserved.add(fn.lowercase())
             bound.add(
@@ -566,6 +568,17 @@ internal class McpManager(
     companion object {
         private const val MAX_FUNCTION_NAME_LENGTH = 64
 
+        val BOUND_TOOL_COMPARATOR: Comparator<McpBoundTool> = compareBy(
+            { it.remoteName.lowercase(Locale.ROOT) },
+            { it.remoteName },
+            { it.functionName },
+        )
+
+        private val DISCOVERED_TOOL_COMPARATOR: Comparator<McpDiscoveredTool> = compareBy(
+            { it.remoteName.lowercase(Locale.ROOT) },
+            { it.remoteName },
+        )
+
         /** Maps enabled tools of connected, policy-allowed servers into [DynamicTool] definitions. */
         fun offeredTools(
             servers: List<McpServerConfig>,
@@ -580,7 +593,7 @@ internal class McpManager(
                 val state = states[server.id] ?: continue
                 if (state.status != McpConnectionStatus.CONNECTED) continue
                 if (!McpAddressPolicy.isAllowedNow(server.url, webAccess)) continue
-                for (tool in state.tools) {
+                for (tool in state.tools.sortedWith(BOUND_TOOL_COMPARATOR)) {
                     if (!server.toolMode(tool.remoteName).isActive(localModel)) continue
                     val desc = if (tool.description.isBlank()) {
                         "[${server.name}] ${tool.remoteName}"

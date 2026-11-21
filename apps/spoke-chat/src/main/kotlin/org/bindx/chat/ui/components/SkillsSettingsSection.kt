@@ -80,12 +80,18 @@ internal fun SkillsSettingsSection(
     onEditSkill: (String, String, String, String, String?) -> Result<SpokeSkill>,
     onImportFolderSkills: (List<SpokeSkills.FolderSkillFile>) -> List<SpokeSkill>,
     onRemoveSkill: (String) -> Unit,
+    searchQuery: String = "",
 ) {
     var editorState by remember { mutableStateOf<SkillEditorState?>(null) }
     var viewingSkill by remember { mutableStateOf<SpokeSkill?>(null) }
     var pendingDelete by remember { mutableStateOf<SpokeSkill?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
     var showSkillsInfo by remember { mutableStateOf(false) }
+    val trimmedQuery = searchQuery.trim()
+    val isSearching = trimmedQuery.isNotEmpty()
+    val matches = remember(trimmedQuery, skills) {
+        SettingsSearch.matchSkills(trimmedQuery, skills)
+    }
     val context = LocalContext.current
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -149,122 +155,128 @@ internal fun SkillsSettingsSection(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        if (!isSearching || matches.master) {
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Skills",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                )
-                IconButton(
-                    onClick = { showSkillsInfo = true },
-                    modifier = Modifier.size(32.dp),
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Info,
-                        contentDescription = "About skills",
-                        tint = Color(0xFF64B5F6),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                Text(
-                    text = ToolTokenEstimator.formatTokens(totalSkillsCost.tokens),
-                    color = if (skillsMaster && totalSkillsCost.tokens > 0) Color(0xFF90CAF9) else Color(0xFF9E9E9E),
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                )
-            }
-            CompactSwitch(
-                checked = skillsMaster,
-                onCheckedChange = onSkillsMasterChange,
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Skills run inside Spoke Chat through the tool loop when Tools are on.",
-                color = Color.Gray,
-                fontSize = 12.sp,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                onClick = { importLauncher.launch(arrayOf("text/markdown", "text/plain", "*/*")) },
-            ) {
-                Text(
-                    text = "Import .md",
-                    color = Color(0xFF64B5F6),
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            TextButton(onClick = { editorState = SkillEditorState.Add }) {
-                Text(
-                    text = "Add skill",
-                    color = Color(0xFF64B5F6),
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-        Surface(
-            color = Color(0xFF1B1E23),
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, Color(0xFF2B3038)),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val folderName = skillsTreeUri?.let { uri ->
-                    DocumentFile.fromTreeUri(context, uri)?.name ?: uri.lastPathSegment
-                }
-                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Skills folder",
+                        text = "Skills",
                         color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
                     )
+                    IconButton(
+                        onClick = { showSkillsInfo = true },
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Info,
+                            contentDescription = "About skills",
+                            tint = Color(0xFF64B5F6),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                     Text(
-                        text = folderName ?: "Not set",
-                        color = Color(0xFFB0BEC5),
+                        text = ToolTokenEstimator.formatTokens(totalSkillsCost.tokens),
+                        color = if (skillsMaster && totalSkillsCost.tokens > 0) Color(0xFF90CAF9) else Color(0xFF9E9E9E),
                         fontSize = 11.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (skillsTreeUri != null) {
-                    TextButton(onClick = { skillsTreeUri?.let(::syncFromSafFolder) }) {
-                        Text("Sync", color = Color(0xFF64B5F6), fontSize = 12.sp)
+                CompactSwitch(
+                    checked = skillsMaster,
+                    onCheckedChange = onSkillsMasterChange,
+                )
+            }
+        }
+        if (!isSearching || matches.sectionMatched) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Skills run inside Spoke Chat through the tool loop when Tools are on.",
+                    color = Color.Gray,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { importLauncher.launch(arrayOf("text/markdown", "text/plain", "*/*")) },
+                ) {
+                    Text(
+                        text = "Import .md",
+                        color = Color(0xFF64B5F6),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                TextButton(onClick = { editorState = SkillEditorState.Add }) {
+                    Text(
+                        text = "Add skill",
+                        color = Color(0xFF64B5F6),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+        if (!isSearching || matches.folder) {
+            Surface(
+                color = Color(0xFF1B1E23),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, Color(0xFF2B3038)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val folderName = skillsTreeUri?.let { uri ->
+                        DocumentFile.fromTreeUri(context, uri)?.name ?: uri.lastPathSegment
                     }
-                    TextButton(onClick = { folderLauncher.launch(skillsTreeUri) }) {
-                        Text("Change", color = Color(0xFF64B5F6), fontSize = 12.sp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Skills folder",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = folderName ?: "Not set",
+                            color = Color(0xFFB0BEC5),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    TextButton(
-                        onClick = {
-                            safPrefs.edit().remove("skills_saf_tree_uri").apply()
-                            skillsTreeUri = null
-                            importError = null
-                        },
-                    ) {
-                        Text("Clear", color = Color(0xFFB0BEC5), fontSize = 12.sp)
-                    }
-                } else {
-                    TextButton(onClick = { folderLauncher.launch(null) }) {
-                        Text("Choose", color = Color(0xFF64B5F6), fontSize = 12.sp)
+                    if (skillsTreeUri != null) {
+                        TextButton(onClick = { skillsTreeUri?.let(::syncFromSafFolder) }) {
+                            Text("Sync", color = Color(0xFF64B5F6), fontSize = 12.sp)
+                        }
+                        TextButton(onClick = { folderLauncher.launch(skillsTreeUri) }) {
+                            Text("Change", color = Color(0xFF64B5F6), fontSize = 12.sp)
+                        }
+                        TextButton(
+                            onClick = {
+                                safPrefs.edit().remove("skills_saf_tree_uri").apply()
+                                skillsTreeUri = null
+                                importError = null
+                            },
+                        ) {
+                            Text("Clear", color = Color(0xFFB0BEC5), fontSize = 12.sp)
+                        }
+                    } else {
+                        TextButton(onClick = { folderLauncher.launch(null) }) {
+                            Text("Choose", color = Color(0xFF64B5F6), fontSize = 12.sp)
+                        }
                     }
                 }
             }
@@ -277,51 +289,56 @@ internal fun SkillsSettingsSection(
                 fontSize = 12.sp,
             )
         }
-        if (!toolsMasterOn) {
-            Surface(
-                color = Color(0xFF282012),
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, Color(0x66FFB74D)),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = "Turn on the Tools master switch on the Tools tab to offer skills in chat.",
-                    color = Color(0xFFFFB74D),
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                )
-            }
-        } else if (!skillsMaster) {
-            Surface(
-                color = Color(0xFF282012),
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, Color(0x66FFB74D)),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = "Skills are turned off. Turn on the Skills switch above to offer enabled skills in chat.",
-                    color = Color(0xFFFFB74D),
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                )
+        if (!isSearching || matches.sectionMatched) {
+            if (!toolsMasterOn) {
+                Surface(
+                    color = Color(0xFF282012),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, Color(0x66FFB74D)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Turn on the Tools master switch on the Tools tab to offer skills in chat.",
+                        color = Color(0xFFFFB74D),
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
+            } else if (!skillsMaster) {
+                Surface(
+                    color = Color(0xFF282012),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, Color(0x66FFB74D)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Skills are turned off. Turn on the Skills switch above to offer enabled skills in chat.",
+                        color = Color(0xFFFFB74D),
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
             }
         }
+        val shownSkills = if (isSearching) matches.skills else skills
         if (skills.isEmpty()) {
-            Surface(
-                color = Color(0xFF1B1E23),
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, Color(0xFF2B3038)),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = "No skills configured. Tap Add skill to create one.",
-                    color = Color(0xFFB0BEC5),
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(14.dp),
-                )
+            if (!isSearching || matches.sectionMatched) {
+                Surface(
+                    color = Color(0xFF1B1E23),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Color(0xFF2B3038)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "No skills configured. Tap Add skill to create one.",
+                        color = Color(0xFFB0BEC5),
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(14.dp),
+                    )
+                }
             }
         } else {
-            skills.forEach { skill ->
+            shownSkills.forEach { skill ->
                 SkillRow(
                     skill = skill,
                     onView = { viewingSkill = skill },
