@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -26,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,8 +64,8 @@ internal fun McpSettingsSection(
     states: Map<String, McpServerState>,
     webAccess: Boolean,
     toolsSupported: Boolean,
-    onAddServer: (String, String) -> Result<Unit>,
-    onUpdateServer: (String, String, String) -> Result<Unit>,
+    onAddServer: (String, String, Map<String, String>, Boolean) -> Result<Unit>,
+    onUpdateServer: (String, String, String, Map<String, String>, Boolean) -> Result<Unit>,
     onRemoveServer: (String) -> Unit,
     onConnectServer: (String) -> Unit,
     onDisconnectServer: (String) -> Unit,
@@ -141,11 +146,11 @@ internal fun McpSettingsSection(
             editorKey = currentEditor,
             initialServer = editing,
             onDismiss = { editorState = null },
-            onSave = { name, url ->
+            onSave = { name, url, headers, allowSelfSigned ->
                 if (editing == null) {
-                    onAddServer(name, url)
+                    onAddServer(name, url, headers, allowSelfSigned)
                 } else {
-                    onUpdateServer(editing.id, name, url)
+                    onUpdateServer(editing.id, name, url, headers, allowSelfSigned)
                 }
             },
         )
@@ -444,19 +449,27 @@ private fun McpServerEditorDialog(
     editorKey: McpEditorState,
     initialServer: McpServerConfig?,
     onDismiss: () -> Unit,
-    onSave: (String, String) -> Result<Unit>,
+    onSave: (String, String, Map<String, String>, Boolean) -> Result<Unit>,
 ) {
     var name by remember(editorKey) { mutableStateOf(initialServer?.name.orEmpty()) }
     var url by remember(editorKey) { mutableStateOf(initialServer?.url.orEmpty()) }
-    var submitError by remember(editorKey) { mutableStateOf<String?>(null) }
-
-    val liveUrlError = remember(url) {
-        if (url.isBlank()) {
-            null
-        } else {
-            McpAddressPolicy.validate(url).exceptionOrNull()?.message
+    var allowSelfSignedTls by remember(editorKey) { mutableStateOf(initialServer?.allowSelfSignedTls ?: false) }
+    val headerRows = remember(editorKey) {
+        mutableStateListOf<Pair<String, String>>().apply {
+            initialServer?.headers?.forEach { (k, v) -> add(k to v) }
         }
     }
+    var revealValues by remember(editorKey) { mutableStateOf(false) }
+    var submitError by remember(editorKey) { mutableStateOf<String?>(null) }
+
+    val urlValidation = remember(url) {
+        if (url.isBlank()) null else McpAddressPolicy.validate(url)
+    }
+    val liveUrlError = urlValidation?.exceptionOrNull()?.message
+    val urlCheck = urlValidation?.getOrNull()
+    val canAllowSelfSigned = urlCheck != null &&
+        urlCheck.isLocalOrLan &&
+        urlCheck.normalizedUrl.startsWith("https://", ignoreCase = true)
     val displayedError = submitError ?: liveUrlError
 
     AlertDialog(
@@ -471,7 +484,9 @@ private fun McpServerEditorDialog(
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -502,6 +517,134 @@ private fun McpServerEditorDialog(
                         colors = mcpFieldColors(),
                     )
                 }
+                if (canAllowSelfSigned) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Allow self-signed HTTPS",
+                                color = Color.White,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 13.sp,
+                            )
+                            Text(
+                                text = "For local or LAN servers without a trusted CA cert.",
+                                color = Color.Gray,
+                                fontSize = 11.sp,
+                            )
+                        }
+                        CompactSwitch(
+                            checked = allowSelfSignedTls,
+                            onCheckedChange = {
+                                allowSelfSignedTls = it
+                                submitError = null
+                            },
+                        )
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Headers (optional)",
+                            color = Color.White,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (headerRows.isNotEmpty()) {
+                                TextButton(onClick = { revealValues = !revealValues }) {
+                                    Text(
+                                        text = if (revealValues) "Hide" else "Show",
+                                        color = Color(0xFFB0BEC5),
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = {
+                                    headerRows.add("" to "")
+                                    submitError = null
+                                },
+                            ) {
+                                Text("+ Add header", color = Color(0xFF64B5F6), fontSize = 12.sp)
+                            }
+                        }
+                    }
+                    if (headerRows.isEmpty()) {
+                        Text(
+                            text = "Add custom HTTP headers for auth (e.g. Authorization, X-API-Key).",
+                            color = Color.Gray,
+                            fontSize = 12.sp,
+                        )
+                    } else {
+                        headerRows.forEachIndexed { index, (headerKey, headerValue) ->
+                            Surface(
+                                color = Color(0xFF14161A),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, Color(0xFF2B3038)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        OutlinedTextField(
+                                            value = headerKey,
+                                            onValueChange = { nextKey ->
+                                                headerRows[index] = nextKey to headerRows[index].second
+                                                submitError = null
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            singleLine = true,
+                                            placeholder = { Text("Header name", color = Color.Gray) },
+                                            colors = mcpFieldColors(),
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                headerRows.removeAt(index)
+                                                submitError = null
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = "Remove header",
+                                                tint = Color(0xFFE57373),
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = headerValue,
+                                        onValueChange = { nextVal ->
+                                            headerRows[index] = headerRows[index].first to nextVal
+                                            submitError = null
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        placeholder = { Text("Value", color = Color.Gray) },
+                                        visualTransformation = if (revealValues) {
+                                            VisualTransformation.None
+                                        } else {
+                                            PasswordVisualTransformation()
+                                        },
+                                        colors = mcpFieldColors(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 if (displayedError != null) {
                     Text(
                         text = displayedError,
@@ -525,7 +668,23 @@ private fun McpServerEditorDialog(
                             ?: McpAddressPolicy.PUBLIC_HTTPS_REQUIRED
                         return@TextButton
                     }
-                    onSave(trimmedName, url)
+                    val headersMap = LinkedHashMap<String, String>(headerRows.size)
+                    val seenLower = HashSet<String>(headerRows.size)
+                    for ((rawKey, rawVal) in headerRows) {
+                        val key = rawKey.trim()
+                        val value = rawVal.trim()
+                        if (key.isEmpty() && value.isEmpty()) continue
+                        if (key.isEmpty()) {
+                            submitError = "Header name is required."
+                            return@TextButton
+                        }
+                        if (!seenLower.add(key.lowercase())) {
+                            submitError = "Duplicate header name '$key'."
+                            return@TextButton
+                        }
+                        headersMap[key] = value
+                    }
+                    onSave(trimmedName, url, headersMap, allowSelfSignedTls && canAllowSelfSigned)
                         .onSuccess { onDismiss() }
                         .onFailure { err -> submitError = err.message ?: "Could not save MCP server." }
                 },

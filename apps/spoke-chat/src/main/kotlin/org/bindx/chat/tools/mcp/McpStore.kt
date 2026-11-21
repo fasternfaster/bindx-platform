@@ -9,8 +9,15 @@ data class McpServerConfig(
     val id: String,
     val name: String,
     val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    val allowSelfSignedTls: Boolean = false,
     val enabledTools: Set<String> = emptySet(),
-)
+) {
+    override fun toString(): String {
+        val redacted = headers.keys.associateWith { "***" }
+        return "McpServerConfig(id=$id, name=$name, url=$url, headers=$redacted, allowSelfSignedTls=$allowSelfSignedTls, enabledTools=$enabledTools)"
+    }
+}
 
 /** SharedPreferences persistence for configured MCP server endpoints in `spoke_chat_prefs`. */
 internal object McpStore {
@@ -28,6 +35,30 @@ internal object McpStore {
             val name = obj.optString("name").trim()
             val url = obj.optString("url").trim()
             if (id.isEmpty() || name.isEmpty() || url.isEmpty()) continue
+            val headers = LinkedHashMap<String, String>()
+            val headersObj = obj.optJSONObject("headers")
+            if (headersObj != null) {
+                val keys = headersObj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next().trim()
+                    if (key.isEmpty()) continue
+                    headers[key] = headersObj.optString(key)
+                }
+            } else {
+                val legacyToken = obj.optString("authToken").trim()
+                if (legacyToken.isNotEmpty()) {
+                    val legacyHeader = obj.optString("authHeaderName").trim().ifEmpty { "Authorization" }
+                    headers[legacyHeader] = if (
+                        legacyHeader.equals("Authorization", ignoreCase = true) &&
+                        !legacyToken.startsWith("Bearer ", ignoreCase = true)
+                    ) {
+                        "Bearer $legacyToken"
+                    } else {
+                        legacyToken
+                    }
+                }
+            }
+            val allowSelfSignedTls = obj.optBoolean("allowSelfSignedTls", false)
             val enabledArr = obj.optJSONArray("enabledTools")
             val enabled = LinkedHashSet<String>()
             if (enabledArr != null) {
@@ -41,6 +72,8 @@ internal object McpStore {
                     id = id,
                     name = name,
                     url = url,
+                    headers = headers,
+                    allowSelfSignedTls = allowSelfSignedTls,
                     enabledTools = enabled,
                 ),
             )
@@ -54,13 +87,25 @@ internal object McpStore {
         for (server in servers) {
             val enabledArr = JSONArray()
             server.enabledTools.forEach { enabledArr.put(it) }
-            arr.put(
-                JSONObject()
-                    .put("id", server.id)
-                    .put("name", server.name)
-                    .put("url", server.url)
-                    .put("enabledTools", enabledArr),
-            )
+            val obj = JSONObject()
+                .put("id", server.id)
+                .put("name", server.name)
+                .put("url", server.url)
+                .put("enabledTools", enabledArr)
+            if (server.headers.isNotEmpty()) {
+                val headersObj = JSONObject()
+                server.headers.forEach { (k, v) ->
+                    val key = k.trim()
+                    if (key.isNotEmpty()) headersObj.put(key, v)
+                }
+                if (headersObj.length() > 0) {
+                    obj.put("headers", headersObj)
+                }
+            }
+            if (server.allowSelfSignedTls) {
+                obj.put("allowSelfSignedTls", true)
+            }
+            arr.put(obj)
         }
         prefs.edit()
             .putString(PREFS_KEY_MCP_SERVERS, arr.toString())

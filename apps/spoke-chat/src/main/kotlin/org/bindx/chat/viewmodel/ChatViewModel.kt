@@ -1452,11 +1452,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         mcpManager.onWebAccessChanged(next.webAccess)
     }
 
-    fun addMcpServer(name: String, url: String): Result<Unit> =
-        mcpManager.addServer(name, url).map { }
+    fun addMcpServer(
+        name: String,
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        allowSelfSignedTls: Boolean = false,
+    ): Result<Unit> = mcpManager.addServer(name, url, headers, allowSelfSignedTls).map { }
 
-    fun updateMcpServer(id: String, name: String, url: String): Result<Unit> =
-        mcpManager.updateServer(id, name, url).map { }
+    fun updateMcpServer(
+        id: String,
+        name: String,
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        allowSelfSignedTls: Boolean = false,
+    ): Result<Unit> = mcpManager.updateServer(id, name, url, headers, allowSelfSignedTls).map { }
 
     fun removeMcpServer(id: String) {
         mcpManager.removeServer(id)

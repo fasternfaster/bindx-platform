@@ -1087,4 +1087,206 @@ class McpConnectionsTest {
             audits.map { it.routeUsed },
         )
     }
+
+    @Test
+    fun customHeadersArePersistedRedactedInToStringAndSentOnEveryRequest() {
+        val prefs = InMemorySharedPreferences()
+        val seenHeaders = mutableListOf<Pair<String, Map<String, String>>>()
+        val client = McpJsonRpcClient { _, headers, body ->
+            val req = JSONObject(body)
+            val method = req.getString("method")
+            seenHeaders += method to headers
+            if (headers["Authorization"] != "Bearer secret-key-123" || headers["X-Extra-Tag"] != "termux") {
+                return@McpJsonRpcClient McpHttpResponse(401, "text/plain", null, null, "missing key")
+            }
+            if (method == "notifications/initialized") {
+                return@McpJsonRpcClient McpHttpResponse(204, "", null, null, "")
+            }
+            val id = req.get("id")
+            val result = when (method) {
+                "initialize" -> JSONObject().put("protocolVersion", McpJsonRpcClient.PROTOCOL_VERSION)
+                "tools/list" -> JSONObject().put(
+                    "tools",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("name", "read_file")
+                            .put("description", "Read file"),
+                    ),
+                )
+                "tools/call" -> JSONObject().put(
+                    "content",
+                    JSONArray().put(JSONObject().put("type", "text").put("text", "ok")),
+                )
+                else -> JSONObject()
+            }
+            McpHttpResponse(
+                code = 200,
+                contentType = "application/json",
+                sessionId = "auth-sess",
+                location = null,
+                body = JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result).toString(),
+            )
+        }
+
+        val manager = McpManager(prefs, client)
+        val missingAuth = manager.addServer("DroidMCP", "http://127.0.0.1:3000/mcp").getOrThrow()
+        runBlocking { manager.connect(missingAuth.id, webAccess = false) }
+        val errState = manager.stateOf(missingAuth.id)
+        assertEquals(McpConnectionStatus.ERROR, errState.status)
+        assertTrue(errState.errorMessage.orEmpty().contains("401"))
+
+        val updated = manager.updateServer(
+            id = missingAuth.id,
+            name = "DroidMCP",
+            url = "http://127.0.0.1:3000/mcp",
+            headers = mapOf(
+                "Authorization" to "Bearer secret-key-123",
+                "X-Extra-Tag" to "termux",
+            ),
+        ).getOrThrow()
+        assertEquals("Bearer secret-key-123", updated.headers["Authorization"])
+        assertEquals("termux", updated.headers["X-Extra-Tag"])
+        assertFalse(updated.toString().contains("secret-key-123"))
+
+        // Reload from SharedPreferences to verify persistence.
+        val reloaded = McpManager(prefs, client)
+        assertEquals(
+            mapOf("Authorization" to "Bearer secret-key-123", "X-Extra-Tag" to "termux"),
+            reloaded.servers().single().headers,
+        )
+
+        seenHeaders.clear()
+        runBlocking { reloaded.connect(updated.id, webAccess = false) }
+        assertEquals(McpConnectionStatus.CONNECTED, reloaded.stateOf(updated.id).status)
+        assertEquals(listOf("initialize", "notifications/initialized", "tools/list"), seenHeaders.map { it.first })
+        assertTrue(
+            seenHeaders.all {
+                it.second["Authorization"] == "Bearer secret-key-123" && it.second["X-Extra-Tag"] == "termux"
+            },
+        )
+
+        reloaded.toggleTool(updated.id, "read_file", true)
+        val (_, callResult) = runBlocking {
+            reloaded.callTool(
+                functionName = reloaded.stateOf(updated.id).tools.single().functionName,
+                argumentsJson = "{}",
+                webAccess = false,
+                contextTokens = 32_768,
+            )
+        }
+        assertFalse(callResult.error)
+        assertEquals("ok", callResult.text)
+        assertEquals("Bearer secret-key-123", seenHeaders.last().second["Authorization"])
+
+        // Changing headers disconnects the active session.
+        reloaded.updateServer(
+            updated.id,
+            "DroidMCP",
+            "http://127.0.0.1:3000/mcp",
+            mapOf("X-DroidMCP-Key" to "rotated-key"),
+        )
+        assertEquals(McpConnectionStatus.DISCONNECTED, reloaded.stateOf(updated.id).status)
+        assertEquals(mapOf("X-DroidMCP-Key" to "rotated-key"), reloaded.servers().single().headers)
+    }
+
+    @Test
+    fun crossOriginRedirectStripsAuthorizationHeader() {
+        val sent = mutableListOf<Pair<String, Map<String, String>>>()
+        val transport = McpHttpTransport { url, headers, _ ->
+            sent += url to headers
+            if (url.startsWith("https://a.example.com")) {
+                McpHttpResponse(307, "", null, "https://b.example.com/mcp", "")
+            } else {
+                McpHttpResponse(200, "application/json", null, null, """{"jsonrpc":"2.0","id":1,"result":{}}""")
+            }
+        }
+        val resp = McpJsonRpcClient.postWithRedirects(
+            url = "https://a.example.com/mcp",
+            headers = mapOf("Authorization" to "Bearer top-secret", "X-DroidMCP-Key" to "droid-secret"),
+            jsonBody = "{}",
+            webAccess = true,
+            transport = transport,
+        )
+        assertEquals(200, resp.code)
+        assertEquals(2, sent.size)
+        assertEquals("Bearer top-secret", sent[0].second["Authorization"])
+        assertEquals("droid-secret", sent[0].second["X-DroidMCP-Key"])
+        assertTrue(sent[1].second["Authorization"] == null)
+        assertTrue(sent[1].second["X-DroidMCP-Key"] == null)
+    }
+
+    @Test
+    fun headerValidationAndLegacyAuthMigrationWork() {
+        val prefs = InMemorySharedPreferences()
+        val manager = McpManager(prefs, McpJsonRpcClient { _, _, _ -> McpHttpResponse(200, "", null, null, "{}") })
+        assertTrue(manager.addServer("Bad", "http://127.0.0.1:3000/mcp", mapOf("Bad: Header" to "k")).isFailure)
+        assertTrue(manager.addServer("Dup", "http://127.0.0.1:3000/mcp", mapOf("X-Key" to "1", "x-key" to "2")).isFailure)
+
+        prefs.edit().putString(
+            McpStore.PREFS_KEY_MCP_SERVERS,
+            JSONArray().put(
+                JSONObject()
+                    .put("id", "legacy-1")
+                    .put("name", "Legacy")
+                    .put("url", "http://127.0.0.1:3000/mcp")
+                    .put("authHeaderName", "X-DroidMCP-Key")
+                    .put("authToken", "legacy-secret"),
+            ).toString(),
+        ).apply()
+        val migrated = McpStore.read(prefs).single()
+        assertEquals(mapOf("X-DroidMCP-Key" to "legacy-secret"), migrated.headers)
+    }
+
+    @Test
+    fun selfSignedTlsIsRestrictedToLocalHttpsPersistedAndNotForwardedCrossOrigin() {
+        val prefs = InMemorySharedPreferences()
+        val manager = McpManager(prefs, McpJsonRpcClient { _, _, _ -> McpHttpResponse(200, "", null, null, "{}") })
+
+        // Rejected for public https:// and plain http://
+        assertTrue(manager.addServer("Public", "https://example.com/mcp", allowSelfSignedTls = true).isFailure)
+        assertTrue(manager.addServer("PlainHttp", "http://192.168.1.219:8443/mcp", allowSelfSignedTls = true).isFailure)
+
+        // Allowed and persisted for LAN https://
+        val lan = manager.addServer(
+            name = "DroidMCP App",
+            url = "https://192.168.1.219:8443/mcp",
+            headers = mapOf("X-DroidMCP-Key" to "k1"),
+            allowSelfSignedTls = true,
+        ).getOrThrow()
+        assertTrue(lan.allowSelfSignedTls)
+
+        val reloaded = McpManager(prefs, McpJsonRpcClient { _, _, _ -> McpHttpResponse(200, "", null, null, "{}") })
+        assertTrue(reloaded.servers().single().allowSelfSignedTls)
+
+        // Cross-origin redirect drops allowSelfSignedTls
+        val tlsFlags = mutableListOf<Pair<String, Boolean>>()
+        val transport = object : McpHttpTransport {
+            override fun post(url: String, headers: Map<String, String>, jsonBody: String): McpHttpResponse =
+                error("Expected 4-arg post")
+
+            override fun postWithTls(
+                url: String,
+                headers: Map<String, String>,
+                jsonBody: String,
+                allowSelfSignedTls: Boolean,
+            ): McpHttpResponse {
+                tlsFlags += url to allowSelfSignedTls
+                return if (url.startsWith("https://192.168.1.219")) {
+                    McpHttpResponse(307, "", null, "https://example.com/mcp", "")
+                } else {
+                    McpHttpResponse(200, "application/json", null, null, """{"jsonrpc":"2.0","id":1,"result":{}}""")
+                }
+            }
+        }
+        val resp = McpJsonRpcClient.postWithRedirects(
+            url = "https://192.168.1.219:8443/mcp",
+            headers = emptyMap(),
+            jsonBody = "{}",
+            webAccess = true,
+            transport = transport,
+            allowSelfSignedTls = true,
+        )
+        assertEquals(200, resp.code)
+        assertEquals(listOf("https://192.168.1.219:8443/mcp" to true, "https://example.com/mcp" to false), tlsFlags)
+    }
 }

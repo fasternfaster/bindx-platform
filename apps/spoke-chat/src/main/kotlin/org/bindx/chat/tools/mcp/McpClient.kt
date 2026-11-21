@@ -7,7 +7,14 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.nio.charset.Charset
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
 import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.HostnameVerifier
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.CancellationException
 import org.bindx.chat.tools.ResultCaps
 import org.bindx.chat.tools.ToolRun
@@ -30,6 +37,13 @@ internal fun interface McpHttpTransport {
         headers: Map<String, String>,
         jsonBody: String,
     ): McpHttpResponse
+
+    fun postWithTls(
+        url: String,
+        headers: Map<String, String>,
+        jsonBody: String,
+        allowSelfSignedTls: Boolean,
+    ): McpHttpResponse = post(url, headers, jsonBody)
 }
 
 /**
@@ -46,10 +60,24 @@ internal class HttpMcpTransport(
         url: String,
         headers: Map<String, String>,
         jsonBody: String,
+    ): McpHttpResponse = postWithTls(url, headers, jsonBody, allowSelfSignedTls = false)
+
+    override fun postWithTls(
+        url: String,
+        headers: Map<String, String>,
+        jsonBody: String,
+        allowSelfSignedTls: Boolean,
     ): McpHttpResponse {
         validateTarget(url)
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
+            if (allowSelfSignedTls && conn is HttpsURLConnection) {
+                val isLocal = McpAddressPolicy.validate(url).getOrNull()?.isLocalOrLan == true
+                if (isLocal) {
+                    conn.sslSocketFactory = selfSignedSslContext.socketFactory
+                    conn.hostnameVerifier = HostnameVerifier { _, _ -> true }
+                }
+            }
             conn.instanceFollowRedirects = false
             conn.connectTimeout = McpJsonRpcClient.CONNECT_TIMEOUT_MS
             conn.readTimeout = McpJsonRpcClient.READ_TIMEOUT_MS
@@ -137,6 +165,19 @@ internal class HttpMcpTransport(
 
     companion object {
         const val HEADER_SESSION_ID = "Mcp-Session-Id"
+
+        private val selfSignedSslContext: SSLContext by lazy {
+            val trustAll = arrayOf<TrustManager>(
+                object : X509TrustManager {
+                    override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+                    override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+                    override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+                },
+            )
+            SSLContext.getInstance("TLS").apply {
+                init(null, trustAll, SecureRandom())
+            }
+        }
     }
 }
 
@@ -188,10 +229,11 @@ internal class McpJsonRpcClient(
             .toString()
         val initResponse = postWithRedirects(
             url = server.url,
-            headers = emptyMap(),
+            headers = requestHeaders(server.headers),
             jsonBody = initBody,
             webAccess = webAccess,
             transport = transport,
+            allowSelfSignedTls = server.allowSelfSignedTls,
         )
         parseJsonRpcResult(initResponse, initId)
         var sessionId = initResponse.sessionId?.trim()?.takeIf { it.isNotEmpty() }
@@ -203,10 +245,11 @@ internal class McpJsonRpcClient(
         val notifResponse = try {
             postWithRedirects(
                 url = server.url,
-                headers = sessionHeaders(sessionId),
+                headers = requestHeaders(server.headers, sessionId),
                 jsonBody = notifBody,
                 webAccess = webAccess,
                 transport = transport,
+                allowSelfSignedTls = server.allowSelfSignedTls,
             )
         } catch (e: McpPolicyViolationException) {
             throw e
@@ -232,10 +275,11 @@ internal class McpJsonRpcClient(
                 .toString()
             val listResponse = postWithRedirects(
                 url = server.url,
-                headers = sessionHeaders(sessionId),
+                headers = requestHeaders(server.headers, sessionId),
                 jsonBody = listBody,
                 webAccess = webAccess,
                 transport = transport,
+                allowSelfSignedTls = server.allowSelfSignedTls,
             )
             val result = parseJsonRpcResult(listResponse, listId)
             val toolsArray = result.optJSONArray("tools")
@@ -314,10 +358,11 @@ internal class McpJsonRpcClient(
                 .toString()
             val response = postWithRedirects(
                 url = server.url,
-                headers = sessionHeaders(sessionId),
+                headers = requestHeaders(server.headers, sessionId),
                 jsonBody = callBody,
                 webAccess = webAccess,
                 transport = transport,
+                allowSelfSignedTls = server.allowSelfSignedTls,
             )
             val result = parseJsonRpcResult(response, callId)
             val isError = result.optBoolean("isError", false)
@@ -371,6 +416,9 @@ internal class McpJsonRpcClient(
             throw IOException(detail.ifEmpty { "MCP server returned a JSON-RPC error." })
         }
         if (response.code !in 200..299) {
+            if (response.code == 401 || response.code == 403) {
+                throw IOException("MCP server returned HTTP ${response.code} (check API key / Bearer token).")
+            }
             throw IOException("MCP server returned HTTP ${response.code}.")
         }
         val payload = matched
@@ -460,8 +508,22 @@ internal class McpJsonRpcClient(
         return copy.toString()
     }
 
-    private fun sessionHeaders(sessionId: String?): Map<String, String> =
-        if (sessionId.isNullOrBlank()) emptyMap() else mapOf(HttpMcpTransport.HEADER_SESSION_ID to sessionId)
+    private fun requestHeaders(
+        serverHeaders: Map<String, String>,
+        sessionId: String? = null,
+    ): Map<String, String> {
+        val headers = LinkedHashMap<String, String>(serverHeaders.size + 1)
+        serverHeaders.forEach { (key, value) ->
+            val trimmedKey = key.trim()
+            if (trimmedKey.isNotEmpty() && !trimmedKey.equals(HttpMcpTransport.HEADER_SESSION_ID, ignoreCase = true)) {
+                headers[trimmedKey] = value
+            }
+        }
+        if (!sessionId.isNullOrBlank()) {
+            headers[HttpMcpTransport.HEADER_SESSION_ID] = sessionId
+        }
+        return headers
+    }
 
     private fun safeErrorDetail(error: Exception, fallback: String): String {
         val raw = error.message?.lineSequence()?.firstOrNull()?.trim().orEmpty()
@@ -501,12 +563,22 @@ internal class McpJsonRpcClient(
             jsonBody: String,
             webAccess: Boolean,
             transport: McpHttpTransport,
+            allowSelfSignedTls: Boolean = false,
         ): McpHttpResponse {
             var currentUrl = url
+            var currentHeaders = headers
+            val initialOrigin = originKey(url)
             var redirects = 0
             while (true) {
                 ensureAllowed(currentUrl, webAccess)
-                val response = transport.post(currentUrl, headers, jsonBody)
+                val sameOrigin = initialOrigin == null || originKey(currentUrl) == initialOrigin
+                val isLocal = McpAddressPolicy.validate(currentUrl).getOrNull()?.isLocalOrLan == true
+                val response = transport.postWithTls(
+                    currentUrl,
+                    currentHeaders,
+                    jsonBody,
+                    allowSelfSignedTls = allowSelfSignedTls && sameOrigin && isLocal,
+                )
                 if (response.code !in REDIRECT_CODES) {
                     return response
                 }
@@ -519,9 +591,22 @@ internal class McpJsonRpcClient(
                 }
                 val nextUrl = runCatching { URI(currentUrl).resolve(location).toString() }.getOrNull()
                     ?: throw IOException("MCP server redirected to an invalid URL.")
+                if (initialOrigin != null && originKey(nextUrl) != initialOrigin) {
+                    currentHeaders = currentHeaders.filterKeys {
+                        it.equals(HttpMcpTransport.HEADER_SESSION_ID, ignoreCase = true)
+                    }
+                }
                 currentUrl = nextUrl
                 redirects++
             }
+        }
+
+        private fun originKey(url: String): String? {
+            val uri = runCatching { URI(url) }.getOrNull() ?: return null
+            val scheme = uri.scheme?.lowercase() ?: return null
+            val host = uri.host?.lowercase() ?: return null
+            val port = if (uri.port != -1) uri.port else if (scheme == "https") 443 else 80
+            return "$scheme://$host:$port"
         }
     }
 }

@@ -66,12 +66,25 @@ internal class McpManager(
     }
 
     /** Validates and persists a new MCP server configuration; discovered tools start empty (default off). */
-    fun addServer(name: String, url: String): Result<McpServerConfig> {
+    fun addServer(
+        name: String,
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        allowSelfSignedTls: Boolean = false,
+    ): Result<McpServerConfig> {
         val trimmedName = name.trim()
         if (trimmedName.isEmpty()) {
             return Result.failure(IllegalArgumentException("Server name is required."))
         }
         val check = McpAddressPolicy.validate(url).getOrElse {
+            return Result.failure(it)
+        }
+        if (allowSelfSignedTls && (!check.normalizedUrl.startsWith("https://", ignoreCase = true) || !check.isLocalOrLan)) {
+            return Result.failure(
+                IllegalArgumentException("Self-signed HTTPS is only allowed for loopback or LAN https:// servers."),
+            )
+        }
+        val normalizedHeaders = normalizeHeaders(headers).getOrElse {
             return Result.failure(it)
         }
         val created = synchronized(lock) {
@@ -84,6 +97,8 @@ internal class McpManager(
                 id = id,
                 name = trimmedName,
                 url = check.normalizedUrl,
+                headers = normalizedHeaders,
+                allowSelfSignedTls = allowSelfSignedTls,
                 enabledTools = emptySet(),
             )
             serverConfigs = serverConfigs + config
@@ -95,8 +110,14 @@ internal class McpManager(
         return Result.success(created)
     }
 
-    /** Updates an existing server's name and base URL, disconnecting if the URL changed. */
-    fun updateServer(id: String, name: String, url: String): Result<McpServerConfig> {
+    /** Updates an existing server's name, base URL, custom headers, and TLS mode, disconnecting if connection settings changed. */
+    fun updateServer(
+        id: String,
+        name: String,
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        allowSelfSignedTls: Boolean = false,
+    ): Result<McpServerConfig> {
         val trimmedName = name.trim()
         if (trimmedName.isEmpty()) {
             return Result.failure(IllegalArgumentException("Server name is required."))
@@ -104,17 +125,29 @@ internal class McpManager(
         val check = McpAddressPolicy.validate(url).getOrElse {
             return Result.failure(it)
         }
+        if (allowSelfSignedTls && (!check.normalizedUrl.startsWith("https://", ignoreCase = true) || !check.isLocalOrLan)) {
+            return Result.failure(
+                IllegalArgumentException("Self-signed HTTPS is only allowed for loopback or LAN https:// servers."),
+            )
+        }
+        val normalizedHeaders = normalizeHeaders(headers).getOrElse {
+            return Result.failure(it)
+        }
         val updated = synchronized(lock) {
             val existing = serverConfigs.firstOrNull { it.id == id }
                 ?: return Result.failure(IllegalArgumentException("MCP server not found."))
             val urlChanged = check.normalizedUrl != existing.url
+            val headersChanged = normalizedHeaders != existing.headers
+            val tlsChanged = allowSelfSignedTls != existing.allowSelfSignedTls
             val next = existing.copy(
                 name = trimmedName,
                 url = check.normalizedUrl,
+                headers = normalizedHeaders,
+                allowSelfSignedTls = allowSelfSignedTls,
             )
             serverConfigs = serverConfigs.map { if (it.id == id) next else it }
             McpStore.write(prefs, serverConfigs)
-            if (urlChanged) {
+            if (urlChanged || headersChanged || tlsChanged) {
                 bumpGenerationLocked(id)
                 serverStates[id] = McpServerState()
             } else {
@@ -367,6 +400,30 @@ internal class McpManager(
             )
         }
         return boundTool.leavesPhone to run
+    }
+
+    private fun normalizeHeaders(raw: Map<String, String>): Result<Map<String, String>> {
+        val out = LinkedHashMap<String, String>(raw.size)
+        val seenLower = HashSet<String>(raw.size)
+        for ((rawKey, rawValue) in raw) {
+            val key = rawKey.trim()
+            val value = rawValue.trim()
+            if (key.isEmpty() && value.isEmpty()) continue
+            if (key.isEmpty()) {
+                return Result.failure(IllegalArgumentException("Header name is required."))
+            }
+            if (key.any { it.isWhitespace() || it == ':' || it == '\r' || it == '\n' }) {
+                return Result.failure(IllegalArgumentException("Header name '$key' cannot contain spaces or colons."))
+            }
+            if (value.any { it == '\r' || it == '\n' }) {
+                return Result.failure(IllegalArgumentException("Header value for '$key' cannot contain line breaks."))
+            }
+            if (!seenLower.add(key.lowercase())) {
+                return Result.failure(IllegalArgumentException("Duplicate header name '$key'."))
+            }
+            out[key] = value
+        }
+        return Result.success(out)
     }
 
     private fun bumpGenerationLocked(serverId: String): Long {

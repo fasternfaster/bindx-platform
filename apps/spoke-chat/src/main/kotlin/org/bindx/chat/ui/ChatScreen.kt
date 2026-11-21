@@ -959,8 +959,12 @@ fun ChatScreen(
                         onRemoveSkill = { id -> viewModel.removeSkill(id) },
                         mcpServers = viewModel.mcpServers,
                         mcpStates = viewModel.mcpStates,
-                        onAddMcpServer = { name, url -> viewModel.addMcpServer(name, url) },
-                        onUpdateMcpServer = { id, name, url -> viewModel.updateMcpServer(id, name, url) },
+                        onAddMcpServer = { name, url, headers, allowSelfSigned ->
+                            viewModel.addMcpServer(name, url, headers, allowSelfSigned)
+                        },
+                        onUpdateMcpServer = { id, name, url, headers, allowSelfSigned ->
+                            viewModel.updateMcpServer(id, name, url, headers, allowSelfSigned)
+                        },
                         onRemoveMcpServer = { id -> viewModel.removeMcpServer(id) },
                         onConnectMcpServer = { id -> viewModel.connectMcpServer(id) },
                         onDisconnectMcpServer = { id -> viewModel.disconnectMcpServer(id) },
