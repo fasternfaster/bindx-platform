@@ -10,8 +10,11 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -38,10 +41,18 @@ internal data class PageViewResult(
     val debugImageUri: String = "",
 )
 
+internal data class PageViewText(
+    val url: String,
+    val text: String,
+)
+
 internal interface PageViewer : AutoCloseable {
     fun view(url: String, refresh: Boolean, cancelled: () -> Boolean): PageViewResult
     fun scroll(direction: String, screens: Double, url: String?, cancelled: () -> Boolean): PageViewResult
     fun click(x: Double, y: Double, url: String?, cancelled: () -> Boolean): PageViewResult
+    fun type(text: String?, key: String?, clear: Boolean, url: String?, cancelled: () -> Boolean): PageViewResult =
+        PageViewResult("Typing is not supported by this page viewer.", error = true)
+    fun readText(url: String?, cancelled: () -> Boolean): PageViewText? = null
     override fun close() {}
 }
 
@@ -182,6 +193,120 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
                 }
             }, CLICK_SETTLE_MS)
         }
+    }
+
+    override fun type(
+        text: String?,
+        key: String?,
+        clear: Boolean,
+        url: String?,
+        cancelled: () -> Boolean,
+    ): PageViewResult {
+        val activeUrl = checkActivePage(url, cancelled) ?: return PageViewResult("Page viewer is closed.", error = true)
+        if (activeUrl.errorResult != null) return activeUrl.errorResult
+
+        val rawText = text.orEmpty()
+        val trimmedKey = key?.trim().orEmpty()
+        if (rawText.isEmpty() && trimmedKey.isEmpty()) {
+            return PageViewResult("Provide text and/or a key to send.", error = true)
+        }
+        val keyCode = if (trimmedKey.isNotEmpty()) {
+            resolveKeyCode(trimmedKey) ?: return PageViewResult(
+                "Unsupported key '$trimmedKey'. Supported keys: Enter, Tab, Backspace, Escape, ArrowDown, ArrowUp, Space.",
+                error = true,
+            )
+        } else {
+            null
+        }
+
+        return runOnWebView(cancelled, LOAD_TIMEOUT_MS, "The page input timed out.") { wv, finish ->
+            val startGen = pageGeneration.get()
+            lastMainStatus.set(0)
+            pendingClickDebugUri = ""
+            pendingNavFinish.set(finish)
+
+            fun sendAndSettle() {
+                dispatchTyping(wv, rawText, keyCode)
+                mainHandler.postDelayed({
+                    if (closed.get()) return@postDelayed
+                    if (pageGeneration.get() == startGen && pendingNavFinish.compareAndSet(finish, null)) {
+                        captureViewport(wv, activeUrl.url) { result ->
+                            if (!result.error && result.finalUrl.isNotBlank()) {
+                                loadedUrl = result.finalUrl
+                            }
+                            finish(result)
+                        }
+                    }
+                }, CLICK_SETTLE_MS)
+            }
+
+            if (clear) {
+                wv.evaluateJavascript(CLEAR_FOCUSED_JS) { sendAndSettle() }
+            } else {
+                sendAndSettle()
+            }
+        }
+    }
+
+    private fun dispatchTyping(webView: WebView, text: String, keyCode: Int?) {
+        webView.requestFocus()
+        if (text.isNotEmpty()) {
+            val kcm = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
+            val events = kcm.getEvents(text.toCharArray())
+            if (events != null) {
+                for (ev in events) {
+                    webView.dispatchKeyEvent(ev)
+                }
+            } else {
+                val committed = webView.onCreateInputConnection(EditorInfo())?.commitText(text, 1) == true
+                if (!committed) {
+                    val quoted = JSONObject.quote(text)
+                    webView.evaluateJavascript(
+                        "(function(){var el=document.activeElement;if(el&&'value'in el){el.value+=($quoted);el.dispatchEvent(new Event('input',{bubbles:true}));}})();",
+                        null,
+                    )
+                }
+            }
+        }
+        if (keyCode != null) {
+            val now = SystemClock.uptimeMillis()
+            webView.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+            webView.dispatchKeyEvent(KeyEvent(now, now + CLICK_HOLD_MS, KeyEvent.ACTION_UP, keyCode, 0))
+        }
+    }
+
+    override fun readText(url: String?, cancelled: () -> Boolean): PageViewText? {
+        if (cancelled()) throw CancellationException()
+        if (closed.get()) return null
+        val activeUrl = loadedUrl ?: return null
+        val requested = url?.trim().orEmpty()
+        if (requested.isNotEmpty() && !samePage(activeUrl, requested)) return null
+
+        val latch = CountDownLatch(1)
+        val resultRef = AtomicReference<PageViewText?>(null)
+        mainHandler.post {
+            val wv = webViewRef.get()
+            if (wv == null || closed.get() || cancelled()) {
+                latch.countDown()
+                return@post
+            }
+            wv.evaluateJavascript(READ_TEXT_JS) { raw ->
+                val decoded = decodeJsString(raw)
+                val obj = runCatching { JSONObject(decoded) }.getOrNull()
+                val liveUrl = obj?.optString("url")?.takeIf { it.isNotBlank() } ?: activeUrl
+                val liveText = obj?.optString("text").orEmpty()
+                resultRef.set(PageViewText(liveUrl, liveText))
+                latch.countDown()
+            }
+        }
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SCROLL_TIMEOUT_MS)
+        while (latch.count > 0) {
+            if (cancelled()) throw CancellationException()
+            val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
+            if (remainingMs <= 0) break
+            if (latch.await(minOf(POLL_MS, remainingMs), TimeUnit.MILLISECONDS)) break
+        }
+        return resultRef.get()
     }
 
     private data class ActivePageCheck(val url: String = "", val errorResult: PageViewResult? = null)
@@ -499,7 +624,8 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
         } else {
             appendLine("Reached the bottom of the page.")
         }
-        append("To click a visible link, button, or popup/cookie banner, call click_page(x, y) with 0..1000 coordinates.")
+        appendLine("To click a visible link, button, or popup/cookie banner, call click_page(x, y) with 0..1000 coordinates.")
+        append("To type into a focused field or press Enter/Tab, call type_page(text, key).")
     }.trimEnd()
 
     private fun samePage(a: String, b: String): Boolean {
@@ -527,6 +653,26 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
 
         internal fun normalizedToViewportPx(norm: Double, size: Int): Int =
             ((norm / NORM_SCALE) * size).roundToInt().coerceIn(0, (size - 1).coerceAtLeast(0))
+
+        internal fun resolveKeyCode(key: String): Int? = when (key.trim().lowercase()) {
+            "enter", "return" -> KeyEvent.KEYCODE_ENTER
+            "tab" -> KeyEvent.KEYCODE_TAB
+            "backspace", "del", "delete" -> KeyEvent.KEYCODE_DEL
+            "escape", "esc" -> KeyEvent.KEYCODE_ESCAPE
+            "arrowdown", "down" -> KeyEvent.KEYCODE_DPAD_DOWN
+            "arrowup", "up" -> KeyEvent.KEYCODE_DPAD_UP
+            "space" -> KeyEvent.KEYCODE_SPACE
+            else -> null
+        }
+
+        private const val CLEAR_FOCUSED_JS =
+            "(function(){var el=document.activeElement;if(!el)return;" +
+                "if('value'in el){el.value='';el.dispatchEvent(new Event('input',{bubbles:true}));}" +
+                "else if(el.isContentEditable){el.textContent='';el.dispatchEvent(new Event('input',{bubbles:true}));}})();"
+
+        private const val READ_TEXT_JS =
+            "(function(){var b=document.body;" +
+                "return JSON.stringify({url:location.href||'',text:b?(b.innerText||b.textContent||''):''});})();"
 
         private const val METRICS_JS =
             "(function(){var d=document.documentElement;var b=document.body;" +

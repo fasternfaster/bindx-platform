@@ -160,16 +160,18 @@ internal object SpokeToolRunner {
                 context.now,
                 context.contextTokens,
             )
-            SpokeTools.READ_PAGE.functionName -> WebTools.readPage(
-                arguments,
-                context.pages,
-                context.chatId,
-                context.now,
-                context.contextTokens,
-            )
+            SpokeTools.READ_PAGE.functionName -> readActiveWebViewPage(arguments, context)
+                ?: WebTools.readPage(
+                    arguments,
+                    context.pages,
+                    context.chatId,
+                    context.now,
+                    context.contextTokens,
+                )
             SpokeTools.VIEW_PAGE.functionName -> viewPage(arguments, context)
             SpokeTools.SCROLL_PAGE.functionName -> scrollPage(arguments, context)
             SpokeTools.CLICK_PAGE.functionName -> clickPage(arguments, context)
+            SpokeTools.TYPE_PAGE.functionName -> typePage(arguments, context)
             SpokeTools.WEB_REQUEST.functionName -> WebTools.request(arguments, context.web, context.cancelled, budget)
             SpokeTools.RUN_JAVASCRIPT.functionName,
             SpokeTools.RUN_PYTHON.functionName,
@@ -222,6 +224,43 @@ internal object SpokeToolRunner {
         val url = stringField(arguments, "url")
         val res = viewer.click(x, y, url, context.cancelled)
         return pageViewToolRun(res)
+    }
+
+    private fun typePage(arguments: String, context: ToolTurnContext): ToolRun {
+        val viewer = context.pageViewer ?: return ToolRun("Page viewer is not available.", error = true)
+        val text = stringField(arguments, "text")
+        val key = stringField(arguments, "key")
+        val clear = flag(arguments, false, "clear")
+        val url = stringField(arguments, "url")
+        val res = viewer.type(text, key, clear, url, context.cancelled)
+        return pageViewToolRun(res)
+    }
+
+    private fun readActiveWebViewPage(arguments: String, context: ToolTurnContext): ToolRun? {
+        val viewer = context.pageViewer ?: return null
+        val url = stringField(arguments, "url")
+        val live = viewer.readText(url, context.cancelled) ?: return null
+        val lines = DocumentText.linesOf(live.text)
+        if (lines.isEmpty()) return ToolRun(DocumentText.emptyHeader(live.url), error = false)
+        val offset = when (val parsed = positiveInt(arguments, "offset", "offset_line")) {
+            ParsedInt.Absent -> 1
+            is ParsedInt.Ok -> parsed.value
+            ParsedInt.Bad -> return ToolRun("offset starts at 1.", error = true)
+        }
+        val limits = DocumentText.limitsFor(context.contextTokens)
+        val maxLines = when (val parsed = positiveInt(arguments, "limit", "max_lines")) {
+            ParsedInt.Absent -> null
+            is ParsedInt.Ok -> parsed.value
+            ParsedInt.Bad -> return ToolRun("limit is a positive number.", error = true)
+        }
+        if (offset > lines.size) return ToolRun("That page ends before line $offset.", error = false)
+        val span = if (maxLines == null) {
+            DocumentText.section(lines, offset, limits.sectionLines, limits.readChars)
+        } else {
+            DocumentText.range(lines, offset, maxLines.coerceAtMost(limits.readLines), limits.readChars)
+        }
+        val header = DocumentText.header(live.url, span.start, span.end, lines.size, live.text.toByteArray().size.toLong())
+        return ToolRun(header + "\n" + span.text, error = false)
     }
 
     private fun pageViewToolRun(res: PageViewResult): ToolRun = ToolRun(
@@ -435,6 +474,7 @@ internal object ToolRoundText {
             if (dir.equals("up", ignoreCase = true)) "Scrolled up" else "Scrolled down"
         }
         SpokeTools.CLICK_PAGE.functionName -> "Clicked page"
+        SpokeTools.TYPE_PAGE.functionName -> "Typed on page"
         SpokeTools.WEB_REQUEST.functionName -> webRequestSummary(arguments)
         SpokeTools.GENERATE_IMAGE.functionName ->
             oneLine(PictureTools.imageDescription(PictureTools.promptOf(arguments)))
@@ -489,6 +529,7 @@ internal object ToolRoundText {
             if (dir.equals("up", ignoreCase = true)) "Scrolling up" else "Scrolling down"
         }
         SpokeTools.CLICK_PAGE.functionName -> "Clicking on the page"
+        SpokeTools.TYPE_PAGE.functionName -> "Typing on the page"
         SpokeTools.WEB_REQUEST.functionName -> webRequestLine(arguments)
         SpokeTools.GENERATE_IMAGE.functionName ->
             oneLine("Generating an image: ${target(PictureTools.imageDescription(PictureTools.promptOf(arguments)), arguments)}")

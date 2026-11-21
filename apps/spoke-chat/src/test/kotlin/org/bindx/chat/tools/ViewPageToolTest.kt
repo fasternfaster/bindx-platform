@@ -26,6 +26,7 @@ class ViewPageToolTest {
         assertTrue(SpokeToolId.VIEW_PAGE in offeredWebApiVision)
         assertTrue(SpokeToolId.SCROLL_PAGE in offeredWebApiVision)
         assertTrue(SpokeToolId.CLICK_PAGE in offeredWebApiVision)
+        assertTrue(SpokeToolId.TYPE_PAGE in offeredWebApiVision)
 
         val offeredLocalVision = SpokeTools.offered(
             settings = settings,
@@ -36,6 +37,7 @@ class ViewPageToolTest {
         assertFalse(SpokeToolId.VIEW_PAGE in offeredLocalVision)
         assertFalse(SpokeToolId.SCROLL_PAGE in offeredLocalVision)
         assertFalse(SpokeToolId.CLICK_PAGE in offeredLocalVision)
+        assertFalse(SpokeToolId.TYPE_PAGE in offeredLocalVision)
 
         val offeredWebApiTextOnly = SpokeTools.offered(
             settings = settings,
@@ -46,6 +48,7 @@ class ViewPageToolTest {
         assertFalse(SpokeToolId.VIEW_PAGE in offeredWebApiTextOnly)
         assertFalse(SpokeToolId.SCROLL_PAGE in offeredWebApiTextOnly)
         assertFalse(SpokeToolId.CLICK_PAGE in offeredWebApiTextOnly)
+        assertFalse(SpokeToolId.TYPE_PAGE in offeredWebApiTextOnly)
 
         val offeredWebAccessOff = SpokeTools.offered(
             settings = settings.copy(webAccess = false),
@@ -56,6 +59,7 @@ class ViewPageToolTest {
         assertFalse(SpokeToolId.VIEW_PAGE in offeredWebAccessOff)
         assertFalse(SpokeToolId.SCROLL_PAGE in offeredWebAccessOff)
         assertFalse(SpokeToolId.CLICK_PAGE in offeredWebAccessOff)
+        assertFalse(SpokeToolId.TYPE_PAGE in offeredWebAccessOff)
     }
 
     @Test
@@ -63,10 +67,13 @@ class ViewPageToolTest {
         assertTrue(SpokeTools.leavesPhone("view_page"))
         assertFalse(SpokeTools.leavesPhone("scroll_page"))
         assertFalse(SpokeTools.leavesPhone("click_page"))
+        assertFalse(SpokeTools.leavesPhone("type_page"))
         assertEquals(ApprovalPolicy.DYNAMIC_NETWORK, SpokeTools.VIEW_PAGE.approval)
         assertEquals(ApprovalPolicy.AUTO, SpokeTools.SCROLL_PAGE.approval)
         assertEquals(ApprovalPolicy.AUTO, SpokeTools.CLICK_PAGE.approval)
+        assertEquals(ApprovalPolicy.AUTO, SpokeTools.TYPE_PAGE.approval)
         assertFalse(SpokeTools.CLICK_PAGE.inSettings)
+        assertFalse(SpokeTools.TYPE_PAGE.inSettings)
     }
 
     @Test
@@ -101,6 +108,30 @@ class ViewPageToolTest {
                     error = false,
                     finalUrl = "https://example.com/next",
                     debugImageUri = "file:///tmp/page_2_click.jpg",
+                )
+            }
+
+            override fun type(
+                text: String?,
+                key: String?,
+                clear: Boolean,
+                url: String?,
+                cancelled: () -> Boolean,
+            ): PageViewResult {
+                calls += "type:$text:$key:$clear:$url"
+                return PageViewResult(
+                    text = "url: https://example.com/search?q=tesla\nscroll_y: 0\ncan_scroll_down: false",
+                    imageUri = "file:///tmp/page_3.jpg",
+                    error = false,
+                    finalUrl = "https://example.com/search?q=tesla",
+                )
+            }
+
+            override fun readText(url: String?, cancelled: () -> Boolean): PageViewText {
+                calls += "readText:$url"
+                return PageViewText(
+                    url = "https://example.com/search?q=tesla",
+                    text = "Live search results for tesla",
                 )
             }
         }
@@ -142,14 +173,42 @@ class ViewPageToolTest {
         assertTrue(missingCoordsRun.error)
         assertFalse(missingCoordsRun.attachImageToModel)
 
+        val typeRun = SpokeToolRunner.run(
+            "type_page",
+            """{"text":"tesla","key":"Enter","clear":true}""",
+            ctx,
+        )
+        assertFalse(typeRun.error)
+        assertEquals("file:///tmp/page_3.jpg", typeRun.imageUri)
+        assertTrue(typeRun.attachImageToModel)
+
+        val readLiveRun = SpokeToolRunner.run(
+            "read_page",
+            """{"url":"https://example.com/search?q=tesla"}""",
+            ctx,
+        )
+        assertFalse(readLiveRun.error)
+        assertTrue(readLiveRun.text.contains("Live search results for tesla"))
+
         assertEquals(
             listOf(
                 "view:https://example.com:false",
                 "scroll:down:1.5",
                 "click:500.0:250.0:null",
+                "type:tesla:Enter:true:null",
+                "readText:https://example.com/search?q=tesla",
             ),
             calls,
         )
+    }
+
+    @Test
+    fun resolveKeyCodeMapsSupportedKeys() {
+        assertEquals(android.view.KeyEvent.KEYCODE_ENTER, WebViewPageViewer.resolveKeyCode("Enter"))
+        assertEquals(android.view.KeyEvent.KEYCODE_TAB, WebViewPageViewer.resolveKeyCode("tab"))
+        assertEquals(android.view.KeyEvent.KEYCODE_DEL, WebViewPageViewer.resolveKeyCode("Backspace"))
+        assertEquals(android.view.KeyEvent.KEYCODE_ESCAPE, WebViewPageViewer.resolveKeyCode("esc"))
+        assertEquals(null, WebViewPageViewer.resolveKeyCode("F13"))
     }
 
     @Test
