@@ -17,6 +17,8 @@ import org.bindx.runtime.storage.LiveSpeechIn
  * the composer is not a refusal: the text the user already read stays, and the reason rides along separately.
  */
 class LlamaLiveSttEngine(private val llama: LlamaEngine) : StreamingSttEngine {
+    override val routeName: String = "Llama Live Streaming STT"
+
     private var started = false
     private var reason: String? = null
 

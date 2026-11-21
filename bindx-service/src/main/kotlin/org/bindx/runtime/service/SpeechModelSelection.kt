@@ -33,10 +33,16 @@ object SpeechModelSelection {
     }
 
     /**
-     * No ID: a Whisper-like speech-in model, then any speech-in model; a text model is never picked by default.
+     * No ID: the favorite primary STT model if installed (preferring batch), then a batch speech-in model,
+     * then any primary speech-in model; a text model is never picked by default.
      * A named text model that hears audio (STT in its modality tags) is accepted as an LLM ASR model.
      */
-    fun stt(models: List<LocalModelEntity>, preferredModelId: String?, isWhisperLike: (LocalModelEntity) -> Boolean): Result {
+    fun stt(
+        models: List<LocalModelEntity>,
+        preferredModelId: String?,
+        isBatchStt: (LocalModelEntity) -> Boolean,
+        favoriteModelId: String? = null,
+    ): Result {
         fun isPrimaryStt(m: LocalModelEntity) = m.modality.equals(Modality.STT, ignoreCase = true)
         val requested = preferredModelId?.takeIf { it.isNotBlank() }
         if (requested != null) {
@@ -49,7 +55,13 @@ object SpeechModelSelection {
             }
             return Result(match, null)
         }
-        val model = models.find { isPrimaryStt(it) && isWhisperLike(it) } ?: models.find { isPrimaryStt(it) }
+        val favorite = favoriteModelId?.takeIf { it.isNotBlank() }?.let { id ->
+            models.find { isPrimaryStt(it) && it.modelId == id && isBatchStt(it) }
+                ?: models.find { isPrimaryStt(it) && it.modelId == id }
+        }
+        val model = favorite
+            ?: models.find { isPrimaryStt(it) && isBatchStt(it) }
+            ?: models.find { isPrimaryStt(it) }
         return Result(model, null)
     }
 }

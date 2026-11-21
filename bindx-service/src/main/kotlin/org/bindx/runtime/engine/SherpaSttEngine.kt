@@ -8,6 +8,8 @@ import android.util.Log
  * and partial token emissions for on-device live voice loops.
  */
 class SherpaSttEngine : StreamingSttEngine {
+    override val routeName: String = "Sherpa-ONNX Streaming STT"
+
     companion object {
         private const val TAG = "SherpaSttEngine"
 

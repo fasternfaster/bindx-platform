@@ -274,8 +274,18 @@ class InferencePipeline(
                     Modality.TTS -> SpeechModelSelection.tts(availableModels, request.preferredModelId)
 
                     // All indexed models: a named text model that cannot hear gets 'not a speech-in model', not 'not installed'.
-                    Modality.STT -> SpeechModelSelection.stt(allIndexed, request.preferredModelId) { m ->
-                        SttEngineResolver.detect(m, context) == SttEngineType.WHISPER
+                    Modality.STT -> {
+                        val sttFavoriteId = runCatching {
+                            val prefs = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(context)
+                            org.bindx.runtime.ui.models.ModalityFavoriteStore.read(prefs)
+                                .modelId(Modality.STT, org.bindx.runtime.common.ModalityFavorites.LOCAL_SOURCE)
+                        }.getOrNull()
+                        SpeechModelSelection.stt(
+                            models = allIndexed,
+                            preferredModelId = request.preferredModelId,
+                            isBatchStt = { m -> SttEngineResolver.detect(m, context)?.sttMode == "batch" },
+                            favoriteModelId = sttFavoriteId,
+                        )
                     }
 
                     else -> null

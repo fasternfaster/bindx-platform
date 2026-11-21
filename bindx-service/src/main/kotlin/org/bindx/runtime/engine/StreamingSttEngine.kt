@@ -13,6 +13,9 @@ package org.bindx.runtime.engine
  * newest partial, close the utterance. Backpressure and the ring belong to the hub, not to the engine.
  */
 interface StreamingSttEngine {
+    /** Human-readable route label recorded in status and audit logs for this engine. */
+    val routeName: String
+
     /** Load the pack in [modelDir]. False when the folder does not run on this engine; never throws. */
     fun load(modelDir: String): Boolean
 

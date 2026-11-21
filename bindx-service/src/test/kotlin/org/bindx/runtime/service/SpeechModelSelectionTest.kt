@@ -66,4 +66,22 @@ class SpeechModelSelectionTest {
         assertEquals("whisper-base", SpeechModelSelection.stt(stt, null, whisper).model?.modelId)
         assertNull(SpeechModelSelection.stt(stt.take(1), null, whisper).model)
     }
+
+    @Test
+    fun sttNoIdPrefersFavoritePrimarySttModel() {
+        val models = listOf(
+            model("whisper-tiny", Modality.STT),
+            model("whisper-large-v3", Modality.STT),
+            model("gemma-4-e2b", Modality.TEXT_LLM).copy(modalitiesCsv = "TEXT_LLM,STT"),
+        )
+        assertEquals(
+            "whisper-large-v3",
+            SpeechModelSelection.stt(models, null, whisper, favoriteModelId = "whisper-large-v3").model?.modelId,
+        )
+        // A text model favorite does not hijack primary STT selection when preferredModelId is omitted.
+        assertEquals(
+            "whisper-tiny",
+            SpeechModelSelection.stt(models, null, whisper, favoriteModelId = "gemma-4-e2b").model?.modelId,
+        )
+    }
 }

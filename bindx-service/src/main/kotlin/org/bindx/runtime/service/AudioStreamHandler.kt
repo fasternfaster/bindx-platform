@@ -311,7 +311,8 @@ class AudioStreamHandler(
             } catch (_: Exception) {
             }
             val worker = openWorker?.invoke() ?: app.workerProcessManager.awaitWorker(context)
-            worker.startAudioSession(request, session.audioMemory, workerCallback)
+            val workerRequest = resolveStreamingFavoriteRequest(request)
+            worker.startAudioSession(workerRequest, session.audioMemory, workerCallback)
             for (bytesWritten in session.pointerChannel) {
                 var available = (bytesWritten - session.totalBytesRead).toInt()
                 if (available <= 0) continue
@@ -407,6 +408,26 @@ class AudioStreamHandler(
             AudioRingMemoryHelper.discard(session.audioMemory)
             activeSessions.remove(session.requestId)
         }
+    }
+
+    private suspend fun resolveStreamingFavoriteRequest(request: InferenceRequest): InferenceRequest {
+        if (!request.preferredModelId.isNullOrBlank()) return request
+        val favoriteId = try {
+            val prefs = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(context)
+            org.bindx.runtime.ui.models.ModalityFavoriteStore.read(prefs)
+                .modelId(Modality.STT, org.bindx.runtime.common.ModalityFavorites.LOCAL_SOURCE)
+                ?.takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        } ?: return request
+        val fav = try {
+            app.database.localModelDao().getAllModels()
+                .firstOrNull { it.modelId == favoriteId && it.isAvailable && !it.isCloud }
+        } catch (_: Exception) {
+            null
+        } ?: return request
+        if (SttEngineResolver.detect(fav, context)?.sttMode != "streaming") return request
+        return request.copy(preferredModelId = fav.fileUriString.ifBlank { fav.modelId })
     }
 
     private suspend fun isCloudLiveSpeech(request: InferenceRequest): Boolean {

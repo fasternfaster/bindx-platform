@@ -3,6 +3,7 @@ package org.bindx.runtime.engine.worker
 import android.os.SharedMemory
 import android.util.Log
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -28,12 +29,20 @@ internal class WorkerAudioHub(
     private val context: android.content.Context,
     private val scope: CoroutineScope,
     private val engines: (java.io.File) -> StreamingSttEngine,
+    private val modelRoots: List<File> = defaultModelRoots(context),
+    private val favoriteModelId: () -> String? = { null },
 ) {
     private val tag = "InferenceWorker"
 
     /** Where the model library lives; the same root the picker and the catalog use. */
     private companion object {
         const val MODEL_ROOT = "/sdcard/Documents/LLM Models"
+
+        fun defaultModelRoots(context: android.content.Context): List<File> = listOfNotNull(
+            File(MODEL_ROOT),
+            runCatching { File(context.filesDir, "models") }.getOrNull(),
+            runCatching { context.getExternalFilesDir(null)?.let { File(it, "models") } }.getOrNull(),
+        )
     }
 
     private class Session(
@@ -153,7 +162,7 @@ internal class WorkerAudioHub(
         if (dir == null) {
             callback.onError(
                 BindXError.ERROR_NOT_FOUND,
-                "No valid Sherpa-ONNX streaming STT model found or model failed to load.",
+                "No valid streaming STT model found or model failed to load.",
             )
             return
         }
@@ -165,7 +174,7 @@ internal class WorkerAudioHub(
             callback.onError(
                 BindXError.ERROR_NOT_FOUND,
                 engine.failureReason()
-                    ?: "No valid Sherpa-ONNX streaming STT model found or model failed to load.",
+                    ?: "No valid streaming STT model found or model failed to load.",
             )
             return
         }
@@ -223,11 +232,11 @@ internal class WorkerAudioHub(
         val completionTokens = (transcript.length / 4).coerceAtLeast(1)
         val barge = request.systemPrompt?.contains("barge_confirm", ignoreCase = true) == true ||
             request.sessionId?.contains("barge_confirm", ignoreCase = true) == true
-        val modelTag = dir.name.takeIf { it.isNotBlank() } ?: "sherpa"
+        val modelTag = dir.name.takeIf { it.isNotBlank() } ?: "streaming"
         val route = if (barge) {
-            "Sherpa-ONNX Streaming STT · $modelTag [barge-confirm]"
+            "${engine.routeName} · $modelTag [barge-confirm]"
         } else {
-            "Sherpa-ONNX Streaming STT · $modelTag"
+            "${engine.routeName} · $modelTag"
         }
         status(callback, InferenceStatus.IDLE, request, durationMs)
         val audit = JSONObject()
@@ -242,33 +251,43 @@ internal class WorkerAudioHub(
         }
     }
 
-    private fun resolveDir(preferredModelId: String?): File? {
-        val root = File(MODEL_ROOT)
+    internal fun resolveDir(preferredModelId: String?): File? {
         if (!preferredModelId.isNullOrBlank()) {
             // A request that names a pack gets that pack or a refusal - it never quietly falls back to a
             // default, which is how "the model is named on the request, so it is not the daemon's guess"
             // (SPEC STT-05.1) used to break: an installed Sherpa folder won against the pack you asked for.
-            // A client may name it four ways: catalog id (the weights file's base name), a folder name, a
-            // path, or the catalog's own content:// or file:// URI.
-            val named = LiveSpeechIn.decodeUriToPath(preferredModelId) ?: preferredModelId.removePrefix("file://")
-            val direct = listOf(File(named), File(root, named))
-            direct.firstOrNull { isStreamingSttFolder(it) }?.let { return it }
-            direct.mapNotNull { it.parentFile }.firstOrNull { isStreamingSttFolder(it) }?.let { return it }
-            return findPackFolderNamed("$named.gguf", root)
+            return resolveNamedDir(preferredModelId)
         }
-        // Nothing named: the historical Sherpa defaults, in the order they have always been tried.
-        return (
-            listOf(
-                File("/sdcard/Documents/LLM Models/sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8"),
-                File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-                File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-2023-06-26-mobile"),
-                File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06"),
-                File("/sdcard/Documents/LLM Models/sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05"),
-            ) + listOf(
-                File(context.filesDir, "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-                File(context.getExternalFilesDir(null), "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-            )
-            ).firstOrNull { isStreamingSttFolder(it) }
+        // Unnamed request: prefer the user's favorite streaming model if resolved, then scan modelRoots.
+        favoriteModelId()?.takeIf { it.isNotBlank() }?.let { resolveNamedDir(it) }?.let { return it }
+        for (root in modelRoots) {
+            if (!root.isDirectory) continue
+            val top = root.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name.lowercase(Locale.US) } ?: continue
+            top.firstOrNull { isStreamingSttFolder(it) }?.let { return it }
+            for (sub in top) {
+                val nested = sub.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name.lowercase(Locale.US) } ?: continue
+                nested.firstOrNull { isStreamingSttFolder(it) }?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun resolveNamedDir(modelId: String): File? {
+        // A client may name it four ways: catalog id (the weights file's base name), a folder name, a
+        // path, or the catalog's own content:// or file:// URI.
+        val named = LiveSpeechIn.decodeUriToPath(modelId) ?: modelId.removePrefix("file://")
+        val direct = buildList {
+            add(File(named))
+            modelRoots.forEach { root -> add(File(root, named)) }
+        }
+        direct.firstOrNull { isStreamingSttFolder(it) }?.let { return it }
+        direct.mapNotNull { it.parentFile }
+            .firstOrNull { parent -> parent !in modelRoots && isStreamingSttFolder(parent) }
+            ?.let { return it }
+        for (root in modelRoots) {
+            findPackFolderNamed("$named.gguf", root)?.let { return it }
+        }
+        return null
     }
 
     /** The folder holding [wanted], searched to a depth that covers <root>/<vendor>/<pack>/ and <root>/<pack>/. */
