@@ -45,6 +45,8 @@ import org.bindx.chat.tools.AskUserPrompt
 import org.bindx.chat.tools.ChatToolTrust
 import org.bindx.chat.tools.DocumentPrompt
 import org.bindx.chat.tools.DocumentStore
+import org.bindx.chat.tools.EndpointTogglePrefs
+import org.bindx.chat.tools.LocalScopeToggle
 import org.bindx.chat.tools.MemoryUndo
 import org.bindx.chat.tools.PrefsSpokeSettingsPort
 import org.bindx.chat.tools.RememberedFact
@@ -181,6 +183,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         private set(value) { /* owned by hubCoordinator */ }
     val availableModels: SnapshotStateList<ModelOption>
         get() = hubCoordinator.availableModels
+    val hasWebApiEndpoints: Boolean
+        get() = hubCoordinator.availableModels.any { it.isCloud }
     var currentModelName: String
         get() = hubCoordinator.currentModelName
         private set(value) { /* owned by hubCoordinator, use selectTextModel */ }
@@ -439,8 +443,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var compactionPrompt: String by mutableStateOf("")
     var preservedSteps: Int by mutableStateOf(0)
     var includeTime: Boolean by mutableStateOf(true)
-    var verboseTranscript: Boolean by mutableStateOf(false)
-    var expandThinking: Boolean by mutableStateOf(false)
+    var verboseTranscript: LocalScopeToggle by mutableStateOf(LocalScopeToggle.OFF)
+    var expandThinking: LocalScopeToggle by mutableStateOf(LocalScopeToggle.OFF)
     var customSystemPrompt: String by mutableStateOf("")
     var personaPresets: List<org.bindx.chat.viewmodel.coordinators.PersonaPreset> by mutableStateOf(emptyList())
         private set
@@ -650,8 +654,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             prefs.edit().putInt(PRESERVED_STEPS, preservedSteps).apply()
         }
         includeTime = PromptCoordinator.includeTime(prefs)
-        verboseTranscript = prefs.getBoolean(TRANSCRIPT_VERBOSE, false)
-        expandThinking = prefs.getBoolean(THINKING_EXPANDED, false)
+        verboseTranscript = EndpointTogglePrefs.readLocalScope(prefs, TRANSCRIPT_VERBOSE, false)
+        expandThinking = EndpointTogglePrefs.readLocalScope(prefs, THINKING_EXPANDED, false)
         customSystemPrompt = promptCoordinator.customSystemPrompt
         personaPresets = org.bindx.chat.viewmodel.coordinators.PersonaPresets.load(prefs)
         warnCloudSpeechFallback = privacyCoordinator.warnCloudSpeechFallback
@@ -1456,13 +1460,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         includeTime = enabled
         prefs.edit().putBoolean(PromptCoordinator.INCLUDE_TIME, enabled).apply()
     }
-    fun updateVerboseTranscript(enabled: Boolean) {
-        verboseTranscript = enabled
-        prefs.edit().putBoolean(TRANSCRIPT_VERBOSE, enabled).apply()
+    fun updateVerboseTranscript(mode: LocalScopeToggle) {
+        verboseTranscript = mode
+        EndpointTogglePrefs.writeLocalScope(prefs.edit(), TRANSCRIPT_VERBOSE, mode).apply()
     }
-    fun updateExpandThinking(enabled: Boolean) {
-        expandThinking = enabled
-        prefs.edit().putBoolean(THINKING_EXPANDED, enabled).apply()
+    fun updateExpandThinking(mode: LocalScopeToggle) {
+        expandThinking = mode
+        EndpointTogglePrefs.writeLocalScope(prefs.edit(), THINKING_EXPANDED, mode).apply()
     }
     fun updateCustomSystemPrompt(prompt: String) {
         promptCoordinator.updateCustomSystemPrompt(prompt)
@@ -1623,8 +1627,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         compactionPrompt = snapshot.compactionPrompt
         preservedSteps = snapshot.preservedSteps
         includeTime = snapshot.includeTime
-        verboseTranscript = snapshot.verboseTranscript
-        expandThinking = snapshot.expandThinking
+        verboseTranscript = snapshot.verboseTranscriptMode
+        expandThinking = snapshot.expandThinkingMode
         updateCustomSystemPrompt(snapshot.systemPrompt)
         toolSettings = SpokeTools.read(prefs)
         mcpManager.onWebAccessChanged(toolSettings.webAccess)

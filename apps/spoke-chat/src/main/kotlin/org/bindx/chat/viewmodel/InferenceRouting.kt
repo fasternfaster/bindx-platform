@@ -98,6 +98,7 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
     }
 
     val primaryModel = if (isImageGen) chosenImageGenModel else chosenTextModel
+    aiNode.isCloudTurn = primaryModel?.isCloud == true
     if (primaryModel != null && (!primaryModel.isAvailable || primaryModel.classificationError != null)) {
         val isChecking = primaryModel.classificationError?.startsWith("Connectivity check", ignoreCase = true) == true
         aiNode.isError = true
@@ -397,6 +398,7 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
         Modality.TEXT_TO_IMAGE -> chosenImageGenModel
         else -> chosenTextModel
     }
+    aiNode.isCloudTurn = chosenModel?.isCloud == true
     if (chosenModel != null && aiNode.route.isNullOrBlank()) {
         aiNode.route = chosenModel.name
     }

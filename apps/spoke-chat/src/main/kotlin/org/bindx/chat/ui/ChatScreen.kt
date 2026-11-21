@@ -544,6 +544,11 @@ fun ChatScreen(
                                     ) {
                                         for (msg in viewModel.displayMessages) {
                                             key(msg.node.id) {
+                                                val isLocalTurn = if (msg.node.isGenerating) {
+                                                    !msg.node.isCloudTurn && viewModel.selectedTextModel?.isCloud != true
+                                                } else {
+                                                    !(msg.node.isCloudTurn || msg.node.apiTimings)
+                                                }
                                                 ChatMessageItem(
                                                     item = msg,
                                                     onEditPrompt = { nodeId, text ->
@@ -585,8 +590,8 @@ fun ChatScreen(
                                                         }
                                                     },
                                                     showMetrics = viewModel.showMetrics,
-                                                    verboseTranscript = viewModel.verboseTranscript,
-                                                    expandThinking = viewModel.expandThinking,
+                                                    verboseTranscript = viewModel.verboseTranscript.isActive(isLocalTurn),
+                                                    expandThinking = viewModel.expandThinking.isActive(isLocalTurn),
                                                     extraToolTitles = viewModel.extraToolTitles,
                                                 )
                                             }
@@ -925,6 +930,7 @@ fun ChatScreen(
                         onVerboseTranscriptChange = { viewModel.updateVerboseTranscript(it) },
                         expandThinking = viewModel.expandThinking,
                         onExpandThinkingChange = { viewModel.updateExpandThinking(it) },
+                        hasWebApiEndpoints = viewModel.hasWebApiEndpoints,
                         systemPrompt = viewModel.customSystemPrompt,
                         onSystemPromptChange = { viewModel.updateCustomSystemPrompt(it) },
                         personaPresets = viewModel.personaPresets,

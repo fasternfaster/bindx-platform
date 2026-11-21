@@ -6,7 +6,7 @@ import android.content.SharedPreferences
  * Three-state toggle for settings whose behavior differs between local on-device models
  * and Web API endpoints (`SPOKE-19`, `SPOKE-19.1`).
  */
-internal enum class LocalScopeToggle(val wireValue: String) {
+enum class LocalScopeToggle(val wireValue: String) {
     OFF("off"),
     ON("on"),
     LOCAL("local"),
@@ -50,7 +50,7 @@ internal enum class LocalScopeToggle(val wireValue: String) {
  * Three-state toggle for tools and tool gates that can be enabled unconditionally
  * or restricted to Web API model turns (`SPOKE-19`, `SPOKE-19.2`).
  */
-internal enum class ApiScopeToggle(val wireValue: String) {
+enum class ApiScopeToggle(val wireValue: String) {
     OFF("off"),
     ON("on"),
     API("api"),

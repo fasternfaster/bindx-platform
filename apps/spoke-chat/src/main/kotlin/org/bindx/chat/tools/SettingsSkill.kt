@@ -21,6 +21,8 @@ internal data class SpokeSettingsSnapshot(
     val includeTime: Boolean = true,
     val verboseTranscript: Boolean = false,
     val expandThinking: Boolean = false,
+    val verboseTranscriptMode: LocalScopeToggle = LocalScopeToggle.fromBoolean(verboseTranscript),
+    val expandThinkingMode: LocalScopeToggle = LocalScopeToggle.fromBoolean(expandThinking),
     val systemPrompt: String = "",
     val toolsMaster: Boolean = false,
     val maxToolRounds: Int = SpokeTools.DEFAULT_MAX_ROUNDS,
@@ -144,6 +146,7 @@ internal object SettingsSkill {
 
     private enum class ValueKind {
         BOOLEAN,
+        LOCAL_SCOPE,
         INT,
         STRING,
         WORKSPACE,
@@ -174,6 +177,21 @@ internal object SettingsSkill {
             val enabled = value as Boolean
             prefs.edit().putBoolean(prefKey, enabled).apply()
             "Set $key to $enabled."
+        },
+    )
+
+    private fun localScopePrefDescriptor(
+        key: String,
+        prefKey: String,
+        readMode: (SpokeSettingsSnapshot) -> LocalScopeToggle,
+    ): SettingDescriptor = SettingDescriptor(
+        key = key,
+        kind = ValueKind.LOCAL_SCOPE,
+        readValue = { readMode(it).toSettingsJsonValue() },
+        writePrefs = { prefs, value ->
+            val mode = value as LocalScopeToggle
+            EndpointTogglePrefs.writeLocalScope(prefs.edit(), prefKey, mode).apply()
+            "Set $key to ${mode.wireValue}."
         },
     )
 
@@ -252,8 +270,8 @@ internal object SettingsSkill {
             },
         ),
         boolPrefDescriptor("include_time", PromptCoordinator.INCLUDE_TIME) { it.includeTime },
-        boolPrefDescriptor("verbose_transcript", PREF_VERBOSE_TRANSCRIPT) { it.verboseTranscript },
-        boolPrefDescriptor("expand_thinking", PREF_EXPAND_THINKING) { it.expandThinking },
+        localScopePrefDescriptor("verbose_transcript", PREF_VERBOSE_TRANSCRIPT) { it.verboseTranscriptMode },
+        localScopePrefDescriptor("expand_thinking", PREF_EXPAND_THINKING) { it.expandThinkingMode },
         stringPrefDescriptor("system_prompt", PREF_SYSTEM_PROMPT) { it.systemPrompt },
         // Tools
         toolsFlagDescriptor("tools_master", { it.toolsMaster }) { s, on -> s.copy(master = on) },
@@ -318,6 +336,8 @@ internal object SettingsSkill {
     /** Reads the full settings snapshot from [prefs]. */
     fun readFromPrefs(prefs: SharedPreferences): SpokeSettingsSnapshot {
         val tools = SpokeTools.read(prefs)
+        val verboseMode = EndpointTogglePrefs.readLocalScope(prefs, PREF_VERBOSE_TRANSCRIPT, false)
+        val expandMode = EndpointTogglePrefs.readLocalScope(prefs, PREF_EXPAND_THINKING, false)
         return SpokeSettingsSnapshot(
             showMetrics = prefs.getBoolean(PREF_SHOW_METRICS, false),
             backgroundAnimations = prefs.getBoolean(PREF_BACKGROUND_ANIMATIONS, true),
@@ -326,8 +346,10 @@ internal object SettingsSkill {
             compactionPrompt = prefs.getString(PREF_COMPACTION_PROMPT, "").orEmpty(),
             preservedSteps = CompactionSplit.clampPreserved(prefs.getInt(PREF_PRESERVED_STEPS, 0)),
             includeTime = PromptCoordinator.includeTime(prefs),
-            verboseTranscript = prefs.getBoolean(PREF_VERBOSE_TRANSCRIPT, false),
-            expandThinking = prefs.getBoolean(PREF_EXPAND_THINKING, false),
+            verboseTranscript = verboseMode.isEnabled(),
+            expandThinking = expandMode.isEnabled(),
+            verboseTranscriptMode = verboseMode,
+            expandThinkingMode = expandMode,
             systemPrompt = prefs.getString(PREF_SYSTEM_PROMPT, "").orEmpty(),
             toolsMaster = tools.master,
             maxToolRounds = tools.maxRounds,
@@ -561,15 +583,21 @@ internal object SettingsSkill {
         key: String,
         value: Any,
         message: String,
-    ): ToolRun = ToolRun(
-        text = JSONObject()
-            .put("ok", true)
-            .put("setting", key)
-            .put("value", value)
-            .put("message", message)
-            .toString(),
-        error = false,
-    )
+    ): ToolRun {
+        val jsonValue = when (value) {
+            is LocalScopeToggle -> value.toSettingsJsonValue()
+            else -> value
+        }
+        return ToolRun(
+            text = JSONObject()
+                .put("ok", true)
+                .put("setting", key)
+                .put("value", jsonValue)
+                .put("message", message)
+                .toString(),
+            error = false,
+        )
+    }
 
     private fun descriptorFor(setting: String): SettingDescriptor? =
         DESCRIPTOR_BY_KEY[setting.trim().lowercase(Locale.US)]
@@ -582,6 +610,7 @@ internal object SettingsSkill {
 
     private fun parseValue(descriptor: SettingDescriptor, raw: Any?): Any? = when (descriptor.kind) {
         ValueKind.BOOLEAN -> parseBoolean(raw)
+        ValueKind.LOCAL_SCOPE -> LocalScopeToggle.parse(raw)
         ValueKind.INT -> parseInt(raw)?.let(descriptor.clamp)
         ValueKind.STRING, ValueKind.WORKSPACE -> raw as? String
     }
@@ -626,6 +655,7 @@ internal object SettingsSkill {
 
     private fun invalidValueMessage(key: String, kind: ValueKind): String = when (kind) {
         ValueKind.BOOLEAN -> "Invalid boolean value for '$key'. Expected true or false."
+        ValueKind.LOCAL_SCOPE -> "Invalid value for '$key'. Expected true, false, 'on', 'off', or 'local'."
         ValueKind.INT -> "Invalid integer value for '$key'. Expected an integer."
         ValueKind.STRING, ValueKind.WORKSPACE -> "Invalid string value for '$key'. Expected a string."
     }

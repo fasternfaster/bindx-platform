@@ -133,6 +133,8 @@ data class MessageNode(
      * False on a weight load, where that same field is Load.
      */
     var apiTimings: Boolean = false,
+    /** True when this reply was routed to a remote Web API endpoint rather than a local model. */
+    var isCloudTurn: Boolean = false,
     /**
      * How long the thought on this bubble ran before the answer started.
      * A tool pass keeps its own time on [ToolRound.genMs]. 0 when this pass has no separate clock.
@@ -162,6 +164,7 @@ data class MessageNode(
         put("latencyMs", latencyMs)
         put("loadDurationMs", loadDurationMs)
         put("apiTimings", apiTimings)
+        if (isCloudTurn) put("isCloudTurn", true)
         put("tokensPerSec", tokensPerSec.toDouble())
         put("promptTokens", promptTokens)
         put("completionTokens", completionTokens)
@@ -219,6 +222,7 @@ data class MessageNode(
                 latencyMs = obj.optLong("latencyMs", 0L),
                 loadDurationMs = obj.optLong("loadDurationMs", 0L),
                 apiTimings = obj.optBoolean("apiTimings", false),
+                isCloudTurn = obj.optBoolean("isCloudTurn", false),
                 tokensPerSec = obj.optDouble("tokensPerSec", 0.0).toFloat(),
                 promptTokens = obj.optInt("promptTokens", 0),
                 completionTokens = obj.optInt("completionTokens", 0),

@@ -59,6 +59,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.data.CompactionSplit
+import org.bindx.chat.tools.LocalScopeToggle
 import org.bindx.chat.tools.PictureAvailability
 import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
@@ -88,10 +89,11 @@ internal fun ChatSettingsSheet(
     onPreservedStepsChange: (Int) -> Unit,
     includeTime: Boolean,
     onIncludeTimeChange: (Boolean) -> Unit,
-    verboseTranscript: Boolean,
-    onVerboseTranscriptChange: (Boolean) -> Unit,
-    expandThinking: Boolean,
-    onExpandThinkingChange: (Boolean) -> Unit,
+    verboseTranscript: LocalScopeToggle,
+    onVerboseTranscriptChange: (LocalScopeToggle) -> Unit,
+    expandThinking: LocalScopeToggle,
+    onExpandThinkingChange: (LocalScopeToggle) -> Unit,
+    hasWebApiEndpoints: Boolean = false,
     systemPrompt: String,
     onSystemPromptChange: (String) -> Unit,
     personaPresets: List<PersonaPreset> = PersonaPresets.DEFAULTS,
@@ -223,6 +225,7 @@ internal fun ChatSettingsSheet(
                         onVerboseTranscriptChange = onVerboseTranscriptChange,
                         expandThinking = expandThinking,
                         onExpandThinkingChange = onExpandThinkingChange,
+                        hasWebApiEndpoints = hasWebApiEndpoints,
                         systemPrompt = systemPrompt,
                         onSystemPromptChange = onSystemPromptChange,
                         personaPresets = personaPresets,
@@ -311,10 +314,11 @@ private fun ChatBehaviorSettings(
     onPreservedStepsChange: (Int) -> Unit,
     includeTime: Boolean,
     onIncludeTimeChange: (Boolean) -> Unit,
-    verboseTranscript: Boolean,
-    onVerboseTranscriptChange: (Boolean) -> Unit,
-    expandThinking: Boolean,
-    onExpandThinkingChange: (Boolean) -> Unit,
+    verboseTranscript: LocalScopeToggle,
+    onVerboseTranscriptChange: (LocalScopeToggle) -> Unit,
+    expandThinking: LocalScopeToggle,
+    onExpandThinkingChange: (LocalScopeToggle) -> Unit,
+    hasWebApiEndpoints: Boolean = false,
     systemPrompt: String,
     onSystemPromptChange: (String) -> Unit,
     personaPresets: List<PersonaPreset>,
@@ -412,17 +416,19 @@ private fun ChatBehaviorSettings(
         expanded = toolExecutionExpanded,
         onToggle = { toolExecutionExpanded = !toolExecutionExpanded },
     ) {
-        SwitchRow(
+        LocalScopeSwitchRow(
             title = "Verbose transcript",
             subtitle = "Shows each thought and tool step. Off keeps a short Working line and the answer.",
-            checked = verboseTranscript,
-            onCheckedChange = onVerboseTranscriptChange,
+            value = verboseTranscript,
+            onValueChange = onVerboseTranscriptChange,
+            showThreeState = hasWebApiEndpoints,
         )
-        SwitchRow(
+        LocalScopeSwitchRow(
             title = "Expand thinking",
             subtitle = "Opens each thought and leaves it open. Off shows a short line until you open it.",
-            checked = expandThinking,
-            onCheckedChange = onExpandThinkingChange,
+            value = expandThinking,
+            onValueChange = onExpandThinkingChange,
+            showThreeState = hasWebApiEndpoints,
         )
     }
 
@@ -684,11 +690,10 @@ internal fun CollapsibleSettingsSection(
 }
 
 @Composable
-private fun SwitchRow(
+private fun SettingToggleRow(
     title: String,
     subtitle: String?,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    control: @Composable () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -702,6 +707,35 @@ private fun SwitchRow(
             }
         }
         Spacer(modifier = Modifier.width(12.dp))
+        control()
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    title: String,
+    subtitle: String?,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    SettingToggleRow(title = title, subtitle = subtitle) {
         CompactSwitch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun LocalScopeSwitchRow(
+    title: String,
+    subtitle: String?,
+    value: LocalScopeToggle,
+    onValueChange: (LocalScopeToggle) -> Unit,
+    showThreeState: Boolean,
+) {
+    SettingToggleRow(title = title, subtitle = subtitle) {
+        LocalScopeSwitch(
+            value = value,
+            onValueChange = onValueChange,
+            showThreeState = showThreeState,
+        )
     }
 }

@@ -731,4 +731,45 @@ class SettingsSkillTest {
         assertEquals("Updating setting: show_metrics", ToolRoundText.stepLine("spoke_settings", ai.toolRounds[0].arguments))
         assertEquals("Performance metrics are enabled, and Web access was left off.", ai.text)
     }
+
+    @Test
+    fun localScopeSettingsReadAndWriteOffOnLocalAndLegacyBooleans() = runBlocking {
+        val prefs = FakeSharedPreferences()
+        val observed = mutableListOf<SpokeSettingsSnapshot>()
+        val port = PrefsSpokeSettingsPort(prefs, onApplied = { observed += it })
+
+        // Write "local" to both Chat toggles
+        val verboseLocal = SettingsSkill.run("""{"action":"write","setting":"verbose_transcript","value":"local"}""", port)
+        assertFalse(verboseLocal.error)
+        assertEquals("local", JSONObject(verboseLocal.text).getString("value"))
+
+        val expandLocal = SettingsSkill.run("""{"action":"write","setting":"expand_thinking","value":"LOCAL"}""", port)
+        assertFalse(expandLocal.error)
+        assertEquals("local", JSONObject(expandLocal.text).getString("value"))
+
+        val readAll = JSONObject(SettingsSkill.run("""{"action":"read"}""", port).text)
+        assertEquals("local", readAll.getString("verbose_transcript"))
+        assertEquals("local", readAll.getString("expand_thinking"))
+
+        val snapshot = port.readSettings()
+        assertEquals(LocalScopeToggle.LOCAL, snapshot.verboseTranscriptMode)
+        assertEquals(LocalScopeToggle.LOCAL, snapshot.expandThinkingMode)
+        assertTrue(snapshot.verboseTranscriptMode.isActive(isLocalModel = true))
+        assertFalse(snapshot.verboseTranscriptMode.isActive(isLocalModel = false))
+        assertEquals(snapshot, observed.last())
+
+        // Write boolean / "on" / "off"
+        val verboseOn = SettingsSkill.run("""{"action":"write","setting":"verbose_transcript","value":"on"}""", port)
+        assertFalse(verboseOn.error)
+        assertTrue(JSONObject(verboseOn.text).getBoolean("value"))
+        assertEquals(LocalScopeToggle.ON, port.readSettings().verboseTranscriptMode)
+
+        val expandOff = SettingsSkill.run("""{"action":"write","setting":"expand_thinking","value":false}""", port)
+        assertFalse(expandOff.error)
+        assertFalse(JSONObject(expandOff.text).getBoolean("value"))
+        assertEquals(LocalScopeToggle.OFF, port.readSettings().expandThinkingMode)
+
+        val bad = SettingsSkill.run("""{"action":"write","setting":"verbose_transcript","value":"api"}""", port)
+        assertTrue(bad.error)
+    }
 }
