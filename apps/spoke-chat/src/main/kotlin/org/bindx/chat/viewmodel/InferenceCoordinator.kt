@@ -292,6 +292,8 @@ open class InferenceCoordinator(internal val context: Context) {
                 PictureTools.availability(availableModels, turn.chosenTextModel, selectedVisionModelId),
                 turnSkills,
                 mcpTools,
+                mcpManager?.servers().orEmpty(),
+                mcpManager?.states().orEmpty(),
             )
             val pageViewer = WebViewPageViewer(context)
             try {

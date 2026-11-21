@@ -39,6 +39,7 @@ import org.bindx.chat.data.SessionSummary
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.engine.TextModelPick
+import org.bindx.chat.tools.ApiOnlyToolsPrompt
 import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.ApprovalChoice
 import org.bindx.chat.tools.ApprovalPrompt
@@ -1067,9 +1068,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val extras = (extraSkills + extraMcp).filter { seen.add(it.functionName) }
             (builtIns + extras).sumOf { ToolTokenEstimator.offeredToolCost(it).chars }
         }
-        val effectiveSystem = RememberedFacts(
+        val baseSystem = RememberedFacts(
             File(getApplication<Application>().filesDir, RememberedFacts.FILE_NAME),
         ).appendPrompt(customSystemPrompt, includeDates = includeTime)
+        val settingsSkillOffered = SpokeTools.isMasterActive(toolSettings, isLocalModel) &&
+            skillsMaster &&
+            SpokeSkills.findEnabledSkill(SpokeSkills.SETTINGS_FUNCTION_NAME, skills) != null
+        val effectiveSystem = if (toolsSupported) {
+            ApiOnlyToolsPrompt.appendPrompt(
+                baseSystemPrompt = baseSystem,
+                settings = toolSettings,
+                mcpServers = mcpServers,
+                mcpStates = mcpStates,
+                localModel = isLocalModel,
+                settingsSkillOffered = settingsSkillOffered,
+            )
+        } else {
+            baseSystem
+        }
         return computeContextBreakdown(
             activeBranch = branch,
             systemPrompt = effectiveSystem,

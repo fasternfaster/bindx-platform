@@ -15,6 +15,8 @@ import org.bindx.chat.data.LiveContextGauge
 import org.bindx.chat.data.MessageNode
 import org.bindx.chat.data.VocabCounts
 import org.bindx.chat.engine.ConversationEngine
+import org.bindx.chat.tools.ApiOnlyToolsPrompt
+import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.ChatToolTranscript
 import org.bindx.chat.tools.DocumentPrompt
 import org.bindx.chat.tools.DocumentStore
@@ -26,6 +28,8 @@ import org.bindx.chat.tools.SpokeTool
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolLoop
 import org.bindx.chat.tools.ToolSupport
+import org.bindx.chat.tools.mcp.McpServerConfig
+import org.bindx.chat.tools.mcp.McpServerState
 import org.bindx.chat.ui.components.ImagePanelDetails
 import org.bindx.chat.ui.components.applyApiClock
 import org.bindx.chat.ui.components.applyRuntimeClock
@@ -123,6 +127,7 @@ internal class InferenceStream(
     var gotComplete = false
     var gotError = false
     var offeredTools: List<OfferedTool> = emptyList()
+    var apiOnlyToolsNote: String = ""
     var maxToolRounds: Int = SpokeTools.DEFAULT_MAX_ROUNDS
     var pendingToolCallsJson: String = ""
 
@@ -182,6 +187,8 @@ internal class InferenceStream(
             context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE),
         ),
         mcpTools: List<OfferedTool> = emptyList(),
+        mcpServers: List<McpServerConfig> = emptyList(),
+        mcpStates: Map<String, McpServerState> = emptyMap(),
     ) {
         val prefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
         val settings = SpokeTools.read(prefs)
@@ -191,28 +198,44 @@ internal class InferenceStream(
         val masterActive = SpokeTools.isMasterActive(settings, isLocalModel)
         if (!masterActive || isImageGen || nativeFrames.isNotEmpty() || requestAudio.isNotEmpty()) {
             offeredTools = emptyList()
-            return
-        }
-        val resident = if (model == null || model.isCloud || !ToolSupport.isGguf(model)) {
-            -1
         } else {
-            runCatching { client.templateSupportsTools() }.getOrDefault(-1)
+            val resident = if (model == null || model.isCloud || !ToolSupport.isGguf(model)) {
+                -1
+            } else {
+                runCatching { client.templateSupportsTools() }.getOrDefault(-1)
+            }
+            val factsInPrompt = java.io.File(context.filesDir, org.bindx.chat.tools.RememberedFacts.FILE_NAME).let { file ->
+                org.bindx.chat.tools.RememberedFacts(file).promptBlock() != null
+            }
+            val store = documentStore()
+            val documentsInChat = DocumentPrompt.idsIn(conversationTree).any { store.exists(it) }
+            val skillTools = SpokeSkills.offeredTools(skills, masterActive && SpokeSkills.readMaster(prefs))
+            offeredTools = ToolSupport.toolsForTurn(
+                model,
+                settings,
+                resident,
+                pictures,
+                factsInPrompt,
+                documentsInChat,
+                extraTools = skillTools + mcpTools,
+            )
         }
-        val factsInPrompt = java.io.File(context.filesDir, org.bindx.chat.tools.RememberedFacts.FILE_NAME).let { file ->
-            org.bindx.chat.tools.RememberedFacts(file).promptBlock() != null
+        apiOnlyToolsNote = if (!isImageGen && nativeFrames.isEmpty() && requestAudio.isEmpty()) {
+            val apiOnly = ApiOnlyToolsPrompt.collect(
+                settings = settings,
+                mcpServers = mcpServers,
+                mcpStates = mcpStates,
+                localModel = isLocalModel,
+            )
+            val settingsSkillOffered = offeredTools.any { it.functionName == SpokeSkills.SETTINGS_FUNCTION_NAME }
+            ApiOnlyToolsPrompt.buildNote(
+                apiOnly = apiOnly,
+                settingsSkillOffered = settingsSkillOffered,
+                webGateIsApi = SpokeTools.webAccessMode(settings) == ApiScopeToggle.API,
+            )
+        } else {
+            ""
         }
-        val store = documentStore()
-        val documentsInChat = DocumentPrompt.idsIn(conversationTree).any { store.exists(it) }
-        val skillTools = SpokeSkills.offeredTools(skills, masterActive && SpokeSkills.readMaster(prefs))
-        offeredTools = ToolSupport.toolsForTurn(
-            model,
-            settings,
-            resident,
-            pictures,
-            factsInPrompt,
-            documentsInChat,
-            extraTools = skillTools + mcpTools,
-        )
     }
 
     private fun documentStore() = DocumentStore(context.filesDir)
@@ -250,12 +273,18 @@ internal class InferenceStream(
         val parsedVoice = chosenModelId?.let { org.bindx.chat.audio.Lfm3Voices.promptFor(it, voicePrompt) } ?: voicePrompt
 
         val clockEnabled = org.bindx.chat.viewmodel.coordinators.PromptCoordinator.includeTime(spokeChatPrefs)
-        val modelSystem = if (isImageGen) {
+        val baseModelSystem = if (isImageGen) {
             turnSystemPrompt
         } else {
             org.bindx.chat.tools.RememberedFacts(
                 java.io.File(context.filesDir, org.bindx.chat.tools.RememberedFacts.FILE_NAME),
             ).appendPrompt(turnSystemPrompt, includeDates = clockEnabled)
+        }
+        val modelSystem = if (!isImageGen && apiOnlyToolsNote.isNotBlank()) {
+            val trimmed = baseModelSystem.trim()
+            if (trimmed.isEmpty()) apiOnlyToolsNote else "$trimmed\n\n$apiOnlyToolsNote"
+        } else {
+            baseModelSystem
         }
         val effectiveSystemPrompt = if (isImageGen) {
             null
@@ -293,7 +322,7 @@ internal class InferenceStream(
         }
         val flatPrompt = if (isImageGen) {
             cleanedPrompt
-        } else if (messagesJson == null && aiNode.id == openedAiNode.id && !pasteConverted) {
+        } else if (messagesJson == null && aiNode.id == openedAiNode.id && !pasteConverted && apiOnlyToolsNote.isBlank()) {
             cleanedPrompt
         } else {
             val rebuilt = buildFullContextPrompt(

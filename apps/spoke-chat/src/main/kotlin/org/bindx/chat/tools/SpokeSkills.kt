@@ -36,9 +36,9 @@ internal object SpokeSkills {
     const val SETTINGS_FUNCTION_NAME = "spoke_settings"
     const val SETTINGS_SKILL_NAME = "Spoke Settings"
     const val SETTINGS_SKILL_DESCRIPTION =
-        "Reads and writes Spoke Chat settings shown on the Settings sheet. Cannot change Hub, Model Manager, or permissions without confirmation."
+        "Reads and writes Spoke Chat settings shown on the Settings sheet. Tool and gate switches accept 'off', 'on', or 'api'. Always ask user permission before enabling a tool or switching an 'api'-only tool to 'on'."
     const val SETTINGS_SKILL_BODY =
-        "Reads and writes Spoke Chat settings only. Turning on Web access, location, or workspace folder always asks for user confirmation."
+        "Reads and writes Spoke Chat settings only. Turning on Web access, location, or workspace folder always asks for user confirmation. Ask user permission before switching an 'api'-only tool to 'on'; newly enabled tools apply on the next turn, so ask the user if they want to try again."
     const val PREFS_KEY_SKILLS = "spoke_skills_json"
     const val PREFS_KEY_SKILLS_MASTER = "spoke_skills_master"
     const val PREFS_KEY_SEED_VERSION = "spoke_skills_seed_version"
@@ -48,7 +48,7 @@ internal object SpokeSkills {
     private const val GUIDE_CLASSPATH = "skills/bindx_guide.md"
     private const val NO_ARG_PARAMETERS_JSON = """{"type":"object","properties":{}}"""
     private const val SETTINGS_PARAMETERS_JSON =
-        """{"type":"object","properties":{"action":{"type":"string","enum":["read","write"],"description":"Read current Spoke Chat settings or write one setting."},"setting":{"type":"string","description":"Setting key (optional for read; required for write)."},"value":{"description":"New value for write (boolean, integer, or string; for workspace_folder use 'choose' or 'clear')."}},"required":["action"]}"""
+        """{"type":"object","properties":{"action":{"type":"string","enum":["read","write"],"description":"Read current Spoke Chat settings or write one setting. Ask user permission before enabling tools or switching an 'api'-only tool to 'on'; enabled tools take effect on the next turn."},"setting":{"type":"string","description":"Setting key (optional for read; required for write)."},"value":{"description":"New value for write (boolean, integer, or string: tool/gate settings accept 'off', 'on', or 'api'; verbose_transcript and expand_thinking accept 'off', 'on', or 'local'; for workspace_folder use 'choose' or 'clear')."}},"required":["action"]}"""
     private const val MAX_FUNCTION_NAME_LENGTH = 48
     private val VALID_FUNCTION_NAME = Regex("^[a-z][a-z0-9_]*$")
 
