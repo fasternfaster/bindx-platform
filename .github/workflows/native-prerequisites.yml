@@ -72,11 +72,11 @@ jobs:
             "https://x-access-token:${BINDX_OPEN_TOKEN}@github.com/fasternfaster/bindx-open.git" \
             "${GITHUB_WORKSPACE}/../bindx-open"
 
-      - name: Setup Android SDK & NDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install NDK
-        run: sdkmanager --install "ndk;26.1.10909125" "cmake;3.22.1"
+      - name: Install Android NDK & CMake
+        run: |
+          SDKMGR="$(command -v sdkmanager || ls -d ${ANDROID_HOME}/cmdline-tools/*/bin/sdkmanager | tail -n 1)"
+          yes | "$SDKMGR" --licenses > /dev/null || true
+          "$SDKMGR" --install "ndk;26.1.10909125" "cmake;3.22.1"
 
       - name: Grant execute permission to Gradle wrapper
         run: chmod +x gradlew
