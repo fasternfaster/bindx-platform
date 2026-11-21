@@ -202,7 +202,7 @@ open class InferenceCoordinator(internal val context: Context) {
         val spokePrefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
         val clockEnabled = PromptCoordinator.includeTime(spokePrefs)
         val systemForModel = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME))
-            .appendPrompt(customSystemPrompt)
+            .appendPrompt(customSystemPrompt, includeDates = clockEnabled)
         val contextTokens = TextModelPick.resolve(availableModels, currentModelName)?.contextWindow ?: 0
         val documentStore = DocumentStore(context.filesDir)
         val pageCache = PageCache(context.filesDir)

@@ -247,19 +247,19 @@ internal class InferenceStream(
         val voicePrompt = chosenModelId?.let { org.bindx.runtime.common.ui.TtsOptionsPrefs.load(context, it).voicePrompt }
         val parsedVoice = chosenModelId?.let { org.bindx.chat.audio.Lfm3Voices.promptFor(it, voicePrompt) } ?: voicePrompt
 
+        val clockEnabled = org.bindx.chat.viewmodel.coordinators.PromptCoordinator.includeTime(spokeChatPrefs)
         val modelSystem = if (isImageGen) {
             turnSystemPrompt
         } else {
             org.bindx.chat.tools.RememberedFacts(
                 java.io.File(context.filesDir, org.bindx.chat.tools.RememberedFacts.FILE_NAME),
-            ).appendPrompt(turnSystemPrompt)
+            ).appendPrompt(turnSystemPrompt, includeDates = clockEnabled)
         }
         val effectiveSystemPrompt = if (isImageGen) {
             null
         } else {
             modelSystem.takeIf { it.isNotBlank() }
         }
-        val clockEnabled = org.bindx.chat.viewmodel.coordinators.PromptCoordinator.includeTime(spokeChatPrefs)
         val library = documentStore()
         val contextTokens = chosenModel?.contextWindow ?: 0
         val pasteConverted = offeredTools.none { (it as? SpokeTool)?.documentReader == true }

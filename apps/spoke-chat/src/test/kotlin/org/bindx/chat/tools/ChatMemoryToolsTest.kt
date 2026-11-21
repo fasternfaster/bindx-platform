@@ -194,6 +194,8 @@ class ChatMemoryToolsTest {
         val block = facts.promptBlock()
         assertEquals("Saved facts:\ncat: Miso (2026-11-16)", block)
         assertEquals("Be brief.\n\nSaved facts:\ncat: Miso (2026-11-16)", facts.appendPrompt("Be brief."))
+        assertEquals("Saved facts:\ncat: Miso", facts.promptBlock(includeDates = false))
+        assertEquals("Be brief.\n\nSaved facts:\ncat: Miso", facts.appendPrompt("Be brief.", includeDates = false))
         val settings = SpokeToolSettings(master = true, remember = true, recallAll = true, recallItem = true, forget = true)
         val names = SpokeTools.offered(settings, templateSupportsTools = true, factsInPrompt = true).map { it.functionName }
         assertTrue(names.contains("remember"))

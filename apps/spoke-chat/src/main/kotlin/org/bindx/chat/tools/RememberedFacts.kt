@@ -58,11 +58,11 @@ internal class RememberedFacts(private val file: File) {
      * The fact list for the system prompt, or null when there are no rows or the list
      * is over [PROMPT_TOKEN_BUDGET] tokens. A token is four characters.
      */
-    fun promptBlock(): String? {
+    fun promptBlock(includeDates: Boolean = true): String? {
         val rows = readRows()
         if (rows.isEmpty()) return null
         val lines = rows.joinToString("\n") { row ->
-            val whenSaved = if (row.savedOn.isBlank()) "" else " (${row.savedOn})"
+            val whenSaved = if (!includeDates || row.savedOn.isBlank()) "" else " (${row.savedOn})"
             "${row.name}: ${row.fact}$whenSaved"
         }
         val block = "Saved facts:\n$lines"
@@ -70,8 +70,8 @@ internal class RememberedFacts(private val file: File) {
         return if (tokens <= PROMPT_TOKEN_BUDGET) block else null
     }
 
-    fun appendPrompt(system: String): String {
-        val block = promptBlock() ?: return system
+    fun appendPrompt(system: String, includeDates: Boolean = true): String {
+        val block = promptBlock(includeDates = includeDates) ?: return system
         return if (system.isBlank()) block else system.trim() + "\n\n" + block
     }
 
