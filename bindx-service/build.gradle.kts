@@ -1,3 +1,5 @@
+import java.util.zip.ZipFile
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -13,6 +15,11 @@ plugins {
 // UnsatisfiedLinkError. On arm64 the bridge comes with the QNN AAR itself.
 val ortVersion = libs.versions.onnxruntime.get()
 val ortJniDir = layout.buildDirectory.dir("ort-jni")
+
+// libbindx_whisper.so is built by CMake into the build directory and packaged from here.
+// It is never written into src/main/jniLibs, which the build reads as a link-time input:
+// docs/spec/SPEC_INFRA.md#req-infra-12, class 3.
+val bindxJniLibsOut = layout.buildDirectory.dir("bindx-jniLibs")
 val ortAars = mapOf(
     "arm64-v8a" to ("com.microsoft.onnxruntime:onnxruntime-android-qnn:$ortVersion@aar" to listOf("libonnxruntime.so")),
     "x86_64" to ("com.microsoft.onnxruntime:onnxruntime-android:$ortVersion@aar" to listOf("libonnxruntime.so", "libonnxruntime4j_jni.so")),
@@ -57,6 +64,7 @@ android {
                 cppFlags += "-std=c++20"
                 arguments += "-DGGML_OPENMP=OFF"
                 arguments += "-DBINDX_ORT_JNI_DIR=${ortJniDir.get().asFile.invariantSeparatorsPath}"
+                arguments += "-DBINDX_JNILIBS_OUT=${bindxJniLibsOut.get().asFile.invariantSeparatorsPath}"
             }
         }
     }
@@ -77,6 +85,7 @@ android {
     sourceSets {
         getByName("main") {
             jniLibs.srcDir(ortJniDir)
+            jniLibs.srcDir(bindxJniLibsOut)
         }
     }
 
@@ -119,6 +128,61 @@ android {
 }
 
 tasks.named("preBuild") { dependsOn(extractOnnxRuntime) }
+
+// The build states which native libraries a variant must contain, so a library that is
+// absent fails the build instead of shipping a thinner APK. Only the libraries this
+// repository owns are declared; a dependency may add more, and packaging exclusions
+// (the legacy Hexagon skels) are allowed to remove what src/main/jniLibs holds.
+val bindxDeclaredNativeLibs = mapOf(
+    "arm64-v8a" to setOf(
+        "libbindx_ipc.so", "libbindx_llama.so", "libbindx_qnn.so", "libbindx_stt.so", "libbindx_whisper.so",
+        "libsherpa-onnx-c-api.so",
+        "libQnnHtp.so", "libQnnHtpPrepare.so", "libQnnHtpV79Skel.so", "libQnnHtpV79Stub.so", "libQnnSystem.so",
+    ),
+    "x86_64" to setOf(
+        "libbindx_ipc.so", "libbindx_llama.so", "libbindx_qnn.so", "libbindx_stt.so", "libbindx_whisper.so",
+        "libsherpa-onnx-c-api.so",
+    ),
+)
+
+val checkNativeLibrarySet by tasks.registering {
+    group = "verification"
+    description = "Fails when an assembled APK is missing a native library the build declares."
+    val apks = layout.buildDirectory.dir("outputs/apk")
+    inputs.dir(apks)
+    doLast {
+        val built = apks.get().asFile.walkTopDown().filter { it.name.endsWith(".apk") }.toList()
+        require(built.isNotEmpty()) { "checkNativeLibrarySet: no APK under ${apks.get().asFile}; assemble before checking." }
+        val problems = mutableListOf<String>()
+        built.forEach { apk ->
+            val present = ZipFile(apk).use { zip ->
+                zip.entries().asSequence()
+                    .map { it.name }
+                    .filter { it.startsWith("lib/") && it.endsWith(".so") }
+                    .map { it.removePrefix("lib/").split("/") }
+                    .groupBy({ it[0] }, { it[1] })
+                    .mapValues { (_, names) -> names.toSet() }
+            }
+            present.forEach { (abi, names) ->
+                val declared = bindxDeclaredNativeLibs[abi] ?: return@forEach
+                val missing = declared - names
+                if (missing.isNotEmpty()) {
+                    problems += "${apk.name} [$abi] is missing ${missing.toSortedSet()}"
+                }
+            }
+        }
+        if (problems.isNotEmpty()) {
+            throw GradleException(
+                "Native libraries declared by the build are absent from the APK " +
+                    "(docs/spec/SPEC_INFRA.md#req-infra-12):\n  " + problems.joinToString("\n  ") +
+                    "\nA declared library that is absent is an error, not a thinner APK.",
+            )
+        }
+        logger.lifecycle("checkNativeLibrarySet: ${built.size} APK(s) carry every declared native library.")
+    }
+}
+
+tasks.matching { it.name == "assembleDebug" || it.name == "assembleRelease" }.configureEach { finalizedBy(checkNativeLibrarySet) }
 tasks.matching { it.name.startsWith("configureCMake") || it.name.startsWith("buildCMake") || (it.name.startsWith("merge") && it.name.endsWith("JniLibFolders")) }
     .configureEach { dependsOn(extractOnnxRuntime) }
 
