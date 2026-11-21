@@ -430,7 +430,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var showSettingsSheet: Boolean by mutableStateOf(false)
     var showMetrics: Boolean by mutableStateOf(false)
     var backgroundAnimations: Boolean by mutableStateOf(true)
-    var autoCompress: Boolean by mutableStateOf(false)
+    var autoCompress: Boolean by mutableStateOf(true)
     var compactionPrompt: String by mutableStateOf("")
     var preservedSteps: Int by mutableStateOf(0)
     var includeTime: Boolean by mutableStateOf(true)
@@ -635,7 +635,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         voiceCoordinator.bindSelectedTtsVoice { hubCoordinator.preferredTtsVoice }
         showMetrics = prefs.getBoolean("show_metrics", false)
         backgroundAnimations = prefs.getBoolean("background_animations", true)
-        autoCompress = prefs.getBoolean("auto_compress", false)
+        autoCompress = prefs.getBoolean("auto_compress", true)
         compactionPrompt = prefs.getString(COMPACTION_PROMPT, "") ?: ""
         val storedSteps = prefs.getInt(PRESERVED_STEPS, 0)
         preservedSteps = CompactionSplit.clampPreserved(storedSteps)

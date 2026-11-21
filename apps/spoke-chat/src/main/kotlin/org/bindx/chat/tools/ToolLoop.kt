@@ -80,7 +80,9 @@ internal object ToolLoop {
 
     fun decide(toolCallsJson: String, roundsAlreadyRun: Int, maxRounds: Int): ToolLoopDecision {
         val call = firstCall(toolCallsJson) ?: return ToolLoopDecision.Answer
-        if (roundsAlreadyRun >= maxRounds) return ToolLoopDecision.Cap
+        if (maxRounds > SpokeTools.UNLIMITED_ROUNDS && roundsAlreadyRun >= maxRounds) {
+            return ToolLoopDecision.Cap
+        }
         return ToolLoopDecision.Run(call)
     }
 

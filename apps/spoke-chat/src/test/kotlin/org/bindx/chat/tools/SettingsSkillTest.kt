@@ -313,14 +313,14 @@ class SettingsSkillTest {
         assertFalse(SettingsSkill.run("""{"action":"write","setting":"expand_thinking","value":true}""", port).error)
         assertFalse(SettingsSkill.run("""{"action":"write","setting":"system_prompt","value":"Speak concisely."}""", port).error)
 
-        // Tools + clamping max_tool_rounds 1..32 + individual built-in switches
+        // Tools + clamping max_tool_rounds 0 (unlimited) or 1..32 + individual built-in switches
         assertFalse(SettingsSkill.run("""{"action":"write","setting":"tools_master","value":true}""", port).error)
         val clampedHighRounds = SettingsSkill.run("""{"action":"write","setting":"max_tool_rounds","value":100}""", port)
         assertFalse(clampedHighRounds.error)
         assertEquals(32, JSONObject(clampedHighRounds.text).getInt("value"))
-        val clampedLowRounds = SettingsSkill.run("""{"action":"write","setting":"max_tool_rounds","value":0}""", port)
-        assertFalse(clampedLowRounds.error)
-        assertEquals(1, JSONObject(clampedLowRounds.text).getInt("value"))
+        val unlimitedRounds = SettingsSkill.run("""{"action":"write","setting":"max_tool_rounds","value":0}""", port)
+        assertFalse(unlimitedRounds.error)
+        assertEquals(0, JSONObject(unlimitedRounds.text).getInt("value"))
 
         val toolToggles = listOf(
             "clock" to false,
@@ -365,7 +365,7 @@ class SettingsSkillTest {
         assertTrue(snapshot.expandThinking)
         assertEquals("Speak concisely.", snapshot.systemPrompt)
         assertTrue(snapshot.toolsMaster)
-        assertEquals(1, snapshot.maxToolRounds)
+        assertEquals(0, snapshot.maxToolRounds)
         assertFalse(snapshot.clock)
         assertFalse(snapshot.calculator)
         assertFalse(snapshot.searchChat)

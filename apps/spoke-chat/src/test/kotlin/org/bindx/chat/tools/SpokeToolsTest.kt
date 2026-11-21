@@ -80,11 +80,13 @@ class SpokeToolsTest {
 
     @Test
     fun roundCapClampsToTheAllowedRange() {
-        assertEquals(1, SpokeTools.clampRounds(0))
-        assertEquals(1, SpokeTools.clampRounds(-4))
+        assertEquals(0, SpokeTools.clampRounds(0))
+        assertEquals(0, SpokeTools.clampRounds(-4))
+        assertEquals(1, SpokeTools.clampRounds(1))
         assertEquals(8, SpokeTools.clampRounds(8))
         assertEquals(32, SpokeTools.clampRounds(33))
         assertEquals(32, SpokeTools.normalize(SpokeToolSettings(maxRounds = 99)).maxRounds)
+        assertEquals(0, SpokeTools.normalize(SpokeToolSettings(maxRounds = 0)).maxRounds)
     }
 
     @Test

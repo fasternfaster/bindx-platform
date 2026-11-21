@@ -4,6 +4,7 @@ import android.Manifest
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -36,12 +38,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +71,14 @@ import org.bindx.chat.tools.mcp.McpServerConfig
 import org.bindx.chat.tools.mcp.McpServerState
 import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
+
+private val MEMORY_TOOL_IDS = setOf(
+    SpokeToolId.SEARCH_CHAT,
+    SpokeToolId.REMEMBER,
+    SpokeToolId.RECALL_ALL,
+    SpokeToolId.RECALL_ITEM,
+    SpokeToolId.FORGET,
+)
 
 /**
  * Tools block in Chat & Model Settings. Each tool is a name, an info icon, and a switch.
@@ -101,7 +113,20 @@ internal fun ToolsSettingsSection(
     var infoTitle by remember { mutableStateOf<String?>(null) }
     var infoBody by remember { mutableStateOf("") }
     var infoReason by remember { mutableStateOf<String?>(null) }
-    var roundsText by remember(settings.maxRounds) { mutableStateOf(settings.maxRounds.toString()) }
+    val isUnlimitedRounds = settings.maxRounds <= SpokeTools.UNLIMITED_ROUNDS
+    var lastFiniteRounds by remember {
+        mutableStateOf(
+            if (isUnlimitedRounds) SpokeTools.DEFAULT_MAX_ROUNDS
+            else SpokeTools.clampRounds(settings.maxRounds),
+        )
+    }
+    var roundsText by remember(settings.maxRounds) {
+        mutableStateOf(if (isUnlimitedRounds) "" else settings.maxRounds.toString())
+    }
+    var generalExpanded by rememberSaveable { mutableStateOf(false) }
+    var memoryExpanded by rememberSaveable { mutableStateOf(false) }
+    var workspaceExpanded by rememberSaveable { mutableStateOf(false) }
+    var webAccessExpanded by rememberSaveable { mutableStateOf(false) }
     var editingFacts by remember { mutableStateOf(false) }
     var explainingWeb by remember { mutableStateOf(false) }
     var factRows by remember { mutableStateOf<List<FactEditorRow>>(emptyList()) }
@@ -117,6 +142,38 @@ internal fun ToolsSettingsSection(
             Toast.makeText(context, "Location permission is not granted", Toast.LENGTH_SHORT).show()
         }
     }
+
+    val generalTools = remember {
+        SpokeTools.CATALOG.filter {
+            !it.leavesPhone && !it.needsWorkspace && !it.documentReader && it.inSettings && it.id !in MEMORY_TOOL_IDS
+        }
+    }
+    val memoryTools = remember { SpokeTools.CATALOG.filter { it.id in MEMORY_TOOL_IDS } }
+    val workspaceTools = remember { SpokeTools.CATALOG.filter { it.needsWorkspace } }
+    val webTools = remember { SpokeTools.CATALOG.filter { it.leavesPhone } }
+
+    val showInfo: (String, String, String?) -> Unit = { title, body, reason ->
+        infoTitle = title
+        infoBody = body
+        infoReason = reason
+    }
+
+    val openFactsEditor: () -> Unit = {
+        factRows = onReadRememberedFacts().map { row ->
+            FactEditorRow(
+                id = nextFactId++,
+                name = row.name,
+                fact = row.fact,
+                savedOn = row.savedOn,
+                originalName = row.name,
+                originalFact = row.fact,
+            )
+        }
+        factsError = null
+        editingFacts = true
+    }
+
+    val allExpanded = generalExpanded && memoryExpanded && workspaceExpanded && webAccessExpanded
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -149,179 +206,233 @@ internal fun ToolsSettingsSection(
         }
         RoundsRow(
             roundsText = roundsText,
+            unlimited = isUnlimitedRounds,
             enabled = toolsSupported,
-            onInfo = {
-                infoTitle = "Max tool rounds"
-                infoBody = SpokeTools.ROUNDS_INFO
-                infoReason = null
+            onInfo = { showInfo("Max tool rounds", SpokeTools.ROUNDS_INFO, null) },
+            onToggleUnlimited = {
+                if (isUnlimitedRounds) {
+                    onSettingsChange(settings.copy(maxRounds = lastFiniteRounds))
+                } else {
+                    lastFiniteRounds = SpokeTools.clampRounds(settings.maxRounds)
+                    onSettingsChange(settings.copy(maxRounds = SpokeTools.UNLIMITED_ROUNDS))
+                }
             },
             onRoundsText = { digits ->
                 roundsText = digits
                 val parsed = digits.toIntOrNull() ?: return@RoundsRow
-                onSettingsChange(settings.copy(maxRounds = SpokeTools.clampRounds(parsed)))
+                val clamped = SpokeTools.clampRounds(parsed)
+                if (clamped > SpokeTools.UNLIMITED_ROUNDS) {
+                    lastFiniteRounds = clamped
+                }
+                onSettingsChange(settings.copy(maxRounds = clamped))
             },
         )
-        SpokeTools.CATALOG.filter { !it.leavesPhone && !it.needsWorkspace && !it.documentReader && it.inSettings }.forEach { tool ->
-            val delivery = contextDelivery(
-                tool,
-                settings,
-                toolsSupported,
-                modelLoaded,
-                contextTokens,
-                localModel,
-                factsInPrompt,
-                pictures,
-                documentsInChat,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Tool sections",
+                color = Color(0xFFB0BEC5),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
             )
-            ToolRow(
-                tool = tool,
-                checked = SpokeTools.enabled(settings, tool.id),
-                enabled = toolsSupported,
-                contextMark = contextMarkLabel(delivery),
-                onCheckedChange = { enabled ->
-                    onSettingsChange(SpokeTools.withEnabled(settings, tool.id, enabled))
-                    if (enabled && tool.id == SpokeToolId.GET_LOCATION) {
-                        locationPermission.launch(
-                            arrayOf(
-                                Manifest.permission.ACCESS_COARSE_LOCATION,
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                            ),
-                        )
-                    }
+            TextButton(
+                onClick = {
+                    val next = !allExpanded
+                    generalExpanded = next
+                    memoryExpanded = next
+                    workspaceExpanded = next
+                    webAccessExpanded = next
                 },
-                onInfo = {
-                    infoTitle = tool.title
-                    infoBody = SpokeTools.infoWithContext(tool, delivery)
-                    infoReason = omissionNote(tool, settings, delivery, factsInPrompt, contextTokens, localModel)
-                },
-                onEditFacts = if (tool.id == SpokeToolId.REMEMBER) {
-                    {
-                        factRows = onReadRememberedFacts().map { row ->
-                            FactEditorRow(
-                                id = nextFactId++,
-                                name = row.name,
-                                fact = row.fact,
-                                savedOn = row.savedOn,
-                                originalName = row.name,
-                                originalFact = row.fact,
-                            )
-                        }
-                        factsError = null
-                        editingFacts = true
-                    }
-                } else {
-                    null
-                },
-            )
-            if (tool.id == SpokeToolId.ASK_USER) {
-                val documentTool = SpokeTools.READ_DOCUMENT
-                val documentDelivery = contextDelivery(
-                    documentTool,
-                    settings,
-                    toolsSupported,
-                    modelLoaded,
-                    contextTokens,
-                    localModel,
-                    factsInPrompt,
-                    pictures,
-                    documentsInChat,
-                )
-                DocumentsRow(
-                    checked = settings.documents,
-                    enabled = toolsSupported,
-                    contextMark = contextMarkLabel(documentDelivery),
-                    onCheckedChange = { onSettingsChange(settings.copy(documents = it)) },
-                    onInfo = {
-                        infoTitle = "Documents"
-                        infoBody = if (documentDelivery == null) {
-                            SpokeTools.DOCUMENTS_INFO
-                        } else {
-                            SpokeTools.DOCUMENTS_INFO + "\n\n" + SpokeTools.contextMark(documentDelivery)
-                        }
-                        infoReason = null
-                    },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    if (allExpanded) "Collapse all" else "Expand all",
+                    color = Color(0xFF64B5F6),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }
-        WorkspaceRow(
-            path = workspaceFolderPath(settings),
-            chosen = settings.workspaceUri.isNotBlank(),
-            onChoose = onChooseWorkspace,
-            onClear = if (settings.workspaceUri.isBlank()) null else onClearWorkspace,
-            onInfo = {
-                infoTitle = "Workspace"
-                infoBody = SpokeTools.WORKSPACE_INFO
-                infoReason = null
-            },
-        )
-        SpokeTools.CATALOG.filter { it.needsWorkspace }.forEach { tool ->
-            val delivery = contextDelivery(
-                tool,
-                settings,
-                toolsSupported,
-                modelLoaded,
-                contextTokens,
-                localModel,
-                factsInPrompt,
-                pictures,
-            )
-            ToolRow(
-                tool = tool,
-                checked = SpokeTools.saved(settings, tool.id),
-                enabled = toolsSupported && settings.workspaceUri.isNotBlank(),
-                indent = true,
-                contextMark = contextMarkLabel(delivery),
-                onCheckedChange = { onSettingsChange(SpokeTools.withEnabled(settings, tool.id, it)) },
-                onInfo = {
-                    infoTitle = tool.title
-                    infoBody = SpokeTools.infoWithContext(tool, delivery)
-                    infoReason = omissionNote(tool, settings, delivery, factsInPrompt, contextTokens, localModel)
-                },
-            )
-        }
-        WebAccessRow(
-            checked = settings.webAccess,
-            enabled = toolsSupported,
-            onCheckedChange = { want ->
-                if (!want) {
-                    onSettingsChange(settings.copy(webAccess = false))
-                } else if (settings.webAccessExplained) {
-                    onSettingsChange(settings.copy(webAccess = true))
-                } else {
-                    explainingWeb = true
+
+        val generalOnCount = generalTools.count { SpokeTools.enabled(settings, it.id) } + if (settings.documents) 1 else 0
+        CollapsibleSettingsSection(
+            title = "General",
+            expanded = generalExpanded,
+            onToggle = { generalExpanded = !generalExpanded },
+            summary = "$generalOnCount/${generalTools.size + 1} on",
+        ) {
+            generalTools.forEach { tool ->
+                CatalogToolRow(
+                    tool = tool,
+                    checked = SpokeTools.enabled(settings, tool.id),
+                    enabled = toolsSupported,
+                    indent = false,
+                    settings = settings,
+                    toolsSupported = toolsSupported,
+                    modelLoaded = modelLoaded,
+                    contextTokens = contextTokens,
+                    localModel = localModel,
+                    factsInPrompt = factsInPrompt,
+                    pictures = pictures,
+                    documentsInChat = documentsInChat,
+                    onCheckedChange = { enabled ->
+                        onSettingsChange(SpokeTools.withEnabled(settings, tool.id, enabled))
+                        if (enabled && tool.id == SpokeToolId.GET_LOCATION) {
+                            locationPermission.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                ),
+                            )
+                        }
+                    },
+                    onShowInfo = showInfo,
+                )
+                if (tool.id == SpokeToolId.ASK_USER) {
+                    val documentTool = SpokeTools.READ_DOCUMENT
+                    val documentDelivery = contextDelivery(
+                        documentTool,
+                        settings,
+                        toolsSupported,
+                        modelLoaded,
+                        contextTokens,
+                        localModel,
+                        factsInPrompt,
+                        pictures,
+                        documentsInChat,
+                    )
+                    DocumentsRow(
+                        checked = settings.documents,
+                        enabled = toolsSupported,
+                        contextMark = contextMarkLabel(documentDelivery),
+                        onCheckedChange = { onSettingsChange(settings.copy(documents = it)) },
+                        onInfo = {
+                            val body = if (documentDelivery == null) {
+                                SpokeTools.DOCUMENTS_INFO
+                            } else {
+                                SpokeTools.DOCUMENTS_INFO + "\n\n" + SpokeTools.contextMark(documentDelivery)
+                            }
+                            showInfo("Documents", body, null)
+                        },
+                    )
                 }
-            },
-            onInfo = {
-                infoTitle = "Web access"
-                infoBody = SpokeTools.WEB_ACCESS_INFO
-                infoReason = null
-            },
-        )
-        SpokeTools.CATALOG.filter { it.leavesPhone }.forEach { tool ->
-            val delivery = contextDelivery(
-                tool,
-                settings,
-                toolsSupported,
-                modelLoaded,
-                contextTokens,
-                localModel,
-                factsInPrompt,
-                pictures,
-            )
-            ToolRow(
-                tool = tool,
-                checked = SpokeTools.saved(settings, tool.id),
-                enabled = toolsSupported && settings.webAccess,
-                indent = true,
-                contextMark = contextMarkLabel(delivery),
-                onCheckedChange = { onSettingsChange(SpokeTools.withEnabled(settings, tool.id, it)) },
-                onInfo = {
-                    infoTitle = tool.title
-                    infoBody = SpokeTools.infoWithContext(tool, delivery)
-                    infoReason = omissionNote(tool, settings, delivery, factsInPrompt, contextTokens, localModel)
-                },
-            )
+            }
         }
+
+        val memoryOnCount = memoryTools.count { SpokeTools.enabled(settings, it.id) }
+        CollapsibleSettingsSection(
+            title = "Memory",
+            expanded = memoryExpanded,
+            onToggle = { memoryExpanded = !memoryExpanded },
+            summary = "$memoryOnCount/${memoryTools.size} on",
+        ) {
+            memoryTools.forEach { tool ->
+                CatalogToolRow(
+                    tool = tool,
+                    checked = SpokeTools.enabled(settings, tool.id),
+                    enabled = toolsSupported,
+                    indent = false,
+                    settings = settings,
+                    toolsSupported = toolsSupported,
+                    modelLoaded = modelLoaded,
+                    contextTokens = contextTokens,
+                    localModel = localModel,
+                    factsInPrompt = factsInPrompt,
+                    pictures = pictures,
+                    documentsInChat = documentsInChat,
+                    onCheckedChange = { enabled ->
+                        onSettingsChange(SpokeTools.withEnabled(settings, tool.id, enabled))
+                    },
+                    onShowInfo = showInfo,
+                    onEditFacts = if (tool.id == SpokeToolId.REMEMBER) openFactsEditor else null,
+                )
+            }
+        }
+
+        val workspaceOnCount = workspaceTools.count { SpokeTools.saved(settings, it.id) }
+        val workspaceSummary = if (settings.workspaceUri.isBlank()) {
+            "No folder"
+        } else {
+            "$workspaceOnCount/${workspaceTools.size} on"
+        }
+        CollapsibleSettingsSection(
+            title = "Workspace",
+            expanded = workspaceExpanded,
+            onToggle = { workspaceExpanded = !workspaceExpanded },
+            summary = workspaceSummary,
+        ) {
+            WorkspaceRow(
+                path = workspaceFolderPath(settings),
+                chosen = settings.workspaceUri.isNotBlank(),
+                onChoose = onChooseWorkspace,
+                onClear = if (settings.workspaceUri.isBlank()) null else onClearWorkspace,
+                onInfo = { showInfo("Workspace", SpokeTools.WORKSPACE_INFO, null) },
+            )
+            workspaceTools.forEach { tool ->
+                CatalogToolRow(
+                    tool = tool,
+                    checked = SpokeTools.saved(settings, tool.id),
+                    enabled = toolsSupported && settings.workspaceUri.isNotBlank(),
+                    indent = true,
+                    settings = settings,
+                    toolsSupported = toolsSupported,
+                    modelLoaded = modelLoaded,
+                    contextTokens = contextTokens,
+                    localModel = localModel,
+                    factsInPrompt = factsInPrompt,
+                    pictures = pictures,
+                    documentsInChat = documentsInChat,
+                    onCheckedChange = { onSettingsChange(SpokeTools.withEnabled(settings, tool.id, it)) },
+                    onShowInfo = showInfo,
+                )
+            }
+        }
+
+        val webOnCount = webTools.count { SpokeTools.saved(settings, it.id) }
+        val webSummary = if (!settings.webAccess) "Off" else "$webOnCount/${webTools.size} on"
+        CollapsibleSettingsSection(
+            title = "Web Access",
+            expanded = webAccessExpanded,
+            onToggle = { webAccessExpanded = !webAccessExpanded },
+            summary = webSummary,
+        ) {
+            WebAccessRow(
+                checked = settings.webAccess,
+                enabled = toolsSupported,
+                onCheckedChange = { want ->
+                    if (!want) {
+                        onSettingsChange(settings.copy(webAccess = false))
+                    } else if (settings.webAccessExplained) {
+                        onSettingsChange(settings.copy(webAccess = true))
+                    } else {
+                        explainingWeb = true
+                    }
+                },
+                onInfo = { showInfo("Web access", SpokeTools.WEB_ACCESS_INFO, null) },
+            )
+            webTools.forEach { tool ->
+                CatalogToolRow(
+                    tool = tool,
+                    checked = SpokeTools.saved(settings, tool.id),
+                    enabled = toolsSupported && settings.webAccess,
+                    indent = true,
+                    settings = settings,
+                    toolsSupported = toolsSupported,
+                    modelLoaded = modelLoaded,
+                    contextTokens = contextTokens,
+                    localModel = localModel,
+                    factsInPrompt = factsInPrompt,
+                    pictures = pictures,
+                    documentsInChat = documentsInChat,
+                    onCheckedChange = { onSettingsChange(SpokeTools.withEnabled(settings, tool.id, it)) },
+                    onShowInfo = showInfo,
+                )
+            }
+        }
+
         McpSettingsSection(
             servers = mcpServers,
             states = mcpStates,
@@ -407,10 +518,59 @@ internal fun ToolsSettingsSection(
 }
 
 @Composable
+private fun CatalogToolRow(
+    tool: SpokeTool,
+    checked: Boolean,
+    enabled: Boolean,
+    indent: Boolean,
+    settings: SpokeToolSettings,
+    toolsSupported: Boolean,
+    modelLoaded: Boolean,
+    contextTokens: Int,
+    localModel: Boolean,
+    factsInPrompt: Boolean,
+    pictures: PictureAvailability,
+    documentsInChat: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onShowInfo: (String, String, String?) -> Unit,
+    onEditFacts: (() -> Unit)? = null,
+) {
+    val delivery = contextDelivery(
+        tool,
+        settings,
+        toolsSupported,
+        modelLoaded,
+        contextTokens,
+        localModel,
+        factsInPrompt,
+        pictures,
+        documentsInChat,
+    )
+    ToolRow(
+        tool = tool,
+        checked = checked,
+        enabled = enabled,
+        indent = indent,
+        contextMark = contextMarkLabel(delivery),
+        onCheckedChange = onCheckedChange,
+        onInfo = {
+            onShowInfo(
+                tool.title,
+                SpokeTools.infoWithContext(tool, delivery),
+                omissionNote(tool, settings, delivery, factsInPrompt, contextTokens, localModel),
+            )
+        },
+        onEditFacts = onEditFacts,
+    )
+}
+
+@Composable
 private fun RoundsRow(
     roundsText: String,
+    unlimited: Boolean,
     enabled: Boolean,
     onInfo: () -> Unit,
+    onToggleUnlimited: () -> Unit,
     onRoundsText: (String) -> Unit,
 ) {
     Row(
@@ -419,14 +579,33 @@ private fun RoundsRow(
     ) {
         InfoLabel("Max tool rounds", "About max tool rounds", onInfo)
         Spacer(modifier = Modifier.weight(1f))
+        Surface(
+            color = if (unlimited) Color(0xFF1E3A5F) else Color(0xFF1F2329),
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(
+                1.dp,
+                if (unlimited) Color(0xFF64B5F6) else Color(0xFF444444),
+            ),
+            modifier = Modifier
+                .padding(end = 8.dp)
+                .clickable(enabled = enabled, onClick = onToggleUnlimited),
+        ) {
+            Text(
+                text = "Unlimited",
+                color = if (!enabled) Color(0xFF757575) else if (unlimited) Color(0xFF90CAF9) else Color(0xFFB0BEC5),
+                fontSize = 12.sp,
+                fontWeight = if (unlimited) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
         OutlinedTextField(
-            value = roundsText,
+            value = if (unlimited) "∞" else roundsText,
             onValueChange = { raw -> onRoundsText(raw.filter { it.isDigit() }.take(2)) },
-            enabled = enabled,
+            enabled = enabled && !unlimited,
             singleLine = true,
             textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.width(72.dp),
+            modifier = Modifier.width(64.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White,

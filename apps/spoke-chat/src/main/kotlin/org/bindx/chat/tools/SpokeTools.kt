@@ -188,11 +188,12 @@ internal object SpokeTools {
     const val KEY_CATEGORY_CODE = "tools_category_code"
 
     const val DEFAULT_MAX_ROUNDS = 8
+    const val UNLIMITED_ROUNDS = 0
     const val MIN_ROUNDS = 1
     const val MAX_ROUNDS = 32
 
     const val ROUNDS_INFO =
-        "This is the safety stop. A turn still ends earlier when the model stops calling tools. " +
+        "This is the safety stop (1 to 32, or Unlimited). A turn still ends earlier when the model stops calling tools. " +
             "After the last call, one more pass writes the answer and cannot call a tool."
 
     const val DOCUMENTS_INFO =
@@ -609,7 +610,8 @@ internal object SpokeTools {
         WEB_REQUEST,
     )
 
-    fun clampRounds(value: Int): Int = value.coerceIn(MIN_ROUNDS, MAX_ROUNDS)
+    fun clampRounds(value: Int): Int =
+        if (value <= UNLIMITED_ROUNDS) UNLIMITED_ROUNDS else value.coerceIn(MIN_ROUNDS, MAX_ROUNDS)
 
     /** Workspace, Web, or Code. Clock and the other chat tools have none, so the drawer does not list them. */
     fun toolboxCategory(id: SpokeToolId): ToolboxCategory? = when (id) {

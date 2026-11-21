@@ -15,7 +15,7 @@ internal data class SpokeSettingsSnapshot(
     val showMetrics: Boolean = false,
     val backgroundAnimations: Boolean = true,
     val warnCloudSpeechFallback: Boolean = true,
-    val autoCompress: Boolean = false,
+    val autoCompress: Boolean = true,
     val compactionPrompt: String = "",
     val preservedSteps: Int = 0,
     val includeTime: Boolean = true,
@@ -265,7 +265,11 @@ internal object SettingsSkill {
             writePrefs = { prefs, value ->
                 val clamped = SpokeTools.clampRounds(value as Int)
                 SpokeTools.write(prefs, SpokeTools.read(prefs).copy(maxRounds = clamped))
-                "Set max_tool_rounds to $clamped."
+                if (clamped == SpokeTools.UNLIMITED_ROUNDS) {
+                    "Set max_tool_rounds to unlimited (0)."
+                } else {
+                    "Set max_tool_rounds to $clamped."
+                }
             },
         ),
         toolSwitchDescriptor("clock", SpokeToolId.CLOCK) { it.clock },
@@ -318,7 +322,7 @@ internal object SettingsSkill {
             showMetrics = prefs.getBoolean(PREF_SHOW_METRICS, false),
             backgroundAnimations = prefs.getBoolean(PREF_BACKGROUND_ANIMATIONS, true),
             warnCloudSpeechFallback = !prefs.getBoolean(PREF_PRIVACY_AUDIO_CLOUD_ACCEPTED, false),
-            autoCompress = prefs.getBoolean(PREF_AUTO_COMPRESS, false),
+            autoCompress = prefs.getBoolean(PREF_AUTO_COMPRESS, true),
             compactionPrompt = prefs.getString(PREF_COMPACTION_PROMPT, "").orEmpty(),
             preservedSteps = CompactionSplit.clampPreserved(prefs.getInt(PREF_PRESERVED_STEPS, 0)),
             includeTime = PromptCoordinator.includeTime(prefs),

@@ -1,11 +1,15 @@
 package org.bindx.chat.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -19,10 +23,16 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
@@ -291,95 +301,112 @@ private fun ChatBehaviorSettings(
     systemPrompt: String,
     onSystemPromptChange: (String) -> Unit,
 ) {
-    SwitchRow(
-        title = "Auto-Compress Context",
-        subtitle = "Automatically compacts historical turns into a memory anchor when approaching context limits.",
-        checked = autoCompress,
-        onCheckedChange = onAutoCompressChange,
-    )
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text("Compaction prompt", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-        Text(
-            "One prompt for this app. A blank value uses the standard prompt when compacting.",
-            color = Color.Gray,
-            fontSize = 12.sp,
+    var contextExpanded by rememberSaveable { mutableStateOf(true) }
+    var toolExecutionExpanded by rememberSaveable { mutableStateOf(true) }
+
+    CollapsibleSettingsSection(
+        title = "Context",
+        expanded = contextExpanded,
+        onToggle = { contextExpanded = !contextExpanded },
+    ) {
+        SwitchRow(
+            title = "Auto-Compress Context",
+            subtitle = "Automatically compacts historical turns into a memory anchor when approaching context limits.",
+            checked = autoCompress,
+            onCheckedChange = onAutoCompressChange,
         )
-        Spacer(modifier = Modifier.height(8.dp))
-        val promptEntry = rememberMultiLineEntry(
-            maxLines = 8,
-            minHeight = 90.dp,
-            maxHeight = 150.dp,
-            shape = OutlinedTextFieldDefaults.shape,
-            focusedBorderColor = Color(0xFF4285F4),
-            unfocusedBorderColor = Color(0xFF444444),
-        )
-        OutlinedTextField(
-            value = compactionPrompt,
-            onValueChange = onCompactionPromptChange,
-            modifier = Modifier.fillMaxWidth().then(promptEntry.modifier),
-            interactionSource = promptEntry.interactionSource,
-            maxLines = promptEntry.fieldMaxLines,
-            placeholder = { Text(CompactionSplit.DEFAULT_PROMPT) },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-                focusedBorderColor = Color.Transparent,
-                unfocusedBorderColor = Color.Transparent,
-            ),
-        )
-    }
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text("Preserved steps", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-        Text(
-            "Recent messages left verbatim under the anchor, from 0 to 32. The unanswered user turn is kept either way.",
-            color = Color.Gray,
-            fontSize = 12.sp,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        var stepsText by remember(preservedSteps) { mutableStateOf(preservedSteps.toString()) }
-        OutlinedTextField(
-            value = stepsText,
-            onValueChange = { raw ->
-                val digits = raw.filter { it.isDigit() }
-                if (digits.isEmpty()) {
-                    stepsText = ""
-                } else {
-                    val parsed = CompactionSplit.parsePreserved(digits)
-                    if (parsed != null) {
-                        stepsText = parsed.toString()
-                        if (parsed != preservedSteps) onPreservedStepsChange(parsed)
-                    }
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            placeholder = { Text("0") },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text("Compaction prompt", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+            Text(
+                "One prompt for this app. A blank value uses the standard prompt when compacting.",
+                color = Color.Gray,
+                fontSize = 12.sp,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            val promptEntry = rememberMultiLineEntry(
+                maxLines = 8,
+                minHeight = 90.dp,
+                maxHeight = 150.dp,
+                shape = OutlinedTextFieldDefaults.shape,
                 focusedBorderColor = Color(0xFF4285F4),
                 unfocusedBorderColor = Color(0xFF444444),
-            ),
+            )
+            OutlinedTextField(
+                value = compactionPrompt,
+                onValueChange = onCompactionPromptChange,
+                modifier = Modifier.fillMaxWidth().then(promptEntry.modifier),
+                interactionSource = promptEntry.interactionSource,
+                maxLines = promptEntry.fieldMaxLines,
+                placeholder = { Text(CompactionSplit.DEFAULT_PROMPT) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
+                ),
+            )
+        }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text("Preserved steps", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+            Text(
+                "Recent messages left verbatim under the anchor, from 0 to 32. The unanswered user turn is kept either way.",
+                color = Color.Gray,
+                fontSize = 12.sp,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            var stepsText by remember(preservedSteps) { mutableStateOf(preservedSteps.toString()) }
+            OutlinedTextField(
+                value = stepsText,
+                onValueChange = { raw ->
+                    val digits = raw.filter { it.isDigit() }
+                    if (digits.isEmpty()) {
+                        stepsText = ""
+                    } else {
+                        val parsed = CompactionSplit.parsePreserved(digits)
+                        if (parsed != null) {
+                            stepsText = parsed.toString()
+                            if (parsed != preservedSteps) onPreservedStepsChange(parsed)
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                placeholder = { Text("0") },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = Color(0xFF4285F4),
+                    unfocusedBorderColor = Color(0xFF444444),
+                ),
+            )
+        }
+    }
+
+    CollapsibleSettingsSection(
+        title = "Tool Execution",
+        expanded = toolExecutionExpanded,
+        onToggle = { toolExecutionExpanded = !toolExecutionExpanded },
+    ) {
+        SwitchRow(
+            title = "Verbose transcript",
+            subtitle = "Shows each thought and tool step. Off keeps a short Working line and the answer.",
+            checked = verboseTranscript,
+            onCheckedChange = onVerboseTranscriptChange,
+        )
+        SwitchRow(
+            title = "Expand thinking",
+            subtitle = "Opens each thought and leaves it open. Off shows a short line until you open it.",
+            checked = expandThinking,
+            onCheckedChange = onExpandThinkingChange,
         )
     }
+
     SwitchRow(
         title = "Include time",
         subtitle = "Puts the device time at the end of each message the model sees. A later message shows that time moved.",
         checked = includeTime,
         onCheckedChange = onIncludeTimeChange,
-    )
-    SwitchRow(
-        title = "Verbose transcript",
-        subtitle = "Shows each thought and tool step. Off keeps a short Working line and the answer.",
-        checked = verboseTranscript,
-        onCheckedChange = onVerboseTranscriptChange,
-    )
-    SwitchRow(
-        title = "Expand thinking",
-        subtitle = "Opens each thought and leaves it open. Off shows a short line until you open it.",
-        checked = expandThinking,
-        onCheckedChange = onExpandThinkingChange,
     )
     Column(modifier = Modifier.fillMaxWidth()) {
         Text("Custom System Instructions", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
@@ -407,6 +434,62 @@ private fun ChatBehaviorSettings(
                 unfocusedBorderColor = Color.Transparent,
             ),
         )
+    }
+}
+
+@Composable
+internal fun CollapsibleSettingsSection(
+    title: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    summary: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        color = Color(0xFF181B20),
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, Color(0xFF2B3038)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggle)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                if (summary != null) {
+                    Text(
+                        text = summary,
+                        color = Color(0xFF9E9E9E),
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                    tint = Color(0xFFB0BEC5),
+                )
+            }
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    content = content,
+                )
+            }
+        }
     }
 }
 

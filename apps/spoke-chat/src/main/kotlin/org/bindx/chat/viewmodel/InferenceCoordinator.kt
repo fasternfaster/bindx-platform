@@ -586,7 +586,8 @@ open class InferenceCoordinator(internal val context: Context) {
                             stream.onDisplayRefresh()
                             executed++
                             // One more generation writes the answer. It does not count as a tool round.
-                            answerOnly = executed >= stream.maxToolRounds
+                            answerOnly = stream.maxToolRounds > SpokeTools.UNLIMITED_ROUNDS &&
+                                executed >= stream.maxToolRounds
                         }
                     }
                 }

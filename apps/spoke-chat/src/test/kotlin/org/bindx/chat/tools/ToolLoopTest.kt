@@ -33,6 +33,12 @@ class ToolLoopTest {
     }
 
     @Test
+    fun unlimitedRoundsNeverCaps() {
+        val json = """[{"id":"c1","name":"clock","arguments":"{}"}]"""
+        assertTrue(ToolLoop.decide(json, 100, SpokeTools.UNLIMITED_ROUNDS) is ToolLoopDecision.Run)
+    }
+
+    @Test
     fun theAnswerPassKeepsTheLastResultAndForbidsAnotherCall() {
         val tree = ConversationTree()
         val user = tree.addRootMessage("USER", "What time is it?")
