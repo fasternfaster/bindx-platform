@@ -24,7 +24,6 @@ import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.ui.statuschrome.ModelStatusParkingStrip
 import org.bindx.chat.ui.statuschrome.ResidentModalitySlot
-import org.bindx.runtime.common.ui.ToolCapabilityGlyph
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -239,16 +238,11 @@ fun ChatTopAppBar(
         },
         actions = {
             // SPOKE-07.1: parking strip RIGHT of model picker, LEFT of context speedometer.
-            if (showParkingToolsIcon) {
-                ToolCapabilityGlyph(
-                    size = 16.dp,
-                    modifier = Modifier.padding(end = 4.dp),
-                )
-            }
-            if (parkingSlots.isNotEmpty()) {
+            if (parkingSlots.isNotEmpty() || showParkingToolsIcon) {
                 ModelStatusParkingStrip(
                     slots = parkingSlots,
                     modifier = Modifier.padding(end = 4.dp),
+                    showToolsIcon = showParkingToolsIcon,
                     onSlotClick = null, // Future: legend / animated explainer
                 )
             }

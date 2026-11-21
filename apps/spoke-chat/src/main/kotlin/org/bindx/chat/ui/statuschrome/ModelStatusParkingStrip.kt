@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import kotlin.random.Random
+import org.bindx.runtime.common.ui.ToolCapabilityGlyph
 import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 import org.bindx.runtime.common.ui.statuschrome.SwapLayout
 import org.bindx.runtime.common.ui.statuschrome.VoxelMorphKnobs
@@ -72,6 +73,7 @@ private val ProductKnobs =
 fun ModelStatusParkingStrip(
     slots: List<ResidentModalitySlot>,
     modifier: Modifier = Modifier,
+    showToolsIcon: Boolean = false,
     knobs: VoxelMorphKnobs = ProductKnobs,
     onSlotClick: ((ResidentModalitySlot) -> Unit)? = null,
 ) {
@@ -85,31 +87,35 @@ fun ModelStatusParkingStrip(
         }
 
     var nowMs by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(ordered) {
+    LaunchedEffect(ordered, showToolsIcon) {
         val needsClock =
-            ordered.any {
-                it.status == ModelChromeStatus.GENERATING ||
-                    it.status == ModelChromeStatus.COMPILING_SHADERS ||
-                    it.status == ModelChromeStatus.WARMING_UP ||
-                    it.status == ModelChromeStatus.LOADING_WEIGHTS ||
-                    it.status == ModelChromeStatus.UNLOADING ||
-                    it.status == ModelChromeStatus.SWAPPING
-            }
+            showToolsIcon ||
+                ordered.any {
+                    it.status == ModelChromeStatus.GENERATING ||
+                        it.status == ModelChromeStatus.COMPILING_SHADERS ||
+                        it.status == ModelChromeStatus.WARMING_UP ||
+                        it.status == ModelChromeStatus.LOADING_WEIGHTS ||
+                        it.status == ModelChromeStatus.UNLOADING ||
+                        it.status == ModelChromeStatus.SWAPPING
+                }
         if (!needsClock) return@LaunchedEffect
         while (true) {
             withFrameMillis { frame -> nowMs = frame }
         }
     }
 
-    if (ordered.isEmpty()) return
+    if (ordered.isEmpty() && !showToolsIcon) return
 
     val swapPair = remember(ordered) { findSwapPair(ordered) }
 
     // SWAPPING morphs in-place inside one cell (no width jump / no black pill).
     // Narrow screens: slots shrink (30 -> 22 dp) before trailing ones collapse into "+N" (EPIC_MULTIMODAL_UX).
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = modifier.height(StripHeight)) {
-        val fit = if (constraints.hasBoundedWidth) {
-            parkingFit(maxWidth.value, ordered.size, ordered.count { it.coupled })
+        val fit = if (ordered.isEmpty()) {
+            ParkingFit(SlotOuterSize.value, 0)
+        } else if (constraints.hasBoundedWidth) {
+            val toolsReserve = if (showToolsIcon) SlotOuterSize.value + IconGap.value else 0f
+            parkingFit((maxWidth.value - toolsReserve).coerceAtLeast(0f), ordered.size, ordered.count { it.coupled })
         } else {
             ParkingFit(SlotOuterSize.value, ordered.size)
         }
@@ -119,6 +125,13 @@ fun ModelStatusParkingStrip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(IconGap),
         ) {
+            if (showToolsIcon) {
+                ParkingToolsSlot(
+                    size = slotSize,
+                    knobs = knobs,
+                    nowMs = nowMs,
+                )
+            }
             if (swapPair != null) {
                 val (src, tgt) = swapPair
                 SwapCorridorMorph(
@@ -228,6 +241,26 @@ private fun findSwapPair(
         return a to b
     }
     return swapping[0] to swapping[1]
+}
+
+@Composable
+private fun ParkingToolsSlot(
+    size: androidx.compose.ui.unit.Dp = SlotOuterSize,
+    knobs: VoxelMorphKnobs,
+    nowMs: Long,
+) {
+    Box(
+        modifier =
+            Modifier
+                .size(size)
+                .clip(RoundedCornerShape(6.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(size)) {
+            drawParkingGeneratingRing(knobs = knobs, nowMs = nowMs)
+        }
+        ToolCapabilityGlyph(size = GlyphSize * (size / SlotOuterSize))
+    }
 }
 
 @Composable
