@@ -1,6 +1,8 @@
 package org.bindx.chat.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,6 +18,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -31,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +75,7 @@ internal fun McpSettingsSection(
     onConnectServer: (String) -> Unit,
     onDisconnectServer: (String) -> Unit,
     onToggleTool: (String, String, Boolean) -> Unit,
+    onToggleAllTools: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     var editorState by remember { mutableStateOf<McpEditorState?>(null) }
     var pendingDelete by remember { mutableStateOf<McpServerConfig?>(null) }
@@ -132,6 +138,9 @@ internal fun McpSettingsSection(
                     onRemove = { pendingDelete = server },
                     onToggleTool = { remoteName, enabled ->
                         onToggleTool(server.id, remoteName, enabled)
+                    },
+                    onToggleAllTools = { enabled ->
+                        onToggleAllTools(server.id, enabled)
                     },
                     onShowToolInfo = { tool -> infoTool = tool },
                 )
@@ -238,11 +247,13 @@ private fun McpServerCard(
     onEdit: () -> Unit,
     onRemove: () -> Unit,
     onToggleTool: (String, Boolean) -> Unit,
+    onToggleAllTools: (Boolean) -> Unit,
     onShowToolInfo: (McpBoundTool) -> Unit,
 ) {
     val requiresWebAccess = McpAddressPolicy.validate(server.url).getOrNull()?.requiresWebAccess == true
     val blockedByWebAccess = requiresWebAccess && !webAccess
     val isConnected = state.status == McpConnectionStatus.CONNECTED
+    var expanded by rememberSaveable(server.id) { mutableStateOf(true) }
 
     Surface(
         color = Color(0xFF1B1E23),
@@ -255,7 +266,9 @@ private fun McpServerCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
@@ -290,65 +303,98 @@ private fun McpServerCard(
                         modifier = Modifier.size(18.dp),
                     )
                 }
-            }
-            Text(
-                text = server.url,
-                color = Color(0xFFB0BEC5),
-                fontSize = 12.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val statusNote = buildStatusNote(state, blockedByWebAccess)
-            if (statusNote != null) {
-                Text(
-                    text = statusNote,
-                    color = Color(0xFFFFB74D),
-                    fontSize = 12.sp,
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val actionLabel = when (state.status) {
-                    McpConnectionStatus.CONNECTED -> "Disconnect"
-                    McpConnectionStatus.CONNECTING -> "Connecting…"
-                    McpConnectionStatus.ERROR -> "Retry"
-                    McpConnectionStatus.DISCONNECTED -> "Connect"
+                IconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (expanded) "Collapse ${server.name}" else "Expand ${server.name}",
+                        tint = Color(0xFFB0BEC5),
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
-                TextButton(
-                    onClick = if (isConnected) onDisconnect else onConnect,
-                    enabled = state.status != McpConnectionStatus.CONNECTING,
-                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+            }
+            if (isConnected && state.tools.isNotEmpty()) {
+                val enabledCount = state.tools.count { it.remoteName in server.enabledTools }
+                val allEnabled = enabledCount == state.tools.size
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = actionLabel,
-                        color = if (state.status == McpConnectionStatus.CONNECTING) {
-                            Color(0xFF9E9E9E)
-                        } else {
-                            Color(0xFF64B5F6)
-                        },
-                        fontWeight = FontWeight.SemiBold,
+                        text = "All tools ($enabledCount/${state.tools.size})",
+                        color = Color(0xFFB0BEC5),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    CompactSwitch(
+                        checked = allEnabled,
+                        onCheckedChange = onToggleAllTools,
+                        enabled = toolsSupported,
                     )
                 }
             }
-            if (isConnected) {
-                HorizontalDivider(color = Color(0xFF2B3038))
-                if (state.tools.isEmpty()) {
+            AnimatedVisibility(visible = expanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Connected. No tools exposed by this server.",
-                        color = Color(0xFF9E9E9E),
+                        text = server.url,
+                        color = Color(0xFFB0BEC5),
                         fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                } else {
-                    state.tools.forEach { tool ->
-                        McpToolRow(
-                            tool = tool,
-                            checked = tool.remoteName in server.enabledTools,
-                            enabled = toolsSupported,
-                            onCheckedChange = { enabled -> onToggleTool(tool.remoteName, enabled) },
-                            onInfo = { onShowToolInfo(tool) },
+                    val statusNote = buildStatusNote(state, blockedByWebAccess)
+                    if (statusNote != null) {
+                        Text(
+                            text = statusNote,
+                            color = Color(0xFFFFB74D),
+                            fontSize = 12.sp,
                         )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val actionLabel = when (state.status) {
+                            McpConnectionStatus.CONNECTED -> "Disconnect"
+                            McpConnectionStatus.CONNECTING -> "Connecting…"
+                            McpConnectionStatus.ERROR -> "Retry"
+                            McpConnectionStatus.DISCONNECTED -> "Connect"
+                        }
+                        TextButton(
+                            onClick = if (isConnected) onDisconnect else onConnect,
+                            enabled = state.status != McpConnectionStatus.CONNECTING,
+                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = actionLabel,
+                                color = if (state.status == McpConnectionStatus.CONNECTING) {
+                                    Color(0xFF9E9E9E)
+                                } else {
+                                    Color(0xFF64B5F6)
+                                },
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    if (isConnected) {
+                        HorizontalDivider(color = Color(0xFF2B3038))
+                        if (state.tools.isEmpty()) {
+                            Text(
+                                text = "Connected. No tools exposed by this server.",
+                                color = Color(0xFF9E9E9E),
+                                fontSize = 12.sp,
+                            )
+                        } else {
+                            state.tools.forEach { tool ->
+                                McpToolRow(
+                                    tool = tool,
+                                    checked = tool.remoteName in server.enabledTools,
+                                    enabled = toolsSupported,
+                                    onCheckedChange = { enabled -> onToggleTool(tool.remoteName, enabled) },
+                                    onInfo = { onShowToolInfo(tool) },
+                                )
+                            }
+                        }
                     }
                 }
             }

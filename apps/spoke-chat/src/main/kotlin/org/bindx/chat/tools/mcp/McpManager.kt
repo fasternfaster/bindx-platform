@@ -210,6 +210,31 @@ internal class McpManager(
         if (changed) onChange()
     }
 
+    /** Enables all currently discovered tools on [serverId], or disables all tools on it. */
+    fun toggleAllTools(serverId: String, enabled: Boolean) {
+        var changed = false
+        synchronized(lock) {
+            val discovered = serverStates[serverId]?.tools?.map { it.remoteName }?.toSet().orEmpty()
+            serverConfigs = serverConfigs.map { server ->
+                if (server.id != serverId) {
+                    server
+                } else {
+                    val nextSet = if (enabled) {
+                        server.enabledTools + discovered
+                    } else {
+                        emptySet()
+                    }
+                    if (nextSet != server.enabledTools) changed = true
+                    server.copy(enabledTools = nextSet)
+                }
+            }
+            if (changed) {
+                McpStore.write(prefs, serverConfigs)
+            }
+        }
+        if (changed) onChange()
+    }
+
     /**
      * Connects to [serverId], runs `initialize` and `tools/list` on [Dispatchers.IO],
      * and preserves existing `enabledTools` (newly discovered tools default OFF).

@@ -109,6 +109,7 @@ internal fun ToolsSettingsSection(
     onConnectMcpServer: (String) -> Unit = {},
     onDisconnectMcpServer: (String) -> Unit = {},
     onToggleMcpTool: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    onToggleAllMcpTools: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     var infoTitle by remember { mutableStateOf<String?>(null) }
     var infoBody by remember { mutableStateOf("") }
@@ -444,6 +445,7 @@ internal fun ToolsSettingsSection(
             onConnectServer = onConnectMcpServer,
             onDisconnectServer = onDisconnectMcpServer,
             onToggleTool = onToggleMcpTool,
+            onToggleAllTools = onToggleAllMcpTools,
         )
     }
 

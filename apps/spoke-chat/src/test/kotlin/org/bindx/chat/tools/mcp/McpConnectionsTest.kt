@@ -1289,4 +1289,33 @@ class McpConnectionsTest {
         assertEquals(200, resp.code)
         assertEquals(listOf("https://192.168.1.219:8443/mcp" to true, "https://example.com/mcp" to false), tlsFlags)
     }
+
+    @Test
+    fun toggleAllToolsEnablesAndDisablesAllDiscoveredTools() {
+        val prefs = InMemorySharedPreferences()
+        val client = McpJsonRpcClient { _, _, jsonBody ->
+            val method = JSONObject(jsonBody).getString("method")
+            when (method) {
+                "initialize" -> """{"protocolVersion":"2025-03-26","capabilities":{"tools":{}}}"""
+                "notifications/initialized" -> ""
+                "tools/list" -> """{"tools":[
+                    {"name":"alpha","description":"A","inputSchema":{"type":"object"}},
+                    {"name":"beta","description":"B","inputSchema":{"type":"object"}}
+                ]}"""
+                else -> error("unexpected method $method")
+            }.let { McpHttpResponse(200, "application/json", null, null, """{"jsonrpc":"2.0","id":1,"result":$it}""") }
+        }
+        val manager = McpManager(prefs, client)
+        val server = manager.addServer("Local", "http://127.0.0.1:8080/mcp").getOrThrow()
+        runBlocking { manager.connect(server.id, webAccess = false) }
+        assertTrue(manager.servers().single().enabledTools.isEmpty())
+
+        manager.toggleAllTools(server.id, enabled = true)
+        assertEquals(setOf("alpha", "beta"), manager.servers().single().enabledTools)
+        assertEquals(setOf("alpha", "beta"), McpStore.read(prefs).single().enabledTools)
+
+        manager.toggleAllTools(server.id, enabled = false)
+        assertTrue(manager.servers().single().enabledTools.isEmpty())
+        assertTrue(McpStore.read(prefs).single().enabledTools.isEmpty())
+    }
 }

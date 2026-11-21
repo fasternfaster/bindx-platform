@@ -128,6 +128,7 @@ internal fun ChatSettingsSheet(
     onConnectMcpServer: (String) -> Unit = {},
     onDisconnectMcpServer: (String) -> Unit = {},
     onToggleMcpTool: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    onToggleAllMcpTools: (String, Boolean) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
@@ -252,6 +253,7 @@ internal fun ChatSettingsSheet(
                         onConnectMcpServer = onConnectMcpServer,
                         onDisconnectMcpServer = onDisconnectMcpServer,
                         onToggleMcpTool = onToggleMcpTool,
+                        onToggleAllMcpTools = onToggleAllMcpTools,
                     )
                     else -> SkillsSettingsSection(
                         skills = skills,

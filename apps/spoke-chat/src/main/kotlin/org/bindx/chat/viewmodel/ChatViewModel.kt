@@ -1485,6 +1485,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         mcpManager.toggleTool(serverId, remoteName, enabled)
     }
 
+    fun toggleAllMcpTools(serverId: String, enabled: Boolean) {
+        mcpManager.toggleAllTools(serverId, enabled)
+    }
+
     private fun syncMcpSnapshot() {
         mcpServers = mcpManager.servers()
         mcpStates = mcpManager.states()

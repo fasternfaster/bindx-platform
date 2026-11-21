@@ -971,6 +971,9 @@ fun ChatScreen(
                         onToggleMcpTool = { serverId, remoteName, enabled ->
                             viewModel.toggleMcpTool(serverId, remoteName, enabled)
                         },
+                        onToggleAllMcpTools = { serverId, enabled ->
+                            viewModel.toggleAllMcpTools(serverId, enabled)
+                        },
                         onDismiss = { viewModel.showSettingsSheet = false },
                     )
                 }
