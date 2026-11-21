@@ -72,11 +72,10 @@ Lane 1 carries synchronous control calls over AIDL Binder (payloads under 1 KB, 
 ###### req-ipc-01-1-1
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-1-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-005`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) [`GAP-AST-01`](SPEC_GAP.md#gap-ast-01) \|Nested parcelables; User->App->Hub precedence; onParamsAcknowledged shield. Phone verified (2026-09-28).
+**Notes:** Nested parcelables; unified 4-tier cascade for dials & system prompts; onParamsAcknowledged shield (`systemPromptOverrideMode`). Phone verified (2026-11-21).
 **Summary:** Inference Parameter Bags & Asked≠Provided Ack
 *   **Envelope Decoupling:** `InferenceRequest` is a thin envelope carrying nested parcelable bags: `TextGenerationParams` and `ImageGenerationParams` (see [`SPEC_IMAGE.md`](SPEC_IMAGE.md)#25-sdk--aidl-diffusion-parameter-exposure-eng-0523-ipc-0111 / [`IMG-01.2.3`](SPEC_IMAGE.md#req-img-01-2-3) for image bag fields and dial semantics).
-*   **Resolution Precedence:** Unified hierarchical cascading config resolves as $\text{Resolved} = \text{Merge}(\text{Engine Default}, \text{Model Default}, \text{App Request}, \text{User Hub Override})$ uniformly across generation dials and system instructions ([`AST-06.1`](SPEC_AST.md#req-ast-06-1)). A checked **Important!** lock in Hub Model Tuning gives Hub immutable final-say for that parameter or prompt preamble. (The User layer is specified but not wired yet; shipping resolvers implement App → Hub + Important!).
-*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) Active implementation divergence (legacy asymmetric prompt precedence vs. generation dials) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ast-01).
+*   **Resolution Precedence:** Unified hierarchical cascading config resolves as $\text{Resolved} = \text{Merge}(\text{Engine Default}, \text{Model Default}, \text{App Request}, \text{User Hub Override})$ uniformly across generation dials and system instructions ([`AST-06.1`](SPEC_AST.md#req-ast-06-1)). A checked **Important!** lock in Hub Model Tuning gives Hub immutable final-say for that parameter or prompt preamble.
 *   **Shield Acknowledgment (`onParamsAcknowledged`):**  
     When execution dials deviate from what the application requested, the daemon invokes:
     ```aidl

@@ -118,9 +118,9 @@ flowchart TD
 
 ### AST-01.5 Sherpa-ONNX STT Multi-File Bundle Indexing
 ###### req-ast-01-5
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-5) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-02) [`GAP-AST-02`](SPEC_GAP.md#gap-ast-02) \|One folder = one STT catalog row; hides internal ONNX/tokens shards.
+**Notes:** One folder = one STT catalog row via canonical `bindx.json` v1; hides internal ONNX/tokens shards. Phone verified (2026-11-21).
 **Summary:** Sherpa Multi-File STT Bundle Indexing
 Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles) are indexed as **one catalog model per folder** via self-describing directory manifest envelopes, never fragmented rows per `.onnx` shard or fragile regex heuristics. Canonical STT runtime contracts and bundle layouts are defined in [`SPEC_STT.md#3-asset-packaging--directory-manifest-contracts-ast-015-ast-0223`](SPEC_STT.md#req-stt-03).
 
@@ -165,7 +165,6 @@ Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles)
 *   **Dual Manifest Provisioning (Model Manager & Manual Slotting):**
     *   **Model Manager Auto-Generation:** In environments with BindX Manager (`bindx-ui`), the download and acquisition pipeline ([`AST-03.3`](#req-ast-03-3), [`AST-03.4`](#req-ast-03-4)) generates and writes `bindx.json` automatically upon downloading or extracting packs.
     *   **Standalone Manual Slotting:** For headless or bare runtime deployments (`bindx-service` without Model Manager), users manually place or slot a `bindx.json` directly into the bundle folder, or use an ADB slotting command (`install-and-run.bat [16]`) to generate/update the manifest without needing the manager UI.
-*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-02) Active implementation divergence (legacy regex & stem-matching sweeps vs. canonical directory manifest envelope) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ast-02).
 
 ### AST-01.6 Storage Access Framework (SAF) Direct Memory Mapping Pre-Flight Probing
 ###### req-ast-01-6
@@ -195,7 +194,7 @@ Native inference engines map `.gguf` model files into process virtual memory usi
 ###### req-ast-02
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-002`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-02) [`GAP-AST-02`](SPEC_GAP.md#gap-ast-02) \|Stem-matched JSON sidecars, SQLite registry, and capability broadcast.
+**Notes:** Canonical `bindx.json` v1 directory manifests (zero legacy fallbacks), SQLite registry, and capability broadcast. Phone verified (2026-11-21).
 **Cites:** [cite: [7](../TRACE.md#cite-7), [10](../TRACE.md#cite-10)]
 Model attributes, runtime engine bindings and hardware requirements are defined in JSON metadata sidecars, deserialized into canonical envelopes and broadcast as a composite system capability manifest.
 
@@ -1013,9 +1012,9 @@ System instructions and inference knobs resolve through a 4-tier cascading prece
 
 ### AST-06.1 Hierarchical Precedence Layering
 ###### req-ast-06-1
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-06-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-06-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-AST-006`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) [`GAP-AST-01`](SPEC_GAP.md#gap-ast-01) \|Dials resolved via User->App->Hub with Important! lock; prompt cascade unification in progress.|Spoke Request -> Per-App -> Per-Model -> Engine Default.
+**Notes:** Unified 4-tier `ConfigResolver` for dials and system prompts (`Prepend`/`Replace` + `Important!` lock, `InferenceAck`). Phone verified (2026-11-21).
 **Summary:** 4-Tier Hierarchical Prompt Precedence Layering
 System instructions and inference knobs resolve through a unified 4-tier cascading hierarchy:
 
@@ -1036,7 +1035,6 @@ flowchart TD
     *   **Generation Dials ([`IMG-01.2.3`](SPEC_IMAGE.md#req-img-01-2-3), [`IPC-01.1.1`](SPEC_IPC.md#req-ipc-01-1-1)):** A checked Important! lock forces Hub's saved parameter (e.g. `temperature`, `steps`, `cfgScale`) over the Spoke's request.
     *   **System Instructions ([`AST-06.1`](#req-ast-06-1)):** If a global privacy/safety preamble or administrative policy is configured in Hub Settings, it takes precedence (either prepending or replacing as configured), matching parameter lock semantics.
 *   **Developer Shielding Acknowledgment (`onParamsAcknowledged`):** Whenever Hub policy or an Important! lock modifies, bounds, or prepends to the app's requested system prompt or generation dials, the daemon emits `IInferenceCallback.onParamsAcknowledged(InferenceAck)` with reason codes (`IMPORTANT_OVERRIDE`, `HUB_FINAL_SAY`, or `CLAMPED`) so the calling app can observe the override.
-*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) Active implementation divergence (legacy asymmetric prompt precedence vs. generation dials) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ast-01).
 
 ### AST-06.2 Voice Mode System Hint
 ###### req-ast-06-2

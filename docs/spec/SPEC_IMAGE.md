@@ -105,7 +105,7 @@ During multi-step QNN DDIM sampling, the Hub streams incremental **progress** an
 *   **Inspect All Steps (Opt-In Debug Mode):** `ImageGenerationParams.inspectAllSteps` (default **false**) and/or Hub Model Tuning toggle **Inspect all steps**. When enabled, the engine decodes and emits a preview for **every** reverse denoise step for inspector/debugging analysis. Default remains false for performance. Enabled via either Hub setting OR app request (no Important! lock on this debug dial).
 *   **In-Bubble Replacement:** On each preview event or final image delivery, Spoke Chat **replaces** the in-bubble image markdown rather than appending stacked images. Previews are written to `cacheDir/diffusion_previews/<requestId>_<step>.jpg` and shown as `file://` markdown; the final [`IMG-01.2`](#req-img-01-2) PNG replaces the last preview and the preview files are deleted (also on cancel/failure).
 *   **Visual Continuity:** DDIM with $\eta=0$ is deterministic but **discrete**. Sparse decode intervals jump between frames (structure appears, then fine detail). Even every-step inspect mode is stepwise, not motion-interpolated.
-*   **Typed Out-of-Band Channel (Shipped):** Progress, previews, and the final image travel only as typed Lane 1 AIDL callbacks (`onDiffusionProgress`, `onDiffusionPreview`, `onImageGenerated`), relayed 1:1 from `IInferenceWorkerCallback` by the daemon. Worker callbacks are serialized per binder, so `onImageGenerated` always reaches the client before `onComplete`. The former `<!--bindx:diff-progress-->` / `<!--bindx:diff-preview-->` / `<!--bindx:image-settings-->` wire tags and Base64 data URIs are gone from Lane 2. Remaining scope (typed Room audio columns, outside Lane 2) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-eng-02).
+*   **Typed Out-of-Band Channel (Shipped):** Progress, previews, and the final image travel only as typed Lane 1 AIDL callbacks (`onDiffusionProgress`, `onDiffusionPreview`, `onImageGenerated`), relayed 1:1 from `IInferenceWorkerCallback` by the daemon. Worker callbacks are serialized per binder, so `onImageGenerated` always reaches the client before `onComplete`. The former `<!--bindx:diff-progress-->` / `<!--bindx:diff-preview-->` / `<!--bindx:image-settings-->` wire tags and Base64 data URIs are gone from Lane 2, and audit rows store media in typed Room columns (`audioUri` / `audioBytes`, `imageUri`).
 
 #### IMG-01.2.2 Diffusion Parameter Model Tuning UI
 ###### req-img-01-2-2
@@ -131,7 +131,7 @@ During multi-step QNN DDIM sampling, the Hub streams incremental **progress** an
 ###### req-img-01-2-3
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-01-2-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-005`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) [`GAP-AST-01`](SPEC_GAP.md#gap-ast-01) \|Bags + precedence + ack. Phone E2E verified (2026-09-28). SPEC_IMAGE.md / SPEC_IPC IPC-01.1.1
+**Notes:** Bags + unified precedence + ack. Phone E2E verified (2026-11-21). SPEC_IMAGE.md / SPEC_IPC IPC-01.1.1
 *   **Envelope Decoupling:** Spoke apps pass generation knobs on a thin `InferenceRequest` envelope using nested parcelable bags: `ImageGenerationParams` and `TextGenerationParams`.
 *   **ImageGenerationParams Fields:**
     *   `steps` (Int, default 0 = use Hub default).
@@ -151,7 +151,6 @@ During multi-step QNN DDIM sampling, the Hub streams incremental **progress** an
 *   **Unified Hierarchical Cascading Precedence:** Generation dials follow the cascading configuration model:
     $$\text{Resolved} = \text{Merge}(\text{Engine Default}, \text{Model Default}, \text{App Request}, \text{User Hub Override})$$
     A checked **Important!** Hub lock in Model Tuning enforces Hub authority over the application request.
-    *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) Active implementation divergence (legacy asymmetric prompt precedence vs. generation dials) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ast-01).
 *   **Asked ≠ Provided Shield Acknowledgement (`onParamsAcknowledged`):**  
     When Hub or the engine cannot honor the exact values requested by the client app, the daemon emits `IInferenceCallback.onParamsAcknowledged(InferenceAck)` (SDK: `InferenceEvent.ParamsAcknowledged`). This shields app developers from end-user blame by certifying why output deviated from requested parameters.
     *   **Reason Codes (`InferenceAckReason`):**

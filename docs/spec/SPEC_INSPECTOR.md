@@ -307,14 +307,14 @@ Inspector transcripts are selectable and copy with speaker attribution, and reco
 ###### req-insp-05-2
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-05-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-003`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-02) [`GAP-ENG-02`](SPEC_GAP.md#gap-eng-02) \|Hub Inspector speak/replay controls bind to the typed `audioUri` column; the `file:` regex path parser is deleted. Phone re-check pending.
+**Notes:** Hub Inspector speak/replay and image controls bind to typed `audioUri`/`imageUri` columns (Room v17); regex path parsing deleted. Phone verified (2026-11-21).
 **Summary:** Hub Inspector Typed Audio Replay & Replay Control Protection
 
 ### INSP-05.3 Audit Audio Storage with Typed Room Columns
 ###### req-insp-05-3
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-05-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-02) [`GAP-ENG-02`](SPEC_GAP.md#gap-eng-02) \|TTS/STT audit rows store the WAV as typed `audioUri`/`audioBytes` columns (Room v9); no `[WAV Audio: …]` text. Phone re-check pending.
+**Notes:** TTS/STT/Image audit rows store media in typed `audioUri`/`audioBytes`/`imageUri` columns (Room v17); no `[WAV Audio: …]` or markdown wire text. Phone verified (2026-11-21).
 Audit audio is saved under `tts_audio/` and referenced from typed Room columns rather than text tags.
 **Summary:** Audit Audio Storage (`tts_audio/`) with Typed Room Columns
 

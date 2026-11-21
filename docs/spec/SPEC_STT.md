@@ -181,7 +181,7 @@ A written finding says whether LFM3-Audio and LFM3-Omni can emit partial transcr
 ###### req-stt-05
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-05) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-003`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Sprint 32. Decision 2026-11-11: one model covering text, speech-in and speech-out is worth more than a separate streaming STT pack per install. Interactive voice loop is switched off in Spoke and stays off ([`VOICE-01`](SPEC_VOICE.md#req-voice-01)). Debt: [`GAP-STT-01`](SPEC_GAP.md#gap-stt-01).
+**Notes:** Sprint 32. Decision 2026-11-11: one model covering text, speech-in and speech-out is worth more than a separate streaming STT pack per install. Interactive voice loop is switched off in Spoke and stays off ([`VOICE-01`](SPEC_VOICE.md#req-voice-01)). Pack-declared streaming routing + root scan with favorite preference phone verified (2026-11-21).
 **Summary:** Live partial transcripts from a multimodal model, on the streaming lane
 A speech-in source that can stream does it through the Lane 4 ring and emits partials, whichever engine runs behind the lane ([`STT-02.1`](#req-stt-02-1)). Sherpa-ONNX is the first engine on that slot; a model whose own files declare a live speech-in mode is the second. The reason is an install argument, not a latency argument: dictation should not require a second pack when the loaded model already hears, reads, and speaks. Any latency judgement is measured against [`STT-02.2`](#req-stt-02-2) separately and does not change this contract.
 
@@ -275,7 +275,6 @@ Placed at the root of the STT bundle directory to declare self-describing identi
 *   **Dual Manifest Provisioning (Model Manager & Manual Slotting):**
     *   **Model Manager Auto-Generation:** The download and acquisition pipeline generates and writes `bindx.json` automatically upon downloading or extracting packs.
     *   **Standalone Manual Slotting:** For headless or bare runtime deployments (`bindx-service` without Model Manager), users manually place a `bindx.json` directly into the bundle folder, or execute the ADB slotting helper (`install-and-run.bat [16]`) to generate the manifest without needing the manager UI.
-*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-02) Active implementation divergence (legacy regex & stem-matching sweeps vs. canonical directory manifest envelope) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ast-02).
 
 ### Audio Retention & Privacy Audit ([`INSP-02.2`](SPEC_INSPECTOR.md#req-insp-02-2))
 
