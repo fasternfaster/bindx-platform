@@ -285,6 +285,7 @@ Offline neural speech synthesis in BindX operates as a pure transform engine ($\
 *   **Audit Audio Hints ([`INSP-05.3`](SPEC_INSPECTOR.md#req-insp-05-3)):** Saves audit audio under `tts_audio/`. Audio file URIs and byte counts are stored as structured columns on the Room `InferenceAuditLog` entity (`audioUri`, `audioBytes`) rather than parsed from bracketed text strings in the conversational response transcript.
 
 *   **Voice Opened by a Load ([`IPC-01.10`](SPEC_IPC.md#req-ipc-01-10)):** A speech-out load opens the named voice and holds its warm session, so the first spoken sentence of a conversation does not pay the voice load. Where a speaking GGUF must utter something to build its speech graph, the phrase is the runtime's own rather than the caller's, and the audio it produces is not retained.
+*   **Dual-Stream Speech-Out Beside Text Generation ([`IPC-01.7`](SPEC_IPC.md#req-ipc-01-7)):** Measured on SM8750 (`LFM3-Audio-2B-Q4_K_M`, CPU KleidiAI + HTP depthformer, `4+4` threads, 2026-11-21): `speech_out` (`n_ctx=512`: `11.6 MiB` KV + `271.0 MiB` compute) runs concurrently with `chat` (`n_ctx=8192`: `176.6 MiB` KV + `286.0 MiB` compute; `VmHWM = 3.01 GiB`) with `0.0 ms` lock wait (down from `3,725 ms` before the lock split), `94` frames to `eos=1`, and `chat` token intervals of `63.28 ms` avg / `127.15 ms` max across `134` overlapping tokens (vs. `40.87 ms` solo avg and `8,190 ms` max stall before the lock split).
 
 **Summary:** Restore RAM-Aware Modality Co-Residency
 
