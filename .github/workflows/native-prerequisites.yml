@@ -121,3 +121,81 @@ jobs:
             echo "the class-2 failure did not name the command that supplies it"; exit 1; }
           ! grep -q "no known rule to make it" /tmp/cfg2.log || {
             echo "the failure reached ninja instead of the prerequisite check"; exit 1; }
+
+  # TC-INF-005 (c), (f), (g): full APK native library gate and whisper source-tracking check.
+  # Runs on the licensed self-hosted QAIRT runner; never executes on untrusted fork pull_request events.
+  apk-gate:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: [ self-hosted, windows, qairt ]
+    steps:
+      - name: Checkout bindx-platform with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Checkout pinned bindx-open sibling
+        shell: powershell
+        env:
+          BINDX_OPEN_TOKEN: ${{ secrets.BINDX_OPEN_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sibling = Join-Path (Split-Path $env:GITHUB_WORKSPACE -Parent) 'bindx-open'
+          $rev = (Get-Content (Join-Path $env:GITHUB_WORKSPACE 'bindx-open.rev') -Raw).Trim()
+          if (Test-Path $sibling) {
+            Remove-Item -Recurse -Force $sibling
+          }
+          if ($env:BINDX_OPEN_TOKEN) {
+            git clone "https://x-access-token:$($env:BINDX_OPEN_TOKEN)@github.com/fasternfaster/bindx-open.git" $sibling
+          } else {
+            git clone "git@github.com:fasternfaster/bindx-open.git" $sibling
+          }
+          git -C $sibling checkout $rev
+          python scripts/check_ipc_pairing.py
+
+      - name: Install redistributable prebuilts and local QAIRT SDK
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $qairtDir = if ($env:BINDX_QAIRT_DIR) { $env:BINDX_QAIRT_DIR } else { 'C:\qairt-2.50.0.260828' }
+          if (-not (Test-Path (Join-Path $qairtDir 'include\QnnInterface.h'))) {
+            throw "BINDX_QAIRT_DIR ($qairtDir) is missing include\QnnInterface.h"
+          }
+          python scripts/fetch_native_prerequisites.py --skip-licensed
+          New-Item -ItemType Directory -Force bindx-service\src\main\cpp\qnn\include, bindx-service\src\main\jniLibs\arm64-v8a | Out-Null
+          Copy-Item -Recurse -Force "$qairtDir\include\*" bindx-service\src\main\cpp\qnn\include\
+          @('libQnnHtp.so','libQnnHtpPrepare.so','libQnnHtpV73Stub.so','libQnnHtpV75Stub.so','libQnnHtpV79Stub.so','libQnnHtpV79Skel.so','libQnnSystem.so') | ForEach-Object {
+            Copy-Item -Force "$qairtDir\jniLibs\arm64-v8a\$_" "bindx-service\src\main\jniLibs\arm64-v8a\$_"
+          }
+          python scripts/fetch_native_prerequisites.py --check
+
+      # TC-INF-005 (c) & (f): build full debug APK and enforce whole-variant checkNativeLibrarySet.
+      - name: Assemble bindx-service APK and verify declared native library set
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\gradlew.bat :bindx-service:assembleDebug
+          if (Test-Path bindx-service\src\main\jniLibs\arm64-v8a\libbindx_whisper.so) {
+            throw "TC-INF-005 (f) failed: build output libbindx_whisper.so leaked into src/main/jniLibs"
+          }
+
+      # TC-INF-005 (g): editing whisper.cpp/src/whisper.cpp must change staged libbindx_whisper.so digest.
+      - name: Assert whisper.cpp source-tracking updates staged libbindx_whisper.so
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $soPath = 'bindx-service\build\bindx-jniLibs\arm64-v8a\libbindx_whisper.so'
+          $srcPath = 'bindx-service\src\main\cpp\whisper.cpp\src\whisper.cpp'
+          if (-not (Test-Path $soPath)) { throw "Missing staged $soPath" }
+          $before = (Get-FileHash -Algorithm SHA256 $soPath).Hash
+          Write-Host "libbindx_whisper.so SHA256 before: $before"
+          try {
+            Add-Content -Path $srcPath -Value "`nextern `"C`" __attribute__((used, visibility(`"default`"))) const char* bindx_ci_whisper_probe() { return `"TC-INF-005-G-$($env:GITHUB_RUN_ID)`"; }`n"
+            .\gradlew.bat ':bindx-service:buildCMakeDebug[arm64-v8a]'
+            $after = (Get-FileHash -Algorithm SHA256 $soPath).Hash
+            Write-Host "libbindx_whisper.so SHA256 after : $after"
+            if ($before -eq $after) {
+              throw "TC-INF-005 (g) failed: staged libbindx_whisper.so digest did not change after editing $srcPath"
+            }
+          } finally {
+            git checkout -- $srcPath
+          }
