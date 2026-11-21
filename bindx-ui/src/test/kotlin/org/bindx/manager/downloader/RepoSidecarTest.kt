@@ -37,6 +37,7 @@ class RepoSidecarTest {
                 "a.gguf",
             ),
         )
+        assertEquals(1, merged.getInt("manifest_version"))
         assertEquals("gemma", merged.getString("id"))
         assertEquals("a.gguf", merged.getJSONObject("entry_points").getString("model"))
         assertEquals("acme/gemma", merged.getString("hf_repo"))

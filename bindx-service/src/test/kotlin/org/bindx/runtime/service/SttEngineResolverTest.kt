@@ -1,5 +1,6 @@
 package org.bindx.runtime.service
 
+import java.io.File
 import java.nio.file.Files
 import org.bindx.core.Modality
 import org.bindx.runtime.data.db.LocalModelEntity
@@ -21,26 +22,51 @@ class SttEngineResolverTest {
         isAvailable = true,
     )
 
+    private fun writeSherpaManifest(dir: File, id: String = "sherpa-pack") {
+        File(dir, "encoder.onnx").writeBytes(byteArrayOf(1))
+        File(dir, "decoder.onnx").writeBytes(byteArrayOf(1))
+        File(dir, "joiner.onnx").writeBytes(byteArrayOf(1))
+        File(dir, "tokens.txt").writeText("a 0\n")
+        File(dir, "bindx.json").writeText(
+            """
+            {
+              "manifest_version": 1,
+              "id": "$id",
+              "modality": "STT",
+              "engine": "SHERPA_ONNX",
+              "entry_points": {
+                "encoder": "encoder.onnx",
+                "decoder": "decoder.onnx",
+                "joiner": "joiner.onnx",
+                "tokens": "tokens.txt"
+              }
+            }
+            """.trimIndent(),
+        )
+    }
+
     @Test
-    fun modeComesFromTheModelFiles() {
+    fun modeComesFromCanonicalBindxJsonAndBatchWeightExtension() {
         val pack = Files.createTempDirectory("pack").toFile()
-        java.io.File(pack, "tokens.txt").writeText("a 0")
+        writeSherpaManifest(pack)
         assertEquals("streaming", SttEngineResolver.detect(stt("a", pack.absolutePath))?.sttMode)
         assertEquals("batch", SttEngineResolver.detect(stt("b", "file:///m/model.bin"))?.sttMode)
         pack.deleteRecursively()
     }
 
     @Test
-    fun unknownFilesGiveNoModeEvenWithAStreamingSoundingName() {
-        val empty = Files.createTempDirectory("empty").toFile()
-        assertNull(SttEngineResolver.detect(stt("sherpa-zipformer-streaming", empty.absolutePath)))
-        empty.deleteRecursively()
+    fun tokensTxtWithoutBindxJsonGivesNoMode() {
+        val legacyOnly = Files.createTempDirectory("legacy-tokens").toFile()
+        File(legacyOnly, "tokens.txt").writeText("a 0\n")
+        File(legacyOnly, "encoder.onnx").writeBytes(byteArrayOf(1))
+        assertNull(SttEngineResolver.detect(stt("sherpa-zipformer-streaming", legacyOnly.absolutePath)))
+        legacyOnly.deleteRecursively()
     }
 
     @Test
-    fun resolveUsesTheFilesAndFailsWhenTheyDoNotSay() {
+    fun resolveUsesCanonicalManifestAndFailsWhenFilesDoNotSay() {
         val pack = Files.createTempDirectory("pack-resolve").toFile()
-        java.io.File(pack, "tokens.txt").writeText("a 0")
+        writeSherpaManifest(pack)
         assertEquals(SttEngineType.SHERPA, SttEngineResolver.resolve(stt("plain", pack.absolutePath)))
         assertEquals(SttEngineType.WHISPER, SttEngineResolver.resolve(stt("plain", "file:///m/model.bin")))
         assertEquals(SttEngineType.WHISPER, SttEngineResolver.resolve(null))
@@ -85,21 +111,21 @@ class SttEngineResolverTest {
         return out.toByteArray()
     }
 
-    private fun omniPack(audio: Boolean): java.io.File {
-        val dir = java.io.File(java.nio.file.Files.createTempDirectory("resolver-omni-").toFile(), "pack")
+    private fun omniPack(audio: Boolean): File {
+        val dir = File(Files.createTempDirectory("resolver-omni-").toFile(), "pack")
         dir.mkdirs()
         val tags = java.io.ByteArrayOutputStream().apply {
             write(le4(8))
             write(le8(1))
             write(str("lfm3-omni"))
         }.toByteArray()
-        java.io.File(dir, "LFM3-Omni-2B-Q4_K_M.gguf").writeBytes(
+        File(dir, "LFM3-Omni-2B-Q4_K_M.gguf").writeBytes(
             gguf(
                 "general.architecture" to (8 to str("lfm3")),
                 "general.tags" to (9 to tags),
             ),
         )
-        java.io.File(dir, "mmproj-LFM3-Omni-2B-Q8_0.gguf").writeBytes(
+        File(dir, "mmproj-LFM3-Omni-2B-Q8_0.gguf").writeBytes(
             gguf("clip.has_audio_encoder" to (7 to byteArrayOf(if (audio) 1 else 0))),
         )
         return dir
@@ -109,20 +135,19 @@ class SttEngineResolverTest {
     fun aPackWithAStreamingEncoderIsClassifiedStreaming() {
         val dir = omniPack(audio = true)
         val type = SttEngineResolver.detect(stt("plain", dir.absolutePath))
-        org.junit.Assert.assertEquals(SttEngineType.LLAMA_LIVE, type)
-        org.junit.Assert.assertEquals("streaming", type!!.sttMode)
+        assertEquals(SttEngineType.LLAMA_LIVE, type)
+        assertEquals("streaming", type!!.sttMode)
     }
 
     @Test
     fun aProjectorThatOnlyHearsIsStillUnclassified() {
-        org.junit.Assert.assertNull(SttEngineResolver.detect(stt("plain", omniPack(audio = false).absolutePath)))
+        assertNull(SttEngineResolver.detect(stt("plain", omniPack(audio = false).absolutePath)))
     }
 
     @Test
     fun aSherpaFolderBesideALivePackStaysSherpa() {
-        // The live read is a last resort: it may name an unclassified pack, never re-classify a claimed one.
         val dir = omniPack(audio = true)
-        java.io.File(dir, "tokens.txt").writeText("a b c")
-        org.junit.Assert.assertEquals(SttEngineType.SHERPA, SttEngineResolver.detect(stt("plain", dir.absolutePath)))
+        writeSherpaManifest(dir)
+        assertEquals(SttEngineType.SHERPA, SttEngineResolver.detect(stt("plain", dir.absolutePath)))
     }
 }

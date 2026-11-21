@@ -81,8 +81,8 @@ static inline bool getTensorScaleOffset(const Qnn_Tensor_t& t, float& scale, int
 
 
 /**
- * Stage context binaries named in metadata.json "model_files" (IMG-01.7.2).
- * text encoder = key containing "text_encoder", unet = "unet", vae decoder = "vae" without "encoder".
+ * Stage context binaries named in bindx.json "entry_points" (IMG-01.7.2 / GAP-AST-02).
+ * text encoder = key/value containing "text_encoder", unet = "unet", vae decoder = "vae" without "encoder".
  */
 struct DiffusionStageFiles {
     std::string textEncoder;
@@ -93,42 +93,34 @@ struct DiffusionStageFiles {
 static bool resolveDiffusionStageFiles(const std::string& metadataJson, DiffusionStageFiles& out, std::string& error) {
     size_t filesPos = metadataJson.find("\"entry_points\"");
     if (filesPos == std::string::npos) {
-        filesPos = metadataJson.find("\"model_files\"");
-    }
-    if (filesPos == std::string::npos) {
-        error = "manifest has no entry_points or model_files";
+        error = "bindx.json has no entry_points";
         return false;
     }
-    static const std::regex entryPointVal(":\\s*\"([^\"/\\\\]+\\.bin)\"");
-    for (std::sregex_iterator it(metadataJson.begin() + static_cast<std::ptrdiff_t>(filesPos), metadataJson.end(), entryPointVal), end;
-         it != end; ++it) {
-        const std::string name = (*it)[1].str();
-        std::string lower = name;
-        std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
-        if (lower.find("text_encoder") != std::string::npos) {
-            if (out.textEncoder.empty()) out.textEncoder = name;
-        } else if (lower.find("unet") != std::string::npos) {
-            if (out.unet.empty()) out.unet = name;
-        } else if (lower.find("vae") != std::string::npos && lower.find("encoder") == std::string::npos) {
-            if (out.vae.empty()) out.vae = name;
-        }
+    size_t objStart = metadataJson.find('{', filesPos);
+    size_t objEnd = (objStart != std::string::npos) ? metadataJson.find('}', objStart) : std::string::npos;
+    if (objStart == std::string::npos || objEnd == std::string::npos || objEnd <= objStart) {
+        error = "bindx.json entry_points is not a valid JSON object";
+        return false;
     }
-    static const std::regex binKey("\"([^\"/\\\\]+\\.bin)\"\\s*:");
-    for (std::sregex_iterator it(metadataJson.begin() + static_cast<std::ptrdiff_t>(filesPos), metadataJson.end(), binKey), end;
-         it != end; ++it) {
-        const std::string name = (*it)[1].str();
-        std::string lower = name;
-        std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
-        if (lower.find("text_encoder") != std::string::npos) {
+    std::string block = metadataJson.substr(objStart, objEnd - objStart + 1);
+    static const std::regex entryPointVal("\"([^\"]+)\"\\s*:\\s*\"([^\"/\\\\]+\\.bin)\"");
+    for (std::sregex_iterator it(block.begin(), block.end(), entryPointVal), end; it != end; ++it) {
+        std::string key = (*it)[1].str();
+        std::string name = (*it)[2].str();
+        std::string lowerKey = key;
+        std::string lowerName = name;
+        std::transform(lowerKey.begin(), lowerKey.end(), lowerKey.begin(), ::tolower);
+        std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(), ::tolower);
+        if (lowerKey == "text_encoder" || lowerName.find("text_encoder") != std::string::npos) {
             if (out.textEncoder.empty()) out.textEncoder = name;
-        } else if (lower.find("unet") != std::string::npos) {
+        } else if (lowerKey == "unet" || lowerName.find("unet") != std::string::npos) {
             if (out.unet.empty()) out.unet = name;
-        } else if (lower.find("vae") != std::string::npos && lower.find("encoder") == std::string::npos) {
+        } else if (lowerKey == "vae" || (lowerName.find("vae") != std::string::npos && lowerName.find("encoder") == std::string::npos)) {
             if (out.vae.empty()) out.vae = name;
         }
     }
     if (out.textEncoder.empty() || out.unet.empty() || out.vae.empty()) {
-        error = "manifest must name a text_encoder, unet and vae .bin (found te='" + out.textEncoder +
+        error = "bindx.json entry_points must name text_encoder, unet and vae .bin (found te='" + out.textEncoder +
                 "' unet='" + out.unet + "' vae='" + out.vae + "')";
         return false;
     }

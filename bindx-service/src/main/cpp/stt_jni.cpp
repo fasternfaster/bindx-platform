@@ -1,15 +1,11 @@
 #include <jni.h>
 #include <android/log.h>
 #include <chrono>
-#include <filesystem>
 #include <string>
-#include <vector>
 #include <cstring>
 #include "c-api.h"
 
 #define TAG "BindXSherpaStt"
-
-namespace fs = std::filesystem;
 
 struct SherpaSttContext {
     const SherpaOnnxOnlineRecognizer* recognizer = nullptr;
@@ -104,56 +100,6 @@ Java_org_bindx_runtime_engine_SherpaSttEngine_nativeInit(
     std::string prov = jstringToStdString(env, jprovider);
 
     return initInternal(enc, dec, join, tok, num_threads, prov);
-}
-
-extern "C" JNIEXPORT jlong JNICALL
-Java_org_bindx_runtime_engine_SherpaSttEngine_nativeInitFromDir(
-    JNIEnv* env,
-    jobject /* this */,
-    jstring jmodel_dir,
-    jint num_threads,
-    jstring jprovider
-) {
-    std::string dir_path = jstringToStdString(env, jmodel_dir);
-    if (dir_path.empty() || !fs::exists(dir_path) || !fs::is_directory(dir_path)) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "nativeInitFromDir: invalid dir: %s", dir_path.c_str());
-        return 0;
-    }
-
-    std::string encoder, decoder, joiner, tokens;
-    std::string encoder_int8, joiner_int8;
-
-    std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(dir_path, ec)) {
-        if (!entry.is_regular_file()) continue;
-        std::string filename = entry.path().filename().string();
-        std::string fullpath = entry.path().string();
-
-        if (filename == "tokens.txt") {
-            tokens = fullpath;
-        } else if (filename.find("encoder") != std::string::npos && filename.find(".onnx") != std::string::npos) {
-            if (filename.find(".int8.onnx") != std::string::npos) {
-                encoder_int8 = fullpath;
-            } else {
-                encoder = fullpath;
-            }
-        } else if (filename.find("decoder") != std::string::npos && filename.find(".onnx") != std::string::npos) {
-            decoder = fullpath;
-        } else if (filename.find("joiner") != std::string::npos && filename.find(".onnx") != std::string::npos) {
-            if (filename.find(".int8.onnx") != std::string::npos) {
-                joiner_int8 = fullpath;
-            } else {
-                joiner = fullpath;
-            }
-        }
-    }
-
-    // Prefer int8 quantized models if available for fast mobile execution
-    std::string final_encoder = !encoder_int8.empty() ? encoder_int8 : encoder;
-    std::string final_joiner = !joiner_int8.empty() ? joiner_int8 : joiner;
-
-    std::string prov = jstringToStdString(env, jprovider);
-    return initInternal(final_encoder, decoder, final_joiner, tokens, num_threads, prov);
 }
 
 extern "C" JNIEXPORT jlong JNICALL

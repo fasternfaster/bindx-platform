@@ -4,8 +4,12 @@ import android.content.Context
 import android.net.Uri
 import io.mockk.every
 import io.mockk.mockk
+import java.io.File
+import kotlin.io.path.createTempDirectory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -124,5 +128,43 @@ class PiperTtsEngineConfigTest {
         assertEquals("a b c", PiperTtsEngine.sanitizeForSpeech("a  <sub> b </sub>  c"))
         assertEquals("x 2", PiperTtsEngine.sanitizeForSpeech("x<sup>2</sup>"))
         assertEquals("important", PiperTtsEngine.sanitizeForSpeech("<u>important</u>"))
+    }
+
+    @Test
+    fun readAdjacentSidecarJsonRequiresBindxJsonEntryPointAndRefusesLegacyFallback() {
+        val dir = createTempDirectory("piper-manifest").toFile()
+        try {
+            val onnx = File(dir, "voice.onnx").apply { writeBytes(byteArrayOf(1)) }
+            val cfg = File(dir, "voice.onnx.json").apply {
+                writeText("""{"audio":{"sample_rate":22050},"phoneme_id_map":{"a":[10]}}""")
+            }
+            val uri = mockk<Uri>()
+            every { uri.scheme } returns "file"
+            every { uri.path } returns onnx.absolutePath
+
+            // Without bindx.json, voice.onnx.json next to voice.onnx must NOT be loaded via fallback
+            assertNull(engine().readAdjacentSidecarJson(uri))
+
+            // With canonical bindx.json declaring entry_points.config, the config loads directly
+            File(dir, "bindx.json").writeText(
+                """
+                {
+                  "manifest_version": 1,
+                  "id": "piper-test",
+                  "modality": "TTS",
+                  "engine": "PIPER",
+                  "entry_points": {
+                    "model": "voice.onnx",
+                    "config": "${cfg.name}"
+                  }
+                }
+                """.trimIndent(),
+            )
+            val loaded = engine().readAdjacentSidecarJson(uri)
+            assertNotNull(loaded)
+            assertTrue(loaded!!.contains("phoneme_id_map"))
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

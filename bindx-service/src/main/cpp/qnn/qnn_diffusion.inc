@@ -21,8 +21,6 @@
 
         __android_log_print(ANDROID_LOG_INFO, TAG, "Loading QNN Stable Diffusion model from directory: %s", dir.c_str());
 
-        // bindx.json is the directory envelope. Packs installed before that file existed
-        // still describe the three graphs in metadata.json model_files.
         auto readDiffusionManifest = [](const std::string& path, std::string& out) -> bool {
             std::ifstream in(path);
             if (!in.is_open()) return false;
@@ -30,17 +28,11 @@
             return !out.empty();
         };
         std::string metadataJson;
-        std::string manifestName;
         if (!readDiffusionManifest(dir + "/bindx.json", metadataJson)) {
-            if (!readDiffusionManifest(dir + "/metadata.json", metadataJson)) {
-                __android_log_print(ANDROID_LOG_ERROR, TAG, "Missing bindx.json or metadata.json in %s", dir.c_str());
-                return false;
-            }
-            manifestName = "metadata.json";
-        } else {
-            manifestName = "bindx.json";
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "Missing bindx.json in %s", dir.c_str());
+            return false;
         }
-        __android_log_print(ANDROID_LOG_INFO, TAG, "QNN diffusion manifest %s/%s", dir.c_str(), manifestName.c_str());
+        __android_log_print(ANDROID_LOG_INFO, TAG, "QNN diffusion manifest %s/bindx.json", dir.c_str());
         DiffusionStageFiles stageFiles;
         std::string stageError;
         if (!resolveDiffusionStageFiles(metadataJson, stageFiles, stageError)) {
@@ -103,7 +95,7 @@
         if (!diffusion_.vaeOutputs.empty() && getTensorDimensions(diffusion_.vaeOutputs[0], vaeOutDims) && vaeOutDims.size() == 4) {
             diffusion_.isNchw = (vaeOutDims[1] == 3 && vaeOutDims[2] == 512 && vaeOutDims[3] == 512);
         }
-        // IMG-01.7: schedule comes from metadata.json "architecture" (e.g. sdxs_1step, sd15_lcm_4step).
+        // IMG-01.7: schedule comes from bindx.json "architecture" (e.g. sdxs_1step, sd15_lcm_4step).
         {
             static const std::regex archKey("\"architecture\"\\s*:\\s*\"([^\"]*)\"");
             static const std::regex stepCount("_(\\d+)step");

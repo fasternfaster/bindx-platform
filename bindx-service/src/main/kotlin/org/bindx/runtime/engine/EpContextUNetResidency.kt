@@ -14,6 +14,7 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import org.bindx.runtime.storage.ManifestPackGrouper
 
 /**
  * Process-wide inpaint UNet session for `:inference_worker`.
@@ -97,10 +98,12 @@ object EpContextUNetResidency {
         }.getOrNull()
         val level = sticky?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = sticky?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val ep = ManifestPackGrouper.readInpaintEntryPoints(modelDir)
+        val unetStage = ep?.unetDir?.name ?: "unet"
         return UNetWarmPolicy.decide(
             UNetWarmPolicy.Input(
                 folderBytes = UNetWarmPolicy.directoryBytes(modelDir),
-                unetBytes = UNetWarmPolicy.stageBinBytes(modelDir, "unet"),
+                unetBytes = UNetWarmPolicy.stageBinBytes(modelDir, unetStage),
                 companionBytes = UNetWarmPolicy.companionBytes(modelDir),
                 budget = budget,
                 thermalThrottle = UNetWarmPolicy.thermalThrottle(thermalStatus),

@@ -58,6 +58,7 @@ class SidecarGeneratorTest {
         assertTrue(manifest.exists())
 
         val json = JSONObject(manifest.readText(Charsets.UTF_8))
+        assertEquals(1, json.getInt("manifest_version"))
         assertEquals("TTS", json.getString("modality"))
         assertEquals(512, json.getInt("context_window"))
         assertEquals("NANO", json.getString("tier"))

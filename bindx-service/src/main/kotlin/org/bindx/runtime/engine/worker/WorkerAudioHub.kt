@@ -18,6 +18,7 @@ import org.bindx.core.InferenceStatusDetail
 import org.bindx.runtime.engine.StreamingSttEngine
 import org.bindx.runtime.internal.IInferenceWorkerCallback
 import org.bindx.runtime.storage.LiveSpeechIn
+import org.bindx.runtime.storage.ManifestPackGrouper
 import org.json.JSONObject
 
 /**
@@ -286,6 +287,20 @@ internal class WorkerAudioHub(
             ?.let { return it }
         for (root in modelRoots) {
             findPackFolderNamed("$named.gguf", root)?.let { return it }
+            findStreamingFolderById(modelId, root)?.let { return it }
+        }
+        return null
+    }
+
+    private fun findStreamingFolderById(modelId: String, root: File): File? {
+        if (!root.isDirectory) return null
+        val top = root.listFiles()?.filter { it.isDirectory } ?: return null
+        for (dir in top + top.flatMap { it.listFiles()?.filter { sub -> sub.isDirectory }.orEmpty() }) {
+            if (isStreamingSttFolder(dir) &&
+                ManifestPackGrouper.readManifestId(dir).equals(modelId, ignoreCase = true)
+            ) {
+                return dir
+            }
         }
         return null
     }
@@ -301,11 +316,11 @@ internal class WorkerAudioHub(
     }
 
     /**
-     * A folder this lane can run speech in from: a Sherpa-ONNX bundle, or a pack whose own headers declare a
-     * streaming audio encoder (SPEC STT-05.2). The lane used to ask for `tokens.txt`, a Sherpa file, which is
-     * the same "is Sherpa" test in another place - and it meant a live pack could never be named.
+     * A folder this lane can run speech in from: a canonical `bindx.json` Sherpa-ONNX bundle,
+     * or a pack whose own headers declare a streaming audio encoder (SPEC STT-05.2).
      */
-    private fun isStreamingSttFolder(folder: File): Boolean = folder.isDirectory && (File(folder, "tokens.txt").exists() || LiveSpeechIn.isLive(folder))
+    private fun isStreamingSttFolder(folder: File): Boolean =
+        folder.isDirectory && (ManifestPackGrouper.isSherpaPack(folder) || LiveSpeechIn.isLive(folder))
 
     private fun status(callback: IInferenceWorkerCallback, code: Int, request: InferenceRequest, elapsed: Long) {
         val detail = InferenceStatusDetail.encode(

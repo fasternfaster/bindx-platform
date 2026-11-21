@@ -645,6 +645,71 @@ class ModelDownloadWorkerTest {
         assertEquals(0, networkCalls)
     }
 
+    @Test
+    fun buildPackageManifestJson_synthesizesCanonicalEntryPointsForSherpaPiperAndGguf() {
+        val sherpa = JSONObject(
+            buildPackageManifestJson(
+                manifestJson = null,
+                sidecarJson = null,
+                modelId = "sample-sherpa",
+                displayName = "Sample Sherpa",
+                entries = listOf(
+                    ModelDownloadWorker.PackageFileEntry("encoder.int8.onnx", "https://example.com/e"),
+                    ModelDownloadWorker.PackageFileEntry("decoder.onnx", "https://example.com/d"),
+                    ModelDownloadWorker.PackageFileEntry("joiner.int8.onnx", "https://example.com/j"),
+                    ModelDownloadWorker.PackageFileEntry("tokens.txt", "https://example.com/t"),
+                ),
+            ),
+        )
+        assertEquals(1, sherpa.getInt("manifest_version"))
+        assertEquals("SHERPA_ONNX", sherpa.getString("engine"))
+        assertEquals("STT", sherpa.getString("modality"))
+        val sherpaEp = sherpa.getJSONObject("entry_points")
+        assertEquals("encoder.int8.onnx", sherpaEp.getString("encoder"))
+        assertEquals("decoder.onnx", sherpaEp.getString("decoder"))
+        assertEquals("joiner.int8.onnx", sherpaEp.getString("joiner"))
+        assertEquals("tokens.txt", sherpaEp.getString("tokens"))
+
+        val piper = JSONObject(
+            buildPackageManifestJson(
+                manifestJson = null,
+                sidecarJson = null,
+                modelId = "sample-piper",
+                displayName = "Sample Piper",
+                entries = listOf(
+                    ModelDownloadWorker.PackageFileEntry("voice.onnx", "https://example.com/v.onnx"),
+                    ModelDownloadWorker.PackageFileEntry("voice.onnx.json", "https://example.com/v.onnx.json"),
+                ),
+            ),
+        )
+        assertEquals(1, piper.getInt("manifest_version"))
+        assertEquals("PIPER", piper.getString("engine"))
+        assertEquals("TTS", piper.getString("modality"))
+        val piperEp = piper.getJSONObject("entry_points")
+        assertEquals("voice.onnx", piperEp.getString("model"))
+        assertEquals("voice.onnx.json", piperEp.getString("config"))
+
+        val gguf = JSONObject(
+            buildPackageManifestJson(
+                manifestJson = null,
+                sidecarJson = null,
+                modelId = "sample-vlm",
+                displayName = "Sample VLM",
+                entries = listOf(
+                    ModelDownloadWorker.PackageFileEntry("model-q4.gguf", "https://example.com/w.gguf"),
+                    ModelDownloadWorker.PackageFileEntry("mmproj-f16.gguf", "https://example.com/m.gguf"),
+                    ModelDownloadWorker.PackageFileEntry("model-mtp.gguf", "https://example.com/d.gguf"),
+                ),
+            ),
+        )
+        assertEquals(1, gguf.getInt("manifest_version"))
+        assertEquals("LLAMA_CPP", gguf.getString("engine"))
+        val ggufEp = gguf.getJSONObject("entry_points")
+        assertEquals("model-q4.gguf", ggufEp.getString("weights"))
+        assertEquals("mmproj-f16.gguf", ggufEp.getString("mmproj"))
+        assertEquals("model-mtp.gguf", ggufEp.getString("draft"))
+    }
+
     private fun sampleTarBz2(): ByteArray {
         val bos = ByteArrayOutputStream()
         BZip2CompressorOutputStream(bos).use { bz ->

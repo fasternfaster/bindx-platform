@@ -73,13 +73,31 @@ internal object LiveSpeechIn {
         return out.toString()
     }
 
-    /** The weights GGUF of a folder: a `.gguf` that is not a projector. Null when the folder has none. */
-    fun weightsFile(folder: File): File? = folder.listFiles { f -> f.isFile && f.name.endsWith(".gguf", ignoreCase = true) && !isProjector(f.name) }
-        ?.firstOrNull()
+    /**
+     * The weights GGUF of a folder: prefers explicit `entry_points.weights` (or `model`) in `bindx.json`,
+     * falling back to a single non-mmproj `.gguf` in the folder when omitted (SPEC AST-02.1).
+     */
+    fun weightsFile(folder: File): File? {
+        ManifestPackGrouper.readManifestJson(folder)?.optJSONObject("entry_points")?.let { ep ->
+            val rel = ep.optString(Lfm3DepthManifest.ENTRY_WEIGHTS).ifBlank { ep.optString("model") }
+            if (rel.isNotBlank()) return ManifestPackGrouper.resolveEntryFile(folder, rel)
+        }
+        return folder.listFiles { f -> f.isFile && f.name.endsWith(".gguf", ignoreCase = true) && !isProjector(f.name) }
+            ?.firstOrNull()
+    }
 
-    /** The projector GGUF of a folder (the one llama.cpp pairs with the weights). */
-    fun projectorFile(folder: File): File? = folder.listFiles { f -> f.isFile && f.name.endsWith(".gguf", ignoreCase = true) && isProjector(f.name) }
-        ?.firstOrNull()
+    /**
+     * The projector GGUF of a folder: prefers explicit `entry_points.mmproj` in `bindx.json`,
+     * falling back to the single `mmproj*.gguf` in the folder when omitted (SPEC AST-02.1).
+     */
+    fun projectorFile(folder: File): File? {
+        ManifestPackGrouper.readManifestJson(folder)?.optJSONObject("entry_points")?.let { ep ->
+            val rel = ep.optString("mmproj")
+            if (rel.isNotBlank()) return ManifestPackGrouper.resolveEntryFile(folder, rel)
+        }
+        return folder.listFiles { f -> f.isFile && f.name.endsWith(".gguf", ignoreCase = true) && isProjector(f.name) }
+            ?.firstOrNull()
+    }
 
     private fun isProjector(name: String) = name.contains("mmproj", ignoreCase = true)
 

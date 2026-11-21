@@ -31,7 +31,6 @@ import org.bindx.runtime.engine.ModelPerfLog
 import org.bindx.runtime.engine.QnnEngine
 import org.bindx.runtime.engine.RawImageDecoder
 import org.bindx.runtime.engine.StageTimer
-import org.bindx.runtime.storage.EpContextFolderGrouper
 import org.json.JSONObject
 
 /**
@@ -96,20 +95,12 @@ internal class WorkerImageTurn(
             var sawOutput = false
             val inpaintDir = when {
                 pack != null && DiffusionPackPath.isInpaintPack(pack) -> pack
-                resolvedPath != null -> File(resolvedPath).takeIf { dir ->
-                    dir.isDirectory && File(dir, EpContextFolderGrouper.KIND_FILE).let {
-                        it.isFile && it.readText().trim().lowercase() == EpContextFolderGrouper.KIND_INPAINT
-                    }
-                }
+                resolvedPath != null -> File(resolvedPath).takeIf { DiffusionPackPath.isInpaintPack(it) }
                 else -> null
             }
             val isQnn = inpaintDir == null && (
                 (pack != null && DiffusionPackPath.isDiffusionPack(pack)) ||
-                    spec.modelUri.endsWith(".bin", ignoreCase = true) ||
-                    spec.modelUri.contains("qnn", ignoreCase = true) ||
-                    spec.modelId.contains("qnn", ignoreCase = true) ||
-                    spec.displayName.contains("qnn", ignoreCase = true) ||
-                    (resolvedPath != null && (File(resolvedPath).isDirectory || File(resolvedPath).name == "text_encoder.bin"))
+                    (resolvedPath != null && DiffusionPackPath.isDiffusionPack(File(resolvedPath).let { if (it.isDirectory) it else it.parentFile ?: it }))
                 )
             val strength = request.imageParams?.strength?.takeIf { it > 0f }?.coerceAtMost(1f) ?: 1f
             // Inpaint/img2img inputs as the pipeline saw them (512x512), kept for the Inspector.
@@ -165,8 +156,8 @@ internal class WorkerImageTurn(
                 stages.mark("pipeline")
                 Bitmap.createBitmap(result.argb, InpaintConditioning.SIZE, InpaintConditioning.SIZE, Bitmap.Config.ARGB_8888)
             } else if (isQnn) {
-                // The opened path is /proc/self/fd/N for a content URI. The pack lives beside that
-                // file on shared storage, and older AI Hub folders still use metadata.json.
+                // The opened path is /proc/self/fd/N for a content URI; the QNN pack lives beside it
+                // and is described by canonical bindx.json.
                 val modelDir = pack?.takeIf { DiffusionPackPath.isDiffusionPack(it) }?.path
                     ?: DiffusionPackPath.directory(spec.modelUri)
                 if (modelDir == null || !File(modelDir).isDirectory) {
@@ -270,13 +261,12 @@ internal class WorkerImageTurn(
                 }
                 generated
             } else {
-                // The Vulkan stable-diffusion.cpp engine was retired 2026-11-13. Image turns run
-                // on the QNN context-binary engine or the EPContext inpaint pipeline only.
+                // Image turns run on the canonical bindx.json QNN context-binary engine or EPContext inpaint pipeline only.
                 fail(
                     writer,
                     events,
                     BindXError.ERROR_INTERNAL,
-                    "This image model needs a QNN context-binary pack. The Vulkan stable-diffusion.cpp engine was retired; install a QNN image model instead.",
+                    "This image model needs a canonical bindx.json QNN context-binary or EPContext pack.",
                 )
                 writer = null
                 return

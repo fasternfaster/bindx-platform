@@ -16,6 +16,7 @@ import org.bindx.runtime.engine.PiperTtsEngine
 import org.bindx.runtime.engine.RawImageDecoder
 import org.bindx.runtime.engine.SherpaSttEngine
 import org.bindx.runtime.engine.WhisperEngine
+import org.bindx.runtime.storage.ManifestPackGrouper
 import org.bindx.runtime.storage.SafModelLoader
 import org.json.JSONObject
 
@@ -156,13 +157,17 @@ internal class WorkerDiagnostics(
         val modelDir = if (!modelDirOverride.isNullOrBlank()) {
             File(modelDirOverride)
         } else {
-            val candidates = listOf(
-                File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-                File("/sdcard/Android/data/org.bindx.runtime/files/models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-                File(context.getExternalFilesDir(null), "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-                File(context.filesDir, "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
+            val roots = listOfNotNull(
+                File("/sdcard/Documents/LLM Models"),
+                File("/sdcard/Android/data/org.bindx.runtime/files/models"),
+                context.getExternalFilesDir(null)?.let { File(it, "models") },
+                File(context.filesDir, "models"),
             )
-            candidates.find { it.isDirectory && File(it, "tokens.txt").exists() } ?: candidates.first()
+            roots.asSequence()
+                .filter { it.isDirectory }
+                .flatMap { it.listFiles()?.asSequence().orEmpty() }
+                .firstOrNull { ManifestPackGrouper.isSherpaPack(it) }
+                ?: return errorJson("no canonical bindx.json sherpa pack found")
         }
         if (!modelDir.isDirectory) {
             Log.e(tag, "TEST_SHERPA_STT_FAILED: Model directory not found: ${modelDir.absolutePath}")
@@ -232,11 +237,13 @@ internal class WorkerDiagnostics(
      */
     private fun epContextCheck(args: Bundle): String {
         val dir = File(args.getString("dir") ?: return errorJson("missing dir"))
+        val ep = ManifestPackGrouper.readInpaintEntryPoints(dir)
+            ?: return errorJson("missing or incomplete bindx.json")
         val graphs = listOf(
-            "vae_encoder_npu" to EpContextModel.SD15_VAE_ENCODER_512,
-            "unet" to EpContextModel.SD15_INPAINT_UNET_512,
-            "vae_decoder_npu" to EpContextModel.SD15_VAE_DECODER_512,
-            "text_encoder_npu" to EpContextModel.CLIP_L_TEXT_ENCODER_77,
+            ep.vaeEncoderDir.name to EpContextModel.SD15_VAE_ENCODER_512,
+            ep.unetDir.name to EpContextModel.SD15_INPAINT_UNET_512,
+            ep.vaeDecoderDir.name to EpContextModel.SD15_VAE_DECODER_512,
+            ep.textEncoderDir.name to EpContextModel.CLIP_L_TEXT_ENCODER_77,
         )
         val prompt = args.getString("prompt") ?: "a red sports car on a beach"
         val out = JSONObject().put("dir", dir.absolutePath)

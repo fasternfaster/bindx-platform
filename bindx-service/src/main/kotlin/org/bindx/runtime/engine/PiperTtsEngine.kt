@@ -16,6 +16,7 @@ import java.nio.LongBuffer
 import java.util.concurrent.ConcurrentHashMap
 import org.bindx.runtime.audio.WavPcm
 import org.bindx.runtime.common.audio.SpeechTextSanitizer
+import org.bindx.runtime.storage.ManifestPackGrouper
 import org.json.JSONObject
 
 /**
@@ -172,16 +173,13 @@ class PiperTtsEngine(
         } else {
             Log.e(
                 TAG,
-                "No Piper JSON sidecar found for '$modelId' (uri=$modelUri). " +
-                    "Expected adjacent .json / .onnx.json next to the .onnx weights.",
+                "No Piper voice config declared in ${ManifestPackGrouper.MANIFEST_FILE} entry_points.config for '$modelId' (uri=$modelUri).",
             )
         }
 
         throw MissingConfigException(
-            "Piper voice '$modelId' is missing a readable JSON sidecar with phoneme_id_map. " +
-                "Place en_US-*.onnx.json (or *.json) next to the ONNX file. " +
-                "SAF content:// voices need the JSON in the same folder; " +
-                "or copy onnx+json to app storage and re-scan as file://. uri=$modelUri",
+            "Piper voice '$modelId' is missing a readable voice config with phoneme_id_map declared in " +
+                "${ManifestPackGrouper.MANIFEST_FILE} entry_points.config. uri=$modelUri",
         )
     }
 
@@ -214,9 +212,7 @@ class PiperTtsEngine(
     }
 
     /**
-     * Reads adjacent Piper sidecar JSON for [modelUri] (`file://` or `content://`).
-     * Candidate names match historical file:// behavior:
-     * `{stem}.json`, `{stem}.onnx.json`, `{fullName}.json`.
+     * Reads Piper voice config declared by `bindx.json` `entry_points.config` for [modelUri] (`file://` or `content://`).
      */
     internal fun readAdjacentSidecarJson(modelUri: Uri): String? = when (modelUri.scheme) {
         "file", null -> {
@@ -228,78 +224,89 @@ class PiperTtsEngine(
         }
 
         else -> {
-            Log.w(TAG, "Unsupported model URI scheme for Piper sidecar: ${modelUri.scheme}")
+            Log.w(TAG, "Unsupported model URI scheme for Piper config: ${modelUri.scheme}")
             null
         }
     }
 
-    private fun sidecarCandidateNames(displayName: String): List<String> {
-        val stem = if (displayName.contains('.')) displayName.substringBeforeLast('.') else displayName
-        return listOf(
-            "$stem.json",
-            "$stem.onnx.json",
-            "$displayName.json",
-        )
-    }
-
     private fun readFileSidecarJson(modelUri: Uri): String? {
         return try {
-            val modelFile = File(modelUri.path ?: return null)
-            val parent = modelFile.parentFile ?: return null
-            sidecarCandidateNames(modelFile.name)
-                .map { File(parent, it) }
-                .firstOrNull { it.exists() && it.canRead() }
-                ?.readText()
+            val target = File(modelUri.path ?: return null)
+            val parent = if (target.isDirectory) target else target.parentFile ?: return null
+            val configRel = ManifestPackGrouper.readPiperConfigRelativePath(parent) ?: return null
+            val configFile = ManifestPackGrouper.resolveEntryFile(parent, configRel) ?: return null
+            configFile.readText()
         } catch (e: Exception) {
-            Log.w(TAG, "Failed reading file:// Piper sidecar: ${e.message}")
+            Log.w(TAG, "Failed reading file:// Piper bindx.json config: ${e.message}")
             null
         }
     }
 
     private fun readContentSidecarJson(modelUri: Uri): String? {
-        val displayName =
-            queryDisplayName(modelUri) ?: run {
-                Log.w(TAG, "Could not resolve DISPLAY_NAME for Piper model uri=$modelUri")
-                return null
-            }
-        val names = sidecarCandidateNames(displayName)
-
-        // Preferred: sibling documents under the same SAF tree
+        val displayName = queryDisplayName(modelUri)
+        // Read bindx.json in the model folder via SAF DocumentContract, then open entry_points.config only.
         try {
             if (DocumentsContract.isDocumentUri(context, modelUri)) {
                 val docId = DocumentsContract.getDocumentId(modelUri)
                 val slash = docId.lastIndexOf('/')
-                if (slash > 0) {
-                    val parentId = docId.substring(0, slash)
-                    for (name in names) {
-                        val childId = "$parentId/$name"
-                        val childUri = DocumentsContract.buildDocumentUriUsingTree(modelUri, childId)
-                        openUriAsText(childUri)?.let { return it }
+                val parentId = if (slash > 0) docId.substring(0, slash) else docId
+                val manifestUri = DocumentsContract.buildDocumentUriUsingTree(
+                    modelUri,
+                    "$parentId/${ManifestPackGrouper.MANIFEST_FILE}",
+                )
+                val manifestText = openUriAsText(manifestUri)
+                if (!manifestText.isNullOrBlank()) {
+                    val configRel = extractPiperConfigRel(manifestText)
+                    if (!configRel.isNullOrBlank()) {
+                        val cleanRel = configRel.trim().replace('\\', '/').trimStart('/')
+                        val configUri = DocumentsContract.buildDocumentUriUsingTree(modelUri, "$parentId/$cleanRel")
+                        openUriAsText(configUri)?.let { return it }
                     }
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Tree sibling sidecar lookup failed: ${e.message}")
+            Log.w(TAG, "SAF bindx.json Piper config lookup failed: ${e.message}")
         }
 
-        // Fallback: rewrite the last path segment / encoded display name in the URI string
-        val encodedName = Uri.encode(displayName)
-        val raw = modelUri.toString()
-        for (name in names) {
-            val encodedCandidate = Uri.encode(name)
-            val candidates =
-                linkedSetOf(
-                    raw.replace(displayName, name),
-                    raw.replace(encodedName, encodedCandidate),
-                )
-            for (c in candidates) {
-                if (c == raw) continue
-                openUriAsText(Uri.parse(c))?.let { return it }
+        // Direct URI rewrite fallback ONLY for bindx.json -> declared entry_points.config when displayName is known.
+        if (!displayName.isNullOrBlank()) {
+            val encodedName = Uri.encode(displayName)
+            val raw = modelUri.toString()
+            val manifestUris = linkedSetOf(
+                raw.replace(displayName, ManifestPackGrouper.MANIFEST_FILE),
+                raw.replace(encodedName, ManifestPackGrouper.MANIFEST_FILE),
+            ).filter { it != raw }
+            for (mUri in manifestUris) {
+                val manifestText = openUriAsText(Uri.parse(mUri)) ?: continue
+                val configRel = extractPiperConfigRel(manifestText) ?: continue
+                val cleanRel = configRel.trim().replace('\\', '/').trimStart('/')
+                if (cleanRel.contains('/')) continue
+                val cfgUris = linkedSetOf(
+                    raw.replace(displayName, cleanRel),
+                    raw.replace(encodedName, Uri.encode(cleanRel)),
+                ).filter { it != raw }
+                for (cUri in cfgUris) {
+                    openUriAsText(Uri.parse(cUri))?.let { return it }
+                }
             }
         }
 
-        Log.e(TAG, "No adjacent Piper JSON found for content:// model '$displayName' (tried $names)")
+        Log.e(TAG, "No bindx.json entry_points.config found for content:// Piper model uri=$modelUri")
         return null
+    }
+
+    private fun extractPiperConfigRel(manifestText: String): String? {
+        val json = try {
+            JSONObject(manifestText)
+        } catch (_: Exception) {
+            return null
+        }
+        if (json.optInt("manifest_version", 0) < 1) return null
+        val engine = json.optString("engine")
+        if (engine.isNotBlank() && !engine.equals(ManifestPackGrouper.ENGINE_PIPER, ignoreCase = true)) {
+            return null
+        }
+        return json.optJSONObject("entry_points")?.optString("config")?.takeIf { it.isNotBlank() }
     }
 
     private fun queryDisplayName(uri: Uri): String? = try {

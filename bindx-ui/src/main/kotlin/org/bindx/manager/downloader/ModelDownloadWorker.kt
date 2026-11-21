@@ -362,26 +362,13 @@ class ModelDownloadWorker(
                 }
 
                 // Atomically serialize manifest to target_dir/bindx.json
-                val rawManifest = manifestJson?.takeIf { it.isNotBlank() }
-                    ?: sidecarJson?.takeIf { it.isNotBlank() }
-
-                val manifestContent = if (!rawManifest.isNullOrBlank()) {
-                    try {
-                        val parsed = JSONObject(rawManifest)
-                        if (!parsed.has("manifest_version")) {
-                            parsed.put("manifest_version", 1)
-                        }
-                        parsed.toString()
-                    } catch (_: Exception) {
-                        rawManifest
-                    }
-                } else {
-                    JSONObject().apply {
-                        put("manifest_version", 1)
-                        put("id", modelId)
-                        put("display_name", displayName)
-                    }.toString()
-                }
+                val manifestContent = buildPackageManifestJson(
+                    manifestJson = manifestJson,
+                    sidecarJson = sidecarJson,
+                    modelId = modelId,
+                    displayName = displayName,
+                    entries = entries,
+                )
 
                 if (!preserveManifest) {
                     val manifestFile = targetDir.createFile("application/json", MANIFEST_FILE_NAME) ?: return false
@@ -817,24 +804,27 @@ class ModelDownloadWorker(
         modelId: String,
         displayName: String,
         weightFileName: String,
-    ): String = try {
-        val obj = JSONObject(sidecarJson)
-        if (!obj.has("manifest_version")) obj.put("manifest_version", 1)
-        if (!obj.has("id")) obj.put("id", modelId)
-        if (!obj.has("display_name")) obj.put("display_name", displayName)
-        if (!obj.has("entry_points")) {
-            val ep = JSONObject()
-            ep.put("model", weightFileName)
-            obj.put("entry_points", ep)
+    ): String {
+        val entryKey = if (weightFileName.endsWith(".gguf", ignoreCase = true)) "weights" else "model"
+        return try {
+            val obj = JSONObject(sidecarJson)
+            if (obj.optInt("manifest_version", 0) < 1) obj.put("manifest_version", 1)
+            if (!obj.has("id") || obj.optString("id").isBlank()) obj.put("id", modelId)
+            if (!obj.has("display_name") || obj.optString("display_name").isBlank()) obj.put("display_name", displayName)
+            val ep = obj.optJSONObject("entry_points") ?: JSONObject()
+            if (ep.length() == 0) {
+                ep.put(entryKey, weightFileName)
+                obj.put("entry_points", ep)
+            }
+            obj.toString()
+        } catch (_: Exception) {
+            JSONObject().apply {
+                put("manifest_version", 1)
+                put("id", modelId)
+                put("display_name", displayName)
+                put("entry_points", JSONObject().apply { put(entryKey, weightFileName) })
+            }.toString()
         }
-        obj.toString()
-    } catch (_: Exception) {
-        JSONObject().apply {
-            put("manifest_version", 1)
-            put("id", modelId)
-            put("display_name", displayName)
-            put("entry_points", JSONObject().apply { put("model", weightFileName) })
-        }.toString()
     }
 
     private fun createForegroundInfo(
@@ -911,6 +901,129 @@ class ModelDownloadWorker(
             manager.createNotificationChannel(channel)
         }
     }
+}
+
+internal fun buildPackageManifestJson(
+    manifestJson: String?,
+    sidecarJson: String?,
+    modelId: String,
+    displayName: String,
+    entries: List<ModelDownloadWorker.PackageFileEntry>,
+): String {
+    val rawManifest = manifestJson?.takeIf { it.isNotBlank() } ?: sidecarJson?.takeIf { it.isNotBlank() }
+    val obj = if (!rawManifest.isNullOrBlank()) {
+        runCatching { JSONObject(rawManifest) }.getOrNull() ?: JSONObject()
+    } else {
+        JSONObject()
+    }
+    if (obj.optInt("manifest_version", 0) < 1) obj.put("manifest_version", 1)
+    if (obj.optString("id").isBlank()) obj.put("id", modelId)
+    if (obj.optString("display_name").isBlank()) obj.put("display_name", displayName)
+
+    val existingEp = obj.optJSONObject("entry_points")
+    if (existingEp == null || existingEp.length() == 0) {
+        val paths = entries.map { it.path.replace('\\', '/').trimStart('/') }
+            .filter { it.isNotBlank() && !TarBz2Extract.isArchiveName(it) }
+        val (inferredEngine, inferredModality, ep) = synthesizePackageEntryPoints(paths)
+        if (ep.length() > 0) obj.put("entry_points", ep)
+        if (obj.optString("engine").isBlank() && inferredEngine != null) {
+            obj.put("engine", inferredEngine)
+        }
+        if (obj.optString("modality").isBlank() && inferredModality != null) {
+            obj.put("modality", inferredModality)
+        }
+    }
+    return obj.toString()
+}
+
+private fun synthesizePackageEntryPoints(paths: List<String>): Triple<String?, String?, JSONObject> {
+    val ep = JSONObject()
+    if (paths.isEmpty()) return Triple(null, null, ep)
+
+    fun leaf(p: String) = p.substringAfterLast('/')
+    val lowerMap = paths.associateWith { it.lowercase() }
+
+    // 1. Sherpa-ONNX transducer pack
+    val encoders = paths.filter { leaf(it).endsWith(".onnx", true) && leaf(it).contains("encoder", true) }
+    val decoders = paths.filter { leaf(it).endsWith(".onnx", true) && leaf(it).contains("decoder", true) }
+    val joiners = paths.filter { leaf(it).endsWith(".onnx", true) && leaf(it).contains("joiner", true) }
+    val tokens = paths.firstOrNull { leaf(it).equals("tokens.txt", true) }
+    if (encoders.isNotEmpty() && decoders.isNotEmpty() && joiners.isNotEmpty() && tokens != null) {
+        val enc = encoders.firstOrNull { leaf(it).contains(".int8.onnx", true) } ?: encoders.first()
+        val dec = decoders.firstOrNull { leaf(it).contains(".int8.onnx", true) } ?: decoders.first()
+        val joi = joiners.firstOrNull { leaf(it).contains(".int8.onnx", true) } ?: joiners.first()
+        ep.put("encoder", enc)
+        ep.put("decoder", dec)
+        ep.put("joiner", joi)
+        ep.put("tokens", tokens)
+        return Triple("SHERPA_ONNX", "STT", ep)
+    }
+
+    // 2. EPContext Inpaint pack
+    val inpaintTe = paths.firstOrNull { lowerMap[it] == "text_encoder_npu/model.onnx" }
+    val inpaintVaeEnc = paths.firstOrNull { lowerMap[it] == "vae_encoder_npu/model.onnx" }
+    val inpaintUnet = paths.firstOrNull { lowerMap[it] == "unet/model.onnx" }
+    val inpaintVaeDec = paths.firstOrNull { lowerMap[it] == "vae_decoder_npu/model.onnx" }
+    if (inpaintTe != null && inpaintVaeEnc != null && inpaintUnet != null && inpaintVaeDec != null) {
+        ep.put("text_encoder", inpaintTe)
+        ep.put("vae_encoder", inpaintVaeEnc)
+        ep.put("unet", inpaintUnet)
+        ep.put("vae_decoder", inpaintVaeDec)
+        return Triple("EPCONTEXT_INPAINT", "IMAGE_EDIT", ep)
+    }
+
+    // 3. QNN Diffusion pack
+    val qnnTe = paths.firstOrNull { leaf(it).endsWith(".bin", true) && leaf(it).contains("text_encoder", true) }
+    val qnnUnet = paths.firstOrNull { leaf(it).endsWith(".bin", true) && leaf(it).contains("unet", true) }
+    val qnnVae = paths.firstOrNull {
+        leaf(it).endsWith(".bin", true) && leaf(it).contains("vae", true) && !leaf(it).contains("encoder", true)
+    }
+    if (qnnTe != null && qnnUnet != null && qnnVae != null) {
+        ep.put("text_encoder", qnnTe)
+        ep.put("unet", qnnUnet)
+        ep.put("vae", qnnVae)
+        return Triple("QNN", "TEXT_TO_IMAGE", ep)
+    }
+
+    // 4. Phonon TTS pack
+    val flowLm = paths.firstOrNull { leaf(it).equals("flow_lm.onnx", true) }
+    val mimi = paths.firstOrNull { leaf(it).equals("mimi_decoder.onnx", true) }
+    if (flowLm != null && mimi != null) {
+        ep.put("flow_lm", flowLm)
+        ep.put("mimi_decoder", mimi)
+        paths.firstOrNull { leaf(it).equals("tokenizer.json", true) }?.let { ep.put("tokenizer", it) }
+        paths.firstOrNull { it.endsWith(".safetensors", true) }?.let { ep.put("default_voice", it) }
+        return Triple("PHONON_ONNX", "TTS", ep)
+    }
+
+    // 5. Piper TTS pack (.onnx + .onnx.json / .json)
+    val piperOnnx = paths.firstOrNull { leaf(it).endsWith(".onnx", true) }
+    val piperConfig = paths.firstOrNull { leaf(it).endsWith(".onnx.json", true) }
+    if (piperOnnx != null && piperConfig != null) {
+        ep.put("model", piperOnnx)
+        ep.put("config", piperConfig)
+        return Triple("PIPER", "TTS", ep)
+    }
+
+    // 6. GGUF + optional mmproj / draft
+    val ggufs = paths.filter { leaf(it).endsWith(".gguf", true) }
+    if (ggufs.isNotEmpty()) {
+        val mtpRegex = Regex("""(?i)(^|[-_.])mtp([-_.]|$)""")
+        val mmproj = ggufs.firstOrNull { leaf(it).contains("mmproj", true) }
+        val draft = ggufs.firstOrNull { !leaf(it).contains("mmproj", true) && mtpRegex.containsMatchIn(leaf(it)) }
+        val weights = ggufs.firstOrNull { it != mmproj && it != draft } ?: ggufs.first()
+        ep.put("weights", weights)
+        mmproj?.let { ep.put("mmproj", it) }
+        draft?.let { ep.put("draft", it) }
+        return Triple("LLAMA_CPP", null, ep)
+    }
+
+    // 7. Single primary fallback weight
+    paths.firstOrNull {
+        val l = leaf(it).lowercase()
+        l.endsWith(".litertlm") || l.endsWith(".tflite") || l.endsWith(".bin") || l.endsWith(".onnx")
+    }?.let { ep.put("model", it) }
+    return Triple(null, null, ep)
 }
 
 internal fun manifestEntryPointPaths(manifestJson: String?): List<String> {

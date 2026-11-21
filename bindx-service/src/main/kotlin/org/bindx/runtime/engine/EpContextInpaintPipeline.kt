@@ -3,6 +3,7 @@ package org.bindx.runtime.engine
 import android.content.Context
 import android.util.Log
 import java.io.File
+import org.bindx.runtime.storage.ManifestPackGrouper
 
 /**
  * SD 1.5 9-channel inpainting on the Hexagon NPU from an EPContext model folder
@@ -54,6 +55,10 @@ class EpContextInpaintPipeline(
         strength: Float = 1f,
         onStep: ((step: Int, total: Int) -> Unit)? = null,
     ): Result {
+        val entryPoints = ManifestPackGrouper.readInpaintEntryPoints(dir)
+            ?: throw IllegalStateException(
+                "Inpaint pack ${dir.name} is missing or has incomplete ${ManifestPackGrouper.MANIFEST_FILE}",
+            )
         val timings = linkedMapOf<String, Long>()
         fun <T> timed(name: String, block: () -> T): T {
             val t0 = System.nanoTime()
@@ -63,7 +68,7 @@ class EpContextInpaintPipeline(
         val decision = EpContextUNetResidency.decide(context, dir)
         var keep = decision.hold
         Log.i(TAG, "unet warm decision=${if (keep) "HOLD" else "RELEASE"} ${decision.reason}")
-        val unetDir = File(dir, "unet")
+        val unetDir = entryPoints.unetDir
         graphs.beginTurn()
         if (!keep) graphs.evict("policy", immediate = true)
         // A stage open can fail while the UNet is still mapped. Drop it and try that stage once more.
@@ -83,7 +88,7 @@ class EpContextInpaintPipeline(
         try {
             val (cond, uncond) = openStage("text_encoder") {
                 timed("text_encoder_load") {
-                    EpContextModel.open(File(dir, "text_encoder_npu"), EpContextModel.CLIP_L_TEXT_ENCODER_77)
+                    EpContextModel.open(entryPoints.textEncoderDir, EpContextModel.CLIP_L_TEXT_ENCODER_77)
                 }.use { te ->
                     timed("text_encoder_run") {
                         val out = te.outputs.keys.single()
@@ -94,7 +99,7 @@ class EpContextInpaintPipeline(
             }
             val enc = openStage("vae_encoder") {
                 timed("vae_encoder_load") {
-                    EpContextModel.open(File(dir, "vae_encoder_npu"), EpContextModel.SD15_VAE_ENCODER_512)
+                    EpContextModel.open(entryPoints.vaeEncoderDir, EpContextModel.SD15_VAE_ENCODER_512)
                 }.use { timed("vae_encoder_run") { InpaintConditioning.encode(it, imageArgb, maskArgb) } }
             }
             val scheduler = DpmSolverMultistepKarras(steps)
@@ -140,7 +145,7 @@ class EpContextInpaintPipeline(
             timings["unet_scheduler_cfg"] = glueNs / 1_000_000
             val image = openStage("vae_decoder") {
                 timed("vae_decoder_load") {
-                    EpContextModel.open(File(dir, "vae_decoder_npu"), EpContextModel.SD15_VAE_DECODER_512)
+                    EpContextModel.open(entryPoints.vaeDecoderDir, EpContextModel.SD15_VAE_DECODER_512)
                 }.use { dec ->
                     timed("vae_decoder_run") {
                         val z = FloatArray(latents.size) { latents[it] / InpaintConditioning.VAE_SCALE }

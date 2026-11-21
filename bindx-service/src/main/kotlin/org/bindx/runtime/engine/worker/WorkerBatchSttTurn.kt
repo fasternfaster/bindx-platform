@@ -15,6 +15,8 @@ import org.bindx.runtime.audio.WavPcm
 import org.bindx.runtime.engine.SherpaSttEngine
 import org.bindx.runtime.engine.WhisperEngine
 import org.bindx.runtime.service.LargePromptFrame
+import org.bindx.runtime.storage.LiveSpeechIn
+import org.bindx.runtime.storage.ManifestPackGrouper
 import org.bindx.runtime.storage.SafModelLoader
 import org.json.JSONObject
 
@@ -73,11 +75,8 @@ internal class WorkerBatchSttTurn(
                 return
             }
 
-            val isSherpa = spec.format.equals("SHERPA", ignoreCase = true) ||
-                spec.modelId.contains("sherpa", ignoreCase = true) ||
-                spec.modelId.contains("zipformer", ignoreCase = true) ||
-                spec.modelId.contains("nemo-streaming", ignoreCase = true) ||
-                spec.modelId.contains("transducer", ignoreCase = true)
+            val resolvedSherpaDir = resolveSherpaDir(spec)
+            val isSherpa = spec.format.equals("SHERPA", ignoreCase = true) || resolvedSherpaDir != null
 
             val transcript: String
             val cold: Boolean
@@ -86,7 +85,7 @@ internal class WorkerBatchSttTurn(
             var generationMs = 0L
 
             if (isSherpa) {
-                val dir = resolveSherpaDir(spec)
+                val dir = resolvedSherpaDir
                 if (dir == null) {
                     fail(writer, events, BindXError.ERROR_NOT_FOUND, "No valid Sherpa-ONNX STT model directory found for ${spec.modelId}.")
                     writer = null
@@ -211,6 +210,11 @@ internal class WorkerBatchSttTurn(
 
     private fun resolveSherpaDir(spec: WorkerLoadSpec): File? {
         val candidates = mutableListOf<File>()
+        val decodedUri = LiveSpeechIn.decodeUriToPath(spec.modelUri)
+        if (!decodedUri.isNullOrBlank()) {
+            val f = File(decodedUri)
+            candidates.add(if (f.isFile) f.parentFile ?: f else f)
+        }
         val uri = try {
             Uri.parse(spec.modelUri)
         } catch (_: Exception) {
@@ -221,23 +225,31 @@ internal class WorkerBatchSttTurn(
             val f = File(path)
             candidates.add(if (f.isFile) f.parentFile ?: f else f)
         }
+        val roots = listOfNotNull(
+            File("/sdcard/Documents/LLM Models"),
+            runCatching { File(context.filesDir, "models") }.getOrNull(),
+            runCatching { context.getExternalFilesDir(null)?.let { File(it, "models") } }.getOrNull(),
+        )
         if (spec.modelId.isNotBlank()) {
             val f = File(spec.modelId)
             candidates.add(if (f.isFile) f.parentFile ?: f else f)
-            candidates.add(File("/sdcard/Documents/LLM Models/${spec.modelId}"))
+            roots.forEach { root -> candidates.add(File(root, spec.modelId)) }
         }
-        candidates.addAll(
-            listOf(
-                File("/sdcard/Documents/LLM Models/sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8"),
-                File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-                File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-2023-06-26-mobile"),
-                File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06"),
-                File("/sdcard/Documents/LLM Models/sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05"),
-                File(context.filesDir, "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-                File(context.getExternalFilesDir(null), "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-            ),
-        )
-        return candidates.firstOrNull { it.isDirectory && File(it, "tokens.txt").exists() }
+        candidates.firstOrNull { ManifestPackGrouper.isSherpaPack(it) }?.let { return it }
+        if (spec.modelId.isNotBlank()) {
+            for (root in roots) {
+                if (!root.isDirectory) continue
+                val top = root.listFiles()?.filter { it.isDirectory }.orEmpty()
+                for (dir in top + top.flatMap { it.listFiles()?.filter { sub -> sub.isDirectory }.orEmpty() }) {
+                    if (ManifestPackGrouper.isSherpaPack(dir) &&
+                        ManifestPackGrouper.readManifestId(dir).equals(spec.modelId, ignoreCase = true)
+                    ) {
+                        return dir
+                    }
+                }
+            }
+        }
+        return null
     }
 
     private fun emit(

@@ -2,17 +2,17 @@ package org.bindx.runtime.engine
 
 import java.io.File
 import org.bindx.runtime.storage.LiveSpeechIn
-import org.json.JSONObject
+import org.bindx.runtime.storage.ManifestPackGrouper
 
 /**
- * Folder that holds a QNN image pack or an inpaint pack.
+ * Folder that holds a QNN image pack or an EPContext inpaint pack, resolved strictly via `bindx.json`.
  *
  * The catalog stores a storage-framework URI to one file in the pack, or to the folder.
  * Opening that URI yields `/proc/self/fd/N`, whose parent is not the pack. Decode the URI the
  * same way speech packs are decoded, then step up from a file to its folder.
  *
  * A directory URI cut off at `/document` does not name a pack. When the decoded path is not one,
- * look through the model library for a folder whose manifest id matches.
+ * look through the model library for a folder whose `bindx.json` manifest id matches.
  */
 internal object DiffusionPackPath {
     fun directory(modelUri: String): String? {
@@ -53,26 +53,9 @@ internal object DiffusionPackPath {
 
     fun isImagePack(dir: File): Boolean = isInpaintPack(dir) || isDiffusionPack(dir)
 
-    fun isInpaintPack(dir: File): Boolean {
-        val kind = File(dir, "kind.txt")
-        if (!kind.isFile) return false
-        return try {
-            kind.readText().trim().equals("inpaint", ignoreCase = true)
-        } catch (_: Exception) {
-            false
-        }
-    }
+    fun isInpaintPack(dir: File): Boolean = ManifestPackGrouper.isInpaintPack(dir)
 
-    /** bindx.json or metadata.json names the three QNN stage binaries. */
-    fun isDiffusionPack(dir: File): Boolean {
-        val text = readText(File(dir, "bindx.json")) ?: readText(File(dir, "metadata.json")) ?: return false
-        val lower = text.lowercase()
-        val at = lower.indexOf("\"entry_points\"").takeIf { it >= 0 }
-            ?: lower.indexOf("\"model_files\"").takeIf { it >= 0 }
-            ?: return false
-        val body = lower.substring(at)
-        return body.contains("text_encoder") && body.contains("unet") && body.contains("vae") && body.contains(".bin")
-    }
+    fun isDiffusionPack(dir: File): Boolean = ManifestPackGrouper.isQnnDiffusionPack(dir)
 
     private fun matches(dir: File, label: String): Boolean {
         if (label.isBlank()) return false
@@ -81,18 +64,11 @@ internal object DiffusionPackPath {
     }
 
     private fun labelsIn(dir: File): List<String> {
+        val json = ManifestPackGrouper.readManifestJson(dir) ?: return emptyList()
         val out = ArrayList<String>(4)
-        for (name in listOf("bindx.json", "metadata.json")) {
-            val text = readText(File(dir, name)) ?: continue
-            val json = try {
-                JSONObject(text)
-            } catch (_: Exception) {
-                continue
-            }
-            for (key in listOf("id", "model_id", "modelId", "display_name", "displayName", "model_name", "name")) {
-                val value = json.optString(key)
-                if (value.isNotBlank()) out.add(value)
-            }
+        for (key in listOf("id", "model_id", "modelId", "display_name", "displayName", "model_name", "name")) {
+            val value = json.optString(key)
+            if (value.isNotBlank()) out.add(value)
         }
         return out
     }
@@ -102,15 +78,6 @@ internal object DiffusionPackPath {
         val left = norm(a)
         val right = norm(b)
         return left.isNotEmpty() && left == right
-    }
-
-    private fun readText(file: File): String? {
-        if (!file.isFile) return null
-        return try {
-            file.readText().takeIf { it.isNotBlank() }
-        } catch (_: Exception) {
-            null
-        }
     }
 
     private const val EXTERNAL_ROOT = "/sdcard"

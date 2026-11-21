@@ -13,7 +13,8 @@ internal object ModelModalityClassifier {
     // 4: LFM3 variants from general.tags, one-model-per-folder mmproj rule, classificationError, VIDEO tag.
     // 5: an mmproj with a speech-out decoder (clip.has_gen_audio_encoder, LFM3-Audio / Omni) adds TTS.
     // 6: contextWindow without a sidecar is the GGUF's declared context_length (was a fixed 2048).
-    const val CLASSIFICATION_SCHEMA = 6
+    // 7: canonical bindx.json packs replace heuristic groupers and stem-matched Piper/Genie sidecars (GAP-AST-02).
+    const val CLASSIFICATION_SCHEMA = 7
 
     fun sidecarLookupKeys(
         id: String,
@@ -23,10 +24,6 @@ internal object ModelModalityClassifier {
         if (id.isNotBlank()) keys.add(id)
         val withoutJson = jsonFileName.removeSuffix(".json")
         if (withoutJson.isNotBlank()) keys.add(withoutJson)
-        // Voice configs ship as `voice.onnx.json` next to weight `voice.onnx`
-        if (withoutJson.endsWith(".onnx", ignoreCase = true)) {
-            keys.add(withoutJson.dropLast(".onnx".length))
-        }
         return keys.toList()
     }
 
@@ -60,19 +57,17 @@ internal object ModelModalityClassifier {
             return Modality.TEXT_TO_IMAGE
         }
 
-        val runtime = json.optString("runtime")
-        if (runtime.contains("geniex", ignoreCase = true) || runtime.contains("qairt", ignoreCase = true)) {
-            return Modality.TEXT_LLM
-        }
-        if (json.has("dialog")) {
-            return Modality.TEXT_LLM
-        }
-
         val engine = json.optString("engine")
         when {
-            engine.equals("PIPER", ignoreCase = true) || engine.equals("PHONON_ONNX", ignoreCase = true) || engine.equals("PHONON", ignoreCase = true) -> return Modality.TTS
+            engine.equals("PIPER", ignoreCase = true) ||
+                engine.equals("PHONON_ONNX", ignoreCase = true) ||
+                engine.equals("PHONON", ignoreCase = true) -> return Modality.TTS
 
-            engine.equals("WHISPER_CPP", ignoreCase = true) || engine.equals("WHISPER", ignoreCase = true) -> return Modality.STT
+            engine.equals("SHERPA_ONNX", ignoreCase = true) ||
+                engine.equals("WHISPER_CPP", ignoreCase = true) ||
+                engine.equals("WHISPER", ignoreCase = true) -> return Modality.STT
+
+            engine.equals("EPCONTEXT_INPAINT", ignoreCase = true) -> return Modality.IMAGE_EDIT
 
             engine.equals("STABLE_DIFFUSION_CPP", ignoreCase = true) ||
                 engine.equals("STABLE_DIFFUSION", ignoreCase = true) -> return Modality.TEXT_TO_IMAGE
@@ -83,13 +78,9 @@ internal object ModelModalityClassifier {
                     json.optString("modality").contains("diffusion", ignoreCase = true)
                 ) -> return Modality.TEXT_TO_IMAGE
 
-            engine.equals("LLAMA_CPP", ignoreCase = true) -> return Modality.TEXT_LLM
-        }
-
-        if (json.has("phoneme_id_map") || json.has("piper_version") ||
-            (json.has("espeak") && json.has("audio"))
-        ) {
-            return Modality.TTS
+            engine.equals("LLAMA_CPP", ignoreCase = true) ||
+                engine.equals("GENIE_QAIRT", ignoreCase = true) ||
+                engine.equals("GENIE", ignoreCase = true) -> return Modality.TEXT_LLM
         }
 
         val architectures = json.optJSONArray("architectures")

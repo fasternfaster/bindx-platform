@@ -31,7 +31,20 @@ object SidecarGenerator {
         tier: String = "SMALL",
         fileName: String? = null,
     ): GenerationResult {
+        val isContentUri = fileUriString.startsWith("content://", ignoreCase = true)
+        val isDirectoryTarget = if (isContentUri) {
+            fileName == null && run {
+                val uri = runCatching { Uri.parse(fileUriString) }.getOrNull()
+                val doc = uri?.let { DocumentFile.fromSingleUri(context, it) ?: DocumentFile.fromTreeUri(context, it) }
+                doc?.isDirectory == true
+            }
+        } else {
+            fileName == null && ModelStorageDeleter.uriToFile(fileUriString).isDirectory
+        }
         val json = JSONObject().apply {
+            if (isDirectoryTarget) {
+                put("manifest_version", 1)
+            }
             put("modality", modality)
             if (contextWindow > 0) {
                 put("context_window", contextWindow)

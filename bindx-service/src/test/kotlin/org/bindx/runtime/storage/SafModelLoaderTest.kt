@@ -32,20 +32,23 @@ class SafModelLoaderTest {
         """.trimIndent()
 
     @Test
-    fun `onnx json sidecar keys include the weight basename`() {
+    fun `onnx json sidecar does not strip onnx stem without bindx json`() {
         val keys =
             ModelModalityClassifier.sidecarLookupKeys(
                 id = "en_US-lessac-medium.onnx",
                 jsonFileName = "en_US-lessac-medium.onnx.json",
             )
-        assertTrue(keys.contains("en_US-lessac-medium"))
         assertTrue(keys.contains("en_US-lessac-medium.onnx"))
+        assertFalse(keys.contains("en_US-lessac-medium"))
     }
 
     @Test
-    fun `piper sidecar fields classify as TTS without using the filename`() {
-        val modality = ModelModalityClassifier.classifyFromSidecar(JSONObject(piperSidecarJson))
-        assertEquals(Modality.TTS, modality)
+    fun `raw piper phoneme json without engine or modality does not sniff as TTS`() {
+        assertNull(ModelModalityClassifier.classifyFromSidecar(JSONObject(piperSidecarJson)))
+        assertEquals(
+            Modality.TTS,
+            ModelModalityClassifier.classifyFromSidecar(JSONObject("""{"engine":"PIPER"}""")),
+        )
     }
 
     @Test
@@ -88,27 +91,34 @@ class SafModelLoaderTest {
     }
 
     @Test
-    fun `scanDirectory classifies from sidecar data and leaves bare onnx unavailable`() {
+    fun `scanDirectory ingests piper manifest packs and leaves bare or legacy onnx ungrouped`() {
         val dir = createTempDirectory("bindx-piper-scan").toFile()
         try {
-            File(dir, "en_US-lessac-medium.onnx").writeBytes(byteArrayOf(1, 2, 3, 4))
-            File(dir, "en_US-lessac-medium.onnx.json").writeText(piperSidecarJson)
-            File(dir, "en_US-ryan-medium.onnx").writeBytes(byteArrayOf(1, 2, 3, 4))
-            File(dir, "en_US-ryan-medium.onnx.json").writeText(
-                piperSidecarJson.replace("\"dataset\": \"lessac\"", "\"dataset\": \"ryan\""),
-            )
-            File(dir, "orphan-voice.onnx").writeBytes(byteArrayOf(1, 2, 3, 4))
-            File(dir, "piper-en_US-lessac-low.onnx").writeBytes(byteArrayOf(1, 2, 3, 4))
-            File(dir, "piper-en_US-lessac-low.json").writeText(
+            val lessacDir = File(dir, "piper-lessac").apply { mkdirs() }
+            File(lessacDir, "en_US-lessac-medium.onnx").writeBytes(byteArrayOf(1, 2, 3, 4))
+            File(lessacDir, "en_US-lessac-medium.onnx.json").writeText(piperSidecarJson)
+            File(lessacDir, "bindx.json").writeText(
                 """
                 {
-                  "name": "Piper Voice en_US Lessac",
+                  "manifest_version": 1,
+                  "id": "en_US-lessac-medium",
+                  "display_name": "Piper Lessac Medium",
                   "modality": "TTS",
+                  "tier": "NANO",
                   "engine": "PIPER",
-                  "tier": "NANO"
+                  "entry_points": {
+                    "model": "en_US-lessac-medium.onnx",
+                    "config": "en_US-lessac-medium.onnx.json"
+                  }
                 }
                 """.trimIndent(),
             )
+
+            // Bare .onnx + .onnx.json without bindx.json must NOT sniff as TTS (no legacy fallback)
+            File(dir, "unmanifested-ryan.onnx").writeBytes(byteArrayOf(1, 2, 3, 4))
+            File(dir, "unmanifested-ryan.onnx.json").writeText(piperSidecarJson)
+            File(dir, "orphan-voice.onnx").writeBytes(byteArrayOf(1, 2, 3, 4))
+
             File(dir, "qwen2.5-0.5b-instruct-q4_k_m.gguf").writeBytes(byteArrayOf(1, 2, 3, 4))
             File(dir, "qwen2.5-0.5b-instruct-q4_k_m.json").writeText(
                 """
@@ -126,18 +136,18 @@ class SafModelLoaderTest {
             val models = loader.scanDirectory(dir)
             val byId = models.associateBy { it.modelId }
 
-            assertEquals(Modality.TTS, byId.getValue("en_US-lessac-medium").modality)
-            assertTrue(byId.getValue("en_US-lessac-medium").isAvailable)
-            assertTrue(byId.getValue("en_US-lessac-medium").hasSidecar)
-
-            assertEquals(Modality.TTS, byId.getValue("en_US-ryan-medium").modality)
-            assertTrue(byId.getValue("en_US-ryan-medium").isAvailable)
-
-            assertEquals(Modality.TTS, byId.getValue("piper-en_US-lessac-low").modality)
-            assertEquals("Piper Voice en_US Lessac", byId.getValue("piper-en_US-lessac-low").displayName)
+            val lessac = byId.getValue("en_US-lessac-medium")
+            assertEquals(Modality.TTS, lessac.modality)
+            assertTrue(lessac.isAvailable)
+            assertTrue(lessac.hasSidecar)
+            assertTrue("Piper entity URI must target the .onnx weights", lessac.fileUriString.endsWith("en_US-lessac-medium.onnx"))
 
             assertEquals(Modality.TEXT_LLM, byId.getValue("qwen2.5-0.5b-instruct-q4_k_m").modality)
             assertEquals("Qwen 2.5 0.5B Instruct", byId.getValue("qwen2.5-0.5b-instruct-q4_k_m").displayName)
+
+            val legacyRyan = byId.getValue("unmanifested-ryan")
+            assertEquals(Modality.UNCLASSIFIED, legacyRyan.modality)
+            assertFalse(legacyRyan.isAvailable)
 
             val orphan = byId.getValue("orphan-voice")
             assertEquals(Modality.UNCLASSIFIED, orphan.modality)
@@ -268,43 +278,41 @@ class SafModelLoaderTest {
     }
 
     @Test
-    fun `geniex multi-part bin files aggregate into a single model with sum of sizes`() {
+    fun `geniex multi-part bin files aggregate via canonical bindx json`() {
         val dir = createTempDirectory("bindx-qwen-scan").toFile()
         try {
             val qwenSubdir = File(dir, "qwen3_4b-geniex_qairt-w4a16-qualcomm_snapdragon_8_elite")
             qwenSubdir.mkdirs()
 
-            val p1 = File(qwenSubdir, "part1_of_4.bin").apply { writeBytes(ByteArray(1000)) }
-            val p2 = File(qwenSubdir, "part2_of_4.bin").apply { writeBytes(ByteArray(800)) }
-            val p3 = File(qwenSubdir, "part3_of_4.bin").apply { writeBytes(ByteArray(800)) }
-            val p4 = File(qwenSubdir, "part4_of_4.bin").apply { writeBytes(ByteArray(1400)) }
+            File(qwenSubdir, "part1_of_4.bin").apply { writeBytes(ByteArray(1000)) }
+            File(qwenSubdir, "part2_of_4.bin").apply { writeBytes(ByteArray(800)) }
+            File(qwenSubdir, "part3_of_4.bin").apply { writeBytes(ByteArray(800)) }
+            File(qwenSubdir, "part4_of_4.bin").apply { writeBytes(ByteArray(1400)) }
 
-            File(qwenSubdir, "genie_config.json").writeText(
-                """
-                {
-                    "dialog": {
-                        "context": { "size": 4096 }
-                    },
-                    "engine": {
-                        "model": {
-                            "binary": {
-                                "ctx-bins": ["part1_of_4.bin", "part2_of_4.bin", "part3_of_4.bin", "part4_of_4.bin"]
-                            }
-                        }
+            val genieCfg = File(qwenSubdir, "genie_config.json").apply {
+                writeText("""{"dialog":{"context":{"size":4096}}}""")
+            }
+            val manifest = File(qwenSubdir, "bindx.json").apply {
+                writeText(
+                    """
+                    {
+                      "manifest_version": 1,
+                      "id": "qwen3_4b",
+                      "display_name": "Qwen3-4B",
+                      "modality": "TEXT_LLM",
+                      "engine": "GENIE_QAIRT",
+                      "context_window": 4096,
+                      "entry_points": {
+                        "config": "genie_config.json",
+                        "part_1": "part1_of_4.bin",
+                        "part_2": "part2_of_4.bin",
+                        "part_3": "part3_of_4.bin",
+                        "part_4": "part4_of_4.bin"
+                      }
                     }
-                }
-                """.trimIndent(),
-            )
-            File(qwenSubdir, "metadata.json").writeText(
-                """
-                {
-                    "model_id": "qwen3_4b",
-                    "model_name": "Qwen3-4B",
-                    "runtime": "geniex_qairt",
-                    "precision": "w4a16"
-                }
-                """.trimIndent(),
-            )
+                    """.trimIndent(),
+                )
+            }
 
             val loader = SafModelLoader(mockk<Context>(relaxed = true))
             val models = loader.scanDirectory(dir)
@@ -314,7 +322,7 @@ class SafModelLoaderTest {
             assertEquals("qwen3_4b", qwen.modelId)
             assertEquals("Qwen3-4B", qwen.displayName)
             assertEquals(Modality.TEXT_LLM, qwen.modality)
-            assertEquals(4000L, qwen.sizeBytes) // 1000 + 800 + 800 + 1400
+            assertEquals(4000L + genieCfg.length() + manifest.length(), qwen.sizeBytes)
             assertEquals(4096, qwen.contextWindow)
             assertTrue(qwen.hasSidecar)
             assertTrue(qwen.fileUriString.contains("qwen3_4b"))
@@ -354,11 +362,25 @@ class SafModelLoaderTest {
                 writeText("""{"id":"bonsai-1.7b","display_name":"Bonsai 1.7B","modality":"TEXT_LLM"}""")
             }
 
-            // Subfolder with 4-part GenieX model
+            // Subfolder with 4-part GenieX manifest pack
             val subDir = File(rootDir, "qwen3_4b-geniex_qairt-w4a16").apply { mkdirs() }
-            File(subDir, "metadata.json").apply {
+            val manifest = File(subDir, "bindx.json").apply {
                 writeText(
-                    """{"model_id":"qwen3_4b","name":"Qwen3-4B","model_files":{"part1_of_4.bin":{},"part2_of_4.bin":{},"part3_of_4.bin":{},"part4_of_4.bin":{}}}""",
+                    """
+                    {
+                      "manifest_version": 1,
+                      "id": "qwen3_4b",
+                      "display_name": "Qwen3-4B",
+                      "modality": "TEXT_LLM",
+                      "engine": "GENIE_QAIRT",
+                      "entry_points": {
+                        "part_1": "part1_of_4.bin",
+                        "part_2": "part2_of_4.bin",
+                        "part_3": "part3_of_4.bin",
+                        "part_4": "part4_of_4.bin"
+                      }
+                    }
+                    """.trimIndent(),
                 )
             }
             File(subDir, "part1_of_4.bin").apply { writeBytes(ByteArray(2000)) }
@@ -369,7 +391,7 @@ class SafModelLoaderTest {
             val loader = SafModelLoader(mockk<Context>(relaxed = true))
             val models = loader.scanDirectory(rootDir)
 
-            // Should emit 3 models: gemma, bonsai, and the aggregated qwen3_4b (8000 bytes)
+            // Should emit 3 models: gemma, bonsai, and the aggregated qwen3_4b
             assertEquals(3, models.size)
 
             val gemma = models.find { it.displayName.contains("gemma", ignoreCase = true) }
@@ -383,7 +405,7 @@ class SafModelLoaderTest {
             val qwen = models.find { it.modelId == "qwen3_4b" }
             assertNotNull(qwen)
             assertEquals("Qwen3-4B", qwen!!.displayName)
-            assertEquals(8000L, qwen.sizeBytes)
+            assertEquals(8000L + manifest.length(), qwen.sizeBytes)
         } finally {
             rootDir.deleteRecursively()
         }
@@ -660,40 +682,67 @@ class SafModelLoaderTest {
     }
 
     @Test
-    fun `scanDirectory with upstream Qualcomm AI Hub bundle indexes directly from metadata json`() {
-        val dir = createTempDirectory("bindx-qnn-sd-upstream-scan").toFile()
+    fun `scanDirectory indexes QNN diffusion bundle strictly from bindx json and rejects metadata json only`() {
+        val dir = createTempDirectory("bindx-qnn-sd-canonical-scan").toFile()
         try {
-            File(dir, "metadata.json").writeText(
-                """
-                {
-                  "model_id": "stable_diffusion_v1_5",
-                  "model_name": "Stable-Diffusion-v1.5",
-                  "runtime": "qnn_context_binary",
-                  "precision": "w8a16",
-                  "use_case": "Image Generation",
-                  "model_files": {
-                    "text_encoder.bin": {},
-                    "unet.bin": {},
-                    "vae.bin": {}
-                  }
-                }
-                """.trimIndent(),
-            )
-            File(dir, "text_encoder.bin").writeBytes(byteArrayOf(1, 2, 3))
-            File(dir, "unet.bin").writeBytes(byteArrayOf(4, 5, 6))
-            File(dir, "vae.bin").writeBytes(byteArrayOf(7, 8, 9))
+            val packDir = File(dir, "sd15-canonical").apply { mkdirs() }
+            val manifest = File(packDir, "bindx.json").apply {
+                writeText(
+                    """
+                    {
+                      "manifest_version": 1,
+                      "id": "stable_diffusion_v1_5",
+                      "display_name": "Stable-Diffusion-v1.5",
+                      "modality": "TEXT_TO_IMAGE",
+                      "engine": "QNN",
+                      "entry_points": {
+                        "text_encoder": "text_encoder.bin",
+                        "unet": "unet.bin",
+                        "vae": "vae.bin"
+                      }
+                    }
+                    """.trimIndent(),
+                )
+            }
+            File(packDir, "text_encoder.bin").writeBytes(byteArrayOf(1, 2, 3))
+            File(packDir, "unet.bin").writeBytes(byteArrayOf(4, 5, 6))
+            File(packDir, "vae.bin").writeBytes(byteArrayOf(7, 8, 9))
 
             val loader = SafModelLoader(mockk<Context>(relaxed = true))
             val models = loader.scanDirectory(dir)
 
             assertEquals(1, models.size)
             val model = models[0]
-            assertEquals(Modality.IMAGE_DIFFUSION, model.modality)
+            assertEquals(Modality.TEXT_TO_IMAGE, model.modality)
             assertTrue(model.isAvailable)
             assertTrue(model.hasSidecar)
             assertEquals("Stable-Diffusion-v1.5", model.displayName)
             assertEquals("stable_diffusion_v1_5", model.modelId)
-            assertEquals(9L, model.sizeBytes)
+            assertEquals(9L + manifest.length(), model.sizeBytes)
+
+            // Legacy folder with metadata.json only (no bindx.json) must NOT group as a QNN diffusion pack
+            val legacyDir = createTempDirectory("bindx-qnn-legacy-only").toFile()
+            try {
+                File(legacyDir, "metadata.json").writeText(
+                    """
+                    {
+                      "model_id": "stable_diffusion_v1_5",
+                      "model_name": "Stable-Diffusion-v1.5",
+                      "runtime": "qnn_context_binary",
+                      "use_case": "Image Generation",
+                      "model_files": {"text_encoder.bin":{},"unet.bin":{},"vae.bin":{}}
+                    }
+                    """.trimIndent(),
+                )
+                File(legacyDir, "text_encoder.bin").writeBytes(byteArrayOf(1, 2, 3))
+                File(legacyDir, "unet.bin").writeBytes(byteArrayOf(4, 5, 6))
+                File(legacyDir, "vae.bin").writeBytes(byteArrayOf(7, 8, 9))
+
+                val legacyModels = loader.scanDirectory(legacyDir)
+                assertTrue(legacyModels.none { it.modality == Modality.TEXT_TO_IMAGE || it.modality == Modality.IMAGE_DIFFUSION })
+            } finally {
+                legacyDir.deleteRecursively()
+            }
         } finally {
             dir.deleteRecursively()
         }
@@ -1000,17 +1049,24 @@ class SafModelLoaderTest {
         val rootDir = createTempDirectory("bindx-dup-scan").toFile()
         try {
             val dirA = File(rootDir, "sd21-context-bin").apply { mkdirs() }
-            File(dirA, "metadata.json").writeText(
-                """{"model_id":"stable_diffusion_v2_1","model_name":"Stable-Diffusion-v2.1","runtime":"qnn_context_binary","use_case":"Image Generation","model_files":{"text_encoder.bin":{},"unet.bin":{}}}""",
-            )
+            val mA = File(dirA, "bindx.json").apply {
+                writeText(
+                    """{"manifest_version":1,"id":"stable_diffusion_v2_1","display_name":"Stable-Diffusion-v2.1","modality":"TEXT_TO_IMAGE","engine":"QNN","entry_points":{"text_encoder":"text_encoder.bin","unet":"unet.bin","vae":"vae.bin"}}""",
+                )
+            }
             File(dirA, "text_encoder.bin").writeBytes(ByteArray(100))
-            File(dirA, "unet.bin").writeBytes(ByteArray(300))
+            File(dirA, "unet.bin").writeBytes(ByteArray(200))
+            File(dirA, "vae.bin").writeBytes(ByteArray(100))
 
-            val dirB = File(rootDir, "sd21-onnx").apply { mkdirs() }
-            File(dirB, "metadata.json").writeText(
-                """{"model_id":"stable_diffusion_v2_1","model_name":"Stable-Diffusion-v2.1","runtime":"precompiled_qnn_onnx","use_case":"Image Generation","model_files":{"text_encoder.bin":{}}}""",
-            )
-            File(dirB, "text_encoder.bin").writeBytes(ByteArray(150))
+            val dirB = File(rootDir, "sd21-copy").apply { mkdirs() }
+            val mB = File(dirB, "bindx.json").apply {
+                writeText(
+                    """{"manifest_version":1,"id":"stable_diffusion_v2_1","display_name":"Stable-Diffusion-v2.1","modality":"TEXT_TO_IMAGE","engine":"QNN","entry_points":{"text_encoder":"text_encoder.bin","unet":"unet.bin","vae":"vae.bin"}}""",
+                )
+            }
+            File(dirB, "text_encoder.bin").writeBytes(ByteArray(50))
+            File(dirB, "unet.bin").writeBytes(ByteArray(50))
+            File(dirB, "vae.bin").writeBytes(ByteArray(50))
 
             val loader = SafModelLoader(mockk<Context>(relaxed = true))
             loader.scanDirectory(rootDir)
@@ -1019,7 +1075,58 @@ class SafModelLoaderTest {
             val dup = loader.lastDetectedDuplicates.single()
             assertEquals("stable_diffusion_v2_1", dup.modelId)
             assertEquals(2, dup.copies.size)
-            assertEquals(setOf(400L, 150L), dup.copies.map { it.sizeBytes }.toSet())
+            assertEquals(setOf(400L + mA.length(), 150L + mB.length()), dup.copies.map { it.sizeBytes }.toSet())
+        } finally {
+            rootDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `sherpa pack without bindx json does not group into an STT model`() {
+        val rootDir = createTempDirectory("bindx-sherpa-no-manifest").toFile()
+        try {
+            val packDir = File(rootDir, "sherpa-pack").apply { mkdirs() }
+            File(packDir, "encoder.onnx").writeBytes(ByteArray(100))
+            File(packDir, "decoder.onnx").writeBytes(ByteArray(50))
+            File(packDir, "joiner.onnx").writeBytes(ByteArray(25))
+            File(packDir, "tokens.txt").writeText("a 0\n")
+
+            val models = SafModelLoader(mockk<Context>(relaxed = true)).scanDirectory(rootDir)
+            assertTrue(models.none { it.modality == Modality.STT })
+        } finally {
+            rootDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `llama pack with explicit entry_points mmproj and draft pairs custom named companions`() {
+        val rootDir = createTempDirectory("bindx-llama-explicit-companions").toFile()
+        try {
+            val packDir = File(rootDir, "custom-vlm").apply { mkdirs() }
+            File(packDir, "bindx.json").writeText(
+                """
+                {
+                  "manifest_version": 1,
+                  "engine": "LLAMA_CPP",
+                  "entry_points": {
+                    "weights": "base-q4.gguf",
+                    "mmproj": "vision-adapter-q8.gguf",
+                    "draft": "speculative-q4.gguf"
+                  }
+                }
+                """.trimIndent(),
+            )
+            writeMinimalGguf(File(packDir, "base-q4.gguf"), "qwen2")
+            writeMinimalGguf(File(packDir, "vision-adapter-q8.gguf"), "clip")
+            writeMinimalGguf(File(packDir, "speculative-q4.gguf"), "qwen2")
+
+            val models = SafModelLoader(mockk<Context>(relaxed = true)).scanDirectory(rootDir)
+            assertEquals(1, models.size)
+            val m = models.single()
+            assertTrue(m.fileUriString.endsWith("base-q4.gguf"))
+            assertTrue(m.pairedProjectorUriString?.endsWith("vision-adapter-q8.gguf") == true)
+            assertTrue(m.pairedDraftModelUriString?.endsWith("speculative-q4.gguf") == true)
+            assertTrue(m.isAvailable)
         } finally {
             rootDir.deleteRecursively()
         }

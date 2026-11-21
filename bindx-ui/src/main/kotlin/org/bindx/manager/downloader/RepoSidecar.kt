@@ -16,8 +16,11 @@ internal object RepoSidecar {
         obj.put("hf_repo", repo)
         obj.put("download_url", downloadUrl)
         if (!obj.has("id") && modelId.isNotBlank()) obj.put("id", modelId)
-        if (fresh && fileName.isNotBlank()) {
-            obj.put("entry_points", JSONObject().put("model", fileName))
+        if (fresh) {
+            obj.put("manifest_version", 1)
+            if (fileName.isNotBlank()) {
+                obj.put("entry_points", JSONObject().put("model", fileName))
+            }
         }
         return obj.toString()
     }

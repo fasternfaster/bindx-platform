@@ -394,6 +394,42 @@ class ModelCatalogConfigTest {
         assertEquals("QNN", sdManifest.getString("engine"))
         assertEquals("SM8750", sdManifest.getString("soc"))
         assertEquals(450.0, sdQnn.benchmarks["SM8750"]?.latencyMs!!, 0.01)
+
+        val upgradedSherpaIds = listOf(
+            "sherpa-onnx-streaming-zipformer-en-2023-06-26-mobile",
+            "sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06",
+            "sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8",
+        )
+        for (id in upgradedSherpaIds) {
+            val pack = c.models.first { it.id == id }
+            assertTrue("$id must be a package", pack.isPackage)
+            assertEquals(4, pack.packageFiles.size)
+            val m = JSONObject(pack.manifestJson!!)
+            assertEquals(1, m.getInt("manifest_version"))
+            assertEquals("SHERPA_ONNX", m.getString("engine"))
+            val ep = m.getJSONObject("entry_points")
+            assertTrue(ep.getString("encoder").isNotBlank())
+            assertTrue(ep.getString("decoder").isNotBlank())
+            assertTrue(ep.getString("joiner").isNotBlank())
+            assertTrue(ep.getString("tokens").isNotBlank())
+        }
+
+        val upgradedPiperIds = listOf(
+            "piper-en-us-lessac",
+            "en_US-amy-medium",
+            "piper-en-us-joe",
+        )
+        for (id in upgradedPiperIds) {
+            val pack = c.models.first { it.id == id }
+            assertTrue("$id must be a package", pack.isPackage)
+            assertEquals(2, pack.packageFiles.size)
+            val m = JSONObject(pack.manifestJson!!)
+            assertEquals(1, m.getInt("manifest_version"))
+            assertEquals("PIPER", m.getString("engine"))
+            val ep = m.getJSONObject("entry_points")
+            assertTrue(ep.getString("model").endsWith(".onnx"))
+            assertTrue(ep.getString("config").endsWith(".onnx.json"))
+        }
     }
 
     @Test

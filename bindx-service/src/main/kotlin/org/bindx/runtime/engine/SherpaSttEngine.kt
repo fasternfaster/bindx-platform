@@ -1,6 +1,8 @@
 package org.bindx.runtime.engine
 
 import android.util.Log
+import java.io.File
+import org.bindx.runtime.storage.ManifestPackGrouper
 
 /**
  * JNI wrapper around Sherpa-ONNX streaming STT (libbindx_stt / libsherpa-onnx-c-api).
@@ -54,24 +56,23 @@ class SherpaSttEngine : StreamingSttEngine {
         key: String = modelDir,
     ): Boolean {
         if (ctx != 0L && loadedKey == key) return true
-        unloadLocked()
-        ctx =
-            try {
-                nativeInitFromDir(modelDir, numThreads, provider)
-            } catch (e: UnsatisfiedLinkError) {
-                Log.e(TAG, "nativeInitFromDir UnsatisfiedLinkError: ${e.message}")
-                0L
-            } catch (e: Exception) {
-                Log.e(TAG, "nativeInitFromDir failed: ${e.message}", e)
-                0L
-            }
-        loadedKey = if (ctx != 0L) key else null
-        if (ctx == 0L) {
-            Log.e(TAG, "loadFromDir failed for modelDir=$modelDir")
+        val ep = ManifestPackGrouper.readSherpaEntryPoints(File(modelDir))
+        if (ep == null) {
+            Log.e(
+                TAG,
+                "loadFromDir refused: missing or incomplete ${ManifestPackGrouper.MANIFEST_FILE} in $modelDir",
+            )
             return false
         }
-        Log.i(TAG, "SherpaSttEngine loaded successfully from dir: $modelDir (key=$key)")
-        return true
+        return loadExplicit(
+            encoder = ep.encoder.absolutePath,
+            decoder = ep.decoder.absolutePath,
+            joiner = ep.joiner.absolutePath,
+            tokens = ep.tokens.absolutePath,
+            numThreads = numThreads,
+            provider = provider,
+            key = key,
+        )
     }
 
     @Synchronized
@@ -206,12 +207,6 @@ class SherpaSttEngine : StreamingSttEngine {
         decoder: String,
         joiner: String,
         tokens: String,
-        numThreads: Int,
-        provider: String,
-    ): Long
-
-    private external fun nativeInitFromDir(
-        modelDir: String,
         numThreads: Int,
         provider: String,
     ): Long

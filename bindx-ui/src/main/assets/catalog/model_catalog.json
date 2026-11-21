@@ -102,6 +102,34 @@
       "size_text": "35 MB",
       "description": "Natural sounding on-device neural voice. Reads responses out loud with zero internet connection.",
       "download_url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+      "hf_repo": "rhasspy/piper-voices",
+      "package": {
+        "files": [
+          {
+            "path": "en_US-lessac-medium.onnx",
+            "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+            "size_bytes": 63201294
+          },
+          {
+            "path": "en_US-lessac-medium.onnx.json",
+            "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json",
+            "size_bytes": 4882
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "piper-en-us-lessac",
+          "display_name": "Piper Voice en_US (TTS)",
+          "modality": "TTS",
+          "tier": "NANO",
+          "engine": "PIPER",
+          "entry_points": {
+            "model": "en_US-lessac-medium.onnx",
+            "config": "en_US-lessac-medium.onnx.json"
+          },
+          "hardware_target": "CPU_NEON"
+        }
+      },
       "curated_sets": [
         "curated_1"
       ],
@@ -920,6 +948,46 @@
       "description": "Real-time streaming speech recognition with 16-chunk context window and 128 left context, quantized to int8 ONNX.",
       "download_url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26/resolve/main/encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx",
       "hf_repo": "csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26",
+      "package": {
+        "files": [
+          {
+            "path": "encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx",
+            "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26/resolve/main/encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx",
+            "size_bytes": 67963182
+          },
+          {
+            "path": "decoder-epoch-99-avg-1-chunk-16-left-128.onnx",
+            "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26/resolve/main/decoder-epoch-99-avg-1-chunk-16-left-128.onnx",
+            "size_bytes": 2093080
+          },
+          {
+            "path": "joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx",
+            "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26/resolve/main/joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx",
+            "size_bytes": 259416
+          },
+          {
+            "path": "tokens.txt",
+            "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26/resolve/main/tokens.txt",
+            "size_bytes": 5048
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "sherpa-onnx-streaming-zipformer-en-2023-06-26-mobile",
+          "display_name": "Sherpa Streaming Zipformer Chunk 16 (English)",
+          "modality": "STT",
+          "tier": "SMALL",
+          "engine": "SHERPA_ONNX",
+          "entry_points": {
+            "encoder": "encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx",
+            "decoder": "decoder-epoch-99-avg-1-chunk-16-left-128.onnx",
+            "joiner": "joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx",
+            "tokens": "tokens.txt"
+          },
+          "hardware_target": "CPU_NEON"
+        }
+      },
+      "stt_mode": "streaming",
       "benchmarks": {
         "SM8750": {
           "rtf": 0.08,
@@ -940,6 +1008,46 @@
       "description": "Compact Kroko streaming Zipformer acoustic transducer model tuned for live conversational agents.",
       "download_url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06/resolve/main/encoder.onnx",
       "hf_repo": "csukuangfj/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06",
+      "package": {
+        "files": [
+          {
+            "path": "encoder.onnx",
+            "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06/resolve/main/encoder.onnx",
+            "size_bytes": 70092599
+          },
+          {
+            "path": "decoder.onnx",
+            "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06/resolve/main/decoder.onnx",
+            "size_bytes": 617488
+          },
+          {
+            "path": "joiner.onnx",
+            "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06/resolve/main/joiner.onnx",
+            "size_bytes": 336817
+          },
+          {
+            "path": "tokens.txt",
+            "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06/resolve/main/tokens.txt",
+            "size_bytes": 6310
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06",
+          "display_name": "Sherpa Zipformer Kroko (English)",
+          "modality": "STT",
+          "tier": "SMALL",
+          "engine": "SHERPA_ONNX",
+          "entry_points": {
+            "encoder": "encoder.onnx",
+            "decoder": "decoder.onnx",
+            "joiner": "joiner.onnx",
+            "tokens": "tokens.txt"
+          },
+          "hardware_target": "CPU_NEON"
+        }
+      },
+      "stt_mode": "streaming",
       "benchmarks": {
         "SM8750": {
           "rtf": 0.09,
@@ -960,6 +1068,46 @@
       "description": "NVIDIA NeMo Fast Conformer Transducer with 80ms chunk streaming delay quantized to int8 ONNX.",
       "download_url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8/resolve/main/encoder.int8.onnx",
       "hf_repo": "csukuangfj/sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8",
+      "package": {
+        "files": [
+          {
+            "path": "encoder.int8.onnx",
+            "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8/resolve/main/encoder.int8.onnx",
+            "size_bytes": 131507579
+          },
+          {
+            "path": "decoder.int8.onnx",
+            "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8/resolve/main/decoder.int8.onnx",
+            "size_bytes": 3955863
+          },
+          {
+            "path": "joiner.int8.onnx",
+            "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8/resolve/main/joiner.int8.onnx",
+            "size_bytes": 1408182
+          },
+          {
+            "path": "tokens.txt",
+            "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8/resolve/main/tokens.txt",
+            "size_bytes": 11896
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8",
+          "display_name": "Sherpa NeMo Fast Conformer 80ms",
+          "modality": "STT",
+          "tier": "MEDIUM",
+          "engine": "SHERPA_ONNX",
+          "entry_points": {
+            "encoder": "encoder.int8.onnx",
+            "decoder": "decoder.int8.onnx",
+            "joiner": "joiner.int8.onnx",
+            "tokens": "tokens.txt"
+          },
+          "hardware_target": "CPU_NEON"
+        }
+      },
+      "stt_mode": "streaming",
       "benchmarks": {
         "SM8750": {
           "rtf": 0.15,
@@ -980,6 +1128,33 @@
       "description": "Natural and clear en_US female voice for Piper neural speech synthesis running offline on ONNX.",
       "download_url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx",
       "hf_repo": "rhasspy/piper-voices",
+      "package": {
+        "files": [
+          {
+            "path": "en_US-amy-medium.onnx",
+            "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx",
+            "size_bytes": 63201294
+          },
+          {
+            "path": "en_US-amy-medium.onnx.json",
+            "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx.json",
+            "size_bytes": 4882
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "en_US-amy-medium",
+          "display_name": "Piper Voice Amy (en_US)",
+          "modality": "TTS",
+          "tier": "NANO",
+          "engine": "PIPER",
+          "entry_points": {
+            "model": "en_US-amy-medium.onnx",
+            "config": "en_US-amy-medium.onnx.json"
+          },
+          "hardware_target": "CPU_NEON"
+        }
+      },
       "curated_sets": [
         "curated_2"
       ],
@@ -1002,6 +1177,33 @@
       "description": "en_US medium Piper voice. The training set is CC0. Runs offline on ONNX.",
       "download_url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/joe/medium/en_US-joe-medium.onnx",
       "hf_repo": "rhasspy/piper-voices",
+      "package": {
+        "files": [
+          {
+            "path": "en_US-joe-medium.onnx",
+            "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/joe/medium/en_US-joe-medium.onnx",
+            "size_bytes": 63201294
+          },
+          {
+            "path": "en_US-joe-medium.onnx.json",
+            "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/joe/medium/en_US-joe-medium.onnx.json",
+            "size_bytes": 4794
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "piper-en-us-joe",
+          "display_name": "Piper Voice Joe (en_US)",
+          "modality": "TTS",
+          "tier": "NANO",
+          "engine": "PIPER",
+          "entry_points": {
+            "model": "en_US-joe-medium.onnx",
+            "config": "en_US-joe-medium.onnx.json"
+          },
+          "hardware_target": "CPU_NEON"
+        }
+      },
       "curated_sets": [],
       "benchmarks": {},
       "sha256": "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2"
@@ -1043,11 +1245,6 @@
             "path": "vae.bin",
             "url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper/resolve/main/vae.bin",
             "size_bytes": 1815968
-          },
-          {
-            "path": "metadata.json",
-            "url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper/resolve/main/metadata.json",
-            "size_bytes": 4084
           }
         ],
         "manifest": {
@@ -1102,11 +1299,6 @@
             "path": "vae.bin",
             "url": "https://huggingface.co/bindx-dev/stable_diffusion_v2_1/resolve/main/vae.bin",
             "size_bytes": 62345576
-          },
-          {
-            "path": "metadata.json",
-            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v2_1/resolve/main/metadata.json",
-            "size_bytes": 4137
           }
         ],
         "manifest": {
@@ -1160,11 +1352,6 @@
             "path": "vae.bin",
             "url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5/resolve/main/vae.bin",
             "size_bytes": 60452704
-          },
-          {
-            "path": "metadata.json",
-            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5/resolve/main/metadata.json",
-            "size_bytes": 4134
           }
         ],
         "manifest": {

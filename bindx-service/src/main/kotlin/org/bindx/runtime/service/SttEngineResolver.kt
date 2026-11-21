@@ -4,6 +4,8 @@ import android.content.Context
 import java.io.File
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.storage.LiveSpeechIn
+import org.bindx.runtime.storage.ManifestPackGrouper
+import org.json.JSONObject
 
 /** [sttMode] is how BindX runs the engine (same values as HubSttMode.json): Sherpa streams on Lane 4, Whisper is batch. */
 internal enum class SttEngineType(val sttMode: String) {
@@ -35,16 +37,11 @@ internal object SttEngineResolver {
 
     /** The folder this model names, when the model is a folder. Nothing beside it is considered. */
     private fun modelFolder(model: LocalModelEntity, context: Context?): File? {
-        val raw = if (model.fileUriString.startsWith("file://", ignoreCase = true)) {
-            model.fileUriString.substring(7)
-        } else {
-            model.fileUriString
-        }
+        val raw = LiveSpeechIn.decodeUriToPath(model.fileUriString)
+            ?: model.fileUriString.removePrefix("file://")
         if (raw.isNotBlank()) {
             val file = File(raw)
             if (file.isDirectory) return file
-            // A row is usually the weights file inside a pack folder, addressed through the storage framework
-            // as a percent-encoded content URI. Its parent is the pack, and that is where the projector is.
             val decoded = LiveSpeechIn.resolveExistingUriPath(model.fileUriString)?.let { File(it) }
             decoded?.parentFile?.takeIf { it.isDirectory }?.let { return it }
             if (decoded?.isDirectory == true) return decoded
@@ -52,87 +49,112 @@ internal object SttEngineResolver {
                 ?.let { return it }
         }
         if (model.modelId.isNotBlank()) {
-            for (dir in listOf(
-                File("/sdcard/Documents/LLM Models/${model.modelId}"),
-                runCatching { context?.filesDir }.getOrNull()?.let { File(it, "models/${model.modelId}") },
-                runCatching { context?.getExternalFilesDir(null) }.getOrNull()
-                    ?.let { File(it, "models/${model.modelId}") },
-            )) {
-                if (dir != null && dir.isDirectory) return dir
+            val roots = storageRoots(context)
+            roots.map { File(it, model.modelId) }.firstOrNull { it.isDirectory }?.let { return it }
+            roots.forEach { root ->
+                findManifestFolderById(root, model.modelId)?.let { return it }
             }
         }
         return null
     }
 
+    private fun storageRoots(context: Context?): List<File> = listOfNotNull(
+        File("/sdcard/Documents/LLM Models"),
+        runCatching { context?.filesDir?.let { File(it, "models") } }.getOrNull(),
+        runCatching { context?.getExternalFilesDir(null)?.let { File(it, "models") } }.getOrNull(),
+    )
+
+    private fun findManifestFolderById(root: File, modelId: String): File? {
+        if (!root.isDirectory) return null
+        val children = root.listFiles()?.filter { it.isDirectory } ?: return null
+        children.firstOrNull { ManifestPackGrouper.readManifestId(it).equals(modelId, ignoreCase = true) }?.let { return it }
+        for (sub in children) {
+            sub.listFiles()?.filter { it.isDirectory }?.firstOrNull {
+                ManifestPackGrouper.readManifestId(it).equals(modelId, ignoreCase = true)
+            }?.let { return it }
+        }
+        return null
+    }
+
+    private fun engineFromManifestDir(dir: File): SttEngineType? {
+        val engine = ManifestPackGrouper.readEngine(dir) ?: return null
+        return when {
+            engine.equals(ManifestPackGrouper.ENGINE_SHERPA, ignoreCase = true) &&
+                ManifestPackGrouper.isSherpaPack(dir) -> SttEngineType.SHERPA
+            engine.equals(ManifestPackGrouper.ENGINE_WHISPER, ignoreCase = true) -> SttEngineType.WHISPER
+            else -> null
+        }
+    }
+
     /**
-     * The engine from the model's files only (weight file extension, or a Sherpa pack's tokens.txt), or null when
-     * the files do not say. No model names. Used for the catalog's sttMode, which is omitted when null.
+     * The engine from the model's files only (weight file extension, or canonical `bindx.json` manifest),
+     * or null when the files do not say. No filename heuristics. Used for catalog `sttMode`.
      */
     fun detect(model: LocalModelEntity, context: Context? = null): SttEngineType? {
-        // (live packs are read last - see below)
-        // 1. File extension check: Whisper models are standalone binary weight files (.bin, .ggml, .pt, .gguf)
+        // 1. Standalone Whisper binary weight extensions
         val cleanUri = model.fileUriString.lowercase()
         val leaf = cleanUri.substringAfterLast('/').substringAfterLast('\\')
         if (leaf.endsWith(".bin") || leaf.endsWith(".ggml") || leaf.endsWith(".pt")) {
             return SttEngineType.WHISPER
         }
 
-        // 2. Direct artifact check: A Sherpa pack is a directory containing tokens.txt
-        val rawPath = if (model.fileUriString.startsWith("file://", ignoreCase = true)) {
-            model.fileUriString.substring(7)
-        } else {
-            model.fileUriString
-        }
+        // 2. Canonical bindx.json check at resolved path or parent directory
+        val rawPath = LiveSpeechIn.decodeUriToPath(model.fileUriString)
+            ?: model.fileUriString.removePrefix("file://")
         if (rawPath.isNotBlank()) {
             val file = File(rawPath)
-            if (file.isDirectory && File(file, "tokens.txt").exists()) {
-                return SttEngineType.SHERPA
+            if (file.isDirectory) {
+                engineFromManifestDir(file)?.let { return it }
             }
-            val parent = file.parentFile
-            if (parent != null && File(parent, "tokens.txt").exists()) {
-                return SttEngineType.SHERPA
+            file.parentFile?.takeIf { it.isDirectory }?.let { parent ->
+                engineFromManifestDir(parent)?.let { return it }
             }
         }
 
-        // 3. Check standard model storage locations for tokens.txt
+        // 3. Check standard model storage locations by modelId folder or manifest id
         if (model.modelId.isNotBlank()) {
-            val defaultDoc = File("/sdcard/Documents/LLM Models/${model.modelId}")
-            if (defaultDoc.isDirectory && File(defaultDoc, "tokens.txt").exists()) {
-                return SttEngineType.SHERPA
-            }
-            val appFiles = runCatching { context?.filesDir }.getOrNull()
-            if (appFiles != null) {
-                val appDir = File(appFiles, "models/${model.modelId}")
-                if (appDir.isDirectory && File(appDir, "tokens.txt").exists()) {
-                    return SttEngineType.SHERPA
+            val roots = storageRoots(context)
+            for (root in roots) {
+                val direct = File(root, model.modelId)
+                if (direct.isDirectory) {
+                    engineFromManifestDir(direct)?.let { return it }
                 }
-            }
-            val extFiles = runCatching { context?.getExternalFilesDir(null) }.getOrNull()
-            if (extFiles != null) {
-                val extDir = File(extFiles, "models/${model.modelId}")
-                if (extDir.isDirectory && File(extDir, "tokens.txt").exists()) {
-                    return SttEngineType.SHERPA
+                findManifestFolderById(root, model.modelId)?.let { dir ->
+                    engineFromManifestDir(dir)?.let { return it }
                 }
             }
         }
 
-        // 4. A pack that declares a streaming audio encoder in its own headers (SPEC STT-05.2). Last on
-        //    purpose: it may only ever turn an "the files do not say" into an answer, never re-classify a
-        //    folder Whisper or Sherpa already claimed, and it never looks beside the model - a Whisper .bin
-        //    stored in a folder that also holds a GGUF pair is not that GGUF's pack.
-        modelFolder(model, context)?.let { if (LiveSpeechIn.isLive(it)) return SttEngineType.LLAMA_LIVE }
-
-        // 5. DocumentFile check if content:// tree URI
+        // 4. DocumentFile check if content:// URI (read canonical bindx.json via SAF)
         if (context != null && model.fileUriString.startsWith("content://", ignoreCase = true)) {
             try {
                 val uri = android.net.Uri.parse(model.fileUriString)
                 val doc = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, uri)
-                if (doc != null && doc.isDirectory && doc.findFile("tokens.txt") != null) {
-                    return SttEngineType.SHERPA
+                    ?: androidx.documentfile.provider.DocumentFile.fromSingleUri(context, uri)
+                val manifestDoc = doc?.takeIf { it.isDirectory }?.findFile(ManifestPackGrouper.MANIFEST_FILE)
+                val text = manifestDoc?.let {
+                    context.contentResolver.openInputStream(it.uri)?.use { stream -> stream.bufferedReader().readText() }
+                }
+                if (!text.isNullOrBlank()) {
+                    val json = JSONObject(text)
+                    if (json.optInt("manifest_version", 0) >= 1) {
+                        val engine = json.optString("engine")
+                        if (engine.equals(ManifestPackGrouper.ENGINE_SHERPA, ignoreCase = true)) {
+                            val ep = json.optJSONObject("entry_points")
+                            val complete = ep != null &&
+                                listOf("encoder", "decoder", "joiner", "tokens").all { k -> ep.optString(k).isNotBlank() }
+                            if (complete) return SttEngineType.SHERPA
+                        } else if (engine.equals(ManifestPackGrouper.ENGINE_WHISPER, ignoreCase = true)) {
+                            return SttEngineType.WHISPER
+                        }
+                    }
                 }
             } catch (_: Exception) {
             }
         }
+
+        // 5. A pack that declares a streaming audio encoder in its own headers (SPEC STT-05.2).
+        modelFolder(model, context)?.let { if (LiveSpeechIn.isLive(it)) return SttEngineType.LLAMA_LIVE }
 
         return null
     }
