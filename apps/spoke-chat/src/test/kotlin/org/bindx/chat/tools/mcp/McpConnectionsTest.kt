@@ -1357,4 +1357,46 @@ class McpConnectionsTest {
         assertFalse(McpStore.read(prefs).first { it.id == local.id }.autoConnect)
         assertEquals(listOf(remote.id), restarted.autoConnectServerIds(webAccess = true))
     }
+
+    @Test
+    fun apiScopedMcpToolsPersistAndAreOmittedOnLocalModels() {
+        val prefs = InMemorySharedPreferences()
+        val client = McpJsonRpcClient { _, _, jsonBody ->
+            val method = JSONObject(jsonBody).getString("method")
+            when (method) {
+                "initialize" -> """{"protocolVersion":"2025-03-26","capabilities":{"tools":{}}}"""
+                "notifications/initialized" -> ""
+                "tools/list" -> """{"tools":[
+                    {"name":"alpha","description":"A","inputSchema":{"type":"object"}},
+                    {"name":"beta","description":"B","inputSchema":{"type":"object"}}
+                ]}"""
+                else -> error("unexpected method $method")
+            }.let { McpHttpResponse(200, "application/json", null, null, """{"jsonrpc":"2.0","id":1,"result":$it}""") }
+        }
+        val manager = McpManager(prefs, client)
+        val server = manager.addServer("Local", "http://127.0.0.1:8080/mcp").getOrThrow()
+        runBlocking { manager.connect(server.id, webAccess = false) }
+
+        manager.toggleToolMode(server.id, "alpha", org.bindx.chat.tools.ApiScopeToggle.ON)
+        manager.toggleToolMode(server.id, "beta", org.bindx.chat.tools.ApiScopeToggle.API)
+
+        val persisted = McpStore.read(prefs).single()
+        assertEquals(org.bindx.chat.tools.ApiScopeToggle.ON, persisted.toolMode("alpha"))
+        assertEquals(org.bindx.chat.tools.ApiScopeToggle.API, persisted.toolMode("beta"))
+
+        val localOffered = manager.offeredTools(masterEnabled = true, webAccess = false, localModel = true)
+        assertEquals(listOf("mcp_local_alpha"), localOffered.map { it.functionName })
+
+        val apiOffered = manager.offeredTools(masterEnabled = true, webAccess = false, localModel = false)
+        assertEquals(listOf("mcp_local_alpha", "mcp_local_beta"), apiOffered.map { it.functionName })
+
+        val blockedCall = runBlocking {
+            manager.callTool("mcp_local_beta", "{}", webAccess = false, contextTokens = 4096, localModel = true)
+        }
+        assertTrue(blockedCall.second.error)
+
+        manager.toggleAllToolsMode(server.id, org.bindx.chat.tools.ApiScopeToggle.API)
+        assertTrue(manager.offeredTools(masterEnabled = true, webAccess = false, localModel = true).isEmpty())
+        assertEquals(2, manager.offeredTools(masterEnabled = true, webAccess = false, localModel = false).size)
+    }
 }

@@ -186,11 +186,13 @@ internal class InferenceStream(
         val prefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
         val settings = SpokeTools.read(prefs)
         maxToolRounds = settings.maxRounds
-        if (!settings.master || isImageGen || nativeFrames.isNotEmpty() || requestAudio.isNotEmpty()) {
+        val model = chosenModel
+        val isLocalModel = model?.isCloud != true
+        val masterActive = SpokeTools.isMasterActive(settings, isLocalModel)
+        if (!masterActive || isImageGen || nativeFrames.isNotEmpty() || requestAudio.isNotEmpty()) {
             offeredTools = emptyList()
             return
         }
-        val model = chosenModel
         val resident = if (model == null || model.isCloud || !ToolSupport.isGguf(model)) {
             -1
         } else {
@@ -201,7 +203,7 @@ internal class InferenceStream(
         }
         val store = documentStore()
         val documentsInChat = DocumentPrompt.idsIn(conversationTree).any { store.exists(it) }
-        val skillTools = SpokeSkills.offeredTools(skills, settings.master)
+        val skillTools = SpokeSkills.offeredTools(skills, masterActive)
         offeredTools = ToolSupport.toolsForTurn(
             model,
             settings,

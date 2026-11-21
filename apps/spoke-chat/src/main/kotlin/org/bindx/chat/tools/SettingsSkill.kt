@@ -52,7 +52,15 @@ internal data class SpokeSettingsSnapshot(
     val webSearch: Boolean = false,
     val openPage: Boolean = false,
     val webRequest: Boolean = false,
+    val apiOnlyToolKeys: Set<String> = emptySet(),
 ) {
+    /** Resolves the three-state mode (`OFF`/`ON`/`API`) for one tool or gate preference key. */
+    fun toolMode(prefKey: String, enabled: Boolean): ApiScopeToggle = when {
+        !enabled -> ApiScopeToggle.OFF
+        prefKey in apiOnlyToolKeys -> ApiScopeToggle.API
+        else -> ApiScopeToggle.ON
+    }
+
     /** Serializes all allowlisted Spoke Chat settings as a JSON object. */
     fun toJson(): JSONObject = SettingsSkill.snapshotToJson(this)
 
@@ -147,6 +155,7 @@ internal object SettingsSkill {
     private enum class ValueKind {
         BOOLEAN,
         LOCAL_SCOPE,
+        API_SCOPE,
         INT,
         STRING,
         WORKSPACE,
@@ -216,28 +225,29 @@ internal object SettingsSkill {
         readValue: (SpokeSettingsSnapshot) -> Boolean,
     ): SettingDescriptor = SettingDescriptor(
         key = key,
-        kind = ValueKind.BOOLEAN,
-        readValue = readValue,
+        kind = ValueKind.API_SCOPE,
+        readValue = { it.toolMode(SpokeTools.prefKey(toolId), readValue(it)).toSettingsJsonValue() },
         writePrefs = { prefs, value ->
-            val enabled = value as Boolean
+            val mode = value as ApiScopeToggle
             val current = SpokeTools.read(prefs)
-            SpokeTools.write(prefs, SpokeTools.withEnabled(current, toolId, enabled))
-            "Set $key to $enabled."
+            SpokeTools.write(prefs, SpokeTools.withMode(current, toolId, mode))
+            "Set $key to ${mode.wireValue}."
         },
     )
 
-    private fun toolsFlagDescriptor(
+    private fun toolsScopeDescriptor(
         key: String,
+        prefKey: String,
         readValue: (SpokeSettingsSnapshot) -> Boolean,
-        update: (SpokeToolSettings, Boolean) -> SpokeToolSettings,
+        update: (SpokeToolSettings, ApiScopeToggle) -> SpokeToolSettings,
     ): SettingDescriptor = SettingDescriptor(
         key = key,
-        kind = ValueKind.BOOLEAN,
-        readValue = readValue,
+        kind = ValueKind.API_SCOPE,
+        readValue = { it.toolMode(prefKey, readValue(it)).toSettingsJsonValue() },
         writePrefs = { prefs, value ->
-            val enabled = value as Boolean
-            SpokeTools.write(prefs, update(SpokeTools.read(prefs), enabled))
-            "Set $key to $enabled."
+            val mode = value as ApiScopeToggle
+            SpokeTools.write(prefs, update(SpokeTools.read(prefs), mode))
+            "Set $key to ${mode.wireValue}."
         },
     )
 
@@ -274,7 +284,9 @@ internal object SettingsSkill {
         localScopePrefDescriptor("expand_thinking", PREF_EXPAND_THINKING) { it.expandThinkingMode },
         stringPrefDescriptor("system_prompt", PREF_SYSTEM_PROMPT) { it.systemPrompt },
         // Tools
-        toolsFlagDescriptor("tools_master", { it.toolsMaster }) { s, on -> s.copy(master = on) },
+        toolsScopeDescriptor("tools_master", SpokeTools.KEY_MASTER, { it.toolsMaster }) { s, mode ->
+            SpokeTools.withMasterMode(s, mode)
+        },
         SettingDescriptor(
             key = SETTING_MAX_TOOL_ROUNDS,
             kind = ValueKind.INT,
@@ -298,7 +310,9 @@ internal object SettingsSkill {
         toolSwitchDescriptor("recall_item", SpokeToolId.RECALL_ITEM) { it.recallItem },
         toolSwitchDescriptor("forget", SpokeToolId.FORGET) { it.forget },
         toolSwitchDescriptor("ask_user", SpokeToolId.ASK_USER) { it.askUser },
-        toolsFlagDescriptor("documents", { it.documents }) { s, on -> s.copy(documents = on) },
+        toolsScopeDescriptor("documents", SpokeTools.KEY_DOCUMENTS, { it.documents }) { s, mode ->
+            SpokeTools.withDocumentsMode(s, mode)
+        },
         toolSwitchDescriptor("read_clipboard", SpokeToolId.READ_CLIPBOARD) { it.readClipboard },
         toolSwitchDescriptor("write_clipboard", SpokeToolId.WRITE_CLIPBOARD) { it.writeClipboard },
         toolSwitchDescriptor(SETTING_LOCATION, SpokeToolId.GET_LOCATION) { it.location },
@@ -317,10 +331,9 @@ internal object SettingsSkill {
         toolSwitchDescriptor("search_files", SpokeToolId.SEARCH_FILES) { it.searchFiles },
         toolSwitchDescriptor("write_file", SpokeToolId.WRITE_FILE) { it.writeFile },
         toolSwitchDescriptor("edit_file", SpokeToolId.EDIT_FILE) { it.editFile },
-        toolsFlagDescriptor(SETTING_WEB_ACCESS, { it.webAccess }) { s, on ->
-            s.copy(
-                webAccess = on,
-                webAccessExplained = s.webAccessExplained || on,
+        toolsScopeDescriptor(SETTING_WEB_ACCESS, SpokeTools.KEY_WEB_ACCESS, { it.webAccess }) { s, mode ->
+            SpokeTools.withWebAccessMode(s, mode).copy(
+                webAccessExplained = s.webAccessExplained || mode.isEnabled(),
             )
         },
         toolSwitchDescriptor("web_search", SpokeToolId.WEB_SEARCH) { it.webSearch },
@@ -379,6 +392,7 @@ internal object SettingsSkill {
             webSearch = tools.webSearch,
             openPage = tools.openPage,
             webRequest = tools.webRequest,
+            apiOnlyToolKeys = tools.apiOnlyKeys,
         )
     }
 
@@ -495,16 +509,16 @@ internal object SettingsSkill {
 
         return when (descriptor.key) {
             SETTING_WORKSPACE_FOLDER -> handleWorkspaceWrite(parsed as String, port)
-            SETTING_WEB_ACCESS -> handleGatedBooleanWrite(
+            SETTING_WEB_ACCESS -> handleGatedApiScopeWrite(
                 key = SETTING_WEB_ACCESS,
-                want = parsed as Boolean,
+                target = parsed as ApiScopeToggle,
                 port = port,
                 confirm = { port.confirmWebAccessExplainer() },
                 declinedMessage = "The user declined Web access. Web access remains off.",
             )
-            SETTING_LOCATION -> handleGatedBooleanWrite(
+            SETTING_LOCATION -> handleGatedApiScopeWrite(
                 key = SETTING_LOCATION,
-                want = parsed as Boolean,
+                target = parsed as ApiScopeToggle,
                 port = port,
                 confirm = { port.requestLocationPermission() },
                 declinedMessage = "Location permission was not granted. Location remains off.",
@@ -543,15 +557,15 @@ internal object SettingsSkill {
         )
     }
 
-    private suspend fun handleGatedBooleanWrite(
+    private suspend fun handleGatedApiScopeWrite(
         key: String,
-        want: Boolean,
+        target: ApiScopeToggle,
         port: SpokeSettingsPort,
         confirm: suspend () -> Boolean,
         declinedMessage: String,
     ): ToolRun {
-        if (!want) {
-            return commitImmediate(key, false, port)
+        if (!target.isEnabled()) {
+            return commitImmediate(key, ApiScopeToggle.OFF, port)
         }
         if (!coroutineContext.isActive) throw CancellationException()
         val allowed = confirm()
@@ -566,7 +580,7 @@ internal object SettingsSkill {
                 error = false,
             )
         }
-        return commitImmediate(key, true, port)
+        return commitImmediate(key, target, port)
     }
 
     private fun commitImmediate(
@@ -586,6 +600,7 @@ internal object SettingsSkill {
     ): ToolRun {
         val jsonValue = when (value) {
             is LocalScopeToggle -> value.toSettingsJsonValue()
+            is ApiScopeToggle -> value.toSettingsJsonValue()
             else -> value
         }
         return ToolRun(
@@ -611,6 +626,7 @@ internal object SettingsSkill {
     private fun parseValue(descriptor: SettingDescriptor, raw: Any?): Any? = when (descriptor.kind) {
         ValueKind.BOOLEAN -> parseBoolean(raw)
         ValueKind.LOCAL_SCOPE -> LocalScopeToggle.parse(raw)
+        ValueKind.API_SCOPE -> ApiScopeToggle.parse(raw)
         ValueKind.INT -> parseInt(raw)?.let(descriptor.clamp)
         ValueKind.STRING, ValueKind.WORKSPACE -> raw as? String
     }
@@ -656,6 +672,7 @@ internal object SettingsSkill {
     private fun invalidValueMessage(key: String, kind: ValueKind): String = when (kind) {
         ValueKind.BOOLEAN -> "Invalid boolean value for '$key'. Expected true or false."
         ValueKind.LOCAL_SCOPE -> "Invalid value for '$key'. Expected true, false, 'on', 'off', or 'local'."
+        ValueKind.API_SCOPE -> "Invalid value for '$key'. Expected true, false, 'on', 'off', or 'api'."
         ValueKind.INT -> "Invalid integer value for '$key'. Expected an integer."
         ValueKind.STRING, ValueKind.WORKSPACE -> "Invalid string value for '$key'. Expected a string."
     }

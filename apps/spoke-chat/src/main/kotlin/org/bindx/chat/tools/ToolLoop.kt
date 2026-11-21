@@ -394,17 +394,19 @@ internal object ToolSupport {
         documentsInChat: Boolean = false,
         extraTools: List<OfferedTool> = emptyList(),
     ): List<OfferedTool> {
+        val isLocalModel = model?.isCloud != true
         val builtIns = SpokeTools.offered(
             settings,
             templateSupportsTools = true,
             pictures,
             factsInPrompt,
             contextTokens = model?.contextWindow ?: 0,
-            localModel = model?.isCloud != true,
+            localModel = isLocalModel,
             documentsInChat,
         )
+        val masterActive = SpokeTools.isMasterActive(settings, isLocalModel)
         val seen = builtIns.mapTo(HashSet()) { it.functionName }
-        val extras = if (settings.master) {
+        val extras = if (masterActive) {
             extraTools.filter { seen.add(it.functionName) }
         } else {
             emptyList()
@@ -412,7 +414,7 @@ internal object ToolSupport {
         val offered: List<OfferedTool> = builtIns + extras
         val gate = org.bindx.runtime.common.ui.ToolCallCapability.schemaGate(
             fact = resolvedFact(model, resident),
-            toolsOn = SpokeTools.anyToolEnabled(settings, extras),
+            toolsOn = SpokeTools.anyToolEnabled(settings, extras, localModel = isLocalModel),
             todayWouldSend = offered.isNotEmpty(),
             todaySendsWheneverToolsOn = true,
         )

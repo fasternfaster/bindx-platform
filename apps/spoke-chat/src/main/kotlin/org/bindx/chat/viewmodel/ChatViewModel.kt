@@ -39,6 +39,7 @@ import org.bindx.chat.data.SessionSummary
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.engine.TextModelPick
+import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.ApprovalChoice
 import org.bindx.chat.tools.ApprovalPrompt
 import org.bindx.chat.tools.AskUserPrompt
@@ -486,17 +487,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     val toolsWarningText: String?
         get() {
+            val isLocalModel = selectedTextModel?.isCloud != true
+            val masterActive = SpokeTools.isMasterActive(toolSettings, isLocalModel)
+            val webAccessActive = SpokeTools.isWebAccessActive(toolSettings, isLocalModel)
             val mcpTools = McpManager.offeredTools(
                 servers = mcpServers,
                 states = mcpStates,
-                masterEnabled = toolSettings.master,
-                webAccess = toolSettings.webAccess,
+                masterEnabled = masterActive,
+                webAccess = webAccessActive,
+                localModel = isLocalModel,
             )
             return ToolCallCapability.warning(
                 selectedToolFact(),
                 SpokeTools.anyToolEnabled(
                     toolSettings,
-                    SpokeSkills.offeredTools(skills, toolSettings.master) + mcpTools,
+                    SpokeSkills.offeredTools(skills, masterActive) + mcpTools,
+                    localModel = isLocalModel,
                 ),
             )
         }
@@ -1530,8 +1536,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         mcpManager.toggleTool(serverId, remoteName, enabled)
     }
 
+    fun toggleMcpToolMode(serverId: String, remoteName: String, mode: ApiScopeToggle) {
+        mcpManager.toggleToolMode(serverId, remoteName, mode)
+    }
+
     fun toggleAllMcpTools(serverId: String, enabled: Boolean) {
         mcpManager.toggleAllTools(serverId, enabled)
+    }
+
+    fun toggleAllMcpToolsMode(serverId: String, mode: ApiScopeToggle) {
+        mcpManager.toggleAllToolsMode(serverId, mode)
     }
 
     private fun syncMcpSnapshot() {

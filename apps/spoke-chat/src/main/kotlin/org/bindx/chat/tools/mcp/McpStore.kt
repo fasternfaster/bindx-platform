@@ -1,6 +1,7 @@
 package org.bindx.chat.tools.mcp
 
 import android.content.SharedPreferences
+import org.bindx.chat.tools.ApiScopeToggle
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -13,10 +14,18 @@ data class McpServerConfig(
     val allowSelfSignedTls: Boolean = false,
     val enabledTools: Set<String> = emptySet(),
     val autoConnect: Boolean = false,
+    val apiOnlyTools: Set<String> = emptySet(),
 ) {
+    /** Effective three-state mode for one remote tool on this server (`SPOKE-19.2`). */
+    fun toolMode(remoteName: String): ApiScopeToggle = when {
+        remoteName !in enabledTools -> ApiScopeToggle.OFF
+        remoteName in apiOnlyTools -> ApiScopeToggle.API
+        else -> ApiScopeToggle.ON
+    }
+
     override fun toString(): String {
         val redacted = headers.keys.associateWith { "***" }
-        return "McpServerConfig(id=$id, name=$name, url=$url, headers=$redacted, allowSelfSignedTls=$allowSelfSignedTls, enabledTools=$enabledTools, autoConnect=$autoConnect)"
+        return "McpServerConfig(id=$id, name=$name, url=$url, headers=$redacted, allowSelfSignedTls=$allowSelfSignedTls, enabledTools=$enabledTools, autoConnect=$autoConnect, apiOnlyTools=$apiOnlyTools)"
     }
 }
 
@@ -69,6 +78,14 @@ internal object McpStore {
                     if (toolName.isNotEmpty()) enabled.add(toolName)
                 }
             }
+            val apiArr = obj.optJSONArray("apiOnlyTools")
+            val apiOnly = LinkedHashSet<String>()
+            if (apiArr != null) {
+                for (j in 0 until apiArr.length()) {
+                    val toolName = apiArr.optString(j).trim()
+                    if (toolName.isNotEmpty() && toolName in enabled) apiOnly.add(toolName)
+                }
+            }
             list.add(
                 McpServerConfig(
                     id = id,
@@ -78,6 +95,7 @@ internal object McpStore {
                     allowSelfSignedTls = allowSelfSignedTls,
                     enabledTools = enabled,
                     autoConnect = autoConnect,
+                    apiOnlyTools = apiOnly,
                 ),
             )
         }
@@ -110,6 +128,12 @@ internal object McpStore {
             }
             if (server.autoConnect) {
                 obj.put("autoConnect", true)
+            }
+            val activeApiOnly = server.apiOnlyTools.filter { it in server.enabledTools }
+            if (activeApiOnly.isNotEmpty()) {
+                val apiArr = JSONArray()
+                activeApiOnly.forEach { apiArr.put(it) }
+                obj.put("apiOnlyTools", apiArr)
             }
             arr.put(obj)
         }

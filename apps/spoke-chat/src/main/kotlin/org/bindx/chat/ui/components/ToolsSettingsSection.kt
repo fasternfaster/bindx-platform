@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.PictureAvailability
 import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
@@ -69,7 +70,6 @@ import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.mcp.McpServerConfig
 import org.bindx.chat.tools.mcp.McpServerState
-import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 
 private val MEMORY_TOOL_IDS = setOf(
@@ -110,6 +110,9 @@ internal fun ToolsSettingsSection(
     onDisconnectMcpServer: (String) -> Unit = {},
     onToggleMcpTool: (String, String, Boolean) -> Unit = { _, _, _ -> },
     onToggleAllMcpTools: (String, Boolean) -> Unit = { _, _ -> },
+    hasWebApiEndpoints: Boolean = false,
+    onToggleMcpToolMode: (String, String, ApiScopeToggle) -> Unit = { s, t, m -> onToggleMcpTool(s, t, m.isEnabled()) },
+    onToggleAllMcpToolsMode: (String, ApiScopeToggle) -> Unit = { s, m -> onToggleAllMcpTools(s, m.isEnabled()) },
 ) {
     var infoTitle by remember { mutableStateOf<String?>(null) }
     var infoBody by remember { mutableStateOf("") }
@@ -129,7 +132,7 @@ internal fun ToolsSettingsSection(
     var workspaceExpanded by rememberSaveable { mutableStateOf(false) }
     var webAccessExpanded by rememberSaveable { mutableStateOf(false) }
     var editingFacts by remember { mutableStateOf(false) }
-    var explainingWeb by remember { mutableStateOf(false) }
+    var pendingWebAccessMode by remember { mutableStateOf<ApiScopeToggle?>(null) }
     var factRows by remember { mutableStateOf<List<FactEditorRow>>(emptyList()) }
     var nextFactId by remember { mutableStateOf(0L) }
     var factsError by remember { mutableStateOf<String?>(null) }
@@ -192,9 +195,10 @@ internal fun ToolsSettingsSection(
                 fontSize = 15.sp,
                 modifier = Modifier.weight(1f),
             )
-            CompactSwitch(
-                checked = settings.master,
-                onCheckedChange = { onSettingsChange(settings.copy(master = it)) },
+            ApiScopeSwitch(
+                value = SpokeTools.masterMode(settings),
+                onValueChange = { onSettingsChange(SpokeTools.withMasterMode(settings, it)) },
+                showThreeState = hasWebApiEndpoints,
                 enabled = toolsSupported,
             )
         }
@@ -268,7 +272,8 @@ internal fun ToolsSettingsSection(
             generalTools.forEach { tool ->
                 CatalogToolRow(
                     tool = tool,
-                    checked = SpokeTools.enabled(settings, tool.id),
+                    mode = SpokeTools.savedMode(settings, tool.id),
+                    showThreeState = hasWebApiEndpoints,
                     enabled = toolsSupported,
                     indent = false,
                     settings = settings,
@@ -279,9 +284,9 @@ internal fun ToolsSettingsSection(
                     factsInPrompt = factsInPrompt,
                     pictures = pictures,
                     documentsInChat = documentsInChat,
-                    onCheckedChange = { enabled ->
-                        onSettingsChange(SpokeTools.withEnabled(settings, tool.id, enabled))
-                        if (enabled && tool.id == SpokeToolId.GET_LOCATION) {
+                    onModeChange = { mode ->
+                        onSettingsChange(SpokeTools.withMode(settings, tool.id, mode))
+                        if (mode.isEnabled() && tool.id == SpokeToolId.GET_LOCATION) {
                             locationPermission.launch(
                                 arrayOf(
                                     Manifest.permission.ACCESS_COARSE_LOCATION,
@@ -306,10 +311,11 @@ internal fun ToolsSettingsSection(
                         documentsInChat,
                     )
                     DocumentsRow(
-                        checked = settings.documents,
+                        mode = SpokeTools.documentsMode(settings),
+                        showThreeState = hasWebApiEndpoints,
                         enabled = toolsSupported,
                         contextMark = contextMarkLabel(documentDelivery),
-                        onCheckedChange = { onSettingsChange(settings.copy(documents = it)) },
+                        onModeChange = { onSettingsChange(SpokeTools.withDocumentsMode(settings, it)) },
                         onInfo = {
                             val body = if (documentDelivery == null) {
                                 SpokeTools.DOCUMENTS_INFO
@@ -333,7 +339,8 @@ internal fun ToolsSettingsSection(
             memoryTools.forEach { tool ->
                 CatalogToolRow(
                     tool = tool,
-                    checked = SpokeTools.enabled(settings, tool.id),
+                    mode = SpokeTools.savedMode(settings, tool.id),
+                    showThreeState = hasWebApiEndpoints,
                     enabled = toolsSupported,
                     indent = false,
                     settings = settings,
@@ -344,8 +351,8 @@ internal fun ToolsSettingsSection(
                     factsInPrompt = factsInPrompt,
                     pictures = pictures,
                     documentsInChat = documentsInChat,
-                    onCheckedChange = { enabled ->
-                        onSettingsChange(SpokeTools.withEnabled(settings, tool.id, enabled))
+                    onModeChange = { mode ->
+                        onSettingsChange(SpokeTools.withMode(settings, tool.id, mode))
                     },
                     onShowInfo = showInfo,
                     onEditFacts = if (tool.id == SpokeToolId.REMEMBER) openFactsEditor else null,
@@ -375,7 +382,8 @@ internal fun ToolsSettingsSection(
             workspaceTools.forEach { tool ->
                 CatalogToolRow(
                     tool = tool,
-                    checked = SpokeTools.saved(settings, tool.id),
+                    mode = SpokeTools.savedMode(settings, tool.id),
+                    showThreeState = hasWebApiEndpoints,
                     enabled = toolsSupported && settings.workspaceUri.isNotBlank(),
                     indent = true,
                     settings = settings,
@@ -386,7 +394,7 @@ internal fun ToolsSettingsSection(
                     factsInPrompt = factsInPrompt,
                     pictures = pictures,
                     documentsInChat = documentsInChat,
-                    onCheckedChange = { onSettingsChange(SpokeTools.withEnabled(settings, tool.id, it)) },
+                    onModeChange = { onSettingsChange(SpokeTools.withMode(settings, tool.id, it)) },
                     onShowInfo = showInfo,
                 )
             }
@@ -401,15 +409,16 @@ internal fun ToolsSettingsSection(
             summary = webSummary,
         ) {
             WebAccessRow(
-                checked = settings.webAccess,
+                mode = SpokeTools.webAccessMode(settings),
+                showThreeState = hasWebApiEndpoints,
                 enabled = toolsSupported,
-                onCheckedChange = { want ->
-                    if (!want) {
-                        onSettingsChange(settings.copy(webAccess = false))
+                onModeChange = { want ->
+                    if (!want.isEnabled()) {
+                        onSettingsChange(SpokeTools.withWebAccessMode(settings, ApiScopeToggle.OFF))
                     } else if (settings.webAccessExplained) {
-                        onSettingsChange(settings.copy(webAccess = true))
+                        onSettingsChange(SpokeTools.withWebAccessMode(settings, want))
                     } else {
-                        explainingWeb = true
+                        pendingWebAccessMode = want
                     }
                 },
                 onInfo = { showInfo("Web access", SpokeTools.WEB_ACCESS_INFO, null) },
@@ -417,7 +426,8 @@ internal fun ToolsSettingsSection(
             webTools.forEach { tool ->
                 CatalogToolRow(
                     tool = tool,
-                    checked = SpokeTools.saved(settings, tool.id),
+                    mode = SpokeTools.savedMode(settings, tool.id),
+                    showThreeState = hasWebApiEndpoints,
                     enabled = toolsSupported && settings.webAccess,
                     indent = true,
                     settings = settings,
@@ -428,7 +438,7 @@ internal fun ToolsSettingsSection(
                     factsInPrompt = factsInPrompt,
                     pictures = pictures,
                     documentsInChat = documentsInChat,
-                    onCheckedChange = { onSettingsChange(SpokeTools.withEnabled(settings, tool.id, it)) },
+                    onModeChange = { onSettingsChange(SpokeTools.withMode(settings, tool.id, it)) },
                     onShowInfo = showInfo,
                 )
             }
@@ -439,6 +449,7 @@ internal fun ToolsSettingsSection(
             states = mcpStates,
             webAccess = settings.webAccess,
             toolsSupported = toolsSupported,
+            hasWebApiEndpoints = hasWebApiEndpoints,
             onAddServer = onAddMcpServer,
             onUpdateServer = onUpdateMcpServer,
             onRemoveServer = onRemoveMcpServer,
@@ -446,16 +457,21 @@ internal fun ToolsSettingsSection(
             onDisconnectServer = onDisconnectMcpServer,
             onToggleTool = onToggleMcpTool,
             onToggleAllTools = onToggleAllMcpTools,
+            onToggleToolMode = onToggleMcpToolMode,
+            onToggleAllToolsMode = onToggleAllMcpToolsMode,
         )
     }
 
-    if (explainingWeb) {
+    val pendingWebMode = pendingWebAccessMode
+    if (pendingWebMode != null) {
         WebAccessExplainerDialog(
             onEnable = {
-                explainingWeb = false
-                onSettingsChange(settings.copy(webAccess = true, webAccessExplained = true))
+                pendingWebAccessMode = null
+                onSettingsChange(
+                    SpokeTools.withWebAccessMode(settings, pendingWebMode).copy(webAccessExplained = true),
+                )
             },
-            onDismiss = { explainingWeb = false },
+            onDismiss = { pendingWebAccessMode = null },
         )
     }
 
@@ -522,7 +538,8 @@ internal fun ToolsSettingsSection(
 @Composable
 private fun CatalogToolRow(
     tool: SpokeTool,
-    checked: Boolean,
+    mode: ApiScopeToggle,
+    showThreeState: Boolean,
     enabled: Boolean,
     indent: Boolean,
     settings: SpokeToolSettings,
@@ -533,7 +550,7 @@ private fun CatalogToolRow(
     factsInPrompt: Boolean,
     pictures: PictureAvailability,
     documentsInChat: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    onModeChange: (ApiScopeToggle) -> Unit,
     onShowInfo: (String, String, String?) -> Unit,
     onEditFacts: (() -> Unit)? = null,
 ) {
@@ -550,11 +567,12 @@ private fun CatalogToolRow(
     )
     ToolRow(
         tool = tool,
-        checked = checked,
+        mode = mode,
+        showThreeState = showThreeState,
         enabled = enabled,
         indent = indent,
         contextMark = contextMarkLabel(delivery),
-        onCheckedChange = onCheckedChange,
+        onModeChange = onModeChange,
         onInfo = {
             onShowInfo(
                 tool.title,
@@ -665,9 +683,10 @@ private fun WorkspaceRow(
 
 @Composable
 private fun WebAccessRow(
-    checked: Boolean,
+    mode: ApiScopeToggle,
+    showThreeState: Boolean,
     enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    onModeChange: (ApiScopeToggle) -> Unit,
     onInfo: () -> Unit,
 ) {
     Row(
@@ -676,9 +695,10 @@ private fun WebAccessRow(
     ) {
         InfoLabel("Web access", "About web access", onInfo)
         Spacer(modifier = Modifier.weight(1f))
-        CompactSwitch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
+        ApiScopeSwitch(
+            value = mode,
+            onValueChange = onModeChange,
+            showThreeState = showThreeState,
             enabled = enabled,
         )
     }
@@ -720,9 +740,10 @@ private fun omissionNote(
 
 @Composable
 private fun DocumentsRow(
-    checked: Boolean,
+    mode: ApiScopeToggle,
+    showThreeState: Boolean,
     enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    onModeChange: (ApiScopeToggle) -> Unit,
     onInfo: () -> Unit,
     contextMark: String? = null,
 ) {
@@ -742,9 +763,10 @@ private fun DocumentsRow(
             }
         }
         Spacer(modifier = Modifier.weight(1f))
-        CompactSwitch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
+        ApiScopeSwitch(
+            value = mode,
+            onValueChange = onModeChange,
+            showThreeState = showThreeState,
             enabled = enabled,
         )
     }
@@ -756,9 +778,10 @@ private fun contextMarkLabel(delivery: SchemaDelivery?): String? =
 @Composable
 private fun ToolRow(
     tool: SpokeTool,
-    checked: Boolean,
+    mode: ApiScopeToggle,
+    showThreeState: Boolean,
     enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    onModeChange: (ApiScopeToggle) -> Unit,
     onInfo: () -> Unit,
     indent: Boolean = false,
     contextMark: String? = null,
@@ -792,9 +815,10 @@ private fun ToolRow(
             }
         }
         Spacer(modifier = Modifier.weight(1f))
-        CompactSwitch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
+        ApiScopeSwitch(
+            value = mode,
+            onValueChange = onModeChange,
+            showThreeState = showThreeState,
             enabled = enabled,
         )
     }

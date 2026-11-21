@@ -203,7 +203,9 @@ open class InferenceCoordinator(internal val context: Context) {
         val clockEnabled = PromptCoordinator.includeTime(spokePrefs)
         val systemForModel = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME))
             .appendPrompt(customSystemPrompt, includeDates = clockEnabled)
-        val contextTokens = TextModelPick.resolve(availableModels, currentModelName)?.contextWindow ?: 0
+        val resolvedTextModel = TextModelPick.resolve(availableModels, currentModelName)
+        val contextTokens = resolvedTextModel?.contextWindow ?: 0
+        val isTextModelLocal = resolvedTextModel?.isCloud != true
         val documentStore = DocumentStore(context.filesDir)
         val pageCache = PageCache(context.filesDir)
         val toolSettings = SpokeTools.read(spokePrefs)
@@ -216,7 +218,8 @@ open class InferenceCoordinator(internal val context: Context) {
             clockEnabled,
             documentStore,
             contextTokens,
-            pasteConverted = !toolSettings.master || !toolSettings.documents,
+            pasteConverted = !SpokeTools.isMasterActive(toolSettings, isTextModelLocal) ||
+                !SpokeTools.isDocumentsActive(toolSettings, isTextModelLocal),
         )
         // INSP-04.2: the in-bubble line starts counting as soon as the turn is waiting.
         conversationTree.nodes[aiNodeId]?.beginBubbleLoad(startTime)
@@ -275,7 +278,14 @@ open class InferenceCoordinator(internal val context: Context) {
                 onAudioChunk = onAudioChunk,
                 onCompleteStats = onCompleteStats,
             )
-            val mcpTools = mcpManager?.offeredTools(toolSettings.master, toolSettings.webAccess).orEmpty()
+            val turnIsLocal = turn.chosenModel?.isCloud != true
+            val turnMasterActive = SpokeTools.isMasterActive(toolSettings, turnIsLocal)
+            val turnWebAccessActive = SpokeTools.isWebAccessActive(toolSettings, turnIsLocal)
+            val mcpTools = mcpManager?.offeredTools(
+                masterEnabled = turnMasterActive,
+                webAccess = turnWebAccessActive,
+                localModel = turnIsLocal,
+            ).orEmpty()
             stream.configureTools(
                 client,
                 PictureTools.availability(availableModels, turn.chosenTextModel, selectedVisionModelId),
@@ -444,14 +454,14 @@ open class InferenceCoordinator(internal val context: Context) {
 
                                             else -> {
                                                 val matchedSkill = if (
-                                                    toolSettings.master &&
+                                                    turnMasterActive &&
                                                     SpokeTools.byFunction(name) == null
                                                 ) {
                                                     SpokeSkills.findEnabledSkill(name, turnSkills)
                                                 } else {
                                                     null
                                                 }
-                                                val activeMcp = if (matchedSkill == null && toolSettings.master) {
+                                                val activeMcp = if (matchedSkill == null && turnMasterActive) {
                                                     mcpManager?.takeIf { it.isMcpTool(name) }
                                                 } else {
                                                     null
@@ -472,15 +482,19 @@ open class InferenceCoordinator(internal val context: Context) {
 
                                                     activeMcp != null -> {
                                                         val liveSettings = SpokeTools.read(spokePrefs)
-                                                        if (!liveSettings.master) {
+                                                        if (!SpokeTools.isMasterActive(liveSettings, turnIsLocal)) {
                                                             ToolRun("Tools are turned off.", error = true)
                                                         } else {
                                                             val (leavesPhone, mcpRun) = activeMcp.callTool(
                                                                 functionName = name,
                                                                 argumentsJson = arguments,
-                                                                webAccess = liveSettings.webAccess,
+                                                                webAccess = SpokeTools.isWebAccessActive(
+                                                                    liveSettings,
+                                                                    turnIsLocal,
+                                                                ),
                                                                 contextTokens = turn.chosenTextModel?.contextWindow
                                                                     ?: 0,
+                                                                localModel = turnIsLocal,
                                                             )
                                                             if (leavesPhone && !stream.aiNode.usedWeb) {
                                                                 stream.aiNode.usedWeb = true

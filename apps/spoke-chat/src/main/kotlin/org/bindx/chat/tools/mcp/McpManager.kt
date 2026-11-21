@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.DynamicTool
 import org.bindx.chat.tools.SpokeSkills
 import org.bindx.chat.tools.SpokeTools
@@ -190,19 +191,30 @@ internal class McpManager(
 
     /** Toggles whether [remoteName] on [serverId] is enabled when offered on the tool loop. */
     fun toggleTool(serverId: String, remoteName: String, enabled: Boolean) {
+        toggleToolMode(serverId, remoteName, ApiScopeToggle.fromBoolean(enabled))
+    }
+
+    /** Sets the three-state mode (`OFF`/`ON`/`API`) for [remoteName] on [serverId]. */
+    fun toggleToolMode(serverId: String, remoteName: String, mode: ApiScopeToggle) {
         var changed = false
         synchronized(lock) {
             serverConfigs = serverConfigs.map { server ->
                 if (server.id != serverId) {
                     server
                 } else {
-                    val nextSet = if (enabled) {
+                    val nextEnabled = if (mode.isEnabled()) {
                         server.enabledTools + remoteName
                     } else {
                         server.enabledTools - remoteName
                     }
-                    if (nextSet != server.enabledTools) changed = true
-                    server.copy(enabledTools = nextSet)
+                    val nextApiOnly = when (mode) {
+                        ApiScopeToggle.API -> server.apiOnlyTools + remoteName
+                        ApiScopeToggle.OFF, ApiScopeToggle.ON -> server.apiOnlyTools - remoteName
+                    }
+                    if (nextEnabled != server.enabledTools || nextApiOnly != server.apiOnlyTools) {
+                        changed = true
+                    }
+                    server.copy(enabledTools = nextEnabled, apiOnlyTools = nextApiOnly)
                 }
             }
             if (changed) {
@@ -214,6 +226,11 @@ internal class McpManager(
 
     /** Enables all currently discovered tools on [serverId], or disables all tools on it. */
     fun toggleAllTools(serverId: String, enabled: Boolean) {
+        toggleAllToolsMode(serverId, ApiScopeToggle.fromBoolean(enabled))
+    }
+
+    /** Sets the three-state mode (`OFF`/`ON`/`API`) for all discovered tools on [serverId]. */
+    fun toggleAllToolsMode(serverId: String, mode: ApiScopeToggle) {
         var changed = false
         synchronized(lock) {
             val discovered = serverStates[serverId]?.tools?.map { it.remoteName }?.toSet().orEmpty()
@@ -221,13 +238,20 @@ internal class McpManager(
                 if (server.id != serverId) {
                     server
                 } else {
-                    val nextSet = if (enabled) {
+                    val nextEnabled = if (mode.isEnabled()) {
                         server.enabledTools + discovered
                     } else {
                         emptySet()
                     }
-                    if (nextSet != server.enabledTools) changed = true
-                    server.copy(enabledTools = nextSet)
+                    val nextApiOnly = when (mode) {
+                        ApiScopeToggle.API -> server.apiOnlyTools + discovered
+                        ApiScopeToggle.ON -> server.apiOnlyTools - discovered
+                        ApiScopeToggle.OFF -> emptySet()
+                    }
+                    if (nextEnabled != server.enabledTools || nextApiOnly != server.apiOnlyTools) {
+                        changed = true
+                    }
+                    server.copy(enabledTools = nextEnabled, apiOnlyTools = nextApiOnly)
                 }
             }
             if (changed) {
@@ -390,9 +414,13 @@ internal class McpManager(
     }
 
     /** Returns enabled tools from currently connected, policy-allowed servers as [DynamicTool]s. */
-    fun offeredTools(masterEnabled: Boolean, webAccess: Boolean): List<DynamicTool> {
+    fun offeredTools(
+        masterEnabled: Boolean,
+        webAccess: Boolean,
+        localModel: Boolean = false,
+    ): List<DynamicTool> {
         val (configs, stateCopy) = synchronized(lock) { serverConfigs to HashMap(serverStates) }
-        return offeredTools(configs, stateCopy, masterEnabled, webAccess)
+        return offeredTools(configs, stateCopy, masterEnabled, webAccess, localModel)
     }
 
     /** Maps active MCP function names to display labels (`"<tool> · <server>"`). */
@@ -412,6 +440,7 @@ internal class McpManager(
         argumentsJson: String,
         webAccess: Boolean,
         contextTokens: Int,
+        localModel: Boolean = false,
     ): Pair<Boolean, ToolRun> {
         val match = synchronized(lock) {
             var found: Triple<McpServerConfig, String?, McpBoundTool>? = null
@@ -426,7 +455,7 @@ internal class McpManager(
         } ?: return false to ToolRun("MCP tool '$functionName' is not connected.", error = true)
 
         val (server, sessionId, boundTool) = match
-        if (boundTool.remoteName !in server.enabledTools) {
+        if (!server.toolMode(boundTool.remoteName).isActive(localModel)) {
             return boundTool.leavesPhone to ToolRun(
                 text = "MCP tool '${boundTool.remoteName}' is disabled.",
                 error = true,
@@ -543,6 +572,7 @@ internal class McpManager(
             states: Map<String, McpServerState>,
             masterEnabled: Boolean,
             webAccess: Boolean,
+            localModel: Boolean = false,
         ): List<DynamicTool> {
             if (!masterEnabled) return emptyList()
             val offered = ArrayList<DynamicTool>()
@@ -551,7 +581,7 @@ internal class McpManager(
                 if (state.status != McpConnectionStatus.CONNECTED) continue
                 if (!McpAddressPolicy.isAllowedNow(server.url, webAccess)) continue
                 for (tool in state.tools) {
-                    if (tool.remoteName !in server.enabledTools) continue
+                    if (!server.toolMode(tool.remoteName).isActive(localModel)) continue
                     val desc = if (tool.description.isBlank()) {
                         "[${server.name}] ${tool.remoteName}"
                     } else {

@@ -59,6 +59,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.data.CompactionSplit
+import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.LocalScopeToggle
 import org.bindx.chat.tools.PictureAvailability
 import org.bindx.chat.tools.RememberedFact
@@ -131,6 +132,8 @@ internal fun ChatSettingsSheet(
     onDisconnectMcpServer: (String) -> Unit = {},
     onToggleMcpTool: (String, String, Boolean) -> Unit = { _, _, _ -> },
     onToggleAllMcpTools: (String, Boolean) -> Unit = { _, _ -> },
+    onToggleMcpToolMode: (String, String, ApiScopeToggle) -> Unit = { s, t, m -> onToggleMcpTool(s, t, m.isEnabled()) },
+    onToggleAllMcpToolsMode: (String, ApiScopeToggle) -> Unit = { s, m -> onToggleAllMcpTools(s, m.isEnabled()) },
     onDismiss: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
@@ -257,6 +260,9 @@ internal fun ChatSettingsSheet(
                         onDisconnectMcpServer = onDisconnectMcpServer,
                         onToggleMcpTool = onToggleMcpTool,
                         onToggleAllMcpTools = onToggleAllMcpTools,
+                        hasWebApiEndpoints = hasWebApiEndpoints,
+                        onToggleMcpToolMode = onToggleMcpToolMode,
+                        onToggleAllMcpToolsMode = onToggleAllMcpToolsMode,
                     )
                     else -> SkillsSettingsSection(
                         skills = skills,

@@ -96,6 +96,7 @@ data class SpokeToolSettings(
     val categoryWorkspace: Boolean = false,
     val categoryWeb: Boolean = false,
     val categoryCode: Boolean = false,
+    val apiOnlyKeys: Set<String> = emptySet(),
 )
 
 /**
@@ -724,13 +725,187 @@ internal object SpokeTools {
     fun anyToolEnabled(
         settings: SpokeToolSettings,
         extraTools: List<OfferedTool> = emptyList(),
-    ): Boolean = settings.master && (CATALOG.any { saved(settings, it.id) } || extraTools.isNotEmpty())
+        localModel: Boolean = false,
+    ): Boolean = isMasterActive(settings, localModel) &&
+        (CATALOG.any { savedMode(settings, it.id).isActive(localModel) } || extraTools.isNotEmpty())
 
     fun withAllCategories(settings: SpokeToolSettings, on: Boolean): SpokeToolSettings =
         ToolboxCategory.entries.fold(settings) { acc, category -> withCategory(acc, category, on) }
 
-    fun normalize(settings: SpokeToolSettings): SpokeToolSettings =
-        syncCategories(settings.copy(maxRounds = clampRounds(settings.maxRounds)))
+    fun normalize(settings: SpokeToolSettings): SpokeToolSettings {
+        val cleaned = cleanApiOnlyKeys(settings.copy(maxRounds = clampRounds(settings.maxRounds)))
+        return syncCategories(cleaned)
+    }
+
+    private fun cleanApiOnlyKeys(settings: SpokeToolSettings): SpokeToolSettings {
+        if (settings.apiOnlyKeys.isEmpty()) return settings
+        val kept = settings.apiOnlyKeys.filterTo(LinkedHashSet()) { key ->
+            key in TOGGLE_KEYS && flagForKey(settings, key)
+        }
+        return if (kept == settings.apiOnlyKeys) settings else settings.copy(apiOnlyKeys = kept)
+    }
+
+    fun prefKey(id: SpokeToolId): String = when (id) {
+        SpokeToolId.CLOCK -> KEY_CLOCK
+        SpokeToolId.CALCULATOR -> KEY_CALCULATOR
+        SpokeToolId.SEARCH_CHAT -> KEY_SEARCH_CHAT
+        SpokeToolId.REMEMBER -> KEY_REMEMBER
+        SpokeToolId.RECALL_ALL -> KEY_RECALL_ALL
+        SpokeToolId.RECALL_ITEM -> KEY_RECALL_ITEM
+        SpokeToolId.FORGET -> KEY_FORGET
+        SpokeToolId.ASK_USER -> KEY_ASK_USER
+        SpokeToolId.READ_CLIPBOARD -> KEY_READ_CLIPBOARD
+        SpokeToolId.WRITE_CLIPBOARD -> KEY_WRITE_CLIPBOARD
+        SpokeToolId.GET_LOCATION -> KEY_LOCATION
+        SpokeToolId.READ_DOCUMENT,
+        SpokeToolId.SEARCH_DOCUMENT,
+        -> KEY_DOCUMENTS
+        SpokeToolId.WEB_SEARCH -> KEY_WEB_SEARCH
+        SpokeToolId.OPEN_PAGE,
+        SpokeToolId.SEARCH_PAGE,
+        SpokeToolId.READ_PAGE,
+        -> KEY_OPEN_PAGE
+        SpokeToolId.VIEW_PAGE,
+        SpokeToolId.SCROLL_PAGE,
+        SpokeToolId.CLICK_PAGE,
+        SpokeToolId.TYPE_PAGE,
+        -> KEY_VIEW_PAGE
+        SpokeToolId.WEB_REQUEST -> KEY_WEB_REQUEST
+        SpokeToolId.GENERATE_IMAGE -> KEY_GENERATE_IMAGE
+        SpokeToolId.ASK_PICTURE -> KEY_ASK_PICTURE
+        SpokeToolId.RUN_JAVASCRIPT -> KEY_RUN_JAVASCRIPT
+        SpokeToolId.RUN_PYTHON -> KEY_RUN_PYTHON
+        SpokeToolId.LIST_FOLDER -> KEY_LIST_FOLDER
+        SpokeToolId.READ_FILE -> KEY_READ_FILE
+        SpokeToolId.SEARCH_FILES -> KEY_SEARCH_FILES
+        SpokeToolId.WRITE_FILE -> KEY_WRITE_FILE
+        SpokeToolId.EDIT_FILE -> KEY_EDIT_FILE
+    }
+
+    fun masterMode(settings: SpokeToolSettings): ApiScopeToggle =
+        modeForFlag(settings.master, KEY_MASTER, settings.apiOnlyKeys)
+
+    fun withMasterMode(settings: SpokeToolSettings, mode: ApiScopeToggle): SpokeToolSettings =
+        settings.copy(
+            master = mode.isEnabled(),
+            apiOnlyKeys = updatedApiKeys(settings.apiOnlyKeys, KEY_MASTER, mode),
+        )
+
+    fun isMasterActive(settings: SpokeToolSettings, localModel: Boolean): Boolean =
+        masterMode(settings).isActive(localModel)
+
+    fun webAccessMode(settings: SpokeToolSettings): ApiScopeToggle =
+        modeForFlag(settings.webAccess, KEY_WEB_ACCESS, settings.apiOnlyKeys)
+
+    fun withWebAccessMode(settings: SpokeToolSettings, mode: ApiScopeToggle): SpokeToolSettings =
+        settings.copy(
+            webAccess = mode.isEnabled(),
+            apiOnlyKeys = updatedApiKeys(settings.apiOnlyKeys, KEY_WEB_ACCESS, mode),
+        )
+
+    fun isWebAccessActive(settings: SpokeToolSettings, localModel: Boolean): Boolean =
+        webAccessMode(settings).isActive(localModel)
+
+    fun documentsMode(settings: SpokeToolSettings): ApiScopeToggle =
+        modeForFlag(settings.documents, KEY_DOCUMENTS, settings.apiOnlyKeys)
+
+    fun withDocumentsMode(settings: SpokeToolSettings, mode: ApiScopeToggle): SpokeToolSettings =
+        settings.copy(
+            documents = mode.isEnabled(),
+            apiOnlyKeys = updatedApiKeys(settings.apiOnlyKeys, KEY_DOCUMENTS, mode),
+        )
+
+    fun isDocumentsActive(settings: SpokeToolSettings, localModel: Boolean): Boolean =
+        documentsMode(settings).isActive(localModel)
+
+    fun savedMode(settings: SpokeToolSettings, id: SpokeToolId): ApiScopeToggle =
+        modeForFlag(saved(settings, id), prefKey(id), settings.apiOnlyKeys)
+
+    fun withMode(settings: SpokeToolSettings, id: SpokeToolId, mode: ApiScopeToggle): SpokeToolSettings =
+        withEnabledFlag(settings, id, mode.isEnabled()).copy(
+            apiOnlyKeys = updatedApiKeys(settings.apiOnlyKeys, prefKey(id), mode),
+        )
+
+    fun enabledForModel(
+        settings: SpokeToolSettings,
+        id: SpokeToolId,
+        localModel: Boolean,
+    ): Boolean {
+        if (!savedMode(settings, id).isActive(localModel)) return false
+        return when (id) {
+            SpokeToolId.WEB_SEARCH,
+            SpokeToolId.OPEN_PAGE,
+            SpokeToolId.SEARCH_PAGE,
+            SpokeToolId.READ_PAGE,
+            SpokeToolId.VIEW_PAGE,
+            SpokeToolId.SCROLL_PAGE,
+            SpokeToolId.CLICK_PAGE,
+            SpokeToolId.TYPE_PAGE,
+            SpokeToolId.WEB_REQUEST,
+            -> isWebAccessActive(settings, localModel)
+            SpokeToolId.LIST_FOLDER,
+            SpokeToolId.READ_FILE,
+            SpokeToolId.SEARCH_FILES,
+            SpokeToolId.WRITE_FILE,
+            SpokeToolId.EDIT_FILE,
+            -> settings.workspaceUri.isNotBlank()
+            else -> true
+        }
+    }
+
+    private fun modeForFlag(
+        enabled: Boolean,
+        key: String,
+        apiOnlyKeys: Set<String>,
+    ): ApiScopeToggle = when {
+        !enabled -> ApiScopeToggle.OFF
+        key in apiOnlyKeys -> ApiScopeToggle.API
+        else -> ApiScopeToggle.ON
+    }
+
+    private fun updatedApiKeys(
+        existing: Set<String>,
+        key: String,
+        mode: ApiScopeToggle,
+    ): Set<String> = when (mode) {
+        ApiScopeToggle.API -> existing + key
+        ApiScopeToggle.OFF, ApiScopeToggle.ON -> existing - key
+    }
+
+    private val TOGGLE_KEYS: List<String> by lazy {
+        (listOf(KEY_MASTER, KEY_DOCUMENTS, KEY_WEB_ACCESS) + CATALOG.map { prefKey(it.id) }).distinct()
+    }
+
+    private fun flagForKey(settings: SpokeToolSettings, key: String): Boolean = when (key) {
+        KEY_MASTER -> settings.master
+        KEY_CLOCK -> settings.clock
+        KEY_CALCULATOR -> settings.calculator
+        KEY_SEARCH_CHAT -> settings.searchChat
+        KEY_REMEMBER -> settings.remember
+        KEY_RECALL_ALL -> settings.recallAll
+        KEY_RECALL_ITEM -> settings.recallItem
+        KEY_FORGET -> settings.forget
+        KEY_ASK_USER -> settings.askUser
+        KEY_READ_CLIPBOARD -> settings.readClipboard
+        KEY_WRITE_CLIPBOARD -> settings.writeClipboard
+        KEY_LOCATION -> settings.location
+        KEY_DOCUMENTS -> settings.documents
+        KEY_WEB_ACCESS -> settings.webAccess
+        KEY_WEB_SEARCH -> settings.webSearch
+        KEY_OPEN_PAGE -> settings.openPage
+        KEY_VIEW_PAGE -> settings.viewPage
+        KEY_WEB_REQUEST -> settings.webRequest
+        KEY_GENERATE_IMAGE -> settings.generateImage
+        KEY_ASK_PICTURE -> settings.askPicture
+        KEY_RUN_JAVASCRIPT -> settings.runJavascript
+        KEY_RUN_PYTHON -> settings.runPython
+        KEY_LIST_FOLDER -> settings.listFolder
+        KEY_READ_FILE -> settings.readFile
+        KEY_SEARCH_FILES -> settings.searchFiles
+        KEY_WRITE_FILE -> settings.writeFile
+        KEY_EDIT_FILE -> settings.editFile
+        else -> false
+    }
 
     private fun syncCategories(settings: SpokeToolSettings): SpokeToolSettings = settings.copy(
         categoryWorkspace = categoryOn(settings, ToolboxCategory.WORKSPACE),
@@ -758,26 +933,27 @@ internal object SpokeTools {
         localModel: Boolean = false,
         documentsInChat: Boolean = false,
     ): List<SpokeTool> {
-        if (!templateSupportsTools || !settings.master) return emptyList()
+        if (!templateSupportsTools || !isMasterActive(settings, localModel)) return emptyList()
         val enabled = CATALOG.filter { tool ->
             val category = toolboxCategory(tool.id)
             if (category != null && !categoryOn(settings, category)) return@filter false
             if (factsInPrompt && (tool.id == SpokeToolId.RECALL_ALL || tool.id == SpokeToolId.RECALL_ITEM)) {
                 return@filter false
             }
+            val modeActive = savedMode(settings, tool.id).isActive(localModel)
             when (tool.id) {
-                SpokeToolId.GENERATE_IMAGE -> settings.generateImage && pictures.imageModelInstalled
+                SpokeToolId.GENERATE_IMAGE -> modeActive && pictures.imageModelInstalled
                 SpokeToolId.ASK_PICTURE ->
-                    settings.askPicture && !pictures.centerSeesImages && pictures.visionModelSelected
+                    modeActive && !pictures.centerSeesImages && pictures.visionModelSelected
                 SpokeToolId.VIEW_PAGE,
                 SpokeToolId.SCROLL_PAGE,
                 SpokeToolId.CLICK_PAGE,
                 SpokeToolId.TYPE_PAGE,
-                -> settings.webAccess && settings.viewPage && pictures.centerSeesImages && !localModel
+                -> isWebAccessActive(settings, localModel) && modeActive && pictures.centerSeesImages && !localModel
                 SpokeToolId.READ_DOCUMENT,
                 SpokeToolId.SEARCH_DOCUMENT,
-                -> settings.documents && documentsInChat
-                else -> enabled(settings, tool.id)
+                -> isDocumentsActive(settings, localModel) && documentsInChat
+                else -> enabledForModel(settings, tool.id, localModel)
             }
         }
         return dietCode(enabled, contextTokens, localModel)
@@ -849,6 +1025,9 @@ internal object SpokeTools {
         }
         if (tool.needsWorkspace && settings.workspaceUri.isBlank()) return null
         if (tool.documentReader && !documentsInChat) return null
+        if (localModel && isApiScopedFor(settings, tool)) {
+            return SchemaDelivery.OMITTED
+        }
         val included = offered(
             settings,
             templateSupportsTools = true,
@@ -876,6 +1055,18 @@ internal object SpokeTools {
             "This model is not offered this tool for the current chat. The switch stays where you set it."
     }
 
+    private fun isApiScopedFor(settings: SpokeToolSettings, tool: SpokeTool): Boolean {
+        val isWebTool = tool.leavesPhone ||
+            tool.id == SpokeToolId.SEARCH_PAGE ||
+            tool.id == SpokeToolId.READ_PAGE ||
+            tool.id == SpokeToolId.SCROLL_PAGE ||
+            tool.id == SpokeToolId.CLICK_PAGE ||
+            tool.id == SpokeToolId.TYPE_PAGE
+        return masterMode(settings) == ApiScopeToggle.API ||
+            (isWebTool && webAccessMode(settings) == ApiScopeToggle.API) ||
+            savedMode(settings, tool.id) == ApiScopeToggle.API
+    }
+
     /**
      * Why an omitted tool is left out, in the words the info dialog shows in amber.
      * Null when this tool is not omitted for context.
@@ -887,6 +1078,9 @@ internal object SpokeTools {
         contextTokens: Int = 0,
         localModel: Boolean = false,
     ): String? {
+        if (localModel && isApiScopedFor(settings, tool)) {
+            return "Set to API only. Offered on Web API models and omitted on on-device models."
+        }
         if (factsInPrompt && (tool.id == SpokeToolId.RECALL_ALL || tool.id == SpokeToolId.RECALL_ITEM)) {
             return "Your saved facts are short enough to include with every message, so this model already has them and does not need to look them up. Remember can still save a new fact, and Forget can still delete one. If the list grows too long to include, Recall all and Recall item are offered again."
         }
@@ -986,6 +1180,9 @@ internal object SpokeTools {
         CATALOG.any { it.functionName == functionName && it.leavesPhone }
 
     fun withEnabled(settings: SpokeToolSettings, id: SpokeToolId, enabled: Boolean): SpokeToolSettings =
+        withMode(settings, id, ApiScopeToggle.fromBoolean(enabled))
+
+    private fun withEnabledFlag(settings: SpokeToolSettings, id: SpokeToolId, enabled: Boolean): SpokeToolSettings =
         when (id) {
             SpokeToolId.CLOCK -> settings.copy(clock = enabled)
             SpokeToolId.CALCULATOR -> settings.copy(calculator = enabled)
@@ -1020,82 +1217,73 @@ internal object SpokeTools {
             SpokeToolId.EDIT_FILE -> settings.copy(editFile = enabled)
         }
 
-    fun read(prefs: SharedPreferences): SpokeToolSettings = normalize(
-        SpokeToolSettings(
-            master = prefs.getBoolean(KEY_MASTER, false),
-            maxRounds = prefs.getInt(KEY_MAX_ROUNDS, DEFAULT_MAX_ROUNDS),
-            clock = prefs.getBoolean(KEY_CLOCK, true),
-            calculator = prefs.getBoolean(KEY_CALCULATOR, true),
-            searchChat = prefs.getBoolean(KEY_SEARCH_CHAT, true),
-            remember = prefs.getBoolean(KEY_REMEMBER, false),
-            recallAll = prefs.getBoolean(KEY_RECALL_ALL, false),
-            recallItem = prefs.getBoolean(KEY_RECALL_ITEM, false),
-            forget = prefs.getBoolean(KEY_FORGET, false),
-            askUser = prefs.getBoolean(KEY_ASK_USER, false),
-            readClipboard = prefs.getBoolean(KEY_READ_CLIPBOARD, false),
-            writeClipboard = prefs.getBoolean(KEY_WRITE_CLIPBOARD, false),
-            location = prefs.getBoolean(KEY_LOCATION, false),
-            documents = prefs.getBoolean(KEY_DOCUMENTS, false),
-            webAccess = prefs.getBoolean(KEY_WEB_ACCESS, false),
-            webAccessExplained = prefs.getBoolean(KEY_WEB_ACCESS_EXPLAINED, false),
-            webSearch = prefs.getBoolean(KEY_WEB_SEARCH, false),
-            openPage = prefs.getBoolean(KEY_OPEN_PAGE, false),
-            viewPage = prefs.getBoolean(KEY_VIEW_PAGE, false),
-            webRequest = prefs.getBoolean(KEY_WEB_REQUEST, false),
-            generateImage = prefs.getBoolean(KEY_GENERATE_IMAGE, false),
-            askPicture = prefs.getBoolean(KEY_ASK_PICTURE, false),
-            workspaceUri = prefs.getString(KEY_WORKSPACE_URI, "").orEmpty(),
-            workspaceName = prefs.getString(KEY_WORKSPACE_NAME, "").orEmpty(),
-            listFolder = prefs.getBoolean(KEY_LIST_FOLDER, false),
-            readFile = prefs.getBoolean(KEY_READ_FILE, false),
-            searchFiles = prefs.getBoolean(KEY_SEARCH_FILES, false),
-            writeFile = prefs.getBoolean(KEY_WRITE_FILE, false),
-            editFile = prefs.getBoolean(KEY_EDIT_FILE, false),
-            runJavascript = prefs.getBoolean(KEY_RUN_JAVASCRIPT, false),
-            runPython = prefs.getBoolean(KEY_RUN_PYTHON, false),
-            categoryWorkspace = prefs.getBoolean(KEY_CATEGORY_WORKSPACE, false),
-            categoryWeb = prefs.getBoolean(KEY_CATEGORY_WEB, false),
-            categoryCode = prefs.getBoolean(KEY_CATEGORY_CODE, false),
-        ),
-    )
+    private fun defaultOn(key: String): Boolean =
+        key == KEY_CLOCK || key == KEY_CALCULATOR || key == KEY_SEARCH_CHAT
+
+    fun read(prefs: SharedPreferences): SpokeToolSettings {
+        val modes = LinkedHashMap<String, ApiScopeToggle>(TOGGLE_KEYS.size)
+        val apiOnly = LinkedHashSet<String>()
+        for (key in TOGGLE_KEYS) {
+            val mode = EndpointTogglePrefs.readApiScope(prefs, key, defaultOn(key))
+            modes[key] = mode
+            if (mode == ApiScopeToggle.API) apiOnly.add(key)
+        }
+        fun on(key: String): Boolean = modes[key]?.isEnabled() ?: defaultOn(key)
+        return normalize(
+            SpokeToolSettings(
+                master = on(KEY_MASTER),
+                maxRounds = prefs.getInt(KEY_MAX_ROUNDS, DEFAULT_MAX_ROUNDS),
+                clock = on(KEY_CLOCK),
+                calculator = on(KEY_CALCULATOR),
+                searchChat = on(KEY_SEARCH_CHAT),
+                remember = on(KEY_REMEMBER),
+                recallAll = on(KEY_RECALL_ALL),
+                recallItem = on(KEY_RECALL_ITEM),
+                forget = on(KEY_FORGET),
+                askUser = on(KEY_ASK_USER),
+                readClipboard = on(KEY_READ_CLIPBOARD),
+                writeClipboard = on(KEY_WRITE_CLIPBOARD),
+                location = on(KEY_LOCATION),
+                documents = on(KEY_DOCUMENTS),
+                webAccess = on(KEY_WEB_ACCESS),
+                webAccessExplained = prefs.getBoolean(KEY_WEB_ACCESS_EXPLAINED, false),
+                webSearch = on(KEY_WEB_SEARCH),
+                openPage = on(KEY_OPEN_PAGE),
+                viewPage = on(KEY_VIEW_PAGE),
+                webRequest = on(KEY_WEB_REQUEST),
+                generateImage = on(KEY_GENERATE_IMAGE),
+                askPicture = on(KEY_ASK_PICTURE),
+                workspaceUri = prefs.getString(KEY_WORKSPACE_URI, "").orEmpty(),
+                workspaceName = prefs.getString(KEY_WORKSPACE_NAME, "").orEmpty(),
+                listFolder = on(KEY_LIST_FOLDER),
+                readFile = on(KEY_READ_FILE),
+                searchFiles = on(KEY_SEARCH_FILES),
+                writeFile = on(KEY_WRITE_FILE),
+                editFile = on(KEY_EDIT_FILE),
+                runJavascript = on(KEY_RUN_JAVASCRIPT),
+                runPython = on(KEY_RUN_PYTHON),
+                categoryWorkspace = prefs.getBoolean(KEY_CATEGORY_WORKSPACE, false),
+                categoryWeb = prefs.getBoolean(KEY_CATEGORY_WEB, false),
+                categoryCode = prefs.getBoolean(KEY_CATEGORY_CODE, false),
+                apiOnlyKeys = apiOnly,
+            ),
+        )
+    }
 
     fun write(prefs: SharedPreferences, settings: SpokeToolSettings) {
         val next = normalize(settings)
-        prefs.edit()
-            .putBoolean(KEY_MASTER, next.master)
+        val editor = prefs.edit()
             .putInt(KEY_MAX_ROUNDS, next.maxRounds)
-            .putBoolean(KEY_CLOCK, next.clock)
-            .putBoolean(KEY_CALCULATOR, next.calculator)
-            .putBoolean(KEY_SEARCH_CHAT, next.searchChat)
-            .putBoolean(KEY_REMEMBER, next.remember)
-            .putBoolean(KEY_RECALL_ALL, next.recallAll)
-            .putBoolean(KEY_RECALL_ITEM, next.recallItem)
-            .putBoolean(KEY_FORGET, next.forget)
-            .putBoolean(KEY_ASK_USER, next.askUser)
-            .putBoolean(KEY_READ_CLIPBOARD, next.readClipboard)
-            .putBoolean(KEY_WRITE_CLIPBOARD, next.writeClipboard)
-            .putBoolean(KEY_LOCATION, next.location)
-            .putBoolean(KEY_DOCUMENTS, next.documents)
-            .putBoolean(KEY_WEB_ACCESS, next.webAccess)
             .putBoolean(KEY_WEB_ACCESS_EXPLAINED, next.webAccessExplained)
-            .putBoolean(KEY_WEB_SEARCH, next.webSearch)
-            .putBoolean(KEY_OPEN_PAGE, next.openPage)
-            .putBoolean(KEY_VIEW_PAGE, next.viewPage)
-            .putBoolean(KEY_WEB_REQUEST, next.webRequest)
-            .putBoolean(KEY_GENERATE_IMAGE, next.generateImage)
-            .putBoolean(KEY_ASK_PICTURE, next.askPicture)
             .putString(KEY_WORKSPACE_URI, next.workspaceUri)
             .putString(KEY_WORKSPACE_NAME, next.workspaceName)
-            .putBoolean(KEY_LIST_FOLDER, next.listFolder)
-            .putBoolean(KEY_READ_FILE, next.readFile)
-            .putBoolean(KEY_SEARCH_FILES, next.searchFiles)
-            .putBoolean(KEY_WRITE_FILE, next.writeFile)
-            .putBoolean(KEY_EDIT_FILE, next.editFile)
-            .putBoolean(KEY_RUN_JAVASCRIPT, next.runJavascript)
-            .putBoolean(KEY_RUN_PYTHON, next.runPython)
             .putBoolean(KEY_CATEGORY_WORKSPACE, next.categoryWorkspace)
             .putBoolean(KEY_CATEGORY_WEB, next.categoryWeb)
             .putBoolean(KEY_CATEGORY_CODE, next.categoryCode)
-            .apply()
+        for (key in TOGGLE_KEYS) {
+            val mode = modeForFlag(flagForKey(next, key), key, next.apiOnlyKeys)
+            EndpointTogglePrefs.writeApiScope(editor, key, mode)
+        }
+        editor.apply()
     }
 }

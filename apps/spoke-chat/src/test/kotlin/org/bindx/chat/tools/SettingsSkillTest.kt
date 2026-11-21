@@ -772,4 +772,43 @@ class SettingsSkillTest {
         val bad = SettingsSkill.run("""{"action":"write","setting":"verbose_transcript","value":"api"}""", port)
         assertTrue(bad.error)
     }
+
+    @Test
+    fun apiScopeToolsSettingsReadAndWriteOffOnApiWithGatingPreserved() = runBlocking {
+        val prefs = FakeSharedPreferences()
+        var webPrompts = 0
+        val port = PrefsSpokeSettingsPort(
+            prefs = prefs,
+            confirmWebAccess = {
+                webPrompts++
+                true
+            },
+        )
+
+        val masterApi = SettingsSkill.run("""{"action":"write","setting":"tools_master","value":"api"}""", port)
+        assertFalse(masterApi.error)
+        assertEquals("api", JSONObject(masterApi.text).getString("value"))
+
+        val calcApi = SettingsSkill.run("""{"action":"write","setting":"calculator","value":"API"}""", port)
+        assertFalse(calcApi.error)
+        assertEquals("api", JSONObject(calcApi.text).getString("value"))
+
+        val webApi = SettingsSkill.run("""{"action":"write","setting":"web_access","value":"api"}""", port)
+        assertFalse(webApi.error)
+        assertEquals("api", JSONObject(webApi.text).getString("value"))
+        assertEquals(1, webPrompts)
+
+        val tools = SpokeTools.read(prefs)
+        assertEquals(ApiScopeToggle.API, SpokeTools.masterMode(tools))
+        assertEquals(ApiScopeToggle.API, SpokeTools.savedMode(tools, SpokeToolId.CALCULATOR))
+        assertEquals(ApiScopeToggle.API, SpokeTools.webAccessMode(tools))
+
+        val readAll = JSONObject(SettingsSkill.run("""{"action":"read"}""", port).text)
+        assertEquals("api", readAll.getString("tools_master"))
+        assertEquals("api", readAll.getString("calculator"))
+        assertEquals("api", readAll.getString("web_access"))
+
+        val bad = SettingsSkill.run("""{"action":"write","setting":"calculator","value":"local"}""", port)
+        assertTrue(bad.error)
+    }
 }

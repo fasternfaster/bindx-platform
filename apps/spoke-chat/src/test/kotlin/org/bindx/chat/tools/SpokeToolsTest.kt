@@ -469,6 +469,78 @@ class ClockLineTest {
         val offered = SpokeTools.offered(SpokeToolSettings(master = true), templateSupportsTools = true)
         assertTrue(offered.any { it.functionName == "clock" })
     }
+
+    @Test
+    fun apiScopedMasterGatesAndToolsAreOmittedOnLocalAndOfferedOnWebApi() {
+        // 1. Individual tool set to API
+        val calcApi = SpokeTools.withMode(
+            SpokeToolSettings(master = true),
+            SpokeToolId.CALCULATOR,
+            ApiScopeToggle.API,
+        )
+        assertEquals(
+            listOf("clock", "search_chat"),
+            SpokeTools.offered(calcApi, templateSupportsTools = true, localModel = true).map { it.functionName },
+        )
+        assertEquals(
+            listOf("clock", "calculator", "search_chat"),
+            SpokeTools.offered(calcApi, templateSupportsTools = true, localModel = false).map { it.functionName },
+        )
+        assertEquals(
+            SchemaDelivery.OMITTED,
+            SpokeTools.contextDelivery(
+                SpokeTools.CALCULATOR,
+                calcApi,
+                templateSupportsTools = true,
+                localModel = true,
+                modelLoaded = true,
+            ),
+        )
+
+        // 2. Python set to API lets Calculator stay on local while offering Python on Web API
+        val pythonApi = SpokeTools.withMode(
+            SpokeToolSettings(master = true),
+            SpokeToolId.RUN_PYTHON,
+            ApiScopeToggle.API,
+        )
+        val localWithPythonApi = SpokeTools.offered(
+            pythonApi,
+            templateSupportsTools = true,
+            contextTokens = 32_768,
+            localModel = true,
+        ).map { it.functionName }
+        assertTrue("calculator" in localWithPythonApi)
+        assertFalse("run_python" in localWithPythonApi)
+        val cloudWithPythonApi = SpokeTools.offered(
+            pythonApi,
+            templateSupportsTools = true,
+            contextTokens = 32_768,
+            localModel = false,
+        ).map { it.functionName }
+        assertTrue("run_python" in cloudWithPythonApi)
+
+        // 3. Web access gate set to API omits web tools on local even if individual switch is ON
+        val webGateApi = SpokeTools.withWebAccessMode(
+            SpokeToolSettings(master = true, webSearch = true),
+            ApiScopeToggle.API,
+        )
+        assertFalse(
+            SpokeTools.offered(webGateApi, templateSupportsTools = true, localModel = true)
+                .any { it.functionName == "web_search" },
+        )
+        assertTrue(
+            SpokeTools.offered(webGateApi, templateSupportsTools = true, localModel = false)
+                .any { it.functionName == "web_search" },
+        )
+
+        // 4. Master toggle set to API omits all built-ins on local and offers on Web API
+        val masterApi = SpokeTools.withMasterMode(SpokeToolSettings(), ApiScopeToggle.API)
+        assertTrue(SpokeTools.offered(masterApi, templateSupportsTools = true, localModel = true).isEmpty())
+        assertEquals(
+            listOf("clock", "calculator", "search_chat"),
+            SpokeTools.offered(masterApi, templateSupportsTools = true, localModel = false).map { it.functionName },
+        )
+    }
 }
 
 class CalculatorToolTest {

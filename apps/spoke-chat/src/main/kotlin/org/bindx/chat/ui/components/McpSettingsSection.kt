@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.mcp.McpAddressPolicy
 import org.bindx.chat.tools.mcp.McpBoundTool
 import org.bindx.chat.tools.mcp.McpConnectionStatus
@@ -76,6 +77,9 @@ internal fun McpSettingsSection(
     onDisconnectServer: (String) -> Unit,
     onToggleTool: (String, String, Boolean) -> Unit,
     onToggleAllTools: (String, Boolean) -> Unit = { _, _ -> },
+    hasWebApiEndpoints: Boolean = false,
+    onToggleToolMode: (String, String, ApiScopeToggle) -> Unit = { s, t, m -> onToggleTool(s, t, m.isEnabled()) },
+    onToggleAllToolsMode: (String, ApiScopeToggle) -> Unit = { s, m -> onToggleAllTools(s, m.isEnabled()) },
 ) {
     var editorState by remember { mutableStateOf<McpEditorState?>(null) }
     var pendingDelete by remember { mutableStateOf<McpServerConfig?>(null) }
@@ -132,15 +136,16 @@ internal fun McpSettingsSection(
                     state = states[server.id] ?: McpServerState(),
                     webAccess = webAccess,
                     toolsSupported = toolsSupported,
+                    hasWebApiEndpoints = hasWebApiEndpoints,
                     onConnect = { onConnectServer(server.id) },
                     onDisconnect = { onDisconnectServer(server.id) },
                     onEdit = { editorState = McpEditorState.Edit(server) },
                     onRemove = { pendingDelete = server },
-                    onToggleTool = { remoteName, enabled ->
-                        onToggleTool(server.id, remoteName, enabled)
+                    onToggleToolMode = { remoteName, mode ->
+                        onToggleToolMode(server.id, remoteName, mode)
                     },
-                    onToggleAllTools = { enabled ->
-                        onToggleAllTools(server.id, enabled)
+                    onToggleAllToolsMode = { mode ->
+                        onToggleAllToolsMode(server.id, mode)
                     },
                     onShowToolInfo = { tool -> infoTool = tool },
                 )
@@ -242,12 +247,13 @@ private fun McpServerCard(
     state: McpServerState,
     webAccess: Boolean,
     toolsSupported: Boolean,
+    hasWebApiEndpoints: Boolean,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onEdit: () -> Unit,
     onRemove: () -> Unit,
-    onToggleTool: (String, Boolean) -> Unit,
-    onToggleAllTools: (Boolean) -> Unit,
+    onToggleToolMode: (String, ApiScopeToggle) -> Unit,
+    onToggleAllToolsMode: (ApiScopeToggle) -> Unit,
     onShowToolInfo: (McpBoundTool) -> Unit,
 ) {
     val requiresWebAccess = McpAddressPolicy.validate(server.url).getOrNull()?.requiresWebAccess == true
@@ -314,7 +320,11 @@ private fun McpServerCard(
             }
             if (isConnected && state.tools.isNotEmpty()) {
                 val enabledCount = state.tools.count { it.remoteName in server.enabledTools }
-                val allEnabled = enabledCount == state.tools.size
+                val allMode = when {
+                    state.tools.all { server.toolMode(it.remoteName) == ApiScopeToggle.API } -> ApiScopeToggle.API
+                    state.tools.all { it.remoteName in server.enabledTools } -> ApiScopeToggle.ON
+                    else -> ApiScopeToggle.OFF
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -326,9 +336,10 @@ private fun McpServerCard(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                     )
-                    CompactSwitch(
-                        checked = allEnabled,
-                        onCheckedChange = onToggleAllTools,
+                    ApiScopeSwitch(
+                        value = allMode,
+                        onValueChange = onToggleAllToolsMode,
+                        showThreeState = hasWebApiEndpoints,
                         enabled = toolsSupported,
                     )
                 }
@@ -388,9 +399,10 @@ private fun McpServerCard(
                             state.tools.forEach { tool ->
                                 McpToolRow(
                                     tool = tool,
-                                    checked = tool.remoteName in server.enabledTools,
+                                    mode = server.toolMode(tool.remoteName),
+                                    showThreeState = hasWebApiEndpoints,
                                     enabled = toolsSupported,
-                                    onCheckedChange = { enabled -> onToggleTool(tool.remoteName, enabled) },
+                                    onModeChange = { mode -> onToggleToolMode(tool.remoteName, mode) },
                                     onInfo = { onShowToolInfo(tool) },
                                 )
                             }
@@ -446,9 +458,10 @@ private fun McpStatusPill(status: McpConnectionStatus) {
 @Composable
 private fun McpToolRow(
     tool: McpBoundTool,
-    checked: Boolean,
+    mode: ApiScopeToggle,
+    showThreeState: Boolean,
     enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    onModeChange: (ApiScopeToggle) -> Unit,
     onInfo: () -> Unit,
 ) {
     val label = "${tool.remoteName} · ${tool.serverName}"
@@ -481,9 +494,10 @@ private fun McpToolRow(
             }
         }
         Spacer(modifier = Modifier.width(8.dp))
-        CompactSwitch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
+        ApiScopeSwitch(
+            value = mode,
+            onValueChange = onModeChange,
+            showThreeState = showThreeState,
             enabled = enabled,
         )
     }
