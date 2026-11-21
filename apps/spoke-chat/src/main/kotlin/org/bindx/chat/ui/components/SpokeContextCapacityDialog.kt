@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.ExpandLess
@@ -55,6 +54,7 @@ import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.parseExactInt
 import org.bindx.runtime.common.ui.peakRamEstimate
 import org.bindx.runtime.common.ui.rememberCommonExactEntry
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import org.bindx.runtime.common.usesLinearContextSlider
 import org.bindx.runtime.engine.LoadAccelerator
 import org.bindx.runtime.engine.MemoryBudget
@@ -212,28 +212,48 @@ fun SpokeContextCapacityDialog(
                 .fillMaxWidth(0.94f)
                 .heightIn(max = dialogMaxHeight),
         ) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(scrollState)
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+            val activeTuning = if (state.showAdjustControls && adjustExpanded) tuning else null
+            val minTyped = (tuning?.typedMin ?: TEXT_CONTEXT_TYPED_MIN).coerceAtLeast(TEXT_CONTEXT_TYPED_MIN)
+            val maxTyped = (tuning?.typedMax ?: TEXT_CONTEXT_TYPED_MAX).coerceAtLeast(minTyped)
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, top = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Speed, contentDescription = null, tint = statusColor, modifier = Modifier.size(24.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Context Capacity", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 18.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Speed, contentDescription = null, tint = statusColor, modifier = Modifier.size(24.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Context Capacity", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 18.sp)
+                        }
+                        TextButton(onClick = onDismiss) {
+                            Text("Close", color = Color(0xFF80D8FF), fontWeight = FontWeight.SemiBold)
+                        }
                     }
-                    TextButton(onClick = onDismiss) {
-                        Text("Close", color = Color(0xFF80D8FF), fontWeight = FontWeight.SemiBold)
-                    }
+
+                    HorizontalDivider(color = Color(0xFF333333))
                 }
 
-                HorizontalDivider(color = Color(0xFF333333))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScrollWithIndicator(scrollState)
+                        .padding(
+                            start = 20.dp,
+                            end = 20.dp,
+                            top = 12.dp,
+                            bottom = if (activeTuning != null) 12.dp else 20.dp,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
 
                 Text(
                     text = "Used: $usedTokens / ${state.displayWindow} tokens (${state.percentUsed}%)",
@@ -359,8 +379,6 @@ fun SpokeContextCapacityDialog(
                             }
 
                             else -> {
-                                val minTyped = tuning.typedMin.coerceAtLeast(TEXT_CONTEXT_TYPED_MIN)
-                                val maxTyped = tuning.typedMax.coerceAtLeast(minTyped)
                                 fun applyTyped(raw: String?) {
                                     if (raw == null) return
                                     parseExactInt(raw, minTyped, maxTyped)?.let { editedContext = it }
@@ -464,31 +482,37 @@ fun SpokeContextCapacityDialog(
                                         )
                                     }
                                 }
-
-                                Button(
-                                    onClick = {
-                                        val pendingTyped = exactEntry.finish()
-                                        if (pendingTyped != null) {
-                                            parseExactInt(pendingTyped, minTyped, maxTyped)?.let {
-                                                editedContext = it
-                                            }
-                                        }
-                                        onSaveTuning(editedContext, if (tuning.supportsGrow && !tuning.isCloud) editedGrow else false)
-                                    },
-                                    enabled = !isSavingTuning,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF00E676),
-                                        contentColor = Color.Black,
-                                    ),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        if (isSavingTuning) "Saving..." else "Save",
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
                             }
                         }
+                    }
+                }
+                }
+
+                if (activeTuning != null) {
+                    HorizontalDivider(color = Color(0xFF333333))
+                    Button(
+                        onClick = {
+                            val pendingTyped = exactEntry.finish()
+                            if (pendingTyped != null) {
+                                parseExactInt(pendingTyped, minTyped, maxTyped)?.let {
+                                    editedContext = it
+                                }
+                            }
+                            onSaveTuning(editedContext, if (activeTuning.supportsGrow && !activeTuning.isCloud) editedGrow else false)
+                        },
+                        enabled = !isSavingTuning,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF00E676),
+                            contentColor = Color.Black,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                    ) {
+                        Text(
+                            if (isSavingTuning) "Saving..." else "Save",
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 }
             }
