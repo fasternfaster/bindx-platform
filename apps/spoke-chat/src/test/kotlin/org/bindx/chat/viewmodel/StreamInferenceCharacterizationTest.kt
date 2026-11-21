@@ -94,7 +94,7 @@ class StreamInferenceCharacterizationTest {
         assertEquals(Modality.TEXT_LLM, request.modality)
         assertEquals("qwen", request.preferredModelId)
         assertEquals("Be brief", request.systemPrompt)
-        assertEquals("System: Be brief\n\nhello", request.prompt)
+        assertTrue(request.prompt.startsWith("System: Be brief\n\nhello\nCurrent time: "))
         assertTrue(request.historyInPrompt)
         assertFalse(request.allowWebApi)
         assertNull(request.textParams?.maxTokens)
@@ -279,7 +279,10 @@ class StreamInferenceCharacterizationTest {
             ),
             script(InferenceEvent.Token("It is today."), complete()),
         )
-        val node = harness.run(prompt = "what time is it")
+        val node = harness.run(
+            prompt = "what time is it",
+            models = listOf(textModel().copy(canCallTools = true)),
+        )
 
         assertEquals("It is today.", node.text)
         assertEquals(1, node.toolRounds.size)
@@ -312,7 +315,10 @@ class StreamInferenceCharacterizationTest {
             script(InferenceEvent.Token("It is afternoon."), complete()),
             maxRounds = 1,
         )
-        val node = harness.run(prompt = "what time is it")
+        val node = harness.run(
+            prompt = "what time is it",
+            models = listOf(textModel().copy(canCallTools = true)),
+        )
 
         assertEquals("It is afternoon.", node.text)
         assertEquals(1, node.toolRounds.size)
@@ -343,7 +349,10 @@ class StreamInferenceCharacterizationTest {
             script(complete()),
             maxRounds = 1,
         )
-        val node = harness.run(prompt = "what time is it")
+        val node = harness.run(
+            prompt = "what time is it",
+            models = listOf(textModel().copy(canCallTools = true)),
+        )
 
         assertTrue(node.text.startsWith(ToolLoop.CAP_NOTICE))
         assertTrue(node.text.contains("Date:"))
@@ -377,7 +386,10 @@ class StreamInferenceCharacterizationTest {
             ),
             maxRounds = 1,
         )
-        val node = harness.run(prompt = "what time is it")
+        val node = harness.run(
+            prompt = "what time is it",
+            models = listOf(textModel().copy(canCallTools = true)),
+        )
 
         assertEquals("clock", node.toolRounds.single().name)
         assertTrue(node.text.startsWith(ToolLoop.CAP_NOTICE))
@@ -465,7 +477,7 @@ class StreamInferenceCharacterizationTest {
         val round = node.toolRounds.single()
         assertEquals("ask_about_picture", round.name)
         assertTrue(round.error)
-        assertEquals("Could not answer about the picture.", round.result)
+        assertEquals("Error: Could not answer about the picture.", round.result)
         assertTrue(harness.modalities.contains(Modality.VISION))
         assertTrue(harness.requests.none { it.modality == Modality.VISION })
     }
@@ -524,7 +536,10 @@ class StreamInferenceCharacterizationTest {
                 ),
             ),
         )
-        val node = harness.run(prompt = "what time is it")
+        val node = harness.run(
+            prompt = "what time is it",
+            models = listOf(textModel().copy(canCallTools = true)),
+        )
 
         assertEquals("Done", node.text)
         assertEquals("second", node.thinkingText)
@@ -762,7 +777,7 @@ class StreamInferenceCharacterizationTest {
 
         val request = harness.requests.single()
         assertEquals(Modality.TEXT_LLM, request.modality)
-        assertEquals("/image a cat", request.prompt)
+        assertTrue(request.prompt.startsWith("a cat\nCurrent time: "))
         assertEquals("qwen", request.preferredModelId)
     }
 

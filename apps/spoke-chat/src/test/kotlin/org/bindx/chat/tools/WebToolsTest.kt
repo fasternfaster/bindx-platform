@@ -1152,6 +1152,87 @@ class WebToolsTest {
         assertEquals(1, text.lines().count { it.contains("id=42") })
     }
 
+    @Test
+    fun openPageFallsBackOn403AndExtractsRenderedHtml() {
+        val primary = ScriptHop { WebHopResult(status = 403, contentType = "text/html", body = "<h1>Access Denied</h1>") }
+        val fallback = ScriptHop {
+            WebHopResult(
+                status = 200,
+                contentType = "text/html",
+                body = "<html><head><title>Tesla</title></head><body><main><p>Model Y and Model 3 electric vehicles.</p></main></body></html>",
+            )
+        }
+        val ran = WebTools.openPage(
+            "https://www.tesla.com/",
+            primary,
+            cancelled = { false },
+            fallback = fallback,
+        )
+        assertFalse(ran.error)
+        assertEquals(1, primary.calls.size)
+        assertEquals(1, fallback.calls.size)
+        assertFalse(fallback.calls.single().filterPage)
+        assertTrue(ran.text.contains("Model Y and Model 3 electric vehicles."))
+    }
+
+    @Test
+    fun openPageFallsBackOnJsShellAndChallenge() {
+        val shellHop = ScriptHop {
+            WebHopResult(
+                status = 200,
+                contentType = "text/html",
+                body = "<html><body><div id=\"root\"></div><noscript>Enable JavaScript</noscript></body></html>",
+            )
+        }
+        val challengeHop = ScriptHop {
+            WebHopResult(
+                status = 200,
+                contentType = "text/html",
+                body = "<html><head><title>Just a moment...</title></head><body><div class=\"cf-turnstile\"></div></body></html>",
+            )
+        }
+        val rendered = ScriptHop {
+            WebHopResult(
+                status = 200,
+                contentType = "text/html",
+                body = "<html><head><title>Hydrated</title></head><body><main><p>Rendered by WebView.</p></main></body></html>",
+            )
+        }
+        val fromShell = WebTools.openPage("https://spa.example/", shellHop, cancelled = { false }, fallback = rendered)
+        val fromChallenge = WebTools.openPage("https://cf.example/", challengeHop, cancelled = { false }, fallback = rendered)
+        assertTrue(fromShell.text.contains("Rendered by WebView."))
+        assertTrue(fromChallenge.text.contains("Rendered by WebView."))
+        assertEquals(2, rendered.calls.size)
+    }
+
+    @Test
+    fun openPageSkipsFallbackWhenPrimarySucceedsAndKeepsPrimaryRefusalOnFallbackFailure() {
+        val okPrimary = ScriptHop {
+            WebHopResult(
+                status = 200,
+                contentType = "text/html",
+                body = "<html><head><title>Static</title></head><body><main><p>${"Readable article text. ".repeat(12)}</p></main></body></html>",
+            )
+        }
+        val unusedFallback = ScriptHop { error("Fallback should not run on normal HTML") }
+        val ok = WebTools.openPage("https://static.example/", okPrimary, cancelled = { false }, fallback = unusedFallback)
+        assertTrue(ok.text.contains("Readable article text."))
+        assertEquals(0, unusedFallback.calls.size)
+
+        val blockedPrimary = ScriptHop {
+            WebHopResult(status = 403, contentType = "text/html", body = "<html><head><title>Denied</title></head></html>")
+        }
+        val failingFallback = ScriptHop { WebHopResult(failure = "The page timed out.") }
+        val blocked = WebTools.openPage(
+            "https://blocked.example/",
+            blockedPrimary,
+            cancelled = { false },
+            fallback = failingFallback,
+        )
+        assertFalse(blocked.error)
+        assertTrue(blocked.text.contains("status: blocked"))
+    }
+
     private class ChunkStream(private val data: ByteArray, private val chunk: Int) : InputStream() {
         private var at = 0
         override fun read(): Int = if (at >= data.size) -1 else data[at++].toInt() and 0xFF

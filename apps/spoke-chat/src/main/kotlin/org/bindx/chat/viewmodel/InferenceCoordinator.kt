@@ -53,6 +53,7 @@ import org.bindx.chat.tools.ToolRound
 import org.bindx.chat.tools.ToolRun
 import org.bindx.chat.tools.ToolTurnContext
 import org.bindx.chat.tools.TurnSecurityState
+import org.bindx.chat.tools.WebViewHop
 import org.bindx.chat.tools.WorkspaceEntry
 import org.bindx.chat.tools.WorkspacePlan
 import org.bindx.chat.tools.WorkspaceProposal
@@ -503,6 +504,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                                             ToolTurnContext(
                                                                 turns = ChatSearch.earlierTurns(conversationTree, stream.aiNode.id),
                                                                 facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
+                                                                webFallback = WebViewHop(context),
                                                                 cancelled = { !isActive },
                                                                 workspace = openWorkspace(),
                                                                 sandbox = IsolatedCodeSandbox(context),

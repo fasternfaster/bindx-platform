@@ -778,7 +778,21 @@ internal object PageText {
 
 internal object WebTools {
     const val SEARCH_URL = "https://html.duckduckgo.com/html/"
-    const val USER_AGENT = "BindXSpoke/1.0"
+    const val USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+    val NAVIGATION_HEADERS = mapOf(
+        "User-Agent" to USER_AGENT,
+        "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+        "Accept-Language" to "en-US,en;q=0.9",
+        "Sec-CH-UA" to "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
+        "Sec-CH-UA-Mobile" to "?1",
+        "Sec-CH-UA-Platform" to "\"Android\"",
+        "Sec-Fetch-Dest" to "document",
+        "Sec-Fetch-Mode" to "navigate",
+        "Sec-Fetch-Site" to "none",
+        "Sec-Fetch-User" to "?1",
+        "Upgrade-Insecure-Requests" to "1",
+    )
     const val RESULT_CAP = 12_000
     /** First-section character ceiling. Web request keeps [RESULT_CAP]. */
     const val PAGE_CAP = 4_000
@@ -825,7 +839,7 @@ internal object WebTools {
             WebCall(
                 method = "GET",
                 url = url,
-                headers = mapOf("Accept" to "text/html", "User-Agent" to USER_AGENT),
+                headers = NAVIGATION_HEADERS,
                 cancelled = cancelled,
             ),
             hop,
@@ -845,6 +859,7 @@ internal object WebTools {
         chatId: String = "",
         now: ZonedDateTime = ZonedDateTime.now(),
         contextTokens: Int = 0,
+        fallback: WebHop? = null,
     ): ToolRun {
         val raw = urlOf(arguments) ?: return ToolRun("Say which address to open.", error = true)
         val refusal = WebAddress.refusal(raw)
@@ -860,7 +875,7 @@ internal object WebTools {
         val page = if (cached != null) {
             cached
         } else {
-            when (val downloaded = download(requested, hop, cancelled, pages, chatId, now)) {
+            when (val downloaded = download(requested, hop, fallback, cancelled, pages, chatId, now)) {
                 is FetchedPage.Stop -> return downloaded.run
                 is FetchedPage.Ready -> downloaded.page
             }
@@ -1021,7 +1036,7 @@ internal object WebTools {
     private fun readCall(url: String, cancelled: () -> Boolean): WebCall = WebCall(
         method = "GET",
         url = url,
-        headers = mapOf("Accept" to "text/html, text/plain", "User-Agent" to USER_AGENT),
+        headers = NAVIGATION_HEADERS,
         cancelled = cancelled,
     )
 
@@ -1096,16 +1111,38 @@ internal object WebTools {
         return !body.contains('\u0000')
     }
 
+    private fun needsFallback(fetched: WebFetched, read: PageRead?): Boolean {
+        if (fetched.status == 401 || fetched.status == 403 || fetched.status == 429) return true
+        if (fetched.status == 503 && isHtml(fetched.contentType, fetched.body)) return true
+        return read != null && (read.kind == PageKind.SHELL || read.kind == PageKind.CHALLENGE)
+    }
+
     private fun download(
         requested: String,
         hop: WebHop,
+        fallback: WebHop?,
         cancelled: () -> Boolean,
         pages: PageCache?,
         chatId: String,
         now: ZonedDateTime,
     ): FetchedPage {
-        val fetched = WebExchange.execute(readCall(requested, cancelled).copy(filterPage = true), hop)
-        if (fetched.failure != null) return FetchedPage.Stop(ToolRun(fetched.failure, error = true))
+        val primary = WebExchange.execute(readCall(requested, cancelled).copy(filterPage = true), hop)
+        if (primary.failure != null) return FetchedPage.Stop(ToolRun(primary.failure, error = true))
+        val primaryUrl = PageCache.normalize(primary.url.ifBlank { requested })
+        val primaryRead = if (
+            primary.status in 200..299 && !storeRaw(primary.contentType) && isHtml(primary.contentType, primary.body)
+        ) {
+            PageText.read(primary.body, primaryUrl, primary.strippedScriptBytes)
+        } else {
+            null
+        }
+        val second = if (fallback != null && needsFallback(primary, primaryRead)) {
+            WebExchange.execute(readCall(primaryUrl, cancelled).copy(filterPage = false), fallback)
+                .takeIf { it.failure == null }
+        } else {
+            null
+        }
+        val fetched = second ?: primary
         val finalUrl = PageCache.normalize(fetched.url.ifBlank { requested })
         if (fetched.status == 401 || fetched.status == 403 || fetched.status == 429) {
             val meta = if (isHtml(fetched.contentType, fetched.body)) PageText.meta(fetched.body, finalUrl) else PageMeta()
@@ -1122,7 +1159,11 @@ internal object WebTools {
         val text = if (storeRaw(fetched.contentType)) {
             fetched.body.trim()
         } else if (isHtml(fetched.contentType, fetched.body)) {
-            val read = PageText.read(fetched.body, finalUrl, fetched.strippedScriptBytes)
+            val read = if (second == null && primaryRead != null) {
+                primaryRead
+            } else {
+                PageText.read(fetched.body, finalUrl, fetched.strippedScriptBytes)
+            }
             when (read.kind) {
                 PageKind.SHELL -> return FetchedPage.Stop(ToolRun(refusal("requires_js", shellDetail(finalUrl), read.meta), error = false))
                 PageKind.CHALLENGE -> {

@@ -48,6 +48,7 @@ internal data class ToolTurnContext(
     val turns: List<ChatSearch.Turn> = emptyList(),
     val facts: RememberedFacts? = null,
     val web: WebHop = HttpWebHop,
+    val webFallback: WebHop? = null,
     val cancelled: () -> Boolean = { false },
     val workspace: WorkspaceEntry? = null,
     val sandbox: CodeSandbox = CodeEngines,
@@ -145,6 +146,7 @@ internal object SpokeToolRunner {
                 chatId = context.chatId,
                 now = context.now,
                 contextTokens = context.contextTokens,
+                fallback = context.webFallback,
             )
             SpokeTools.SEARCH_PAGE.functionName -> WebTools.searchPage(
                 arguments,
