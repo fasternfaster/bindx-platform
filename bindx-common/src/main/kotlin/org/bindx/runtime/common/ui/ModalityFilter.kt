@@ -353,11 +353,15 @@ enum class ModelOriginCycle(val label: String) {
     API_UP("API up"),
     ;
 
-    fun next(): ModelOriginCycle = when (this) {
-        ALL -> LOCAL
-        LOCAL -> API
-        API -> API_UP
-        API_UP -> ALL
+    fun next(apiOnly: Boolean = false): ModelOriginCycle = if (apiOnly) {
+        if (this == API) API_UP else API
+    } else {
+        when (this) {
+            ALL -> LOCAL
+            LOCAL -> API
+            API -> API_UP
+            API_UP -> ALL
+        }
     }
 }
 
@@ -609,7 +613,8 @@ class ModalityListState(
     sortAscending: Boolean = true,
     activeChips: List<ModelFilterChip> = emptyList(),
     nameQuery: String = "",
-    origin: ModelOriginCycle = ModelOriginCycle.ALL,
+    val apiOnly: Boolean = false,
+    origin: ModelOriginCycle = if (apiOnly) ModelOriginCycle.API else ModelOriginCycle.ALL,
 ) {
     var filter by mutableStateOf(filter)
     var sort by mutableStateOf(sort)
@@ -620,11 +625,11 @@ class ModalityListState(
     /** `All`, `Local`, `API`, or `API up`. [resetFilters] does not change this. */
     var origin by mutableStateOf(origin)
 
-    /** True when the cycle is not `All`, so the heading and summary use `N of M`. */
-    fun isOriginNarrowed(): Boolean = origin != ModelOriginCycle.ALL
+    /** True when the cycle is narrowed beyond its default (`API` when [apiOnly], otherwise `All`). */
+    fun isOriginNarrowed(): Boolean = if (apiOnly) origin != ModelOriginCycle.API else origin != ModelOriginCycle.ALL
 
     fun cycleOrigin() {
-        origin = origin.next()
+        origin = origin.next(apiOnly)
     }
 
     /** Chips the user added on top of locked ([ModalityFilterBar] `required`) chips; AND-ed together. */
@@ -756,6 +761,7 @@ class ModalityListState(
                     state.activeChips.joinToString(";") { c -> "${c.category.name}|${c.id}|${c.label}|${c.color.value}" },
                     state.nameQuery,
                     state.origin.name,
+                    state.apiOnly.toString(),
                 )
             },
             restore = { saved ->
@@ -771,6 +777,15 @@ class ModalityListState(
                             null
                         }
                     }
+                val restoredApiOnly = saved.getOrNull(8)?.toBooleanStrictOrNull() ?: false
+                val restoredOrigin = saved.getOrNull(7)?.let { name ->
+                    runCatching { ModelOriginCycle.valueOf(name) }.getOrNull()
+                }
+                val normalizedOrigin = if (restoredApiOnly) {
+                    if (restoredOrigin == ModelOriginCycle.API_UP) ModelOriginCycle.API_UP else ModelOriginCycle.API
+                } else {
+                    restoredOrigin ?: ModelOriginCycle.ALL
+                }
                 ModalityListState(
                     filter = ModalityFilter.valueOf(saved[0]),
                     sort = ModelSort.valueOf(saved[1]),
@@ -781,9 +796,8 @@ class ModalityListState(
                     sortAscending = saved.getOrNull(4)?.toBooleanStrictOrNull() ?: true,
                     activeChips = restoredChips,
                     nameQuery = saved.getOrNull(6).orEmpty(),
-                    origin = saved.getOrNull(7)?.let { name ->
-                        runCatching { ModelOriginCycle.valueOf(name) }.getOrDefault(ModelOriginCycle.ALL)
-                    } ?: ModelOriginCycle.ALL,
+                    apiOnly = restoredApiOnly,
+                    origin = normalizedOrigin,
                 )
             },
         )
@@ -797,7 +811,10 @@ class ModalityListState(
 fun lockedBarChips(available: List<ModalityFilter>, required: Set<ModalityFilter>): List<ModalityFilter> = ModalityFilter.entries.filter { it != ModalityFilter.ALL && (it in required || it in available) }
 
 @Composable
-fun rememberModalityListState(): ModalityListState = rememberSaveable(saver = ModalityListState.Saver) { ModalityListState(ModalityFilter.ALL, ModelSort.MODALITY) }
+fun rememberModalityListState(apiOnly: Boolean = false): ModalityListState =
+    rememberSaveable(apiOnly, saver = ModalityListState.Saver) {
+        ModalityListState(ModalityFilter.ALL, ModelSort.MODALITY, apiOnly = apiOnly)
+    }
 
 /**
  * Hierarchical filter & sort bar shared across BindX Service, Model Manager, and Spoke Chat (`AST-05.3`).
@@ -862,8 +879,12 @@ fun ModalityFilterBar(
 
 /** Origin cycle control. The visible label is [ModelOriginCycle.label]. */
 @Composable
-fun ModelOriginCycleButton(cycle: ModelOriginCycle, onCycle: () -> Unit) {
-    val narrowed = cycle != ModelOriginCycle.ALL
+fun ModelOriginCycleButton(
+    cycle: ModelOriginCycle,
+    onCycle: () -> Unit,
+    apiOnly: Boolean = false,
+) {
+    val narrowed = if (apiOnly) cycle != ModelOriginCycle.API else cycle != ModelOriginCycle.ALL
     FilterPill(
         label = cycle.label,
         color = if (narrowed) Color(0xFF80D8FF) else Color(0xFFB0BEC5),
@@ -995,7 +1016,11 @@ private fun FilterSortRow(
                     onClick = { showFilterMenu = true },
                 )
                 if (showOrigin) {
-                    ModelOriginCycleButton(cycle = state.origin, onCycle = { state.cycleOrigin() })
+                    ModelOriginCycleButton(
+                        cycle = state.origin,
+                        onCycle = { state.cycleOrigin() },
+                        apiOnly = state.apiOnly,
+                    )
                 }
                 lockedModalityChips.forEach { lockedChip ->
                     FilterPill(

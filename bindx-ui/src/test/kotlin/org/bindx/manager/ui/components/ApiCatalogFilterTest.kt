@@ -56,17 +56,17 @@ class ApiCatalogFilterTest {
         val state = ModalityListState(sort = ModelSort.NAME)
         assertEquals(
             listOf("Claude", "GPT-4o mini", "Llama 3"),
-            names(filterApiCatalog(all, state, ::liveness) { it }),
+            names(filterApiCatalog(all, state, ::liveness, endpointNameOf = { it })),
         )
         state.origin = ModelOriginCycle.LOCAL
-        assertEquals(emptyList<String>(), names(filterApiCatalog(all, state, ::liveness) { it }))
+        assertEquals(emptyList<String>(), names(filterApiCatalog(all, state, ::liveness, endpointNameOf = { it })))
         state.origin = ModelOriginCycle.API
         assertEquals(
             listOf("Claude", "GPT-4o mini", "Llama 3"),
-            names(filterApiCatalog(all, state, ::liveness) { it }),
+            names(filterApiCatalog(all, state, ::liveness, endpointNameOf = { it })),
         )
         state.origin = ModelOriginCycle.API_UP
-        assertEquals(listOf("GPT-4o mini"), names(filterApiCatalog(all, state, ::liveness) { it }))
+        assertEquals(listOf("GPT-4o mini"), names(filterApiCatalog(all, state, ::liveness, endpointNameOf = { it })))
     }
 
     @Test
@@ -74,12 +74,12 @@ class ApiCatalogFilterTest {
         val state = ModalityListState(sort = ModelSort.NAME)
         state.origin = ModelOriginCycle.API
         state.nameQuery = "gpt-4o"
-        assertEquals(listOf("GPT-4o mini"), names(filterApiCatalog(all, state, ::liveness) { it }))
+        assertEquals(listOf("GPT-4o mini"), names(filterApiCatalog(all, state, ::liveness, endpointNameOf = { it })))
         state.nameQuery = "claude"
         state.toggleChip(ModelFilterChip.fromModality(ModalityFilter.VISION))
-        assertEquals(listOf("Claude"), names(filterApiCatalog(all, state, ::liveness) { it }))
+        assertEquals(listOf("Claude"), names(filterApiCatalog(all, state, ::liveness, endpointNameOf = { it })))
         state.origin = ModelOriginCycle.API_UP
-        assertEquals(emptyList<String>(), names(filterApiCatalog(all, state, ::liveness) { it }))
+        assertEquals(emptyList<String>(), names(filterApiCatalog(all, state, ::liveness, endpointNameOf = { it })))
         state.resetFilters()
         assertEquals("claude", state.nameQuery)
         assertEquals(ModelOriginCycle.API_UP, state.origin)

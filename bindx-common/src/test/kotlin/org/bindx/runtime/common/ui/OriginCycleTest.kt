@@ -113,4 +113,26 @@ class OriginCycleTest {
         assertEquals("API Models(1 of 3)", formatModelListCount("API Models", 3, 1, originNarrowed = true))
         assertEquals("1 of 3", formatFilterButtonSummary(3, 1, originNarrowed = true))
     }
+
+    @Test
+    fun apiOnlyCyclesBetweenApiAndApiUp() {
+        val state = ModalityListState(sort = ModelSort.NAME, apiOnly = true)
+        assertEquals(ModelOriginCycle.API, state.origin)
+        assertFalse(state.isOriginNarrowed())
+
+        val rows = listOf(
+            row("Up", web = true, connected = true),
+            row("Down", web = true, connected = false),
+        )
+        assertEquals(listOf("Down", "Up"), filterAndSortModels(items = rows, state = state, keys = { it }).map { it.name })
+
+        state.cycleOrigin()
+        assertEquals(ModelOriginCycle.API_UP, state.origin)
+        assertTrue(state.isOriginNarrowed())
+        assertEquals(listOf("Up"), filterAndSortModels(items = rows, state = state, keys = { it }).map { it.name })
+
+        state.cycleOrigin()
+        assertEquals(ModelOriginCycle.API, state.origin)
+        assertFalse(state.isOriginNarrowed())
+    }
 }

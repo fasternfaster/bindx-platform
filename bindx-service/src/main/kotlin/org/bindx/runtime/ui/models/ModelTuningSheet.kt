@@ -503,15 +503,6 @@ fun ModelTuningSheet(
                     },
                 )
 
-                if (favoriteTags.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    ModelFavoriteStarButton(
-                        filled = favoriteChecked.isNotEmpty(),
-                        onClick = onFavoriteClick,
-                        label = "Set favorite",
-                    )
-                }
-
                 Spacer(modifier = Modifier.height(10.dp))
                 HorizontalDivider(color = Color(0xFF333333))
                 Spacer(modifier = Modifier.height(12.dp))

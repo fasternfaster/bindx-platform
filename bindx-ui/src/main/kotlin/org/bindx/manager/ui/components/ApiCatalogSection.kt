@@ -45,7 +45,7 @@ fun ApiCatalogSection(
     daemonModels: List<DiscoveredModel> = emptyList(),
 ) {
     val listState = rememberLazyListState()
-    val filterState = rememberModalityListState()
+    val filterState = rememberModalityListState(apiOnly = true)
     val endpointMap = remember(endpoints) { endpoints.associateBy { it.id } }
     var livenessMap by remember { mutableStateOf<Map<String, EndpointLiveness>>(emptyMap()) }
     val livenessOf: (String) -> EndpointLiveness? = { id ->
