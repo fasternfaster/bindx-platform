@@ -203,7 +203,7 @@ internal class InferenceStream(
         }
         val store = documentStore()
         val documentsInChat = DocumentPrompt.idsIn(conversationTree).any { store.exists(it) }
-        val skillTools = SpokeSkills.offeredTools(skills, masterActive)
+        val skillTools = SpokeSkills.offeredTools(skills, masterActive && SpokeSkills.readMaster(prefs))
         offeredTools = ToolSupport.toolsForTurn(
             model,
             settings,

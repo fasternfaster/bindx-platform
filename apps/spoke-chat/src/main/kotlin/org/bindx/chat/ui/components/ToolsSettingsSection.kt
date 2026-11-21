@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -68,6 +69,7 @@ import org.bindx.chat.tools.SpokeTool
 import org.bindx.chat.tools.SpokeToolId
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
+import org.bindx.chat.tools.ToolTokenEstimator
 import org.bindx.chat.tools.mcp.McpServerConfig
 import org.bindx.chat.tools.mcp.McpServerState
 import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
@@ -179,6 +181,9 @@ internal fun ToolsSettingsSection(
 
     val allExpanded = generalExpanded && memoryExpanded && workspaceExpanded && webAccessExpanded
 
+    val totalToolsCost = remember(settings, mcpServers, mcpStates) {
+        ToolTokenEstimator.totalEnabledToolsCost(settings, mcpServers, mcpStates)
+    }
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -188,13 +193,27 @@ internal fun ToolsSettingsSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                "Tools",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
+            Row(
                 modifier = Modifier.weight(1f),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Tools",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                )
+                InfoIcon(
+                    contentDescription = "About tools",
+                    onClick = { showInfo("Tools", ToolTokenEstimator.TOOLS_MASTER_INFO, null) },
+                )
+                Text(
+                    text = ToolTokenEstimator.formatTokens(totalToolsCost.tokens),
+                    color = if (settings.master && totalToolsCost.tokens > 0) Color(0xFF90CAF9) else Color(0xFF9E9E9E),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                )
+            }
             ApiScopeSwitch(
                 value = SpokeTools.masterMode(settings),
                 onValueChange = { onSettingsChange(SpokeTools.withMasterMode(settings, it)) },
@@ -263,11 +282,16 @@ internal fun ToolsSettingsSection(
         }
 
         val generalOnCount = generalTools.count { SpokeTools.enabled(settings, it.id) } + if (settings.documents) 1 else 0
+        val generalCost = remember(settings, generalTools) {
+            ToolTokenEstimator.sectionEnabledCost(settings, generalTools, includeDocuments = true)
+        }
         CollapsibleSettingsSection(
             title = "General",
             expanded = generalExpanded,
             onToggle = { generalExpanded = !generalExpanded },
             summary = "$generalOnCount/${generalTools.size + 1} on",
+            costSummary = ToolTokenEstimator.formatSectionCost(generalCost),
+            onInfo = { showInfo("General tools", ToolTokenEstimator.GENERAL_SECTION_INFO, null) },
         ) {
             generalTools.forEach { tool ->
                 CatalogToolRow(
@@ -330,11 +354,16 @@ internal fun ToolsSettingsSection(
         }
 
         val memoryOnCount = memoryTools.count { SpokeTools.enabled(settings, it.id) }
+        val memoryCost = remember(settings, memoryTools) {
+            ToolTokenEstimator.sectionEnabledCost(settings, memoryTools)
+        }
         CollapsibleSettingsSection(
             title = "Memory",
             expanded = memoryExpanded,
             onToggle = { memoryExpanded = !memoryExpanded },
             summary = "$memoryOnCount/${memoryTools.size} on",
+            costSummary = ToolTokenEstimator.formatSectionCost(memoryCost),
+            onInfo = { showInfo("Memory tools", ToolTokenEstimator.MEMORY_SECTION_INFO, null) },
         ) {
             memoryTools.forEach { tool ->
                 CatalogToolRow(
@@ -366,11 +395,16 @@ internal fun ToolsSettingsSection(
         } else {
             "$workspaceOnCount/${workspaceTools.size} on"
         }
+        val workspaceCost = remember(settings, workspaceTools) {
+            ToolTokenEstimator.sectionEnabledCost(settings, workspaceTools, requireWorkspace = true)
+        }
         CollapsibleSettingsSection(
             title = "Workspace",
             expanded = workspaceExpanded,
             onToggle = { workspaceExpanded = !workspaceExpanded },
             summary = workspaceSummary,
+            costSummary = ToolTokenEstimator.formatSectionCost(workspaceCost),
+            onInfo = { showInfo("Workspace tools", ToolTokenEstimator.WORKSPACE_SECTION_INFO, null) },
         ) {
             WorkspaceRow(
                 path = workspaceFolderPath(settings),
@@ -402,11 +436,16 @@ internal fun ToolsSettingsSection(
 
         val webOnCount = webTools.count { SpokeTools.saved(settings, it.id) }
         val webSummary = if (!settings.webAccess) "Off" else "$webOnCount/${webTools.size} on"
+        val webCost = remember(settings, webTools) {
+            ToolTokenEstimator.sectionEnabledCost(settings, webTools, requireWebAccess = true)
+        }
         CollapsibleSettingsSection(
             title = "Web Access",
             expanded = webAccessExpanded,
             onToggle = { webAccessExpanded = !webAccessExpanded },
             summary = webSummary,
+            costSummary = ToolTokenEstimator.formatSectionCost(webCost),
+            onInfo = { showInfo("Web access tools", ToolTokenEstimator.WEB_SECTION_INFO, null) },
         ) {
             WebAccessRow(
                 mode = SpokeTools.webAccessMode(settings),
@@ -747,22 +786,34 @@ private fun DocumentsRow(
     onInfo: () -> Unit,
     contextMark: String? = null,
 ) {
+    val costText = remember { ToolTokenEstimator.formatTokens(ToolTokenEstimator.documentsToolCost().tokens) }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        InfoLabel("Documents", "About documents", onInfo)
-        if (contextMark != null) {
-            IconButton(onClick = onInfo, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    Icons.Filled.Warning,
-                    contentDescription = contextMark,
-                    tint = Color(0xFFFFB74D),
-                    modifier = Modifier.size(18.dp),
-                )
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            InfoLabel("Documents", "About documents", onInfo, modifier = Modifier.weight(1f, fill = false))
+            if (contextMark != null) {
+                IconButton(onClick = onInfo, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.Filled.Warning,
+                        contentDescription = contextMark,
+                        tint = Color(0xFFFFB74D),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
-        Spacer(modifier = Modifier.weight(1f))
+        Text(
+            text = costText,
+            color = Color(0xFF9E9E9E),
+            fontSize = 11.sp,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp),
+        )
         ApiScopeSwitch(
             value = mode,
             onValueChange = onModeChange,
@@ -787,34 +838,48 @@ private fun ToolRow(
     contextMark: String? = null,
     onEditFacts: (() -> Unit)? = null,
 ) {
+    val costText = remember(tool.id) {
+        ToolTokenEstimator.formatTokens(ToolTokenEstimator.settingsToolCost(tool.id).tokens)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = if (indent) 24.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        InfoLabel(tool.title, "About ${tool.title}", onInfo)
-        if (contextMark != null) {
-            IconButton(onClick = onInfo, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    Icons.Filled.Warning,
-                    contentDescription = contextMark,
-                    tint = Color(0xFFFFB74D),
-                    modifier = Modifier.size(18.dp),
-                )
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            InfoLabel(tool.title, "About ${tool.title}", onInfo, modifier = Modifier.weight(1f, fill = false))
+            if (contextMark != null) {
+                IconButton(onClick = onInfo, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.Filled.Warning,
+                        contentDescription = contextMark,
+                        tint = Color(0xFFFFB74D),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            if (onEditFacts != null) {
+                IconButton(onClick = onEditFacts, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.Filled.Edit,
+                        contentDescription = "Edit remembered facts",
+                        tint = Color(0xFF64B5F6),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
-        if (onEditFacts != null) {
-            IconButton(onClick = onEditFacts, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    Icons.Filled.Edit,
-                    contentDescription = "Edit remembered facts",
-                    tint = Color(0xFF64B5F6),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-        Spacer(modifier = Modifier.weight(1f))
+        Text(
+            text = costText,
+            color = Color(0xFF9E9E9E),
+            fontSize = 11.sp,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp),
+        )
         ApiScopeSwitch(
             value = mode,
             onValueChange = onModeChange,
@@ -965,14 +1030,25 @@ private fun FactsEditorScreen(
 }
 
 @Composable
-private fun InfoLabel(text: String, contentDescription: String, onInfo: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun InfoLabel(
+    text: String,
+    contentDescription: String,
+    onInfo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             text,
             color = Color.White,
             fontWeight = FontWeight.Medium,
             fontSize = 14.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier
+                .weight(1f, fill = false)
                 .clickable(onClick = onInfo)
                 .padding(vertical = 8.dp),
         )

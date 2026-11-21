@@ -40,6 +40,7 @@ internal object SpokeSkills {
     const val SETTINGS_SKILL_BODY =
         "Reads and writes Spoke Chat settings only. Turning on Web access, location, or workspace folder always asks for user confirmation."
     const val PREFS_KEY_SKILLS = "spoke_skills_json"
+    const val PREFS_KEY_SKILLS_MASTER = "spoke_skills_master"
     const val PREFS_KEY_SEED_VERSION = "spoke_skills_seed_version"
     const val CURRENT_SEED_VERSION = 3
 
@@ -121,6 +122,15 @@ internal object SpokeSkills {
         }
         persistSeed(prefs, seeded)
         return seeded
+    }
+
+    /** Reads whether the top-level Skills master switch is enabled (default true). */
+    fun readMaster(prefs: SharedPreferences): Boolean =
+        runCatching { prefs.getBoolean(PREFS_KEY_SKILLS_MASTER, true) }.getOrDefault(true)
+
+    /** Persists the top-level Skills master switch to [prefs]. */
+    fun writeMaster(prefs: SharedPreferences, enabled: Boolean) {
+        prefs.edit().putBoolean(PREFS_KEY_SKILLS_MASTER, enabled).apply()
     }
 
     /** Persists [skills] to [prefs] and marks the skill seed version at least [CURRENT_SEED_VERSION]. */
@@ -223,25 +233,30 @@ internal object SpokeSkills {
     fun removeSkill(current: List<SpokeSkill>, id: String): List<SpokeSkill> =
         current.filterNot { it.id == id }
 
+    /** Converts one [SpokeSkill] to its [DynamicTool] schema representation. */
+    fun toOfferedTool(skill: SpokeSkill): DynamicTool? {
+        val fn = skill.functionName.trim()
+        if (fn.isEmpty()) return null
+        val parametersJson = if (skill.kind == SkillKind.SETTINGS) {
+            SETTINGS_PARAMETERS_JSON
+        } else {
+            NO_ARG_PARAMETERS_JSON
+        }
+        return DynamicTool(
+            functionName = fn,
+            title = skill.name.ifBlank { fn },
+            modelDescription = skill.description.ifBlank { skill.name.ifBlank { fn } },
+            parametersJson = parametersJson,
+            leavesPhone = false,
+        )
+    }
+
     /** Maps enabled skills into tool schemas when [masterEnabled] is true. */
     fun offeredTools(skills: List<SpokeSkill>, masterEnabled: Boolean): List<DynamicTool> {
         if (!masterEnabled) return emptyList()
         return skills.mapNotNull { skill ->
             if (!skill.enabled) return@mapNotNull null
-            val fn = skill.functionName.trim()
-            if (fn.isEmpty()) return@mapNotNull null
-            val parametersJson = if (skill.kind == SkillKind.SETTINGS) {
-                SETTINGS_PARAMETERS_JSON
-            } else {
-                NO_ARG_PARAMETERS_JSON
-            }
-            DynamicTool(
-                functionName = fn,
-                title = skill.name.ifBlank { fn },
-                modelDescription = skill.description.ifBlank { skill.name.ifBlank { fn } },
-                parametersJson = parametersJson,
-                leavesPhone = false,
-            )
+            toOfferedTool(skill)
         }
     }
 

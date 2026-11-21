@@ -453,6 +453,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var toolSettings: SpokeToolSettings by mutableStateOf(SpokeToolSettings())
     var skills: List<SpokeSkill> by mutableStateOf(emptyList())
         private set
+    var skillsMaster: Boolean by mutableStateOf(true)
+        private set
     var mcpServers: List<McpServerConfig> by mutableStateOf(emptyList())
         private set
     var mcpStates: Map<String, McpServerState> by mutableStateOf(emptyMap())
@@ -501,7 +503,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 selectedToolFact(),
                 SpokeTools.anyToolEnabled(
                     toolSettings,
-                    SpokeSkills.offeredTools(skills, masterActive) + mcpTools,
+                    SpokeSkills.offeredTools(skills, masterActive && skillsMaster) + mcpTools,
                     localModel = isLocalModel,
                 ),
             )
@@ -667,6 +669,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         warnCloudSpeechFallback = privacyCoordinator.warnCloudSpeechFallback
         toolSettings = dropStaleWorkspace(SpokeTools.read(prefs))
         skills = SpokeSkills.read(prefs)
+        skillsMaster = SpokeSkills.readMaster(prefs)
         syncMcpSnapshot()
         reconnectSavedMcpServers()
         cachedContextWindow = selectedTextModelId?.let { prefs.getInt(contextWindowPrefKey(it), 0) } ?: 0
@@ -1562,6 +1565,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateSkillsMaster(enabled: Boolean) {
+        skillsMaster = enabled
+        SpokeSkills.writeMaster(prefs, enabled)
+    }
+
     fun toggleSkill(id: String, enabled: Boolean) {
         val next = SpokeSkills.toggleSkill(skills, id, enabled)
         SpokeSkills.write(prefs, next)
@@ -1816,6 +1824,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         refreshToolsSupported()
         refreshFactsInPrompt()
         skills = SpokeSkills.read(prefs)
+        skillsMaster = SpokeSkills.readMaster(prefs)
         syncMcpSnapshot()
         showSettingsSheet = true
     }

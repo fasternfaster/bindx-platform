@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,6 +51,7 @@ import androidx.compose.ui.window.DialogProperties
 import org.bindx.chat.tools.SkillKind
 import org.bindx.chat.tools.SpokeSkill
 import org.bindx.chat.tools.SpokeSkills
+import org.bindx.chat.tools.ToolTokenEstimator
 import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.rememberMultiLineEntry
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
@@ -70,6 +72,8 @@ private sealed interface SkillEditorState {
 @Composable
 internal fun SkillsSettingsSection(
     skills: List<SpokeSkill>,
+    skillsMaster: Boolean = true,
+    onSkillsMasterChange: (Boolean) -> Unit = {},
     toolsMasterOn: Boolean,
     onToggleSkill: (String, Boolean) -> Unit,
     onAddSkill: (String, String, String, String?) -> Result<SpokeSkill>,
@@ -81,6 +85,7 @@ internal fun SkillsSettingsSection(
     var viewingSkill by remember { mutableStateOf<SpokeSkill?>(null) }
     var pendingDelete by remember { mutableStateOf<SpokeSkill?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
+    var showSkillsInfo by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -136,6 +141,10 @@ internal fun SkillsSettingsSection(
         syncFromSafFolder(uri)
     }
 
+    val totalSkillsCost = remember(skills, skillsMaster) {
+        ToolTokenEstimator.totalEnabledSkillsCost(skills, skillsMaster)
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -145,11 +154,48 @@ internal fun SkillsSettingsSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Skills",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                )
+                IconButton(
+                    onClick = { showSkillsInfo = true },
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Info,
+                        contentDescription = "About skills",
+                        tint = Color(0xFF64B5F6),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Text(
+                    text = ToolTokenEstimator.formatTokens(totalSkillsCost.tokens),
+                    color = if (skillsMaster && totalSkillsCost.tokens > 0) Color(0xFF90CAF9) else Color(0xFF9E9E9E),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                )
+            }
+            CompactSwitch(
+                checked = skillsMaster,
+                onCheckedChange = onSkillsMasterChange,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                text = "Skills",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
+                text = "Skills run inside Spoke Chat through the tool loop when Tools are on.",
+                color = Color.Gray,
+                fontSize = 12.sp,
                 modifier = Modifier.weight(1f),
             )
             TextButton(
@@ -169,11 +215,6 @@ internal fun SkillsSettingsSection(
                 )
             }
         }
-        Text(
-            text = "Skills run inside Spoke Chat through the tool loop when Tools are on.",
-            color = Color.Gray,
-            fontSize = 12.sp,
-        )
         Surface(
             color = Color(0xFF1B1E23),
             shape = RoundedCornerShape(10.dp),
@@ -245,6 +286,20 @@ internal fun SkillsSettingsSection(
             ) {
                 Text(
                     text = "Turn on the Tools master switch on the Tools tab to offer skills in chat.",
+                    color = Color(0xFFFFB74D),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                )
+            }
+        } else if (!skillsMaster) {
+            Surface(
+                color = Color(0xFF282012),
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, Color(0x66FFB74D)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "Skills are turned off. Turn on the Skills switch above to offer enabled skills in chat.",
                     color = Color(0xFFFFB74D),
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -399,6 +454,26 @@ internal fun SkillsSettingsSection(
             },
         )
     }
+
+    if (showSkillsInfo) {
+        AlertDialog(
+            onDismissRequest = { showSkillsInfo = false },
+            containerColor = Color(0xFF2A2A2A),
+            title = { Text("Skills", color = Color.White, fontWeight = FontWeight.Medium) },
+            text = {
+                Text(
+                    text = ToolTokenEstimator.SKILLS_MASTER_INFO,
+                    color = Color(0xFFDDDDDD),
+                    fontSize = 14.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showSkillsInfo = false }) {
+                    Text("Close", color = Color(0xFF64B5F6))
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -409,6 +484,9 @@ private fun SkillRow(
     onEdit: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val costText = remember(skill.functionName, skill.name, skill.description, skill.kind) {
+        ToolTokenEstimator.formatTokens(ToolTokenEstimator.skillCost(skill).tokens)
+    }
     Surface(
         onClick = onView,
         color = Color(0xFF1B1E23),
@@ -424,22 +502,15 @@ private fun SkillRow(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
+                Text(
+                    text = skill.name,
+                    color = Color.White,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = skill.name,
-                        color = Color.White,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    SkillKindChip(skill.kind)
-                }
+                )
                 IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
                     Icon(
                         imageVector = Icons.Default.Edit,
@@ -458,6 +529,18 @@ private fun SkillRow(
                 }
                 Spacer(modifier = Modifier.width(4.dp))
                 CompactSwitch(checked = skill.enabled, onCheckedChange = onToggle)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SkillKindChip(skill.kind)
+                Text(
+                    text = costText,
+                    color = Color(0xFF90CAF9),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                )
             }
             if (skill.description.isNotBlank()) {
                 Text(

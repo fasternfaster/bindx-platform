@@ -1,0 +1,118 @@
+package org.bindx.chat.tools
+
+import org.bindx.chat.tools.mcp.McpBoundTool
+import org.bindx.chat.tools.mcp.McpConnectionStatus
+import org.bindx.chat.tools.mcp.McpServerConfig
+import org.bindx.chat.tools.mcp.McpServerState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ToolTokenEstimatorTest {
+    @Test
+    fun estimateTokensRoundsUpFourCharsPerToken() {
+        assertEquals(0, ToolTokenEstimator.estimateTokens(0))
+        assertEquals(0, ToolTokenEstimator.estimateTokens(-5))
+        assertEquals(1, ToolTokenEstimator.estimateTokens(1))
+        assertEquals(1, ToolTokenEstimator.estimateTokens(4))
+        assertEquals(2, ToolTokenEstimator.estimateTokens(5))
+        assertEquals(25, ToolTokenEstimator.estimateTokens(100))
+    }
+
+    @Test
+    fun bundledFollowerToolsAreIncludedInSettingsRowCosts() {
+        val docsSingle = ToolTokenEstimator.offeredToolCost(SpokeTools.READ_DOCUMENT).chars +
+            ToolTokenEstimator.offeredToolCost(SpokeTools.SEARCH_DOCUMENT).chars
+        assertEquals(docsSingle, ToolTokenEstimator.documentsToolCost().chars)
+        assertEquals(docsSingle, ToolTokenEstimator.settingsToolCost(SpokeToolId.READ_DOCUMENT).chars)
+
+        val openPageBundled = ToolTokenEstimator.offeredToolCost(SpokeTools.OPEN_PAGE).chars +
+            ToolTokenEstimator.offeredToolCost(SpokeTools.SEARCH_PAGE).chars +
+            ToolTokenEstimator.offeredToolCost(SpokeTools.READ_PAGE).chars
+        assertEquals(openPageBundled, ToolTokenEstimator.settingsToolCost(SpokeToolId.OPEN_PAGE).chars)
+
+        val viewPageBundled = ToolTokenEstimator.offeredToolCost(SpokeTools.VIEW_PAGE).chars +
+            ToolTokenEstimator.offeredToolCost(SpokeTools.SCROLL_PAGE).chars +
+            ToolTokenEstimator.offeredToolCost(SpokeTools.CLICK_PAGE).chars +
+            ToolTokenEstimator.offeredToolCost(SpokeTools.TYPE_PAGE).chars
+        assertEquals(viewPageBundled, ToolTokenEstimator.settingsToolCost(SpokeToolId.VIEW_PAGE).chars)
+    }
+
+    @Test
+    fun sectionAndTotalToolCostsReflectEnabledToolsMcpAndGates() {
+        val generalTools = listOf(SpokeTools.CLOCK, SpokeTools.CALCULATOR)
+        val settingsOff = SpokeToolSettings(master = false)
+        assertEquals(CostEstimate.ZERO, ToolTokenEstimator.totalEnabledToolsCost(settingsOff, emptyList(), emptyMap()))
+
+        val settingsOn = SpokeToolSettings(master = true, clock = true, calculator = false, searchChat = false, documents = true)
+        val generalCost = ToolTokenEstimator.sectionEnabledCost(settingsOn, generalTools, includeDocuments = true)
+        assertEquals(
+            ToolTokenEstimator.settingsToolCost(SpokeToolId.CLOCK).chars + ToolTokenEstimator.documentsToolCost().chars,
+            generalCost.chars,
+        )
+
+        val workspaceTools = listOf(SpokeTools.LIST_FOLDER)
+        val noFolder = settingsOn.copy(listFolder = true, workspaceUri = "")
+        assertEquals(
+            CostEstimate.ZERO,
+            ToolTokenEstimator.sectionEnabledCost(noFolder, workspaceTools, requireWorkspace = true),
+        )
+        val withFolder = noFolder.copy(workspaceUri = "content://tree/docs")
+        assertEquals(
+            ToolTokenEstimator.settingsToolCost(SpokeToolId.LIST_FOLDER).chars,
+            ToolTokenEstimator.sectionEnabledCost(withFolder, workspaceTools, requireWorkspace = true).chars,
+        )
+
+        val mcpTool = McpBoundTool(
+            serverId = "s1",
+            serverName = "Termux",
+            remoteName = "ping",
+            functionName = "mcp_termux_ping",
+            description = "Ping server",
+            inputSchemaJson = """{"type":"object","properties":{}}""",
+            leavesPhone = false,
+        )
+        val server = McpServerConfig(
+            id = "s1",
+            name = "Termux",
+            url = "http://127.0.0.1:8080/mcp",
+            enabledTools = setOf("ping"),
+        )
+        val connected = mapOf(
+            "s1" to McpServerState(status = McpConnectionStatus.CONNECTED, tools = listOf(mcpTool)),
+        )
+        val mcpCost = ToolTokenEstimator.mcpServerEnabledCost(server, connected.getValue("s1"))
+        assertEquals(ToolTokenEstimator.mcpToolCost("Termux", mcpTool), mcpCost)
+
+        val total = ToolTokenEstimator.totalEnabledToolsCost(settingsOn, listOf(server), connected)
+        assertEquals(generalCost.chars + mcpCost.chars, total.chars)
+        assertTrue(total.tokens > 0)
+    }
+
+    @Test
+    fun skillCostsAndMasterSwitchSumEnabledSkills() {
+        val guide = SpokeSkills.defaultGuideSkill()
+        val settingsSkill = SpokeSkills.defaultSettingsSkill()
+        assertTrue(ToolTokenEstimator.skillCost(guide).tokens > 0)
+        assertTrue(ToolTokenEstimator.skillCost(settingsSkill).tokens > ToolTokenEstimator.skillCost(guide).tokens)
+
+        val skills = listOf(guide, settingsSkill)
+        assertEquals(
+            ToolTokenEstimator.skillCost(guide),
+            ToolTokenEstimator.totalEnabledSkillsCost(skills, skillsMaster = true),
+        )
+        assertEquals(
+            CostEstimate.ZERO,
+            ToolTokenEstimator.totalEnabledSkillsCost(skills, skillsMaster = false),
+        )
+    }
+
+    @Test
+    fun formattingHelpersProduceCompactLabels() {
+        assertEquals("~42 tok", ToolTokenEstimator.formatTokens(42))
+        assertEquals("~1.2k tok", ToolTokenEstimator.formatTokens(1200))
+        assertEquals("400 ch", ToolTokenEstimator.formatChars(400))
+        assertEquals("1.5k ch", ToolTokenEstimator.formatChars(1500))
+        assertEquals("~100 tok · 400 ch", ToolTokenEstimator.formatSectionCost(CostEstimate(400, 100)))
+    }
+}

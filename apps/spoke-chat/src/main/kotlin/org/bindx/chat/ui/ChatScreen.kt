@@ -958,6 +958,8 @@ fun ChatScreen(
                         ),
                         documentsInChat = viewModel.chatHasCachedDocument(),
                         skills = viewModel.skills,
+                        skillsMaster = viewModel.skillsMaster,
+                        onSkillsMasterChange = { viewModel.updateSkillsMaster(it) },
                         onToggleSkill = { id, on -> viewModel.toggleSkill(id, on) },
                         onAddSkill = { n, d, b, f -> viewModel.addSkill(n, d, b, folderFileName = f) },
                         onEditSkill = { id, n, d, b, f -> viewModel.editSkill(id, n, d, b, folderFileName = f) },

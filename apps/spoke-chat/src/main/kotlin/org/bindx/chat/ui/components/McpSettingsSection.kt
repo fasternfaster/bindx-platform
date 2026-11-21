@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.tools.ApiScopeToggle
+import org.bindx.chat.tools.ToolTokenEstimator
 import org.bindx.chat.tools.mcp.McpAddressPolicy
 import org.bindx.chat.tools.mcp.McpBoundTool
 import org.bindx.chat.tools.mcp.McpConnectionStatus
@@ -320,6 +321,9 @@ private fun McpServerCard(
             }
             if (isConnected && state.tools.isNotEmpty()) {
                 val enabledCount = state.tools.count { it.remoteName in server.enabledTools }
+                val serverCost = remember(server, state) {
+                    ToolTokenEstimator.mcpServerEnabledCost(server, state)
+                }
                 val allMode = when {
                     state.tools.all { server.toolMode(it.remoteName) == ApiScopeToggle.API } -> ApiScopeToggle.API
                     state.tools.all { it.remoteName in server.enabledTools } -> ApiScopeToggle.ON
@@ -330,12 +334,19 @@ private fun McpServerCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = "All tools ($enabledCount/${state.tools.size})",
-                        color = Color(0xFFB0BEC5),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "All tools ($enabledCount/${state.tools.size})",
+                            color = Color(0xFFB0BEC5),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = ToolTokenEstimator.formatSectionCost(serverCost),
+                            color = if (serverCost.tokens > 0) Color(0xFF90CAF9) else Color(0xFF9E9E9E),
+                            fontSize = 11.sp,
+                        )
+                    }
                     ApiScopeSwitch(
                         value = allMode,
                         onValueChange = onToggleAllToolsMode,
@@ -465,6 +476,9 @@ private fun McpToolRow(
     onInfo: () -> Unit,
 ) {
     val label = "${tool.remoteName} · ${tool.serverName}"
+    val costText = remember(tool.serverName, tool.remoteName, tool.functionName, tool.description, tool.inputSchemaJson) {
+        ToolTokenEstimator.formatTokens(ToolTokenEstimator.mcpToolCost(tool.serverName, tool).tokens)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -493,7 +507,13 @@ private fun McpToolRow(
                 )
             }
         }
-        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = costText,
+            color = Color(0xFF9E9E9E),
+            fontSize = 11.sp,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp),
+        )
         ApiScopeSwitch(
             value = mode,
             onValueChange = onModeChange,

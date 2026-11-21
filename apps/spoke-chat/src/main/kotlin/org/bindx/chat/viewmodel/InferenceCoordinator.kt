@@ -210,6 +210,7 @@ open class InferenceCoordinator(internal val context: Context) {
         val pageCache = PageCache(context.filesDir)
         val toolSettings = SpokeTools.read(spokePrefs)
         val turnSkills = SpokeSkills.read(spokePrefs)
+        val skillsMaster = SpokeSkills.readMaster(spokePrefs)
         val effectivePrompt = buildFullContextPrompt(
             conversationTree,
             aiNodeId,
@@ -455,6 +456,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                             else -> {
                                                 val matchedSkill = if (
                                                     turnMasterActive &&
+                                                    skillsMaster &&
                                                     SpokeTools.byFunction(name) == null
                                                 ) {
                                                     SpokeSkills.findEnabledSkill(name, turnSkills)

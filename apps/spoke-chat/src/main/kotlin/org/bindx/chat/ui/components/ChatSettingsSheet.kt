@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
@@ -31,9 +32,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -118,6 +121,8 @@ internal fun ChatSettingsSheet(
     pictures: PictureAvailability = PictureAvailability(),
     documentsInChat: Boolean = false,
     skills: List<SpokeSkill> = emptyList(),
+    skillsMaster: Boolean = true,
+    onSkillsMasterChange: (Boolean) -> Unit = {},
     onToggleSkill: (String, Boolean) -> Unit = { _, _ -> },
     onAddSkill: (String, String, String, String?) -> Result<SpokeSkill> = { _, _, _, _ -> Result.failure(UnsupportedOperationException()) },
     onEditSkill: (String, String, String, String, String?) -> Result<SpokeSkill> = { _, _, _, _, _ -> Result.failure(UnsupportedOperationException()) },
@@ -266,6 +271,8 @@ internal fun ChatSettingsSheet(
                     )
                     else -> SkillsSettingsSection(
                         skills = skills,
+                        skillsMaster = skillsMaster,
+                        onSkillsMasterChange = onSkillsMasterChange,
                         toolsMasterOn = toolSettings.master,
                         onToggleSkill = onToggleSkill,
                         onAddSkill = onAddSkill,
@@ -645,6 +652,8 @@ internal fun CollapsibleSettingsSection(
     expanded: Boolean,
     onToggle: () -> Unit,
     summary: String? = null,
+    costSummary: String? = null,
+    onInfo: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -666,15 +675,38 @@ internal fun CollapsibleSettingsSection(
                     color = Color.White,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
-                    modifier = Modifier.weight(1f),
                 )
-                if (summary != null) {
-                    Text(
-                        text = summary,
-                        color = Color(0xFF9E9E9E),
-                        fontSize = 12.sp,
+                if (onInfo != null) {
+                    IconButton(onClick = onInfo, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            imageVector = Icons.Filled.Info,
+                            contentDescription = "About $title",
+                            tint = Color(0xFF64B5F6),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                if (summary != null || costSummary != null) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
                         modifier = Modifier.padding(end = 8.dp),
-                    )
+                    ) {
+                        if (summary != null) {
+                            Text(
+                                text = summary,
+                                color = Color(0xFF9E9E9E),
+                                fontSize = 12.sp,
+                            )
+                        }
+                        if (costSummary != null) {
+                            Text(
+                                text = costSummary,
+                                color = Color(0xFF90CAF9),
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
                 }
                 Icon(
                     imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
