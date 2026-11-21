@@ -69,6 +69,7 @@ import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
 import org.bindx.chat.tools.SpokeSkill
 import org.bindx.chat.tools.SpokeToolSettings
+import org.bindx.chat.tools.ToolTokenEstimator
 import org.bindx.chat.tools.mcp.McpServerConfig
 import org.bindx.chat.tools.mcp.McpServerState
 import org.bindx.chat.viewmodel.coordinators.PersonaPreset
@@ -145,6 +146,12 @@ internal fun ChatSettingsSheet(
     var tab by rememberSaveable { mutableStateOf(0) }
     val scroll = rememberScrollState()
     LaunchedEffect(tab) { scroll.scrollTo(0) }
+    val toolsBadgeCount = remember(toolSettings, mcpServers, mcpStates) {
+        ToolTokenEstimator.countEnabledTools(toolSettings, mcpServers, mcpStates)
+    }
+    val skillsBadgeCount = remember(skills, skillsMaster) {
+        ToolTokenEstimator.countEnabledSkills(skills, skillsMaster)
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
@@ -190,14 +197,40 @@ internal fun ChatSettingsSheet(
                 divider = { HorizontalDivider(color = Color(0xFF333333)) },
             ) {
                 SETTINGS_TABS.forEachIndexed { index, label ->
+                    val badgeCount = when (index) {
+                        2 -> toolsBadgeCount
+                        3 -> skillsBadgeCount
+                        else -> null
+                    }
                     Tab(
                         selected = tab == index,
                         onClick = { tab = index },
                         text = {
-                            Text(
-                                label,
-                                fontWeight = if (tab == index) FontWeight.SemiBold else FontWeight.Normal,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    label,
+                                    fontWeight = if (tab == index) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                )
+                                if (badgeCount != null) {
+                                    Surface(
+                                        color = if (badgeCount > 0) Color(0xFF16384A) else Color(0xFF24303A),
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) {
+                                        Text(
+                                            text = badgeCount.toString(),
+                                            color = if (badgeCount > 0) Color(0xFF80D8FF) else Color(0xFF9E9E9E),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
                         },
                         selectedContentColor = Color.White,
                         unselectedContentColor = Color(0xFF9E9E9E),

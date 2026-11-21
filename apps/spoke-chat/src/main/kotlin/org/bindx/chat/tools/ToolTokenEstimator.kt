@@ -190,4 +190,30 @@ internal object ToolTokenEstimator {
 
     fun formatSectionCost(cost: CostEstimate): String =
         "${formatTokens(cost.tokens)} · ${formatChars(cost.chars)}"
+
+    /** Counts all currently enabled built-in and connected MCP tools (`SPOKE-20.2`). */
+    fun countEnabledTools(
+        settings: SpokeToolSettings,
+        mcpServers: List<McpServerConfig>,
+        mcpStates: Map<String, McpServerState>,
+    ): Int {
+        if (!settings.master) return 0
+        var count = SpokeTools.CATALOG.count {
+            it.inSettings && !it.documentReader && SpokeTools.enabled(settings, it.id)
+        }
+        if (settings.documents) count++
+        for (server in mcpServers) {
+            if (!McpAddressPolicy.isAllowedNow(server.url, settings.webAccess)) continue
+            val state = mcpStates[server.id] ?: continue
+            if (state.status != McpConnectionStatus.CONNECTED) continue
+            count += state.tools.count { it.remoteName in server.enabledTools }
+        }
+        return count
+    }
+
+    /** Counts enabled skills when [skillsMaster] is on (`SPOKE-20.2`). */
+    fun countEnabledSkills(
+        skills: List<SpokeSkill>,
+        skillsMaster: Boolean,
+    ): Int = if (skillsMaster) skills.count { it.enabled } else 0
 }

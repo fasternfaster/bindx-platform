@@ -115,4 +115,63 @@ class ToolTokenEstimatorTest {
         assertEquals("1.5k ch", ToolTokenEstimator.formatChars(1500))
         assertEquals("~100 tok · 400 ch", ToolTokenEstimator.formatSectionCost(CostEstimate(400, 100)))
     }
+
+    @Test
+    fun enabledToolAndSkillCountsRespectGatesAndConnectionState() {
+        val mcpTool = McpBoundTool(
+            serverId = "s1",
+            serverName = "Termux",
+            remoteName = "ping",
+            functionName = "mcp_termux_ping",
+            description = "Ping",
+            inputSchemaJson = """{"type":"object"}""",
+            leavesPhone = false,
+        )
+        val localServer = McpServerConfig(
+            id = "s1",
+            name = "Termux",
+            url = "http://127.0.0.1:8080/mcp",
+            enabledTools = setOf("ping"),
+        )
+        val remoteServer = McpServerConfig(
+            id = "s2",
+            name = "Remote",
+            url = "https://example.com/mcp",
+            enabledTools = setOf("search"),
+        )
+        val states = mapOf(
+            "s1" to McpServerState(status = McpConnectionStatus.CONNECTED, tools = listOf(mcpTool)),
+            "s2" to McpServerState(
+                status = McpConnectionStatus.DISCONNECTED,
+                tools = listOf(mcpTool.copy(serverId = "s2", remoteName = "search")),
+            ),
+        )
+
+        // Master off -> 0 tools
+        assertEquals(0, ToolTokenEstimator.countEnabledTools(SpokeToolSettings(master = false), listOf(localServer, remoteServer), states))
+
+        // Default master on (clock, calculator, searchChat) + documents + 1 connected MCP tool = 5
+        val activeSettings = SpokeToolSettings(
+            master = true,
+            documents = true,
+            listFolder = true,
+            workspaceUri = "",
+            webAccess = false,
+            webSearch = true,
+        )
+        assertEquals(5, ToolTokenEstimator.countEnabledTools(activeSettings, listOf(localServer, remoteServer), states))
+
+        // Enabling workspace folder includes listFolder -> 6
+        assertEquals(
+            6,
+            ToolTokenEstimator.countEnabledTools(activeSettings.copy(workspaceUri = "content://tree/work"), listOf(localServer), states),
+        )
+
+        val skills = listOf(
+            SpokeSkills.defaultGuideSkill(),
+            SpokeSkills.defaultSettingsSkill().copy(enabled = true),
+        )
+        assertEquals(2, ToolTokenEstimator.countEnabledSkills(skills, skillsMaster = true))
+        assertEquals(0, ToolTokenEstimator.countEnabledSkills(skills, skillsMaster = false))
+    }
 }
