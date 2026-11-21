@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -28,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -62,6 +66,8 @@ import org.bindx.chat.tools.SpokeSkill
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.mcp.McpServerConfig
 import org.bindx.chat.tools.mcp.McpServerState
+import org.bindx.chat.viewmodel.coordinators.PersonaPreset
+import org.bindx.chat.viewmodel.coordinators.PersonaPresets
 import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.rememberMultiLineEntry
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
@@ -88,6 +94,10 @@ internal fun ChatSettingsSheet(
     onExpandThinkingChange: (Boolean) -> Unit,
     systemPrompt: String,
     onSystemPromptChange: (String) -> Unit,
+    personaPresets: List<PersonaPreset> = PersonaPresets.DEFAULTS,
+    onAddPersona: (String, String) -> Unit = { _, _ -> },
+    onUpdatePersona: (String, String, String) -> Unit = { _, _, _ -> },
+    onDeletePersona: (String) -> Unit = {},
     warnCloudSpeechFallback: Boolean = true,
     onWarnCloudSpeechFallbackChange: (Boolean) -> Unit = {},
     toolSettings: SpokeToolSettings,
@@ -214,6 +224,10 @@ internal fun ChatSettingsSheet(
                         onExpandThinkingChange = onExpandThinkingChange,
                         systemPrompt = systemPrompt,
                         onSystemPromptChange = onSystemPromptChange,
+                        personaPresets = personaPresets,
+                        onAddPersona = onAddPersona,
+                        onUpdatePersona = onUpdatePersona,
+                        onDeletePersona = onDeletePersona,
                     )
                     2 -> ToolsSettingsSection(
                         settings = toolSettings,
@@ -284,6 +298,7 @@ private fun DisplaySettings(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChatBehaviorSettings(
     autoCompress: Boolean,
@@ -300,9 +315,16 @@ private fun ChatBehaviorSettings(
     onExpandThinkingChange: (Boolean) -> Unit,
     systemPrompt: String,
     onSystemPromptChange: (String) -> Unit,
+    personaPresets: List<PersonaPreset>,
+    onAddPersona: (String, String) -> Unit,
+    onUpdatePersona: (String, String, String) -> Unit,
+    onDeletePersona: (String) -> Unit,
 ) {
-    var contextExpanded by rememberSaveable { mutableStateOf(true) }
-    var toolExecutionExpanded by rememberSaveable { mutableStateOf(true) }
+    var contextExpanded by rememberSaveable { mutableStateOf(false) }
+    var toolExecutionExpanded by rememberSaveable { mutableStateOf(false) }
+    var personaExpanded by rememberSaveable { mutableStateOf(false) }
+    var editingPersona by remember { mutableStateOf<PersonaPreset?>(null) }
+    var addingPersona by remember { mutableStateOf(false) }
 
     CollapsibleSettingsSection(
         title = "Context",
@@ -408,33 +430,199 @@ private fun ChatBehaviorSettings(
         checked = includeTime,
         onCheckedChange = onIncludeTimeChange,
     )
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text("Custom System Instructions", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-        Text("Persona and rules applied to every inference turn.", color = Color.Gray, fontSize = 12.sp)
-        Spacer(modifier = Modifier.height(8.dp))
-        val entry = rememberMultiLineEntry(
-            maxLines = 8,
-            minHeight = 90.dp,
-            maxHeight = 150.dp,
-            shape = OutlinedTextFieldDefaults.shape,
-            focusedBorderColor = Color(0xFF4285F4),
-            unfocusedBorderColor = Color(0xFF444444),
-        )
-        OutlinedTextField(
-            value = systemPrompt,
-            onValueChange = onSystemPromptChange,
-            modifier = Modifier.fillMaxWidth().then(entry.modifier),
-            interactionSource = entry.interactionSource,
-            maxLines = entry.fieldMaxLines,
-            placeholder = { Text("E.g. You are a helpful, concise AI assistant...") },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-                focusedBorderColor = Color.Transparent,
-                unfocusedBorderColor = Color.Transparent,
-            ),
+    val activePersona = personaPresets.firstOrNull { it.prompt.trim() == systemPrompt.trim() }
+    CollapsibleSettingsSection(
+        title = "Persona",
+        expanded = personaExpanded,
+        onToggle = { personaExpanded = !personaExpanded },
+        summary = activePersona?.name ?: "Custom",
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Presets", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (activePersona != null) {
+                    TextButton(
+                        onClick = { editingPersona = activePersona },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text("Edit", color = Color(0xFFB0BEC5), fontSize = 13.sp)
+                    }
+                }
+                TextButton(
+                    onClick = { addingPersona = true },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text("+ Add", color = Color(0xFF64B5F6), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        if (personaPresets.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                personaPresets.forEach { preset ->
+                    val selected = preset.id == activePersona?.id
+                    Surface(
+                        color = if (selected) Color(0xFF1E3A5F) else Color(0xFF1F2329),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) Color(0xFF64B5F6) else Color(0xFF444444),
+                        ),
+                        modifier = Modifier.clickable { onSystemPromptChange(preset.prompt) },
+                    ) {
+                        Text(
+                            text = preset.name,
+                            color = if (selected) Color(0xFF90CAF9) else Color(0xFFE0E0E0),
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text("Custom System Instructions", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+            Text("Persona and rules applied to every inference turn.", color = Color.Gray, fontSize = 12.sp)
+            Spacer(modifier = Modifier.height(8.dp))
+            val entry = rememberMultiLineEntry(
+                maxLines = 8,
+                minHeight = 90.dp,
+                maxHeight = 150.dp,
+                shape = OutlinedTextFieldDefaults.shape,
+                focusedBorderColor = Color(0xFF4285F4),
+                unfocusedBorderColor = Color(0xFF444444),
+            )
+            OutlinedTextField(
+                value = systemPrompt,
+                onValueChange = onSystemPromptChange,
+                modifier = Modifier.fillMaxWidth().then(entry.modifier),
+                interactionSource = entry.interactionSource,
+                maxLines = entry.fieldMaxLines,
+                placeholder = { Text("E.g. You are a helpful, concise AI assistant...") },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
+                ),
+            )
+        }
+    }
+
+    if (addingPersona) {
+        PersonaEditorDialog(
+            title = "New persona",
+            initialName = "",
+            initialPrompt = if (activePersona == null && systemPrompt.isNotBlank()) systemPrompt else "",
+            onSave = { name, prompt ->
+                addingPersona = false
+                onAddPersona(name, prompt)
+            },
+            onDelete = null,
+            onDismiss = { addingPersona = false },
         )
     }
+
+    val toEdit = editingPersona
+    if (toEdit != null) {
+        PersonaEditorDialog(
+            title = "Edit persona",
+            initialName = toEdit.name,
+            initialPrompt = toEdit.prompt,
+            onSave = { name, prompt ->
+                editingPersona = null
+                onUpdatePersona(toEdit.id, name, prompt)
+            },
+            onDelete = {
+                editingPersona = null
+                onDeletePersona(toEdit.id)
+            },
+            onDismiss = { editingPersona = null },
+        )
+    }
+}
+
+@Composable
+private fun PersonaEditorDialog(
+    title: String,
+    initialName: String,
+    initialPrompt: String,
+    onSave: (String, String) -> Unit,
+    onDelete: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    var name by remember { mutableStateOf(initialName) }
+    var prompt by remember { mutableStateOf(initialPrompt) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF2A2A2A),
+        title = { Text(title, color = Color.White, fontWeight = FontWeight.Medium) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = Color(0xFF4285F4),
+                        unfocusedBorderColor = Color(0xFF555555),
+                        focusedLabelColor = Color(0xFF64B5F6),
+                        unfocusedLabelColor = Color(0xFF9E9E9E),
+                    ),
+                )
+                OutlinedTextField(
+                    value = prompt,
+                    onValueChange = { prompt = it },
+                    label = { Text("Instructions") },
+                    placeholder = { Text("Blank uses the default assistant prompt.") },
+                    minLines = 3,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = Color(0xFF4285F4),
+                        unfocusedBorderColor = Color(0xFF555555),
+                        focusedLabelColor = Color(0xFF64B5F6),
+                        unfocusedLabelColor = Color(0xFF9E9E9E),
+                    ),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(name.trim(), prompt) },
+                enabled = name.trim().isNotEmpty(),
+            ) {
+                Text("Save", color = if (name.trim().isNotEmpty()) Color(0xFF64B5F6) else Color.Gray)
+            }
+        },
+        dismissButton = {
+            Row {
+                if (onDelete != null) {
+                    TextButton(onClick = onDelete) {
+                        Text("Delete", color = Color(0xFFEF9A9A))
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel", color = Color(0xFFB0BEC5))
+                }
+            }
+        },
+    )
 }
 
 @Composable

@@ -437,6 +437,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var verboseTranscript: Boolean by mutableStateOf(false)
     var expandThinking: Boolean by mutableStateOf(false)
     var customSystemPrompt: String by mutableStateOf("")
+    var personaPresets: List<org.bindx.chat.viewmodel.coordinators.PersonaPreset> by mutableStateOf(emptyList())
+        private set
     var warnCloudSpeechFallback: Boolean by mutableStateOf(false)
     var toolSettings: SpokeToolSettings by mutableStateOf(SpokeToolSettings())
     var skills: List<SpokeSkill> by mutableStateOf(emptyList())
@@ -646,6 +648,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         verboseTranscript = prefs.getBoolean(TRANSCRIPT_VERBOSE, false)
         expandThinking = prefs.getBoolean(THINKING_EXPANDED, false)
         customSystemPrompt = promptCoordinator.customSystemPrompt
+        personaPresets = org.bindx.chat.viewmodel.coordinators.PersonaPresets.load(prefs)
         warnCloudSpeechFallback = privacyCoordinator.warnCloudSpeechFallback
         toolSettings = dropStaleWorkspace(SpokeTools.read(prefs))
         skills = SpokeSkills.read(prefs)
@@ -1423,6 +1426,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun updateCustomSystemPrompt(prompt: String) {
         promptCoordinator.updateCustomSystemPrompt(prompt)
         customSystemPrompt = prompt
+    }
+
+    fun addPersonaPreset(name: String, prompt: String) {
+        personaPresets = org.bindx.chat.viewmodel.coordinators.PersonaPresets.add(prefs, name, prompt)
+        updateCustomSystemPrompt(prompt.trim())
+    }
+
+    fun updatePersonaPreset(id: String, name: String, prompt: String) {
+        val previous = personaPresets.firstOrNull { it.id == id }
+        personaPresets = org.bindx.chat.viewmodel.coordinators.PersonaPresets.update(prefs, id, name, prompt)
+        if (previous != null && customSystemPrompt.trim() == previous.prompt.trim()) {
+            updateCustomSystemPrompt(prompt.trim())
+        }
+    }
+
+    fun deletePersonaPreset(id: String) {
+        personaPresets = org.bindx.chat.viewmodel.coordinators.PersonaPresets.delete(prefs, id)
     }
 
     fun updateToolSettings(settings: SpokeToolSettings) {
