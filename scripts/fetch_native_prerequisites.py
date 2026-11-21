@@ -236,11 +236,11 @@ def main() -> int:
             note = "present in the build directory" if resolve_path(entry).exists() else "not built yet (normal before a native build)"
             results.append((OK, f"[class {entry['class']}] {entry['id']}: {note}"))
             continue
-        if entry["role"] == "packaged":
-            results.append(verify_only(entry) if entry.get("sha256") else (OK, f"{describe(entry)}: no digest pinned"))
-            continue
         if args.skip_licensed and entry["class"] == 1 and not resolve_path(entry).exists():
             results.append((OK, f"{describe(entry)}: licensed and absent, expected in this environment"))
+            continue
+        if entry["role"] == "packaged":
+            results.append(verify_only(entry) if entry.get("sha256") else (OK, f"{describe(entry)}: no digest pinned"))
             continue
         if entry["class"] == 2 and not entry.get("in_repo") and not args.check:
             results.append(install_class_two(entry, args.cache_dir, args.force))

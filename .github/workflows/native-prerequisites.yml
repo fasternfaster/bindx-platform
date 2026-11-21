@@ -128,10 +128,14 @@ jobs:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: [ self-hosted, windows, qairt ]
     steps:
-      - name: Checkout bindx-platform with submodules
+      - name: Checkout bindx-platform
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
+
+      - name: Initialize native submodules (longpaths enabled)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git -c core.longpaths=true submodule update --init --recursive
 
       - name: Checkout pinned bindx-open sibling
         shell: powershell
