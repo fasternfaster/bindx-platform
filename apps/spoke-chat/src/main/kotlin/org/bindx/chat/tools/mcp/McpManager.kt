@@ -139,15 +139,17 @@ internal class McpManager(
             val urlChanged = check.normalizedUrl != existing.url
             val headersChanged = normalizedHeaders != existing.headers
             val tlsChanged = allowSelfSignedTls != existing.allowSelfSignedTls
+            val connectionChanged = urlChanged || headersChanged || tlsChanged
             val next = existing.copy(
                 name = trimmedName,
                 url = check.normalizedUrl,
                 headers = normalizedHeaders,
                 allowSelfSignedTls = allowSelfSignedTls,
+                autoConnect = if (connectionChanged) false else existing.autoConnect,
             )
             serverConfigs = serverConfigs.map { if (it.id == id) next else it }
             McpStore.write(prefs, serverConfigs)
-            if (urlChanged || headersChanged || tlsChanged) {
+            if (connectionChanged) {
                 bumpGenerationLocked(id)
                 serverStates[id] = McpServerState()
             } else {
@@ -286,8 +288,16 @@ internal class McpManager(
             } else {
                 outcome.fold(
                     onSuccess = { connectResult ->
+                        val updatedServer = if (!latestServer.autoConnect) {
+                            val persisted = latestServer.copy(autoConnect = true)
+                            serverConfigs = serverConfigs.map { if (it.id == serverId) persisted else it }
+                            McpStore.write(prefs, serverConfigs)
+                            persisted
+                        } else {
+                            latestServer
+                        }
                         val boundTools = bindDiscoveredToolsLocked(
-                            server = latestServer,
+                            server = updatedServer,
                             discovered = connectResult.tools,
                             leavesPhone = check.requiresWebAccess,
                         )
@@ -317,11 +327,25 @@ internal class McpManager(
         return result
     }
 
+    /** IDs of previously connected servers that are currently permitted by [webAccess] to reconnect on startup. */
+    fun autoConnectServerIds(webAccess: Boolean): List<String> = synchronized(lock) {
+        serverConfigs
+            .filter { it.autoConnect && McpAddressPolicy.isAllowedNow(it.url, webAccess) }
+            .map { it.id }
+    }
+
     /** Disconnects [serverId], clearing its session ID and active tools. */
     fun disconnect(serverId: String) {
         synchronized(lock) {
             bumpGenerationLocked(serverId)
-            if (serverConfigs.any { it.id == serverId }) {
+            val existing = serverConfigs.firstOrNull { it.id == serverId }
+            if (existing != null) {
+                if (existing.autoConnect) {
+                    serverConfigs = serverConfigs.map {
+                        if (it.id == serverId) it.copy(autoConnect = false) else it
+                    }
+                    McpStore.write(prefs, serverConfigs)
+                }
                 serverStates[serverId] = McpServerState(status = McpConnectionStatus.DISCONNECTED)
             } else {
                 serverStates.remove(serverId)

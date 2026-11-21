@@ -245,14 +245,16 @@ class BindXService : Service() {
                         put("sizeBytes", m.sizeBytes)
                         val isLoadedModel = m.modelId == app.lifecycleManager.loadedModelId && app.lifecycleManager.isModelLoaded.get()
                         put("isResident", m.modelId == app.lifecycleManager.loadedModelId)
-                        val catalogCtx = if (m.hasSidecar) {
-                            m.contextWindow.takeIf { it > 0 } ?: org.bindx.runtime.ui.models.ModelTuningPrefs.DEFAULT_N_CTX
-                        } else {
-                            org.bindx.runtime.ui.models.ModelTuningPrefs.modelDefaultNCtx(m.contextWindow, hasSidecar = false)
+                        val isCloud = m.isCloud || m.fileUriString.startsWith("webapi://")
+                        val catalogCtx = when {
+                            isCloud -> m.contextWindow.takeIf { it >= org.bindx.runtime.ui.models.TEXT_CONTEXT_TYPED_MIN }
+                                ?: org.bindx.runtime.ui.models.ModelTuningPrefs.DEFAULT_N_CTX
+                            m.hasSidecar -> m.contextWindow.takeIf { it > 0 }
+                                ?: org.bindx.runtime.ui.models.ModelTuningPrefs.DEFAULT_N_CTX
+                            else -> org.bindx.runtime.ui.models.ModelTuningPrefs.modelDefaultNCtx(m.contextWindow, hasSidecar = false)
                         }
                         put("contextWindow", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx))
                         put("maxImageEdge", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveVisionMaxEdge(tuningPrefs, m.modelId))
-                        val isCloud = m.isCloud || m.fileUriString.startsWith("webapi://")
                         put("isCloud", isCloud)
                         put(
                             "loadedContextWindow",

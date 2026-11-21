@@ -1318,4 +1318,43 @@ class McpConnectionsTest {
         assertTrue(manager.servers().single().enabledTools.isEmpty())
         assertTrue(McpStore.read(prefs).single().enabledTools.isEmpty())
     }
+
+    @Test
+    fun previouslyConnectedServersAutoReconnectRespectingWebAccessAndDisconnect() {
+        val prefs = InMemorySharedPreferences()
+        val client = McpJsonRpcClient { _, _, jsonBody ->
+            val method = JSONObject(jsonBody).getString("method")
+            when (method) {
+                "initialize" -> """{"protocolVersion":"2025-03-26","capabilities":{"tools":{}}}"""
+                "notifications/initialized" -> ""
+                "tools/list" -> """{"tools":[{"name":"ping","description":"P","inputSchema":{"type":"object"}}]}"""
+                else -> error("unexpected method $method")
+            }.let { McpHttpResponse(200, "application/json", null, null, """{"jsonrpc":"2.0","id":1,"result":$it}""") }
+        }
+        val manager = McpManager(prefs, client)
+        val local = manager.addServer("Local", "http://127.0.0.1:8080/mcp").getOrThrow()
+        val remote = manager.addServer("Remote", "https://example.com/mcp").getOrThrow()
+        assertFalse(local.autoConnect)
+        assertFalse(remote.autoConnect)
+
+        runBlocking {
+            assertTrue(manager.connect(local.id, webAccess = false).isSuccess)
+            assertTrue(manager.connect(remote.id, webAccess = true).isSuccess)
+        }
+        assertTrue(McpStore.read(prefs).first { it.id == local.id }.autoConnect)
+        assertTrue(McpStore.read(prefs).first { it.id == remote.id }.autoConnect)
+
+        // Fresh manager simulates app restart.
+        val restarted = McpManager(prefs, client)
+        assertEquals(listOf(local.id), restarted.autoConnectServerIds(webAccess = false))
+        assertEquals(listOf(local.id, remote.id), restarted.autoConnectServerIds(webAccess = true))
+
+        // Explicit disconnect clears autoConnect; web-access-off does not.
+        restarted.onWebAccessChanged(webAccess = false)
+        assertTrue(McpStore.read(prefs).first { it.id == remote.id }.autoConnect)
+
+        restarted.disconnect(local.id)
+        assertFalse(McpStore.read(prefs).first { it.id == local.id }.autoConnect)
+        assertEquals(listOf(remote.id), restarted.autoConnectServerIds(webAccess = true))
+    }
 }

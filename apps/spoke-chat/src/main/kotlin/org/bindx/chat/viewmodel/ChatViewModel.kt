@@ -270,6 +270,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var activeLoadedContextTokens: Int by mutableStateOf(0)
         private set
 
+    private var cachedContextWindow: Int by mutableStateOf(0)
+
     var showContextCapacityDialog: Boolean by mutableStateOf(false)
         private set
 
@@ -289,11 +291,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Context window displayed in the speedometer gauge and Context Capacity modal. */
     val effectiveContextWindow: Int
-        get() = resolveSpokeGaugeMaxContext(
-            model = selectedTextModel,
-            activeLoadedWindow = activeLoadedContextTokens,
-            tuning = contextTuningSnapshot,
-        )
+        get() {
+            val model = selectedTextModel ?: return cachedContextWindow.takeIf { it > 0 } ?: 2048
+            return resolveSpokeGaugeMaxContext(
+                model = model,
+                activeLoadedWindow = activeLoadedContextTokens,
+                tuning = contextTuningSnapshot,
+            )
+        }
 
     private var suffixCountJob: Job? = null
 
@@ -653,6 +658,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         toolSettings = dropStaleWorkspace(SpokeTools.read(prefs))
         skills = SpokeSkills.read(prefs)
         syncMcpSnapshot()
+        reconnectSavedMcpServers()
+        cachedContextWindow = selectedTextModelId?.let { prefs.getInt(contextWindowPrefKey(it), 0) } ?: 0
         // preferredTtsVoice is now getter to hubCoordinator, which reads from prefs in checkHubInstallationAndConnect
 
         voiceCoordinator.initialize(
@@ -685,7 +692,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             ttsPlayingNodeId = null
             stopGeneration()
         }
-        hubCoordinator.onModelsReady = { scheduleModelPreload(force = true) }
+        hubCoordinator.onModelsReady = {
+            refreshSelectedModelContextTuning()
+            scheduleModelPreload(force = true)
+        }
         checkHubInstallationAndConnect()
     }
 
@@ -758,6 +768,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         growNoticeMessage = null
         lastNotifiedGrowWindow = 0
         showSplitNotice(hubCoordinator.selectTextModel(model, prefs))
+        refreshSelectedModelContextTuning(model)
         scheduleModelPreload(force = true)
     }
 
@@ -943,12 +954,41 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     internal fun handleCompletedStats(stats: InferenceStats) {
         if (stats.loadedContextTokens > 0) {
             activeLoadedContextTokens = stats.loadedContextTokens
+            selectedTextModel?.id?.let { persistContextWindow(it, effectiveContextWindow) }
         }
         if (stats.contextGrew && stats.loadedContextTokens > 0 && lastNotifiedGrowWindow != stats.loadedContextTokens) {
             lastNotifiedGrowWindow = stats.loadedContextTokens
             growNoticeMessage = formatContextGrewNotice(stats.loadedContextTokens)
         }
     }
+
+    private fun refreshSelectedModelContextTuning(targetModel: ModelOption? = selectedTextModel) {
+        val model = targetModel ?: return
+        if (!model.isCloud && model.loadedContextWindow > 0 && activeLoadedContextTokens <= 0) {
+            activeLoadedContextTokens = model.loadedContextWindow
+        }
+        persistContextWindow(model.id, effectiveContextWindow)
+        val client = hubCoordinator.hubClient ?: return
+        val requestedId = model.id
+        viewModelScope.launch {
+            val snapshot = client.getModelContextTuning(requestedId) ?: return@launch
+            if (selectedTextModel?.id == requestedId) {
+                contextTuningSnapshot = snapshot
+                if (!snapshot.isCloud && snapshot.loadedContextTokens > 0) {
+                    activeLoadedContextTokens = snapshot.loadedContextTokens
+                }
+                persistContextWindow(requestedId, effectiveContextWindow)
+            }
+        }
+    }
+
+    private fun persistContextWindow(modelId: String, window: Int) {
+        if (window <= 0) return
+        cachedContextWindow = window
+        prefs.edit().putInt(contextWindowPrefKey(modelId), window).apply()
+    }
+
+    private fun contextWindowPrefKey(modelId: String): String = "last_context_window_$modelId"
 
     fun consumeGrowNotice() {
         growNoticeMessage = null
@@ -996,6 +1036,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     } else if (updated.loadedContextTokens == 0) {
                         activeLoadedContextTokens = 0
                     }
+                    persistContextWindow(requestedId, effectiveContextWindow)
                     hubCoordinator.refreshAvailableModels()
                     showContextCapacityDialog = false
                 }
@@ -1492,6 +1533,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun syncMcpSnapshot() {
         mcpServers = mcpManager.servers()
         mcpStates = mcpManager.states()
+    }
+
+    private fun reconnectSavedMcpServers() {
+        val ids = mcpManager.autoConnectServerIds(toolSettings.webAccess)
+        for (id in ids) {
+            viewModelScope.launch {
+                mcpManager.connect(id, toolSettings.webAccess)
+            }
+        }
     }
 
     fun toggleSkill(id: String, enabled: Boolean) {

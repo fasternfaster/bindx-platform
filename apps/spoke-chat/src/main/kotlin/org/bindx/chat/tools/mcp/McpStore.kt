@@ -12,10 +12,11 @@ data class McpServerConfig(
     val headers: Map<String, String> = emptyMap(),
     val allowSelfSignedTls: Boolean = false,
     val enabledTools: Set<String> = emptySet(),
+    val autoConnect: Boolean = false,
 ) {
     override fun toString(): String {
         val redacted = headers.keys.associateWith { "***" }
-        return "McpServerConfig(id=$id, name=$name, url=$url, headers=$redacted, allowSelfSignedTls=$allowSelfSignedTls, enabledTools=$enabledTools)"
+        return "McpServerConfig(id=$id, name=$name, url=$url, headers=$redacted, allowSelfSignedTls=$allowSelfSignedTls, enabledTools=$enabledTools, autoConnect=$autoConnect)"
     }
 }
 
@@ -59,6 +60,7 @@ internal object McpStore {
                 }
             }
             val allowSelfSignedTls = obj.optBoolean("allowSelfSignedTls", false)
+            val autoConnect = obj.optBoolean("autoConnect", false)
             val enabledArr = obj.optJSONArray("enabledTools")
             val enabled = LinkedHashSet<String>()
             if (enabledArr != null) {
@@ -75,6 +77,7 @@ internal object McpStore {
                     headers = headers,
                     allowSelfSignedTls = allowSelfSignedTls,
                     enabledTools = enabled,
+                    autoConnect = autoConnect,
                 ),
             )
         }
@@ -104,6 +107,9 @@ internal object McpStore {
             }
             if (server.allowSelfSignedTls) {
                 obj.put("allowSelfSignedTls", true)
+            }
+            if (server.autoConnect) {
+                obj.put("autoConnect", true)
             }
             arr.put(obj)
         }
