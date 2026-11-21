@@ -47,6 +47,7 @@ import org.bindx.chat.tools.SpokeToolRunner
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolApproval
 import org.bindx.chat.tools.ToolAudit
+import org.bindx.chat.tools.ToolCallGate
 import org.bindx.chat.tools.ToolLoop
 import org.bindx.chat.tools.ToolLoopDecision
 import org.bindx.chat.tools.ToolRound
@@ -371,14 +372,29 @@ open class InferenceCoordinator(internal val context: Context) {
                             }
                             stream.aiNode.pauseGenerationClock()
                             stream.onDisplayRefresh()
-                            if (SpokeTools.leavesPhone(decision.call.name) ||
-                                stream.offeredTools.any { it.functionName == decision.call.name && it.leavesPhone }
+                            val gateRejection = ToolCallGate.check(
+                                callName = decision.call.name,
+                                offeredTools = stream.offeredTools,
+                                settings = SpokeTools.read(spokePrefs),
+                                mcpServers = mcpManager?.servers().orEmpty(),
+                                mcpStates = mcpManager?.states().orEmpty(),
+                                localModel = turnIsLocal,
+                            )
+                            if (gateRejection == null && (
+                                    SpokeTools.leavesPhone(decision.call.name) ||
+                                        stream.offeredTools.any {
+                                            it.functionName == decision.call.name && it.leavesPhone
+                                        }
+                                )
                             ) {
                                 stream.aiNode.usedWeb = true
                                 stream.onDisplayRefresh()
                             }
                             val startedAt = System.currentTimeMillis()
-                            val askFollow = if (decision.call.name == SpokeTools.ASK_USER.functionName) {
+                            val askFollow = if (
+                                gateRejection == null &&
+                                decision.call.name == SpokeTools.ASK_USER.functionName
+                            ) {
                                 askTheUser(
                                     stream = stream,
                                     client = client,
@@ -411,7 +427,9 @@ open class InferenceCoordinator(internal val context: Context) {
 
                                 else -> Unit
                             }
-                            val outcome = if (askFollow is AskFollowUp.SameTurn) {
+                            val outcome = if (gateRejection != null) {
+                                gateRejection
+                            } else if (askFollow is AskFollowUp.SameTurn) {
                                 askFollow.run
                             } else {
                                 stream.aiNode.liveToolName = decision.call.name

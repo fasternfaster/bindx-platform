@@ -191,7 +191,10 @@ class StreamInferenceCharacterizationTest {
             delay(150)
             "Tea"
         }
-        val ask = harness.run(prompt = "drink?")
+        val ask = harness.run(
+            prompt = "drink?",
+            models = listOf(textModel().copy(canCallTools = true)),
+        )
 
         assertEquals(2, rowsWhileWaiting)
         assertTrue(frozen > 0L)
@@ -250,7 +253,10 @@ class StreamInferenceCharacterizationTest {
             delay(150)
             "Tea"
         }
-        val asked = harness.run(prompt = "drink?")
+        val asked = harness.run(
+            prompt = "drink?",
+            models = listOf(textModel().copy(canCallTools = true)),
+        )
 
         assertEquals(frozen, asked.workDurationMs)
         val selection = harness.tree.nodes[asked.childrenIds.single()]!!
@@ -278,6 +284,7 @@ class StreamInferenceCharacterizationTest {
                 ),
             ),
             script(InferenceEvent.Token("It is today."), complete()),
+            toolsEnabled = true,
         )
         val node = harness.run(
             prompt = "what time is it",
@@ -294,7 +301,7 @@ class StreamInferenceCharacterizationTest {
         assertEquals("Tool / clock", row.routeUsed)
         assertTrue(row.durationMs >= 0L)
         assertEquals(harness.sessionId, harness.auditedSessionId)
-        assertNull(harness.requests[1].toolsJson)
+        assertTrue(harness.requests[1].toolsJson!!.contains("clock"))
         assertFalse(harness.requests[1].prompt.contains(ToolLoop.ANSWER_ONLY_LINE))
     }
 
@@ -426,10 +433,11 @@ class StreamInferenceCharacterizationTest {
                 complete(),
             ),
             script(InferenceEvent.Token("Here it is."), complete()),
+            generateImage = true,
         )
         val node = harness.run(
             prompt = "hello",
-            models = listOf(textModel(), imageModel()),
+            models = listOf(textModel().copy(canCallTools = true), imageModel()),
             selectedImageGenModelId = "img",
         )
 
@@ -460,10 +468,11 @@ class StreamInferenceCharacterizationTest {
                 ),
             ),
             script(InferenceEvent.Token("I could not see it."), complete()),
+            askPicture = true,
         )
         val node = harness.run(
             prompt = "hello",
-            models = listOf(textModel(), visionModel()),
+            models = listOf(textModel().copy(canCallTools = true), visionModel()),
             earlierPicture = AttachmentItem(
                 name = "pic.png",
                 mimeType = "image/png",
@@ -535,6 +544,7 @@ class StreamInferenceCharacterizationTest {
                     ),
                 ),
             ),
+            toolsEnabled = true,
         )
         val node = harness.run(
             prompt = "what time is it",
@@ -899,6 +909,44 @@ class StreamInferenceCharacterizationTest {
         assertEquals("Idea 1", ai.text)
     }
 
+    @Test
+    fun anUnofferedToolCallGetsHarnessRejectionAndLetsModelRecover() {
+        val calls = """[{"id":"c1","name":"get_calendar","arguments":"{}"}]"""
+        val harness = harness(
+            script(
+                InferenceEvent.Token("Checking calendar."),
+                InferenceEvent.Complete(
+                    finishReason = "STOP",
+                    promptTokens = 10,
+                    completionTokens = 4,
+                    durationMs = 20L,
+                    stats = InferenceStats(toolCallsJson = calls),
+                ),
+            ),
+            script(
+                InferenceEvent.Token("I don't have access to your calendar on this local model."),
+                complete(),
+            ),
+            toolsEnabled = true,
+        )
+        val node = harness.run(
+            prompt = "next calendar event",
+            models = listOf(textModel().copy(canCallTools = true)),
+        )
+
+        assertEquals("I don't have access to your calendar on this local model.", node.text)
+        assertFalse(node.isError)
+        assertFalse(node.usedWeb)
+        val round = node.toolRounds.single()
+        assertEquals("get_calendar", round.name)
+        assertTrue(round.error)
+        assertTrue(round.result.contains("get_calendar"))
+        assertTrue(round.result.contains("invalid or not available"))
+        val pass2Messages = harness.requests[1].chatMessagesJson.orEmpty()
+        assertTrue(pass2Messages.contains("invalid or not available"))
+        assertTrue(pass2Messages.contains("clock"))
+    }
+
     private fun complete() = InferenceEvent.Complete(
         finishReason = "STOP",
         promptTokens = 1,
@@ -915,17 +963,23 @@ class StreamInferenceCharacterizationTest {
         vararg scripts: Flow<InferenceEvent>,
         maxRounds: Int = SpokeTools.DEFAULT_MAX_ROUNDS,
         askUser: Boolean = false,
+        toolsEnabled: Boolean = false,
+        generateImage: Boolean = false,
+        askPicture: Boolean = false,
     ): Harness {
         val customRounds = maxRounds != SpokeTools.DEFAULT_MAX_ROUNDS
-        val ctx = if (!customRounds && !askUser) {
+        val needsTools = customRounds || askUser || toolsEnabled || generateImage || askPicture
+        val ctx = if (!needsTools) {
             context
         } else {
             SpokeStreamContext(
-                tempFolder.newFolder("rounds-$maxRounds-ask-$askUser"),
+                tempFolder.newFolder(),
                 ints = if (customRounds) mapOf(SpokeTools.KEY_MAX_ROUNDS to maxRounds) else emptyMap(),
                 bools = buildMap {
                     put(SpokeTools.KEY_MASTER, true)
                     if (askUser) put(SpokeTools.KEY_ASK_USER, true)
+                    if (generateImage) put(SpokeTools.KEY_GENERATE_IMAGE, true)
+                    if (askPicture) put(SpokeTools.KEY_ASK_PICTURE, true)
                 },
             )
         }

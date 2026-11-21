@@ -93,11 +93,14 @@ internal object ApiOnlyToolsPrompt {
             }
         }
         return buildString {
-            append("Tools currently set to API-only and disabled on this local model (")
+            append("Unavailable on this local model (API-only, not loaded — cannot be called): ")
             append(listedParts.joinToString("; "))
-            append("). Do not call them now. ")
+            append(". ")
             append(
-                "If the user's request needs one of these tools, inform them it is currently disabled for local models. ",
+                "These are NOT in your available tools for this turn. Do NOT attempt to call them or say you are calling them. ",
+            )
+            append(
+                "If the user's request needs one of them, reply directly in plain text explaining that it is currently disabled for local models. ",
             )
             if (settingsSkillOffered && apiOnly.builtInNames.isNotEmpty()) {
                 append(

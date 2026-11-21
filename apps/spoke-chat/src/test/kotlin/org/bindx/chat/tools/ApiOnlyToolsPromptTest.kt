@@ -211,5 +211,8 @@ class ApiOnlyToolsPromptTest {
         assertTrue(withoutSkill.contains("Settings > Tools"))
         assertTrue(withoutSkill.contains("Settings > Tools > MCP Servers"))
         assertTrue(withoutSkill.contains("Web API model"))
+        assertTrue(withoutSkill.contains("cannot be called"))
+        assertTrue(withoutSkill.contains("Do NOT attempt to call them"))
+        assertTrue(withoutSkill.contains("plain text"))
     }
 }
