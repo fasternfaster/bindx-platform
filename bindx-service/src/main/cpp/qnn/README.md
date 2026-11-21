@@ -28,6 +28,8 @@ Copy these into `bindx-service/src/main/jniLibs/arm64-v8a/`:
 | :--- | :--- |
 | `lib/aarch64-android/` | `libQnnHtp.so` |
 | `lib/aarch64-android/` | `libQnnHtpPrepare.so` |
+| `lib/aarch64-android/` | `libQnnHtpV73Stub.so` |
+| `lib/aarch64-android/` | `libQnnHtpV75Stub.so` |
 | `lib/aarch64-android/` | `libQnnHtpV79Stub.so` |
 | `lib/aarch64-android/` | `libQnnSystem.so` |
 | `lib/hexagon-v79/unsigned/` | `libQnnHtpV79Skel.so` |

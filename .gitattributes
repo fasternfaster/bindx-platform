@@ -1,1 +1,2 @@
 install-and-run.bat text eol=crlf
+bindx-service/src/main/cpp/sherpa-onnx/include/c-api.h text eol=lf
