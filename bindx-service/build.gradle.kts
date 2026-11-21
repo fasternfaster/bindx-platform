@@ -129,25 +129,49 @@ android {
 
 tasks.named("preBuild") { dependsOn(extractOnnxRuntime) }
 
-// The build states which native libraries a variant must contain, so a library that is
-// absent fails the build instead of shipping a thinner APK. Only the libraries this
-// repository owns are declared; a dependency may add more, and packaging exclusions
-// (the legacy Hexagon skels) are allowed to remove what src/main/jniLibs holds.
+// Whole-variant native library declaration: every .so packaged into an assembled APK
+// (first-party CMake outputs, QAIRT runtime, Sherpa prebuilt, and AAR JNI dependencies)
+// must match this set per ABI so neither a missing build output nor an unreviewed AAR
+// native library can ship silently.
 val bindxDeclaredNativeLibs = mapOf(
     "arm64-v8a" to setOf(
-        "libbindx_ipc.so", "libbindx_llama.so", "libbindx_qnn.so", "libbindx_stt.so", "libbindx_whisper.so",
+        "libbindx_ipc.so",
+        "libbindx_llama.so",
+        "libbindx_qnn.so",
+        "libbindx_stt.so",
+        "libbindx_whisper.so",
         "libsherpa-onnx-c-api.so",
-        "libQnnHtp.so", "libQnnHtpPrepare.so", "libQnnHtpV79Skel.so", "libQnnHtpV79Stub.so", "libQnnSystem.so",
+        "libQnnHtp.so",
+        "libQnnHtpPrepare.so",
+        "libQnnHtpV73Stub.so",
+        "libQnnHtpV75Stub.so",
+        "libQnnHtpV79Skel.so",
+        "libQnnHtpV79Stub.so",
+        "libQnnSystem.so",
+        "libonnxruntime.so",
+        "libonnxruntime4j_jni.so",
+        "liblitertlm_jni.so",
+        "libandroidx.graphics.path.so",
     ),
     "x86_64" to setOf(
-        "libbindx_ipc.so", "libbindx_llama.so", "libbindx_qnn.so", "libbindx_stt.so", "libbindx_whisper.so",
+        "libbindx_ipc.so",
+        "libbindx_llama.so",
+        "libbindx_qnn.so",
+        "libbindx_stt.so",
+        "libbindx_whisper.so",
         "libsherpa-onnx-c-api.so",
+        "libonnxruntime.so",
+        "libonnxruntime4j_jni.so",
+        "liblitertlm_jni.so",
+        "libandroidx.graphics.path.so",
     ),
 )
 
 val checkNativeLibrarySet by tasks.registering {
     group = "verification"
-    description = "Fails when an assembled APK is missing a native library the build declares."
+    description =
+        "Fails when an assembled APK's native library set diverges " +
+        "(missing or unexpected .so, or undeclared ABI) from what the build declares."
     val apks = layout.buildDirectory.dir("outputs/apk")
     inputs.dir(apks)
     doLast {
@@ -163,22 +187,34 @@ val checkNativeLibrarySet by tasks.registering {
                     .groupBy({ it[0] }, { it[1] })
                     .mapValues { (_, names) -> names.toSet() }
             }
-            present.forEach { (abi, names) ->
-                val declared = bindxDeclaredNativeLibs[abi] ?: return@forEach
+            val missingAbis = bindxDeclaredNativeLibs.keys - present.keys
+            if (missingAbis.isNotEmpty()) {
+                problems += "${apk.name} is missing declared ABI(s) ${missingAbis.toSortedSet()}"
+            }
+            for ((abi, names) in present) {
+                val declared = bindxDeclaredNativeLibs[abi]
+                if (declared == null) {
+                    problems += "${apk.name} carries undeclared ABI [$abi]: ${names.toSortedSet()}"
+                    continue
+                }
                 val missing = declared - names
                 if (missing.isNotEmpty()) {
                     problems += "${apk.name} [$abi] is missing ${missing.toSortedSet()}"
+                }
+                val unexpected = names - declared
+                if (unexpected.isNotEmpty()) {
+                    problems += "${apk.name} [$abi] carries unexpected ${unexpected.toSortedSet()}"
                 }
             }
         }
         if (problems.isNotEmpty()) {
             throw GradleException(
-                "Native libraries declared by the build are absent from the APK " +
+                "APK native library set diverges from the build declaration " +
                     "(docs/spec/SPEC_INFRA.md#req-infra-12):\n  " + problems.joinToString("\n  ") +
-                    "\nA declared library that is absent is an error, not a thinner APK.",
+                    "\nEvery packaged .so must be declared by the build, and no declared .so may be absent.",
             )
         }
-        logger.lifecycle("checkNativeLibrarySet: ${built.size} APK(s) carry every declared native library.")
+        logger.lifecycle("checkNativeLibrarySet: ${built.size} APK(s) match the declared whole-variant native library set exactly.")
     }
 }
 

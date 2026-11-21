@@ -89,10 +89,10 @@
       "in_repo": true,
       "abi": "any",
       "path": "sherpa-onnx/include/c-api.h",
-      "version": "not recorded at import (added by 07280f4d). Upstream v1.13.8 publishes a different header (167657 bytes, sha256 2a1b9508...), and v1.13.8 is the newest upstream tag, so this file matches no published release. It is pinned by digest so an edit is a deliberate commit, never a silent one.",
-      "source": "https://github.com/k2-fsa/sherpa-onnx",
-      "sha256": "6c38a454413e8cf4d0d96b203d52d77b578551bd5aa7433e4f58993738853181",
-      "remedy": "If bindx_stt genuinely needs a different declaration, replace the file in a commit that says which sherpa-onnx revision it came from, then update this digest."
+      "version": "1.13.8",
+      "source": "https://github.com/k2-fsa/sherpa-onnx/blob/v1.13.8/sherpa-onnx/c-api/c-api.h",
+      "sha256": "2a1b95084be8fd1deb3228fcad2fd3f7f0258b64582f7402281ec174c7b7f4ce",
+      "remedy": "Replace from the matching sherpa-onnx release tag alongside libsherpa-onnx-c-api.so, then update this digest."
     },
     {
       "id": "onnxruntime-arm64-v8a",
