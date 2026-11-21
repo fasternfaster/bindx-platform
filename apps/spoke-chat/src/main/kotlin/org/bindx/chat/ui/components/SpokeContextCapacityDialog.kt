@@ -1,28 +1,36 @@
 package org.bindx.chat.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,6 +42,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
@@ -171,6 +182,7 @@ fun SpokeContextCapacityDialog(
     onCompressContext: (() -> Unit)?,
     onSaveTuning: (contextTokens: Int, growToCeiling: Boolean) -> Unit,
     onDismiss: () -> Unit,
+    breakdown: ContextTokenBreakdown? = null,
 ) {
     val state = buildContextCapacityDisplayState(
         usedTokens = usedTokens,
@@ -187,6 +199,14 @@ fun SpokeContextCapacityDialog(
     }
 
     var adjustExpanded by remember(model?.id) { mutableStateOf(false) }
+    var showBreakdownLegend by remember { mutableStateOf(false) }
+    val effectiveBreakdown = breakdown ?: computeContextBreakdown(
+        activeBranch = emptyList(),
+        systemPrompt = "",
+        offeredToolsChars = 0,
+        usedTokens = usedTokens,
+        windowTokens = state.displayWindow,
+    )
     val initialSaved = tuning?.savedContextTokens?.takeIf { it > 0 } ?: state.ceilingTokens
     val initialGrow = tuning?.growToCeiling ?: false
     var editedContext by remember(tuning?.modelId, tuning?.savedContextTokens) {
@@ -260,6 +280,10 @@ fun SpokeContextCapacityDialog(
                     color = statusColor,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
+                )
+                ContextBreakdownBar(
+                    breakdown = effectiveBreakdown,
+                    onShowLegend = { showBreakdownLegend = true },
                 )
                 Text(
                     text = "Active Model: $modelName",
@@ -518,4 +542,131 @@ fun SpokeContextCapacityDialog(
             }
         }
     }
+
+    if (showBreakdownLegend) {
+        ContextBreakdownLegendDialog(
+            breakdown = effectiveBreakdown,
+            onDismiss = { showBreakdownLegend = false },
+        )
+    }
+}
+
+private val CONTEXT_COLOR_TOOLS_SYSTEM = Color(0xFF42A5F5)
+private val CONTEXT_COLOR_TOOL_CALLS = Color(0xFFFFA726)
+private val CONTEXT_COLOR_THINKING = Color(0xFFAB47BC)
+private val CONTEXT_COLOR_CONVERSATION = Color(0xFF66BB6A)
+
+@Composable
+private fun ContextBreakdownBar(
+    breakdown: ContextTokenBreakdown,
+    onShowLegend: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .height(10.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(Color(0xFF2D3138)),
+        ) {
+            val window = breakdown.windowTokens.coerceAtLeast(1).toFloat()
+            val totalUsedFrac = (breakdown.totalUsedTokens.toFloat() / window).coerceIn(0f, 1f)
+            val totalUsedPx = size.width * totalUsedFrac
+            if (totalUsedPx <= 0f) return@Canvas
+
+            val segments = listOf(
+                breakdown.toolsAndSystemTokens to CONTEXT_COLOR_TOOLS_SYSTEM,
+                breakdown.toolCallsTokens to CONTEXT_COLOR_TOOL_CALLS,
+                breakdown.thinkingTokens to CONTEXT_COLOR_THINKING,
+                breakdown.conversationTokens to CONTEXT_COLOR_CONVERSATION,
+            ).filter { it.first > 0 }
+            val sumTokens = segments.sumOf { it.first }.coerceAtLeast(1).toFloat()
+            var cursor = 0f
+            for ((tokens, color) in segments) {
+                val segWidth = totalUsedPx * (tokens.toFloat() / sumTokens)
+                if (segWidth > 0f) {
+                    drawRect(
+                        color = color,
+                        topLeft = Offset(cursor, 0f),
+                        size = Size(segWidth, size.height),
+                    )
+                    cursor += segWidth
+                }
+            }
+        }
+        IconButton(
+            onClick = onShowLegend,
+            modifier = Modifier.size(30.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Info,
+                contentDescription = "Context breakdown legend",
+                tint = Color(0xFF64B5F6),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ContextBreakdownLegendDialog(
+    breakdown: ContextTokenBreakdown,
+    onDismiss: () -> Unit,
+) {
+    val rows = listOf(
+        Triple(CONTEXT_COLOR_TOOLS_SYSTEM, "Tool definitions & system prompt", breakdown.toolsAndSystemTokens),
+        Triple(CONTEXT_COLOR_TOOL_CALLS, "Tool calls & responses", breakdown.toolCallsTokens),
+        Triple(CONTEXT_COLOR_THINKING, "Thinking", breakdown.thinkingTokens),
+        Triple(CONTEXT_COLOR_CONVERSATION, "User prompts & assistant answers", breakdown.conversationTokens),
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF2A2A2A),
+        title = {
+            Text("Context Breakdown", color = Color.White, fontWeight = FontWeight.Medium)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                rows.forEach { (color, label, tokens) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(color),
+                        )
+                        Text(
+                            text = label,
+                            color = Color(0xFFDDDDDD),
+                            fontSize = 13.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "$tokens tok",
+                            color = Color(0xFFB0BEC5),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+                Text(
+                    text = "Total used (${breakdown.totalUsedTokens} / ${breakdown.windowTokens} tokens) is anchored to the runtime context token count.",
+                    color = Color(0xFF9E9E9E),
+                    fontSize = 12.sp,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = Color(0xFF64B5F6))
+            }
+        },
+    )
 }

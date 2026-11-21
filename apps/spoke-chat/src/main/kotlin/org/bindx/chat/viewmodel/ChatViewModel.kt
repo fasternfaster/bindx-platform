@@ -49,6 +49,7 @@ import org.bindx.chat.tools.DocumentStore
 import org.bindx.chat.tools.EndpointTogglePrefs
 import org.bindx.chat.tools.LocalScopeToggle
 import org.bindx.chat.tools.MemoryUndo
+import org.bindx.chat.tools.PictureTools
 import org.bindx.chat.tools.PrefsSpokeSettingsPort
 import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
@@ -61,11 +62,14 @@ import org.bindx.chat.tools.SpokeSkills
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolSupport
+import org.bindx.chat.tools.ToolTokenEstimator
 import org.bindx.chat.tools.mcp.McpManager
 import org.bindx.chat.tools.mcp.McpServerConfig
 import org.bindx.chat.tools.mcp.McpServerState
+import org.bindx.chat.ui.components.ContextTokenBreakdown
 import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.chat.ui.components.ModelOption
+import org.bindx.chat.ui.components.computeContextBreakdown
 import org.bindx.chat.ui.components.formatContextGrewNotice
 import org.bindx.chat.ui.components.resolveSpokeGaugeMaxContext
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
@@ -1032,6 +1036,47 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissContextCapacityDialog() {
         showContextCapacityDialog = false
+    }
+
+    /** Computes the four-category context breakdown for [SpokeContextCapacityDialog] (`SPOKE-21`). */
+    fun contextBreakdown(): ContextTokenBreakdown {
+        val branch = sessionCoordinator.conversationTree.getActiveDisplayThread().map { it.node }
+        val textModel = selectedTextModel
+        val isLocalModel = textModel?.isCloud != true
+        val offeredToolsChars = if (!toolsSupported || !SpokeTools.isMasterActive(toolSettings, isLocalModel)) {
+            0
+        } else {
+            val builtIns = SpokeTools.offered(
+                settings = toolSettings,
+                templateSupportsTools = true,
+                pictures = PictureTools.availability(availableModels, textModel, selectedVisionModelId),
+                factsInPrompt = factsInPrompt,
+                contextTokens = effectiveContextWindow,
+                localModel = isLocalModel,
+                documentsInChat = chatHasCachedDocument(),
+            )
+            val seen = builtIns.mapTo(HashSet()) { it.functionName }
+            val extraSkills = SpokeSkills.offeredTools(skills, skillsMaster)
+            val extraMcp = McpManager.offeredTools(
+                servers = mcpServers,
+                states = mcpStates,
+                masterEnabled = true,
+                webAccess = SpokeTools.isWebAccessActive(toolSettings, isLocalModel),
+                localModel = isLocalModel,
+            )
+            val extras = (extraSkills + extraMcp).filter { seen.add(it.functionName) }
+            (builtIns + extras).sumOf { ToolTokenEstimator.offeredToolCost(it).chars }
+        }
+        val effectiveSystem = RememberedFacts(
+            File(getApplication<Application>().filesDir, RememberedFacts.FILE_NAME),
+        ).appendPrompt(customSystemPrompt, includeDates = includeTime)
+        return computeContextBreakdown(
+            activeBranch = branch,
+            systemPrompt = effectiveSystem,
+            offeredToolsChars = offeredToolsChars,
+            usedTokens = liveContextTokens,
+            windowTokens = effectiveContextWindow,
+        )
     }
 
     fun saveContextCapacity(contextTokens: Int, growToCeiling: Boolean) {

@@ -1031,6 +1031,7 @@ fun ChatScreen(
                         onCompressContext = { viewModel.compressActiveContext() },
                         onSaveTuning = { ctx, grow -> viewModel.saveContextCapacity(ctx, grow) },
                         onDismiss = { viewModel.dismissContextCapacityDialog() },
+                        breakdown = viewModel.contextBreakdown(),
                     )
                 }
 

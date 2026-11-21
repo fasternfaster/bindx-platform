@@ -5,10 +5,14 @@ import java.io.File
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ConversationTree
+import org.bindx.chat.data.MessageNode
+import org.bindx.chat.tools.ToolRound
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.components.assessSpokeContextBudget
 import org.bindx.chat.ui.components.buildContextCapacityDisplayState
+import org.bindx.chat.ui.components.computeContextBreakdown
 import org.bindx.chat.ui.components.formatContextGrewNotice
 import org.bindx.chat.ui.components.resolveSpokeGaugeMaxContext
 import org.bindx.chat.viewmodel.InferenceCoordinator
@@ -269,5 +273,75 @@ class SpokeContextCapacityTest {
         val captured = observedStats.single()
         assertEquals(3584, captured.loadedContextTokens)
         assertTrue(captured.contextGrew)
+    }
+
+    @Test
+    fun contextBreakdownScalesProportionallyAndSlicesFromLastMemoryAnchor() {
+        val oldUser = MessageNode(sender = "USER", text = "Old question before compression ".repeat(20))
+        val anchor = MessageNode(sender = "AI", text = "Anchor summary", route = "Context Memory Anchor")
+        val recentUser = MessageNode(
+            sender = "USER",
+            text = "What is the weather in NYC?",
+            attachments = listOf(AttachmentItem(name = "notes.txt", mimeType = "text/plain", extractedText = "Sunny notes")),
+        )
+        val recentAi = MessageNode(
+            sender = "AI",
+            text = "It is sunny in NYC.",
+            thinkingText = "I should call the weather tool first.",
+            toolRounds = listOf(
+                ToolRound(
+                    id = "c1",
+                    name = "web_search",
+                    arguments = """{"query":"NYC weather"}""",
+                    result = "72F sunny",
+                    error = false,
+                    preface = "Checking weather.",
+                    thinking = "Formulating search query.",
+                ),
+            ),
+        )
+
+        val breakdown = computeContextBreakdown(
+            activeBranch = listOf(oldUser, anchor, recentUser, recentAi),
+            systemPrompt = "You are a concise assistant.",
+            offeredToolsChars = 240,
+            usedTokens = 200,
+            windowTokens = 2048,
+        )
+
+        assertEquals(
+            200,
+            breakdown.toolsAndSystemTokens +
+                breakdown.toolCallsTokens +
+                breakdown.thinkingTokens +
+                breakdown.conversationTokens,
+        )
+        assertTrue(breakdown.toolsAndSystemTokens > 0)
+        assertTrue(breakdown.toolCallsTokens > 0)
+        assertTrue(breakdown.thinkingTokens > 0)
+        assertTrue(breakdown.conversationTokens > 0)
+        assertTrue(breakdown.toolsAndSystemTokens > breakdown.toolCallsTokens)
+
+        // Compare against branch without oldUser: exact same result because anchor slices earlier turns.
+        val withoutOld = computeContextBreakdown(
+            activeBranch = listOf(anchor, recentUser, recentAi),
+            systemPrompt = "You are a concise assistant.",
+            offeredToolsChars = 240,
+            usedTokens = 200,
+            windowTokens = 2048,
+        )
+        assertEquals(withoutOld, breakdown)
+
+        val empty = computeContextBreakdown(
+            activeBranch = listOf(recentUser),
+            systemPrompt = "System",
+            offeredToolsChars = 100,
+            usedTokens = 0,
+            windowTokens = 2048,
+        )
+        assertEquals(0, empty.toolsAndSystemTokens)
+        assertEquals(0, empty.toolCallsTokens)
+        assertEquals(0, empty.thinkingTokens)
+        assertEquals(0, empty.conversationTokens)
     }
 }
