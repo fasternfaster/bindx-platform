@@ -225,15 +225,27 @@ internal class TextInferencePath(
             }
         }
 
+        val prefs = tuningPrefs?.invoke() ?: ModelTuningPrefs.prefs(context)
+        val resolvedPrompt = ConfigResolver.resolveForRequest(
+            request = request,
+            model = selectedModel,
+            prefs = prefs,
+            skipOverride = request.silent && request.audioMemories.isNotEmpty(),
+        )
+        val effectiveReq = resolvedPrompt.request
+
         // Structured multi-turn replay from Room audit history (SEC-04.9)
-        val effectivePrompt = if (!request.historyInPrompt && !SessionCache.isOneShot(request.sessionId.orEmpty())) {
-            val rows = replayRows?.invoke(request.sessionId.orEmpty()) ?: loadReplayRows(request.sessionId.orEmpty())
-            SessionCache.promptForWorker(request.prompt, rows)
+        val effectivePrompt = if (
+            effectiveReq.chatMessagesJson != InferenceRequest.CHAT_MESSAGES_IN_PROMPT &&
+            !effectiveReq.historyInPrompt &&
+            !SessionCache.isOneShot(effectiveReq.sessionId.orEmpty())
+        ) {
+            val rows = replayRows?.invoke(effectiveReq.sessionId.orEmpty()) ?: loadReplayRows(effectiveReq.sessionId.orEmpty())
+            SessionCache.promptForWorker(effectiveReq.prompt, rows)
         } else {
-            request.prompt
+            effectiveReq.prompt
         }
 
-        val prefs = tuningPrefs?.invoke() ?: ModelTuningPrefs.prefs(context)
         val askedText = request.textParams
         val resolvedMax = ModelTuningPrefs.resolveMaxTokens(prefs, modelId, askedText?.maxTokens)
         val resolvedTemp = ModelTuningPrefs.resolveTemperature(prefs, modelId, askedText?.temperature, selectedModel.defaultTemperature)
@@ -287,9 +299,10 @@ internal class TextInferencePath(
             providedText = resolvedTextParams,
             providedImage = null,
             context = contextResolution,
+            systemPrompt = resolvedPrompt.resolution,
         )
 
-        val webApiRequest = request.copy(
+        val webApiRequest = effectiveReq.copy(
             preferredModelId = org.bindx.runtime.common.WebApiModelIds.providerModelId(modelId),
             prompt = effectivePrompt,
             textParams = resolvedTextParams,
@@ -559,7 +572,7 @@ internal class TextInferencePath(
                     modality = modality,
                     promptText = finalPrompt,
                     responseText = responseBuilder.toString(),
-                    systemPrompt = request.systemPrompt,
+                    systemPrompt = effectiveReq.systemPrompt,
                     promptTokens = reported.promptTokens,
                     completionTokens = reported.completionTokens,
                     routeUsed = route,
@@ -866,6 +879,16 @@ internal class TextInferencePath(
         val modelId = selectedModel.modelId
         val format = modelFormat(selectedModel.fileUriString)
         val isCoupledSpeech = usesSpeechLane(request, selectedModel)
+        val skipSystemOverride = isCoupledSpeech ||
+            request.executionMode == ExecutionMode.PRELOAD ||
+            (request.silent && request.audioMemories.isNotEmpty())
+        val resolvedPrompt = ConfigResolver.resolveForRequest(
+            request = request,
+            model = selectedModel,
+            prefs = prefs,
+            skipOverride = skipSystemOverride,
+        )
+        val effectiveReq = resolvedPrompt.request
         val askedText = request.textParams
         val resolvedMax = ModelTuningPrefs.resolveMaxTokens(prefs, modelId, askedText?.maxTokens)
         val resolvedTemp = ModelTuningPrefs.resolveTemperature(prefs, modelId, askedText?.temperature, selectedModel.defaultTemperature)
@@ -876,8 +899,8 @@ internal class TextInferencePath(
         val topP = ModelTuningPrefs.resolveTopP(prefs, modelId, askedText?.topP)
         val askedThought = request.maxThoughtTokens ?: askedText?.maxThoughtTokens
         // Room stores the client turn. The worker receives the replayed transcript.
-        val workerPrompt = promptForWorker(request)
-        val auditSystem = request.systemPrompt
+        val workerPrompt = promptForWorker(effectiveReq)
+        val auditSystem = effectiveReq.systemPrompt
         val sameModelLoaded = app.lifecycleManager.loadedModelId == selectedModel.modelId &&
             app.lifecycleManager.loadedAccelerationPreference == accelPref &&
             app.lifecycleManager.isModelLoaded.get()
@@ -922,8 +945,8 @@ internal class TextInferencePath(
                     residentWindow = rawLoadedNCtx,
                     systemPrompt = auditSystem.orEmpty(),
                     prompt = workerPrompt,
-                    chatMessagesJson = request.chatMessagesJson.orEmpty(),
-                    toolsJson = request.toolsJson.orEmpty(),
+                    chatMessagesJson = effectiveReq.chatMessagesJson.orEmpty(),
+                    toolsJson = effectiveReq.toolsJson.orEmpty(),
                     frameCount = request.frameMemories.size,
                     audioMemories = request.audioMemories,
                 )
@@ -1117,6 +1140,7 @@ internal class TextInferencePath(
             ),
             providedImage = null,
             context = contextResolution,
+            systemPrompt = resolvedPrompt.resolution,
         )
 
         val (swapFrom, swapTo) = InferenceStatusNotifier.swapFields(
@@ -1182,7 +1206,7 @@ internal class TextInferencePath(
             org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
             return
         }
-        val workerRequest = request.copy(
+        val workerRequest = effectiveReq.copy(
             prompt = if (promptLarge) "" else workerPrompt,
             systemPrompt = if (systemLarge) null else auditSystem,
             promptPipe = null,

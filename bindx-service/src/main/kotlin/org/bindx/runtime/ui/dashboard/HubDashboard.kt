@@ -50,6 +50,7 @@ import org.bindx.runtime.ui.inspector.InspectorFullscreenImageViewer
 import org.bindx.runtime.ui.inspector.LocalInspectorFullscreenImageHost
 import org.bindx.runtime.ui.inspector.copyInspectorBitmapToClipboard
 import org.bindx.runtime.ui.inspector.saveInspectorBitmapToGallery
+import org.bindx.runtime.ui.models.ModelTuningPrefs
 import org.bindx.runtime.ui.models.ModelTuningSheet
 import org.bindx.runtime.ui.models.RenameModelDialog
 import org.bindx.runtime.ui.models.StarterModelsDialog
@@ -105,6 +106,10 @@ fun HubDashboard(
     }
     var keepWarm by remember {
         mutableStateOf(org.bindx.runtime.engine.KeepWarm.read(app))
+    }
+    val tuningPrefs = remember { ModelTuningPrefs.prefs(app) }
+    var globalSystemPromptPolicy by remember {
+        mutableStateOf(ModelTuningPrefs.loadGlobalSystemPromptPolicy(tuningPrefs))
     }
     var configuredFolderUris by remember {
         mutableStateOf(app.safModelLoader.getConfiguredFolderUris())
@@ -591,6 +596,24 @@ fun HubDashboard(
                             onKeepWarmChange = {
                                 keepWarm = it
                                 org.bindx.runtime.engine.KeepWarm.write(app, it)
+                            },
+                            globalSystemPrompt = globalSystemPromptPolicy.prompt,
+                            globalSystemPromptMode = globalSystemPromptPolicy.mode,
+                            globalSystemPromptImportant = globalSystemPromptPolicy.important,
+                            onGlobalSystemPromptChange = { nextPrompt ->
+                                val next = globalSystemPromptPolicy.copy(prompt = nextPrompt)
+                                globalSystemPromptPolicy = next
+                                ModelTuningPrefs.saveGlobalSystemPromptPolicy(tuningPrefs, next)
+                            },
+                            onGlobalSystemPromptModeChange = { nextMode ->
+                                val next = globalSystemPromptPolicy.copy(mode = nextMode)
+                                globalSystemPromptPolicy = next
+                                ModelTuningPrefs.saveGlobalSystemPromptPolicy(tuningPrefs, next)
+                            },
+                            onGlobalSystemPromptImportantChange = { nextImportant ->
+                                val next = globalSystemPromptPolicy.copy(important = nextImportant)
+                                globalSystemPromptPolicy = next
+                                ModelTuningPrefs.saveGlobalSystemPromptPolicy(tuningPrefs, next)
                             },
                         )
                     }

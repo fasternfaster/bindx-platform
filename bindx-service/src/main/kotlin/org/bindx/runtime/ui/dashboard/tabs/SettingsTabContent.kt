@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
@@ -25,6 +26,7 @@ import org.bindx.runtime.engine.KeepWarm
 import org.bindx.runtime.engine.LiteRtAccelAffordance
 import org.bindx.runtime.privacy.ConsentPrefs
 import org.bindx.runtime.ui.dashboard.ModalitySwitchesCard
+import org.bindx.runtime.ui.models.ModelTuningPrefs
 
 @Composable
 fun SettingsTabContent(
@@ -51,6 +53,12 @@ fun SettingsTabContent(
     onGpuMarginMbChange: (Int) -> Unit,
     keepWarm: KeepWarm,
     onKeepWarmChange: (KeepWarm) -> Unit,
+    globalSystemPrompt: String = "",
+    globalSystemPromptMode: ModelTuningPrefs.SystemPromptOverrideMode = ModelTuningPrefs.SystemPromptOverrideMode.PREPEND,
+    globalSystemPromptImportant: Boolean = false,
+    onGlobalSystemPromptChange: (String) -> Unit = {},
+    onGlobalSystemPromptModeChange: (ModelTuningPrefs.SystemPromptOverrideMode) -> Unit = {},
+    onGlobalSystemPromptImportantChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -394,6 +402,127 @@ fun SettingsTabContent(
                         fontSize = 11.sp,
                         color = Color(0xFF78909C),
                     )
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1A2330)),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, Color(0xFF2C3E50)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.AdminPanelSettings,
+                            contentDescription = null,
+                            tint = Color(0xFF80D8FF),
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            "Global System Prompt",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        "Applies across all on-device and Web API text/multimodal models under AST-06.1 precedence.",
+                        fontSize = 12.sp,
+                        color = Color(0xFFB0BEC5),
+                        lineHeight = 16.sp,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = globalSystemPrompt,
+                        onValueChange = onGlobalSystemPromptChange,
+                        placeholder = {
+                            Text(
+                                "Optional global instructions or privacy preamble…",
+                                fontSize = 12.sp,
+                                color = Color(0xFF78909C),
+                            )
+                        },
+                        minLines = 2,
+                        maxLines = 5,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = Color(0xFF80D8FF),
+                            unfocusedBorderColor = Color(0xFF37474F),
+                            cursorColor = Color(0xFF80D8FF),
+                        ),
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(
+                            ModelTuningPrefs.SystemPromptOverrideMode.PREPEND to "Prepend",
+                            ModelTuningPrefs.SystemPromptOverrideMode.REPLACE to "Replace",
+                        ).forEach { (mode, label) ->
+                            val selected = globalSystemPromptMode == mode
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onGlobalSystemPromptModeChange(mode) },
+                                label = {
+                                    Text(
+                                        label,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                },
+                                colors = settingsChipColors(),
+                                border = settingsChipBorder(selected),
+                            )
+                        }
+                    }
+                    Text(
+                        if (globalSystemPromptMode == ModelTuningPrefs.SystemPromptOverrideMode.PREPEND) {
+                            "Prepend: adds these instructions ahead of the calling app's system prompt."
+                        } else {
+                            "Replace: discards the calling app's system prompt and sends only this prompt."
+                        },
+                        fontSize = 11.sp,
+                        color = Color(0xFF78909C),
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = Color(0xFF2C3E50))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Important! (Override apps)",
+                                fontSize = 13.sp,
+                                color = Color.White,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                if (globalSystemPromptImportant) {
+                                    "Enforced on every request; calling apps receive an Important! override acknowledgement."
+                                } else {
+                                    "Used only when a calling app sends no system prompt."
+                                },
+                                fontSize = 11.sp,
+                                color = Color(0xFF78909C),
+                                lineHeight = 14.sp,
+                            )
+                        }
+                        CompactSwitch(
+                            checked = globalSystemPromptImportant,
+                            onCheckedChange = onGlobalSystemPromptImportantChange,
+                        )
+                    }
                 }
             }
         }

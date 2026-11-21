@@ -833,6 +833,29 @@ class StreamInferenceCharacterizationTest {
     }
 
     @Test
+    fun aParamsNoteBeforeRoutingIsPreservedOnceRoutingArrives() {
+        val harness = harness(
+            script(
+                InferenceEvent.ParamsAcknowledged(
+                    InferenceAck(
+                        requestId = "r",
+                        reasons = "IMPORTANT_OVERRIDE,HUB_FINAL_SAY",
+                        message = "systemPrompt Important! Hub lock (PREPEND)",
+                        systemPromptOverrideMode = "PREPEND",
+                    ),
+                ),
+                InferenceEvent.Routing("Qwen"),
+                InferenceEvent.Token("Hi"),
+                complete(),
+            ),
+        )
+        val node = harness.run(prompt = "hello")
+
+        assertEquals("Qwen | Hub adjusted: systemPrompt Important! Hub lock (PREPEND)", node.route)
+        assertEquals("Hi", node.text)
+    }
+
+    @Test
     fun imageLane2BytesAreIgnored() {
         val harness = harness(
             script(

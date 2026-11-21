@@ -123,6 +123,7 @@ internal class InferenceStream(
     lateinit var gauge: LiveContextGauge
     var finishReason: String? = null
     var lastHubRoute: String? = null
+    var paramsAckNote: String? = null
     var thinkingNotified = false
     var gotComplete = false
     var gotError = false
@@ -151,6 +152,7 @@ internal class InferenceStream(
         gauge = LiveContextGauge(contextBeforeTurn(tree, aiNodeId))
         finishReason = null
         lastHubRoute = null
+        paramsAckNote = null
         thinkingNotified = false
         tree.nodes[aiNodeId]?.thinkingMs = 0L
         gotComplete = false
@@ -432,25 +434,34 @@ internal class InferenceStream(
                 val routed = TurnPhases.onRouted(aiNode.bubbleTimerMarks(), System.currentTimeMillis())
                 aiNode.shiftBubbleTimer(routed)
                 lastHubRoute = event.route
-                aiNode.route = speechInHeading ?: if (stampVisionHeading && visionHeadingName != null) {
+                val baseRoute = speechInHeading ?: if (stampVisionHeading && visionHeadingName != null) {
                     ConversationEngine.visionBubbleHeading(visionHeadingName)
                 } else {
                     event.route
+                }
+                val note = paramsAckNote
+                aiNode.route = if (note != null && aiNode.text.isBlank()) {
+                    "$baseRoute | Hub adjusted: $note"
+                } else {
+                    baseRoute
                 }
                 onDisplayRefresh()
             }
 
             is InferenceEvent.ParamsAcknowledged -> {
-                // IMG-01.2.3: Hub told us asked≠provided — log for now; UI toast is follow-up
+                // AST-06.1 / IMG-01.2.3: Hub told us asked≠provided — preserve across Routing order.
                 android.util.Log.i(
                     "InferenceCoordinator",
-                    "PARAMS_ACK reasons=${event.ack.reasons} msg=${event.ack.message} model=${event.ack.providedModelId}",
+                    "PARAMS_ACK reasons=${event.ack.reasons} mode=${event.ack.systemPromptOverrideMode} msg=${event.ack.message} model=${event.ack.providedModelId}",
                 )
                 val note = event.ack.message.takeIf { it.isNotBlank() }
-                if (note != null && aiNode.text.isBlank()) {
-                    // Soft status line until tokens arrive; does not replace the answer.
-                    aiNode.route = (aiNode.route?.let { "$it | " } ?: "") + "Hub adjusted: $note"
-                    onDisplayRefresh()
+                if (note != null) {
+                    paramsAckNote = note
+                    if (aiNode.text.isBlank()) {
+                        val base = aiNode.route?.substringBefore(" | Hub adjusted:")?.takeIf { it.isNotBlank() }
+                        aiNode.route = if (base != null) "$base | Hub adjusted: $note" else "Hub adjusted: $note"
+                        onDisplayRefresh()
+                    }
                 }
             }
 

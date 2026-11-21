@@ -675,4 +675,39 @@ object ModelTuningPrefs {
         if (appOverride != null && appOverride > 0) return appOverride
         return hubValue ?: defaultEdge
     }
+
+    enum class SystemPromptOverrideMode {
+        PREPEND,
+        REPLACE,
+    }
+
+    data class GlobalSystemPromptPolicy(
+        val prompt: String = "",
+        val mode: SystemPromptOverrideMode = SystemPromptOverrideMode.PREPEND,
+        val important: Boolean = false,
+    )
+
+    const val KEY_GLOBAL_SYSTEM_PROMPT = "global_system_prompt"
+    const val KEY_GLOBAL_SYSTEM_PROMPT_MODE = "global_system_prompt_mode"
+    const val KEY_GLOBAL_SYSTEM_PROMPT_IMPORTANT = "global_system_prompt_important"
+
+    fun loadGlobalSystemPromptPolicy(prefs: SharedPreferences): GlobalSystemPromptPolicy {
+        val prompt = prefs.getString(KEY_GLOBAL_SYSTEM_PROMPT, "").orEmpty()
+        val modeName = prefs.getString(KEY_GLOBAL_SYSTEM_PROMPT_MODE, null).orEmpty()
+        val mode = runCatching { SystemPromptOverrideMode.valueOf(modeName) }
+            .getOrDefault(SystemPromptOverrideMode.PREPEND)
+        val important = prefs.getBoolean(KEY_GLOBAL_SYSTEM_PROMPT_IMPORTANT, false)
+        return GlobalSystemPromptPolicy(prompt = prompt, mode = mode, important = important)
+    }
+
+    fun saveGlobalSystemPromptPolicy(
+        prefs: SharedPreferences,
+        policy: GlobalSystemPromptPolicy,
+    ) {
+        prefs.edit()
+            .putString(KEY_GLOBAL_SYSTEM_PROMPT, policy.prompt)
+            .putString(KEY_GLOBAL_SYSTEM_PROMPT_MODE, policy.mode.name)
+            .putBoolean(KEY_GLOBAL_SYSTEM_PROMPT_IMPORTANT, policy.important)
+            .apply()
+    }
 }

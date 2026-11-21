@@ -51,6 +51,7 @@ internal object InferenceAckSupport {
         providedText: TextGenerationParams?,
         providedImage: ImageGenerationParams?,
         context: ContextResolution? = null,
+        systemPrompt: ResolvedSystemPrompt? = null,
     ) {
         val reasons = linkedSetOf<String>()
         val details = mutableListOf<String>()
@@ -91,6 +92,17 @@ internal object InferenceAckSupport {
             details += "context ${context.asked} -> ${context.provided} tokens (${context.cause})"
         }
 
+        if (systemPrompt != null) {
+            if (systemPrompt.importantOverride) {
+                reasons += InferenceAckReason.IMPORTANT_OVERRIDE
+                reasons += InferenceAckReason.HUB_FINAL_SAY
+                details += "systemPrompt Important! Hub lock (${systemPrompt.appliedMode?.name ?: "PREPEND"})"
+            } else if (systemPrompt.hubFinalSay) {
+                reasons += InferenceAckReason.HUB_FINAL_SAY
+                details += "systemPrompt Hub policy (${systemPrompt.appliedMode?.name ?: "PREPEND"})"
+            }
+        }
+
         if (reasons.isEmpty()) return
 
         val ack = InferenceAck(
@@ -107,6 +119,9 @@ internal object InferenceAckSupport {
             providedImageParams = providedImage,
             askedContextTokens = context?.asked,
             providedContextTokens = context?.provided,
+            systemPromptOverrideMode = systemPrompt?.takeIf {
+                it.importantOverride || it.hubFinalSay
+            }?.appliedMode?.name,
         )
         try {
             callback.onParamsAcknowledged(ack)
