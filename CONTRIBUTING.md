@@ -16,10 +16,11 @@ Thank you for your interest in contributing to the on-device AI ecosystem!
    git clone https://github.com/fasternfaster/bindx-platform.git
    git clone https://github.com/fasternfaster/bindx-open.git
    cd bindx-platform
+   git -C ../bindx-open checkout $(cat bindx-open.rev)
    git submodule update --init --recursive
    ./gradlew assembleDebug
    ```
-   Clone both repositories into the same parent directory. The platform build includes `../bindx-open`.
+   Clone both repositories into the same parent directory. The platform build includes `../bindx-open`. `bindx-open.rev` pins the exact `bindx-open` commit `bindx-platform` builds against (`python scripts/check_ipc_pairing.py` enforces it).
 
    **Native engine submodules.** The native engines are Git submodules under `bindx-service/src/main/cpp/` and the CMake configure step fails without them (`add_subdirectory(llama.cpp)`), so the `submodule update` line in the block above is not optional. Both trees are pinned to **BindX forks**, not upstream, and `.gitmodules` names those forks, so `git submodule update --init --recursive` needs no manual remote:
 

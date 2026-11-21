@@ -43,9 +43,16 @@ jobs:
             echo "Missing Actions secret BINDX_OPEN_TOKEN. It needs read access to fasternfaster/bindx-open."
             exit 1
           fi
-          git clone --depth 1 --branch master \
-            "https://x-access-token:${BINDX_OPEN_TOKEN}@github.com/fasternfaster/bindx-open.git" \
-            "${GITHUB_WORKSPACE}/../bindx-open"
+          PIN=$(tr -d '[:space:]' < bindx-open.rev)
+          if [ -z "${PIN}" ]; then
+            echo "bindx-open.rev is empty."
+            exit 1
+          fi
+          git init "${GITHUB_WORKSPACE}/../bindx-open"
+          git -C "${GITHUB_WORKSPACE}/../bindx-open" remote add origin \
+            "https://x-access-token:${BINDX_OPEN_TOKEN}@github.com/fasternfaster/bindx-open.git"
+          git -C "${GITHUB_WORKSPACE}/../bindx-open" fetch --depth 1 origin "${PIN}"
+          git -C "${GITHUB_WORKSPACE}/../bindx-open" checkout FETCH_HEAD
 
       # The composite build has no gitlink, so assert the two trees match before compiling.
       - name: Pair :spec with platform (INFRA-04)

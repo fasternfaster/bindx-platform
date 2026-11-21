@@ -22,6 +22,26 @@ dependencyResolutionManagement {
 
 rootProject.name = "bindx-platform"
 
+val openPinFile = file("bindx-open.rev")
+val openDir = file("../bindx-open")
+if (openPinFile.isFile && openDir.isDirectory) {
+    runCatching {
+        val pinned = openPinFile.readText().trim()
+        val proc = ProcessBuilder("git", "-C", openDir.absolutePath, "rev-parse", "HEAD")
+            .redirectErrorStream(true)
+            .start()
+        if (proc.waitFor(3, java.util.concurrent.TimeUnit.SECONDS) && proc.exitValue() == 0) {
+            val actual = proc.inputStream.bufferedReader().readText().trim()
+            if (pinned.isNotEmpty() && actual.isNotEmpty() && !actual.equals(pinned, ignoreCase = true)) {
+                println(
+                    "WARNING: ../bindx-open is at $actual, but bindx-open.rev pins $pinned. " +
+                        "Run 'python scripts/check_ipc_pairing.py --update-pin' to update the pin.",
+                )
+            }
+        }
+    }
+}
+
 includeBuild("../bindx-open") {
     dependencySubstitution {
         substitute(module("org.bindx:spec")).using(project(":spec"))
