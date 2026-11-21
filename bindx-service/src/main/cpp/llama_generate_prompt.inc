@@ -288,6 +288,7 @@
         common_batch prefill(g_active.ctx);
         const int n_batch = g_active.n_batch > 0 ? g_active.n_batch : 512;
         for (int i = 0; i < evaluated; i += n_batch) {
+            pause_chat_for_live_asr();
             const int chunk_size = std::min(n_batch, evaluated - i);
             prefill.clear();
             for (int j = 0; j < chunk_size; ++j) {
@@ -312,6 +313,7 @@
     } else {
         int n_batch = 512;
         for (int i = 0; i < n_tokens; i += n_batch) {
+            pause_chat_for_live_asr();
             int chunk_size = std::min(n_batch, n_tokens - i);
             llama_batch batch = llama_batch_get_one(prompt_tokens.data() + i, chunk_size);
             {

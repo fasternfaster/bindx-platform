@@ -60,9 +60,25 @@ static std::atomic<long long> g_pace_at_ms{0};
 static std::atomic<bool> g_speech_blocked{false};
 static std::atomic<bool> g_live_window_waiting{false};
 static std::atomic<bool> g_live_active{false};
+static std::mutex g_live_pause_mutex;
+static std::condition_variable g_live_pause_cv;
 static bool g_thought_span_known = true;
 static llama_pos g_thought_lo = -1;
 static llama_pos g_thought_hi = -1;
+
+// Pauses chat decode while live ASR is active so both 4-thread CPU contexts do not saturate
+// LPDDR5X bandwidth and cause LIVE_ASR_TAIL_LOST. Caller must NOT hold g_gpu_gate.
+static bool pause_chat_for_live_asr(uint64_t* yield_counter = nullptr) {
+    if (!g_live_active.load(std::memory_order_acquire)) return false;
+    if (yield_counter != nullptr) ++(*yield_counter);
+    __android_log_print(ANDROID_LOG_INFO, TAG, "DUAL_STREAM_CHAT_PAUSED reason=live_asr_active");
+    std::unique_lock<std::mutex> lk(g_live_pause_mutex);
+    g_live_pause_cv.wait(lk, [] {
+        return !g_live_active.load(std::memory_order_acquire);
+    });
+    __android_log_print(ANDROID_LOG_INFO, TAG, "DUAL_STREAM_CHAT_RESUMED reason=live_asr_done");
+    return true;
+}
 
 using phase_clock = std::chrono::steady_clock;
 

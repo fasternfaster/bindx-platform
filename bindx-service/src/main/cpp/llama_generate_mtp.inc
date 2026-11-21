@@ -84,6 +84,7 @@
         };
 
         while (generated < max_steps && keep_going && !saw_eog && !stop_failed) {
+            if (pause_chat_for_live_asr(&dual_yield_count)) t_prev_token = phase_clock::now();
             if (n_past >= (llama_pos) llama_n_ctx(g_active.ctx)) {
                 __android_log_print(ANDROID_LOG_INFO, TAG, "MTP stopped: context full at n_past=%d", (int) n_past);
                 break;

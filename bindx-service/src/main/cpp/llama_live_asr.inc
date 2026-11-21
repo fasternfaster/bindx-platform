@@ -179,9 +179,18 @@ void live_asr_fail(const char* why) {
 // g_live_mutex (+ g_gpu_gate on GPU) only while it touches the context, never while it waits for the
 // microphone, and never while it holds g_live.m.
 void live_asr_worker(std::vector<llama_token> open_prompt) {
-    g_live_active.store(true, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lk(g_live_pause_mutex);
+        g_live_active.store(true, std::memory_order_release);
+    }
     struct LiveActiveOff {
-        ~LiveActiveOff() { g_live_active.store(false, std::memory_order_release); }
+        ~LiveActiveOff() {
+            {
+                std::lock_guard<std::mutex> lk(g_live_pause_mutex);
+                g_live_active.store(false, std::memory_order_release);
+            }
+            g_live_pause_cv.notify_all();
+        }
     } live_active_off;
 
     std::string utf8;
