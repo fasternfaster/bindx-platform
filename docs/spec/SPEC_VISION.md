@@ -115,9 +115,9 @@ Vision-language models run through paired projector (`mmproj`) loading, the nati
 
 ### VIS-01.5 Multimodal Visual Patch Token Accounting
 ###### req-vis-01-5
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-vis-01-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-vis-01-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-ENG-012`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Calculates and records visual patch tokens in promptTokens and Room audit logs.
+**Notes:** llama.cpp (llama_media.inc mtmd_helper_get_n_tokens + imageTokens) flows into WorkerTextTurn/InferenceAuditLog. LiteRT imageTokens breakdown and on-device verification remain open.
 **Summary:** Multimodal Visual Patch Token Accounting in `promptTokens`
 *   **Patch Grid Token Calculation:** When an inference request carries Lane 3 image frames processed through `libmtmd` or a native LiteRT vision encoder, the native worker and pipeline must dynamically calculate and include visual patch tokens (e.g. 256, 576, or model-specific patch grid count) in `WorkerTurnEnd.promptTokens` and the Room audit record `InferenceAuditLog.promptTokens`.
 *   **Metering Integrity:** Fixes the audit metering defect where image tokens are omitted from prompt token counts, ensuring accurate latency-per-token and context window headroom metrics.
