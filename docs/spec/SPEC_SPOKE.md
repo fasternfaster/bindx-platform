@@ -461,26 +461,26 @@ Spoke Chat offers `view_page`, `scroll_page`, `click_page`, and `type_page` to v
 
 ## SPOKE-19 Three-State Endpoint-Aware Settings Toggles
 ###### req-spoke-19
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-19) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-19) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Opened 2026-11-21 for Sprint 36.
+**Notes:** Shipped 2026-11-22 (Sprint 36 closed).
 **Summary:** Three-state toggles (`off / on / local` and `off / on / api`) when Web API endpoints are available
 When Web API endpoints are reported as available, eligible Spoke Chat settings upgrade from a binary `off / on` `CompactSwitch` ([`SPOKE-13`](#req-spoke-13)) to a three-state toggle. When no Web API endpoints are available, those controls remain binary `off / on` switches.
 *   **Endpoint-aware three-state control ([`SPOKE-19`](#req-spoke-19)):** A shared three-state segmented/cycle toggle is used for settings whose UX or performance cost differs between on-device local models and remote Web API models. Existing binary `on` / `off` saved values map cleanly to the new state without breaking preference persistence or the Spoke settings skill ([`SPOKE-16.2`](#req-spoke-16-2)).
 
 ### SPOKE-19.1 Chat Tab Three-State Toggles (`off / on / local`)
 ###### req-spoke-19-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-19-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-19-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Opened 2026-11-21 for Sprint 36.
+**Notes:** Shipped 2026-11-22 (Sprint 36 closed).
 **Summary:** `Verbose transcript` and `Expand thinking` use `off / on / local`
 *   **Chat visibility toggles ([`SPOKE-19.1`](#req-spoke-19-1)):** On the Spoke Chat settings **Chat** tab, `Verbose transcript` and `Expand thinking` ([`SPOKE-02.12`](#req-spoke-02-12)) use `off / on / local` when Web API endpoints are available. `local` enables the behavior during turns on local on-device models (where slower generation benefits from progress visibility) and disables it on Web API models (where fast streaming produces excessive visual churn).
 
 ### SPOKE-19.2 Tools Tab Three-State Toggles (`off / on / api`)
 ###### req-spoke-19-2
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-19-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-19-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Opened 2026-11-21 for Sprint 36.
+**Notes:** Shipped 2026-11-22 (Sprint 36 closed).
 **Summary:** Tools tab toggles use `off / on / api`
 *   **Tools tab toggles ([`SPOKE-19.2`](#req-spoke-19-2)):** On the Spoke Chat settings **Tools** tab, all toggles (the top-level `Tools` master toggle, category/gate toggles, and individual tool toggles) use `off / on / api` when Web API endpoints are available. `api` enables the tool or gate only when the active turn uses a Web API model, and omits those tool definitions on local models so on-device models do not lose responsiveness prefilling large tool schemas.
 
@@ -488,25 +488,25 @@ When Web API endpoints are reported as available, eligible Spoke Chat settings u
 
 ## SPOKE-20 Tool Token Cost Estimates, Section Tooltips & Settings Tab Badges
 ###### req-spoke-20
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-20) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-20) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Opened 2026-11-21 for Sprint 36.
+**Notes:** Shipped 2026-11-22 (Sprint 36 closed).
 **Summary:** Per-tool and per-section token cost estimates, info tooltips, and enabled-count badges on Tools and Skills tabs
 Spoke Chat settings surfaces the prompt-size cost of enabled tools and skills so users can see why large toolsets slow down local prefill.
 
 ### SPOKE-20.1 Tool & Skill Cost Estimates And Info Tooltips
 ###### req-spoke-20-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-20-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-20-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Opened 2026-11-21 for Sprint 36.
+**Notes:** Shipped 2026-11-22 (Sprint 36 closed).
 **Summary:** Estimated token cost per tool, per section, per MCP connection, per skill card, and on top-level Tools and Skills toggles with info tooltips
 *   **Tool & skill cost & tooltips ([`SPOKE-20.1`](#req-spoke-20-1)):** Each individual tool row in Settings (including each MCP server tool row) displays an estimated token cost for enabling that tool definition. Each collapsible tool section heading (`General`, `Memory`, `Workspace`, `Web Access`) retains its enabled count (e.g., `5/5`) and adds an `(i)` info tooltip icon plus the character or token count of the included tools in that section, and each MCP connection ([`SPOKE-17`](#req-spoke-17)) displays the total token/character cost of its enabled tools. The top-level `Tools` toggle row displays the total estimated token cost of all enabled tools (built-in and MCP) and an `(i)` info tooltip explaining the responsiveness impact of adding tools (especially on local models, where large initial reads can cause apparent freezes) and warning that adding duplicate tools via MCP can be wasteful. On the **Skills** tab ([`SPOKE-16`](#req-spoke-16)), each skill card displays the estimated token cost of enabling that skill, and a top-level `Skills` toggle row displays the combined estimated token cost of all enabled skills along with an `(i)` info tooltip explaining the prompt-size impact of enabled skills.
 
 ### SPOKE-20.2 Tools And Skills Tab Count Badges
 ###### req-spoke-20-2
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-20-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-20-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Opened 2026-11-21 for Sprint 36.
+**Notes:** Shipped 2026-11-22 (Sprint 36 closed).
 **Summary:** Number badges on the Tools and Skills settings tabs
 *   **Settings tab badges ([`SPOKE-20.2`](#req-spoke-20-2)):** In Spoke Chat settings, the **Tools** tab displays a number badge counting all enabled tools, and the **Skills** tab ([`SPOKE-16`](#req-spoke-16)) displays a number badge counting all enabled skills.
 
@@ -514,9 +514,9 @@ Spoke Chat settings surfaces the prompt-size cost of enabled tools and skills so
 
 ## SPOKE-21 Context Capacity Segmented Breakdown Bar
 ###### req-spoke-21
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-21) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-21) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Opened 2026-11-21 for Sprint 36.
+**Notes:** Shipped 2026-11-22 (Sprint 36 closed).
 **Summary:** Segmented progress bar and color legend tooltip in the Context Capacity modal
 The Context Capacity popup dialog ([`ENG-16.3.5`](SPEC_ENG.md#req-eng-16-3-5)) visualizes how the active context window is divided across prompt and turn categories.
 *   **Segmented context bar ([`SPOKE-21`](#req-spoke-21)):** Directly beneath the `Used: <N> / <M> tokens (<P>%)` line in the Context Capacity modal, Spoke draws a segmented horizontal progress bar with four color-coded sections: **blue** for tool definitions and system prompt, **orange** for tool calls and their responses, **purple** for thinking, and **green** for user prompts and assistant answers. An `(i)` info tooltip beside or near the bar explains the color legend. The overall `Used` count remains anchored to the runtime context token count ([`SPOKE-11.2`](#req-spoke-11-2)).

@@ -1004,7 +1004,7 @@ Comprehensive Web API model integration across Model Manager and BindX Hub:
 
 ## AST-06 System Prompt Override Governance
 ###### req-ast-06
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-06) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-06) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-AST-006`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Layered prompt hierarchy and interactive voice system hints.[cite: [5](../TRACE.md#cite-5)]
 **Cites:** [cite: [10](../TRACE.md#cite-10)]
