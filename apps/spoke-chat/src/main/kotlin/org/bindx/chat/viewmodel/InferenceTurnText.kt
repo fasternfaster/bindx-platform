@@ -14,6 +14,20 @@ import org.bindx.core.FrameMemoryHelper
 
 /** Prompt, context-count, attachment and think-block helpers for Spoke turns (moved from InferenceCoordinator's companion, Sprint 26). */
 internal object InferenceTurnText {
+    private val BLANK_LINE = Regex("""\r?\n[ \t]*\r?\n+""")
+
+    internal fun flattenSystemForWire(system: String): String = system.trim().replace(BLANK_LINE, "\n")
+
+    internal fun chatStartTimestamp(tree: ConversationTree, aiNodeId: String): Long {
+        var curr: MessageNode? = tree.nodes[aiNodeId]?.parentId?.let { tree.nodes[it] }
+        var earliest: MessageNode? = null
+        while (curr != null) {
+            earliest = curr
+            curr = curr.parentId?.let { tree.nodes[it] }
+        }
+        return earliest?.timestamp ?: tree.createdAt
+    }
+
     fun buildFullContextPrompt(
         conversationTree: ConversationTree,
         aiNodeId: String,
@@ -33,11 +47,18 @@ internal object InferenceTurnText {
         }
         val currentUser = aiNode?.parentId?.let { conversationTree.nodes[it] }?.takeIf { it.sender == "USER" }
         val currentAt = currentUser?.timestamp ?: System.currentTimeMillis()
+        val chatStartedAt = ancestors.firstOrNull()?.timestamp ?: conversationTree.createdAt
         val currentAttachments = currentUser?.attachments.orEmpty()
 
+        val effectiveSystem = if (clockEnabled) {
+            ClockTool.appendDateToSystem(customSystemPrompt, currentAt, chatStartedAt)
+        } else {
+            customSystemPrompt.trim()
+        }
+
         val sb = StringBuilder()
-        if (customSystemPrompt.isNotBlank()) {
-            sb.append("System: ").append(customSystemPrompt.trim()).append("\n\n")
+        if (effectiveSystem.isNotBlank()) {
+            sb.append("System: ").append(flattenSystemForWire(effectiveSystem)).append("\n\n")
         }
 
         val anchorAt = ancestors.indexOfLast { it.route == "Context Memory Anchor" }
@@ -73,10 +94,9 @@ internal object InferenceTurnText {
         return sb.toString()
     }
 
-    /** User text for the model. With Include time on, the message's own time sits at the end. */
-    internal fun userText(text: String, epochMs: Long, clockEnabled: Boolean): String {
-        val clean = sanitizeContextText(text).trim()
-        return if (clockEnabled) ClockTool.stamp(clean, epochMs) else clean
+    /** User text for the model. Stored chat bubbles and user turns stay free of injected timestamps. */
+    internal fun userText(text: String, @Suppress("UNUSED_PARAMETER") epochMs: Long, @Suppress("UNUSED_PARAMETER") clockEnabled: Boolean): String {
+        return sanitizeContextText(text).trim()
     }
 
     /**

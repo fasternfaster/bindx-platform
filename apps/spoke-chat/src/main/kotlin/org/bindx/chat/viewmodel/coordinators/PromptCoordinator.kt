@@ -47,7 +47,7 @@ class PromptCoordinator(
         return if (cleaned.isBlank()) {
             VOICE_MODE_SYSTEM_HINT
         } else {
-            "$cleaned\n\n$VOICE_MODE_SYSTEM_HINT"
+            "$cleaned\n$VOICE_MODE_SYSTEM_HINT"
         }
     }
 }

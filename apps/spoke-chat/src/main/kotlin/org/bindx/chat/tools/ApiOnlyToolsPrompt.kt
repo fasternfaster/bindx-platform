@@ -153,7 +153,7 @@ internal object ApiOnlyToolsPrompt {
         )
         if (note.isBlank()) return baseSystemPrompt
         val trimmedBase = baseSystemPrompt.trim()
-        return if (trimmedBase.isEmpty()) note else "$trimmedBase\n\n$note"
+        return if (trimmedBase.isEmpty()) note else "$trimmedBase\n$note"
     }
 
     private fun builtInNameForPrompt(id: SpokeToolId, functionName: String): String = when (id) {

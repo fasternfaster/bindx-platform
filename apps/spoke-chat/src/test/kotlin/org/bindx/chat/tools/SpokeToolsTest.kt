@@ -400,27 +400,34 @@ class ClockToolTest {
     }
 
     @Test
-    fun stampSitsAtTheEndOfTheUserText() {
+    fun dateLineFormatsSameDayAndMultiDayForSystemPrompt() {
         val zone = ZoneId.of("America/New_York")
-        val at = ZonedDateTime.of(2026, 11, 16, 15, 4, 2, 0, zone).toInstant().toEpochMilli()
+        val started = ZonedDateTime.of(2026, 11, 14, 9, 0, 0, 0, zone)
+        val now = ZonedDateTime.of(2026, 11, 16, 15, 4, 2, 0, zone)
+        assertEquals("Current date: 2026-11-16 (Monday), EST.", ClockTool.dateLine(now))
+        assertEquals("Current date: 2026-11-16 (Monday), EST.", ClockTool.dateLine(now, now))
         assertEquals(
-            "What time is it?\nCurrent time: 2026-11-16 15:04:02 EST (Monday)",
-            ClockTool.stamp("What time is it?", at, zone),
+            "This conversation started on 2026-11-14 (Saturday). Current date: 2026-11-16 (Monday), EST.",
+            ClockTool.dateLine(now, started),
         )
-        assertEquals(ClockTool.line(at, zone), ClockTool.stamp("   ", at, zone))
+        val nowMs = now.toInstant().toEpochMilli()
+        val withDate = ClockTool.appendDateToSystem("Be brief.", nowMs, nowMs, zone)
+        assertEquals("Be brief.\nCurrent date: 2026-11-16 (Monday), EST.", withDate)
+        // Idempotent if called again
+        assertEquals(withDate, ClockTool.appendDateToSystem(withDate, nowMs, nowMs, zone))
     }
 }
 
 class ClockLineTest {
     @Test
-    fun eachUserMessageKeepsItsOwnTimeAndTheBubbleStaysPlain() {
+    fun userMessagesStayPlainAndDateLivesInSystemPrompt() {
         val zone = ZoneId.systemDefault()
         val firstAt = ZonedDateTime.of(2026, 11, 16, 15, 4, 2, 0, zone).toInstant().toEpochMilli()
-        val secondAt = ZonedDateTime.of(2026, 11, 16, 18, 10, 0, 0, zone).toInstant().toEpochMilli()
+        val sameDaySecondAt = ZonedDateTime.of(2026, 11, 16, 18, 10, 0, 0, zone).toInstant().toEpochMilli()
         val tree = ConversationTree()
         val first = MessageNode(sender = "USER", text = "What time is it?", timestamp = firstAt)
         val earlier = MessageNode(id = "ai1", parentId = first.id, sender = "AI", text = "It is afternoon.")
-        val second = MessageNode(id = "u2", parentId = earlier.id, sender = "USER", text = "And tomorrow?", timestamp = secondAt)
+        val second = MessageNode(id = "u2", parentId = earlier.id, sender = "USER", text = "And now?", timestamp = sameDaySecondAt)
         val reply = MessageNode(id = "ai2", parentId = second.id, sender = "AI", text = "")
         tree.nodes[first.id] = first
         tree.nodes[earlier.id] = earlier
@@ -432,31 +439,54 @@ class ClockLineTest {
         tree.rootIds.add(first.id)
 
         val messages = JSONArray(
-            ChatToolTranscript.messagesJson(tree, reply.id, "And tomorrow?", "", clockEnabled = true),
+            ChatToolTranscript.messagesJson(tree, reply.id, "And now?", "Be brief.", clockEnabled = true),
         )
-        assertEquals(ClockTool.stamp("What time is it?", firstAt, zone), messages.getJSONObject(0).getString("content"))
-        assertEquals("It is afternoon.", messages.getJSONObject(1).getString("content"))
-        assertEquals(ClockTool.stamp("And tomorrow?", secondAt, zone), messages.getJSONObject(2).getString("content"))
-        assertEquals("What time is it?", first.text)
-        assertEquals("And tomorrow?", second.text)
-        assertTrue(messages.getJSONObject(0).getString("content").startsWith("What time is it?\n"))
-        assertTrue(messages.getJSONObject(0).getString("content").endsWith(ClockTool.line(firstAt, zone)))
-        assertTrue(messages.getJSONObject(2).getString("content").startsWith("And tomorrow?\n"))
-        assertTrue(messages.getJSONObject(2).getString("content").endsWith(ClockTool.line(secondAt, zone)))
+        assertEquals("system", messages.getJSONObject(0).getString("role"))
+        assertEquals("Be brief.\n" + ClockTool.dateLine(sameDaySecondAt, firstAt, zone), messages.getJSONObject(0).getString("content"))
+        assertEquals("What time is it?", messages.getJSONObject(1).getString("content"))
+        assertEquals("It is afternoon.", messages.getJSONObject(2).getString("content"))
+        assertEquals("And now?", messages.getJSONObject(3).getString("content"))
+        assertFalse(messages.getJSONObject(1).getString("content").contains("Current time:"))
+        assertFalse(messages.getJSONObject(3).getString("content").contains("Current time:"))
 
-        val prompt = InferenceTurnText.buildFullContextPrompt(tree, reply.id, "And tomorrow?", "", true)
-        assertTrue(prompt.contains(ClockTool.line(firstAt, zone)))
-        assertTrue(prompt.contains(ClockTool.line(secondAt, zone)))
-        assertTrue(prompt.indexOf(ClockTool.line(firstAt, zone)) < prompt.indexOf(ClockTool.line(secondAt, zone)))
+        val prompt = InferenceTurnText.buildFullContextPrompt(
+            tree,
+            reply.id,
+            "And now?",
+            "Be brief.\n\nSaved facts:\ncat: Miso",
+            clockEnabled = true,
+        )
+        assertTrue(prompt.startsWith("System: Be brief.\nSaved facts:\ncat: Miso\nCurrent date: "))
+        // Only one \n\n separates the system block from the user turns so Saved facts never leaks into User turn 1
+        assertEquals(1, prompt.substringBefore("User: What time is it?").split("\n\n").size - 1)
+        assertFalse(prompt.contains("Current time:"))
 
-        val plain = JSONArray(ChatToolTranscript.messagesJson(tree, reply.id, "And tomorrow?", ""))
+        // Multi-day resumed chat notes both dates in the index-0 system prompt, with no mid-chat system message
+        val nextDayAt = ZonedDateTime.of(2026, 11, 18, 9, 30, 0, 0, zone).toInstant().toEpochMilli()
+        val third = MessageNode(id = "u3", parentId = reply.id, sender = "USER", text = "Two days later", timestamp = nextDayAt)
+        val reply2 = MessageNode(id = "ai3", parentId = third.id, sender = "AI", text = "")
+        tree.nodes[third.id] = third
+        tree.nodes[reply2.id] = reply2
+        reply.childrenIds.add(third.id)
+        third.childrenIds.add(reply2.id)
+
+        val resumed = JSONArray(
+            ChatToolTranscript.messagesJson(tree, reply2.id, "Two days later", "Be brief.", clockEnabled = true),
+        )
+        assertEquals("system", resumed.getJSONObject(0).getString("role"))
+        assertEquals("Be brief.\n" + ClockTool.dateLine(nextDayAt, firstAt, zone), resumed.getJSONObject(0).getString("content"))
+        for (i in 1 until resumed.length()) {
+            assertFalse(resumed.getJSONObject(i).getString("role") == "system")
+        }
+
+        val plain = JSONArray(ChatToolTranscript.messagesJson(tree, reply.id, "And now?", ""))
         assertEquals("What time is it?", plain.getJSONObject(0).getString("content"))
 
         val answer = JSONArray(
             ChatToolTranscript.messagesJson(
                 tree,
                 reply.id,
-                "And tomorrow?",
+                "And now?",
                 "",
                 ToolLoop.ANSWER_ONLY_LINE,
                 true,
@@ -464,7 +494,7 @@ class ClockLineTest {
         )
         val last = answer.getJSONObject(answer.length() - 1).getString("content")
         assertEquals(ToolLoop.ANSWER_ONLY_LINE, last)
-        assertTrue(answer.getJSONObject(answer.length() - 2).getString("content").contains("18:10:00"))
+        assertEquals("And now?", answer.getJSONObject(answer.length() - 2).getString("content"))
 
         val offered = SpokeTools.offered(SpokeToolSettings(master = true), templateSupportsTools = true)
         assertTrue(offered.any { it.functionName == "clock" })

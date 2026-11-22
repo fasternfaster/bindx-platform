@@ -93,8 +93,10 @@ class StreamInferenceCharacterizationTest {
         val request = harness.requests.single()
         assertEquals(Modality.TEXT_LLM, request.modality)
         assertEquals("qwen", request.preferredModelId)
-        assertEquals("Be brief", request.systemPrompt)
-        assertTrue(request.prompt.startsWith("System: Be brief\n\nhello\nCurrent time: "))
+        assertTrue(request.systemPrompt!!.startsWith("Be brief\nCurrent date: "))
+        assertTrue(request.prompt.startsWith("System: Be brief\nCurrent date: "))
+        assertTrue(request.prompt.endsWith("\n\nhello"))
+        assertFalse(request.prompt.contains("Current time:"))
         assertTrue(request.historyInPrompt)
         assertFalse(request.allowWebApi)
         assertNull(request.textParams?.maxTokens)
@@ -787,7 +789,9 @@ class StreamInferenceCharacterizationTest {
 
         val request = harness.requests.single()
         assertEquals(Modality.TEXT_LLM, request.modality)
-        assertTrue(request.prompt.startsWith("a cat\nCurrent time: "))
+        assertTrue(request.prompt.startsWith("System: Current date: "))
+        assertTrue(request.prompt.endsWith("\n\na cat"))
+        assertFalse(request.prompt.contains("Current time:"))
         assertEquals("qwen", request.preferredModelId)
     }
 

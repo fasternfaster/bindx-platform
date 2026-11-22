@@ -15,6 +15,19 @@ class EnginePromptTest {
     }
 
     @Test
+    fun joinFlattensBlankLinesInsideSystemSoNothingLeaksIntoUserTurn() {
+        val joined = EnginePrompt.join("hello", "Be brief.\n\nSaved facts:\ncat: Miso")
+        assertEquals("System: Be brief.\nSaved facts:\ncat: Miso\n\nhello", joined)
+        assertEquals(
+            listOf(
+                SessionTurn(SessionRole.SYSTEM, "Be brief.\nSaved facts:\ncat: Miso"),
+                SessionTurn(SessionRole.USER, "hello"),
+            ),
+            SessionCache.parseSpokePrompt(joined),
+        )
+    }
+
+    @Test
     fun thoughtChannelWrapsOnlyRealThoughts() {
         val answerOnly = ThoughtChannelEncoder()
         assertEquals("The lamp is brass.", answerOnly.onChunk(null, "The lamp is brass."))

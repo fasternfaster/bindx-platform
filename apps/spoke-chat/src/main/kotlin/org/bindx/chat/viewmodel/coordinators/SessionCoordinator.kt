@@ -104,6 +104,31 @@ class SessionCoordinator(
         }
     }
 
+    fun deleteSessions(
+        sessionIds: Set<String>,
+        onDeletedCurrent: () -> Unit,
+    ) {
+        if (sessionIds.isEmpty()) return
+        val deletedCurrent = conversationTree.sessionId in sessionIds
+        val allDocIds = LinkedHashSet<String>()
+        for (id in sessionIds) {
+            val current = conversationTree.sessionId == id
+            val tree = if (current) conversationTree else sessionManager.loadSessionTree(id)
+            allDocIds.addAll(
+                DocumentPrompt.idsIn(
+                    tree ?: ConversationTree(),
+                    if (current) pendingAttachments else emptyList(),
+                ),
+            )
+            sessionManager.deleteSession(id)
+        }
+        sessionsList.removeAll { it.id in sessionIds }
+        releaseDocuments(allDocIds)
+        if (deletedCurrent) {
+            onDeletedCurrent()
+        }
+    }
+
     private fun releaseDocuments(docIds: Collection<String>) {
         if (docIds.isEmpty()) return
         DocumentStore(context.filesDir).deleteAll(docIds)

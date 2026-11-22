@@ -1,6 +1,7 @@
 package org.bindx.chat.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -50,15 +51,27 @@ fun ThinkingBubble(
     expanded: Boolean? = null,
     onToggleExpand: (() -> Unit)? = null,
     headerLabel: String = "Thinking",
+    highlightQuery: String? = null,
+    highlightNonce: Long = 0L,
+    highlighted: Boolean = false,
+    onHighlightScrolled: ((Long) -> Unit)? = null,
 ) {
     var localExpanded by remember { mutableStateOf(initiallyExpanded) }
     val isExpanded = expanded ?: localExpanded
     val toggle = onToggleExpand ?: { localExpanded = !localExpanded }
+    val containerColor by animateColorAsState(
+        targetValue = if (highlighted) Color(0xFF2B262C) else Color(0xFF1E1C24),
+        label = "thinkingHighlightBg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (highlighted) Color(0x88FFB74D) else Color(0xFF38334C),
+        label = "thinkingHighlightBorder",
+    )
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF1E1C24),
-        border = BorderStroke(1.dp, Color(0xFF38334C)),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
@@ -129,6 +142,9 @@ fun ThinkingBubble(
                         fontStyle = FontStyle.Italic,
                         bubbleId = bubbleId,
                         speakerLabel = speakerLabel,
+                        highlightQuery = highlightQuery,
+                        highlightNonce = highlightNonce,
+                        onHighlightScrolled = onHighlightScrolled,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }

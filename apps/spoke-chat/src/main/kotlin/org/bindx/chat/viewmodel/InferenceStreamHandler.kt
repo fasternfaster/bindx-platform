@@ -213,7 +213,11 @@ internal class InferenceStream(
             }
             val store = documentStore()
             val documentsInChat = DocumentPrompt.idsIn(conversationTree).any { store.exists(it) }
-            val skillTools = SpokeSkills.offeredTools(skills, masterActive && SpokeSkills.readMaster(prefs))
+            val skillTools = SpokeSkills.offeredTools(
+                skills = skills,
+                masterEnabled = masterActive && SpokeSkills.readMasterMode(prefs).isActive(isLocalModel),
+                localModel = isLocalModel,
+            )
             offeredTools = ToolSupport.toolsForTurn(
                 model,
                 settings,
@@ -280,13 +284,21 @@ internal class InferenceStream(
         val baseModelSystem = if (isImageGen) {
             turnSystemPrompt
         } else {
-            org.bindx.chat.tools.RememberedFacts(
+            val withFacts = org.bindx.chat.tools.RememberedFacts(
                 java.io.File(context.filesDir, org.bindx.chat.tools.RememberedFacts.FILE_NAME),
             ).appendPrompt(turnSystemPrompt, includeDates = clockEnabled)
+            if (clockEnabled) {
+                val currentAt = aiNode.parentId?.let { conversationTree.nodes[it] }
+                    ?.takeIf { it.sender == "USER" }?.timestamp ?: System.currentTimeMillis()
+                val chatStartedAt = InferenceTurnText.chatStartTimestamp(conversationTree, aiNode.id)
+                org.bindx.chat.tools.ClockTool.appendDateToSystem(withFacts, currentAt, chatStartedAt)
+            } else {
+                withFacts
+            }
         }
         val modelSystem = if (!isImageGen && apiOnlyToolsNote.isNotBlank()) {
             val trimmed = baseModelSystem.trim()
-            if (trimmed.isEmpty()) apiOnlyToolsNote else "$trimmed\n\n$apiOnlyToolsNote"
+            if (trimmed.isEmpty()) apiOnlyToolsNote else "$trimmed\n$apiOnlyToolsNote"
         } else {
             baseModelSystem
         }

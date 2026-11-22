@@ -17,7 +17,7 @@ internal object ClockTool {
         return "Date: ${now.toLocalDate()}. Time: ${now.toLocalTime().withNano(0).format(timeFormat)}. Time zone: $zone."
     }
 
-    /** One line for a user message: local date, time, zone abbreviation, and weekday. */
+    /** One line for a device timestamp: local date, time, zone abbreviation, and weekday. */
     fun line(at: ZonedDateTime): String {
         val clock = at.toLocalTime().withNano(0).format(timeFormat)
         val zone = at.format(zoneFormat)
@@ -28,10 +28,38 @@ internal object ClockTool {
     fun line(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         line(ZonedDateTime.ofInstant(Instant.ofEpochMilli(epochMs), zone))
 
-    /** Puts [line] at the end of [text]. The stored chat bubble stays unchanged. */
-    fun stamp(text: String, epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
-        val body = text.trim()
-        val stamp = line(epochMs, zone)
-        return if (body.isEmpty()) stamp else "$body\n$stamp"
+    private fun formatDate(at: ZonedDateTime): String =
+        "${at.toLocalDate()} (${at.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US)})"
+
+    /** Date/timezone line for the system prompt, noting the original date when resuming an older chat. */
+    fun dateLine(now: ZonedDateTime, chatStartedAt: ZonedDateTime? = null): String {
+        val zone = now.format(zoneFormat)
+        return if (chatStartedAt != null && chatStartedAt.toLocalDate() != now.toLocalDate()) {
+            "This conversation started on ${formatDate(chatStartedAt)}. Current date: ${formatDate(now)}, $zone."
+        } else {
+            "Current date: ${formatDate(now)}, $zone."
+        }
+    }
+
+    fun dateLine(
+        nowEpochMs: Long,
+        chatStartedEpochMs: Long? = null,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String = dateLine(
+        now = ZonedDateTime.ofInstant(Instant.ofEpochMilli(nowEpochMs), zone),
+        chatStartedAt = chatStartedEpochMs?.let { ZonedDateTime.ofInstant(Instant.ofEpochMilli(it), zone) },
+    )
+
+    /** Appends [dateLine] to [system] with a single newline. Idempotent if already present. */
+    fun appendDateToSystem(
+        system: String,
+        nowEpochMs: Long,
+        chatStartedEpochMs: Long? = null,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val trimmed = system.trim()
+        if (trimmed.contains("Current date: ")) return trimmed
+        val line = dateLine(nowEpochMs, chatStartedEpochMs, zone)
+        return if (trimmed.isEmpty()) line else "$trimmed\n$line"
     }
 }

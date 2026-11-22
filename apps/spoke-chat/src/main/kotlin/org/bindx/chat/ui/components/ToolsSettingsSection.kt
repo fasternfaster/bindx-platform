@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
@@ -42,7 +43,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -602,13 +605,19 @@ internal fun ToolsSettingsSection(
             rows = factRows,
             error = factsError,
             onName = { index, value ->
+                factsError = null
                 factRows = factRows.mapIndexed { i, row -> if (i == index) row.copy(name = value) else row }
             },
             onFact = { index, value ->
+                factsError = null
                 factRows = factRows.mapIndexed { i, row -> if (i == index) row.copy(fact = value) else row }
             },
-            onDelete = { index -> factRows = factRows.filterIndexed { i, _ -> i != index } },
+            onDelete = { index ->
+                factsError = null
+                factRows = factRows.filterIndexed { i, _ -> i != index }
+            },
             onAdd = {
+                factsError = null
                 factRows = factRows + FactEditorRow(id = nextFactId++)
             },
             onDismiss = { editingFacts = false },
@@ -1057,6 +1066,13 @@ private fun FactsEditorScreen(
             decorFitsSystemWindows = false,
         ),
     ) {
+        var previousCount by remember { mutableIntStateOf(rows.size) }
+        LaunchedEffect(rows.size) {
+            if (rows.size > previousCount && rows.isNotEmpty()) {
+                listState.animateScrollToItem(rows.lastIndex)
+            }
+            previousCount = rows.size
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1089,7 +1105,40 @@ private fun FactsEditorScreen(
                 fontSize = 14.sp,
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.Start,
+            ) {
+                Surface(
+                    onClick = onAdd,
+                    color = Color(0xFF1B2A38),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, Color(0xFF335570)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Add,
+                            contentDescription = null,
+                            tint = Color(0xFF64B5F6),
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            "Add fact",
+                            color = Color(0xFF64B5F6),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1108,54 +1157,100 @@ private fun FactsEditorScreen(
                     .weight(1f)
                     .fillMaxWidth()
                     .lazyScrollPositionIndicator(listState),
-                contentPadding = PaddingValues(start = 20.dp, end = 12.dp, bottom = 8.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 12.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedTextField(
-                            value = row.name,
-                            onValueChange = { onName(index, it) },
-                            singleLine = true,
-                            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
-                            modifier = Modifier.weight(0.4f),
-                            colors = fieldColors,
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        OutlinedTextField(
-                            value = row.fact,
-                            onValueChange = { onFact(index, it) },
-                            singleLine = true,
-                            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
-                            modifier = Modifier.weight(0.6f),
-                            colors = fieldColors,
-                        )
-                        IconButton(onClick = { onDelete(index) }, modifier = Modifier.size(32.dp)) {
-                            Icon(
-                                Icons.Filled.Delete,
-                                contentDescription = "Delete row",
-                                tint = Color(0xFF9E9E9E),
-                                modifier = Modifier.size(18.dp),
+                if (rows.isEmpty()) {
+                    item(key = "empty_facts") {
+                        Surface(
+                            color = Color(0xFF1B1E23),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFF2B3038)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    "No saved facts yet. Tap Add fact to add one manually.",
+                                    color = Color(0xFFB0BEC5),
+                                    fontSize = 13.sp,
+                                )
+                                TextButton(
+                                    onClick = onAdd,
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Add,
+                                        contentDescription = null,
+                                        tint = Color(0xFF64B5F6),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Add fact", color = Color(0xFF64B5F6), fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedTextField(
+                                value = row.name,
+                                onValueChange = { onName(index, it) },
+                                placeholder = { Text("Name", color = Color(0xFF6E7681), fontSize = 13.sp) },
+                                singleLine = true,
+                                textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                                modifier = Modifier.weight(0.4f),
+                                colors = fieldColors,
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            OutlinedTextField(
+                                value = row.fact,
+                                onValueChange = { onFact(index, it) },
+                                placeholder = { Text("Fact", color = Color(0xFF6E7681), fontSize = 13.sp) },
+                                singleLine = true,
+                                textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                                modifier = Modifier.weight(0.6f),
+                                colors = fieldColors,
+                            )
+                            IconButton(onClick = { onDelete(index) }, modifier = Modifier.size(32.dp)) {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = "Delete row",
+                                    tint = Color(0xFF9E9E9E),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                    item(key = "add_fact_footer") {
+                        TextButton(
+                            onClick = onAdd,
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.Add,
+                                contentDescription = null,
+                                tint = Color(0xFF64B5F6),
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Add fact", color = Color(0xFF64B5F6), fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
-            }
-            TextButton(
-                onClick = onAdd,
-                modifier = Modifier.padding(horizontal = 12.dp),
-            ) {
-                Text("Add row", color = Color(0xFF64B5F6))
             }
             if (error != null) {
                 Text(
                     error,
                     color = Color(0xFFFFB74D),
                     fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                 )
             }
         }

@@ -63,6 +63,9 @@ fun MarkdownText(
     showMetrics: Boolean = false,
     /** Typed generated-image settings (`MessageNode.imageSettingsJson`). */
     imageSettingsJson: String? = null,
+    highlightQuery: String? = null,
+    highlightNonce: Long = 0L,
+    onHighlightScrolled: ((Long) -> Unit)? = null,
 ) {
     val detailLines = remember(imageSettingsJson) {
         imageSettingsJson?.let { ImagePanelDetails.linesFromJson(it) }.orEmpty()
@@ -84,6 +87,9 @@ fun MarkdownText(
             }
         },
         highlightCode = { code, lang -> SyntaxHighlighter.highlight(code, lang) },
+        highlightQuery = highlightQuery,
+        highlightNonce = highlightNonce,
+        onHighlightScrolled = onHighlightScrolled,
         renderImageBlock = { alt, url ->
             DisableSelection {
                 ImagePreviewCard(

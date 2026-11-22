@@ -69,7 +69,7 @@ graph TD
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Consolidated ellipsis popup menu & full transcript branch serialization.
 **Summary:** Drawer Session Ellipsis Actions (`Copy all text`, `Rename`, `Delete`)
-*   **Drawer Session Actions ([`SPOKE-01.3`](#req-spoke-01-3)):** In the Spoke Chat session drawer, individual actions are consolidated into an overflow ellipsis (`...`) popup menu offering **"Copy all text"**, **"Rename"**, and **"Delete"**. Tapping "Copy all text" serializes the full active branch with conversational speaker attribution (`User:` / `<model name>:`) to the system clipboard with toast confirmation.
+*   **Drawer Session Actions ([`SPOKE-01.3`](#req-spoke-01-3)):** In the Spoke Chat session drawer, individual actions are consolidated into an overflow ellipsis (`...`) popup menu (also opened by long-pressing a chat row) offering **"View Tree"**, **"Copy all text"**, **"Rename"**, **"Delete"**, and **"Select to delete..."**. Tapping **"Copy all text"** serializes the full active branch with conversational speaker attribution (`User:` / `<model name>:`) to the system clipboard with toast confirmation. Tapping **"Select to delete..."** enters multi-select delete mode, placing checkboxes next to all chats in the list with top **Delete** / **Cancel** buttons and a **Select all** / **Clear all** toggle.
 
 ### SPOKE-01.4 Streaming Response Reactivity & Recomposition Synchronization
 ###### req-spoke-01-4
@@ -84,7 +84,7 @@ graph TD
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Future (2026-10-06): view conversation tree; rename, delete, or prune branches; pin branches to the history list.
 **Summary:** Conversation Tree Management (View, Rename, Delete, Prune, Pin)
-*   **Conversation Tree Management ([`SPOKE-01.5`](#req-spoke-01-5)):** Allow viewing the full conversation tree and managing branches: rename, delete, or prune branches, and pin selected branches to the session history list for quick recall.
+*   **Conversation Tree Management ([`SPOKE-01.5`](#req-spoke-01-5)):** Allow viewing the full conversation tree and managing branches: rename, delete, or prune branches, and pin selected branches to the session history list for quick recall (with a direct unpin action on each pinned entry). The tree view can also be opened by pinching to zoom out on a conversation transcript, indents only at branch points (linear continuations stay at the parent's indent level), enforces a minimum card width with horizontal panning when deep branch nesting exceeds the viewport, and provides a per-node collapse/expand chevron next to the options overflow menu.
 
 ### SPOKE-01.6 Search Conversations
 ###### req-spoke-01-6
@@ -92,7 +92,7 @@ graph TD
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Future (2026-10-06): search conversations by message content or session name.
 **Summary:** Search Conversations by Content or Name
-*   **Search Conversations ([`SPOKE-01.6`](#req-spoke-01-6)):** Allow searching conversations by message content or session name from the history drawer / session list.
+*   **Search Conversations ([`SPOKE-01.6`](#req-spoke-01-6)):** Allow searching conversations by message content or session name from the history drawer / session list. Base64 image payloads and image URLs are excluded from keyword matching; only image description (`alt`) text is matched. The search box includes an options overflow to include or exclude thinking blocks and tool results (both excluded by default). Selecting a search hit opens the matching session/branch, auto-expands any containing thinking or tool block, scrolls the matched snippet into view, and applies a subtle 5-second highlight to the matched text and section.
 
 ### SPOKE-01.7 Follow-the-stream scroll
 ###### req-spoke-01-7
@@ -485,6 +485,14 @@ When Web API endpoints are reported as available, eligible Spoke Chat settings u
 **Summary:** Tools tab toggles use `off / on / api`
 *   **Tools tab toggles ([`SPOKE-19.2`](#req-spoke-19-2)):** On the Spoke Chat settings **Tools** tab, all toggles (the top-level `Tools` master toggle, category/gate toggles, and individual tool toggles) use `off / on / api` when Web API endpoints are available. `api` enables the tool or gate only when the active turn uses a Web API model, and omits those tool definitions on local models so on-device models do not lose responsiveness prefilling large tool schemas.
 
+### SPOKE-19.3 Skills Tab Three-State Toggles (`off / on / api`)
+###### req-spoke-19-3
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-19-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Shipped 2026-11-22 (`SpokeSkillsCrudTest`).
+**Summary:** Skills tab toggles use `off / on / api`
+*   **Skills tab toggles ([`SPOKE-19.3`](#req-spoke-19-3)):** On the Spoke Chat settings **Skills** tab ([`SPOKE-16`](#req-spoke-16)), the top-level `Skills` master toggle and every individual skill card toggle use `off / on / api` when Web API endpoints are available, falling back to binary `off / on` when none are available. `api` offers and executes the skill only when the active turn uses a Web API model, and omits it on local on-device models.
+
 ---
 
 ## SPOKE-20 Tool Token Cost Estimates, Section Tooltips & Settings Tab Badges
@@ -521,6 +529,18 @@ Spoke Chat settings surfaces the prompt-size cost of enabled tools and skills so
 **Summary:** Segmented progress bar and color legend tooltip in the Context Capacity modal
 The Context Capacity popup dialog ([`ENG-16.3.5`](SPEC_ENG.md#req-eng-16-3-5)) visualizes how the active context window is divided across prompt and turn categories.
 *   **Segmented context bar ([`SPOKE-21`](#req-spoke-21)):** Directly beneath the `Used: <N> / <M> tokens (<P>%)` line in the Context Capacity modal, Spoke draws a segmented horizontal progress bar with four color-coded sections: **blue** for tool definitions and system prompt, **orange** for tool calls and their responses, **purple** for thinking, and **green** for user prompts and assistant answers. An `(i)` info tooltip beside or near the bar explains the color legend. The overall `Used` count remains anchored to the runtime context token count ([`SPOKE-11.2`](#req-spoke-11-2)).
+
+---
+
+## SPOKE-22 System Prompt Hygiene: Saved Facts & Date Context
+###### req-spoke-22
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-22) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Shipped 2026-11-22 (`EnginePromptTest`, `SpokeToolsTest`, `ChatMemoryToolsTest`, `DocumentToolsTest`, `StreamInferenceCharacterizationTest`).
+**Summary:** Keep saved facts, tool/voice notes, and date context strictly inside the index-0 system prompt
+*   **No `\n\n` leak into user turn 1 ([`SPOKE-22`](#req-spoke-22)):** Saved facts (`RememberedFacts`), voice-mode hints (`PromptCoordinator`), API-only tool notes (`ApiOnlyToolsPrompt`), and date context live strictly inside the `system` role. Flat-prompt serialization (`EnginePrompt.join` and `InferenceTurnText.buildFullContextPrompt`) collapses blank lines inside the system block to single newlines so no system text splits past the first `\n\n` delimiter into the first user turn.
+*   **Date in system prompt instead of per-turn user timestamps:** Per-turn `Current time:` stamping is removed from user turns. When **Include time** is enabled, Spoke appends `Current date: YYYY-MM-DD (Weekday), TZ.` to the index-0 system prompt so KV-cache prefixes stay warm across same-day turns while exact time-of-day queries use the `clock` tool.
+*   **Multi-day conversation resume:** When resuming a conversation whose earliest turn was on an earlier local date, the index-0 system prompt states both dates (`This conversation started on YYYY-MM-DD (Weekday). Current date: YYYY-MM-DD (Weekday), TZ.`) instead of injecting a mid-conversation `system` role message, preserving compatibility with strict local chat templates.
 
 ---
 

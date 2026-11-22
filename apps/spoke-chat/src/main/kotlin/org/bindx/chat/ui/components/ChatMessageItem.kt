@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -11,6 +12,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
@@ -24,9 +27,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,11 +41,14 @@ import org.bindx.chat.audio.SpeechTextSanitizer
 import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.data.DisplayMessage
 import org.bindx.chat.data.MessageNode
+import org.bindx.chat.data.SearchHitFocus
+import org.bindx.chat.data.SearchMatchKind
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.ui.statuschrome.ParkingModality
 import org.bindx.chat.ui.components.mermaid.LocalMermaidErrorSink
 import org.bindx.runtime.common.stats.TurnPhases
+import org.bindx.runtime.common.ui.markdown.SearchHighlight
 import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -63,6 +71,7 @@ fun ChatMessageItem(
     ttsPlayingNodeId: String? = null,
     extraToolTitles: Map<String, String> = emptyMap(),
     onMermaidError: (nodeId: String, error: String) -> Unit = { _, _ -> },
+    searchFocus: SearchHitFocus? = null,
     modifier: Modifier = Modifier,
 ) {
     val node = item.node
@@ -83,15 +92,36 @@ fun ChatMessageItem(
     }
     val isUser = node.sender == "USER"
     val context = LocalContext.current
+    val itemBringIntoView = remember(node.id) { BringIntoViewRequester() }
+    var innerScrolledNonce by remember(node.id) { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(searchFocus?.nonce) {
+        val focus = searchFocus ?: return@LaunchedEffect
+        delay(120L)
+        if (innerScrolledNonce != focus.nonce) {
+            itemBringIntoView.bringIntoView()
+        }
+    }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .bringIntoViewRequester(itemBringIntoView)
             .padding(vertical = 4.dp),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
     ) {
         if (isUser) {
             // USER MESSAGE BUBBLE
+            val isUserHighlighted = searchFocus?.matchKind == SearchMatchKind.MESSAGE_TEXT &&
+                searchFocus.query.isNotBlank()
+            val userBubbleColor by animateColorAsState(
+                targetValue = if (isUserHighlighted) Color(0xFF2D4B68) else Color(0xFF1E3A5F),
+                label = "userBubbleHighlightBg",
+            )
+            val userHighlightBorder by animateColorAsState(
+                targetValue = if (isUserHighlighted) Color(0x88FFB74D) else Color.Transparent,
+                label = "userBubbleHighlightBorder",
+            )
             Surface(
                 shape = RoundedCornerShape(
                     topStart = 18.dp,
@@ -99,7 +129,8 @@ fun ChatMessageItem(
                     bottomStart = 18.dp,
                     bottomEnd = 4.dp,
                 ),
-                color = Color(0xFF1E3A5F),
+                color = userBubbleColor,
+                border = if (isUserHighlighted) BorderStroke(1.dp, userHighlightBorder) else null,
                 modifier = Modifier.widthIn(max = 320.dp),
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
@@ -167,11 +198,44 @@ fun ChatMessageItem(
                             text = node.text,
                         )
                     }
+                    val renderedUserText = remember(taggedUserText, isUserHighlighted, searchFocus?.query) {
+                        if (isUserHighlighted && searchFocus != null) {
+                            SearchHighlight.highlight(taggedUserText, searchFocus.query)
+                        } else {
+                            taggedUserText
+                        }
+                    }
+                    val userTextBringIntoView = remember(node.id, searchFocus?.nonce) { BringIntoViewRequester() }
+                    var userTextLayout by remember(node.id, searchFocus?.nonce) { mutableStateOf<TextLayoutResult?>(null) }
+                    if (isUserHighlighted && searchFocus != null) {
+                        LaunchedEffect(searchFocus.nonce, searchFocus.query) {
+                            withFrameNanos {}
+                            delay(40L)
+                            val layout = userTextLayout
+                            val idx = layout?.let { SearchHighlight.firstMatchIndex(it.layoutInput.text.text, searchFocus.query) } ?: -1
+                            if (layout != null && idx >= 0 && idx < layout.layoutInput.text.length) {
+                                val box = layout.getBoundingBox(idx)
+                                userTextBringIntoView.bringIntoView(
+                                    Rect(
+                                        left = 0f,
+                                        top = (box.top - 140f).coerceAtLeast(0f),
+                                        right = box.right.coerceAtLeast(1f),
+                                        bottom = box.bottom + 140f,
+                                    ),
+                                )
+                            } else {
+                                userTextBringIntoView.bringIntoView()
+                            }
+                            innerScrolledNonce = searchFocus.nonce
+                        }
+                    }
                     Text(
-                        text = taggedUserText,
+                        text = renderedUserText,
                         color = Color.White,
                         fontSize = 14.sp,
                         lineHeight = 20.sp,
+                        onTextLayout = { if (isUserHighlighted) userTextLayout = it },
+                        modifier = if (isUserHighlighted) Modifier.bringIntoViewRequester(userTextBringIntoView) else Modifier,
                     )
                 }
             }
@@ -275,6 +339,9 @@ fun ChatMessageItem(
                 .trim()
             val isAnchor = node.route == "Context Memory Anchor"
             var anchorExpanded by remember(node.id) { mutableStateOf(false) }
+            LaunchedEffect(searchFocus?.nonce) {
+                if (searchFocus != null && isAnchor) anchorExpanded = true
+            }
 
             Column(
                 modifier = Modifier
@@ -353,6 +420,21 @@ fun ChatMessageItem(
                 var disclosure by remember(node.id, expandThinking) {
                     mutableStateOf(initialThinkingDisclosure(expandThinking))
                 }
+                LaunchedEffect(searchFocus?.nonce) {
+                    val kind = searchFocus?.matchKind ?: return@LaunchedEffect
+                    if (kind == SearchMatchKind.FINAL_THINKING ||
+                        kind == SearchMatchKind.TOOL_ROUND_THINKING ||
+                        kind == SearchMatchKind.TOOL_ROUND_PREFACE ||
+                        kind == SearchMatchKind.TOOL_ROUND_DETAIL
+                    ) {
+                        workOpen = true
+                    }
+                    if (kind == SearchMatchKind.FINAL_THINKING) {
+                        disclosure = ThinkingDisclosure(expanded = true)
+                    }
+                }
+                val isFinalThinkingMatch = searchFocus?.matchKind == SearchMatchKind.FINAL_THINKING &&
+                    searchFocus.query.isNotBlank()
                 val showFinalThought = !node.thinkingText.isNullOrBlank()
                 val showThoughtsOutside = collapseWork && expandThinking
                 val showThoughtsInTrail = !collapseWork || (workOpen && !expandThinking)
@@ -360,6 +442,9 @@ fun ChatMessageItem(
                 if (showThoughtsOutside) {
                     node.toolRounds.forEachIndexed { index, round ->
                         if (round.thinking.isNotBlank()) {
+                            val isRoundThinkingMatch = searchFocus?.matchKind == SearchMatchKind.TOOL_ROUND_THINKING &&
+                                searchFocus.query.isNotBlank() &&
+                                (searchFocus.toolRoundId == round.id || searchFocus.toolRoundIndex == index)
                             key("round_think_${node.id}_$index") {
                                 RoundThought(
                                     thinkingText = round.thinking,
@@ -367,6 +452,10 @@ fun ChatMessageItem(
                                     durationMs = round.genMs,
                                     expandByDefault = true,
                                     nowMs = sample.nowMs,
+                                    forceExpandNonce = if (isRoundThinkingMatch) searchFocus?.nonce else null,
+                                    highlightQuery = if (isRoundThinkingMatch) searchFocus?.query else null,
+                                    highlightNonce = if (isRoundThinkingMatch) searchFocus?.nonce ?: 0L else 0L,
+                                    onHighlightScrolled = { innerScrolledNonce = it },
                                 )
                             }
                         }
@@ -380,6 +469,9 @@ fun ChatMessageItem(
                             expanded = disclosure.expanded,
                             nowMs = sample.nowMs,
                             onToggle = { disclosure = disclosure.toggle() },
+                            highlightQuery = if (isFinalThinkingMatch) searchFocus?.query else null,
+                            highlightNonce = if (isFinalThinkingMatch) searchFocus?.nonce ?: 0L else 0L,
+                            onHighlightScrolled = { innerScrolledNonce = it },
                         )
                     }
                 }
@@ -430,6 +522,12 @@ fun ChatMessageItem(
 
                 if (!collapseWork || workOpen) {
                     node.toolRounds.forEachIndexed { index, round ->
+                        val isRoundMatch = searchFocus != null &&
+                            searchFocus.query.isNotBlank() &&
+                            (searchFocus.toolRoundId == round.id || searchFocus.toolRoundIndex == index)
+                        val isRoundThinkingMatch = isRoundMatch && searchFocus?.matchKind == SearchMatchKind.TOOL_ROUND_THINKING
+                        val isPrefaceMatch = isRoundMatch && searchFocus?.matchKind == SearchMatchKind.TOOL_ROUND_PREFACE
+                        val isDetailMatch = isRoundMatch && searchFocus?.matchKind == SearchMatchKind.TOOL_ROUND_DETAIL
                         key("round_${node.id}_${index}_$memoryUndoTick") {
                             if (showThoughtsInTrail && round.thinking.isNotBlank()) {
                                 RoundThought(
@@ -438,6 +536,10 @@ fun ChatMessageItem(
                                     durationMs = round.genMs,
                                     expandByDefault = expandThinking,
                                     nowMs = sample.nowMs,
+                                    forceExpandNonce = if (isRoundThinkingMatch) searchFocus?.nonce else null,
+                                    highlightQuery = if (isRoundThinkingMatch) searchFocus?.query else null,
+                                    highlightNonce = if (isRoundThinkingMatch) searchFocus?.nonce ?: 0L else 0L,
+                                    onHighlightScrolled = { innerScrolledNonce = it },
                                 )
                             }
                             ToolRoundBlock(
@@ -446,6 +548,12 @@ fun ChatMessageItem(
                                 showMetrics = showMetrics,
                                 extraToolTitles = extraToolTitles,
                                 onUndoMemory = { onUndoMemory(round.id) },
+                                forceExpandNonce = if (isDetailMatch) searchFocus?.nonce else null,
+                                highlightQuery = if (isPrefaceMatch || isDetailMatch) searchFocus?.query else null,
+                                highlightNonce = if (isPrefaceMatch || isDetailMatch) searchFocus?.nonce ?: 0L else 0L,
+                                highlightPreface = isPrefaceMatch,
+                                highlightDetail = isDetailMatch,
+                                onHighlightScrolled = { innerScrolledNonce = it },
                             )
                         }
                     }
@@ -458,6 +566,9 @@ fun ChatMessageItem(
                             expanded = disclosure.expanded,
                             nowMs = sample.nowMs,
                             onToggle = { disclosure = disclosure.toggle() },
+                            highlightQuery = if (isFinalThinkingMatch) searchFocus?.query else null,
+                            highlightNonce = if (isFinalThinkingMatch) searchFocus?.nonce ?: 0L else 0L,
+                            onHighlightScrolled = { innerScrolledNonce = it },
                         )
                     }
                 }
@@ -470,7 +581,20 @@ fun ChatMessageItem(
                         bottomStart = 16.dp,
                         bottomEnd = 16.dp,
                     )
-                    val bubbleColor = if (node.isError) Color(0xFF2D1B1B) else Color(0xFF212121)
+                    val isAnswerHighlighted = searchFocus?.matchKind == SearchMatchKind.MESSAGE_TEXT &&
+                        searchFocus.query.isNotBlank()
+                    val bubbleColor by animateColorAsState(
+                        targetValue = when {
+                            node.isError -> Color(0xFF2D1B1B)
+                            isAnswerHighlighted -> Color(0xFF2D2A24)
+                            else -> Color(0xFF212121)
+                        },
+                        label = "answerBubbleHighlightBg",
+                    )
+                    val answerHighlightBorder by animateColorAsState(
+                        targetValue = if (isAnswerHighlighted) Color(0x88FFB74D) else Color.Transparent,
+                        label = "answerBubbleHighlightBorder",
+                    )
                     val bubbleContentColor = if (node.isError) Color(0xFFFF8A80) else MaterialTheme.colorScheme.onSurface
                     CompositionLocalProvider(LocalContentColor provides bubbleContentColor) {
                         Column(
@@ -478,10 +602,10 @@ fun ChatMessageItem(
                                 .fillMaxWidth()
                                 .background(bubbleColor, bubbleShape)
                                 .then(
-                                    if (node.isError) {
-                                        Modifier.border(1.dp, Color(0xFFEF5350).copy(alpha = 0.5f), bubbleShape)
-                                    } else {
-                                        Modifier
+                                    when {
+                                        node.isError -> Modifier.border(1.dp, Color(0xFFEF5350).copy(alpha = 0.5f), bubbleShape)
+                                        isAnswerHighlighted -> Modifier.border(1.dp, answerHighlightBorder, bubbleShape)
+                                        else -> Modifier
                                     },
                                 )
                                 .padding(14.dp),
@@ -502,6 +626,9 @@ fun ChatMessageItem(
                                     latencyMs = node.latencyMs,
                                     showMetrics = showMetrics,
                                     imageSettingsJson = node.imageSettingsJson,
+                                    highlightQuery = if (isAnswerHighlighted) searchFocus?.query else null,
+                                    highlightNonce = if (isAnswerHighlighted) searchFocus?.nonce ?: 0L else 0L,
+                                    onHighlightScrolled = { innerScrolledNonce = it },
                                 )
                             }
                         }
@@ -796,8 +923,15 @@ private fun RoundThought(
     durationMs: Long,
     expandByDefault: Boolean,
     nowMs: Long,
+    forceExpandNonce: Long? = null,
+    highlightQuery: String? = null,
+    highlightNonce: Long = 0L,
+    onHighlightScrolled: ((Long) -> Unit)? = null,
 ) {
     var expanded by remember(bubbleId, expandByDefault) { mutableStateOf(expandByDefault) }
+    LaunchedEffect(forceExpandNonce) {
+        if (forceExpandNonce != null) expanded = true
+    }
     ThoughtBlock(
         thinkingText = thinkingText,
         bubbleId = bubbleId,
@@ -806,6 +940,9 @@ private fun RoundThought(
         expanded = expanded,
         nowMs = nowMs,
         onToggle = { expanded = !expanded },
+        highlightQuery = highlightQuery,
+        highlightNonce = highlightNonce,
+        onHighlightScrolled = onHighlightScrolled,
     )
 }
 
@@ -823,6 +960,9 @@ private fun ThoughtBlock(
     expanded: Boolean,
     nowMs: Long,
     onToggle: () -> Unit,
+    highlightQuery: String? = null,
+    highlightNonce: Long = 0L,
+    onHighlightScrolled: ((Long) -> Unit)? = null,
 ) {
     val header = thinkingHeader(thinkingText, stillThinking, durationMs)
     var heldHeader by remember(bubbleId) { mutableStateOf("" to 0L) }
@@ -840,6 +980,10 @@ private fun ThoughtBlock(
             expanded = true,
             onToggleExpand = onToggle,
             headerLabel = if (stillThinking) "Thinking" else header,
+            highlightQuery = highlightQuery,
+            highlightNonce = highlightNonce,
+            highlighted = !highlightQuery.isNullOrBlank(),
+            onHighlightScrolled = onHighlightScrolled,
         )
     } else {
         CollapsedThoughtRow(

@@ -215,7 +215,7 @@ open class InferenceCoordinator(internal val context: Context) {
         val pageCache = PageCache(context.filesDir)
         val toolSettings = SpokeTools.read(spokePrefs)
         val turnSkills = SpokeSkills.read(spokePrefs)
-        val skillsMaster = SpokeSkills.readMaster(spokePrefs)
+        val skillsMasterMode = SpokeSkills.readMasterMode(spokePrefs)
         val effectivePrompt = buildFullContextPrompt(
             conversationTree,
             aiNodeId,
@@ -481,10 +481,10 @@ open class InferenceCoordinator(internal val context: Context) {
                                             else -> {
                                                 val matchedSkill = if (
                                                     turnMasterActive &&
-                                                    skillsMaster &&
+                                                    skillsMasterMode.isActive(turnIsLocal) &&
                                                     SpokeTools.byFunction(name) == null
                                                 ) {
-                                                    SpokeSkills.findEnabledSkill(name, turnSkills)
+                                                    SpokeSkills.findEnabledSkill(name, turnSkills, localModel = turnIsLocal)
                                                 } else {
                                                     null
                                                 }
@@ -537,6 +537,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                                                 arguments = arguments,
                                                                 skills = turnSkills,
                                                                 contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                                                localModel = turnIsLocal,
                                                             )
                                                         } else {
                                                             null

@@ -458,11 +458,11 @@ class DocumentToolsTest {
             clockEnabled = true,
             documents = MapLibrary(mapOf(id to "only")),
         )
+        val clock = prompt.indexOf("Current date:")
         val index = prompt.indexOf("[doc-1 — notes.md, 1 line]")
         val ask = prompt.indexOf("please summarize")
-        val clock = prompt.indexOf("Current time:")
-        assertTrue(index >= 0 && ask > index && clock > ask)
-        assertTrue(prompt.trimEnd().endsWith(")"))
+        assertTrue(clock >= 0 && index > clock && ask > index)
+        assertTrue(prompt.trimEnd().endsWith("please summarize"))
     }
 
     @Test

@@ -6,6 +6,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,6 +29,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -58,6 +64,7 @@ import org.bindx.runtime.common.ui.markdown.LocalFullscreenCodeHost
 import org.bindx.runtime.common.ui.rememberMultiLineEntry
 import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
 import org.bindx.chat.data.ConversationSearchHit
+import org.bindx.chat.data.ConversationSearchOptions
 import org.bindx.chat.ui.components.ConversationTreeSheet
 import org.bindx.chat.ui.components.ImageSlashHelpDialog
 import org.bindx.chat.ui.components.ImageTuningSheet
@@ -101,6 +108,7 @@ fun ChatScreen(
     var showEditDialog by remember { mutableStateOf(false) }
     var editingNodeId by remember { mutableStateOf<String?>(null) }
     var drawerSearchQuery by remember { mutableStateOf("") }
+    var drawerSearchOptions by remember { mutableStateOf(ConversationSearchOptions()) }
     var explainerSlot by remember { mutableStateOf<ResidentModalitySlot?>(null) }
     var showImageTuningSheet by remember { mutableStateOf(false) }
     var editingText by remember { mutableStateOf("") }
@@ -183,12 +191,13 @@ fun ChatScreen(
                 fullscreenMermaidHost.source == null &&
                 fullscreenHtmlHost.source == null &&
                 fullscreenCodeHost.request == null &&
+                viewModel.treeViewerTree == null &&
                 !viewModel.showSettingsSheet,
             drawerContent = {
                 var searchHits by remember { mutableStateOf<List<ConversationSearchHit>>(emptyList()) }
                 var isSearching by remember { mutableStateOf(false) }
                 var pinned by remember { mutableStateOf<List<PinnedBranchEntry>>(emptyList()) }
-                LaunchedEffect(drawerSearchQuery, viewModel.sessionsList.size, viewModel.treeViewerRefreshTick) {
+                LaunchedEffect(drawerSearchQuery, drawerSearchOptions, viewModel.sessionsList.size, viewModel.treeViewerRefreshTick) {
                     if (drawerSearchQuery.isBlank()) {
                         searchHits = emptyList()
                         isSearching = false
@@ -196,7 +205,7 @@ fun ChatScreen(
                     }
                     isSearching = true
                     kotlinx.coroutines.delay(150L)
-                    searchHits = viewModel.searchConversationsAsync(drawerSearchQuery)
+                    searchHits = viewModel.searchConversationsAsync(drawerSearchQuery, drawerSearchOptions)
                     isSearching = false
                 }
                 LaunchedEffect(drawerState.isOpen, viewModel.sessionsList.size, viewModel.treeViewerRefreshTick) {
@@ -210,11 +219,22 @@ fun ChatScreen(
                     pinnedBranches = pinned,
                     searchQuery = drawerSearchQuery,
                     onSearchQueryChange = { drawerSearchQuery = it },
+                    searchOptions = drawerSearchOptions,
+                    onSearchOptionsChange = { drawerSearchOptions = it },
                     isSearching = isSearching,
                     searchHits = searchHits,
-                    onSelectSearchHit = { sessionId, nodeId ->
+                    onSelectSearchHit = { hit ->
+                        keyboardController?.hide()
+                        focusManager.clearFocus()
+                        scope.launch { drawerState.close() }
+                        viewModel.openSearchHit(hit)
+                    },
+                    onSelectPinnedBranch = { sessionId, nodeId ->
                         scope.launch { drawerState.close() }
                         viewModel.openSearchHit(sessionId, nodeId)
+                    },
+                    onUnpinBranch = { sessionId, nodeId ->
+                        viewModel.unpinBranch(sessionId, nodeId)
                     },
                     onViewSessionTree = { sessionId ->
                         scope.launch { drawerState.close() }
@@ -233,6 +253,9 @@ fun ChatScreen(
                     },
                     onDeleteSession = { sessionId ->
                         viewModel.deleteSession(sessionId)
+                    },
+                    onDeleteSessions = { sessionIds ->
+                        viewModel.deleteSessions(sessionIds)
                     },
                     onCopySessionText = { sessionId ->
                         viewModel.copySessionText(sessionId, context)
@@ -392,7 +415,13 @@ fun ChatScreen(
                                 isTranscribing = viewModel.isTranscribingDictation,
                                 dictationElapsedMs = viewModel.dictationElapsedMs,
                                 recordingCapSec = if (viewModel.isBatchStt) 30 else 0,
-                                availableSkills = if (viewModel.skillsMaster) viewModel.skills else emptyList(),
+                                availableSkills = (viewModel.selectedTextModel?.isCloud != true).let { isLocal ->
+                                    if (viewModel.skillsMasterMode.isActive(isLocal)) {
+                                        viewModel.skills.filter { it.isActive(isLocal) }
+                                    } else {
+                                        emptyList()
+                                    }
+                                },
                                 draftImageParams = viewModel.draftImageParams,
                                 onOpenImageTuning = { showImageTuningSheet = true },
                                 onClearDraftImageParams = { viewModel.updateDraftImageParams(null) },
@@ -406,14 +435,24 @@ fun ChatScreen(
                         val scrollState = rememberScrollState()
                         val followingBottom = remember { mutableStateOf(true) }
                         val followMaxPx = remember { intArrayOf(-1) }
+                        val activeSearchFocus = viewModel.activeSearchFocus
+                        LaunchedEffect(activeSearchFocus?.nonce) {
+                            if (activeSearchFocus != null) {
+                                followingBottom.value = false
+                            }
+                        }
                         val messageCount = viewModel.displayMessages.size
                         var seenMessageCount by remember { mutableIntStateOf(-1) }
                         LaunchedEffect(messageCount) {
-                            followingBottom.value = FollowStream.onMessageCount(
-                                followingBottom.value,
-                                seenMessageCount,
-                                messageCount,
-                            )
+                            followingBottom.value = if (viewModel.activeSearchFocus != null) {
+                                false
+                            } else {
+                                FollowStream.onMessageCount(
+                                    followingBottom.value,
+                                    seenMessageCount,
+                                    messageCount,
+                                )
+                            }
                             seenMessageCount = messageCount
                         }
                         val streamFollow = remember(scrollState, followingBottom) {
@@ -460,8 +499,9 @@ fun ChatScreen(
                         }
 
                         val imeInsets = WindowInsets.ime
-                        LaunchedEffect(imeInsets.asPaddingValues().calculateBottomPadding()) {
-                            if (viewModel.displayMessages.isNotEmpty()) {
+                        val imeBottom = imeInsets.asPaddingValues().calculateBottomPadding()
+                        LaunchedEffect(imeBottom) {
+                            if (imeBottom > 0.dp && viewModel.displayMessages.isNotEmpty() && viewModel.activeSearchFocus == null) {
                                 followingBottom.value = true
                                 scrollState.animateScrollTo(scrollState.maxValue)
                             }
@@ -601,6 +641,27 @@ fun ChatScreen(
                                             .nestedScroll(streamFollow)
                                             .pinFollowGrowth(scrollState, followingBottom, followMaxPx)
                                             .verticalScrollWithIndicator(scrollState)
+                                            .pointerInput(viewModel.conversationTree.sessionId) {
+                                                awaitEachGesture {
+                                                    awaitFirstDown(requireUnconsumed = false)
+                                                    var cumulativeZoom = 1f
+                                                    var triggered = false
+                                                    do {
+                                                        val event = awaitPointerEvent(pass = PointerEventPass.Main)
+                                                        if (event.changes.count { it.pressed } >= 2 && event.changes.none { it.isConsumed }) {
+                                                            val zoom = event.calculateZoom()
+                                                            if (zoom != 1f) {
+                                                                cumulativeZoom *= zoom
+                                                                if (!triggered && viewModel.treeViewerTree == null && shouldOpenTreeOnPinch(cumulativeZoom)) {
+                                                                    triggered = true
+                                                                    viewModel.openTreeViewer(viewModel.conversationTree.sessionId)
+                                                                }
+                                                            }
+                                                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                                        }
+                                                    } while (event.changes.any { it.pressed })
+                                                }
+                                            }
                                             .padding(horizontal = 16.dp, vertical = 12.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
@@ -655,6 +716,7 @@ fun ChatScreen(
                                                     verboseTranscript = viewModel.verboseTranscript.isActive(isLocalTurn),
                                                     expandThinking = viewModel.expandThinking.isActive(isLocalTurn),
                                                     extraToolTitles = viewModel.extraToolTitles,
+                                                    searchFocus = activeSearchFocus?.takeIf { it.nodeId == msg.node.id },
                                                 )
                                             }
                                         }
@@ -671,20 +733,6 @@ fun ChatScreen(
                         selectedSlot = activeExplainerSlot,
                         allSlots = parkingSlots,
                         onDismiss = { explainerSlot = null },
-                    )
-                }
-
-                val treeToView = viewModel.treeViewerTree
-                if (treeToView != null) {
-                    ConversationTreeSheet(
-                        tree = treeToView,
-                        refreshTick = viewModel.treeViewerRefreshTick,
-                        onDismiss = { viewModel.closeTreeViewer() },
-                        onSwitchToNode = { nodeId -> viewModel.switchTreeNode(nodeId) },
-                        onRenameBranch = { nodeId, name -> viewModel.renameTreeBranch(nodeId, name) },
-                        onTogglePinBranch = { nodeId -> viewModel.togglePinTreeBranch(nodeId) },
-                        onPruneChildren = { nodeId -> viewModel.pruneTreeChildren(nodeId) },
-                        onDeleteBranch = { nodeId -> viewModel.deleteTreeBranch(nodeId) },
                     )
                 }
 
@@ -1063,6 +1111,9 @@ fun ChatScreen(
                         skillsMaster = viewModel.skillsMaster,
                         onSkillsMasterChange = { viewModel.updateSkillsMaster(it) },
                         onToggleSkill = { id, on -> viewModel.toggleSkill(id, on) },
+                        skillsMasterMode = viewModel.skillsMasterMode,
+                        onSkillsMasterModeChange = { viewModel.updateSkillsMasterMode(it) },
+                        onToggleSkillMode = { id, mode -> viewModel.toggleSkillMode(id, mode) },
                         onAddSkill = { n, d, b, f -> viewModel.addSkill(n, d, b, folderFileName = f) },
                         onEditSkill = { id, n, d, b, f -> viewModel.editSkill(id, n, d, b, folderFileName = f) },
                         onImportFolderSkills = { files -> viewModel.importFolderSkills(files) },
@@ -1204,6 +1255,21 @@ fun ChatScreen(
                         language = fullscreenCodeReq.language,
                         code = fullscreenCodeReq.code,
                         onDismiss = { fullscreenCodeHost.dismiss() },
+                    )
+                }
+
+                // Activity-hosted conversation tree overlay so WindowInsets.systemBars is non-zero.
+                val treeToView = viewModel.treeViewerTree
+                if (treeToView != null) {
+                    ConversationTreeSheet(
+                        tree = treeToView,
+                        refreshTick = viewModel.treeViewerRefreshTick,
+                        onDismiss = { viewModel.closeTreeViewer() },
+                        onSwitchToNode = { nodeId -> viewModel.switchTreeNode(nodeId) },
+                        onRenameBranch = { nodeId, name -> viewModel.renameTreeBranch(nodeId, name) },
+                        onTogglePinBranch = { nodeId -> viewModel.togglePinTreeBranch(nodeId) },
+                        onPruneChildren = { nodeId -> viewModel.pruneTreeChildren(nodeId) },
+                        onDeleteBranch = { nodeId -> viewModel.deleteTreeBranch(nodeId) },
                     )
                 }
             }

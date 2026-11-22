@@ -1,7 +1,12 @@
 package org.bindx.chat.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,26 +22,32 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import org.bindx.chat.tools.MemoryUndo
 import org.bindx.chat.tools.ToolApproval
 import org.bindx.chat.tools.ToolRound
 import org.bindx.chat.tools.ToolRoundText
 import org.bindx.runtime.common.stats.TurnPhases
+import org.bindx.runtime.common.ui.markdown.DefaultSearchSectionHighlight
+import org.bindx.runtime.common.ui.markdown.SearchHighlight
 
 /** Amber mark on a reply that called a tool which leaves the phone. */
 @Composable
@@ -58,6 +69,7 @@ internal fun WebLeftChip() {
 }
 
 /** Collapsed tool row above the answer. Expanded state stays on this bubble. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ToolRoundBlock(
     round: ToolRound,
@@ -65,25 +77,97 @@ internal fun ToolRoundBlock(
     showMetrics: Boolean = false,
     extraToolTitles: Map<String, String> = emptyMap(),
     onUndoMemory: (() -> Unit)? = null,
+    forceExpandNonce: Long? = null,
+    highlightQuery: String? = null,
+    highlightNonce: Long = 0L,
+    highlightPreface: Boolean = false,
+    highlightDetail: Boolean = false,
+    onHighlightScrolled: ((Long) -> Unit)? = null,
 ) {
+    val activeQuery = highlightQuery?.trim()?.takeIf { it.isNotEmpty() }
     if (round.preface.isNotBlank()) {
+        val prefaceHighlighted = highlightPreface && activeQuery != null
+        val prefaceBg by animateColorAsState(
+            targetValue = if (prefaceHighlighted) DefaultSearchSectionHighlight else Color.Transparent,
+            label = "toolPrefaceHighlightBg",
+        )
+        val prefaceBring = remember(round.id, highlightNonce) { BringIntoViewRequester() }
+        var prefaceLayout by remember(round.id, highlightNonce) { mutableStateOf<TextLayoutResult?>(null) }
+        if (prefaceHighlighted && highlightNonce != 0L) {
+            LaunchedEffect(highlightNonce, activeQuery) {
+                withFrameNanos {}
+                delay(40L)
+                bringMatchIntoView(prefaceBring, prefaceLayout, activeQuery)
+                onHighlightScrolled?.invoke(highlightNonce)
+            }
+        }
+        val prefaceText = remember(round.preface, activeQuery, prefaceHighlighted) {
+            if (prefaceHighlighted && activeQuery != null) {
+                SearchHighlight.highlight(AnnotatedString(round.preface), activeQuery)
+            } else {
+                AnnotatedString(round.preface)
+            }
+        }
         Text(
-            text = round.preface,
+            text = prefaceText,
             color = Color(0xFFE0E0E0),
             fontSize = 14.sp,
+            onTextLayout = { if (prefaceHighlighted) prefaceLayout = it },
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (prefaceHighlighted) Modifier.bringIntoViewRequester(prefaceBring) else Modifier)
+                .background(prefaceBg, RoundedCornerShape(6.dp))
                 .padding(bottom = 6.dp),
         )
     }
     var expanded by remember(round.id) { mutableStateOf(false) }
+    LaunchedEffect(forceExpandNonce) {
+        if (forceExpandNonce != null) expanded = true
+    }
+    val detailHighlighted = highlightDetail && activeQuery != null
+    val detailBg by animateColorAsState(
+        targetValue = if (detailHighlighted) DefaultSearchSectionHighlight else Color.Transparent,
+        label = "toolDetailHighlightBg",
+    )
+    val detailBring = remember(round.id, highlightNonce) { BringIntoViewRequester() }
+    var detailLayout by remember(round.id, highlightNonce) { mutableStateOf<TextLayoutResult?>(null) }
+    val matchTarget = remember(round.result, round.arguments, round.name, activeQuery, detailHighlighted) {
+        if (!detailHighlighted || activeQuery == null) {
+            ToolDetailMatchTarget.NONE
+        } else {
+            when {
+                round.arguments.contains(activeQuery, ignoreCase = true) -> ToolDetailMatchTarget.ARGUMENTS
+                round.result.contains(activeQuery, ignoreCase = true) -> ToolDetailMatchTarget.RESULT
+                else -> ToolDetailMatchTarget.HEADER
+            }
+        }
+    }
+    if (detailHighlighted && highlightNonce != 0L) {
+        LaunchedEffect(highlightNonce, expanded, activeQuery) {
+            if (!expanded) return@LaunchedEffect
+            withFrameNanos {}
+            delay(40L)
+            bringMatchIntoView(detailBring, detailLayout, activeQuery)
+            onHighlightScrolled?.invoke(highlightNonce)
+        }
+    }
+
     val mark = ToolRoundText.statusMark(round.name, round.result, round.error)
     val denied = ToolApproval.isDenial(round.result)
     val chip = MemoryUndo.chip(round.memoryUndo)
+    val titleText = ToolRoundText.title(round.name, extraToolTitles)
+    val summaryText = ToolRoundText.summary(round.name, round.arguments, extraToolTitles)
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (matchTarget == ToolDetailMatchTarget.HEADER) {
+                        Modifier.bringIntoViewRequester(detailBring)
+                    } else {
+                        Modifier
+                    },
+                )
                 .clickable { expanded = !expanded }
                 .padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -96,14 +180,22 @@ internal fun ToolRoundBlock(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = ToolRoundText.title(round.name, extraToolTitles),
+                text = if (detailHighlighted && activeQuery != null) {
+                    SearchHighlight.highlight(AnnotatedString(titleText), activeQuery)
+                } else {
+                    AnnotatedString(titleText)
+                },
                 color = Color(0xFFB0BEC5),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = ToolRoundText.summary(round.name, round.arguments, extraToolTitles),
+                text = if (detailHighlighted && activeQuery != null) {
+                    SearchHighlight.highlight(AnnotatedString(summaryText), activeQuery)
+                } else {
+                    AnnotatedString(summaryText)
+                },
                 color = Color(0xFF90A4AE),
                 fontSize = 12.sp,
                 maxLines = 1,
@@ -145,20 +237,56 @@ internal fun ToolRoundBlock(
             }
         }
         if (expanded) {
-            if (round.arguments.isNotBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 22.dp, top = 4.dp)
+                    .background(detailBg, RoundedCornerShape(8.dp))
+                    .then(if (detailHighlighted) Modifier.padding(6.dp) else Modifier),
+            ) {
+                if (round.arguments.isNotBlank()) {
+                    val argsText = remember(round.arguments, activeQuery, detailHighlighted) {
+                        if (detailHighlighted && activeQuery != null) {
+                            SearchHighlight.highlight(AnnotatedString(round.arguments), activeQuery)
+                        } else {
+                            AnnotatedString(round.arguments)
+                        }
+                    }
+                    Text(
+                        text = argsText,
+                        color = Color(0xFFB0BEC5),
+                        fontSize = 12.sp,
+                        onTextLayout = { if (matchTarget == ToolDetailMatchTarget.ARGUMENTS) detailLayout = it },
+                        modifier = if (matchTarget == ToolDetailMatchTarget.ARGUMENTS) {
+                            Modifier.bringIntoViewRequester(detailBring)
+                        } else {
+                            Modifier
+                        },
+                    )
+                }
+                val resultText = remember(round.result, activeQuery, detailHighlighted) {
+                    if (detailHighlighted && activeQuery != null) {
+                        SearchHighlight.highlight(AnnotatedString(round.result), activeQuery)
+                    } else {
+                        AnnotatedString(round.result)
+                    }
+                }
                 Text(
-                    text = round.arguments,
-                    color = Color(0xFFB0BEC5),
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(start = 22.dp, top = 4.dp),
+                    text = resultText,
+                    color = if (round.error) Color(0xFFFF8A80) else Color(0xFFE0E0E0),
+                    fontSize = 13.sp,
+                    onTextLayout = { if (matchTarget == ToolDetailMatchTarget.RESULT) detailLayout = it },
+                    modifier = Modifier
+                        .padding(top = if (round.arguments.isNotBlank()) 4.dp else 0.dp)
+                        .then(
+                            if (matchTarget == ToolDetailMatchTarget.RESULT) {
+                                Modifier.bringIntoViewRequester(detailBring)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             }
-            Text(
-                text = round.result,
-                color = if (round.error) Color(0xFFFF8A80) else Color(0xFFE0E0E0),
-                fontSize = 13.sp,
-                modifier = Modifier.padding(start = 22.dp, top = 4.dp),
-            )
         }
         if (round.debugImageUri.isNotBlank() || round.imageUri.isNotBlank()) {
             Column(
@@ -202,5 +330,42 @@ internal fun ToolRoundBlock(
                 modifier = Modifier.padding(start = 22.dp, top = 2.dp),
             )
         }
+    }
+}
+
+private enum class ToolDetailMatchTarget {
+    NONE,
+    HEADER,
+    ARGUMENTS,
+    RESULT,
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+private suspend fun bringMatchIntoView(
+    requester: BringIntoViewRequester,
+    layout: TextLayoutResult?,
+    query: String?,
+) {
+    val activeQuery = query?.trim()?.takeIf { it.isNotEmpty() }
+    val matchRect = if (layout != null && activeQuery != null) {
+        val idx = SearchHighlight.firstMatchIndex(layout.layoutInput.text.text, activeQuery)
+        if (idx >= 0 && idx < layout.layoutInput.text.length) {
+            val box = layout.getBoundingBox(idx)
+            Rect(
+                left = 0f,
+                top = (box.top - 140f).coerceAtLeast(0f),
+                right = box.right.coerceAtLeast(1f),
+                bottom = box.bottom + 140f,
+            )
+        } else {
+            null
+        }
+    } else {
+        null
+    }
+    if (matchRect != null) {
+        requester.bringIntoView(matchRect)
+    } else {
+        requester.bringIntoView()
     }
 }

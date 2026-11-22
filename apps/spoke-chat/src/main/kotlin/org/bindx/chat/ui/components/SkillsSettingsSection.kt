@@ -48,11 +48,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.SkillKind
 import org.bindx.chat.tools.SpokeSkill
 import org.bindx.chat.tools.SpokeSkills
 import org.bindx.chat.tools.ToolTokenEstimator
-import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.rememberMultiLineEntry
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
@@ -81,6 +81,10 @@ internal fun SkillsSettingsSection(
     onImportFolderSkills: (List<SpokeSkills.FolderSkillFile>) -> List<SpokeSkill>,
     onRemoveSkill: (String) -> Unit,
     searchQuery: String = "",
+    skillsMasterMode: ApiScopeToggle = ApiScopeToggle.fromBoolean(skillsMaster),
+    onSkillsMasterModeChange: (ApiScopeToggle) -> Unit = { onSkillsMasterChange(it.isEnabled()) },
+    onToggleSkillMode: (String, ApiScopeToggle) -> Unit = { id, mode -> onToggleSkill(id, mode.isEnabled()) },
+    hasWebApiEndpoints: Boolean = false,
 ) {
     var editorState by remember { mutableStateOf<SkillEditorState?>(null) }
     var viewingSkill by remember { mutableStateOf<SpokeSkill?>(null) }
@@ -147,8 +151,9 @@ internal fun SkillsSettingsSection(
         syncFromSafFolder(uri)
     }
 
-    val totalSkillsCost = remember(skills, skillsMaster) {
-        ToolTokenEstimator.totalEnabledSkillsCost(skills, skillsMaster)
+    val skillsMasterEnabled = skillsMasterMode.isEnabled()
+    val totalSkillsCost = remember(skills, skillsMasterEnabled) {
+        ToolTokenEstimator.totalEnabledSkillsCost(skills, skillsMasterEnabled)
     }
 
     Column(
@@ -184,14 +189,15 @@ internal fun SkillsSettingsSection(
                     }
                     Text(
                         text = ToolTokenEstimator.formatTokens(totalSkillsCost.tokens),
-                        color = if (skillsMaster && totalSkillsCost.tokens > 0) Color(0xFF90CAF9) else Color(0xFF9E9E9E),
+                        color = if (skillsMasterEnabled && totalSkillsCost.tokens > 0) Color(0xFF90CAF9) else Color(0xFF9E9E9E),
                         fontSize = 11.sp,
                         maxLines = 1,
                     )
                 }
-                CompactSwitch(
-                    checked = skillsMaster,
-                    onCheckedChange = onSkillsMasterChange,
+                ApiScopeSwitch(
+                    value = skillsMasterMode,
+                    onValueChange = onSkillsMasterModeChange,
+                    showThreeState = hasWebApiEndpoints,
                 )
             }
         }
@@ -304,7 +310,7 @@ internal fun SkillsSettingsSection(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     )
                 }
-            } else if (!skillsMaster) {
+            } else if (!skillsMasterEnabled) {
                 Surface(
                     color = Color(0xFF282012),
                     shape = RoundedCornerShape(8.dp),
@@ -341,8 +347,9 @@ internal fun SkillsSettingsSection(
             shownSkills.forEach { skill ->
                 SkillRow(
                     skill = skill,
+                    showThreeState = hasWebApiEndpoints,
                     onView = { viewingSkill = skill },
-                    onToggle = { enabled -> onToggleSkill(skill.id, enabled) },
+                    onModeChange = { mode -> onToggleSkillMode(skill.id, mode) },
                     onEdit = { editorState = SkillEditorState.Edit(skill) },
                     onRemove = { pendingDelete = skill },
                 )
@@ -397,7 +404,7 @@ internal fun SkillsSettingsSection(
                             null
                         }
                         onAddSkill(name, description, body, preferredFileName).map { created ->
-                            onToggleSkill(editingSkill.id, false)
+                            onToggleSkillMode(editingSkill.id, ApiScopeToggle.OFF)
                             if (activeTreeUri != null) {
                                 writeSkillToSafFolder(context, activeTreeUri, created)
                             }
@@ -496,8 +503,9 @@ internal fun SkillsSettingsSection(
 @Composable
 private fun SkillRow(
     skill: SpokeSkill,
+    showThreeState: Boolean,
     onView: () -> Unit,
-    onToggle: (Boolean) -> Unit,
+    onModeChange: (ApiScopeToggle) -> Unit,
     onEdit: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -528,26 +536,15 @@ private fun SkillRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = "Edit ${skill.name}",
-                        tint = Color(0xFF64B5F6),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                IconButton(onClick = onRemove, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "Delete ${skill.name}",
-                        tint = Color(0xFF9E9E9E),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-                CompactSwitch(checked = skill.enabled, onCheckedChange = onToggle)
+                Spacer(modifier = Modifier.width(8.dp))
+                ApiScopeSwitch(
+                    value = skill.mode,
+                    onValueChange = onModeChange,
+                    showThreeState = showThreeState,
+                )
             }
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -558,6 +555,23 @@ private fun SkillRow(
                     fontSize = 11.sp,
                     maxLines = 1,
                 )
+                Spacer(modifier = Modifier.weight(1f))
+                IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Edit ${skill.name}",
+                        tint = Color(0xFF64B5F6),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                IconButton(onClick = onRemove, modifier = Modifier.size(30.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Delete ${skill.name}",
+                        tint = Color(0xFF9E9E9E),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
             if (skill.description.isNotBlank()) {
                 Text(

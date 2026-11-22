@@ -68,15 +68,24 @@ internal object ChatToolTranscript {
         pasteConverted: Boolean = false,
     ): String {
         val arr = JSONArray()
-        if (customSystemPrompt.isNotBlank()) {
-            arr.put(role("system", customSystemPrompt.trim()))
-        }
         val aiNode = tree.nodes[aiNodeId]
         val ancestors = ArrayList<MessageNode>()
         var curr = aiNode?.parentId?.let { tree.nodes[it] }
         while (curr != null) {
             ancestors.add(0, curr)
             curr = curr.parentId?.let { tree.nodes[it] }
+        }
+        val currentUser = aiNode?.parentId?.let { tree.nodes[it] }?.takeIf { it.sender == "USER" }
+        val currentAt = currentUser?.timestamp ?: System.currentTimeMillis()
+        val chatStartedAt = ancestors.firstOrNull()?.timestamp ?: tree.createdAt
+        val currentAttachments = currentUser?.attachments.orEmpty()
+        val effectiveSystem = if (clockEnabled) {
+            ClockTool.appendDateToSystem(customSystemPrompt, currentAt, chatStartedAt)
+        } else {
+            customSystemPrompt.trim()
+        }
+        if (effectiveSystem.isNotBlank()) {
+            arr.put(role("system", effectiveSystem))
         }
         val anchorAt = ancestors.indexOfLast { it.route == "Context Memory Anchor" }
         val contextNodes = if (anchorAt >= 0) ancestors.subList(anchorAt, ancestors.size) else ancestors
@@ -86,9 +95,6 @@ internal object ChatToolTranscript {
             else -> emptyList()
         }
         for (node in history) appendHistory(arr, node, clockEnabled, documents, contextTokens, pasteConverted)
-        val currentUser = aiNode?.parentId?.let { tree.nodes[it] }?.takeIf { it.sender == "USER" }
-        val currentAt = currentUser?.timestamp ?: System.currentTimeMillis()
-        val currentAttachments = currentUser?.attachments.orEmpty()
         arr.put(
             role(
                 "user",

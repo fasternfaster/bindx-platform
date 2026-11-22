@@ -37,8 +37,11 @@ import org.bindx.chat.data.CompactionMessage
 import org.bindx.chat.data.CompactionSplit
 import org.bindx.chat.data.ConversationSearch
 import org.bindx.chat.data.ConversationSearchHit
+import org.bindx.chat.data.ConversationSearchOptions
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.DisplayMessage
+import org.bindx.chat.data.SearchHitFocus
+import org.bindx.chat.data.SearchMatchKind
 import org.bindx.chat.data.SessionSummary
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
@@ -54,6 +57,7 @@ import org.bindx.chat.tools.AskUserPrompt
 import org.bindx.chat.tools.ChatToolTrust
 import org.bindx.chat.tools.DocumentPrompt
 import org.bindx.chat.tools.DocumentStore
+import org.bindx.chat.tools.ClockTool
 import org.bindx.chat.tools.EndpointTogglePrefs
 import org.bindx.chat.tools.LocalScopeToggle
 import org.bindx.chat.tools.MemoryUndo
@@ -534,8 +538,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var toolSettings: SpokeToolSettings by mutableStateOf(SpokeToolSettings())
     var skills: List<SpokeSkill> by mutableStateOf(emptyList())
         private set
-    var skillsMaster: Boolean by mutableStateOf(true)
+    var skillsMasterMode: ApiScopeToggle by mutableStateOf(ApiScopeToggle.ON)
         private set
+
+    val skillsMaster: Boolean
+        get() = skillsMasterMode.isEnabled()
     var mcpServers: List<McpServerConfig> by mutableStateOf(emptyList())
         private set
     var mcpStates: Map<String, McpServerState> by mutableStateOf(emptyMap())
@@ -593,7 +600,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 selectedToolFact(),
                 SpokeTools.anyToolEnabled(
                     toolSettings,
-                    SpokeSkills.offeredTools(skills, masterActive && skillsMaster) + mcpTools,
+                    SpokeSkills.offeredTools(
+                        skills = skills,
+                        masterEnabled = masterActive && skillsMasterMode.isActive(isLocalModel),
+                        localModel = isLocalModel,
+                    ) + mcpTools,
                     localModel = isLocalModel,
                 ),
             )
@@ -760,7 +771,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         warnCloudSpeechFallback = privacyCoordinator.warnCloudSpeechFallback
         toolSettings = dropStaleWorkspace(SpokeTools.read(prefs))
         skills = SpokeSkills.read(prefs)
-        skillsMaster = SpokeSkills.readMaster(prefs)
+        skillsMasterMode = SpokeSkills.readMasterMode(prefs)
         syncMcpSnapshot()
         reconnectSavedMcpServers()
         cachedContextWindow = selectedTextModelId?.let { prefs.getInt(contextWindowPrefKey(it), 0) } ?: 0
@@ -914,6 +925,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     // Session delegation
     fun startNewChat() {
+        clearSearchFocus()
         leaveChat()
         sessionCoordinator.startNewChat()
         suffixCountJob?.cancel()
@@ -922,6 +934,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         lastNotifiedGrowWindow = 0
     }
     fun loadSession(sessionId: String) {
+        clearSearchFocus()
         if (sessionId != sessionCoordinator.conversationTree.sessionId) leaveChat()
         sessionCoordinator.loadSession(sessionId)
         liveContextTokens = 0
@@ -948,6 +961,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun renameSession(sessionId: String, newTitle: String) = sessionCoordinator.renameSession(sessionId, newTitle)
     fun deleteSession(sessionId: String) = sessionCoordinator.deleteSession(sessionId) { startNewChat() }
+    fun deleteSessions(sessionIds: Set<String>) = sessionCoordinator.deleteSessions(sessionIds) { startNewChat() }
 
     fun removePendingAttachment(id: String) = sessionCoordinator.removePendingAttachment(id)
 
@@ -1020,6 +1034,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         treeViewerRefreshTick++
     }
 
+    fun unpinBranch(sessionId: String, nodeId: String) {
+        val current = sessionCoordinator.conversationTree
+        val tree = if (sessionId == current.sessionId) {
+            current
+        } else {
+            sessionManager.loadSessionTree(sessionId) ?: return
+        }
+        if (!tree.unpinBranch(nodeId)) return
+        sessionManager.saveSession(tree)
+        if (treeViewerTree?.sessionId == sessionId && treeViewerTree !== tree) {
+            treeViewerTree?.unpinBranch(nodeId)
+        }
+        if (sessionId == current.sessionId) {
+            sessionCoordinator.refreshDisplayMessages()
+        }
+        treeViewerRefreshTick++
+    }
+
     fun pruneTreeChildren(nodeId: String) {
         val tree = treeViewerTree ?: return
         if (tree.pruneChildren(nodeId) <= 0) return
@@ -1040,13 +1072,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         treeViewerRefreshTick++
     }
 
-    suspend fun searchConversationsAsync(query: String): List<ConversationSearchHit> {
+    var activeSearchFocus by mutableStateOf<SearchHitFocus?>(null)
+        private set
+    private var searchHighlightClearJob: Job? = null
+
+    private fun clearSearchFocus() {
+        searchHighlightClearJob?.cancel()
+        searchHighlightClearJob = null
+        activeSearchFocus = null
+    }
+
+    suspend fun searchConversationsAsync(
+        query: String,
+        options: ConversationSearchOptions = ConversationSearchOptions(),
+    ): List<ConversationSearchHit> {
         if (query.isBlank()) return emptyList()
         val sessions = sessionsList.toList()
         val currentId = sessionCoordinator.conversationTree.sessionId
         val currentJson = sessionCoordinator.conversationTree.toJson()
         return withContext(Dispatchers.Default) {
-            ConversationSearch.search(query, sessions) { id ->
+            ConversationSearch.search(query, sessions, options) { id ->
                 coroutineContext.ensureActive()
                 if (id == currentId) ConversationTree.fromJson(currentJson) else sessionManager.loadSessionTree(id)
             }
@@ -1074,7 +1119,39 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openSearchHit(hit: ConversationSearchHit) {
+        clearSearchFocus()
+        if (hit.sessionId != sessionCoordinator.conversationTree.sessionId) {
+            loadSession(hit.sessionId)
+        }
+        val nodeId = hit.nodeId
+        if (nodeId != null) {
+            sessionCoordinator.conversationTree.activateNode(nodeId)
+            sessionCoordinator.saveCurrentSession()
+            sessionCoordinator.refreshDisplayMessages()
+            InferenceTurnText.syncUserPrefill(sessionCoordinator.conversationTree)
+            liveContextTokens = 0
+            requestSuffixCount()
+            val focus = SearchHitFocus(
+                sessionId = hit.sessionId,
+                nodeId = nodeId,
+                query = hit.matchedQuery,
+                matchKind = hit.matchKind,
+                toolRoundId = hit.toolRoundId,
+                toolRoundIndex = hit.toolRoundIndex,
+            )
+            activeSearchFocus = focus
+            searchHighlightClearJob = viewModelScope.launch {
+                delay(5_000L)
+                if (activeSearchFocus?.nonce == focus.nonce) {
+                    activeSearchFocus = null
+                }
+            }
+        }
+    }
+
     fun openSearchHit(sessionId: String, nodeId: String?) {
+        clearSearchFocus()
         if (sessionId != sessionCoordinator.conversationTree.sessionId) {
             loadSession(sessionId)
         }
@@ -1085,6 +1162,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             InferenceTurnText.syncUserPrefill(sessionCoordinator.conversationTree)
             liveContextTokens = 0
             requestSuffixCount()
+            val focus = SearchHitFocus(
+                sessionId = sessionId,
+                nodeId = nodeId,
+                query = "",
+                matchKind = SearchMatchKind.BRANCH_NAME,
+            )
+            activeSearchFocus = focus
+            searchHighlightClearJob = viewModelScope.launch {
+                delay(1_500L)
+                if (activeSearchFocus?.nonce == focus.nonce) {
+                    activeSearchFocus = null
+                }
+            }
         }
     }
     fun compressActiveContext() {
@@ -1264,7 +1354,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 documentsInChat = chatHasCachedDocument(),
             )
             val seen = builtIns.mapTo(HashSet()) { it.functionName }
-            val extraSkills = SpokeSkills.offeredTools(skills, skillsMaster)
+            val extraSkills = SpokeSkills.offeredTools(
+                skills = skills,
+                masterMode = skillsMasterMode,
+                localModel = isLocalModel,
+            )
             val extraMcp = McpManager.offeredTools(
                 servers = mcpServers,
                 states = mcpStates,
@@ -1275,12 +1369,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val extras = (extraSkills + extraMcp).filter { seen.add(it.functionName) }
             (builtIns + extras).sumOf { ToolTokenEstimator.offeredToolCost(it).chars }
         }
-        val baseSystem = RememberedFacts(
+        val withFacts = RememberedFacts(
             File(getApplication<Application>().filesDir, RememberedFacts.FILE_NAME),
         ).appendPrompt(customSystemPrompt, includeDates = includeTime)
+        val baseSystem = if (includeTime) {
+            val chatStartedAt = branch.firstOrNull()?.timestamp ?: sessionCoordinator.conversationTree.createdAt
+            ClockTool.appendDateToSystem(withFacts, System.currentTimeMillis(), chatStartedAt)
+        } else {
+            withFacts
+        }
         val settingsSkillOffered = SpokeTools.isMasterActive(toolSettings, isLocalModel) &&
-            skillsMaster &&
-            SpokeSkills.findEnabledSkill(SpokeSkills.SETTINGS_FUNCTION_NAME, skills) != null
+            skillsMasterMode.isActive(isLocalModel) &&
+            SpokeSkills.findEnabledSkill(SpokeSkills.SETTINGS_FUNCTION_NAME, skills, localModel = isLocalModel) != null
         val effectiveSystem = if (toolsSupported) {
             ApiOnlyToolsPrompt.appendPrompt(
                 baseSystemPrompt = baseSystem,
@@ -1837,15 +1937,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateSkillsMasterMode(mode: ApiScopeToggle) {
+        skillsMasterMode = mode
+        SpokeSkills.writeMasterMode(prefs, mode)
+    }
+
     fun updateSkillsMaster(enabled: Boolean) {
-        skillsMaster = enabled
-        SpokeSkills.writeMaster(prefs, enabled)
+        updateSkillsMasterMode(ApiScopeToggle.fromBoolean(enabled))
+    }
+
+    fun toggleSkillMode(id: String, mode: ApiScopeToggle) {
+        val next = SpokeSkills.toggleSkillMode(skills, id, mode)
+        SpokeSkills.write(prefs, next)
+        skills = next
     }
 
     fun toggleSkill(id: String, enabled: Boolean) {
-        val next = SpokeSkills.toggleSkill(skills, id, enabled)
-        SpokeSkills.write(prefs, next)
-        skills = next
+        toggleSkillMode(id, ApiScopeToggle.fromBoolean(enabled))
     }
 
     fun addSkill(
@@ -2097,7 +2205,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         refreshToolsSupported()
         refreshFactsInPrompt()
         skills = SpokeSkills.read(prefs)
-        skillsMaster = SpokeSkills.readMaster(prefs)
+        skillsMasterMode = SpokeSkills.readMasterMode(prefs)
         syncMcpSnapshot()
         showSettingsSheet = true
     }

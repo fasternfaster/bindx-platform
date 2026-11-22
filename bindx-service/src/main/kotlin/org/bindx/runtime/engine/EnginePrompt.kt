@@ -5,8 +5,12 @@ package org.bindx.runtime.engine
  * LiteRT gets the system text on its own; this join is for engines that take one string.
  */
 object EnginePrompt {
+    private val BLANK_LINE = Regex("""\r?\n[ \t]*\r?\n+""")
+
+    internal fun flattenSystem(system: String): String = system.trim().replace(BLANK_LINE, "\n")
+
     fun join(prompt: String, system: String?): String {
-        val sys = system?.trim().orEmpty()
+        val sys = system?.let(::flattenSystem).orEmpty()
         if (sys.isEmpty()) return prompt
         if (prompt.startsWith("System: ")) {
             val sep = prompt.indexOf("\n\n")

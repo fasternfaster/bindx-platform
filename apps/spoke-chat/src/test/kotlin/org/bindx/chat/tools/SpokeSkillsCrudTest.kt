@@ -611,4 +611,85 @@ class SpokeSkillsCrudTest {
         val reloaded = SpokeSkills.read(prefs)
         assertEquals("alpha_style.md", reloaded.first { it.id == alpha.id }.folderFileName)
     }
+
+    @Test
+    fun masterModeAndSkillModeSupportOffOnAndApiScoping() {
+        val prefs = FakeSharedPreferences()
+
+        // Default master mode is ON; legacy boolean false maps to OFF.
+        assertEquals(ApiScopeToggle.ON, SpokeSkills.readMasterMode(prefs))
+        prefs.edit().putBoolean(SpokeSkills.PREFS_KEY_SKILLS_MASTER, false).apply()
+        assertEquals(ApiScopeToggle.OFF, SpokeSkills.readMasterMode(prefs))
+
+        SpokeSkills.writeMasterMode(prefs, ApiScopeToggle.API)
+        assertEquals(ApiScopeToggle.API, SpokeSkills.readMasterMode(prefs))
+        assertTrue(SpokeSkills.readMaster(prefs))
+
+        SpokeSkills.writeMasterMode(prefs, ApiScopeToggle.OFF)
+        assertEquals(ApiScopeToggle.OFF, SpokeSkills.readMasterMode(prefs))
+        assertFalse(SpokeSkills.readMaster(prefs))
+
+        // Individual skill mode round-trips through JSON and filters local vs Web API turns.
+        val initial = SpokeSkills.read(prefs)
+        val customAdded = SpokeSkills.addCustomSkill(
+            current = initial,
+            name = "Cloud Research",
+            description = "Deep research workflow",
+            body = "Use multi-step synthesis.",
+            enabled = true,
+        ).getOrThrow()
+        val cloudId = customAdded.last().id
+
+        val apiScoped = SpokeSkills.toggleSkillMode(customAdded, cloudId, ApiScopeToggle.API)
+        SpokeSkills.write(prefs, apiScoped)
+        val reloaded = SpokeSkills.read(prefs)
+        val reloadedCloud = reloaded.first { it.id == cloudId }
+        assertEquals(ApiScopeToggle.API, reloadedCloud.mode)
+        assertTrue(reloadedCloud.enabled)
+        assertTrue(reloadedCloud.apiOnly)
+
+        // Master ON: API-scoped skill is omitted on local models, offered & runnable on Web API.
+        val localOffered = SpokeSkills.offeredTools(reloaded, ApiScopeToggle.ON, localModel = true)
+        assertEquals(listOf(SpokeSkills.GUIDE_FUNCTION_NAME), localOffered.map { it.functionName })
+        assertNull(SpokeSkills.findEnabledSkill("cloud_research", reloaded, localModel = true))
+        assertNull(SpokeSkills.runSkill("cloud_research", "{}", reloaded, contextTokens = 32_768, localModel = true))
+
+        val webOffered = SpokeSkills.offeredTools(reloaded, ApiScopeToggle.ON, localModel = false)
+        assertEquals(listOf(SpokeSkills.GUIDE_FUNCTION_NAME, "cloud_research"), webOffered.map { it.functionName })
+        assertNotNull(SpokeSkills.findEnabledSkill("cloud_research", reloaded, localModel = false))
+        assertEquals(
+            "Use multi-step synthesis.",
+            SpokeSkills.runSkill("cloud_research", "{}", reloaded, contextTokens = 32_768, localModel = false)?.text,
+        )
+
+        // Master API: omits all skills on local models, offers ON + API skills on Web API.
+        assertTrue(SpokeSkills.offeredTools(reloaded, ApiScopeToggle.API, localModel = true).isEmpty())
+        assertEquals(
+            listOf(SpokeSkills.GUIDE_FUNCTION_NAME, "cloud_research"),
+            SpokeSkills.offeredTools(reloaded, ApiScopeToggle.API, localModel = false).map { it.functionName },
+        )
+
+        // Re-importing a folder skill resets API mode back to OFF.
+        val foldered = SpokeSkills.importFolderSkills(
+            reloaded,
+            listOf(
+                SpokeSkills.FolderSkillFile(
+                    fileName = "folder_api.md",
+                    content = SpokeSkills.formatMarkdownSkill("Folder API", "Desc", "Body"),
+                ),
+            ),
+        )
+        val folderSkill = foldered.first { it.folderFileName == "folder_api.md" }
+        val setApi = SpokeSkills.toggleSkillMode(foldered, folderSkill.id, ApiScopeToggle.API)
+        val reimported = SpokeSkills.importFolderSkills(
+            setApi,
+            listOf(
+                SpokeSkills.FolderSkillFile(
+                    fileName = "folder_api.md",
+                    content = SpokeSkills.formatMarkdownSkill("Folder API", "Desc 2", "Body 2"),
+                ),
+            ),
+        )
+        assertEquals(ApiScopeToggle.OFF, reimported.first { it.id == folderSkill.id }.mode)
+    }
 }

@@ -12,10 +12,12 @@ data class DisplayMessage(
 data class TreeNodeRow(
     val node: MessageNode,
     val depth: Int,
+    val branchDepth: Int = 0,
     val parentId: String?,
     val siblingIndex: Int,
     val siblingTotal: Int,
     val isOnActivePath: Boolean,
+    val descendantCount: Int = 0,
 )
 
 class ConversationTree(
@@ -432,6 +434,14 @@ class ConversationTree(
         return node.pinned
     }
 
+    /** Clears pinned state on a branch node (`SPOKE-01.5`). Returns true if it changed. */
+    fun unpinBranch(nodeId: String): Boolean {
+        val node = nodes[nodeId] ?: return false
+        if (!node.pinned) return false
+        node.pinned = false
+        return true
+    }
+
     /** Removes all descendants of [nodeId] while keeping [nodeId] itself (`SPOKE-01.5`). */
     fun pruneChildren(nodeId: String): Int {
         val node = nodes[nodeId] ?: return 0
@@ -469,26 +479,44 @@ class ConversationTree(
     }
 
     /** DFS pre-order flattening of the full conversation tree for the tree viewer (`SPOKE-01.5`). */
-    fun flattenTree(): List<TreeNodeRow> {
+    fun flattenTree(collapsedNodeIds: Set<String> = emptySet()): List<TreeNodeRow> {
         val activeIds = getActiveDisplayThread().map { it.node.id }.toSet()
+        val descendantCounts = mutableMapOf<String, Int>()
+        fun countDescendants(nodeId: String): Int {
+            descendantCounts[nodeId]?.let { return it }
+            val node = nodes[nodeId] ?: return 0
+            var total = 0
+            for (childId in node.childrenIds) {
+                if (nodes.containsKey(childId)) {
+                    total += 1 + countDescendants(childId)
+                }
+            }
+            descendantCounts[nodeId] = total
+            return total
+        }
+
         val rows = mutableListOf<TreeNodeRow>()
-        fun visit(nodeId: String, depth: Int, parentId: String?, siblingIndex: Int, siblingTotal: Int) {
+        fun visit(nodeId: String, depth: Int, branchDepth: Int, parentId: String?, siblingIndex: Int, siblingTotal: Int) {
             val node = nodes[nodeId] ?: return
             rows += TreeNodeRow(
                 node = node,
                 depth = depth,
+                branchDepth = branchDepth,
                 parentId = parentId,
                 siblingIndex = siblingIndex,
                 siblingTotal = siblingTotal,
                 isOnActivePath = node.id in activeIds,
+                descendantCount = countDescendants(node.id),
             )
+            if (node.id in collapsedNodeIds) return
             val total = node.childrenIds.size
+            val childBranchDepth = if (total > 1) branchDepth + 1 else branchDepth
             for ((idx, childId) in node.childrenIds.withIndex()) {
-                visit(childId, depth + 1, node.id, idx, total)
+                visit(childId, depth + 1, childBranchDepth, node.id, idx, total)
             }
         }
         for ((idx, rootId) in rootIds.withIndex()) {
-            visit(rootId, 0, null, idx, rootIds.size)
+            visit(rootId, 0, 0, null, idx, rootIds.size)
         }
         return rows
     }

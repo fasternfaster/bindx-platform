@@ -72,7 +72,7 @@ internal class RememberedFacts(private val file: File) {
 
     fun appendPrompt(system: String, includeDates: Boolean = true): String {
         val block = promptBlock(includeDates = includeDates) ?: return system
-        return if (system.isBlank()) block else system.trim() + "\n\n" + block
+        return if (system.isBlank()) block else system.trim() + "\n" + block
     }
 
     /** The one row whose name matches [name], ignoring case. */

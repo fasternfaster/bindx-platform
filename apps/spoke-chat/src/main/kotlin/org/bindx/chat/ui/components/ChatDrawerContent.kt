@@ -1,6 +1,8 @@
 package org.bindx.chat.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -10,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +25,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.data.ConversationSearchHit
+import org.bindx.chat.data.ConversationSearchOptions
+import org.bindx.chat.data.SearchMatchKind
 import org.bindx.chat.data.SessionSummary
 import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 
@@ -32,6 +37,7 @@ data class PinnedBranchEntry(
     val label: String,
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatDrawerContent(
     sessions: List<SessionSummary>,
@@ -39,14 +45,19 @@ fun ChatDrawerContent(
     pinnedBranches: List<PinnedBranchEntry> = emptyList(),
     searchQuery: String = "",
     onSearchQueryChange: (String) -> Unit = {},
+    searchOptions: ConversationSearchOptions = ConversationSearchOptions(),
+    onSearchOptionsChange: (ConversationSearchOptions) -> Unit = {},
     isSearching: Boolean = false,
     searchHits: List<ConversationSearchHit> = emptyList(),
-    onSelectSearchHit: (String, String?) -> Unit = { _, _ -> },
+    onSelectSearchHit: (ConversationSearchHit) -> Unit = {},
+    onSelectPinnedBranch: (String, String) -> Unit = { _, _ -> },
+    onUnpinBranch: (String, String) -> Unit = { _, _ -> },
     onViewSessionTree: (String) -> Unit = {},
     onNewChatClick: () -> Unit,
     onSelectSession: (String) -> Unit,
     onRenameSession: (String, String) -> Unit,
     onDeleteSession: (String) -> Unit,
+    onDeleteSessions: (Set<String>) -> Unit = { ids -> ids.forEach(onDeleteSession) },
     onCopySessionText: (String) -> Unit,
     onOpenBindX: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -55,6 +66,28 @@ fun ChatDrawerContent(
     var sessionToRename by remember { mutableStateOf<SessionSummary?>(null) }
     var renameInputText by remember { mutableStateOf("") }
     var menuExpandedSessionId by remember { mutableStateOf<String?>(null) }
+    var searchOptionsMenuExpanded by remember { mutableStateOf(false) }
+    var multiSelectMode by remember { mutableStateOf(false) }
+    var selectedSessionIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    val searching = searchQuery.isNotBlank()
+    LaunchedEffect(sessions, searching) {
+        if (searching || sessions.isEmpty()) {
+            multiSelectMode = false
+            selectedSessionIds = emptySet()
+        } else {
+            val validIds = sessions.mapTo(HashSet()) { it.id }
+            selectedSessionIds = selectedSessionIds.intersect(validIds)
+        }
+    }
+
+    fun toggleSessionSelected(id: String) {
+        selectedSessionIds = if (id in selectedSessionIds) {
+            selectedSessionIds - id
+        } else {
+            selectedSessionIds + id
+        }
+    }
 
     val targetToRename = sessionToRename
     if (targetToRename != null) {
@@ -143,9 +176,62 @@ fun ChatDrawerContent(
                     Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF757575), modifier = Modifier.size(16.dp))
                 },
                 trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchQueryChange("") }, modifier = Modifier.size(20.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear search", tint = Color(0xFF9E9E9E), modifier = Modifier.size(14.dp))
+                    val hasActiveSearchOptions = searchOptions.includeThinking || searchOptions.includeToolResults
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(end = 4.dp),
+                    ) {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onSearchQueryChange("") }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear search", tint = Color(0xFF9E9E9E), modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        Box {
+                            IconButton(
+                                onClick = { searchOptionsMenuExpanded = true },
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.MoreVert,
+                                    contentDescription = "Search options",
+                                    tint = if (hasActiveSearchOptions) Color(0xFF80D8FF) else Color(0xFF9E9E9E),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = searchOptionsMenuExpanded,
+                                onDismissRequest = { searchOptionsMenuExpanded = false },
+                                containerColor = Color(0xFF25282E),
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Include thinking", color = Color.White, fontSize = 13.sp) },
+                                    trailingIcon = {
+                                        Checkbox(
+                                            checked = searchOptions.includeThinking,
+                                            onCheckedChange = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        onSearchOptionsChange(
+                                            searchOptions.copy(includeThinking = !searchOptions.includeThinking),
+                                        )
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Include tool results", color = Color.White, fontSize = 13.sp) },
+                                    trailingIcon = {
+                                        Checkbox(
+                                            checked = searchOptions.includeToolResults,
+                                            onCheckedChange = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        onSearchOptionsChange(
+                                            searchOptions.copy(includeToolResults = !searchOptions.includeToolResults),
+                                        )
+                                    },
+                                )
+                            }
                         }
                     }
                 },
@@ -164,18 +250,92 @@ fun ChatDrawerContent(
             )
 
             Spacer(modifier = Modifier.height(14.dp))
-            val searching = searchQuery.isNotBlank()
-            Text(
-                text = when {
-                    searching && isSearching -> "SEARCHING…"
-                    searching -> "SEARCH RESULTS (${searchHits.size})"
-                    else -> "RECENT CHATS"
-                },
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF757575),
-                modifier = Modifier.padding(start = 4.dp, end = 20.dp),
-            )
+            if (multiSelectMode && !searching) {
+                val allSelected = sessions.isNotEmpty() && selectedSessionIds.size == sessions.size
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "${selectedSessionIds.size} selected",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF80D8FF),
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                        TextButton(
+                            onClick = {
+                                selectedSessionIds = if (allSelected) {
+                                    emptySet()
+                                } else {
+                                    sessions.map { it.id }.toSet()
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = if (allSelected) "Clear all" else "Select all",
+                                fontSize = 12.sp,
+                                color = Color(0xFF64B5F6),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                multiSelectMode = false
+                                selectedSessionIds = emptySet()
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Text("Cancel", color = Color(0xFFB0BEC5), fontSize = 12.sp)
+                        }
+                        Button(
+                            onClick = {
+                                val toDelete = selectedSessionIds
+                                multiSelectMode = false
+                                selectedSessionIds = emptySet()
+                                onDeleteSessions(toDelete)
+                            },
+                            enabled = selectedSessionIds.isNotEmpty(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFB71C1C),
+                                disabledContainerColor = Color(0xFF3A2020),
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Text("Delete", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = when {
+                        searching && isSearching -> "SEARCHING…"
+                        searching -> "SEARCH RESULTS (${searchHits.size})"
+                        else -> "RECENT CHATS"
+                    },
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF757575),
+                    modifier = Modifier.padding(start = 4.dp, end = 20.dp),
+                )
+            }
             Spacer(modifier = Modifier.height(8.dp))
 
             val listState = rememberLazyListState()
@@ -207,13 +367,16 @@ fun ChatDrawerContent(
                             )
                         }
                     } else {
-                        items(searchHits, key = { "${it.sessionId}_${it.nodeId ?: "title"}" }) { hit ->
+                        items(
+                            searchHits,
+                            key = { "${it.sessionId}_${it.nodeId ?: "title"}_${it.matchKind}_${it.toolRoundId ?: ""}" },
+                        ) { hit ->
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = Color(0xFF202328),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onSelectSearchHit(hit.sessionId, hit.nodeId) },
+                                    .clickable { onSelectSearchHit(hit) },
                             ) {
                                 Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                                     Row(
@@ -234,6 +397,26 @@ fun ChatDrawerContent(
                                                 text = hit.branchName,
                                                 color = Color(0xFFFFD54F),
                                                 fontSize = 10.sp,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                        val matchBadge = when (hit.matchKind) {
+                                            SearchMatchKind.FINAL_THINKING,
+                                            SearchMatchKind.TOOL_ROUND_THINKING,
+                                            -> "Thinking" to Color(0xFFB388FF)
+
+                                            SearchMatchKind.TOOL_ROUND_PREFACE,
+                                            SearchMatchKind.TOOL_ROUND_DETAIL,
+                                            -> "Tool" to Color(0xFF81C784)
+
+                                            else -> null
+                                        }
+                                        if (matchBadge != null) {
+                                            Text(
+                                                text = matchBadge.first,
+                                                color = matchBadge.second,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Medium,
                                                 maxLines = 1,
                                             )
                                         }
@@ -267,7 +450,7 @@ fun ChatDrawerContent(
                                 color = Color(0xFF222019),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onSelectSearchHit(pin.sessionId, pin.nodeId) },
+                                    .clickable { onSelectPinnedBranch(pin.sessionId, pin.nodeId) },
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -296,6 +479,17 @@ fun ChatDrawerContent(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
+                                    IconButton(
+                                        onClick = { onUnpinBranch(pin.sessionId, pin.nodeId) },
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = "Unpin branch",
+                                            tint = Color(0xFF90A4AE),
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -305,12 +499,32 @@ fun ChatDrawerContent(
                     }
                     items(sessions, key = { it.id }) { s ->
                     val isSelected = s.id == currentSessionId
+                    val isChecked = s.id in selectedSessionIds
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = if (isSelected) Color(0xFF262626) else Color.Transparent,
+                        color = when {
+                            multiSelectMode && isChecked -> Color(0xFF2B2024)
+                            isSelected -> Color(0xFF262626)
+                            else -> Color.Transparent
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSelectSession(s.id) },
+                            .combinedClickable(
+                                onClick = {
+                                    if (multiSelectMode) {
+                                        toggleSessionSelected(s.id)
+                                    } else {
+                                        onSelectSession(s.id)
+                                    }
+                                },
+                                onLongClick = {
+                                    if (multiSelectMode) {
+                                        toggleSessionSelected(s.id)
+                                    } else {
+                                        menuExpandedSessionId = s.id
+                                    }
+                                },
+                            ),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -321,99 +535,126 @@ fun ChatDrawerContent(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Icon(
-                                    Icons.Default.ChatBubbleOutline,
-                                    contentDescription = null,
-                                    tint = if (isSelected) Color(0xFF80D8FF) else Color.Gray,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = s.title,
-                                    color = if (isSelected) Color.White else Color(0xFFB0BEC5),
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                )
-                            }
-
-                            Box {
-                                IconButton(
-                                    onClick = { menuExpandedSessionId = s.id },
-                                    modifier = Modifier.size(24.dp),
-                                ) {
+                                if (multiSelectMode) {
+                                    Checkbox(
+                                        checked = isChecked,
+                                        onCheckedChange = { toggleSessionSelected(s.id) },
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                } else {
                                     Icon(
-                                        Icons.Default.MoreVert,
-                                        contentDescription = "Session Actions",
-                                        tint = if (isSelected) Color(0xFFB0BEC5) else Color(0xFF757575),
+                                        Icons.Default.ChatBubbleOutline,
+                                        contentDescription = null,
+                                        tint = if (isSelected) Color(0xFF80D8FF) else Color.Gray,
                                         modifier = Modifier.size(16.dp),
                                     )
                                 }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = s.title,
+                                    color = if (isSelected || isChecked) Color.White else Color(0xFFB0BEC5),
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
 
-                                DropdownMenu(
-                                    expanded = menuExpandedSessionId == s.id,
-                                    onDismissRequest = { menuExpandedSessionId = null },
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("View Tree", fontSize = 13.sp) },
-                                        leadingIcon = {
-                                            Icon(
-                                                Icons.Default.AccountTree,
-                                                contentDescription = null,
-                                                tint = Color(0xFF80D8FF),
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                        },
-                                        onClick = {
-                                            menuExpandedSessionId = null
-                                            onViewSessionTree(s.id)
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Copy all text", fontSize = 13.sp) },
-                                        leadingIcon = {
-                                            Icon(
-                                                Icons.Default.ContentCopy,
-                                                contentDescription = null,
-                                                tint = Color(0xFF80D8FF),
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                        },
-                                        onClick = {
-                                            menuExpandedSessionId = null
-                                            onCopySessionText(s.id)
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Rename", fontSize = 13.sp) },
-                                        leadingIcon = {
-                                            Icon(
-                                                Icons.Default.Edit,
-                                                contentDescription = null,
-                                                tint = Color(0xFFB0BEC5),
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                        },
-                                        onClick = {
-                                            menuExpandedSessionId = null
-                                            sessionToRename = s
-                                            renameInputText = s.title
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Delete", fontSize = 13.sp, color = Color(0xFFFF5252)) },
-                                        leadingIcon = {
-                                            Icon(
-                                                Icons.Default.DeleteOutline,
-                                                contentDescription = null,
-                                                tint = Color(0xFFFF5252),
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                        },
-                                        onClick = {
-                                            menuExpandedSessionId = null
-                                            onDeleteSession(s.id)
-                                        },
-                                    )
+                            if (!multiSelectMode) {
+                                Box {
+                                    IconButton(
+                                        onClick = { menuExpandedSessionId = s.id },
+                                        modifier = Modifier.size(24.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.MoreVert,
+                                            contentDescription = "Session Actions",
+                                            tint = if (isSelected) Color(0xFFB0BEC5) else Color(0xFF757575),
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+
+                                    DropdownMenu(
+                                        expanded = menuExpandedSessionId == s.id,
+                                        onDismissRequest = { menuExpandedSessionId = null },
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("View Tree", fontSize = 13.sp) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Default.AccountTree,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFF80D8FF),
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            },
+                                            onClick = {
+                                                menuExpandedSessionId = null
+                                                onViewSessionTree(s.id)
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Copy all text", fontSize = 13.sp) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Default.ContentCopy,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFF80D8FF),
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            },
+                                            onClick = {
+                                                menuExpandedSessionId = null
+                                                onCopySessionText(s.id)
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Rename", fontSize = 13.sp) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Default.Edit,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFFB0BEC5),
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            },
+                                            onClick = {
+                                                menuExpandedSessionId = null
+                                                sessionToRename = s
+                                                renameInputText = s.title
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Delete", fontSize = 13.sp, color = Color(0xFFFF5252)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Default.DeleteOutline,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFFFF5252),
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            },
+                                            onClick = {
+                                                menuExpandedSessionId = null
+                                                onDeleteSession(s.id)
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Select to delete...", fontSize = 13.sp, color = Color(0xFFFF8A80)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Default.Checklist,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFFFF8A80),
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            },
+                                            onClick = {
+                                                menuExpandedSessionId = null
+                                                multiSelectMode = true
+                                                selectedSessionIds = setOf(s.id)
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }

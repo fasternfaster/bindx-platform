@@ -135,6 +135,9 @@ internal fun ChatSettingsSheet(
     skillsMaster: Boolean = true,
     onSkillsMasterChange: (Boolean) -> Unit = {},
     onToggleSkill: (String, Boolean) -> Unit = { _, _ -> },
+    skillsMasterMode: ApiScopeToggle = ApiScopeToggle.fromBoolean(skillsMaster),
+    onSkillsMasterModeChange: (ApiScopeToggle) -> Unit = { onSkillsMasterChange(it.isEnabled()) },
+    onToggleSkillMode: (String, ApiScopeToggle) -> Unit = { id, mode -> onToggleSkill(id, mode.isEnabled()) },
     onAddSkill: (String, String, String, String?) -> Result<SpokeSkill> = { _, _, _, _ -> Result.failure(UnsupportedOperationException()) },
     onEditSkill: (String, String, String, String, String?) -> Result<SpokeSkill> = { _, _, _, _, _ -> Result.failure(UnsupportedOperationException()) },
     onImportFolderSkills: (List<org.bindx.chat.tools.SpokeSkills.FolderSkillFile>) -> List<SpokeSkill> = { emptyList() },
@@ -176,7 +179,7 @@ internal fun ChatSettingsSheet(
     val scroll = rememberScrollState()
     LaunchedEffect(tab, trimmedSearch) { scroll.scrollTo(0) }
     val toolsBadgeCount = ToolTokenEstimator.countEnabledTools(toolSettings, mcpServers, mcpStates)
-    val skillsBadgeCount = ToolTokenEstimator.countEnabledSkills(skills, skillsMaster)
+    val skillsBadgeCount = ToolTokenEstimator.countEnabledSkills(skills, skillsMasterMode.isEnabled())
     val displayMatches = remember(trimmedSearch) {
         if (isSearching) SettingsSearch.matchDisplay(trimmedSearch) else null
     }
@@ -444,6 +447,10 @@ internal fun ChatSettingsSheet(
                             onImportFolderSkills = onImportFolderSkills,
                             onRemoveSkill = onRemoveSkill,
                             searchQuery = trimmedSearch,
+                            skillsMasterMode = skillsMasterMode,
+                            onSkillsMasterModeChange = onSkillsMasterModeChange,
+                            onToggleSkillMode = onToggleSkillMode,
+                            hasWebApiEndpoints = hasWebApiEndpoints,
                         )
                     }
                 }
@@ -722,7 +729,7 @@ private fun ChatBehaviorSettings(
     if (!isSearching || matches.includeTime) {
         SwitchRow(
             title = "Include time",
-            subtitle = "Puts the device time at the end of each message the model sees. A later message shows that time moved.",
+            subtitle = "Adds the current date and timezone to the system prompt, and notes the original date when resuming an older chat. Use the Clock tool for exact time.",
             checked = includeTime,
             onCheckedChange = onIncludeTimeChange,
         )

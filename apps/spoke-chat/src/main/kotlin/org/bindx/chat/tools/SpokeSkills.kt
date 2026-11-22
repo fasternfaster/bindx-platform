@@ -22,7 +22,17 @@ data class SpokeSkill(
     val kind: SkillKind,
     val enabled: Boolean,
     val folderFileName: String? = null,
-)
+    val apiOnly: Boolean = false,
+) {
+    val mode: ApiScopeToggle
+        get() = when {
+            !enabled -> ApiScopeToggle.OFF
+            apiOnly -> ApiScopeToggle.API
+            else -> ApiScopeToggle.ON
+        }
+
+    fun isActive(localModel: Boolean): Boolean = mode.isActive(localModel)
+}
 
 /**
  * Persistence, schema generation, and local execution for Spoke Chat skills.
@@ -124,13 +134,22 @@ internal object SpokeSkills {
         return seeded
     }
 
+    /** Reads the top-level Skills master mode (default `ON`). */
+    fun readMasterMode(prefs: SharedPreferences): ApiScopeToggle =
+        EndpointTogglePrefs.readApiScope(prefs, PREFS_KEY_SKILLS_MASTER, defaultOn = true)
+
+    /** Persists the top-level Skills master mode to [prefs], keeping the legacy boolean in sync. */
+    fun writeMasterMode(prefs: SharedPreferences, mode: ApiScopeToggle) {
+        EndpointTogglePrefs.writeApiScope(prefs.edit(), PREFS_KEY_SKILLS_MASTER, mode).apply()
+    }
+
     /** Reads whether the top-level Skills master switch is enabled (default true). */
     fun readMaster(prefs: SharedPreferences): Boolean =
-        runCatching { prefs.getBoolean(PREFS_KEY_SKILLS_MASTER, true) }.getOrDefault(true)
+        readMasterMode(prefs).isEnabled()
 
     /** Persists the top-level Skills master switch to [prefs]. */
     fun writeMaster(prefs: SharedPreferences, enabled: Boolean) {
-        prefs.edit().putBoolean(PREFS_KEY_SKILLS_MASTER, enabled).apply()
+        writeMasterMode(prefs, ApiScopeToggle.fromBoolean(enabled))
     }
 
     /** Persists [skills] to [prefs] and marks the skill seed version at least [CURRENT_SEED_VERSION]. */
@@ -225,9 +244,19 @@ internal object SpokeSkills {
         return Result.success(current.map { if (it.id == id) updated else it })
     }
 
+    /** Returns [current] with the matching skill's [ApiScopeToggle] mode updated. */
+    fun toggleSkillMode(current: List<SpokeSkill>, id: String, mode: ApiScopeToggle): List<SpokeSkill> =
+        current.map {
+            if (it.id == id) {
+                it.copy(enabled = mode.isEnabled(), apiOnly = mode == ApiScopeToggle.API)
+            } else {
+                it
+            }
+        }
+
     /** Returns [current] with the matching skill's [SpokeSkill.enabled] flag updated. */
     fun toggleSkill(current: List<SpokeSkill>, id: String, enabled: Boolean): List<SpokeSkill> =
-        current.map { if (it.id == id) it.copy(enabled = enabled) else it }
+        toggleSkillMode(current, id, ApiScopeToggle.fromBoolean(enabled))
 
     /** Removes any skill matching [id] (built-in or custom) from [current]. */
     fun removeSkill(current: List<SpokeSkill>, id: String): List<SpokeSkill> =
@@ -251,22 +280,36 @@ internal object SpokeSkills {
         )
     }
 
-    /** Maps enabled skills into tool schemas when [masterEnabled] is true. */
-    fun offeredTools(skills: List<SpokeSkill>, masterEnabled: Boolean): List<DynamicTool> {
+    /** Maps active skills into tool schemas when [masterEnabled] is true and [localModel] permits them. */
+    fun offeredTools(
+        skills: List<SpokeSkill>,
+        masterEnabled: Boolean,
+        localModel: Boolean = false,
+    ): List<DynamicTool> {
         if (!masterEnabled) return emptyList()
         return skills.mapNotNull { skill ->
-            if (!skill.enabled) return@mapNotNull null
+            if (!skill.isActive(localModel)) return@mapNotNull null
             toOfferedTool(skill)
         }
     }
 
-    /** Returns the first enabled skill matching [functionName], or null when absent/disabled. */
-    fun findEnabledSkill(functionName: String, skills: List<SpokeSkill>): SpokeSkill? =
-        skills.firstOrNull { it.enabled && it.functionName == functionName }
+    /** Maps active skills into tool schemas for [masterMode] on [localModel]. */
+    fun offeredTools(
+        skills: List<SpokeSkill>,
+        masterMode: ApiScopeToggle,
+        localModel: Boolean,
+    ): List<DynamicTool> = offeredTools(skills, masterMode.isActive(localModel), localModel)
+
+    /** Returns the first active skill matching [functionName], or null when absent/disabled/API-only on local. */
+    fun findEnabledSkill(
+        functionName: String,
+        skills: List<SpokeSkill>,
+        localModel: Boolean = false,
+    ): SpokeSkill? = skills.firstOrNull { it.isActive(localModel) && it.functionName == functionName }
 
     /**
-     * Executes an enabled [SkillKind.GUIDE] or [SkillKind.CUSTOM] skill locally and clips output
-     * to the active context budget. Returns null when [name] is not an enabled prompt skill.
+     * Executes an active [SkillKind.GUIDE] or [SkillKind.CUSTOM] skill locally and clips output
+     * to the active context budget. Returns null when [name] is not an active prompt skill.
      */
     @Suppress("UNUSED_PARAMETER")
     fun runSkill(
@@ -274,8 +317,9 @@ internal object SpokeSkills {
         arguments: String,
         skills: List<SpokeSkill>,
         contextTokens: Int,
+        localModel: Boolean = false,
     ): ToolRun? {
-        val skill = findEnabledSkill(name, skills) ?: return null
+        val skill = findEnabledSkill(name, skills, localModel) ?: return null
         if (skill.kind != SkillKind.GUIDE && skill.kind != SkillKind.CUSTOM) return null
         val clipped = ResultCaps.forWindow(contextTokens).clip(skill.body)
         return ToolRun(text = clipped, error = false)
@@ -366,6 +410,7 @@ internal object SpokeSkills {
                 .put("body", skill.body)
                 .put("kind", skill.kind.name)
                 .put("enabled", skill.enabled)
+                .put("mode", skill.mode.wireValue)
             if (!skill.folderFileName.isNullOrBlank()) {
                 obj.put("folderFileName", skill.folderFileName)
             }
@@ -389,6 +434,16 @@ internal object SpokeSkills {
             val kind = SkillKind.entries.firstOrNull { it.name == obj.optString("kind") }
                 ?: SkillKind.CUSTOM
             val folderFileName = obj.optString("folderFileName").trim().takeIf { it.isNotEmpty() }
+            val parsedMode = ApiScopeToggle.parse(obj.opt("mode"))
+            val enabled: Boolean
+            val apiOnly: Boolean
+            if (parsedMode != null) {
+                enabled = parsedMode.isEnabled()
+                apiOnly = parsedMode == ApiScopeToggle.API
+            } else {
+                enabled = obj.optBoolean("enabled", false)
+                apiOnly = enabled && obj.optBoolean("apiOnly", false)
+            }
             list.add(
                 SpokeSkill(
                     id = id,
@@ -397,8 +452,9 @@ internal object SpokeSkills {
                     description = obj.optString("description"),
                     body = obj.optString("body"),
                     kind = kind,
-                    enabled = obj.optBoolean("enabled", false),
+                    enabled = enabled,
                     folderFileName = folderFileName,
+                    apiOnly = apiOnly,
                 ),
             )
         }
@@ -584,7 +640,7 @@ internal object SpokeSkills {
                     body = body,
                     folderFileName = cleanFileName,
                 ).getOrDefault(result).map {
-                    if (it.id == existing.id) it.copy(enabled = false) else it
+                    if (it.id == existing.id) it.copy(enabled = false, apiOnly = false) else it
                 }
             } else {
                 addCustomSkill(
