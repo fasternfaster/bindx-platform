@@ -97,6 +97,8 @@ data class MessageNode(
     var finishReason: String? = null,
     /** In-bubble load-timer start. Zero when this turn is not waiting. Not persisted. */
     var bubbleWaitStartedAtMs: Long = 0L,
+    /** Concrete engine phase label shown on the empty generating bubble (`SPOKE-02.11`). Not persisted. */
+    var bubbleStatusLabel: String? = null,
     /** When a real load ended and the prompt read began. Zero when nothing loaded or still loading. Not persisted. */
     var bubbleReadStartedAtMs: Long = 0L,
     /** When the read ended and generation started. Zero while still loading or reading. Not persisted. */
@@ -144,6 +146,10 @@ data class MessageNode(
     var liveToolName: String? = null,
     /** Arguments for [liveToolName]. Not saved. */
     var liveToolArguments: String? = null,
+    /** Optional user-assigned label for this branch node (`SPOKE-01.5`). */
+    var branchName: String? = null,
+    /** Whether this branch node is pinned to the history drawer (`SPOKE-01.5`). */
+    var pinned: Boolean = false,
 ) {
     /** Set while a web tool is running. Saved tool rounds keep the chip after the call. Not persisted. */
     var usedWeb: Boolean = false
@@ -173,6 +179,8 @@ data class MessageNode(
         put("finishReason", finishReason ?: JSONObject.NULL)
         put("workDurationMs", workDurationMs)
         put("thinkingMs", thinkingMs)
+        if (!branchName.isNullOrBlank()) put("branchName", branchName)
+        if (pinned) put("pinned", true)
         val rounds = JSONArray()
         for (round in toolRounds) rounds.put(round.toJson())
         put("toolRounds", rounds)
@@ -232,6 +240,8 @@ data class MessageNode(
                 toolRounds = readToolRounds(obj),
                 workDurationMs = obj.optLong("workDurationMs", 0L),
                 thinkingMs = obj.optLong("thinkingMs", 0L),
+                branchName = if (obj.isNull("branchName")) null else obj.optString("branchName").ifBlank { null },
+                pinned = obj.optBoolean("pinned", false),
             )
         }
 

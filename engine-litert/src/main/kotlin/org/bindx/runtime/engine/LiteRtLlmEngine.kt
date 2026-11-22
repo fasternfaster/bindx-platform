@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.runBlocking
 import org.bindx.runtime.common.ThoughtChannelEncoder
+import org.bindx.runtime.common.frame.RgbaFrame
 import org.bindx.runtime.common.UriUtils
 
 /**
@@ -34,6 +35,16 @@ import org.bindx.runtime.common.UriUtils
  * Cascade order is NPU, GPU, then CPU. A thrown NPU or GPU delegate stops the
  * cascade so this turn does not load CPU. A skipped tier still continues.
  */
+internal object LiteRtVisionAccounting {
+    /** Milliseconds of a benchmark mark; 0 when absent. */
+    fun benchmarkMarkMs(marks: Map<String, Double>, key: String): Long =
+        marks[key]?.takeIf { it > 0.0 }?.let { Math.round(it * 1000.0).coerceAtLeast(1L) } ?: 0L
+
+    /** Estimates visual patch tokens across attached frames (`VIS-01.5`). */
+    fun estimateVisionTokens(dimensions: List<Pair<Int, Int>>): Int =
+        dimensions.sumOf { (w, h) -> RgbaFrame.estimateSoftTokens(w, h) }
+}
+
 class LiteRtLlmEngine(
     private val context: Context,
 ) : InferenceEngine {
@@ -42,6 +53,9 @@ class LiteRtLlmEngine(
 
         /** LiteRT-LM BenchmarkInfo mark timed around the audio encoder (runtime/core/session_basic.cc). */
         private const val AUDIO_ENCODE_MARK = "audio_executor"
+
+        /** LiteRT-LM BenchmarkInfo mark timed around the vision encoder. */
+        private const val VISION_ENCODE_MARK = "vision_executor"
 
         init {
             try {
@@ -288,6 +302,8 @@ class LiteRtLlmEngine(
     ): Boolean {
         require(images.isNotEmpty()) { "streamWithImages needs at least one image" }
         val jpegs = jpegsOf(images)
+        pendingTurnImageCount = images.size
+        pendingTurnImageTokens = LiteRtVisionAccounting.estimateVisionTokens(images.map { it.width to it.height })
         Log.i(TAG, "TEST_LITERT_IMAGE_COUNT ${jpegs.size}")
         return stream(prompt, jpegs, callback, system, maxTokens = maxTokens)
     }
@@ -314,6 +330,8 @@ class LiteRtLlmEngine(
         }
         val jpegs = jpegsOf(images)
         val wavs = audio.map { it.toWav() }
+        pendingTurnImageCount = images.size
+        pendingTurnImageTokens = LiteRtVisionAccounting.estimateVisionTokens(images.map { it.width to it.height })
         Log.i(
             TAG,
             "TEST_GEMMA_SPEECH_IN_LITERT clips=${wavs.size} ms=${audio.sumOf { it.durationMs }} " +
@@ -411,6 +429,8 @@ class LiteRtLlmEngine(
     ): Boolean {
         val engine = activeEngine ?: throw InferenceException("LiteRtLlmEngine is not ready: activeEngine is null.")
         val config = activeConfig ?: EngineConfig()
+        pendingTurnImageCount = 0
+        pendingTurnImageTokens = 0
         val plan = try {
             LiteRtTranscript.plan(messagesJson, toolsJson, system)
         } catch (t: Throwable) {
@@ -525,6 +545,10 @@ class LiteRtLlmEngine(
     ): Boolean {
         val engine = activeEngine ?: throw InferenceException("LiteRtLlmEngine is not ready: activeEngine is null.")
         val config = activeConfig ?: EngineConfig()
+        if (imagesJpeg.isEmpty()) {
+            pendingTurnImageCount = 0
+            pendingTurnImageTokens = 0
+        }
         if (audioWav.isNotEmpty()) {
             // Speech-in reads the clips through their own conversation, like images, and keeps no warm session.
             dropSessions()
@@ -735,11 +759,23 @@ class LiteRtLlmEngine(
         return receivedTokens > 0 || callsJson.isNotEmpty()
     }
 
+    private var pendingTurnImageCount: Int = 0
+    private var pendingTurnImageTokens: Int = 0
+
     /** Milliseconds of the "audio_executor" benchmark mark; 0 when the turn encoded no audio. */
-    private fun audioEncodeMs(marks: Map<String, Double>): Long = marks[AUDIO_ENCODE_MARK]?.takeIf { it > 0.0 }?.let { Math.round(it * 1000.0).coerceAtLeast(1L) } ?: 0L
+    private fun audioEncodeMs(marks: Map<String, Double>): Long =
+        LiteRtVisionAccounting.benchmarkMarkMs(marks, AUDIO_ENCODE_MARK)
+
+    /** Milliseconds of the "vision_executor" benchmark mark; 0 when the turn encoded no images. */
+    private fun visionEncodeMs(marks: Map<String, Double>): Long =
+        LiteRtVisionAccounting.benchmarkMarkMs(marks, VISION_ENCODE_MARK)
 
     @OptIn(ExperimentalApi::class)
     private fun recordTurn(conv: Conversation, hitMaxTokens: Boolean = false, toolCallsJson: String = "") {
+        val imageCount = pendingTurnImageCount
+        val imageTokens = pendingTurnImageTokens
+        pendingTurnImageCount = 0
+        pendingTurnImageTokens = 0
         val reason = when {
             toolCallsJson.isNotBlank() -> EngineTurnCounts.FINISH_TOOL_CALL
             hitMaxTokens -> EngineTurnCounts.FINISH_LENGTH
@@ -758,28 +794,45 @@ class LiteRtLlmEngine(
         }
         if (context > 0) residentContextTokens = context
         if (info == null) {
+            val media = if (imageCount > 0 || imageTokens > 0) {
+                MediaReadCounts(imageCount = imageCount, imageTokens = imageTokens)
+            } else {
+                MediaReadCounts.NONE
+            }
             turnCounts = EngineTurnCounts(
-                promptTokens = 0,
+                promptTokens = imageTokens,
                 completionTokens = 0,
                 contextTokens = residentContextTokens,
                 prefillMs = 0L,
                 finishReason = reason,
+                media = media,
                 toolCallsJson = toolCallsJson,
             )
-            Log.i(TAG, "LiteRT counts without benchmarkInfo: context=$residentContextTokens finishReason=$reason")
+            Log.i(TAG, "LiteRT counts without benchmarkInfo: context=$residentContextTokens imageTokens=$imageTokens finishReason=$reason")
             return
         }
         val prefillCount = info.lastPrefillTokenCount
         val prefillMs = prefillDurationMs(prefillCount, info.lastPrefillTokensPerSecond)
-        // Native audio-encoder time: LiteRT-LM's SessionBasic marks "audio_executor" around audio_executor->Encode.
+        // Native encoder times: LiteRT-LM's SessionBasic marks "audio_executor" / "vision_executor".
         val audioEncodeMs = audioEncodeMs(info.markDurationsInSecond)
+        val visionEncodeMs = visionEncodeMs(info.markDurationsInSecond)
+        val media = if (imageCount > 0 || imageTokens > 0 || visionEncodeMs > 0L || audioEncodeMs > 0L) {
+            MediaReadCounts(
+                imageCount = imageCount,
+                imageTokens = imageTokens,
+                encodeMs = visionEncodeMs,
+                audioEncodeMs = audioEncodeMs,
+            )
+        } else {
+            MediaReadCounts.NONE
+        }
         turnCounts = EngineTurnCounts(
-            promptTokens = prefillCount,
+            promptTokens = maxOf(prefillCount, imageTokens),
             completionTokens = info.lastDecodeTokenCount,
             contextTokens = context,
             prefillMs = prefillMs,
             finishReason = reason,
-            media = if (audioEncodeMs > 0L) MediaReadCounts(audioEncodeMs = audioEncodeMs) else MediaReadCounts.NONE,
+            media = media,
             toolCallsJson = toolCallsJson,
         )
         Log.i(

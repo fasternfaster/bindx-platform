@@ -57,6 +57,13 @@ import org.bindx.runtime.common.ui.markdown.LocalCompactCodeBlocks
 import org.bindx.runtime.common.ui.markdown.LocalFullscreenCodeHost
 import org.bindx.runtime.common.ui.rememberMultiLineEntry
 import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
+import org.bindx.chat.data.ConversationSearchHit
+import org.bindx.chat.ui.components.ConversationTreeSheet
+import org.bindx.chat.ui.components.ImageSlashHelpDialog
+import org.bindx.chat.ui.components.ImageTuningSheet
+import org.bindx.chat.ui.components.PinnedBranchEntry
+import org.bindx.chat.ui.statuschrome.ModalityExplainerDialog
+import org.bindx.chat.ui.statuschrome.ResidentModalitySlot
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -93,6 +100,9 @@ fun ChatScreen(
     var textOptionsModel by remember { mutableStateOf<ModelOption?>(null) }
     var showEditDialog by remember { mutableStateOf(false) }
     var editingNodeId by remember { mutableStateOf<String?>(null) }
+    var drawerSearchQuery by remember { mutableStateOf("") }
+    var explainerSlot by remember { mutableStateOf<ResidentModalitySlot?>(null) }
+    var showImageTuningSheet by remember { mutableStateOf(false) }
     var editingText by remember { mutableStateOf("") }
 
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -175,9 +185,41 @@ fun ChatScreen(
                 fullscreenCodeHost.request == null &&
                 !viewModel.showSettingsSheet,
             drawerContent = {
+                var searchHits by remember { mutableStateOf<List<ConversationSearchHit>>(emptyList()) }
+                var isSearching by remember { mutableStateOf(false) }
+                var pinned by remember { mutableStateOf<List<PinnedBranchEntry>>(emptyList()) }
+                LaunchedEffect(drawerSearchQuery, viewModel.sessionsList.size, viewModel.treeViewerRefreshTick) {
+                    if (drawerSearchQuery.isBlank()) {
+                        searchHits = emptyList()
+                        isSearching = false
+                        return@LaunchedEffect
+                    }
+                    isSearching = true
+                    kotlinx.coroutines.delay(150L)
+                    searchHits = viewModel.searchConversationsAsync(drawerSearchQuery)
+                    isSearching = false
+                }
+                LaunchedEffect(drawerState.isOpen, viewModel.sessionsList.size, viewModel.treeViewerRefreshTick) {
+                    if (drawerState.isOpen) {
+                        pinned = viewModel.loadPinnedBranchesAsync()
+                    }
+                }
                 ChatDrawerContent(
                     sessions = viewModel.sessionsList,
                     currentSessionId = viewModel.conversationTree.sessionId,
+                    pinnedBranches = pinned,
+                    searchQuery = drawerSearchQuery,
+                    onSearchQueryChange = { drawerSearchQuery = it },
+                    isSearching = isSearching,
+                    searchHits = searchHits,
+                    onSelectSearchHit = { sessionId, nodeId ->
+                        scope.launch { drawerState.close() }
+                        viewModel.openSearchHit(sessionId, nodeId)
+                    },
+                    onViewSessionTree = { sessionId ->
+                        scope.launch { drawerState.close() }
+                        viewModel.openTreeViewer(sessionId)
+                    },
                     onNewChatClick = {
                         scope.launch { drawerState.close() }
                         viewModel.startNewChat()
@@ -217,6 +259,13 @@ fun ChatScreen(
                     ),
                     modifier = Modifier.matchParentSize(),
                 )
+                val parkingSlots = rememberSpokeParkingSlots(
+                    hubConnected = viewModel.hubClient != null,
+                    resident = viewModel.effectiveResidentModalities,
+                    hubPhases = viewModel.hubParkingPhases,
+                    coupled = viewModel.coupledModalities,
+                    webApi = viewModel.effectiveWebApiModalities,
+                )
                 Scaffold(
                     modifier = modifier,
                     topBar = {
@@ -228,13 +277,7 @@ fun ChatScreen(
                             usedTokens = viewModel.liveContextTokens,
                             maxContextTokens = viewModel.effectiveContextWindow,
                             isLoadingModels = viewModel.isLoadingModels,
-                            parkingSlots = rememberSpokeParkingSlots(
-                                hubConnected = viewModel.hubClient != null,
-                                resident = viewModel.residentModalities,
-                                hubPhases = viewModel.hubParkingPhases,
-                                coupled = viewModel.coupledModalities,
-                                webApi = viewModel.webApiModalities,
-                            ),
+                            parkingSlots = parkingSlots,
                             onMenuClick = {
                                 showToolboxBadges = false
                                 scope.launch { drawerState.open() }
@@ -270,6 +313,7 @@ fun ChatScreen(
                             onOpenSettings = { viewModel.openSettings() },
                             toolsWarning = viewModel.toolsWarningText,
                             showParkingToolsIcon = viewModel.showParkingToolsIcon,
+                            onParkingSlotClick = { explainerSlot = it },
                             onOpenContextCapacity = { viewModel.openContextCapacityDialog() },
                         )
                     },
@@ -348,6 +392,10 @@ fun ChatScreen(
                                 isTranscribing = viewModel.isTranscribingDictation,
                                 dictationElapsedMs = viewModel.dictationElapsedMs,
                                 recordingCapSec = if (viewModel.isBatchStt) 30 else 0,
+                                availableSkills = if (viewModel.skillsMaster) viewModel.skills else emptyList(),
+                                draftImageParams = viewModel.draftImageParams,
+                                onOpenImageTuning = { showImageTuningSheet = true },
+                                onClearDraftImageParams = { viewModel.updateDraftImageParams(null) },
                             )
                         }
                     },
@@ -615,6 +663,44 @@ fun ChatScreen(
                             }
                         }
                     }
+                }
+
+                val activeExplainerSlot = explainerSlot
+                if (activeExplainerSlot != null) {
+                    ModalityExplainerDialog(
+                        selectedSlot = activeExplainerSlot,
+                        allSlots = parkingSlots,
+                        onDismiss = { explainerSlot = null },
+                    )
+                }
+
+                val treeToView = viewModel.treeViewerTree
+                if (treeToView != null) {
+                    ConversationTreeSheet(
+                        tree = treeToView,
+                        refreshTick = viewModel.treeViewerRefreshTick,
+                        onDismiss = { viewModel.closeTreeViewer() },
+                        onSwitchToNode = { nodeId -> viewModel.switchTreeNode(nodeId) },
+                        onRenameBranch = { nodeId, name -> viewModel.renameTreeBranch(nodeId, name) },
+                        onTogglePinBranch = { nodeId -> viewModel.togglePinTreeBranch(nodeId) },
+                        onPruneChildren = { nodeId -> viewModel.pruneTreeChildren(nodeId) },
+                        onDeleteBranch = { nodeId -> viewModel.deleteTreeBranch(nodeId) },
+                    )
+                }
+
+                if (viewModel.showImageSlashHelpDialog) {
+                    ImageSlashHelpDialog(onDismiss = { viewModel.showImageSlashHelpDialog = false })
+                }
+
+                if (showImageTuningSheet) {
+                    ImageTuningSheet(
+                        initial = viewModel.draftImageParams,
+                        onDismiss = { showImageTuningSheet = false },
+                        onApply = { params ->
+                            viewModel.updateDraftImageParams(params)
+                            showImageTuningSheet = false
+                        },
+                    )
                 }
 
                 if (showModelSheet) {

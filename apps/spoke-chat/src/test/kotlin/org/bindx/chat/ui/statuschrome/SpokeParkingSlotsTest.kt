@@ -126,4 +126,68 @@ class SpokeParkingSlotsTest {
         assertTrue(textSlot.isWebApi)
         assertFalse(ttsSlot.isWebApi)
     }
+
+    @Test
+    fun coupledModelAnimatesAllCoupledModalitiesTogetherDuringLoad() {
+        val coupled = setOf(ParkingModality.TEXT, ParkingModality.VISION, ParkingModality.STT)
+        val hub = HubParkingStatus(InferenceStatus.LOADING_WEIGHTS, Modality.TEXT_LLM, "lfm3-omni", "", "")
+        val slots = spokeParkingSlots(
+            resident = emptySet(),
+            unloading = emptyMap(),
+            hub = hub,
+            hubProgress = 0.75f,
+            coupled = coupled,
+        )
+        assertEquals(3, slots.size)
+        assertTrue(slots.all { it.coupled })
+        assertTrue(slots.all { it.status == ModelChromeStatus.LOADING_WEIGHTS })
+        assertTrue(slots.all { it.progress == 0.5f })
+    }
+
+    @Test
+    fun multimodalWebApiShowsAllReadyModalitiesWithWebApiFlag() {
+        val mods = modelModalities(
+            modality = Modality.TEXT_LLM,
+            modalitiesCsv = "TEXT_LLM,VISION,STT,TTS",
+            visionLinked = true,
+            sttLinked = true,
+            ttsLinked = false,
+        )
+        assertEquals(setOf(ParkingModality.TEXT, ParkingModality.VISION, ParkingModality.STT), mods)
+        val slots = spokeParkingSlots(
+            resident = mods,
+            unloading = emptyMap(),
+            hub = null,
+            hubProgress = 1f,
+            coupled = mods,
+            webApi = mods,
+        )
+        assertEquals(3, slots.size)
+        assertTrue(slots.all { it.isWebApi && it.coupled && it.status == ModelChromeStatus.IDLE })
+    }
+
+    @Test
+    fun decoupledLocalSttIsNeverMarkedAsWebApi() {
+        val filtered = filterWebApiModalities(
+            webApi = setOf(ParkingModality.TEXT, ParkingModality.VISION, ParkingModality.STT),
+            textIsCloud = true,
+            visionIsCloud = true,
+            sttIsCloud = false,
+            ttsIsCloud = false,
+            imageIsCloud = false,
+        )
+        assertEquals(setOf(ParkingModality.TEXT, ParkingModality.VISION), filtered)
+
+        val slots = spokeParkingSlots(
+            resident = setOf(ParkingModality.TEXT, ParkingModality.VISION, ParkingModality.STT),
+            unloading = emptyMap(),
+            hub = null,
+            hubProgress = 1f,
+            coupled = setOf(ParkingModality.TEXT, ParkingModality.VISION),
+            webApi = filtered,
+        )
+        assertTrue(slots.first { it.modality == ParkingModality.TEXT }.isWebApi)
+        assertTrue(slots.first { it.modality == ParkingModality.VISION }.isWebApi)
+        assertFalse(slots.first { it.modality == ParkingModality.STT }.isWebApi)
+    }
 }

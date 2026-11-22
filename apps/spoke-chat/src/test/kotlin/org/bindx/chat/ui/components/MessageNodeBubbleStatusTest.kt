@@ -1,0 +1,36 @@
+package org.bindx.chat.ui.components
+
+import org.bindx.chat.data.MessageNode
+import org.bindx.core.InferenceStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MessageNodeBubbleStatusTest {
+    @Test
+    fun updateBubbleStatusTracksConcretePhasesAndClearsOnGenerating() {
+        val node = MessageNode(sender = "AI", text = "")
+        assertNull(node.bubbleStatusLabel)
+
+        assertTrue(node.updateBubbleStatus(InferenceStatus.LOADING_WEIGHTS))
+        assertEquals("Loading model weights...", node.bubbleStatusLabel)
+
+        assertFalse(node.updateBubbleStatus(InferenceStatus.WORKER_ALIVE))
+        assertEquals("Loading model weights...", node.bubbleStatusLabel)
+
+        assertTrue(node.updateBubbleStatus(InferenceStatus.COMPILING_SHADERS))
+        assertEquals("Compiling shaders...", node.bubbleStatusLabel)
+
+        assertTrue(node.updateBubbleStatus(InferenceStatus.WARMING_UP))
+        assertEquals("Warming up engine...", node.bubbleStatusLabel)
+
+        assertTrue(node.updateBubbleStatus(InferenceStatus.GENERATING))
+        assertNull(node.bubbleStatusLabel)
+
+        node.updateBubbleStatus(InferenceStatus.LOADING_WEIGHTS)
+        node.beginBubbleLoad(1_000L)
+        assertNull(node.bubbleStatusLabel)
+    }
+}

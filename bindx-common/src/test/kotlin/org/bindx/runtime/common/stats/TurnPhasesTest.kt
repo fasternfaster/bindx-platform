@@ -84,6 +84,16 @@ class TurnPhasesTest {
     }
 
     @Test
+    fun phaseStatusLabelMapsEnginePreparationPhases() {
+        assertEquals("Loading model weights...", TurnPhases.phaseStatusLabel(InferenceStatus.LOADING_WEIGHTS))
+        assertEquals("Compiling shaders...", TurnPhases.phaseStatusLabel(InferenceStatus.COMPILING_SHADERS))
+        assertEquals("Warming up engine...", TurnPhases.phaseStatusLabel(InferenceStatus.WARMING_UP))
+        assertNull(TurnPhases.phaseStatusLabel(InferenceStatus.GENERATING))
+        assertNull(TurnPhases.phaseStatusLabel(InferenceStatus.IDLE))
+        assertNull(TurnPhases.phaseStatusLabel(InferenceStatus.WORKER_ALIVE))
+    }
+
+    @Test
     fun idleMarksHaveNoLabels() {
         val marks = TurnPhaseMarks()
         assertNull(TurnPhases.readLabel(marks, 50L))

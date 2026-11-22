@@ -57,4 +57,13 @@ class WorkerResidencyMirrorTest {
         org.junit.Assert.assertNull(m.coupledEntry("TEXT_LLM"))
         org.junit.Assert.assertNull(m.coupledEntry(null))
     }
+
+    @Test
+    fun localSttClearsStaleWebApiStt() {
+        val m = WorkerResidencyMirror()
+        m.markWebApi("cloud-stt", org.bindx.core.Modality.STT)
+        m.mark(ResidencyEviction.STT)
+        assertNull(m.webApiModelId.get())
+        assertEquals(listOf(org.bindx.core.Modality.STT), m.residentModalities(textLoaded = false))
+    }
 }

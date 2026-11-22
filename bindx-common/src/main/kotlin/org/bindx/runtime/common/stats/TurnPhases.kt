@@ -307,6 +307,14 @@ object TurnPhases {
     }
 
     /** Hundredths of a second, truncated, as `1.23s`. */
+    /** Concrete engine phase string for the empty generating bubble (`SPOKE-02.11`). */
+    fun phaseStatusLabel(statusCode: Int): String? = when (statusCode) {
+        InferenceStatus.LOADING_WEIGHTS -> "Loading model weights..."
+        InferenceStatus.COMPILING_SHADERS -> "Compiling shaders..."
+        InferenceStatus.WARMING_UP -> "Warming up engine..."
+        else -> null
+    }
+
     fun seconds(elapsedMs: Long): String {
         val centis = elapsedMs.coerceAtLeast(0L) / 10
         val frac = (centis % 100).toString().padStart(2, '0')

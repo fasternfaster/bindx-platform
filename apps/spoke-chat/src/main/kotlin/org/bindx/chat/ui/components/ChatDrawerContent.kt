@@ -18,15 +18,31 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.chat.data.ConversationSearchHit
 import org.bindx.chat.data.SessionSummary
 import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
+
+data class PinnedBranchEntry(
+    val sessionId: String,
+    val sessionTitle: String,
+    val nodeId: String,
+    val label: String,
+)
 
 @Composable
 fun ChatDrawerContent(
     sessions: List<SessionSummary>,
     currentSessionId: String,
+    pinnedBranches: List<PinnedBranchEntry> = emptyList(),
+    searchQuery: String = "",
+    onSearchQueryChange: (String) -> Unit = {},
+    isSearching: Boolean = false,
+    searchHits: List<ConversationSearchHit> = emptyList(),
+    onSelectSearchHit: (String, String?) -> Unit = { _, _ -> },
+    onViewSessionTree: (String) -> Unit = {},
     onNewChatClick: () -> Unit,
     onSelectSession: (String) -> Unit,
     onRenameSession: (String, String) -> Unit,
@@ -118,9 +134,43 @@ fun ChatDrawerContent(
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
+                placeholder = { Text("Search chats & messages...", fontSize = 12.sp, color = Color(0xFF757575)) },
+                leadingIcon = {
+                    Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF757575), modifier = Modifier.size(16.dp))
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChange("") }, modifier = Modifier.size(20.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search", tint = Color(0xFF9E9E9E), modifier = Modifier.size(14.dp))
+                        }
+                    }
+                },
+                singleLine = true,
+                textStyle = LocalTextStyle.current.copy(fontSize = 13.sp, color = Color.White),
+                shape = RoundedCornerShape(10.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Color(0xFF202226),
+                    unfocusedContainerColor = Color(0xFF1D1F22),
+                    focusedBorderColor = Color(0xFF80D8FF),
+                    unfocusedBorderColor = Color(0xFF2F3339),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 16.dp),
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+            val searching = searchQuery.isNotBlank()
             Text(
-                text = "RECENT CHATS",
+                text = when {
+                    searching && isSearching -> "SEARCHING…"
+                    searching -> "SEARCH RESULTS (${searchHits.size})"
+                    else -> "RECENT CHATS"
+                },
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF757575),
@@ -137,7 +187,123 @@ fun ChatDrawerContent(
                     .padding(end = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                items(sessions, key = { it.id }) { s ->
+                if (searching) {
+                    if (isSearching && searchHits.isEmpty()) {
+                        item {
+                            Text(
+                                text = "Searching conversations…",
+                                color = Color(0xFF90A4AE),
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                            )
+                        }
+                    } else if (searchHits.isEmpty()) {
+                        item {
+                            Text(
+                                text = "No matching conversations or messages.",
+                                color = Color(0xFF757575),
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                            )
+                        }
+                    } else {
+                        items(searchHits, key = { "${it.sessionId}_${it.nodeId ?: "title"}" }) { hit ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFF202328),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelectSearchHit(hit.sessionId, hit.nodeId) },
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = hit.sessionTitle,
+                                            color = Color(0xFF80D8FF),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (!hit.branchName.isNullOrBlank()) {
+                                            Text(
+                                                text = hit.branchName,
+                                                color = Color(0xFFFFD54F),
+                                                fontSize = 10.sp,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = hit.snippet,
+                                        color = Color(0xFFB0BEC5),
+                                        fontSize = 11.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if (pinnedBranches.isNotEmpty()) {
+                        item(key = "pinned_header") {
+                            Text(
+                                text = "PINNED BRANCHES",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFFB74D),
+                                modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
+                            )
+                        }
+                        items(pinnedBranches, key = { "pin_${it.sessionId}_${it.nodeId}" }) { pin ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFF222019),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelectSearchHit(pin.sessionId, pin.nodeId) },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        Icons.Default.PushPin,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFFB74D),
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = pin.label,
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = pin.sessionTitle,
+                                            color = Color(0xFF90A4AE),
+                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        item(key = "pinned_spacer") {
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                    }
+                    items(sessions, key = { it.id }) { s ->
                     val isSelected = s.id == currentSessionId
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -188,6 +354,21 @@ fun ChatDrawerContent(
                                     onDismissRequest = { menuExpandedSessionId = null },
                                 ) {
                                     DropdownMenuItem(
+                                        text = { Text("View Tree", fontSize = 13.sp) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.AccountTree,
+                                                contentDescription = null,
+                                                tint = Color(0xFF80D8FF),
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpandedSessionId = null
+                                            onViewSessionTree(s.id)
+                                        },
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text("Copy all text", fontSize = 13.sp) },
                                         leadingIcon = {
                                             Icon(
@@ -237,6 +418,7 @@ fun ChatDrawerContent(
                             }
                         }
                     }
+                }
                 }
             }
 

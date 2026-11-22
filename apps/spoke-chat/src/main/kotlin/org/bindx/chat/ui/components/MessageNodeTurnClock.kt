@@ -77,7 +77,17 @@ fun MessageNode.beginBubbleLoad(nowMs: Long) {
     loadDurationMs = 0L
     apiTimings = false
     tokensPerSec = 0f
+    bubbleStatusLabel = null
     shiftBubbleTimer(TurnPhases.begin(nowMs))
+}
+
+/** Updates the concrete engine phase label on the empty generating bubble (`SPOKE-02.11`). */
+fun MessageNode.updateBubbleStatus(statusCode: Int): Boolean {
+    if (statusCode == org.bindx.core.InferenceStatus.WORKER_ALIVE) return false
+    val next = TurnPhases.phaseStatusLabel(statusCode)
+    if (bubbleStatusLabel == next) return false
+    bubbleStatusLabel = next
+    return true
 }
 
 /**

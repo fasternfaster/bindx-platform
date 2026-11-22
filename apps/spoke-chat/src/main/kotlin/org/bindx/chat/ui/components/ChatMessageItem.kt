@@ -588,7 +588,14 @@ fun ChatMessageItem(
                 // Live Load / Gen line. Same type style as the finished metrics.
                 // The finished line stays hidden while this turn is generating.
                 val showEmptyLoadingRow = node.isGenerating && node.text.isBlank() && node.thinkingText.isNullOrBlank()
-                if (showEmptyLoadingRow || liveClock != null) {
+                val emptyRowLabel = if (showEmptyLoadingRow) {
+                    listOfNotNull(node.bubbleStatusLabel?.takeIf { it.isNotBlank() }, liveClock)
+                        .joinToString(" • ")
+                        .ifBlank { null }
+                } else {
+                    liveClock
+                }
+                if (showEmptyLoadingRow || emptyRowLabel != null) {
                     val isImage = cleanRoute.contains("image", ignoreCase = true) ||
                         cleanRoute.contains("diffusion", ignoreCase = true) ||
                         cleanRoute.contains("sdm", ignoreCase = true)
@@ -610,10 +617,10 @@ fun ChatMessageItem(
                                     color = if (isImage) Color(0xFFFFB74D) else Color(0xFF29B6F6),
                                 )
                             }
-                            if (liveClock != null) {
+                            if (emptyRowLabel != null) {
                                 if (showEmptyLoadingRow) Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = liveClock,
+                                    text = emptyRowLabel,
                                     fontSize = 11.sp,
                                     color = Color(0xFF78909C),
                                     fontWeight = FontWeight.Normal,

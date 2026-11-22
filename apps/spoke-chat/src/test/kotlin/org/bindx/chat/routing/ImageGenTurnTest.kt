@@ -1,5 +1,6 @@
 package org.bindx.chat.routing
 
+import org.bindx.core.ImageGenerationParams
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -38,5 +39,57 @@ class ImageGenTurnTest {
         assertEquals("the sign says draw", ImageGenTurn.imageDescription("the sign says draw"))
         assertEquals("", ImageGenTurn.imageDescription("draw"))
         assertEquals("", ImageGenTurn.imageDescription("create an image"))
+    }
+
+    @Test
+    fun parseSlashCommandExtractsInlineFlagsAndAliases() {
+        val parsed = ImageGenTurn.parseSlashCommand(
+            """/image a red sports car --steps 28 -c 6.5 --seed 42 --neg "blurry, people" --strength 0.75 --width 512 --height 512 --n 2""",
+        )
+        assertEquals("a red sports car", parsed.prompt)
+        assertEquals(28, parsed.params?.steps)
+        assertEquals(6.5f, parsed.params?.cfgScale)
+        assertEquals(42L, parsed.params?.seed)
+        assertEquals("blurry, people", parsed.params?.negativePrompt)
+        assertEquals(0.75f, parsed.params?.strength)
+        assertEquals(512, parsed.width)
+        assertEquals(512, parsed.height)
+        assertEquals(2, parsed.numOutputs)
+        assertFalse(parsed.showHelp)
+    }
+
+    @Test
+    fun parseSlashCommandSupportsShortAliasesAndMixedFlagOrder() {
+        val parsed = ImageGenTurn.parseSlashCommand("/draw -s 16 -n 'text, watermark' sunset over mountains -c 5.0")
+        assertEquals("sunset over mountains", parsed.prompt)
+        assertEquals(16, parsed.params?.steps)
+        assertEquals(5.0f, parsed.params?.cfgScale)
+        assertEquals("text, watermark", parsed.params?.negativePrompt)
+    }
+
+    @Test
+    fun parseSlashCommandWithoutFlagsLeavesParamsNull() {
+        val parsed = ImageGenTurn.parseSlashCommand("/image draw a blue jay")
+        assertEquals("a blue jay", parsed.prompt)
+        assertEquals(null, parsed.params)
+        assertFalse(parsed.showHelp)
+    }
+
+    @Test
+    fun parseSlashCommandDetectsHelpFlag() {
+        val parsed = ImageGenTurn.parseSlashCommand("/image --help")
+        assertEquals("", parsed.prompt)
+        assertTrue(parsed.showHelp)
+    }
+
+    @Test
+    fun mergeParamsLetsInlineFlagsOverrideDraftSheet() {
+        val draft = ImageGenerationParams(steps = 20, cfgScale = 7.5f, seed = 100L, negativePrompt = "blurry")
+        val inline = ImageGenerationParams(steps = 35, negativePrompt = "people")
+        val merged = ImageGenTurn.mergeParams(draft, inline)!!
+        assertEquals(35, merged.steps)
+        assertEquals(7.5f, merged.cfgScale)
+        assertEquals(100L, merged.seed)
+        assertEquals("people", merged.negativePrompt)
     }
 }

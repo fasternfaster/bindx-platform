@@ -2,8 +2,10 @@ package org.bindx.runtime.common.frame
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 import org.bindx.core.FrameMemoryHelper
 
 /**
@@ -15,6 +17,50 @@ object RgbaFrame {
     const val MAX_PATCH_EDGE = 1024
     const val MAX_FRAME_PIXELS = MAX_PATCH_EDGE * MAX_PATCH_EDGE
     const val MAX_FRAME_RGBA_BYTES = MAX_FRAME_PIXELS * 4
+
+    /** Gemma 4 soft-token visual budget geometry (`VIS-05.1`): 16x16 patches with 3x3 pooling = 48x48 px/token. */
+    const val GEMMA_SOFT_TOKEN_PX = 48
+    const val GEMMA_DEFAULT_SOFT_TOKENS = 280
+    const val GEMMA_MAX_SOFT_TOKENS = 1120
+    val GEMMA_SOFT_TOKEN_BUDGETS = listOf(70, 140, 280, 560, 1120)
+    const val GEMMA_MAX_PIXELS = GEMMA_MAX_SOFT_TOKENS * GEMMA_SOFT_TOKEN_PX * GEMMA_SOFT_TOKEN_PX
+
+    fun isGemmaVisionModel(modelId: String?, modelName: String? = null): Boolean =
+        listOfNotNull(modelId, modelName).any {
+            it.contains("gemma-4", ignoreCase = true) ||
+                it.contains("gemma 4", ignoreCase = true) ||
+                it.contains("gemma4", ignoreCase = true)
+        }
+
+    /**
+     * Fits [srcWidth]x[srcHeight] into [softTokenBudget] soft tokens (each 48x48 px), preserving aspect ratio
+     * with output width and height divisible by 48 (`VIS-05.1`).
+     */
+    fun fittedSizeForSoftTokens(
+        srcWidth: Int,
+        srcHeight: Int,
+        softTokenBudget: Int = GEMMA_DEFAULT_SOFT_TOKENS,
+    ): Pair<Int, Int> {
+        if (srcWidth <= 0 || srcHeight <= 0 || softTokenBudget <= 0) {
+            throw IllegalArgumentException("Frame size and soft-token budget must be positive")
+        }
+        val budget = softTokenBudget.coerceAtMost(GEMMA_MAX_SOFT_TOKENS)
+        val maxPx = budget.toDouble() * GEMMA_SOFT_TOKEN_PX * GEMMA_SOFT_TOKEN_PX
+        val scale = min(1.0, sqrt(maxPx / (srcWidth.toDouble() * srcHeight.toDouble())))
+        var cols = max(1, floor((srcWidth * scale) / GEMMA_SOFT_TOKEN_PX).toInt())
+        var rows = max(1, floor((srcHeight * scale) / GEMMA_SOFT_TOKEN_PX).toInt())
+        while (cols * rows > budget && (cols > 1 || rows > 1)) {
+            if (cols >= rows && cols > 1) cols-- else if (rows > 1) rows-- else cols--
+        }
+        return (cols * GEMMA_SOFT_TOKEN_PX) to (rows * GEMMA_SOFT_TOKEN_PX)
+    }
+
+    fun estimateSoftTokens(width: Int, height: Int): Int {
+        if (width <= 0 || height <= 0) return 0
+        val cols = max(1, (width + GEMMA_SOFT_TOKEN_PX - 1) / GEMMA_SOFT_TOKEN_PX)
+        val rows = max(1, (height + GEMMA_SOFT_TOKEN_PX - 1) / GEMMA_SOFT_TOKEN_PX)
+        return (cols * rows).coerceAtMost(GEMMA_MAX_SOFT_TOKENS)
+    }
 
     data class Orientation(
         val degrees: Int,

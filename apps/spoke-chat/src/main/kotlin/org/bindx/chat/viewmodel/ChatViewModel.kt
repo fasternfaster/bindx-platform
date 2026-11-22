@@ -8,6 +8,7 @@ import android.net.Uri
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
@@ -25,6 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.chat.audio.Lfm3Voices
@@ -33,12 +35,17 @@ import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ChatSessionManager
 import org.bindx.chat.data.CompactionMessage
 import org.bindx.chat.data.CompactionSplit
+import org.bindx.chat.data.ConversationSearch
+import org.bindx.chat.data.ConversationSearchHit
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.DisplayMessage
 import org.bindx.chat.data.SessionSummary
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.engine.TextModelPick
+import org.bindx.chat.routing.ImageGenTurn
+import org.bindx.chat.ui.components.PinnedBranchEntry
+import org.bindx.core.ImageGenerationParams
 import org.bindx.chat.tools.ApiOnlyToolsPrompt
 import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.ApprovalChoice
@@ -77,6 +84,9 @@ import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.ui.statuschrome.ParkingModality
 import org.bindx.chat.ui.statuschrome.applyStreamHubPhase
 import org.bindx.chat.ui.statuschrome.applyVoiceHubStatus
+import org.bindx.chat.ui.statuschrome.filterWebApiModalities
+import org.bindx.chat.ui.statuschrome.modelModalities
+import org.bindx.core.InferenceStatus
 import org.bindx.chat.viewmodel.coordinators.*
 import org.bindx.client.BindXClient
 import org.bindx.client.HubSttMode
@@ -417,18 +427,83 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      */
     val coupledModalities: Set<ParkingModality>
         get() {
+            val selected = selectedTextModel
+            if (selected != null && selected.isCloud && selected.isAvailable && selected.classificationError == null) {
+                val cloudMods = modelModalities(
+                    modality = selected.modality,
+                    modalitiesCsv = selected.modalitiesCsv,
+                    visionLinked = hubCoordinator.visionLinked,
+                    sttLinked = hubCoordinator.sttLinked,
+                    ttsLinked = hubCoordinator.ttsLinked,
+                )
+                if (cloudMods.size > 1) return cloudMods
+            }
             val raw = rawCoupledModalities
-            if (raw.isEmpty()) return emptySet()
-            val filtered = raw.filter { modality ->
-                when (modality) {
-                    ParkingModality.STT -> hubCoordinator.sttLinked
-                    ParkingModality.TTS -> hubCoordinator.ttsLinked
-                    ParkingModality.VISION -> hubCoordinator.visionLinked
-                    else -> true
+            if (raw.isNotEmpty()) {
+                val filtered = raw.filter { modality ->
+                    when (modality) {
+                        ParkingModality.STT -> hubCoordinator.sttLinked
+                        ParkingModality.TTS -> hubCoordinator.ttsLinked
+                        ParkingModality.VISION -> hubCoordinator.visionLinked
+                        else -> true
+                    }
+                }.toSet()
+                return if (filtered.size > 1) filtered else emptySet()
+            }
+            val loadingCoupled = selected != null &&
+                !selected.isCloud &&
+                hubParkingPhases.any {
+                    it.code == InferenceStatus.LOADING_WEIGHTS ||
+                        it.code == InferenceStatus.COMPILING_SHADERS ||
+                        it.code == InferenceStatus.WARMING_UP
                 }
-            }.toSet()
-            return if (filtered.size > 1) filtered else emptySet()
+            if (!loadingCoupled) return emptySet()
+            val candidate = modelModalities(
+                modality = selected!!.modality,
+                modalitiesCsv = selected.modalitiesCsv,
+                visionLinked = hubCoordinator.visionLinked,
+                sttLinked = hubCoordinator.sttLinked,
+                ttsLinked = hubCoordinator.ttsLinked,
+            )
+            return if (candidate.size > 1) candidate else emptySet()
         }
+
+    /** Ready Web API modalities, including all ready modalities of a selected multimodal cloud model. */
+    val effectiveWebApiModalities: Set<ParkingModality>
+        get() {
+            val selected = selectedTextModel
+            val textIsCloud = selected?.isCloud == true
+            val selectedCloud = if (selected != null && textIsCloud && selected.isAvailable && selected.classificationError == null) {
+                modelModalities(
+                    modality = selected.modality,
+                    modalitiesCsv = selected.modalitiesCsv,
+                    visionLinked = hubCoordinator.visionLinked,
+                    sttLinked = hubCoordinator.sttLinked,
+                    ttsLinked = hubCoordinator.ttsLinked,
+                )
+            } else {
+                emptySet()
+            }
+            val visionIsCloud = if (hubCoordinator.visionLinked) textIsCloud else (selectedVisionModel?.isCloud == true)
+            val sttIsCloud = if (hubCoordinator.sttLinked) textIsCloud else (selectedSttModel?.isCloud == true)
+            val ttsModel = availableModels.find { v ->
+                val id = preferredTtsVoice
+                id != null && (v.id.equals(id, ignoreCase = true) || v.name.equals(id, ignoreCase = true))
+            }
+            val ttsIsCloud = if (hubCoordinator.ttsLinked) textIsCloud else (ttsModel?.isCloud == true)
+            val imageIsCloud = selectedImageGenModel?.isCloud == true
+            return filterWebApiModalities(
+                webApi = webApiModalities + selectedCloud,
+                textIsCloud = textIsCloud,
+                visionIsCloud = visionIsCloud,
+                sttIsCloud = sttIsCloud,
+                ttsIsCloud = ttsIsCloud,
+                imageIsCloud = imageIsCloud,
+            )
+        }
+
+    val effectiveResidentModalities: Set<ParkingModality>
+        get() = residentModalities + effectiveWebApiModalities
 
     /**
      * Reads Hub worker residency. A failed read is logged and shows no icons: an unknown
@@ -482,6 +557,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Resident GGUF template caps: 1 able, 0 unable, -1 unknown. Does not load weights. */
     var ggufToolResident: Int by mutableStateOf(-1)
+        private set
+
+    /** Draft image-generation parameter overrides (`IMG-02.4`). */
+    var draftImageParams: ImageGenerationParams? by mutableStateOf(null)
+        private set
+    var showImageSlashHelpDialog: Boolean by mutableStateOf(false)
+    var treeViewerTree: ConversationTree? by mutableStateOf(null)
+        private set
+    var treeViewerRefreshTick: Int by mutableIntStateOf(0)
         private set
 
     val toolCallInFlight: Boolean
@@ -882,6 +966,127 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         requestSuffixCount()
     }
     fun refreshDisplayMessages() = sessionCoordinator.refreshDisplayMessages()
+
+    fun updateDraftImageParams(params: ImageGenerationParams?) {
+        draftImageParams = params
+        inferenceCoordinator.draftImageParams = params
+    }
+
+    fun openTreeViewer(sessionId: String) {
+        val current = sessionCoordinator.conversationTree
+        treeViewerTree = if (sessionId == current.sessionId) {
+            current
+        } else {
+            sessionManager.loadSessionTree(sessionId)
+        }
+        treeViewerRefreshTick++
+    }
+
+    fun closeTreeViewer() {
+        treeViewerTree = null
+    }
+
+    fun switchTreeNode(nodeId: String) {
+        val tree = treeViewerTree ?: return
+        if (tree.sessionId != sessionCoordinator.conversationTree.sessionId) {
+            loadSession(tree.sessionId)
+        }
+        sessionCoordinator.conversationTree.activateNode(nodeId)
+        sessionCoordinator.saveCurrentSession()
+        sessionCoordinator.refreshDisplayMessages()
+        InferenceTurnText.syncUserPrefill(sessionCoordinator.conversationTree)
+        liveContextTokens = 0
+        requestSuffixCount()
+        treeViewerTree = null
+    }
+
+    fun renameTreeBranch(nodeId: String, name: String?) {
+        val tree = treeViewerTree ?: return
+        if (!tree.renameBranch(nodeId, name)) return
+        sessionManager.saveSession(tree)
+        if (tree.sessionId == sessionCoordinator.conversationTree.sessionId) {
+            sessionCoordinator.refreshDisplayMessages()
+        }
+        treeViewerRefreshTick++
+    }
+
+    fun togglePinTreeBranch(nodeId: String) {
+        val tree = treeViewerTree ?: return
+        tree.togglePinBranch(nodeId)
+        sessionManager.saveSession(tree)
+        if (tree.sessionId == sessionCoordinator.conversationTree.sessionId) {
+            sessionCoordinator.refreshDisplayMessages()
+        }
+        treeViewerRefreshTick++
+    }
+
+    fun pruneTreeChildren(nodeId: String) {
+        val tree = treeViewerTree ?: return
+        if (tree.pruneChildren(nodeId) <= 0) return
+        sessionManager.saveSession(tree)
+        if (tree.sessionId == sessionCoordinator.conversationTree.sessionId) {
+            sessionCoordinator.refreshDisplayMessages()
+        }
+        treeViewerRefreshTick++
+    }
+
+    fun deleteTreeBranch(nodeId: String) {
+        val tree = treeViewerTree ?: return
+        if (tree.deleteBranch(nodeId) <= 0) return
+        sessionManager.saveSession(tree)
+        if (tree.sessionId == sessionCoordinator.conversationTree.sessionId) {
+            sessionCoordinator.refreshDisplayMessages()
+        }
+        treeViewerRefreshTick++
+    }
+
+    suspend fun searchConversationsAsync(query: String): List<ConversationSearchHit> {
+        if (query.isBlank()) return emptyList()
+        val sessions = sessionsList.toList()
+        val currentId = sessionCoordinator.conversationTree.sessionId
+        val currentJson = sessionCoordinator.conversationTree.toJson()
+        return withContext(Dispatchers.Default) {
+            ConversationSearch.search(query, sessions) { id ->
+                coroutineContext.ensureActive()
+                if (id == currentId) ConversationTree.fromJson(currentJson) else sessionManager.loadSessionTree(id)
+            }
+        }
+    }
+
+    suspend fun loadPinnedBranchesAsync(): List<PinnedBranchEntry> {
+        val sessions = sessionsList.toList()
+        val currentId = sessionCoordinator.conversationTree.sessionId
+        val currentJson = sessionCoordinator.conversationTree.toJson()
+        return withContext(Dispatchers.Default) {
+            val out = mutableListOf<PinnedBranchEntry>()
+            for (s in sessions) {
+                coroutineContext.ensureActive()
+                val tree = if (s.id == currentId) ConversationTree.fromJson(currentJson) else sessionManager.loadSessionTree(s.id)
+                if (tree != null) {
+                    for (node in tree.pinnedNodes()) {
+                        val label = node.branchName?.takeIf { it.isNotBlank() }
+                            ?: node.text.replace(Regex("\\s+"), " ").trim().take(48).ifBlank { "Pinned branch" }
+                        out += PinnedBranchEntry(s.id, s.title, node.id, label)
+                    }
+                }
+            }
+            out
+        }
+    }
+
+    fun openSearchHit(sessionId: String, nodeId: String?) {
+        if (sessionId != sessionCoordinator.conversationTree.sessionId) {
+            loadSession(sessionId)
+        }
+        if (nodeId != null) {
+            sessionCoordinator.conversationTree.activateNode(nodeId)
+            sessionCoordinator.saveCurrentSession()
+            sessionCoordinator.refreshDisplayMessages()
+            InferenceTurnText.syncUserPrefill(sessionCoordinator.conversationTree)
+            liveContextTokens = 0
+            requestSuffixCount()
+        }
+    }
     fun compressActiveContext() {
         if (isGenerating) return
         val tree = sessionCoordinator.conversationTree
@@ -1915,6 +2120,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun sendMessage(rawPrompt: String) {
+        if (ImageGenTurn.isSlashCommand(rawPrompt) && ImageGenTurn.parseSlashCommand(rawPrompt).showHelp) {
+            showImageSlashHelpDialog = true
+            return
+        }
         refreshToolsSupported()
         modelPreload.yieldToChat()
         voiceCoordinator.audioAssistant?.stopPlayback()

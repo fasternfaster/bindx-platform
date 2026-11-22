@@ -22,6 +22,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.data.AttachmentItem
+import org.bindx.chat.routing.SlashCommandCatalog
+import org.bindx.chat.tools.SpokeSkill
+import org.bindx.core.ImageGenerationParams
 import org.bindx.runtime.common.ui.chat.ChatComposer
 import org.bindx.runtime.common.ui.chat.ComposerMic
 import org.bindx.runtime.common.ui.chat.ComposerState
@@ -64,6 +67,10 @@ fun ChatInputDock(
     recordingCapSec: Int = 0,
     /** Live mic level 0..10 while recording (waveform). */
     rmsLevel: Float = 0f,
+    availableSkills: List<SpokeSkill> = emptyList(),
+    draftImageParams: ImageGenerationParams? = null,
+    onOpenImageTuning: () -> Unit = {},
+    onClearDraftImageParams: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showAttachMenu by remember { mutableStateOf(false) }
@@ -73,6 +80,91 @@ fun ChatInputDock(
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
+        val slashSuggestions = remember(inputField.text, availableSkills) {
+            SlashCommandCatalog.suggestionsFor(inputField.text, availableSkills)
+        }
+        AnimatedVisibility(visible = slashSuggestions.isNotEmpty() && !isGenerating) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF1E2126),
+                border = BorderStroke(1.dp, Color(0xFF343A44)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+            ) {
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    for (item in slashSuggestions.take(6)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onInputFieldChange(
+                                        TextFieldValue(
+                                            text = item.insertText,
+                                            selection = androidx.compose.ui.text.TextRange(item.insertText.length),
+                                        ),
+                                    )
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    color = if (item.isSkill) Color(0xFF81C784) else Color(0xFF80D8FF),
+                                    fontSize = 12.sp,
+                                )
+                                Text(
+                                    text = item.subtitle,
+                                    color = Color(0xFF90A4AE),
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (draftImageParams != null) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color(0xFF22252A),
+                border = BorderStroke(1.dp, Color(0xFFFFB74D).copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .padding(bottom = 6.dp)
+                    .clickable { onOpenImageTuning() },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Default.Tune, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(13.dp))
+                    Text(
+                        text = buildString {
+                            append("Image params:")
+                            if (draftImageParams.steps > 0) append(" ${draftImageParams.steps}st")
+                            if (draftImageParams.cfgScale > 0f) append(" cfg ${draftImageParams.cfgScale}")
+                            if (draftImageParams.seed > 0L) append(" seed ${draftImageParams.seed}")
+                            if (!draftImageParams.negativePrompt.isNullOrBlank()) append(" +neg")
+                        },
+                        color = Color(0xFFFFE082),
+                        fontSize = 11.sp,
+                    )
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Clear image params",
+                        tint = Color(0xFF9E9E9E),
+                        modifier = Modifier
+                            .size(13.dp)
+                            .clickable { onClearDraftImageParams() },
+                    )
+                }
+            }
+        }
+
         // Attachment preview chips
         AnimatedVisibility(visible = attachments.isNotEmpty()) {
             LazyRow(
@@ -233,6 +325,7 @@ fun ChatInputDock(
                         hasVideoModel = hasVideoModel,
                         onAttachVideoClick = onAttachVideoClick,
                         onAttachImageClick = onAttachImageClick,
+                        onOpenImageTuning = onOpenImageTuning,
                     )
                 }
             },
@@ -250,6 +343,7 @@ private fun SpokeAttachMenu(
     onAttachImageClick: () -> Unit,
     hasVideoModel: Boolean,
     onAttachVideoClick: () -> Unit,
+    onOpenImageTuning: () -> Unit,
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -311,5 +405,15 @@ private fun SpokeAttachMenu(
                 },
             )
         }
+        DropdownMenuItem(
+            text = { Text("Image Generation Settings") },
+            onClick = {
+                onDismiss()
+                onOpenImageTuning()
+            },
+            leadingIcon = {
+                Icon(Icons.Default.Tune, contentDescription = null, tint = Color(0xFFFFB74D))
+            },
+        )
     }
 }

@@ -54,6 +54,7 @@ fun ChatTopAppBar(
     onOpenSettings: (() -> Unit)? = null,
     toolsWarning: String? = null,
     showParkingToolsIcon: Boolean = false,
+    onParkingSlotClick: ((ResidentModalitySlot) -> Unit)? = null,
     onOpenContextCapacity: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -243,7 +244,7 @@ fun ChatTopAppBar(
                     slots = parkingSlots,
                     modifier = Modifier.padding(end = 4.dp),
                     showToolsIcon = showParkingToolsIcon,
-                    onSlotClick = null, // Future: legend / animated explainer
+                    onSlotClick = onParkingSlotClick,
                 )
             }
             ContextSpeedometerGauge(

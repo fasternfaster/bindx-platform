@@ -37,6 +37,7 @@ import org.bindx.chat.ui.components.bubbleTimerMarks
 import org.bindx.chat.ui.components.freezeBubbleClock
 import org.bindx.chat.ui.components.shiftBubbleTimer
 import org.bindx.chat.ui.components.stampThinkingDuration
+import org.bindx.chat.ui.components.updateBubbleStatus
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.ui.statuschrome.reduceHubParkingOnToken
 import org.bindx.chat.ui.statuschrome.reduceHubParkingStatus
@@ -105,6 +106,7 @@ internal class InferenceStream(
     val effectiveModality = turn.effectiveModality
     val cleanedPrompt = turn.cleanedPrompt
     val turnSystemPrompt = turn.turnSystemPrompt
+    val imageParams = turn.imageParams
 
     var lastErrorCode = 500
     var lastErrorMessage = ""
@@ -371,6 +373,7 @@ internal class InferenceStream(
                 mixedAudio = if (mixedAudioEnabled) true else null,
                 mixedVoice = if (mixedAudioEnabled) parsedVoice else null,
             ),
+            imageParams = imageParams,
             // The prompt above already carries every earlier turn of this branch, so the runtime must
             // not add the session's stored rows, which also hold discarded and regenerated turns.
             historyInPrompt = true,
@@ -395,6 +398,7 @@ internal class InferenceStream(
                         context,
                         android.net.Uri.parse(toolImageRound.imageUri),
                         maxEdge,
+                        softTokenBudgetFor(chosenModel),
                     )
                     req = FrameMemoryHelper.attachFrames(req, listOf(frame.toFrameInput()))
                 }
@@ -410,6 +414,7 @@ internal class InferenceStream(
 
     suspend fun handle(event: InferenceEvent): Boolean {
         fun markHubGenerating() {
+            aiNode.bubbleStatusLabel = null
             // Lane 2 token/partial can race ahead of Lane 1 status code 4 — deduce GENERATING from Hub stream.
             val generated = reduceHubParkingOnToken(hubParking).let { phase ->
                 if (phase.modality.isBlank()) phase.copy(modality = effectiveModality) else phase
@@ -477,7 +482,9 @@ internal class InferenceStream(
                     event.statusCode,
                     System.currentTimeMillis(),
                 )
-                if (aiNode.shiftBubbleTimer(marks)) onDisplayRefresh()
+                val timerChanged = aiNode.shiftBubbleTimer(marks)
+                val phaseChanged = aiNode.updateBubbleStatus(event.statusCode)
+                if (timerChanged || phaseChanged) onDisplayRefresh()
             }
 
             is InferenceEvent.DiffusionStep -> {
@@ -681,6 +688,7 @@ internal class InferenceStream(
             }
 
             is InferenceEvent.Complete -> {
+                aiNode.bubbleStatusLabel = null
                 if (effectiveModality == Modality.TEXT_TO_IMAGE && aiNode.generatedImageUri == null) {
                     // Hub finished but no readable ImageReady arrived: surface as a failure.
                     gotError = true
@@ -883,6 +891,7 @@ internal class InferenceStream(
             }
 
             is InferenceEvent.Error -> {
+                aiNode.bubbleStatusLabel = null
                 gotError = true
                 lastErrorCode = event.code
                 lastErrorMessage = event.message

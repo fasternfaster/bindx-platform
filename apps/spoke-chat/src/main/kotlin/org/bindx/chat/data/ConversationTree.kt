@@ -9,6 +9,15 @@ data class DisplayMessage(
     val parentId: String?,
 )
 
+data class TreeNodeRow(
+    val node: MessageNode,
+    val depth: Int,
+    val parentId: String?,
+    val siblingIndex: Int,
+    val siblingTotal: Int,
+    val isOnActivePath: Boolean,
+)
+
 class ConversationTree(
     val sessionId: String = UUID.randomUUID().toString(),
     var title: String = "New Chat",
@@ -391,6 +400,100 @@ class ConversationTree(
             }
         return if (node.completionTokens > 0 && !isImage) node.completionTokens else estTokens
     }
+
+    /** Activates the branch path from root through [nodeId] (`SPOKE-01.5`, `SPOKE-01.6`). */
+    fun activateNode(nodeId: String): Boolean {
+        var current = nodes[nodeId] ?: return false
+        while (true) {
+            val pid = current.parentId
+            if (pid == null) {
+                val rIdx = rootIds.indexOf(current.id)
+                if (rIdx >= 0) activeRootIndex = rIdx
+                return true
+            }
+            val parent = nodes[pid] ?: return false
+            val cIdx = parent.childrenIds.indexOf(current.id)
+            if (cIdx >= 0) parent.activeChildIndex = cIdx
+            current = parent
+        }
+    }
+
+    /** Renames a branch node (`SPOKE-01.5`). Blank clears the custom name. */
+    fun renameBranch(nodeId: String, name: String?): Boolean {
+        val node = nodes[nodeId] ?: return false
+        node.branchName = name?.trim()?.ifBlank { null }
+        return true
+    }
+
+    /** Toggles pinned state on a branch node (`SPOKE-01.5`). */
+    fun togglePinBranch(nodeId: String): Boolean {
+        val node = nodes[nodeId] ?: return false
+        node.pinned = !node.pinned
+        return node.pinned
+    }
+
+    /** Removes all descendants of [nodeId] while keeping [nodeId] itself (`SPOKE-01.5`). */
+    fun pruneChildren(nodeId: String): Int {
+        val node = nodes[nodeId] ?: return 0
+        val removed = node.childrenIds.toList().sumOf { removeSubtree(it) }
+        node.childrenIds.clear()
+        node.activeChildIndex = 0
+        return removed
+    }
+
+    /** Removes [nodeId] and its entire subtree (`SPOKE-01.5`). */
+    fun deleteBranch(nodeId: String): Int {
+        val node = nodes[nodeId] ?: return 0
+        val pid = node.parentId
+        val removed = removeSubtree(nodeId)
+        if (pid == null) {
+            rootIds.remove(nodeId)
+            activeRootIndex = activeRootIndex.coerceIn(0, (rootIds.size - 1).coerceAtLeast(0))
+        } else {
+            val parent = nodes[pid]
+            if (parent != null) {
+                parent.childrenIds.remove(nodeId)
+                parent.activeChildIndex = parent.activeChildIndex.coerceIn(0, (parent.childrenIds.size - 1).coerceAtLeast(0))
+            }
+        }
+        return removed
+    }
+
+    private fun removeSubtree(nodeId: String): Int {
+        val node = nodes.remove(nodeId) ?: return 0
+        var count = 1
+        for (childId in node.childrenIds) {
+            count += removeSubtree(childId)
+        }
+        return count
+    }
+
+    /** DFS pre-order flattening of the full conversation tree for the tree viewer (`SPOKE-01.5`). */
+    fun flattenTree(): List<TreeNodeRow> {
+        val activeIds = getActiveDisplayThread().map { it.node.id }.toSet()
+        val rows = mutableListOf<TreeNodeRow>()
+        fun visit(nodeId: String, depth: Int, parentId: String?, siblingIndex: Int, siblingTotal: Int) {
+            val node = nodes[nodeId] ?: return
+            rows += TreeNodeRow(
+                node = node,
+                depth = depth,
+                parentId = parentId,
+                siblingIndex = siblingIndex,
+                siblingTotal = siblingTotal,
+                isOnActivePath = node.id in activeIds,
+            )
+            val total = node.childrenIds.size
+            for ((idx, childId) in node.childrenIds.withIndex()) {
+                visit(childId, depth + 1, node.id, idx, total)
+            }
+        }
+        for ((idx, rootId) in rootIds.withIndex()) {
+            visit(rootId, 0, null, idx, rootIds.size)
+        }
+        return rows
+    }
+
+    fun pinnedNodes(): List<MessageNode> = nodes.values.filter { it.pinned }
 
     fun toJson(): String {
         val obj =

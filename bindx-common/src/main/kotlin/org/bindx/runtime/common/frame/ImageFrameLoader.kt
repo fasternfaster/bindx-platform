@@ -23,6 +23,7 @@ object ImageFrameLoader {
         context: Context,
         uri: Uri,
         maxEdge: Int = MAX_PATCH_EDGE,
+        softTokenBudget: Int? = null,
     ): RgbaImage {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -32,12 +33,18 @@ object ImageFrameLoader {
             throw IllegalArgumentException("Not an image")
         }
         val targetEdge = if (maxEdge > 0) maxEdge else FrameMemoryHelper.MAX_WIDTH
+        val sampleEdge = if (softTokenBudget != null) {
+            val (tw, th) = RgbaFrame.fittedSizeForSoftTokens(bounds.outWidth, bounds.outHeight, softTokenBudget)
+            maxOf(tw, th)
+        } else {
+            targetEdge
+        }
         val sample =
             RgbaFrame.inSampleSize(
                 bounds.outWidth,
                 bounds.outHeight,
-                targetEdge,
-                targetEdge,
+                sampleEdge,
+                sampleEdge,
             )
         val decoded =
             openStream(resolver, uri)?.use {
@@ -48,23 +55,27 @@ object ImageFrameLoader {
                 )
             } ?: throw IllegalArgumentException("Could not decode image")
         val oriented = applyOrientation(decoded, readOrientation(resolver, uri))
-        return encodeBitmap(oriented, targetEdge, recycleSource = true)
+        return encodeBitmap(oriented, targetEdge, recycleSource = true, softTokenBudget = softTokenBudget)
     }
 
-    /** Encodes an in-memory [Bitmap] into an [RgbaImage] fitted to [maxEdge]. */
+    /** Encodes an in-memory [Bitmap] into an [RgbaImage] fitted to [softTokenBudget] or [maxEdge]. */
     fun encodeBitmap(
         source: Bitmap,
         maxEdge: Int = MAX_PATCH_EDGE,
         recycleSource: Boolean = false,
+        softTokenBudget: Int? = null,
     ): RgbaImage {
         val targetEdge = if (maxEdge > 0) maxEdge else FrameMemoryHelper.MAX_WIDTH
-        val (width, height) =
+        val (width, height) = if (softTokenBudget != null) {
+            RgbaFrame.fittedSizeForSoftTokens(source.width, source.height, softTokenBudget)
+        } else {
             RgbaFrame.fittedSize(
                 source.width,
                 source.height,
                 targetEdge,
                 targetEdge,
             )
+        }
         val scaled =
             if (source.width == width && source.height == height) {
                 source

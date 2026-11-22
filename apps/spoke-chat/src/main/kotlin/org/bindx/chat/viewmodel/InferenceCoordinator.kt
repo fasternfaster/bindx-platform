@@ -70,6 +70,7 @@ import org.bindx.chat.viewmodel.coordinators.PromptCoordinator
 import org.bindx.client.BindXClient
 import org.bindx.client.BindXException
 import org.bindx.client.InferenceEvent
+import org.bindx.core.ImageGenerationParams
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 
@@ -83,6 +84,9 @@ open class InferenceCoordinator(internal val context: Context) {
 
     /** Paths and hosts the user trusted for the open chat. The view model clears this on a chat switch. */
     internal var sessionTrust: ChatToolTrust = ChatToolTrust()
+
+    /** Composer draft image-generation parameter overrides (`IMG-02.4`). */
+    internal var draftImageParams: ImageGenerationParams? = null
 
     /** The chat screen completes this with the chosen label, or null when the user declines. */
     internal var askUser: suspend (AskUserPrompt) -> String? = { null }
@@ -260,6 +264,7 @@ open class InferenceCoordinator(internal val context: Context) {
                 onActiveInferenceModality = onActiveInferenceModality,
                 onHubParkingStatus = onHubParkingStatus,
                 setGenerating = ::setGenerating,
+                draftImageParams = draftImageParams,
             ) ?: return@launch
             val stream = InferenceStream(
                 turn = turn,

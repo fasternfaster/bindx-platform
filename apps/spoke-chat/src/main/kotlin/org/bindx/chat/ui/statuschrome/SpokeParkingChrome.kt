@@ -57,6 +57,51 @@ fun parkingCoupled(codes: List<String>): Set<ParkingModality> {
 }
 
 /**
+ * Parses a model's declared modalities (`modalitiesCsv`, falling back to `modality`) and filters
+ * optional modalities (`VISION`, `STT`, `TTS`) by their linked toggles.
+ */
+fun modelModalities(
+    modality: String,
+    modalitiesCsv: String,
+    visionLinked: Boolean,
+    sttLinked: Boolean,
+    ttsLinked: Boolean,
+): Set<ParkingModality> {
+    val raw = modalitiesCsv.split(',', ';', '|')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .ifEmpty { listOf(modality) }
+    return raw.mapNotNull { ParkingModality.fromHubCode(it) }
+        .filter { mod ->
+            when (mod) {
+                ParkingModality.VISION -> visionLinked
+                ParkingModality.STT -> sttLinked
+                ParkingModality.TTS -> ttsLinked
+                ParkingModality.TEXT, ParkingModality.IMAGE -> true
+            }
+        }
+        .toCollection(linkedSetOf())
+}
+
+/** Filters out any modality currently served by an on-device model rather than a Web API. */
+fun filterWebApiModalities(
+    webApi: Set<ParkingModality>,
+    textIsCloud: Boolean,
+    visionIsCloud: Boolean,
+    sttIsCloud: Boolean,
+    ttsIsCloud: Boolean,
+    imageIsCloud: Boolean,
+): Set<ParkingModality> = webApi.filterTo(linkedSetOf()) { mod ->
+    when (mod) {
+        ParkingModality.TEXT -> textIsCloud
+        ParkingModality.VISION -> visionIsCloud
+        ParkingModality.STT -> sttIsCloud
+        ParkingModality.TTS -> ttsIsCloud
+        ParkingModality.IMAGE -> imageIsCloud
+    }
+}
+
+/**
  * Pure strip contents. [resident] modalities are IDLE; [unloading] (modality to progress 0-1)
  * plays UNLOADING for modalities no longer resident. Each Hub phase replaces only its own
  * modality, so text and speech can both be GENERATING.
@@ -80,9 +125,25 @@ fun spokeParkingSlots(
     for (phase in phases) {
         val progress = if (phase.code == InferenceStatus.LOADING_WEIGHTS) hubProgress else 1f
         val produced = overlayHubParking(clientSlots = emptyList(), hub = phase, swapProgress = progress)
-        val mods = produced.map { it.modality }.toSet()
+        val expanded = if (
+            produced.size == 1 &&
+            coupled.size > 1 &&
+            produced[0].modality in coupled &&
+            produced[0].status in setOf(
+                ModelChromeStatus.LOADING_WEIGHTS,
+                ModelChromeStatus.COMPILING_SHADERS,
+                ModelChromeStatus.WARMING_UP,
+                ModelChromeStatus.UNLOADING,
+            )
+        ) {
+            val base = produced[0]
+            coupled.map { mod -> base.copy(modality = mod, coupled = true) }
+        } else {
+            produced
+        }
+        val mods = expanded.map { it.modality }.toSet()
         live.removeAll { it.modality in mods }
-        live.addAll(produced)
+        live.addAll(expanded)
     }
     val liveModalities = live.map { it.modality }.toSet()
     val shown = resident + coupled

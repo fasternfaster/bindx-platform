@@ -33,6 +33,7 @@ import org.bindx.client.InferenceEvent
 import org.bindx.core.AudioMemoryHelper
 import org.bindx.core.BindXError
 import org.bindx.core.FrameMemoryHelper
+import org.bindx.core.ImageGenerationParams
 import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
@@ -57,6 +58,7 @@ internal class RoutedTurn(
     val effectiveModality: String,
     val cleanedPrompt: String,
     val turnSystemPrompt: String,
+    val imageParams: ImageGenerationParams? = null,
 )
 
 internal suspend fun InferenceCoordinator.routeInferenceTurn(
@@ -78,6 +80,7 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
     onActiveInferenceModality: ((String?) -> Unit)?,
     onHubParkingStatus: ((HubParkingStatus?) -> Unit)?,
     setGenerating: (Boolean) -> Unit,
+    draftImageParams: ImageGenerationParams? = null,
 ): RoutedTurn? {
     // The key is the catalog id. A display name still matches when no id does.
     val chosenTextModel = TextModelPick.resolve(availableModels, currentModelName)
@@ -156,7 +159,7 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
         val lines = mutableListOf<String>()
         for ((index, uri) in turnImageUris.withIndex()) {
             val frame = try {
-                loadFrame(uri, describer.maxImageEdge)
+                loadFrame(uri, describer.maxImageEdge, softTokenBudgetFor(describer))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -222,7 +225,7 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
         }
         for ((index, uri) in branchImageUris.withIndex()) {
             try {
-                loaded += loadFrame(uri, maxEdge)
+                loaded += loadFrame(uri, maxEdge, softTokenBudgetFor(chosenTextModel))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -410,9 +413,9 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
         earlierImages = (nativeFrames.size - turnImageUris.size).coerceAtLeast(0),
     )
 
+    val parsedImageCmd = if (isImageGen && isImageSlash) ImageGenTurn.parseSlashCommand(prompt) else null
     val cleanedPrompt = if (isImageGen) {
-        val withoutSlash = if (isImageSlash) ImageGenTurn.stripSlashPrefix(prompt) else prompt
-        ImageGenTurn.imageDescription(withoutSlash)
+        parsedImageCmd?.prompt ?: ImageGenTurn.imageDescription(prompt)
     } else if (descriptions != null) {
         ConversationEngine.withPictureDescriptions(effectivePrompt, descriptions)
     } else {
@@ -435,6 +438,7 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
         effectiveModality = effectiveModality,
         cleanedPrompt = cleanedPrompt,
         turnSystemPrompt = turnSystemPrompt,
+        imageParams = ImageGenTurn.mergeParams(draftImageParams, parsedImageCmd?.params),
     )
 }
 
@@ -448,8 +452,19 @@ private fun InferenceCoordinator.readAttachment(att: AttachmentItem): ByteArray 
         ?: throw IllegalArgumentException("${att.name} could not be opened")
 }
 
-private suspend fun InferenceCoordinator.loadFrame(uri: String, maxEdge: Int = RgbaFrame.MAX_PATCH_EDGE): RgbaImage = withContext(Dispatchers.IO) {
-    ImageFrameLoader.load(context, Uri.parse(uri), maxEdge)
+internal fun softTokenBudgetFor(model: ModelOption?): Int? =
+    if (model != null && RgbaFrame.isGemmaVisionModel(model.id, model.name)) {
+        RgbaFrame.GEMMA_DEFAULT_SOFT_TOKENS
+    } else {
+        null
+    }
+
+private suspend fun InferenceCoordinator.loadFrame(
+    uri: String,
+    maxEdge: Int = RgbaFrame.MAX_PATCH_EDGE,
+    softTokenBudget: Int? = null,
+): RgbaImage = withContext(Dispatchers.IO) {
+    ImageFrameLoader.load(context, Uri.parse(uri), maxEdge, softTokenBudget)
 }
 
 private suspend fun InferenceCoordinator.runDescribe(
@@ -585,7 +600,7 @@ internal suspend fun InferenceCoordinator.runAskPictureTool(
     if (model == null) return ToolRun(PictureTools.NO_VISION, error = true)
     onActiveInferenceModality?.invoke(Modality.VISION)
     return try {
-        val frame = loadFrame(uri, model.maxImageEdge)
+        val frame = loadFrame(uri, model.maxImageEdge, softTokenBudgetFor(model))
         val described = runDescribe(
             client = client,
             model = model,

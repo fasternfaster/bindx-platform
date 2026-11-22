@@ -19,8 +19,18 @@ class WorkerResidencyMirror {
     /** STT or TTS loaded in the worker. IMAGE goes through [markImage]; TEXT is not tracked here. */
     fun mark(kind: String) {
         when (kind.uppercase()) {
-            ResidencyEviction.STT -> stt.set(true)
-            ResidencyEviction.TTS -> tts.set(true)
+            ResidencyEviction.STT -> {
+                stt.set(true)
+                if (webApiModality.get()?.equals(Modality.STT, ignoreCase = true) == true) {
+                    clearWebApi()
+                }
+            }
+            ResidencyEviction.TTS -> {
+                tts.set(true)
+                if (webApiModality.get()?.equals(Modality.TTS, ignoreCase = true) == true) {
+                    clearWebApi()
+                }
+            }
             else -> throw IllegalArgumentException("mark($kind): IMAGE uses markImage, TEXT is LifecycleManager's")
         }
     }
@@ -28,6 +38,9 @@ class WorkerResidencyMirror {
     fun markImage(modelId: String) {
         imageModelId.set(modelId)
         image.set(true)
+        if (webApiModality.get()?.equals(Modality.TEXT_TO_IMAGE, ignoreCase = true) == true) {
+            clearWebApi()
+        }
     }
 
     /** TEXT is intentionally a no-op. ALL clears every flag this mirror owns. */

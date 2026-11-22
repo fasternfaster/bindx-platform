@@ -55,6 +55,7 @@ private val GlyphSize = 20.dp
 private val IconGap = 4.dp
 private val StripHeight = 32.dp
 private val CoupledBorder = androidx.compose.ui.graphics.Color(0xE6F5F5F5)
+private val WebApiBorder = Color(0xFF80D8FF)
 
 /** Product defaults: compact grid, no debug brackets, in-place swap (no width jump). */
 private val ProductKnobs =
@@ -149,10 +150,11 @@ fun ModelStatusParkingStrip(
                 val group = shown.filter { it.coupled }
                 val loose = shown.filterNot { it.coupled }
                 if (group.isNotEmpty()) {
-                    // One multimodal model: its modalities sit together inside a white border.
+                    // One multimodal model: its modalities sit together inside a single border (white = local, blue = Web API).
+                    val groupBorder = if (group.all { it.isWebApi }) WebApiBorder else CoupledBorder
                     Row(
                         modifier = Modifier
-                            .border(1.dp, CoupledBorder, RoundedCornerShape(8.dp))
+                            .border(1.dp, groupBorder, RoundedCornerShape(8.dp))
                             .padding(horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(0.dp),
@@ -278,8 +280,8 @@ private fun ParkingSlot(
         } else {
             Modifier
         }
-    val webApiBorder = if (slot.isWebApi) {
-        Modifier.border(1.dp, Color(0xFF80D8FF), RoundedCornerShape(6.dp))
+    val webApiBorder = if (slot.isWebApi && !slot.coupled) {
+        Modifier.border(1.dp, WebApiBorder, RoundedCornerShape(6.dp))
     } else {
         Modifier
     }
