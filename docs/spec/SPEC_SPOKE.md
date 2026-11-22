@@ -80,17 +80,17 @@ graph TD
 
 ### SPOKE-01.5 Conversation Tree Management
 ###### req-spoke-01-5
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-01-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-5) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Future (2026-10-06): view conversation tree; rename, delete, or prune branches; pin branches to the history list.
+**Notes:** Shipped 2026-11-22 (Sprint 38 Task 2). Conversation tree viewer with branch rename, delete, prune, and pin to drawer (`ConversationTreeManagementTest`, `ConversationTreeLayoutTest`).
 **Summary:** Conversation Tree Management (View, Rename, Delete, Prune, Pin)
 *   **Conversation Tree Management ([`SPOKE-01.5`](#req-spoke-01-5)):** Allow viewing the full conversation tree and managing branches: rename, delete, or prune branches, and pin selected branches to the session history list for quick recall (with a direct unpin action on each pinned entry). The tree view can also be opened by pinching to zoom out on a conversation transcript, indents only at branch points (linear continuations stay at the parent's indent level), enforces a minimum card width with horizontal panning when deep branch nesting exceeds the viewport, and provides a per-node collapse/expand chevron next to the options overflow menu.
 
 ### SPOKE-01.6 Search Conversations
 ###### req-spoke-01-6
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-01-6) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-6) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Future (2026-10-06): search conversations by message content or session name.
+**Notes:** Shipped 2026-11-22 (Sprint 38 Task 3). Drawer search across conversation titles and messages with thinking/tool filters and in-message match highlighting (`ConversationSearchTest`, `SearchHighlightTest`).
 **Summary:** Search Conversations by Content or Name
 *   **Search Conversations ([`SPOKE-01.6`](#req-spoke-01-6)):** Allow searching conversations by message content or session name from the history drawer / session list. Base64 image payloads and image URLs are excluded from keyword matching; only image description (`alt`) text is matched. The search box includes an options overflow to include or exclude thinking blocks and tool results (both excluded by default). Selecting a search hit opens the matching session/branch, auto-expands any containing thinking or tool block, scrolls the matched snippet into view, and applies a subtle 5-second highlight to the matched text and section.
 
@@ -186,9 +186,9 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 
 ### SPOKE-02.11 Agent Turn Engine Status & Phase Progress Display
 ###### req-spoke-02-11
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-11) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-11) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Surfaces concrete engine phase strings ("Loading weights...", "Compiling shaders...", "Warming up...") in agent turn instead of cycling fun words.
+**Notes:** Shipped 2026-11-22 (Sprint 38 Task 1). Surfaces concrete engine phase strings ("Loading weights...", "Compiling shaders...", "Warming up...") on the empty generating bubble (`MessageNodeBubbleStatusTest`, `TurnPhasesTest`).
 **Summary:** Agent Turn Engine Status & Phase Progress Display
 *   **Concrete Engine Phase Status ([`SPOKE-02.11`](#req-spoke-02-11)):** During model initialization, weight memory mapping ([`ENG-01.1`](SPEC_ENG.md#req-eng-01-1)), Vulkan/OpenCL shader compilation ([`ENG-01.3.5`](SPEC_ENG.md#req-eng-01-3-5)), NPU context preparation ([`ENG-02.2`](SPEC_ENG.md#req-eng-02-2)), and prefill warm-up, the agent turn renders explicit, informative status strings (*"Loading model weights..."*, *"Compiling shaders..."*, *"Warming up engine..."*) directly within the message bubble / status slot. This replaces whimsical cycling placeholder words (*"Imagining..."*, *"Painting canvas..."*, *"Thinking..."*) with precise system state transparency during engine preparation phases, transitioning to active generation once first tokens or partials stream.
 

@@ -340,17 +340,17 @@ Parent for the Spoke Chat image-generation requirements moved from [`SPOKE-07`](
 
 ### IMG-02.3 Spoke Chat Generation Controls & Intent Architecture
 ###### req-img-02-3
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-img-02-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-img-02-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Composer slash commands (/image, /draw) and two-stage natural language intent parser.
+**Notes:** In Progress (Sprint 38 Task 6): `IMG-02.3.1` (inline `--flags`) and `IMG-02.3.2` (autocomplete/help) shipped; `IMG-02.3.3` (LLM intent decomposition agent) remains open.
 **Summary:** Image Generation Intent & Slash Command Dispatch (`/image`, `/draw`)
 *   **Generate image tool:** When Tools is on and Generate image is on, and an image model is installed, the model may call `generate_image` with a prompt. The image model receives the picture. A leading `draw` or `create an image` is the request and stays out of that prompt. `/image` and `/draw` stay the manual path. The engine unloads the text model or keeps both under the existing memory policy. The picture is saved on that tool row. JVM only. The phone was not used.
 
 #### IMG-02.3.1 Slash Commands & Inline Flags
 ###### req-img-02-3-1
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-img-02-3-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-02-3-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** Manual
-**Notes:** Status from evidence: `/image` and `/draw` route via ImageGenTurn / ModalityIntentRouter; inline `--flags` not implemented.
+**Notes:** Shipped 2026-11-22 (Sprint 38 Task 6). `/image` and `/draw` routing with inline `--flags` grammar (`ImageGenTurnTest`).
 *   **Slash Command Triggers:** Spoke Chat composer supports `/image <prompt>` and `/draw <prompt>`, routing execution directly to `Modality.TEXT_TO_IMAGE`.
 *   **Inline Flag Grammar ([`IMG-02.3.1`](#req-img-02-3-1)):**
     ```text
@@ -360,9 +360,9 @@ Parent for the Spoke Chat image-generation requirements moved from [`SPOKE-07`](
 
 #### IMG-02.3.2 Autocomplete & Help/About Popup
 ###### req-img-02-3-2
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-img-02-3-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-02-3-2) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** Manual
-**Notes:** Conservative Future: no implementation evidence found.
+**Notes:** Shipped 2026-11-22 (Sprint 38 Task 6). Composer slash-command autocomplete and help catalog (`SlashCommandCatalogTest`).
 *   **Trigger Popup:** When the user types `/` as the leading character in `ChatComposer.kt`, a contextual popup menu appears listing `/image`, `/draw`, `/options`, `/help`.
 *   **Inline Help Sheet:** `/image --help` or tapping Help displays a dialog explaining supported flags, allowed ranges, and active defaults.
 
@@ -379,9 +379,9 @@ Spoke Chat dispatches the decomposed parameters directly to `InferenceRequest`.
 
 ### IMG-02.4 Composer Attachment Tuning Sheet
 ###### req-img-02-4
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-img-02-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-02-4) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Pre-send dialog controls for diffusion steps, CFG scale, seed, and negative prompt.
+**Notes:** Shipped 2026-11-22 (Sprint 38 Task 7). Composer `ImageTuningSheet` controls for diffusion steps, CFG scale, seed, and negative prompt.
 **Summary:** Image Generation Parameter Customization
 
 #### Composer Attachment Tuning Sheet ([`IMG-02.4`](#req-img-02-4))

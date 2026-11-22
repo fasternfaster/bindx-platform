@@ -115,9 +115,9 @@ Vision-language models run through paired projector (`mmproj`) loading, the nati
 
 ### VIS-01.5 Multimodal Visual Patch Token Accounting
 ###### req-vis-01-5
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-vis-01-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-vis-01-5) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-ENG-012`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** llama.cpp (llama_media.inc mtmd_helper_get_n_tokens + imageTokens) flows into WorkerTextTurn/InferenceAuditLog. LiteRT imageTokens breakdown and on-device verification remain open.
+**Notes:** `llama.cpp` (`llama_media.inc` `mtmd_helper_get_n_tokens` + `imageTokens`) and LiteRT (`LiteRtLlmEngine` + `LiteRtVisionAccountingTest`) patch token accounting implemented and JVM-verified (2026-11-22); on-device `promptTokens` verification remains open.
 **Summary:** Multimodal Visual Patch Token Accounting in `promptTokens`
 *   **Patch Grid Token Calculation:** When an inference request carries Lane 3 image frames processed through `libmtmd` or a native LiteRT vision encoder, the native worker and pipeline must dynamically calculate and include visual patch tokens (e.g. 256, 576, or model-specific patch grid count) in `WorkerTurnEnd.promptTokens` and the Room audit record `InferenceAuditLog.promptTokens`.
 *   **Metering Integrity:** Fixes the audit metering defect where image tokens are omitted from prompt token counts, ensuring accurate latency-per-token and context window headroom metrics.
@@ -254,9 +254,9 @@ Parent for the Spoke vision UX requirements moved from [`SPOKE-07`](SPEC_SPOKE.m
 
 ### VIS-05.1 Gemma Soft-Token Visual Budgets
 ###### req-vis-05-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-vis-05-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-05-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Override & Supersede (2026-10-06): Gemma 4 uses soft-token budgets (70/140/280 default/560/1120), not fixed 1024px square. Patches 16x16 + 3x3 pool = 48x48 per soft token; H/W divisible by 48; aspect preserved. Max ~2.6M px. Larger images auto-downscale into chosen budget.
+**Notes:** Shipped 2026-11-22 (Sprint 38 Task 9). Client downscale to configurable Gemma soft-token budgets (70/140/280 default/560/1120 at 48x48 px per soft token; max ~2.6M px; `GemmaSoftTokenBudgetTest`).
 **Summary:** Gemma Soft-Token Visual Budgets (Configurable)
 *   **Gemma Soft-Token Visual Budgets ([`VIS-05.1`](#req-vis-05-1)):** Gemma 4 uses configurable **soft visual tokens**, not a fixed square. Patch geometry: $16 \times 16$ patches with $3 \times 3$ pooling yields $48 \times 48$ pixels per soft token. Height and width of the ingested frame must be divisible by 48; aspect ratio is preserved. Soft-token budgets and approximate square-equivalent sizes:
     *   **70** soft tokens (~$400 \times 400$)
