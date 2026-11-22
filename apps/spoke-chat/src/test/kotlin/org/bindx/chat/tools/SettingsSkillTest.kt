@@ -239,6 +239,7 @@ class SettingsSkillTest {
         val json = JSONObject(allRun.text)
         assertTrue(json.getBoolean("show_metrics"))
         assertFalse(json.getBoolean("background_animations"))
+        assertTrue(json.getBoolean("compact_code_blocks"))
         assertFalse(json.getBoolean("warn_cloud_speech_fallback"))
         assertTrue(json.getBoolean("auto_compress"))
         assertEquals("", json.getString("compaction_prompt"))
@@ -293,9 +294,11 @@ class SettingsSkillTest {
         // Display
         assertFalse(SettingsSkill.run("""{"action":"write","setting":"show_metrics","value":true}""", port).error)
         assertFalse(SettingsSkill.run("""{"action":"write","setting":"background_animations","value":"false"}""", port).error)
+        assertFalse(SettingsSkill.run("""{"action":"write","setting":"compact_code_blocks","value":false}""", port).error)
         assertFalse(SettingsSkill.run("""{"action":"write","setting":"warn_cloud_speech_fallback","value":false}""", port).error)
         assertTrue(prefs.getBoolean("show_metrics", false))
         assertFalse(prefs.getBoolean("background_animations", true))
+        assertFalse(prefs.getBoolean("compact_code_blocks", true))
         assertTrue(prefs.getBoolean("privacy_audio_cloud_accepted", false))
 
         // Chat + clamping preserved_steps 0..32

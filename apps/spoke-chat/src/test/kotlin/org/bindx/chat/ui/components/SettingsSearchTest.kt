@@ -167,6 +167,8 @@ class SettingsSearchTest {
         assertFalse(latency.warnCloudSpeechFallback)
 
         assertTrue(SettingsSearch.matchDisplay("aurora").backgroundAnimations)
+        assertTrue(SettingsSearch.matchDisplay("compact").compactCodeBlocks)
+        assertTrue(SettingsSearch.matchDisplay("pinch").compactCodeBlocks)
         assertTrue(SettingsSearch.matchDisplay("cloud speech").warnCloudSpeechFallback)
 
         assertTrue(SettingsSearch.matchChat("compaction", PersonaPresets.DEFAULTS, "").compactionPrompt)

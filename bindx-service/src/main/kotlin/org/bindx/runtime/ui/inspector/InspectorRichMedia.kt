@@ -46,7 +46,10 @@ import java.io.FileOutputStream
 import java.util.Locale
 import kotlinx.coroutines.delay
 import org.bindx.runtime.common.ui.MathSymbolFormatter
+import org.bindx.runtime.common.ui.html.HtmlPreviewCard
 import org.bindx.runtime.common.ui.markdown.CommonMarkdownRenderer
+import org.bindx.runtime.common.ui.markdown.MarkdownBlock
+import org.bindx.runtime.common.ui.markdown.MarkdownParser
 import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
 
 /** True when the Inspector `Images` filter chip is off: images render as compact thumbnail bars (INSP-01.2.2). */
@@ -96,6 +99,17 @@ fun InspectorRichMediaContent(
         return
     }
 
+    val renderHtmlCodeBlock: @Composable (MarkdownBlock.CodeBlock) -> Boolean = { block ->
+        if (block.isClosed && MarkdownParser.isHtmlLanguage(block.language)) {
+            DisableSelection {
+                HtmlPreviewCard(source = block.code, language = block.language)
+            }
+            true
+        } else {
+            false
+        }
+    }
+
     // 1. Image Detection: typed `imageUri` first, falling back to Markdown image ![alt](...) for user attachments.
     val imageRegex = Regex("!\\[(.*?)\\]\\((.*?)\\)")
     val imageMatch = if (imageUri.isNullOrBlank()) imageRegex.find(text) else null
@@ -112,6 +126,7 @@ fun InspectorRichMediaContent(
                     baseTextColor = baseTextColor,
                     fontSize = 12.sp,
                     tagText = ::tagContent,
+                    renderCodeBlock = renderHtmlCodeBlock,
                 )
             }
 
@@ -369,6 +384,7 @@ fun InspectorRichMediaContent(
                 baseTextColor = baseTextColor,
                 fontSize = 12.sp,
                 tagText = ::tagContent,
+                renderCodeBlock = renderHtmlCodeBlock,
             )
             DisableSelection {
                 InspectorAudioPlayerCard(modality = modality, audioUri = audioUri)
@@ -383,6 +399,7 @@ fun InspectorRichMediaContent(
         baseTextColor = baseTextColor,
         fontSize = 12.sp,
         tagText = ::tagContent,
+        renderCodeBlock = renderHtmlCodeBlock,
     )
 }
 

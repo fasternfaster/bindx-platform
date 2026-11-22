@@ -157,9 +157,9 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 ###### req-spoke-02-1
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** VS Code Dark+ tokenization across 18+ programming languages.
+**Notes:** VS Code Dark+ tokenization across 18+ programming languages, compact/scrollable long code blocks (`> 12` lines, `240.dp` cap, independent vertical scroll with scroll indicator, bottom Expand/Collapse bar with auto-scroll to card top on collapse, two-finger pinch-to-expand/collapse, fullscreen code viewer), and Spoke Settings Display tab **Generated code** (`Compact` / `Full`, default `Compact`) with `(i)` tooltip.
 **Summary:** Pure Kotlin Syntax Highlighter (18+ Languages)
-*   **Pure Kotlin Syntax Highlighter ([`SPOKE-02.1`](#req-spoke-02-1)):** High-performance lexer tokenizes 18+ programming languages (Kotlin, Java, Python, TypeScript, JavaScript, C, C++, Rust, Go, SQL, Bash, HTML, XML, CSS, JSON, YAML, Swift, Ruby, PHP) into Compose `AnnotatedString` using the VS Code Dark+ color palette, complete with language badges, 1-tap clipboard copy, and horizontal scrolling.
+*   **Pure Kotlin Syntax Highlighter ([`SPOKE-02.1`](#req-spoke-02-1)):** High-performance lexer tokenizes 18+ programming languages (Kotlin, Java, Python, TypeScript, JavaScript, C, C++, Rust, Go, SQL, Bash, HTML, XML, CSS, JSON, YAML, Swift, Ruby, PHP) into Compose `AnnotatedString` using the VS Code Dark+ color palette, complete with language badges, 1-tap clipboard copy, horizontal scrolling, fullscreen code viewing, and compact independently-scrollable long code blocks (`> 12` lines) with a bottom Expand/Collapse bar (auto-scrolling to the card top on collapse) and two-finger pinch-to-expand/collapse, controlled by the Display tab **Generated code** (`Compact` / `Full`, default `Compact`) setting.
 
 ### SPOKE-02.2 Markdown Heading Theming
 ###### req-spoke-02-2
@@ -179,9 +179,10 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 
 ### SPOKE-02.10 HTML Block & Interactive Canvas Preview
 ###### req-spoke-02-10
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-10) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-10) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-*   **HTML Block & Interactive Canvas Preview ([`SPOKE-02.10`](#req-spoke-02-10)):** When a reply contains HTML (including interactive canvas), Spoke offers **Code** vs **Preview**. Preview uses a hardware-accelerated **WebView** (or WebLayer) in the chat stream or an adjacent split panel (system Chromium: `rAF`, Canvas 2D, WebGL). Untrusted HTML/JS loads only in a **sandboxed iframe** with `sandbox="allow-scripts"` only (omit `allow-same-origin` → opaque/null origin); block cookie / `localStorage` / parent-DOM access. Canvas demos use a standard HTML5 document with `canvas#stage` plus the model script inside that iframe. Tracked in Sprint 20 (carried from Sprint 8); not a Compose HTML/CSS/JS engine.
+**Notes:** Shipped 2026-11-22. Shared sandboxed WebView host in :bindx-common (HtmlPreviewSandbox, HtmlPreviewWebView, HtmlPreviewCard, FullscreenHtmlPreviewViewer) wired in Spoke Chat and Inspector with Preview-only Back/Forward/Reload controls and fullscreen viewer. JVM: HtmlPreviewSandboxTest (5/5), CodeBlockCompactnessTest (4/4), SettingsSkillTest (10/10), SettingsSearchTest (6/6). Phone verified (SM_S938U, 2026-11-22).
+*   **HTML Block & Interactive Canvas Preview ([`SPOKE-02.10`](#req-spoke-02-10)):** When a reply contains HTML (including interactive canvas), Spoke offers **Code** vs **Preview**, plus Preview-only **Back / Forward / Reload** controls and a **Fullscreen** preview overlay. Preview uses a hardware-accelerated **WebView** in the chat stream and Inspector (system Chromium: `rAF`, Canvas 2D, WebGL). Untrusted HTML/JS loads only in a **sandboxed iframe** with `sandbox="allow-scripts"` only (omit `allow-same-origin` → opaque/null origin); block cookie / `localStorage` / parent-DOM access. Canvas demos use a standard HTML5 document with `canvas#stage` plus the model script inside that iframe; not a Compose HTML/CSS/JS engine.
 
 ### SPOKE-02.11 Agent Turn Engine Status & Phase Progress Display
 ###### req-spoke-02-11

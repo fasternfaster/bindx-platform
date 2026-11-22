@@ -445,6 +445,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var showSettingsSheet: Boolean by mutableStateOf(false)
     var showMetrics: Boolean by mutableStateOf(false)
     var backgroundAnimations: Boolean by mutableStateOf(true)
+    var compactCodeBlocks: Boolean by mutableStateOf(true)
     var autoCompress: Boolean by mutableStateOf(true)
     var compactionPrompt: String by mutableStateOf("")
     var preservedSteps: Int by mutableStateOf(0)
@@ -659,6 +660,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         voiceCoordinator.bindSelectedTtsVoice { hubCoordinator.preferredTtsVoice }
         showMetrics = prefs.getBoolean("show_metrics", false)
         backgroundAnimations = prefs.getBoolean("background_animations", true)
+        compactCodeBlocks = prefs.getBoolean("compact_code_blocks", true)
         autoCompress = prefs.getBoolean("auto_compress", true)
         compactionPrompt = prefs.getString(COMPACTION_PROMPT, "") ?: ""
         val storedSteps = prefs.getInt(PRESERVED_STEPS, 0)
@@ -1513,6 +1515,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         backgroundAnimations = enabled
         prefs.edit().putBoolean("background_animations", enabled).apply()
     }
+    fun updateCompactCodeBlocks(compact: Boolean) {
+        compactCodeBlocks = compact
+        prefs.edit().putBoolean("compact_code_blocks", compact).apply()
+    }
     fun updateAutoCompress(enabled: Boolean) {
         autoCompress = enabled
         prefs.edit().putBoolean("auto_compress", enabled).apply()
@@ -1705,6 +1711,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun applySkillSettingsSnapshot(snapshot: SpokeSettingsSnapshot) {
         showMetrics = snapshot.showMetrics
         backgroundAnimations = snapshot.backgroundAnimations
+        compactCodeBlocks = snapshot.compactCodeBlocks
         setWarnCloudSpeechFallbackSetting(snapshot.warnCloudSpeechFallback)
         autoCompress = snapshot.autoCompress
         compactionPrompt = snapshot.compactionPrompt

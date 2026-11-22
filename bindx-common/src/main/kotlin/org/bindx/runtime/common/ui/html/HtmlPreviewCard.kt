@@ -1,0 +1,222 @@
+package org.bindx.runtime.common.ui.html
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.bindx.runtime.common.ui.markdown.CollapsibleCodeBody
+import org.bindx.runtime.common.ui.syntax.SyntaxHighlighter
+
+/**
+ * Inline card for closed HTML code fences (`SPOKE-02.10`) offering Code vs sandboxed Preview,
+ * clipboard copy, and optional fullscreen expansion.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun HtmlPreviewCard(
+    source: String,
+    language: String = "html",
+    onOpenFullscreen: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    var showPreview by remember(source) { mutableStateOf(false) }
+    val previewController = remember(source) { HtmlPreviewController() }
+    val topRequester = remember { BringIntoViewRequester() }
+    val resolvedLang = language.ifBlank { "html" }
+    val highlightedSource = remember(source, resolvedLang) {
+        SyntaxHighlighter.highlight(source, resolvedLang)
+    }
+    val cardShape = RoundedCornerShape(10.dp)
+    val headerShape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Color(0xFF14181D), cardShape)
+            .border(1.dp, Color(0xFF2C2C2C), cardShape),
+    ) {
+        DisableSelection {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(topRequester)
+                    .background(Color(0xFF1F1F1F), headerShape)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = resolvedLang.uppercase(),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF9E9E9E),
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (showPreview) {
+                            IconButton(
+                                onClick = { previewController.goBack() },
+                                enabled = previewController.canGoBack,
+                                modifier = Modifier.size(26.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = if (previewController.canGoBack) Color(0xFF80D8FF) else Color(0xFF546E7A),
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { previewController.goForward() },
+                                enabled = previewController.canGoForward,
+                                modifier = Modifier.size(26.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = "Forward",
+                                    tint = if (previewController.canGoForward) Color(0xFF80D8FF) else Color(0xFF546E7A),
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { previewController.reload() },
+                                modifier = Modifier.size(26.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Reload",
+                                    tint = Color(0xFF80D8FF),
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = { showPreview = !showPreview },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (showPreview) Icons.Default.Code else Icons.Default.PlayArrow,
+                                contentDescription = if (showPreview) "Code" else "Preview",
+                                tint = Color(0xFF80D8FF),
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (showPreview) "Code" else "Preview",
+                                fontSize = 11.sp,
+                                color = Color(0xFF80D8FF),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText(resolvedLang, source))
+                                Toast.makeText(context, "HTML copied to clipboard", Toast.LENGTH_SHORT).show()
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "Copy",
+                                tint = Color(0xFF80D8FF),
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Copy",
+                                fontSize = 11.sp,
+                                color = Color(0xFF80D8FF),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        if (onOpenFullscreen != null) {
+                            IconButton(
+                                onClick = onOpenFullscreen,
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Fullscreen,
+                                    contentDescription = "Fullscreen preview",
+                                    tint = Color(0xFF80D8FF),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (showPreview) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(320.dp)
+                        .background(Color(0xFF121417)),
+                ) {
+                    HtmlPreviewWebView(
+                        rawHtml = source,
+                        modifier = Modifier.fillMaxSize(),
+                        controller = previewController,
+                    )
+                }
+            } else {
+            CollapsibleCodeBody(
+                code = highlightedSource,
+                rawCode = source,
+                codeColor = Color(0xFFECEFF1),
+                topBringIntoViewRequester = topRequester,
+            )
+        }
+    }
+}

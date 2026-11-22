@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -463,19 +464,28 @@ fun ChatMessageItem(
 
                 // Main Answer Content
                 if (node.text.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(
-                            topStart = 4.dp,
-                            topEnd = 16.dp,
-                            bottomStart = 16.dp,
-                            bottomEnd = 16.dp,
-                        ),
-                        color = if (node.isError) Color(0xFF2D1B1B) else Color(0xFF212121),
-                        contentColor = if (node.isError) Color(0xFFFF8A80) else MaterialTheme.colorScheme.onSurface,
-                        border = if (node.isError) BorderStroke(1.dp, Color(0xFFEF5350).copy(alpha = 0.5f)) else null,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                    val bubbleShape = RoundedCornerShape(
+                        topStart = 4.dp,
+                        topEnd = 16.dp,
+                        bottomStart = 16.dp,
+                        bottomEnd = 16.dp,
+                    )
+                    val bubbleColor = if (node.isError) Color(0xFF2D1B1B) else Color(0xFF212121)
+                    val bubbleContentColor = if (node.isError) Color(0xFFFF8A80) else MaterialTheme.colorScheme.onSurface
+                    CompositionLocalProvider(LocalContentColor provides bubbleContentColor) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(bubbleColor, bubbleShape)
+                                .then(
+                                    if (node.isError) {
+                                        Modifier.border(1.dp, Color(0xFFEF5350).copy(alpha = 0.5f), bubbleShape)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .padding(14.dp),
+                        ) {
                             val cleanModelName = cleanRoute.ifBlank { "Assistant" }
                             val answerBody = when {
                                 isAnchor -> hideRepeatedDisclosureHeading(node.text.trim(), "Context Memory Anchor")

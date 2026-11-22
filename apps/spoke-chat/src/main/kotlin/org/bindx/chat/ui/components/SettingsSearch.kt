@@ -60,13 +60,14 @@ internal object SettingsSearch {
     data class DisplayMatches(
         val showMetrics: Boolean,
         val backgroundAnimations: Boolean,
+        val compactCodeBlocks: Boolean,
         val warnCloudSpeechFallback: Boolean,
     ) {
         val any: Boolean
-            get() = showMetrics || backgroundAnimations || warnCloudSpeechFallback
+            get() = showMetrics || backgroundAnimations || compactCodeBlocks || warnCloudSpeechFallback
 
         val count: Int
-            get() = listOf(showMetrics, backgroundAnimations, warnCloudSpeechFallback).count { it }
+            get() = listOf(showMetrics, backgroundAnimations, compactCodeBlocks, warnCloudSpeechFallback).count { it }
     }
 
     data class ChatMatches(
@@ -317,6 +318,16 @@ internal object SettingsSearch {
                 query,
                 "Background animations",
                 "aurora prism shader visual",
+            ),
+            compactCodeBlocks = sectionMatch || matches(
+                query,
+                "Generated code",
+                "compact",
+                "full",
+                "code block",
+                "pinch",
+                "expand",
+                "collapse",
             ),
             warnCloudSpeechFallback = sectionMatch || matches(
                 query,

@@ -38,6 +38,8 @@ import kotlinx.coroutines.withContext
 import org.bindx.chat.ui.components.mermaid.LocalFullscreenMermaidHost
 import org.bindx.chat.ui.components.mermaid.MermaidDiagramCard
 import org.bindx.runtime.common.ui.MathSymbolFormatter
+import org.bindx.runtime.common.ui.html.HtmlPreviewCard
+import org.bindx.runtime.common.ui.html.LocalFullscreenHtmlPreviewHost
 import org.bindx.runtime.common.ui.markdown.CommonMarkdownRenderer
 import org.bindx.runtime.common.ui.markdown.MarkdownCodeBlockCard
 import org.bindx.runtime.common.ui.markdown.MarkdownParser
@@ -66,6 +68,7 @@ fun MarkdownText(
         imageSettingsJson?.let { ImagePanelDetails.linesFromJson(it) }.orEmpty()
     }
     val fullscreenMermaidHost = LocalFullscreenMermaidHost.current
+    val fullscreenHtmlHost = LocalFullscreenHtmlPreviewHost.current
 
     CommonMarkdownRenderer(
         markdown = markdown,
@@ -93,16 +96,29 @@ fun MarkdownText(
             }
         },
         renderCodeBlock = { block ->
-            if (block.isClosed && MarkdownParser.isMermaidLanguage(block.language)) {
-                DisableSelection {
-                    MermaidDiagramCard(
-                        source = block.code,
-                        onOpenFullscreen = { fullscreenMermaidHost?.open(block.code) },
-                    )
+            when {
+                block.isClosed && MarkdownParser.isMermaidLanguage(block.language) -> {
+                    DisableSelection {
+                        MermaidDiagramCard(
+                            source = block.code,
+                            onOpenFullscreen = { fullscreenMermaidHost?.open(block.code) },
+                        )
+                    }
+                    true
                 }
-                true
-            } else {
-                false
+
+                block.isClosed && MarkdownParser.isHtmlLanguage(block.language) -> {
+                    DisableSelection {
+                        HtmlPreviewCard(
+                            source = block.code,
+                            language = block.language,
+                            onOpenFullscreen = { fullscreenHtmlHost?.open(block.code) },
+                        )
+                    }
+                    true
+                }
+
+                else -> false
             }
         },
     )

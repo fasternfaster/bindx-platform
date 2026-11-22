@@ -48,6 +48,13 @@ import org.bindx.chat.viewmodel.ChatViewModel
 import org.bindx.client.BindXClient
 import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.TtsOptionsDialog
+import org.bindx.runtime.common.ui.html.FullscreenHtmlPreviewHostState
+import org.bindx.runtime.common.ui.html.FullscreenHtmlPreviewViewer
+import org.bindx.runtime.common.ui.html.LocalFullscreenHtmlPreviewHost
+import org.bindx.runtime.common.ui.markdown.FullscreenCodeHostState
+import org.bindx.runtime.common.ui.markdown.FullscreenCodeViewer
+import org.bindx.runtime.common.ui.markdown.LocalCompactCodeBlocks
+import org.bindx.runtime.common.ui.markdown.LocalFullscreenCodeHost
 import org.bindx.runtime.common.ui.rememberMultiLineEntry
 import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
@@ -116,6 +123,8 @@ fun ChatScreen(
 
     val fullscreenHost = remember { FullscreenImageHostState() }
     val fullscreenMermaidHost = remember { FullscreenMermaidHostState() }
+    val fullscreenHtmlHost = remember { FullscreenHtmlPreviewHostState() }
+    val fullscreenCodeHost = remember { FullscreenCodeHostState() }
 
     LaunchedEffect(viewModel.growNoticeMessage) {
         val notice = viewModel.growNoticeMessage ?: return@LaunchedEffect
@@ -153,12 +162,17 @@ fun ChatScreen(
     CompositionLocalProvider(
         LocalFullscreenImageHost provides fullscreenHost,
         LocalFullscreenMermaidHost provides fullscreenMermaidHost,
+        LocalFullscreenHtmlPreviewHost provides fullscreenHtmlHost,
+        LocalFullscreenCodeHost provides fullscreenCodeHost,
+        LocalCompactCodeBlocks provides viewModel.compactCodeBlocks,
     ) {
         ModalNavigationDrawer(
             drawerState = drawerState,
             gesturesEnabled = !viewModel.showVoiceOverlay &&
                 fullscreenHost.request == null &&
                 fullscreenMermaidHost.source == null &&
+                fullscreenHtmlHost.source == null &&
+                fullscreenCodeHost.request == null &&
                 !viewModel.showSettingsSheet,
             drawerContent = {
                 ChatDrawerContent(
@@ -918,6 +932,8 @@ fun ChatScreen(
                         onShowMetricsChange = { viewModel.updateMetrics(it) },
                         backgroundAnimations = viewModel.backgroundAnimations,
                         onBackgroundAnimationsChange = { viewModel.updateBackgroundAnimations(it) },
+                        compactCodeBlocks = viewModel.compactCodeBlocks,
+                        onCompactCodeBlocksChange = { viewModel.updateCompactCodeBlocks(it) },
                         autoCompress = viewModel.autoCompress,
                         onAutoCompressChange = { viewModel.updateAutoCompress(it) },
                         compactionPrompt = viewModel.compactionPrompt,
@@ -1083,6 +1099,25 @@ fun ChatScreen(
                     FullscreenMermaidViewer(
                         source = fullscreenMermaidSource,
                         onDismiss = { fullscreenMermaidHost.dismiss() },
+                    )
+                }
+
+                // SPOKE-02.10: Activity-hosted fullscreen HTML & Canvas preview overlay.
+                val fullscreenHtmlSource = fullscreenHtmlHost.source
+                if (fullscreenHtmlSource != null) {
+                    FullscreenHtmlPreviewViewer(
+                        source = fullscreenHtmlSource,
+                        onDismiss = { fullscreenHtmlHost.dismiss() },
+                    )
+                }
+
+                // Activity-hosted fullscreen code block viewer overlay.
+                val fullscreenCodeReq = fullscreenCodeHost.request
+                if (fullscreenCodeReq != null) {
+                    FullscreenCodeViewer(
+                        language = fullscreenCodeReq.language,
+                        code = fullscreenCodeReq.code,
+                        onDismiss = { fullscreenCodeHost.dismiss() },
                     )
                 }
             }

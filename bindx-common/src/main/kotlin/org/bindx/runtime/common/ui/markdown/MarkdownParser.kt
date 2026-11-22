@@ -23,8 +23,12 @@ object MarkdownParser {
 
     fun splitTableRow(line: String): List<String> = line.trim().removePrefix("|").removeSuffix("|").split("|").map { it.trim() }
 
-    fun isMermaidLanguage(language: String): Boolean =
-        language.trim().split(Regex("\\s+")).firstOrNull()?.equals("mermaid", ignoreCase = true) == true
+    fun isMermaidLanguage(language: String): Boolean = language.trim().split(Regex("\\s+")).firstOrNull()?.equals("mermaid", ignoreCase = true) == true
+
+    fun isHtmlLanguage(language: String): Boolean {
+        val token = language.trim().split(Regex("\\s+")).firstOrNull()?.lowercase() ?: return false
+        return token == "html" || token == "htm" || token == "html5"
+    }
 
     fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
         val blocks = mutableListOf<MarkdownBlock>()

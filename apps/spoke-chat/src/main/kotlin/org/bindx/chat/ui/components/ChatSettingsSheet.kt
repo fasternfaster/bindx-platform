@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -56,9 +57,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -77,6 +82,7 @@ import org.bindx.chat.tools.mcp.McpServerState
 import org.bindx.chat.viewmodel.coordinators.PersonaPreset
 import org.bindx.chat.viewmodel.coordinators.PersonaPresets
 import org.bindx.runtime.common.ui.CompactSwitch
+import org.bindx.runtime.common.ui.InfoIconButton
 import org.bindx.runtime.common.ui.rememberMultiLineEntry
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
@@ -88,6 +94,8 @@ internal fun ChatSettingsSheet(
     onShowMetricsChange: (Boolean) -> Unit,
     backgroundAnimations: Boolean,
     onBackgroundAnimationsChange: (Boolean) -> Unit,
+    compactCodeBlocks: Boolean = true,
+    onCompactCodeBlocksChange: (Boolean) -> Unit = {},
     autoCompress: Boolean,
     onAutoCompressChange: (Boolean) -> Unit,
     compactionPrompt: String,
@@ -359,6 +367,8 @@ internal fun ChatSettingsSheet(
                             onShowMetricsChange = onShowMetricsChange,
                             backgroundAnimations = backgroundAnimations,
                             onBackgroundAnimationsChange = onBackgroundAnimationsChange,
+                            compactCodeBlocks = compactCodeBlocks,
+                            onCompactCodeBlocksChange = onCompactCodeBlocksChange,
                             warnCloudSpeechFallback = warnCloudSpeechFallback,
                             onWarnCloudSpeechFallbackChange = onWarnCloudSpeechFallbackChange,
                             searchQuery = trimmedSearch,
@@ -449,6 +459,8 @@ private fun DisplaySettings(
     onShowMetricsChange: (Boolean) -> Unit,
     backgroundAnimations: Boolean,
     onBackgroundAnimationsChange: (Boolean) -> Unit,
+    compactCodeBlocks: Boolean = true,
+    onCompactCodeBlocksChange: (Boolean) -> Unit = {},
     warnCloudSpeechFallback: Boolean,
     onWarnCloudSpeechFallbackChange: (Boolean) -> Unit,
     searchQuery: String = "",
@@ -472,6 +484,66 @@ private fun DisplaySettings(
             checked = backgroundAnimations,
             onCheckedChange = onBackgroundAnimationsChange,
         )
+    }
+    if (!isSearching || matches.compactCodeBlocks) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "Generated code",
+                        color = Color(0xFFECEFF1),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    InfoIconButton(
+                        title = "Generated code",
+                        infoText = "Compact mode shows long code blocks in an independently scrollable box with an Expand button at the bottom and a Fullscreen button in the header. Pinch out on a long code block to expand it, or pinch in to collapse it. Full mode shows entire code blocks inline.",
+                    )
+                }
+                Text(
+                    text = "Show long generated code blocks as compact scrollable boxes or full length.",
+                    color = Color(0xFF9E9E9E),
+                    fontSize = 12.sp,
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF1A1F24))
+                    .border(1.dp, Color(0xFF4FC3F7).copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                    .padding(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf(true to "Compact", false to "Full").forEach { (isCompact, label) ->
+                    val isSelected = compactCodeBlocks == isCompact
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (isSelected) Color(0xFF16384A) else Color.Transparent)
+                            .semantics { selected = isSelected }
+                            .clickable(role = Role.Tab) { onCompactCodeBlocksChange(isCompact) }
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 11.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isSelected) Color(0xFF80D8FF) else Color(0xFFB0BEC5),
+                        )
+                    }
+                }
+            }
+        }
     }
     if (!isSearching || matches.warnCloudSpeechFallback) {
         SwitchRow(

@@ -50,6 +50,7 @@ fun CommonMarkdownRenderer(
     renderCodeBlock: (@Composable (MarkdownBlock.CodeBlock) -> Boolean)? = null,
 ) {
     val context = LocalContext.current
+    val fullscreenCodeHost = LocalFullscreenCodeHost.current
     val blocks = remember(markdown) { MarkdownParser.parseMarkdownBlocks(markdown) }
 
     fun tag(annotated: AnnotatedString): AnnotatedString = tagText?.invoke(annotated) ?: annotated
@@ -94,6 +95,10 @@ fun CommonMarkdownRenderer(
                                 Toast.makeText(context, "Code copied to clipboard", Toast.LENGTH_SHORT).show()
                             },
                             codeColor = Color(0xFFECEFF1),
+                            rawCode = block.code,
+                            onOpenFullscreen = fullscreenCodeHost?.let { host ->
+                                { host.open(block.language, block.code) }
+                            },
                         )
                     }
                 }

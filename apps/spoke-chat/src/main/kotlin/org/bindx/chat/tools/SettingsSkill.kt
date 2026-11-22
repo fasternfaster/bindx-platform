@@ -14,6 +14,7 @@ import org.json.JSONObject
 internal data class SpokeSettingsSnapshot(
     val showMetrics: Boolean = false,
     val backgroundAnimations: Boolean = true,
+    val compactCodeBlocks: Boolean = true,
     val warnCloudSpeechFallback: Boolean = true,
     val autoCompress: Boolean = true,
     val compactionPrompt: String = "",
@@ -137,6 +138,7 @@ internal class PrefsSpokeSettingsPort(
 internal object SettingsSkill {
     private const val PREF_SHOW_METRICS = "show_metrics"
     private const val PREF_BACKGROUND_ANIMATIONS = "background_animations"
+    private const val PREF_COMPACT_CODE_BLOCKS = "compact_code_blocks"
     private const val PREF_PRIVACY_AUDIO_CLOUD_ACCEPTED = "privacy_audio_cloud_accepted"
     private const val PREF_AUTO_COMPRESS = "auto_compress"
     private const val PREF_COMPACTION_PROMPT = "compaction_prompt"
@@ -255,6 +257,7 @@ internal object SettingsSkill {
         // Display
         boolPrefDescriptor("show_metrics", PREF_SHOW_METRICS) { it.showMetrics },
         boolPrefDescriptor("background_animations", PREF_BACKGROUND_ANIMATIONS) { it.backgroundAnimations },
+        boolPrefDescriptor("compact_code_blocks", PREF_COMPACT_CODE_BLOCKS) { it.compactCodeBlocks },
         SettingDescriptor(
             key = "warn_cloud_speech_fallback",
             kind = ValueKind.BOOLEAN,
@@ -354,6 +357,7 @@ internal object SettingsSkill {
         return SpokeSettingsSnapshot(
             showMetrics = prefs.getBoolean(PREF_SHOW_METRICS, false),
             backgroundAnimations = prefs.getBoolean(PREF_BACKGROUND_ANIMATIONS, true),
+            compactCodeBlocks = prefs.getBoolean(PREF_COMPACT_CODE_BLOCKS, true),
             warnCloudSpeechFallback = !prefs.getBoolean(PREF_PRIVACY_AUDIO_CLOUD_ACCEPTED, false),
             autoCompress = prefs.getBoolean(PREF_AUTO_COMPRESS, true),
             compactionPrompt = prefs.getString(PREF_COMPACTION_PROMPT, "").orEmpty(),
