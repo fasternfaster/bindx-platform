@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -102,12 +103,25 @@ fun ModelTuningSheet(
 ) {
     val context = LocalContext.current
     val isCloud = model.isCloud || model.fileUriString.startsWith("webapi://")
+    val canThink by produceState<Boolean?>(initialValue = null, model.modelId, model.fileUriString, isCloud) {
+        value = withContext(Dispatchers.IO) {
+            org.bindx.runtime.storage.localModelCanThink(context, model)
+        }
+    }
+    val detectedCanCallTools by produceState<Boolean?>(initialValue = null, model.modelId, model.fileUriString, isCloud) {
+        value = withContext(Dispatchers.IO) {
+            org.bindx.runtime.storage.detectedLocalModelCanCallTools(context, model)
+        }
+    }
     LaunchedEffect(model.modelId) {
         if (!isCloud) {
             ModelFileDigest.schedule(app, listOf(model))
         }
     }
     val prefs = ModelTuningPrefs.prefs(app)
+    var canCallToolsOverride by remember(model.modelId) {
+        mutableStateOf(ModelTuningPrefs.canCallToolsOverride(prefs, model.modelId))
+    }
     val favoriteTags = remember(model.modelId, model.modality, model.modalitiesCsv) {
         ModalityTags.of(model.modality, model.modalitiesCsv)
     }
@@ -450,6 +464,18 @@ fun ModelTuningSheet(
             maxTokensHighlight = false
         }
     }
+    val thinkingFocused = focusControl == org.bindx.client.BindXClient.TUNE_FOCUS_THINKING
+    val thinkingBring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    var thinkingHighlight by remember { mutableStateOf(thinkingFocused) }
+    androidx.compose.runtime.LaunchedEffect(thinkingFocused) {
+        if (thinkingFocused) {
+            coreExpanded = true
+            kotlinx.coroutines.delay(400)
+            thinkingBring.bringIntoView()
+            kotlinx.coroutines.delay(3000)
+            thinkingHighlight = false
+        }
+    }
     val canScrollDown by remember { derivedStateOf { scrollState.canScrollForward } }
 
     androidx.activity.compose.BackHandler(onBack = onDismiss)
@@ -675,6 +701,17 @@ fun ModelTuningSheet(
                                                 },
                                             )
                                             .bringIntoViewRequester(maxTokensBring),
+                                        thinkingModifier = Modifier
+                                            .then(
+                                                if (thinkingHighlight) {
+                                                    Modifier
+                                                        .border(1.5.dp, Color(0xFFFFB74D), RoundedCornerShape(10.dp))
+                                                        .padding(6.dp)
+                                                } else {
+                                                    Modifier
+                                                },
+                                            )
+                                            .bringIntoViewRequester(thinkingBring),
                                         maxTokensImportant = maxTokensImportant,
                                         onMaxTokensImportantChange = { maxTokensImportant = it },
                                         thinkingTier = thinkingTier,
@@ -690,10 +727,47 @@ fun ModelTuningSheet(
                                             if (b > 0 && maxTokens < b) maxTokens = b.toFloat()
                                         },
                                         contextTokens = contextSize,
-                                        showThinking = true,
+                                        showThinking = canThink != false,
                                         thinkingImportant = maxThoughtTokensImportant,
                                         onThinkingImportantChange = { maxThoughtTokensImportant = it },
                                     )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    text = "Tool Calling",
+                                                    color = Color.White,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                )
+                                                org.bindx.runtime.common.ui.InfoIconButton(
+                                                    title = "Tool Calling",
+                                                    infoText = "Overrides whether apps treat this model as tool-capable. Turning it off hides the Tools badge and stops apps from sending tool schemas. Enabling it on a model that cannot handle tools will not grant it that ability — it only shows the badge and allows apps to send tool schemas.",
+                                                )
+                                            }
+                                            Text(
+                                                text = when {
+                                                    canCallToolsOverride != null -> "Manual override"
+                                                    detectedCanCallTools == true -> "Detected from model template"
+                                                    else -> "Not detected"
+                                                },
+                                                fontSize = 11.sp,
+                                                color = Color(0xFF9E9E9E),
+                                            )
+                                        }
+                                        CompactSwitch(
+                                            checked = canCallToolsOverride ?: (detectedCanCallTools == true),
+                                            onCheckedChange = { next ->
+                                                canCallToolsOverride = if (next == (detectedCanCallTools == true)) null else next
+                                            },
+                                        )
+                                    }
                                 }
                                 if (isTextToImage) {
                                     ModelDiffusionKnobs(
@@ -1092,6 +1166,7 @@ fun ModelTuningSheet(
                                 thinkingTier = ThinkingTier.MEDIUM
                                 thinkingCustom = 0
                                 maxThoughtTokensImportant = false
+                                canCallToolsOverride = null
                             }
 
                             if (isTextToImage) {
@@ -1164,13 +1239,22 @@ fun ModelTuningSheet(
                                     .putFloat(ModelTuningPrefs.tempKey(model.modelId), temperature)
                                     .putBoolean(ModelTuningPrefs.maxTokensImportantKey(model.modelId), maxTokensImportant)
                                     .putBoolean(ModelTuningPrefs.tempImportantKey(model.modelId), temperatureImportant)
-                                    .putString(ModelTuningPrefs.thoughtTierKey(model.modelId), thinkingTier.stored())
-                                    .putInt(ModelTuningPrefs.thoughtCustomKey(model.modelId), thinkingCustom)
-                                    .putInt(
-                                        ModelTuningPrefs.maxThoughtTokensKey(model.modelId),
-                                        ThinkingBudget.effective(thinkingTier, contextSize, 0, thinkingCustom),
-                                    )
-                                    .putBoolean(ModelTuningPrefs.maxThoughtTokensImportantKey(model.modelId), maxThoughtTokensImportant)
+                                if (canThink != false) {
+                                    editor
+                                        .putString(ModelTuningPrefs.thoughtTierKey(model.modelId), thinkingTier.stored())
+                                        .putInt(ModelTuningPrefs.thoughtCustomKey(model.modelId), thinkingCustom)
+                                        .putInt(
+                                            ModelTuningPrefs.maxThoughtTokensKey(model.modelId),
+                                            ThinkingBudget.effective(thinkingTier, contextSize, 0, thinkingCustom),
+                                        )
+                                        .putBoolean(ModelTuningPrefs.maxThoughtTokensImportantKey(model.modelId), maxThoughtTokensImportant)
+                                }
+                                val toolsOv = canCallToolsOverride
+                                if (toolsOv != null) {
+                                    editor.putBoolean(ModelTuningPrefs.canCallToolsKey(model.modelId), toolsOv)
+                                } else {
+                                    editor.remove(ModelTuningPrefs.canCallToolsKey(model.modelId))
+                                }
                             }
                             if (isTextToImage) {
                                 editor

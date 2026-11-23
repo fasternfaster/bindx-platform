@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import org.bindx.core.Modality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -112,7 +113,7 @@ class ApiModelMetadataParserTest {
         assertEquals("Claude 3.7 Sonnet", claude.displayName)
         assertEquals(ModalitySource.API_SCHEMA, claude.modalitySource)
         assertTrue(claude.supportedModalities.contains("VISION"))
-        assertTrue(claude.supportsReasoning)
+        assertEquals(true, claude.supportsReasoning)
         assertEquals(200_000, claude.contextWindow)
         assertEquals("\$0.000003 / \$0.000015 per 1M", claude.extraMetadata["pricing"])
         assertTrue(claude.extraMetadata["audio_stream"] == null)
@@ -133,6 +134,33 @@ class ApiModelMetadataParserTest {
         assertEquals("true", models.first { it.id == "live" }.extraMetadata["audio_stream"])
         assertTrue(models.first { it.id == "clip" }.extraMetadata["audio_stream"] == null)
         assertTrue(models.first { it.id == "text" }.extraMetadata["audio_stream"] == null)
+    }
+
+    @Test
+    fun reasoningIsTriStateFromAuthoritativeMetadataWithoutNameHeuristic() = runBlocking {
+        val openRouterJson = """
+            {
+                "data": [
+                    {"id": "non-reasoning", "supported_parameters": ["max_tokens", "temperature"]},
+                    {"id": "o3-mini"}
+                ]
+            }
+        """.trimIndent()
+        val openAiModels = ApiModelMetadataParser.parseModelsResponse(openRouterJson, "ep", ApiProtocol.OPENAI_CHAT)
+        assertEquals(false, openAiModels.first { it.id == "non-reasoning" }.supportsReasoning)
+        assertNull(openAiModels.first { it.id == "o3-mini" }.supportsReasoning)
+
+        val geminiJson = """
+            {
+                "models": [
+                    {"name": "models/gemini-2.5-flash", "thinking": true},
+                    {"name": "models/gemini-2.0-flash", "thinking": false}
+                ]
+            }
+        """.trimIndent()
+        val geminiModels = ApiModelMetadataParser.parseModelsResponse(geminiJson, "Google", ApiProtocol.GEMINI)
+        assertEquals(true, geminiModels.first { it.id == "gemini-2.5-flash" }.supportsReasoning)
+        assertEquals(false, geminiModels.first { it.id == "gemini-2.0-flash" }.supportsReasoning)
     }
 
     @Test

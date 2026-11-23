@@ -48,7 +48,7 @@ data class RegisteredApiModel(
     val modalitySource: ModalitySource,
     val contextWindow: Int,
     val maxOutputTokens: Int?,
-    val supportsReasoning: Boolean,
+    val supportsReasoning: Boolean? = null,
     val supportsTopK: Boolean,
     val extraMetadata: Map<String, String> = emptyMap(),
 ) {
@@ -61,7 +61,7 @@ data class RegisteredApiModel(
         put("modalitySource", modalitySource.name)
         put("contextWindow", contextWindow)
         if (maxOutputTokens != null) put("maxOutputTokens", maxOutputTokens)
-        put("supportsReasoning", supportsReasoning)
+        if (supportsReasoning != null) put("supportsReasoning", supportsReasoning)
         put("supportsTopK", supportsTopK)
         val extraJson = JSONObject()
         extraMetadata.forEach { (k, v) -> extraJson.put(k, v) }
@@ -100,7 +100,11 @@ data class RegisteredApiModel(
                 modalitySource = ModalitySource.valueOf(obj.optString("modalitySource", "DEFAULT_TEXT")),
                 contextWindow = obj.optInt("contextWindow", 8192),
                 maxOutputTokens = if (obj.has("maxOutputTokens")) obj.optInt("maxOutputTokens") else null,
-                supportsReasoning = obj.optBoolean("supportsReasoning", false),
+                supportsReasoning = if (obj.has("supportsReasoning") && !obj.isNull("supportsReasoning")) {
+                    obj.getBoolean("supportsReasoning")
+                } else {
+                    null
+                },
                 supportsTopK = obj.optBoolean("supportsTopK", false),
                 extraMetadata = extra,
             )

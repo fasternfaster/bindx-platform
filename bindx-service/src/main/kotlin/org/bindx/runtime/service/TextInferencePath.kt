@@ -257,19 +257,31 @@ internal class TextInferencePath(
         val askedThought = request.maxThoughtTokens ?: askedText?.maxThoughtTokens
         val modelDefaultNCtx = if (selectedModel.contextWindow >= 512) selectedModel.contextWindow else ModelTuningPrefs.DEFAULT_N_CTX
         val nCtx = ModelTuningPrefs.resolveNCtx(prefs, modelId, modelDefaultNCtx)
+        val canThink = org.bindx.runtime.storage.localModelCanThink(context, selectedModel)
         val askedThoughtTier = request.textParams?.thoughtTier?.lowercase()
-        val resolvedThought = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, modelId, askedThought, nCtx, requestThoughtTier = askedThoughtTier)
-        val isThoughtAppOverride = !resolvedThought.important && (askedThoughtTier != null || askedThought != null)
-        val appliedThoughtTier = if (askedThoughtTier != null && !resolvedThought.important) {
+        val rawResolvedThought = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, modelId, askedThought, nCtx, requestThoughtTier = askedThoughtTier)
+        val resolvedThought = if (canThink == false) {
+            rawResolvedThought.copy(value = 0, important = false)
+        } else {
+            rawResolvedThought
+        }
+        val isThoughtAppOverride = canThink != false && !resolvedThought.important && (askedThoughtTier != null || askedThought != null)
+        val appliedThoughtTier = if (canThink == false) {
+            "off"
+        } else if (askedThoughtTier != null && !resolvedThought.important) {
             askedThoughtTier
         } else {
             ModelTuningPrefs.loadThinkingChoice(prefs, modelId).tier.stored()
         }
-        val maxThoughtTokens = SpeechInGate.transcriptionThoughtTokens(
-            silent = request.silent,
-            clipCount = request.audioMemories.size,
-            resolved = resolvedThought.value,
-        )
+        val maxThoughtTokens = if (canThink == false) {
+            0
+        } else {
+            SpeechInGate.transcriptionThoughtTokens(
+                silent = request.silent,
+                clipCount = request.audioMemories.size,
+                resolved = resolvedThought.value,
+            )
+        }
         val effectiveThoughtTier = if (maxThoughtTokens == 0) "off" else appliedThoughtTier
 
         val resolvedTextParams = TextGenerationParams(
@@ -1107,20 +1119,32 @@ internal class TextInferencePath(
         ) {
             return
         }
+        val canThink = org.bindx.runtime.storage.localModelCanThink(context, selectedModel)
         val askedThoughtTier = request.textParams?.thoughtTier?.lowercase()
-        val resolvedThought = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, modelId, askedThought, nCtx, requestThoughtTier = askedThoughtTier)
-        val isThoughtAppOverride = !resolvedThought.important && (askedThoughtTier != null || askedThought != null)
-        val appliedThoughtTier = if (askedThoughtTier != null && !resolvedThought.important) {
+        val rawResolvedThought = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, modelId, askedThought, nCtx, requestThoughtTier = askedThoughtTier)
+        val resolvedThought = if (canThink == false) {
+            rawResolvedThought.copy(value = 0, important = false)
+        } else {
+            rawResolvedThought
+        }
+        val isThoughtAppOverride = canThink != false && !resolvedThought.important && (askedThoughtTier != null || askedThought != null)
+        val appliedThoughtTier = if (canThink == false) {
+            "off"
+        } else if (askedThoughtTier != null && !resolvedThought.important) {
             askedThoughtTier
         } else {
             ModelTuningPrefs.loadThinkingChoice(prefs, modelId).tier.stored()
         }
         // An STT transcription (silent + clips) always runs with thinking off, over any hub lock: it is not a chat turn.
-        val maxThoughtTokens = SpeechInGate.transcriptionThoughtTokens(
-            silent = request.silent,
-            clipCount = request.audioMemories.size,
-            resolved = resolvedThought.value,
-        )
+        val maxThoughtTokens = if (canThink == false) {
+            0
+        } else {
+            SpeechInGate.transcriptionThoughtTokens(
+                silent = request.silent,
+                clipCount = request.audioMemories.size,
+                resolved = resolvedThought.value,
+            )
+        }
         val thoughtContextReserve = if (maxThoughtTokens <= 0) {
             0
         } else {

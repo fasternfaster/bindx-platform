@@ -164,7 +164,7 @@ fun PipelinePanel(
             activeModalities = textActiveModalities,
             emptyLabel = "No text model",
             onClick = { onPick(PipelineSlot.TEXT) },
-            line2Extra = if (textModel != null && onTextOptions != null) {
+            line2Extra = if (textModel != null && textModel.canThink != false && !textModel.hubThinkingLockedOff && onTextOptions != null) {
                 {
                     PipelineOptionsChip(ParkingModality.TEXT.tint) { onTextOptions(textModel) }
                 }

@@ -712,6 +712,15 @@ fun ChatScreen(
                                                             )
                                                         }
                                                     },
+                                                    onDisableThinking = viewModel.selectedTextModel?.let { model ->
+                                                        {
+                                                            BindXClient.openModelTuning(
+                                                                context,
+                                                                model.id,
+                                                                BindXClient.TUNE_FOCUS_THINKING,
+                                                            )
+                                                        }
+                                                    },
                                                     showMetrics = viewModel.showMetrics,
                                                     verboseTranscript = viewModel.verboseTranscript.isActive(isLocalTurn),
                                                     expandThinking = viewModel.expandThinking.isActive(isLocalTurn),

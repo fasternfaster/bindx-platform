@@ -92,6 +92,11 @@ object ModelTuningPrefs {
     /** `npu` or `gguf`. Absent means the model manifest's tts_backend (`npu` when this device's graph is declared). */
     fun ttsBackendKey(modelId: String) = "tts_backend_$modelId"
 
+    fun canCallToolsKey(modelId: String) = "can_call_tools_$modelId"
+
+    fun canCallToolsOverride(prefs: SharedPreferences, modelId: String): Boolean? =
+        if (prefs.contains(canCallToolsKey(modelId))) prefs.getBoolean(canCallToolsKey(modelId), false) else null
+
     fun ttsBackendOverride(prefs: SharedPreferences, modelId: String): String? {
         val raw = when {
             prefs.contains(ttsBackendKey(modelId)) -> prefs.getString(ttsBackendKey(modelId), null)

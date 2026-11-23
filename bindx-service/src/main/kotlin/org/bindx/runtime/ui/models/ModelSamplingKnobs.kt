@@ -44,12 +44,14 @@ internal fun ModelCoreGenerationKnobs(
     onThinkingImportantChange: (Boolean) -> Unit,
     /** Applied to the max-tokens control, so a deep link can scroll to it and highlight it. */
     maxTokensModifier: Modifier = Modifier,
+    /** Applied to the thinking control, so a deep link can scroll to it and highlight it. */
+    thinkingModifier: Modifier = Modifier,
     /** False for Web API models whose Reasoning capability is off. */
     showThinking: Boolean = true,
 ) {
     val maxEntry = rememberExactEntry()
     val rawThoughtBudget = ThinkingBudget.effective(thinkingTier, contextTokens, 0, thinkingCustom)
-    val thoughtBudget = if (rawThoughtBudget > 0) rawThoughtBudget else 0
+    val thoughtBudget = if (showThinking && rawThoughtBudget > 0) rawThoughtBudget else 0
     val minMaxTokens = maxOf(ModelTuningPrefs.MAX_TOKENS_MIN, thoughtBudget)
     val effectiveMaxTokens = maxTokens.coerceIn(minMaxTokens.toFloat(), ModelTuningPrefs.MAX_TOKENS_MAX.toFloat())
     Column(modifier = maxTokensModifier) {
@@ -131,6 +133,7 @@ internal fun ModelCoreGenerationKnobs(
             contextTokens = contextTokens,
             important = thinkingImportant,
             onImportantChange = onThinkingImportantChange,
+            modifier = thinkingModifier,
         )
     }
 }
@@ -359,6 +362,7 @@ private fun ThinkingTierRow(
     contextTokens: Int,
     important: Boolean,
     onImportantChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val entry = rememberExactEntry()
     val customDraft = if (customTokens < 0) "-1" else customTokens.coerceAtLeast(0).toString()
@@ -372,7 +376,7 @@ private fun ThinkingTierRow(
         val parsed = raw?.let { ThinkingBudget.parseThinkingCustom(it, contextTokens) } ?: return
         onCustomTokensChange(parsed)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TuningKnobLabel(
             title = "Thinking",
             valueText = valueText,

@@ -129,6 +129,7 @@ internal class InferenceStream(
     var lastHubRoute: String? = null
     var paramsAckNote: String? = null
     var thinkingNotified = false
+    var turnThinkingExpected = false
     var gotComplete = false
     var gotError = false
     var offeredTools: List<OfferedTool> = emptyList()
@@ -308,9 +309,18 @@ internal class InferenceStream(
     suspend fun prepareRequest(answerOnly: Boolean = false) {
         this.answerOnly = answerOnly
         val spokeChatPrefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
-        val modelThoughtTier = chosenModel?.id?.let { id ->
-            spokeChatPrefs.getString("thought_tier_$id", null)
+        val modelThoughtTier = if (chosenModel?.canThink == false || chosenModel?.hubThinkingLockedOff == true) {
+            null
+        } else {
+            chosenModel?.id?.let { id ->
+                spokeChatPrefs.getString("thought_tier_$id", null)
+            }
         }
+        turnThinkingExpected = chosenModel != null &&
+            chosenModel.canThink != false &&
+            !chosenModel.hubThinkingLockedOff &&
+            effectiveModality != Modality.TEXT_TO_IMAGE &&
+            (modelThoughtTier?.let { it != "off" } ?: chosenModel.hubThinkingEnabled)
         val mixedAudioEnabled = chosenModel?.id?.let { id ->
             org.bindx.runtime.common.ui.TtsOptionsPrefs.load(context, id).isMixedAudio
         } ?: false
@@ -940,6 +950,11 @@ internal class InferenceStream(
                 }
                 if (!aiNode.thinkingText.isNullOrBlank()) {
                     aiNode.stampThinkingDuration(nowMs)
+                }
+                if (!gotError && aiNode.text.isNotBlank()) {
+                    aiNode.thinkingExpectedButEmpty = turnThinkingExpected &&
+                        aiNode.thinkingText.isNullOrBlank() &&
+                        aiNode.toolRounds.all { it.thinking.isBlank() }
                 }
 
                 pendingToolCallsJson = toolCalls

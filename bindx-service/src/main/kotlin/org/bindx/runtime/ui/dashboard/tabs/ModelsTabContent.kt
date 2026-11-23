@@ -83,9 +83,19 @@ fun ModelsTabContent(
         )
     }
     val tuningPrefs = remember { ModelTuningPrefs.prefs(context) }
+    var toolPrefsVersion by remember { mutableStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(tuningPrefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key?.startsWith("can_call_tools_") == true) {
+                toolPrefsVersion++
+            }
+        }
+        tuningPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { tuningPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     val filterState = rememberModalityListState()
     var toolFacts by remember { mutableStateOf<Map<String, Boolean?>>(emptyMap()) }
-    LaunchedEffect(models.map { it.modelId to it.fileUriString }) {
+    LaunchedEffect(models.map { it.modelId to it.fileUriString }, toolPrefsVersion) {
         val snapshot = models
         toolFacts = withContext(Dispatchers.IO) {
             snapshot.associate { it.modelId to localModelCanCallTools(context, it) }

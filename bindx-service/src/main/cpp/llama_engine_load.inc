@@ -104,6 +104,40 @@ static bool template_owns_thinking_off(const common_chat_templates* tmpls) {
     }
 }
 
+// True when the GGUF template supports thinking AND does not immediately close it
+// when enable_thinking=true (e.g. LFM3-Omni emits <think></think> unconditionally).
+static bool template_supports_thinking(const common_chat_templates* tmpls) {
+    if (tmpls == nullptr) return false;
+    try {
+        common_chat_templates_inputs inputs;
+        common_chat_msg msg;
+        msg.role = "user";
+        msg.content = "test";
+        inputs.messages.push_back(std::move(msg));
+        inputs.add_generation_prompt = true;
+        inputs.use_jinja = true;
+        inputs.enable_thinking = true;
+        inputs.reasoning_format = COMMON_REASONING_FORMAT_AUTO;
+        inputs.now = std::chrono::system_clock::now();
+        const auto params = common_chat_templates_apply(tmpls, inputs);
+        if (!params.supports_thinking) return false;
+        const std::string rendered = params.prompt.str();
+        if (rendered.empty()) return false;
+        for (const auto& end : params.thinking_end_tags) {
+            if (!end.empty() && rendered.find(end) != std::string::npos) {
+                return false;
+            }
+        }
+        if (rendered.find("</think>") != std::string::npos) {
+            return false;
+        }
+        return true;
+    } catch (const std::exception& e) {
+        __android_log_print(ANDROID_LOG_WARN, TAG, "thinking capability probe failed: %s", e.what());
+        return false;
+    }
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     JNIEnv* env,
@@ -269,7 +303,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     ledger_set_context("chat", measure_llama_context(ctx, threads, false), g_active.size);
     try {
         g_active.templates = common_chat_templates_init(model, "");
-        g_active.template_can_think = common_chat_templates_support_enable_thinking(g_active.templates.get());
+        g_active.template_can_think = template_supports_thinking(g_active.templates.get());
         g_active.template_owns_thinking_off = template_owns_thinking_off(g_active.templates.get());
         __android_log_print(ANDROID_LOG_INFO, TAG, "Chat template ready. enable_thinking=%d owns_thinking_off=%d",
                             g_active.template_can_think ? 1 : 0,

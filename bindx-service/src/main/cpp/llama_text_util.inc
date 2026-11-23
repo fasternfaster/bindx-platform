@@ -794,3 +794,33 @@ Java_org_bindx_runtime_engine_LlamaEngine_templateCapsSupportsToolsNative(
     }
     return template_string_supports_tools(tool_use, fallback);
 }
+
+// Thinking capability of a template string copied from the GGUF header. Does not load weights.
+// Empty string (no embedded Jinja template) stays unknown (-1) so legacy behavior is preserved.
+static int template_string_supports_thinking(const std::string& fallback) {
+    if (fallback.empty()) return -1;
+    try {
+        auto tmpls = common_chat_templates_init(nullptr, fallback);
+        if (!tmpls) return -1;
+        return template_supports_thinking(tmpls.get()) ? 1 : 0;
+    } catch (...) {
+        return -1;
+    }
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_templateCapsSupportsThinkingNative(
+    JNIEnv* env,
+    jobject /* thiz */,
+    jstring jdefault
+) {
+    std::string fallback;
+    if (jdefault != nullptr) {
+        const char* chars = env->GetStringUTFChars(jdefault, nullptr);
+        if (chars != nullptr) {
+            fallback.assign(chars);
+            env->ReleaseStringUTFChars(jdefault, chars);
+        }
+    }
+    return template_string_supports_thinking(fallback);
+}

@@ -62,6 +62,7 @@ fun ChatMessageItem(
     onRetry: (String) -> Unit, // (nodeId)
     onRequestModality: (String) -> Unit,
     onAdjustMaxTokens: (() -> Unit)? = null,
+    onDisableThinking: (() -> Unit)? = null,
     onUndoMemory: (String) -> Unit = {},
     memoryUndoTick: Int = 0,
     showMetrics: Boolean = false,
@@ -651,6 +652,34 @@ fun ChatMessageItem(
                                     ) {
                                         Text(
                                             text = "Adjust in Tuning",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF80D8FF),
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // If the template claimed thinking support and thinking was enabled, yet the model emitted no reasoning,
+                    // surface a hint with a deep link to disable thinking in Hub Model Tuning.
+                    if (!node.isGenerating && !node.isError && node.thinkingExpectedButEmpty) {
+                        DisableSelection {
+                            Column(modifier = Modifier.padding(top = 4.dp, start = 2.dp)) {
+                                Text(
+                                    text = "Thinking was enabled, but this model produced no reasoning.",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFFFFB74D),
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                if (onDisableThinking != null) {
+                                    TextButton(
+                                        onClick = onDisableThinking,
+                                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                                    ) {
+                                        Text(
+                                            text = "Disable in Tuning",
                                             fontSize = 11.sp,
                                             color = Color(0xFF80D8FF),
                                             fontWeight = FontWeight.SemiBold,

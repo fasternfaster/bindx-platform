@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -160,14 +161,18 @@ class BindXApplication : Application() {
             val hasCheckingCloud = current.any {
                 it.isCloud && it.classificationError?.startsWith("Connectivity check", ignoreCase = true) == true
             }
-            if (hasCheckingCloud) {
-                try {
-                    val cloud = cloudGatewayBridge.fetchCloudModels()
-                    if (cloud.isNotEmpty()) {
-                        installCloudModels(cloud)
-                        return dao.getAllIndexedModels()
+            if (hasCheckingCloud && cloudRefreshInFlight.compareAndSet(false, true)) {
+                appScope.launch {
+                    try {
+                        val cloud = cloudGatewayBridge.fetchCloudModels()
+                        if (cloud.isNotEmpty()) {
+                            installCloudModels(cloud)
+                        }
+                    } catch (_: Exception) {
+                    } finally {
+                        cloudRefreshInFlight.set(false)
                     }
-                } catch (_: Exception) {}
+                }
             }
             return current
         }
@@ -205,6 +210,7 @@ class BindXApplication : Application() {
     }
 
     private var lastIndexScanAtMs = 0L
+    private val cloudRefreshInFlight = AtomicBoolean(false)
 
     /** The library changed: the next question must stamp the folder, not reuse the answer. */
     fun invalidateModelIndex() {

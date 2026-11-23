@@ -334,6 +334,15 @@ class BindXService : Service() {
                         put("favoriteModalities", favoriteCsv)
                         val canCallTools = org.bindx.runtime.storage.localModelCanCallTools(this@BindXService, m)
                         if (canCallTools != null) put("canCallTools", canCallTools)
+                        val canThink = org.bindx.runtime.storage.localModelCanThink(this@BindXService, m)
+                        if (canThink != null) put("canThink", canThink)
+                        val hubThinkingEnabled = canThink != false &&
+                            org.bindx.runtime.ui.models.ModelTuningPrefs.loadThinkingChoice(tuningPrefs, m.modelId).tier !=
+                            org.bindx.runtime.ui.models.ThinkingTier.OFF
+                        put("hubThinkingEnabled", hubThinkingEnabled)
+                        val hubThinkingLockedOff = !hubThinkingEnabled &&
+                            tuningPrefs.getBoolean(org.bindx.runtime.ui.models.ModelTuningPrefs.maxThoughtTokensImportantKey(m.modelId), false)
+                        put("hubThinkingLockedOff", hubThinkingLockedOff)
                         var stageMs = android.os.SystemClock.elapsedRealtime()
                         put("fileSha256s", JSONArray(org.bindx.runtime.storage.ModelFileDigest.digestsFor(this@BindXService, m)))
                         put("digestSettled", org.bindx.runtime.storage.ModelFileDigest.isSettled(this@BindXService, m))

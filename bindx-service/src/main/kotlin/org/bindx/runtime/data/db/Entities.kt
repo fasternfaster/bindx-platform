@@ -75,6 +75,8 @@ data class LocalModelEntity(
     val modalitySource: String = "",
     /** Provider model list reported llama.cpp streaming audio (`architecture.audio_stream`). */
     val liveSpeechIn: Boolean = false,
+    /** Tri-state thinking/reasoning capability from template or API metadata; null when unknown. */
+    val canThink: Boolean? = null,
 )
 
 /**

@@ -34,6 +34,12 @@ data class ModelOption(
     val favoriteModalities: String = "",
     /** Known tool-call capability. Null while that fact is still unknown. */
     val canCallTools: Boolean? = null,
+    /** Known thinking/reasoning capability for local templates. Null when unknown or cloud-governed. */
+    val canThink: Boolean? = null,
+    /** Whether Hub tuning currently has thinking enabled (tier != OFF) for this model. */
+    val hubThinkingEnabled: Boolean = true,
+    /** Whether Hub tuning has thinking set to Off and locked with Important!. */
+    val hubThinkingLockedOff: Boolean = false,
     /** Currently loaded context window length reported by the daemon, or 0 when not loaded. */
     val loadedContextWindow: Int = 0,
     /** Whether Grow-To-Ceiling context scaling is active for this model. */

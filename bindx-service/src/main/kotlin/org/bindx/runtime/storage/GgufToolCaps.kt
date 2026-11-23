@@ -16,48 +16,85 @@ import org.bindx.runtime.ui.models.detectModelFormat
  */
 internal object GgufToolCaps {
     private const val PREFS_NAME = "gguf_tool_caps"
-    private data class Cached(val length: Long, val modified: Long, val value: Boolean)
-
-    private val cache = ConcurrentHashMap<String, Cached>()
 
     @Synchronized
-    fun supportsTools(context: Context, uriString: String): Boolean? {
+    fun supportsTools(context: Context, uriString: String): Boolean? =
+        GgufTemplateCapCache.getOrCompute(context, PREFS_NAME, uriString) { sources ->
+            when (LlamaEngine.templateCapsSupportsTools(sources.defaultTemplate, sources.toolUseTemplate)) {
+                1 -> true
+                0 -> false
+                else -> null
+            }
+        }
+}
+
+/**
+ * Thinking/reasoning capability from a GGUF chat template. The header is read and the template string
+ * is scored without loading weights. Returns false for templates that do not support thinking or
+ * immediately close thinking when `enable_thinking=true` (e.g. LFM3-Omni).
+ */
+internal object GgufThinkingCaps {
+    private const val PREFS_NAME = "gguf_thinking_caps"
+
+    @Synchronized
+    fun supportsThinking(context: Context, uriString: String): Boolean? =
+        GgufTemplateCapCache.getOrCompute(context, PREFS_NAME, uriString) { sources ->
+            when (LlamaEngine.templateCapsSupportsThinking(sources.defaultTemplate)) {
+                1 -> true
+                0 -> false
+                else -> null
+            }
+        }
+}
+
+private object GgufTemplateCapCache {
+    private data class Cached(val length: Long, val modified: Long, val value: Boolean)
+
+    private val caches = ConcurrentHashMap<String, ConcurrentHashMap<String, Cached>>()
+
+    fun getOrCompute(
+        context: Context,
+        prefsName: String,
+        uriString: String,
+        score: (WeightFileInspector.ChatTemplateSources) -> Boolean?,
+    ): Boolean? {
+        val cache = caches.getOrPut(prefsName) { ConcurrentHashMap() }
         val file = plainFile(uriString)
         if (file != null) {
             val hit = cache[uriString]
             if (hit != null && hit.length == file.length() && hit.modified == file.lastModified()) return hit.value
-            val value = read(context, uriString) ?: return null
+            val value = read(context, uriString, score) ?: return null
             cache[uriString] = Cached(file.length(), file.lastModified(), value)
             return value
         }
         cache[uriString]?.let { return it.value }
-        val prefs = runCatching { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }.getOrNull()
+        val prefs = runCatching { context.getSharedPreferences(prefsName, Context.MODE_PRIVATE) }.getOrNull()
         if (prefs != null && prefs.contains(uriString)) {
             val persisted = prefs.getBoolean(uriString, false)
             cache[uriString] = Cached(-1L, -1L, persisted)
             return persisted
         }
-        val value = read(context, uriString) ?: return null
+        val value = read(context, uriString, score) ?: return null
         cache[uriString] = Cached(-1L, -1L, value)
         prefs?.edit()?.putBoolean(uriString, value)?.apply()
         return value
     }
 
-    private fun read(context: Context, uriString: String): Boolean? {
+    private fun read(
+        context: Context,
+        uriString: String,
+        score: (WeightFileInspector.ChatTemplateSources) -> Boolean?,
+    ): Boolean? {
         val opened = open(context, uriString) ?: return null
         val sources = opened.first.use {
             WeightFileInspector.chatTemplateSources(it, opened.second)
         } ?: return null
-        return when (LlamaEngine.templateCapsSupportsTools(sources.defaultTemplate, sources.toolUseTemplate)) {
-            1 -> true
-            0 -> false
-            else -> null
-        }
+        return score(sources)
     }
 
     private fun plainFile(uriString: String): File? = when {
         uriString.startsWith("content://") -> null
-        uriString.startsWith("file://") -> Uri.parse(uriString).path?.let { File(it) }?.takeIf { it.isFile }
+        uriString.startsWith("file://") -> runCatching { Uri.parse(uriString)?.path }.getOrNull()?.let { File(it) }?.takeIf { it.isFile }
         else -> File(uriString).takeIf { it.isFile }
     }
 
@@ -77,8 +114,8 @@ internal object GgufToolCaps {
     }
 }
 
-/** Tool-call capability for one installed row. Null until a GGUF template can be read, or the format is unknown. */
-internal fun localModelCanCallTools(context: Context, model: LocalModelEntity): Boolean? {
+/** Detected tool-call capability for one installed row, ignoring user overrides. */
+internal fun detectedLocalModelCanCallTools(context: Context, model: LocalModelEntity): Boolean? {
     val webApi = model.isCloud || model.fileUriString.startsWith("webapi://")
     val format = detectModelFormat(model.fileUriString, model.modality)
     val gguf = if (
@@ -92,4 +129,26 @@ internal fun localModelCanCallTools(context: Context, model: LocalModelEntity): 
     return ToolCallCapability.asNullable(
         ToolCallCapability.fact(format, model.fileUriString, webApi, model.apiProtocol, gguf),
     )
+}
+
+/** Tool-call capability for one installed row, applying any Hub ModelTuningPrefs override first. */
+internal fun localModelCanCallTools(context: Context, model: LocalModelEntity): Boolean? {
+    val override = runCatching {
+        val prefs = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(context)
+        org.bindx.runtime.ui.models.ModelTuningPrefs.canCallToolsOverride(prefs, model.modelId)
+    }.getOrNull()
+    if (override != null) return override
+    return detectedLocalModelCanCallTools(context, model)
+}
+
+/** Thinking capability for one installed row. Null when unknown. */
+internal fun localModelCanThink(context: Context, model: LocalModelEntity): Boolean? {
+    val webApi = model.isCloud || model.fileUriString.startsWith("webapi://")
+    if (webApi) return model.canThink
+    val format = detectModelFormat(model.fileUriString, model.modality)
+    return if (format.equals("GGUF", ignoreCase = true) || model.fileUriString.endsWith(".gguf", ignoreCase = true)) {
+        GgufThinkingCaps.supportsThinking(context, model.fileUriString)
+    } else {
+        null
+    }
 }

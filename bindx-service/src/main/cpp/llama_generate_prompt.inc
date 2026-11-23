@@ -120,6 +120,10 @@
     // Apply chat template if client requested it. A warm suffix skips the prompt
     // render: the template already ran on the first turn, and turn N+1 is not a token prefix.
     // The session still parses generated tokens into the one <think> stream.
+    if (g_active.templates && !g_active.template_can_think && max_thought_tokens != 0) {
+        __android_log_print(ANDROID_LOG_INFO, TAG, "Template does not support thinking; clamping max_thought_tokens %d -> 0", max_thought_tokens);
+        max_thought_tokens = 0;
+    }
     std::string formatted_prompt;
     std::unique_ptr<common_chat_session> thought_session;
     bool template_closed_thinking = false;

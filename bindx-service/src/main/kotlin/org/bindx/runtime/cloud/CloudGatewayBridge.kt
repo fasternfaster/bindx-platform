@@ -12,6 +12,7 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
 import org.bindx.core.IInferenceCallback
@@ -23,12 +24,16 @@ import org.json.JSONArray
  * Connects :bindx-service to :bindx-ui's CloudGatewayService across BIND_CLOUD signature bridge
  * to synchronize registered Web API models and route Web API inference turns (AST-05.10.4, SEC-04.5, SEC-04.10).
  */
-open class CloudGatewayBridge(private val context: Context) {
+open class CloudGatewayBridge(
+    private val context: Context,
+    private val bindTimeoutMs: Long = BIND_TIMEOUT_MS,
+) {
     companion object {
         private const val TAG = "CloudGatewayBridge"
         const val CLOUD_PACKAGE = "org.bindx.manager"
         const val CLOUD_SERVICE = "org.bindx.manager.service.CloudGatewayService"
         const val BIND_ACTION = "org.bindx.manager.action.BIND_CLOUD"
+        private const val BIND_TIMEOUT_MS = 3_000L
     }
 
     private val bindMutex = Mutex()
@@ -47,12 +52,14 @@ open class CloudGatewayBridge(private val context: Context) {
         if (current != null && current.asBinder().isBinderAlive) {
             return@withLock current
         }
-        val client = bindInternal()
+        val client = withTimeoutOrNull(bindTimeoutMs) { bindInternal() }
         if (client != null) {
             boundService = client
             try {
                 client.asBinder().linkToDeath(deathRecipient, 0)
             } catch (_: Exception) {}
+        } else {
+            Log.w(TAG, "Timed out or failed binding to CloudGatewayService")
         }
         return@withLock client
     }
@@ -173,6 +180,22 @@ open class CloudGatewayBridge(private val context: Context) {
                 val classificationError = obj.optString("classificationError", "").takeIf { it.isNotBlank() }
                 val fileUri = "webapi://$endpointId/$id"
 
+                val chatTemplate = obj.optString("chatTemplate", "")
+                val templateCanThink = if (chatTemplate.isNotBlank()) {
+                    when (org.bindx.runtime.engine.LlamaEngine.templateCapsSupportsThinking(chatTemplate)) {
+                        1 -> true
+                        0 -> false
+                        else -> null
+                    }
+                } else {
+                    null
+                }
+                val resolvedCanThink: Boolean? = templateCanThink ?: if (obj.has("canThink") && !obj.isNull("canThink")) {
+                    obj.getBoolean("canThink")
+                } else {
+                    null
+                }
+
                 list.add(
                     LocalModelEntity(
                         modelId = fileUri,
@@ -193,9 +216,10 @@ open class CloudGatewayBridge(private val context: Context) {
                         isCloud = true,
                         providerName = providerName,
                         apiProtocol = obj.optString("protocol", ""),
-                        supportsReasoning = obj.optBoolean("supportsReasoning", false),
+                        supportsReasoning = resolvedCanThink == true,
                         modalitySource = obj.optString("modalitySource", "DEFAULT_TEXT"),
                         liveSpeechIn = obj.optBoolean("audioStream", false),
+                        canThink = resolvedCanThink,
                     ),
                 )
             }
@@ -217,12 +241,34 @@ open class CloudGatewayBridge(private val context: Context) {
                     resumed = true
                     val client = IBindXService.Stub.asInterface(service)
                     cont.resume(client)
+                } else {
+                    runCatching { context.unbindService(this) }
                 }
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {
                 boundService = null
-                activeConnection = null
+                if (activeConnection === this) activeConnection = null
+            }
+
+            override fun onBindingDied(name: ComponentName?) {
+                boundService = null
+                if (activeConnection === this) activeConnection = null
+                runCatching { context.unbindService(this) }
+                if (!resumed) {
+                    resumed = true
+                    cont.resume(null)
+                }
+            }
+
+            override fun onNullBinding(name: ComponentName?) {
+                boundService = null
+                if (activeConnection === this) activeConnection = null
+                runCatching { context.unbindService(this) }
+                if (!resumed) {
+                    resumed = true
+                    cont.resume(null)
+                }
             }
         }
 
@@ -246,9 +292,9 @@ open class CloudGatewayBridge(private val context: Context) {
 
         cont.invokeOnCancellation {
             if (!resumed) {
-                try {
-                    context.unbindService(connection)
-                } catch (_: Exception) {}
+                resumed = true
+                if (activeConnection === connection) activeConnection = null
+                runCatching { context.unbindService(connection) }
             }
         }
     }

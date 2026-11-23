@@ -183,7 +183,9 @@ class CloudGatewayService : Service() {
                         put("contextWindow", m.contextWindow)
                         put("endpointId", m.endpointId)
                         put("protocol", ep?.protocol?.name ?: "")
-                        put("supportsReasoning", m.supportsReasoning)
+                        put("supportsReasoning", m.supportsReasoning == true)
+                        if (m.supportsReasoning != null) put("canThink", m.supportsReasoning)
+                        m.extraMetadata["chat_template"]?.takeIf { it.isNotBlank() }?.let { put("chatTemplate", it) }
                         put("modalitySource", m.modalitySource.name)
                         put("modalitiesCsv", normalizedModalities.joinToString(","))
                         put("audioStream", WebApiAudioStream.marked(m.extraMetadata))

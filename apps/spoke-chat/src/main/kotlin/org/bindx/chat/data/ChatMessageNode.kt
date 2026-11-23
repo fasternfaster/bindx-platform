@@ -95,6 +95,8 @@ data class MessageNode(
      * text is cut off). Null when the engine did not say, such as a reply saved before this field existed.
      */
     var finishReason: String? = null,
+    /** True when thinking was enabled for this turn, yet the completed model output had no reasoning. Not persisted. */
+    var thinkingExpectedButEmpty: Boolean = false,
     /** In-bubble load-timer start. Zero when this turn is not waiting. Not persisted. */
     var bubbleWaitStartedAtMs: Long = 0L,
     /** Concrete engine phase label shown on the empty generating bubble (`SPOKE-02.11`). Not persisted. */

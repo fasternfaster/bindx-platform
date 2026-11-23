@@ -56,6 +56,24 @@ class LlamaEngine(
 
         @JvmStatic
         private external fun templateCapsSupportsToolsNative(defaultTemplate: String, toolUseTemplate: String): Int
+
+        /**
+         * 1 when [defaultTemplate] supports thinking without immediately closing it,
+         * 0 when it does not, -1 when empty, unparseable, or native library is absent.
+         * Does not load weights.
+         */
+        @JvmStatic
+        fun templateCapsSupportsThinking(defaultTemplate: String): Int {
+            if (defaultTemplate.isEmpty()) return -1
+            return try {
+                templateCapsSupportsThinkingNative(defaultTemplate)
+            } catch (_: UnsatisfiedLinkError) {
+                -1
+            }
+        }
+
+        @JvmStatic
+        private external fun templateCapsSupportsThinkingNative(defaultTemplate: String): Int
     }
 
     /** Why the last [loadModel] returned false, when Kotlin knows. Null otherwise. */

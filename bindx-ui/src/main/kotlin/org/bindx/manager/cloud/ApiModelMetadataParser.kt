@@ -40,7 +40,7 @@ data class DiscoveredApiModel(
     val modalitySource: ModalitySource,
     val contextWindow: Int,
     val maxOutputTokens: Int?,
-    val supportsReasoning: Boolean,
+    val supportsReasoning: Boolean? = null,
     val supportsTopK: Boolean,
     val extraMetadata: Map<String, String> = emptyMap(),
 )
@@ -137,23 +137,35 @@ object ApiModelMetadataParser {
                 else -> null
             }
 
-            // Reasoning & TopK Knobs
+            // Reasoning & TopK Knobs (authoritative schema only; null when unknown)
             val supportedParams = item.optJSONArray("supported_parameters")
-            var supportsReasoning = false
+            var supportsReasoning: Boolean? = null
             var supportsTopK = protocol == ApiProtocol.ANTHROPIC_MESSAGES || protocol == ApiProtocol.GEMINI
 
             if (supportedParams != null) {
+                var foundReasoning = false
                 for (p in 0 until supportedParams.length()) {
                     val param = supportedParams.optString(p)
                     if (param == "reasoning" || param == "reasoning_effort" || param == "thinking") {
-                        supportsReasoning = true
+                        foundReasoning = true
                     }
                     if (param == "top_k") {
                         supportsTopK = true
                     }
                 }
-            } else if (lowerId.contains("o1") || lowerId.contains("o3") || lowerId.contains("o4") || lowerId.contains("thinking")) {
-                supportsReasoning = true
+                supportsReasoning = foundReasoning
+            } else if (item.has("thinking") && !item.isNull("thinking")) {
+                supportsReasoning = item.optBoolean("thinking")
+            } else if (item.has("supports_thinking") && !item.isNull("supports_thinking")) {
+                supportsReasoning = item.optBoolean("supports_thinking")
+            } else {
+                val caps = item.optJSONObject("capabilities")
+                if (caps != null) {
+                    when {
+                        caps.has("thinking") && !caps.isNull("thinking") -> supportsReasoning = caps.optBoolean("thinking")
+                        caps.has("reasoning") && !caps.isNull("reasoning") -> supportsReasoning = caps.optBoolean("reasoning")
+                    }
+                }
             }
 
             // Extra Metadata Map
