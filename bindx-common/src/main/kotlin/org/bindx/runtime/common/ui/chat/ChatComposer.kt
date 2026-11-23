@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -44,10 +45,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -125,6 +130,55 @@ data class ComposerState(
             val left = ((capMs - elapsedMs.coerceIn(0L, capMs)) / 1000L).toInt()
             return "${left}s left"
         }
+    }
+}
+
+/**
+ * Pure layout calculations for [ChatComposer] so inline-vs-stacked switching is deterministic and
+ * unit-tested without Compose UI dependencies.
+ */
+object ComposerLayout {
+    private const val BUTTON_SIZE_DP = 40
+    private const val TRAILING_GAP_DP = 10
+    private const val FIELD_OUTER_PADDING_DP = 8
+    private const val FIELD_INTERNAL_PADDING_DP = 32
+    private const val SCROLL_THUMB_PADDING_DP = 8
+    private const val TRAILING_START_PADDING_DP = 4
+
+    /**
+     * Horizontal chrome width (dp) consumed around the text content in inline mode, used to measure
+     * whether the prompt wraps to 2+ lines at the inline width without oscillating once stacked.
+     */
+    fun inlineChromeDp(
+        hasLeading: Boolean,
+        hasMic: Boolean,
+        hasDualAction: Boolean,
+        hasScrollThumbPadding: Boolean,
+    ): Int {
+        val rowPadding = (if (hasLeading) 8 else 12) + 8
+        val leadingWidth = if (hasLeading) BUTTON_SIZE_DP else 0
+        val scrollThumb = if (hasScrollThumbPadding) SCROLL_THUMB_PADDING_DP else 0
+        val trailingCount = (if (hasMic) 1 else 0) + (if (hasDualAction) 2 else 1)
+        val trailingWidth = TRAILING_START_PADDING_DP +
+            trailingCount * BUTTON_SIZE_DP +
+            (trailingCount - 1).coerceAtLeast(0) * TRAILING_GAP_DP
+        return rowPadding + leadingWidth + FIELD_OUTER_PADDING_DP + FIELD_INTERNAL_PADDING_DP + scrollThumb + trailingWidth
+    }
+
+    /**
+     * Stacks controls vertically on the trailing edge once the text reaches 2+ lines in inline mode,
+     * provided there are at least 2 controls to stack.
+     */
+    fun shouldStackControls(
+        text: String,
+        measuredInlineLineCount: Int,
+        hasLeading: Boolean,
+        hasMic: Boolean,
+        hasDualAction: Boolean,
+    ): Boolean {
+        val totalControls = (if (hasLeading) 1 else 0) + (if (hasMic) 1 else 0) + (if (hasDualAction) 2 else 1)
+        if (totalControls < 2 || text.isEmpty()) return false
+        return text.contains('\n') || measuredInlineLineCount >= 2
     }
 }
 
@@ -208,20 +262,64 @@ fun ChatComposer(
                 color = Color(0xFF66BB6A),
             )
         }
+        var pillWidthPx by remember { mutableStateOf(0) }
+        val textMeasurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val textStyle = LocalTextStyle.current
+        val hasLeading = leading != null
+        val hasMic = mic != null
+        val hasDualAction = state.replyInComposer && state.isGenerating
+        val hasScrollThumbPadding = maxLines > 1
+        val inlineChromePx = with(density) {
+            ComposerLayout.inlineChromeDp(
+                hasLeading = hasLeading,
+                hasMic = hasMic,
+                hasDualAction = hasDualAction,
+                hasScrollThumbPadding = hasScrollThumbPadding,
+            ).dp.roundToPx()
+        }
+        val inlineLineCount = if (field.text.isEmpty() || field.text.contains('\n') || pillWidthPx <= 0) {
+            1
+        } else {
+            val inlineTextWidthPx = (pillWidthPx - inlineChromePx).coerceAtLeast(1)
+            remember(field.text, inlineTextWidthPx, textStyle) {
+                textMeasurer.measure(
+                    text = field.text,
+                    style = textStyle,
+                    constraints = Constraints(maxWidth = inlineTextWidthPx),
+                ).lineCount
+            }
+        }
+        val stacked = ComposerLayout.shouldStackControls(
+            text = field.text,
+            measuredInlineLineCount = inlineLineCount,
+            hasLeading = hasLeading,
+            hasMic = hasMic,
+            hasDualAction = hasDualAction,
+        )
         Surface(
-            shape = RoundedCornerShape(26.dp),
+            shape = RoundedCornerShape(28.dp),
             color = Color(0xFF1E1E1E),
             border = BorderStroke(1.dp, Color(0xFF333333)),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { pillWidthPx = it.width },
         ) {
             val entry = rememberMultiLineEntry(maxLines = maxLines)
             Row(
                 modifier = Modifier
-                    .padding(start = if (leading != null) 6.dp else 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                    .padding(
+                        start = if (!stacked && !hasLeading) 12.dp else 8.dp,
+                        end = 8.dp,
+                        top = if (stacked) 8.dp else 0.dp,
+                        bottom = if (stacked) 8.dp else 0.dp,
+                    )
                     .fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = if (stacked) Alignment.Top else Alignment.CenterVertically,
             ) {
-                leading?.invoke()
+                if (!stacked) {
+                    leading?.invoke()
+                }
                 TextField(
                     value = field,
                     onValueChange = onFieldChange,
@@ -247,56 +345,96 @@ fun ChatComposer(
                 )
                 // Fixed-size trailing slots so mic and send never overlap; no 48 dp minimum in a tight pill.
                 CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(start = 4.dp),
-                    ) {
-                        if (mic != null) ComposerMicButton(mic, state)
-                        if (state.replyInComposer) {
-                            IconButton(
-                                onClick = onSend,
-                                enabled = sendable,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(if (sendable) accent else Color(0xFF2A2A2A)),
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "Send",
-                                    tint = if (sendable) accentContent else Color(0xFF616161),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
+                    if (stacked) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .align(Alignment.Bottom)
+                                .padding(start = 4.dp),
+                        ) {
+                            leading?.invoke()
+                            if (mic != null) ComposerMicButton(mic, state)
+                            ComposerActionButtons(
+                                state = state,
+                                sendable = sendable,
+                                onSend = onSend,
+                                onStop = onStop,
+                                accent = accent,
+                                accentContent = accentContent,
+                            )
                         }
-                        if (state.isGenerating) {
-                            IconButton(
-                                onClick = onStop,
-                                modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF422121)),
-                            ) {
-                                Icon(Icons.Default.Stop, contentDescription = "Stop", tint = Color(0xFFFF5252), modifier = Modifier.size(20.dp))
-                            }
-                        } else if (!state.replyInComposer) {
-                            IconButton(
-                                onClick = onSend,
-                                enabled = sendable,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(if (sendable) accent else Color(0xFF2A2A2A)),
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "Send",
-                                    tint = if (sendable) accentContent else Color(0xFF616161),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(start = 4.dp),
+                        ) {
+                            if (mic != null) ComposerMicButton(mic, state)
+                            ComposerActionButtons(
+                                state = state,
+                                sendable = sendable,
+                                onSend = onSend,
+                                onStop = onStop,
+                                accent = accent,
+                                accentContent = accentContent,
+                            )
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ComposerActionButtons(
+    state: ComposerState,
+    sendable: Boolean,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+    accent: Color,
+    accentContent: Color,
+) {
+    if (state.replyInComposer) {
+        IconButton(
+            onClick = onSend,
+            enabled = sendable,
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(if (sendable) accent else Color(0xFF2A2A2A)),
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.Send,
+                contentDescription = "Send",
+                tint = if (sendable) accentContent else Color(0xFF616161),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+    if (state.isGenerating) {
+        IconButton(
+            onClick = onStop,
+            modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF422121)),
+        ) {
+            Icon(Icons.Default.Stop, contentDescription = "Stop", tint = Color(0xFFFF5252), modifier = Modifier.size(20.dp))
+        }
+    } else if (!state.replyInComposer) {
+        IconButton(
+            onClick = onSend,
+            enabled = sendable,
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(if (sendable) accent else Color(0xFF2A2A2A)),
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.Send,
+                contentDescription = "Send",
+                tint = if (sendable) accentContent else Color(0xFF616161),
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

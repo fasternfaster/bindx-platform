@@ -188,12 +188,14 @@ fun PersonalizedGreeting(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 24.dp, horizontal = 16.dp),
+            .padding(vertical = 24.dp),
         horizontalAlignment = Alignment.Start,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
         ) {
             Icon(
                 Icons.Default.Hub,
@@ -271,13 +273,15 @@ fun PersonalizedGreeting(
             text = "What would you like to explore privately today?",
             fontSize = 14.sp,
             color = Color(0xFF9E9E9E),
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
 
         Spacer(modifier = Modifier.height(20.dp))
 
         LazyRow(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(vertical = 4.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         ) {
             items(suggestions) { item ->
                 val canClick = enabled && !suggestionClicked

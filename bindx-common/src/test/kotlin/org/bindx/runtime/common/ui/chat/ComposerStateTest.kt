@@ -76,4 +76,55 @@ class ComposerStateTest {
         assertEquals("0s left", ComposerState.remainingLabel(45_000L, 30))
         assertNull(ComposerState.remainingLabel(5_000L, 0))
     }
+
+    @Test
+    fun shouldStackControlsRequiresMultiLineAndMultipleControls() {
+        // Empty or single-line text stays inline
+        assertFalse(ComposerLayout.shouldStackControls("", 1, hasLeading = true, hasMic = true, hasDualAction = false))
+        assertFalse(ComposerLayout.shouldStackControls("hello", 1, hasLeading = true, hasMic = true, hasDualAction = false))
+
+        // Explicit newline stacks when 2+ controls exist
+        assertTrue(ComposerLayout.shouldStackControls("line 1\nline 2", 1, hasLeading = true, hasMic = true, hasDualAction = false))
+
+        // Wrapped 2+ lines stacks when 2+ controls exist
+        assertTrue(ComposerLayout.shouldStackControls("a long wrapped prompt", 2, hasLeading = true, hasMic = true, hasDualAction = false))
+        assertTrue(ComposerLayout.shouldStackControls("a long wrapped prompt", 3, hasLeading = false, hasMic = true, hasDualAction = false))
+
+        // Single-control composer (no leading, no mic, single action) never stacks
+        assertFalse(ComposerLayout.shouldStackControls("line 1\nline 2", 2, hasLeading = false, hasMic = false, hasDualAction = false))
+    }
+
+    @Test
+    fun inlineChromeDpAccountsForActiveSlotsAndPadding() {
+        // Leading (8+8+40) + field (8+32) + thumb (8) + trailing (4 + 2*40 + 10 = 94) = 198
+        assertEquals(
+            198,
+            ComposerLayout.inlineChromeDp(
+                hasLeading = true,
+                hasMic = true,
+                hasDualAction = false,
+                hasScrollThumbPadding = true,
+            ),
+        )
+        // No leading (12+8+0) + field (8+32) + no thumb (0) + trailing (4 + 1*40 + 0 = 44) = 104
+        assertEquals(
+            104,
+            ComposerLayout.inlineChromeDp(
+                hasLeading = false,
+                hasMic = false,
+                hasDualAction = false,
+                hasScrollThumbPadding = false,
+            ),
+        )
+        // Dual action adds 40dp button + 10dp spacing = +50dp over single action
+        assertEquals(
+            248,
+            ComposerLayout.inlineChromeDp(
+                hasLeading = true,
+                hasMic = true,
+                hasDualAction = true,
+                hasScrollThumbPadding = true,
+            ),
+        )
+    }
 }
