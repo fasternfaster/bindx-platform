@@ -622,7 +622,7 @@ fun ModelDetailsScreen(
                         ) {
                             Icon(imageVector = Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Tune in Hub", fontSize = 12.sp, maxLines = 1)
+                            Text("Tune in BindX", fontSize = 12.sp, maxLines = 1)
                         }
                     }
                 }

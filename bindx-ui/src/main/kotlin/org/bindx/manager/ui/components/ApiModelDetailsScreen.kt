@@ -72,7 +72,7 @@ private fun isCommercialProviderUrl(rawUrl: String): Boolean {
  * - Capabilities & Modalities: Full Modality Flow Graphic ([Inputs] -> [Model Task] -> [Outputs])
  * - Verified Benchmarks Section: Collapsible benchmark metrics if available
  * - Readme / Model Card Section: Markdown renderer using CommonMarkdownRenderer if available
- * - Action buttons: Test in Playground, Tune in Hub, and Remove model
+ * - Action buttons: Test in Playground, Tune in BindX, and Remove model
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -500,7 +500,7 @@ fun ApiModelDetailsScreen(
                 ) {
                     Icon(imageVector = Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Tune in Hub", fontSize = 12.sp, maxLines = 1)
+                    Text("Tune in BindX", fontSize = 12.sp, maxLines = 1)
                 }
 
                 IconButton(

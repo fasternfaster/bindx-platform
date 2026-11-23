@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -31,6 +32,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -166,9 +168,9 @@ fun assessSpokeContextBudget(
 
 /**
  * Wide, tall Context Capacity modal for Spoke Chat (`ENG-16.3.5`).
- * Shows live usage and compression action at the top; collapsible "Adjust context" starts collapsed
- * and exposes RAM impact, exact + 512-step ceiling/cap controls, and Grow-To-Ceiling for on-device
- * text/vision models.
+ * Shows live usage, compression action, and a BindX tuning deep link at the top; collapsible
+ * "Adjust context" starts collapsed and exposes RAM impact, exact + 512-step ceiling/cap controls,
+ * and Grow-To-Ceiling for on-device text/vision models.
  */
 @Composable
 fun SpokeContextCapacityDialog(
@@ -182,6 +184,7 @@ fun SpokeContextCapacityDialog(
     onCompressContext: (() -> Unit)?,
     onSaveTuning: (contextTokens: Int, growToCeiling: Boolean) -> Unit,
     onDismiss: () -> Unit,
+    onTuneInBindX: (() -> Unit)? = null,
     breakdown: ContextTokenBreakdown? = null,
 ) {
     val state = buildContextCapacityDisplayState(
@@ -330,6 +333,30 @@ fun SpokeContextCapacityDialog(
                         Icon(Icons.Default.Compress, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Compress Context Now", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                if (onTuneInBindX != null) {
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onTuneInBindX()
+                        },
+                        border = BorderStroke(1.dp, Color(0xFF4FC3F7).copy(alpha = 0.55f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(
+                            Icons.Default.Tune,
+                            contentDescription = null,
+                            tint = Color(0xFF80D8FF),
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            "Tune in BindX",
+                            color = Color(0xFF80D8FF),
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
 

@@ -1197,6 +1197,9 @@ fun ChatScreen(
                         onCompressContext = { viewModel.compressActiveContext() },
                         onSaveTuning = { ctx, grow -> viewModel.saveContextCapacity(ctx, grow) },
                         onDismiss = { viewModel.dismissContextCapacityDialog() },
+                        onTuneInBindX = textModel?.takeIf { it.id.isNotBlank() }?.let { model ->
+                            { BindXClient.openModelTuning(context, model.id) }
+                        },
                         breakdown = viewModel.contextBreakdown(),
                     )
                 }
