@@ -60,3 +60,16 @@ Use these 5 images to benchmark single-pass baseline downscaling vs. Sprint 38 T
 | `04_wide_scene_small_sign_4k.png` | Baseline (single-pass) | | | | | |
 | `04_wide_scene_small_sign_4k.png` | Task 10 (`VIS-05.2`) | | | | | |
 | `05_control_simple_shapes.png` | Baseline / Task 10 | | | | | |
+
+## Device Benchmark Findings (2026-11-22)
+
+Verified on physical hardware (Galaxy S25 Ultra, `scripts/test_vis05_zoom.ps1`) with `gemma-4-E2B-it-Q4_K_M` and `LFM3-VL-2B-Q8_0` across `zoom_image`, `zoom_point`, and `zoom_tile`:
+
+- **User-message scale hint vs. system prompt:** Moving the scale hint (`[image_1: WxH shown at P% scale. If any requested text or small detail is hard to read, DO NOT guess or say it is illegible — call zoom_image ...]`) into the outgoing user turn was required for 2B models to trigger zooming reliably.
+- **`zoom_image` (box zoom, best overall):**
+  - `04_wide_scene_small_sign_4k.png`: **PASS** in 1 round (`4.8s–6.2s` on Gemma 4 E2B; `12.9s` on LFM3-VL, exact text with Unicode hyphen `‑`).
+  - `05_control_simple_shapes.png`: **PASS** single-pass in `2.1s–2.2s` with `0` zoom rounds on both models.
+  - `01_code_grid_4k.png`: Gemma 4 E2B extracted `5/8` exact codes in 1 round (`10.5s`) and read 13px `D5-13-L2H7` when the crop landed tightly on the cell.
+- **`zoom_point` (center-point zoom):** Fastest targeted zoom on `04_wide_scene_small_sign_4k.png` (`4.6s`, 1 round, `B-14` / `583-917`), though 2B models triggered it less often on `02`/`03`.
+- **`zoom_tile` (named grid zoom):** LFM3-VL chained `zoom_tile` → `pan_image` → `zoom_tile` on `02_dense_receipt_4k.png`, confirming multi-step pan/zoom composition.
+- **Model limitation:** Remaining misses on 13px/14px dense text (`01`–`03`) occur when 2B models skip a 2nd recursive zoom, wander into non-vision workspace/web tools (LFM3-VL), or miss grid coordinates rather than from the cropping pipeline itself.

@@ -129,10 +129,12 @@ internal fun ToolsSettingsSection(
     val isSearching = trimmedQuery.isNotEmpty()
     var generalExpanded by rememberSaveable { mutableStateOf(false) }
     var memoryExpanded by rememberSaveable { mutableStateOf(false) }
+    var visionExpanded by rememberSaveable { mutableStateOf(false) }
     var workspaceExpanded by rememberSaveable { mutableStateOf(false) }
     var webAccessExpanded by rememberSaveable { mutableStateOf(false) }
     var searchGeneralExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     var searchMemoryExpanded by remember(trimmedQuery) { mutableStateOf(true) }
+    var searchVisionExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     var searchWorkspaceExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     var searchWebAccessExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     var editingFacts by remember { mutableStateOf(false) }
@@ -153,6 +155,7 @@ internal fun ToolsSettingsSection(
 
     val generalTools = remember { SettingsSearch.generalTools() }
     val memoryTools = remember { SettingsSearch.memoryTools() }
+    val visionTools = remember { SettingsSearch.visionTools() }
     val workspaceTools = remember { SettingsSearch.workspaceTools() }
     val webTools = remember { SettingsSearch.webTools() }
     val matches = remember(trimmedQuery, settings, mcpServers, mcpStates) {
@@ -180,7 +183,7 @@ internal fun ToolsSettingsSection(
         editingFacts = true
     }
 
-    val allExpanded = generalExpanded && memoryExpanded && workspaceExpanded && webAccessExpanded
+    val allExpanded = generalExpanded && memoryExpanded && visionExpanded && workspaceExpanded && webAccessExpanded
 
     val totalToolsCost = remember(settings, mcpServers, mcpStates) {
         ToolTokenEstimator.totalEnabledToolsCost(settings, mcpServers, mcpStates)
@@ -273,6 +276,7 @@ internal fun ToolsSettingsSection(
                         val next = !allExpanded
                         generalExpanded = next
                         memoryExpanded = next
+                        visionExpanded = next
                         workspaceExpanded = next
                         webAccessExpanded = next
                     },
@@ -417,6 +421,57 @@ internal fun ToolsSettingsSection(
                         },
                         onShowInfo = showInfo,
                         onEditFacts = if (tool.id == SpokeToolId.REMEMBER) openFactsEditor else null,
+                    )
+                }
+            }
+        }
+
+        val shownVisionTools = if (isSearching) matches.visionTools else visionTools
+        if (!isSearching || matches.visionAny) {
+            val visionOnCount = visionTools.count { SpokeTools.enabled(settings, it.id) }
+            val visionCost = remember(settings, visionTools) {
+                ToolTokenEstimator.sectionEnabledCost(settings, visionTools)
+            }
+            CollapsibleSettingsSection(
+                title = "Vision",
+                expanded = if (isSearching) searchVisionExpanded else visionExpanded,
+                onToggle = {
+                    if (isSearching) {
+                        searchVisionExpanded = !searchVisionExpanded
+                    } else {
+                        visionExpanded = !visionExpanded
+                    }
+                },
+                summary = "$visionOnCount/${visionTools.size} on",
+                costSummary = ToolTokenEstimator.formatSectionCost(visionCost),
+                onInfo = {
+                    showInfo(
+                        "Vision tools",
+                        "Tools for inspecting attached pictures at higher detail, asking a separate vision model, or generating images.",
+                        null,
+                    )
+                },
+            ) {
+                shownVisionTools.forEach { tool ->
+                    CatalogToolRow(
+                        tool = tool,
+                        mode = SpokeTools.savedMode(settings, tool.id),
+                        showThreeState = hasWebApiEndpoints,
+                        enabled = toolsSupported,
+                        indent = false,
+                        settings = settings,
+                        toolsSupported = toolsSupported,
+                        modelLoaded = modelLoaded,
+                        contextTokens = contextTokens,
+                        localModel = localModel,
+                        factsInPrompt = factsInPrompt,
+                        pictures = pictures,
+                        documentsInChat = documentsInChat,
+                        searchCaption = if (isSearching) SettingsSearch.toolSearchCaption(tool) else null,
+                        onModeChange = { mode ->
+                            onSettingsChange(SpokeTools.withMode(settings, tool.id, mode))
+                        },
+                        onShowInfo = showInfo,
                     )
                 }
             }

@@ -426,11 +426,17 @@ class LiteRtLlmEngine(
         system: String?,
         callback: TokenListener,
         maxTokens: Int = 0,
+        images: List<VisionImage> = emptyList(),
     ): Boolean {
         val engine = activeEngine ?: throw InferenceException("LiteRtLlmEngine is not ready: activeEngine is null.")
         val config = activeConfig ?: EngineConfig()
-        pendingTurnImageCount = 0
-        pendingTurnImageTokens = 0
+        val imagesJpeg = if (images.isNotEmpty()) jpegsOf(images) else emptyList()
+        pendingTurnImageCount = imagesJpeg.size
+        pendingTurnImageTokens = if (images.isNotEmpty()) {
+            LiteRtVisionAccounting.estimateVisionTokens(images.map { it.width to it.height })
+        } else {
+            0
+        }
         val plan = try {
             LiteRtTranscript.plan(messagesJson, toolsJson, system)
         } catch (t: Throwable) {
@@ -438,8 +444,25 @@ class LiteRtLlmEngine(
         }
         dropSessions()
         val providers = plan.toolSpecs.map { schemaTool(it.descriptionJson) }
-        val history = plan.history.map { toLitertMessage(it) }
-        val outgoing = toLitertMessage(plan.outgoing)
+        val baseHistory = plan.history.map { toLitertMessage(it) }
+        val (history, outgoing) = if (imagesJpeg.isEmpty()) {
+            baseHistory to toLitertMessage(plan.outgoing)
+        } else {
+            val imageContents = imagesJpeg.map { Content.ImageBytes(it) }
+            when (val out = plan.outgoing) {
+                is LiteRtTranscript.Turn.User -> {
+                    val msg = Message.user(Contents.of(imageContents + Content.Text(out.text.ifBlank { " " })))
+                    baseHistory to msg
+                }
+                is LiteRtTranscript.Turn.Tool -> {
+                    val msg = Message.user(
+                        Contents.of(imageContents + Content.Text("Inspect the zoomed image region(s) above and answer or continue.")),
+                    )
+                    (baseHistory + toLitertMessage(out)) to msg
+                }
+                else -> baseHistory to toLitertMessage(out)
+            }
+        }
         fun open(topKOverride: Int?) = createConversationWithConfig(
             engine,
             config,

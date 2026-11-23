@@ -57,6 +57,14 @@ internal object SettingsSearch {
         SpokeToolId.FORGET,
     )
 
+    val VISION_TOOL_IDS = setOf(
+        SpokeToolId.ZOOM_IMAGE,
+        SpokeToolId.ZOOM_POINT,
+        SpokeToolId.ZOOM_TILE,
+        SpokeToolId.ASK_PICTURE,
+        SpokeToolId.GENERATE_IMAGE,
+    )
+
     data class DisplayMatches(
         val showMetrics: Boolean,
         val backgroundAnimations: Boolean,
@@ -113,6 +121,7 @@ internal object SettingsSearch {
         val generalTools: List<SpokeTool>,
         val documents: Boolean,
         val memoryTools: List<SpokeTool>,
+        val visionTools: List<SpokeTool>,
         val workspaceFolder: Boolean,
         val workspaceTools: List<SpokeTool>,
         val webAccessGate: Boolean,
@@ -127,6 +136,9 @@ internal object SettingsSearch {
         val memoryAny: Boolean
             get() = memoryTools.isNotEmpty()
 
+        val visionAny: Boolean
+            get() = visionTools.isNotEmpty()
+
         val workspaceAny: Boolean
             get() = workspaceFolder || workspaceTools.isNotEmpty()
 
@@ -134,7 +146,7 @@ internal object SettingsSearch {
             get() = webAccessGate || webTools.isNotEmpty()
 
         val hasBuiltInMatches: Boolean
-            get() = master || maxRounds || generalAny || memoryAny || workspaceAny || webAny
+            get() = master || maxRounds || generalAny || memoryAny || visionAny || workspaceAny || webAny
 
         val showMcpSection: Boolean
             get() = mcpServers.isNotEmpty() || (mcpSectionHeaderMatched && allMcpServersEmpty)
@@ -148,6 +160,7 @@ internal object SettingsSearch {
                 generalTools.size +
                 (if (documents) 1 else 0) +
                 memoryTools.size +
+                visionTools.size +
                 (if (workspaceFolder) 1 else 0) +
                 workspaceTools.size +
                 (if (webAccessGate) 1 else 0) +
@@ -204,10 +217,17 @@ internal object SettingsSearch {
     }
 
     fun generalTools(): List<SpokeTool> = SpokeTools.CATALOG.filter {
-        !it.leavesPhone && !it.needsWorkspace && !it.documentReader && it.inSettings && it.id !in MEMORY_TOOL_IDS
+        !it.leavesPhone &&
+            !it.needsWorkspace &&
+            !it.documentReader &&
+            it.inSettings &&
+            it.id !in MEMORY_TOOL_IDS &&
+            it.id !in VISION_TOOL_IDS
     }
 
     fun memoryTools(): List<SpokeTool> = SpokeTools.CATALOG.filter { it.id in MEMORY_TOOL_IDS }
+
+    fun visionTools(): List<SpokeTool> = SpokeTools.CATALOG.filter { it.id in VISION_TOOL_IDS && it.inSettings }
 
     fun workspaceTools(): List<SpokeTool> = SpokeTools.CATALOG.filter { it.needsWorkspace }
 
@@ -216,6 +236,9 @@ internal object SettingsSearch {
     private fun bundledFollowers(id: SpokeToolId): List<SpokeTool> = when (id) {
         SpokeToolId.OPEN_PAGE -> listOf(SpokeTools.SEARCH_PAGE, SpokeTools.READ_PAGE)
         SpokeToolId.VIEW_PAGE -> listOf(SpokeTools.SCROLL_PAGE, SpokeTools.CLICK_PAGE, SpokeTools.TYPE_PAGE)
+        SpokeToolId.ZOOM_IMAGE -> listOf(SpokeTools.PAN_IMAGE)
+        SpokeToolId.ZOOM_POINT -> listOf(SpokeTools.PAN_IMAGE)
+        SpokeToolId.ZOOM_TILE -> listOf(SpokeTools.PAN_IMAGE)
         else -> emptyList()
     }
 
@@ -401,11 +424,13 @@ internal object SettingsSearch {
     ): ToolsMatches {
         val generalCatalog = generalTools()
         val memoryCatalog = memoryTools()
+        val visionCatalog = visionTools()
         val workspaceCatalog = workspaceTools()
         val webCatalog = webTools()
 
         val generalSection = matches(query, "General")
         val memorySection = matches(query, "Memory")
+        val visionSection = matches(query, "Vision")
         val workspaceSection = matches(query, "Workspace")
         val webSection = matches(query, "Web Access")
         val workspacePath = SafWorkspace.folderPath(settings.workspaceUri).ifBlank { settings.workspaceName }
@@ -423,6 +448,11 @@ internal object SettingsSearch {
                 memoryCatalog
             } else {
                 memoryCatalog.filter { matchesBuiltInTool(query, it) }
+            },
+            visionTools = if (visionSection) {
+                visionCatalog
+            } else {
+                visionCatalog.filter { matchesBuiltInTool(query, it) }
             },
             workspaceFolder = workspaceSection || matches(
                 query,

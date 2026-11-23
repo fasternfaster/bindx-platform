@@ -96,6 +96,9 @@ internal fun InferenceStream.applyUnsuccessfulTurn() {
         }
         setGenerating(false)
         onDisplayRefresh()
+        if (nativeFrames.isNotEmpty()) {
+            android.util.Log.w("SpokeChat", "TEST_VISION_TURN_ERROR code=$lastErrorCode msg=$lastErrorMessage")
+        }
         if (lastErrorMessage.isNotBlank()) {
             onInferenceFailed?.invoke(lastErrorCode, lastErrorMessage)
         }

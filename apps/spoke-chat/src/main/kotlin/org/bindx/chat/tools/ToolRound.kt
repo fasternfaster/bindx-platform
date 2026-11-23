@@ -1,5 +1,6 @@
 package org.bindx.chat.tools
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -24,13 +25,17 @@ data class ToolRound(
     /** True when [loadMs] is time to the first token and the row says TTFT. */
     val apiTimings: Boolean = false,
     val imageUri: String = "",
-    /** True when this round's [imageUri] should be attached as a vision frame on the next pass. */
+    val imageUris: List<String> = emptyList(),
+    /** True when this round's [imageUri] / [imageUris] should be attached as vision frame(s) on the next pass. */
     val attachImageToModel: Boolean = false,
     /** Snapshot for a Remember or Forget undo chip. Empty when this call has nothing to undo. */
     val memoryUndo: String = "",
     /** Optional UI-only inspection image (e.g. click target marked with a red X). */
     val debugImageUri: String = "",
 ) {
+    fun effectiveImageUris(): List<String> =
+        imageUris.ifEmpty { listOfNotNull(imageUri.takeIf { it.isNotBlank() }) }
+
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
         .put("name", name)
@@ -47,6 +52,9 @@ data class ToolRound(
         .put("loadMs", loadMs)
         .put("apiTimings", apiTimings)
         .put("imageUri", imageUri)
+        .apply {
+            if (imageUris.isNotEmpty()) put("imageUris", JSONArray(imageUris))
+        }
         .put("memoryUndo", memoryUndo)
         .put("debugImageUri", debugImageUri)
 
@@ -67,6 +75,9 @@ data class ToolRound(
             loadMs = obj.optLong("loadMs", 0L),
             apiTimings = obj.optBoolean("apiTimings", false),
             imageUri = obj.optString("imageUri"),
+            imageUris = obj.optJSONArray("imageUris")?.let { arr ->
+                List(arr.length()) { i -> arr.optString(i) }.filter { it.isNotBlank() }
+            } ?: emptyList(),
             memoryUndo = obj.optString("memoryUndo"),
             debugImageUri = obj.optString("debugImageUri"),
         )

@@ -562,6 +562,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                                                 clipboard = AndroidClipboard(context),
                                                                 location = AndroidLocation(context),
                                                                 pageViewer = pageViewer,
+                                                                visionZoom = stream.visionZoomSession,
                                                             ),
                                                         )
                                                     }
@@ -613,6 +614,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                 loadMs = roundLoadMs,
                                 apiTimings = roundApiTimings,
                                 imageUri = outcome.imageUri,
+                                imageUris = outcome.effectiveImageUris(),
                                 attachImageToModel = outcome.attachImageToModel,
                                 memoryUndo = outcome.memoryUndo,
                                 debugImageUri = outcome.debugImageUri,
@@ -631,6 +633,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                 )
                             }
                             stream.onDisplayRefresh()
+                            stream.refreshVisionTools(client)
                             executed++
                             // One more generation writes the answer. It does not count as a tool round.
                             answerOnly = stream.maxToolRounds > SpokeTools.UNLIMITED_ROUNDS &&

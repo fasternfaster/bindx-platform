@@ -15,6 +15,7 @@ import org.bindx.chat.data.LiveContextGauge
 import org.bindx.chat.data.MessageNode
 import org.bindx.chat.data.VocabCounts
 import org.bindx.chat.engine.ConversationEngine
+import org.bindx.chat.tools.AndroidImageCropper
 import org.bindx.chat.tools.ApiOnlyToolsPrompt
 import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.ChatToolTranscript
@@ -28,6 +29,7 @@ import org.bindx.chat.tools.SpokeTool
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolLoop
 import org.bindx.chat.tools.ToolSupport
+import org.bindx.chat.tools.VisionZoomSession
 import org.bindx.chat.tools.mcp.McpServerConfig
 import org.bindx.chat.tools.mcp.McpServerState
 import org.bindx.chat.ui.components.ImagePanelDetails
@@ -133,6 +135,24 @@ internal class InferenceStream(
     var apiOnlyToolsNote: String = ""
     var maxToolRounds: Int = SpokeTools.DEFAULT_MAX_ROUNDS
     var pendingToolCallsJson: String = ""
+    val visionZoomSession: VisionZoomSession? =
+        if (nativeFrames.isNotEmpty() && turn.nativeFrameMetas.isNotEmpty()) {
+            VisionZoomSession(
+                sources = turn.nativeFrameMetas,
+                cropper = AndroidImageCropper(
+                    context = context,
+                    maxEdge = chosenModel?.maxImageEdge?.takeIf { it > 0 } ?: org.bindx.chat.frame.RgbaFrame.MAX_PATCH_EDGE,
+                    softTokenBudget = softTokenBudgetFor(chosenModel),
+                ),
+            )
+        } else {
+            null
+        }
+    private var lastPictures: PictureAvailability = PictureAvailability()
+    private var lastSkills: List<SpokeSkill> = emptyList()
+    private var lastMcpTools: List<OfferedTool> = emptyList()
+    private var lastMcpServers: List<McpServerConfig> = emptyList()
+    private var lastMcpStates: Map<String, McpServerState> = emptyMap()
 
     /** The pass after the last allowed tool call. Schemas stay off, and a blank reply is filled in. */
     var answerOnly: Boolean = false
@@ -194,13 +214,18 @@ internal class InferenceStream(
         mcpServers: List<McpServerConfig> = emptyList(),
         mcpStates: Map<String, McpServerState> = emptyMap(),
     ) {
+        lastPictures = pictures
+        lastSkills = skills
+        lastMcpTools = mcpTools
+        lastMcpServers = mcpServers
+        lastMcpStates = mcpStates
         val prefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
         val settings = SpokeTools.read(prefs)
         maxToolRounds = settings.maxRounds
         val model = chosenModel
         val isLocalModel = model?.isCloud != true
         val masterActive = SpokeTools.isMasterActive(settings, isLocalModel)
-        if (!masterActive || isImageGen || nativeFrames.isNotEmpty() || requestAudio.isNotEmpty()) {
+        if (!masterActive || isImageGen || requestAudio.isNotEmpty()) {
             offeredTools = emptyList()
         } else {
             val resident = if (model == null || model.isCloud || !ToolSupport.isGguf(model)) {
@@ -218,11 +243,15 @@ internal class InferenceStream(
                 masterEnabled = masterActive && SpokeSkills.readMasterMode(prefs).isActive(isLocalModel),
                 localModel = isLocalModel,
             )
+            val effectivePictures = pictures.copy(
+                hasDownscaledImage = visionZoomSession?.hasDownscaledImages() == true,
+                hasZoomedView = visionZoomSession?.hasZoomedViews() == true,
+            )
             offeredTools = ToolSupport.toolsForTurn(
                 model,
                 settings,
                 resident,
-                pictures,
+                effectivePictures,
                 factsInPrompt,
                 documentsInChat,
                 extraTools = skillTools + mcpTools,
@@ -246,6 +275,11 @@ internal class InferenceStream(
         }
     }
 
+    fun refreshVisionTools(client: BindXClient) {
+        if (visionZoomSession == null) return
+        configureTools(client, lastPictures, lastSkills, lastMcpTools, lastMcpServers, lastMcpStates)
+    }
+
     private fun documentStore() = DocumentStore(context.filesDir)
 
     /** Closes the visible turn once. A tool round leaves it open until the loop stops. */
@@ -263,6 +297,11 @@ internal class InferenceStream(
         aiNode.isError = false
         setGenerating(false)
         onDisplayRefresh()
+        if (nativeFrames.isNotEmpty()) {
+            val toolsUsed = aiNode.toolRounds.joinToString(",") { it.name }
+            val preview = textBuffer.toString().replace('\n', ' ').trim()
+            Log.i("SpokeChat", "TEST_VISION_TURN_DONE rounds=${aiNode.toolRounds.size} tools=$toolsUsed answer=$preview")
+        }
         onInferenceCompleted(aiNode, textBuffer.toString())
     }
 
@@ -296,17 +335,23 @@ internal class InferenceStream(
                 withFacts
             }
         }
-        val modelSystem = if (!isImageGen && apiOnlyToolsNote.isNotBlank()) {
-            val trimmed = baseModelSystem.trim()
-            if (trimmed.isEmpty()) apiOnlyToolsNote else "$trimmed\n$apiOnlyToolsNote"
+        val hasZoomBox = offeredTools.any { it.functionName == SpokeTools.ZOOM_IMAGE.functionName }
+        val hasZoomPoint = offeredTools.any { it.functionName == SpokeTools.ZOOM_POINT.functionName }
+        val hasZoomTile = offeredTools.any { it.functionName == SpokeTools.ZOOM_TILE.functionName }
+        val zoomHint = if (!isImageGen && visionZoomSession != null && (hasZoomBox || hasZoomPoint || hasZoomTile)) {
+            visionZoomSession.overviewHint(hasZoomBox = hasZoomBox, hasZoomPoint = hasZoomPoint, hasZoomTile = hasZoomTile)
         } else {
-            baseModelSystem
+            ""
         }
+        val modelSystem = listOf(baseModelSystem.trim(), if (!isImageGen) apiOnlyToolsNote.trim() else "")
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
         val effectiveSystemPrompt = if (isImageGen) {
             null
         } else {
             modelSystem.takeIf { it.isNotBlank() }
         }
+        val userTurnPrompt = if (zoomHint.isNotBlank()) "$prompt\n$zoomHint" else prompt
         val library = documentStore()
         val contextTokens = chosenModel?.contextWindow ?: 0
         val pasteConverted = offeredTools.none { (it as? SpokeTool)?.documentReader == true }
@@ -314,7 +359,7 @@ internal class InferenceStream(
             answerOnly -> ChatToolTranscript.messagesJson(
                 conversationTree,
                 aiNode.id,
-                prompt,
+                userTurnPrompt,
                 modelSystem,
                 ToolLoop.ANSWER_ONLY_LINE,
                 clockEnabled,
@@ -328,7 +373,7 @@ internal class InferenceStream(
             else -> ChatToolTranscript.messagesJson(
                 conversationTree,
                 aiNode.id,
-                prompt,
+                userTurnPrompt,
                 modelSystem,
                 clockEnabled = clockEnabled,
                 documents = library,
@@ -390,29 +435,33 @@ internal class InferenceStream(
             // not add the session's stored rows, which also hold discarded and regenerated turns.
             historyInPrompt = true,
         )
-        val toolImageRound = if (videoFrames == null && nativeFrames.isEmpty()) {
-            aiNode.toolRounds.lastOrNull()?.takeIf { it.attachImageToModel && it.imageUri.isNotBlank() }
+        val toolImageRound = if (videoFrames == null) {
+            aiNode.toolRounds.lastOrNull()?.takeIf { it.attachImageToModel && it.effectiveImageUris().isNotEmpty() }
         } else {
             null
         }
-        if (videoFrames != null || nativeFrames.isNotEmpty() || toolImageRound != null || requestAudio.isNotEmpty()) {
+        val attachOverview = nativeFrames.isNotEmpty() && aiNode.toolRounds.isEmpty() && toolImageRound == null
+        if (videoFrames != null || attachOverview || toolImageRound != null || requestAudio.isNotEmpty()) {
             request = withContext(Dispatchers.IO) {
                 var req = request
                 if (videoFrames != null) {
                     req = FrameMemoryHelper.attachVideoFrames(req, videoFrames)
-                } else if (nativeFrames.isNotEmpty()) {
+                } else if (toolImageRound != null) {
+                    val maxEdge = chosenModel?.maxImageEdge?.takeIf { it > 0 } ?: org.bindx.chat.frame.RgbaFrame.MAX_PATCH_EDGE
+                    val budget = softTokenBudgetFor(chosenModel)
+                    val frames = toolImageRound.effectiveImageUris().map { uri ->
+                        org.bindx.chat.frame.ImageFrameLoader.load(
+                            context,
+                            android.net.Uri.parse(uri),
+                            maxEdge,
+                            budget,
+                        ).toFrameInput()
+                    }
+                    req = FrameMemoryHelper.attachFrames(req, frames)
+                } else if (attachOverview) {
                     // One request carries every picture, in order. streamEvents closes the regions when
                     // the call returns, so each attempt attaches again.
                     req = FrameMemoryHelper.attachFrames(req, nativeFrames.map { it.toFrameInput() })
-                } else if (toolImageRound != null) {
-                    val maxEdge = chosenModel?.maxImageEdge?.takeIf { it > 0 } ?: org.bindx.chat.frame.RgbaFrame.MAX_PATCH_EDGE
-                    val frame = org.bindx.chat.frame.ImageFrameLoader.load(
-                        context,
-                        android.net.Uri.parse(toolImageRound.imageUri),
-                        maxEdge,
-                        softTokenBudgetFor(chosenModel),
-                    )
-                    req = FrameMemoryHelper.attachFrames(req, listOf(frame.toFrameInput()))
                 }
                 if (requestAudio.isNotEmpty()) {
                     // Beside the prompt and any pictures; replaces neither. Closed with the frames.

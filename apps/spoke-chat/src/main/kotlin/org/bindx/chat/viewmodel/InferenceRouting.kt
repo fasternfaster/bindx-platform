@@ -14,6 +14,7 @@ import org.bindx.chat.data.MessageNode
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.TextModelPick
 import org.bindx.chat.frame.ImageFrameLoader
+import org.bindx.chat.tools.SourceImageInfo
 import org.bindx.chat.frame.RgbaFrame
 import org.bindx.chat.frame.RgbaImage
 import org.bindx.chat.routing.ImageGenTurn
@@ -50,6 +51,7 @@ internal class RoutedTurn(
     val describePromptTokens: Int,
     val describeCompletionTokens: Int,
     val nativeFrames: List<RgbaImage>,
+    val nativeFrameMetas: List<SourceImageInfo> = emptyList(),
     val videoFrames: List<FrameMemoryHelper.FrameInput>?,
     val requestAudio: List<AudioMemoryHelper.AudioInput>,
     val speechInHeading: String?,
@@ -209,6 +211,7 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
     }
 
     // NATIVE: load every picture now, so a bad file or a blown budget fails before any request.
+    val nativeFrameMetas = mutableListOf<SourceImageInfo>()
     val nativeFrames: List<RgbaImage> = if (photoPath == ConversationEngine.PhotoPath.NATIVE) {
         val maxEdge = chosenTextModel?.maxImageEdge?.takeIf { it > 0 } ?: RgbaFrame.MAX_PATCH_EDGE
         val loaded = mutableListOf<RgbaImage>()
@@ -223,9 +226,19 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
             setGenerating(false)
             return null
         }
+        val budget = softTokenBudgetFor(chosenTextModel)
         for ((index, uri) in branchImageUris.withIndex()) {
             try {
-                loaded += loadFrame(uri, maxEdge, softTokenBudgetFor(chosenTextModel))
+                val meta = loadFrameWithMeta(uri, maxEdge, budget)
+                loaded += meta.image
+                nativeFrameMetas += SourceImageInfo(
+                    id = "image_${index + 1}",
+                    uri = uri,
+                    origWidth = meta.sourceWidth,
+                    origHeight = meta.sourceHeight,
+                    sentWidth = meta.image.width,
+                    sentHeight = meta.image.height,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -430,6 +443,7 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
         describePromptTokens = describePromptTokens,
         describeCompletionTokens = describeCompletionTokens,
         nativeFrames = nativeFrames,
+        nativeFrameMetas = nativeFrameMetas,
         videoFrames = videoFrames,
         requestAudio = requestAudio,
         speechInHeading = speechInHeading,
@@ -458,6 +472,14 @@ internal fun softTokenBudgetFor(model: ModelOption?): Int? =
     } else {
         null
     }
+
+private suspend fun InferenceCoordinator.loadFrameWithMeta(
+    uri: String,
+    maxEdge: Int = RgbaFrame.MAX_PATCH_EDGE,
+    softTokenBudget: Int? = null,
+) = withContext(Dispatchers.IO) {
+    ImageFrameLoader.loadWithMeta(context, Uri.parse(uri), maxEdge, softTokenBudget)
+}
 
 private suspend fun InferenceCoordinator.loadFrame(
     uri: String,

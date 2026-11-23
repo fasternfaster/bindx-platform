@@ -108,6 +108,40 @@ class MainActivity : ComponentActivity() {
                         }
                         viewModel.postAssistantSpeech(text, userPrompt, voice)
                     }
+
+                    "org.bindx.chat.TEST_VISION_TURN" -> {
+                        val imagePath = intent.getStringExtra("image_path").orEmpty()
+                        val prompt = intent.getStringExtra("prompt").orEmpty()
+                        val newChat = intent.getBooleanExtra("new_chat", true)
+                        if (intent.hasExtra("zoom_image") || intent.hasExtra("zoom_point") || intent.hasExtra("zoom_tile")) {
+                            val cur = viewModel.toolSettings
+                            val zoomBox = if (intent.hasExtra("zoom_image")) {
+                                intent.getBooleanExtra("zoom_image", cur.zoomImage)
+                            } else {
+                                cur.zoomImage
+                            }
+                            val zoomPoint = if (intent.hasExtra("zoom_point")) {
+                                intent.getBooleanExtra("zoom_point", cur.zoomPoint)
+                            } else {
+                                cur.zoomPoint
+                            }
+                            val zoomTile = if (intent.hasExtra("zoom_tile")) {
+                                intent.getBooleanExtra("zoom_tile", cur.zoomTile)
+                            } else {
+                                cur.zoomTile
+                            }
+                            viewModel.updateToolSettings(
+                                cur.copy(
+                                    master = if (zoomBox || zoomPoint || zoomTile) true else cur.master,
+                                    zoomImage = zoomBox,
+                                    zoomPoint = zoomPoint,
+                                    zoomTile = zoomTile,
+                                ),
+                            )
+                        }
+                        Log.i("SpokeChat", "Received TEST_VISION_TURN path=$imagePath newChat=$newChat")
+                        viewModel.testVisionTurn(imagePath, prompt, newChat)
+                    }
                 }
             }
         }
@@ -172,6 +206,7 @@ class MainActivity : ComponentActivity() {
                 addAction("org.bindx.chat.TEST_SPEECH_IN_FIXTURE")
                 addAction("org.bindx.chat.TEST_VOICE_CAPTURE")
                 addAction("org.bindx.chat.TEST_TTS_SPEAK")
+                addAction("org.bindx.chat.TEST_VISION_TURN")
             }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.registerReceiver(this, testVoiceReceiver, filter, ContextCompat.RECEIVER_EXPORTED)

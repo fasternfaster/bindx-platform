@@ -41,6 +41,7 @@
     // bitmap and reads each as an image or audio by its own type.
     std::unique_ptr<VideoFeed> video_feed;  // declared first: outlives the lazy bitmap that points at it
     std::vector<mtmd::bitmap_ptr> frame_bitmaps;
+    std::string media_lead;
     const bool has_images = jframes != nullptr && env->GetArrayLength(jframes) > 0;
     const bool is_video = has_images && jframes_are_video == JNI_TRUE;
     const bool has_audio = jaudio_clips != nullptr && env->GetArrayLength(jaudio_clips) > 0;
@@ -60,19 +61,20 @@
         }
         // A caller that placed its own markers must place exactly one per image and clip. Otherwise every
         // image, then every clip, goes in front of the text, in the order the user attached them.
+        const bool label = frame_bitmaps.size() > 1;
+        std::string lead;
+        for (size_t i = 0; i < image_count; ++i) {
+            if (label) lead += is_video ? std::string("Video: ") : "Image " + std::to_string(i + 1) + ": ";
+            lead += marker;
+            if (label) lead += "\n";
+        }
+        for (size_t i = 0; i < audio_count; ++i) {
+            if (label) lead += "Audio " + std::to_string(i + 1) + ": ";
+            lead += marker;
+            if (label) lead += "\n";
+        }
+        media_lead = lead;
         if (count_marker(source, marker) == 0) {
-            const bool label = frame_bitmaps.size() > 1;
-            std::string lead;
-            for (size_t i = 0; i < image_count; ++i) {
-                if (label) lead += is_video ? std::string("Video: ") : "Image " + std::to_string(i + 1) + ": ";
-                lead += marker;
-                if (label) lead += "\n";
-            }
-            for (size_t i = 0; i < audio_count; ++i) {
-                if (label) lead += "Audio " + std::to_string(i + 1) + ": ";
-                lead += marker;
-                if (label) lead += "\n";
-            }
             // A leading "System: ...\n\n" block (EnginePrompt.join) must stay first, or fill_chat_messages
             // no longer sees it and the system prompt is read as user text after the media.
             size_t insert_at = 0;
@@ -148,7 +150,7 @@
         __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_WARM chars=%zu", formatted_prompt.size());
     }
     if (should_apply) {
-        FormattedPrompt formatted = format_with_template(source, max_thought_tokens, messages_json, tools_json, tts_line);
+        FormattedPrompt formatted = format_with_template(source, max_thought_tokens, messages_json, tools_json, tts_line, media_lead);
         if (formatted.text.empty()) {
             __android_log_print(ANDROID_LOG_ERROR, TAG, "Chat template failed");
             return JNI_FALSE;

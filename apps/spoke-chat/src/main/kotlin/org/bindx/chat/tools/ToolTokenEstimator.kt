@@ -73,6 +73,18 @@ internal object ToolTokenEstimator {
                 SpokeToolId.CLICK_PAGE,
                 SpokeToolId.TYPE_PAGE,
             )
+            SpokeToolId.ZOOM_IMAGE -> listOf(
+                SpokeToolId.ZOOM_IMAGE,
+                SpokeToolId.PAN_IMAGE,
+            )
+            SpokeToolId.ZOOM_POINT -> listOf(
+                SpokeToolId.ZOOM_POINT,
+                SpokeToolId.PAN_IMAGE,
+            )
+            SpokeToolId.ZOOM_TILE -> listOf(
+                SpokeToolId.ZOOM_TILE,
+                SpokeToolId.PAN_IMAGE,
+            )
             else -> listOf(id)
         }
         var totalChars = 0

@@ -21,10 +21,13 @@ internal data class ToolRun(
     val text: String,
     val error: Boolean,
     val imageUri: String = "",
+    val imageUris: List<String> = emptyList(),
     val attachImageToModel: Boolean = false,
     val memoryUndo: String = "",
     val debugImageUri: String = "",
 ) {
+    fun effectiveImageUris(): List<String> =
+        imageUris.ifEmpty { listOfNotNull(imageUri.takeIf { it.isNotBlank() }) }
     /**
      * The string the model reads. A failure starts with "Error:" so the next round can recover.
      * The edit recovery sentences and the approval control strings stay exact.
@@ -61,6 +64,7 @@ internal data class ToolTurnContext(
     val clipboard: ClipboardPort = ClipboardPort.NONE,
     val location: LocationPort = LocationPort.NONE,
     val pageViewer: PageViewer? = null,
+    val visionZoom: VisionZoomSession? = null,
 )
 
 /**
@@ -193,6 +197,14 @@ internal object SpokeToolRunner {
                 DocumentTools.read(arguments, context.documents, context.contextTokens)
             SpokeTools.SEARCH_DOCUMENT.functionName ->
                 DocumentTools.search(arguments, context.documents, context.contextTokens)
+            SpokeTools.ZOOM_IMAGE.functionName ->
+                context.visionZoom?.zoom(arguments) ?: ToolRun("No image is available to zoom.", error = true)
+            SpokeTools.ZOOM_POINT.functionName ->
+                context.visionZoom?.zoomPoint(arguments) ?: ToolRun("No image is available to zoom.", error = true)
+            SpokeTools.ZOOM_TILE.functionName ->
+                context.visionZoom?.zoomTile(arguments) ?: ToolRun("No image is available to zoom.", error = true)
+            SpokeTools.PAN_IMAGE.functionName ->
+                context.visionZoom?.pan(arguments) ?: ToolRun("No zoomed view is available to pan.", error = true)
             else -> ToolRun("Unknown tool: $name", error = true)
         }
 

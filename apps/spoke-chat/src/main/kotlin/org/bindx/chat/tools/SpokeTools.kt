@@ -28,6 +28,10 @@ internal enum class SpokeToolId {
     WEB_REQUEST,
     GENERATE_IMAGE,
     ASK_PICTURE,
+    ZOOM_IMAGE,
+    ZOOM_POINT,
+    ZOOM_TILE,
+    PAN_IMAGE,
     RUN_JAVASCRIPT,
     RUN_PYTHON,
     LIST_FOLDER,
@@ -84,6 +88,9 @@ data class SpokeToolSettings(
     val webRequest: Boolean = false,
     val generateImage: Boolean = false,
     val askPicture: Boolean = false,
+    val zoomImage: Boolean = false,
+    val zoomPoint: Boolean = false,
+    val zoomTile: Boolean = false,
     val workspaceUri: String = "",
     val workspaceName: String = "",
     val listFolder: Boolean = false,
@@ -108,6 +115,8 @@ data class PictureAvailability(
     val imageModelInstalled: Boolean = false,
     val centerSeesImages: Boolean = false,
     val visionModelSelected: Boolean = false,
+    val hasDownscaledImage: Boolean = false,
+    val hasZoomedView: Boolean = false,
 )
 
 /** How the loaded model receives one enabled tool. */
@@ -181,6 +190,9 @@ internal object SpokeTools {
     const val KEY_WEB_REQUEST = "tools_web_request"
     const val KEY_GENERATE_IMAGE = "tools_generate_image"
     const val KEY_ASK_PICTURE = "tools_ask_picture"
+    const val KEY_ZOOM_IMAGE = "tools_zoom_image"
+    const val KEY_ZOOM_POINT = "tools_zoom_point"
+    const val KEY_ZOOM_TILE = "tools_zoom_tile"
     const val KEY_WORKSPACE_URI = "tools_workspace_uri"
     const val KEY_WORKSPACE_NAME = "tools_workspace_name"
     const val KEY_LIST_FOLDER = "tools_list_folder"
@@ -542,6 +554,59 @@ internal object SpokeTools {
         defaultEnabled = false,
     )
 
+    val ZOOM_IMAGE = SpokeTool(
+        id = SpokeToolId.ZOOM_IMAGE,
+        title = "Zoom image",
+        functionName = "zoom_image",
+        userDescription = "Crops 1 to 4 rectangular regions from an attached downscaled image (or a previously zoomed view) at higher detail. Also unlocks Pan image once a zoomed view is open.",
+        modelDescription = "Crops 1 to 4 rectangular regions from a downscaled image or zoomed view at higher detail. Coordinates use normalized 0..1000 integers relative to source.",
+        compactSignature = "zoom_image(source, regions)",
+        touches = "Crops regions from an image already in this chat. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"source":{"type":"string","description":"Image or view ID to zoom into, such as image_1 or view_1."},"regions":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"object","properties":{"left":{"type":"integer","description":"Left edge (0=left..1000=right)."},"top":{"type":"integer","description":"Top edge (0=top..1000=bottom)."},"right":{"type":"integer","description":"Right edge (0=left..1000=right)."},"bottom":{"type":"integer","description":"Bottom edge (0=top..1000=bottom)."}},"required":["left","top","right","bottom"]},"description":"1 to 4 normalized 0..1000 bounding boxes ((0,0)=top-left) to inspect."}},"required":["regions"]}""",
+        defaultEnabled = false,
+    )
+
+    val ZOOM_POINT = SpokeTool(
+        id = SpokeToolId.ZOOM_POINT,
+        title = "Zoom point",
+        functionName = "zoom_point",
+        userDescription = "Crops 1 to 4 native-resolution views centered at normalized (x, y) points on an attached image. Easier for small models than estimating 4 box edges. Also unlocks Pan image once a zoomed view is open.",
+        modelDescription = "Crops 1 to 4 views centered at normalized 0..1000 (x, y) points (omit zoom for full native resolution, or pass zoom > 1.0).",
+        compactSignature = "zoom_point(source, points, zoom)",
+        touches = "Crops centered regions from an image already in this chat. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"source":{"type":"string","description":"Image or view ID to zoom into, such as image_1 or view_1."},"points":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"object","properties":{"x":{"type":"integer","description":"Horizontal center (0=left..1000=right)."},"y":{"type":"integer","description":"Vertical center (0=top..1000=bottom)."}},"required":["x","y"]},"description":"1 to 4 normalized 0..1000 center points ((0,0)=top-left) to inspect."},"zoom":{"type":"number","description":"Optional magnification factor > 1.0. Omit for 100% native resolution."}},"required":["points"]}""",
+        defaultEnabled = false,
+    )
+
+    val ZOOM_TILE = SpokeTool(
+        id = SpokeToolId.ZOOM_TILE,
+        title = "Zoom tile",
+        functionName = "zoom_tile",
+        userDescription = "Crops 1 to 4 named grid tiles (3x3, 2x2, 3x1, or 1x3) from an attached image with overlap padding, avoiding coordinate estimation. Also unlocks Pan image once a zoomed view is open.",
+        modelDescription = "Crops 1 to 4 named grid cells from a downscaled image or zoomed view at higher detail without coordinate math. Grids: 3x3 (top_left..bottom_right), 2x2 (top_left..bottom_right), 3x1 (top, middle, bottom), 1x3 (left, middle, right).",
+        compactSignature = "zoom_tile(source, grid, cells)",
+        touches = "Crops named grid regions from an image already in this chat. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"source":{"type":"string","description":"Image or view ID to zoom into, such as image_1 or view_1."},"grid":{"type":"string","enum":["3x3","2x2","3x1","1x3"],"description":"Grid layout. Defaults to 3x3."},"cells":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"string"},"description":"1 to 4 cell names (e.g. center, bottom_right, top_left, bottom)."}},"required":["cells"]}""",
+        defaultEnabled = false,
+    )
+
+    val PAN_IMAGE = SpokeTool(
+        id = SpokeToolId.PAN_IMAGE,
+        title = "Pan image",
+        functionName = "pan_image",
+        userDescription = "Shifts a zoomed image view to an adjacent area at the same zoom level (including diagonals).",
+        modelDescription = "Shifts an existing zoomed view (view_1, view_2, ...) to an adjacent area at the same zoom level with slight overlap.",
+        compactSignature = "pan_image(source, direction)",
+        touches = "Crops an adjacent region from an image already in this chat. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"source":{"type":"string","description":"Zoomed view ID to pan from, such as view_1."},"direction":{"type":"string","enum":["up","down","left","right","up_left","up_right","down_left","down_right"],"description":"Direction to shift the zoomed viewport."}},"required":["source","direction"]}""",
+        defaultEnabled = false,
+        inSettings = false,
+    )
+
     val RUN_JAVASCRIPT = SpokeTool(
         id = SpokeToolId.RUN_JAVASCRIPT,
         title = "JavaScript",
@@ -659,6 +724,10 @@ internal object SpokeTools {
         SEARCH_DOCUMENT,
         GENERATE_IMAGE,
         ASK_PICTURE,
+        ZOOM_IMAGE,
+        ZOOM_POINT,
+        ZOOM_TILE,
+        PAN_IMAGE,
         RUN_JAVASCRIPT,
         RUN_PYTHON,
         LIST_FOLDER,
@@ -773,6 +842,11 @@ internal object SpokeTools {
         SpokeToolId.WEB_REQUEST -> KEY_WEB_REQUEST
         SpokeToolId.GENERATE_IMAGE -> KEY_GENERATE_IMAGE
         SpokeToolId.ASK_PICTURE -> KEY_ASK_PICTURE
+        SpokeToolId.ZOOM_IMAGE,
+        SpokeToolId.PAN_IMAGE,
+        -> KEY_ZOOM_IMAGE
+        SpokeToolId.ZOOM_POINT -> KEY_ZOOM_POINT
+        SpokeToolId.ZOOM_TILE -> KEY_ZOOM_TILE
         SpokeToolId.RUN_JAVASCRIPT -> KEY_RUN_JAVASCRIPT
         SpokeToolId.RUN_PYTHON -> KEY_RUN_PYTHON
         SpokeToolId.LIST_FOLDER -> KEY_LIST_FOLDER
@@ -897,6 +971,9 @@ internal object SpokeTools {
         KEY_WEB_REQUEST -> settings.webRequest
         KEY_GENERATE_IMAGE -> settings.generateImage
         KEY_ASK_PICTURE -> settings.askPicture
+        KEY_ZOOM_IMAGE -> settings.zoomImage
+        KEY_ZOOM_POINT -> settings.zoomPoint
+        KEY_ZOOM_TILE -> settings.zoomTile
         KEY_RUN_JAVASCRIPT -> settings.runJavascript
         KEY_RUN_PYTHON -> settings.runPython
         KEY_LIST_FOLDER -> settings.listFolder
@@ -945,6 +1022,18 @@ internal object SpokeTools {
                 SpokeToolId.GENERATE_IMAGE -> modeActive && pictures.imageModelInstalled
                 SpokeToolId.ASK_PICTURE ->
                     modeActive && !pictures.centerSeesImages && pictures.visionModelSelected
+                SpokeToolId.ZOOM_IMAGE ->
+                    modeActive && pictures.centerSeesImages && pictures.hasDownscaledImage
+                SpokeToolId.ZOOM_POINT ->
+                    modeActive && pictures.centerSeesImages && pictures.hasDownscaledImage
+                SpokeToolId.ZOOM_TILE ->
+                    modeActive && pictures.centerSeesImages && pictures.hasDownscaledImage
+                SpokeToolId.PAN_IMAGE -> {
+                    val zoomActive = modeActive ||
+                        savedMode(settings, SpokeToolId.ZOOM_POINT).isActive(localModel) ||
+                        savedMode(settings, SpokeToolId.ZOOM_TILE).isActive(localModel)
+                    zoomActive && pictures.centerSeesImages && pictures.hasZoomedView
+                }
                 SpokeToolId.VIEW_PAGE,
                 SpokeToolId.SCROLL_PAGE,
                 SpokeToolId.CLICK_PAGE,
@@ -1038,7 +1127,13 @@ internal object SpokeTools {
             documentsInChat,
         ).any { it.id == tool.id }
         if (!included) {
-            if (tool.id == SpokeToolId.GENERATE_IMAGE || tool.id == SpokeToolId.ASK_PICTURE) return null
+            if (tool.id == SpokeToolId.GENERATE_IMAGE ||
+                tool.id == SpokeToolId.ASK_PICTURE ||
+                tool.id == SpokeToolId.ZOOM_IMAGE ||
+                tool.id == SpokeToolId.ZOOM_POINT ||
+                tool.id == SpokeToolId.ZOOM_TILE ||
+                tool.id == SpokeToolId.PAN_IMAGE
+            ) return null
             return SchemaDelivery.OMITTED
         }
         if (tool.functionName in compactNames) return SchemaDelivery.COMPACT
@@ -1133,6 +1228,10 @@ internal object SpokeTools {
         SpokeToolId.WEB_REQUEST -> settings.webRequest
         SpokeToolId.GENERATE_IMAGE -> settings.generateImage
         SpokeToolId.ASK_PICTURE -> settings.askPicture
+        SpokeToolId.ZOOM_IMAGE -> settings.zoomImage
+        SpokeToolId.ZOOM_POINT -> settings.zoomPoint
+        SpokeToolId.ZOOM_TILE -> settings.zoomTile
+        SpokeToolId.PAN_IMAGE -> settings.zoomImage || settings.zoomPoint || settings.zoomTile
         SpokeToolId.RUN_JAVASCRIPT -> settings.runJavascript
         SpokeToolId.RUN_PYTHON -> settings.runPython
         SpokeToolId.LIST_FOLDER -> settings.listFolder
@@ -1167,6 +1266,10 @@ internal object SpokeTools {
         SpokeToolId.WEB_REQUEST -> settings.webAccess && settings.webRequest
         SpokeToolId.GENERATE_IMAGE -> settings.generateImage
         SpokeToolId.ASK_PICTURE -> settings.askPicture
+        SpokeToolId.ZOOM_IMAGE -> settings.zoomImage
+        SpokeToolId.ZOOM_POINT -> settings.zoomPoint
+        SpokeToolId.ZOOM_TILE -> settings.zoomTile
+        SpokeToolId.PAN_IMAGE -> settings.zoomImage || settings.zoomPoint || settings.zoomTile
         SpokeToolId.RUN_JAVASCRIPT -> settings.runJavascript
         SpokeToolId.RUN_PYTHON -> settings.runPython
         SpokeToolId.LIST_FOLDER -> settings.workspaceUri.isNotBlank() && settings.listFolder
@@ -1208,6 +1311,11 @@ internal object SpokeTools {
             SpokeToolId.WEB_REQUEST -> settings.copy(webRequest = enabled)
             SpokeToolId.GENERATE_IMAGE -> settings.copy(generateImage = enabled)
             SpokeToolId.ASK_PICTURE -> settings.copy(askPicture = enabled)
+            SpokeToolId.ZOOM_IMAGE,
+            SpokeToolId.PAN_IMAGE,
+            -> settings.copy(zoomImage = enabled)
+            SpokeToolId.ZOOM_POINT -> settings.copy(zoomPoint = enabled)
+            SpokeToolId.ZOOM_TILE -> settings.copy(zoomTile = enabled)
             SpokeToolId.RUN_JAVASCRIPT -> settings.copy(runJavascript = enabled)
             SpokeToolId.RUN_PYTHON -> settings.copy(runPython = enabled)
             SpokeToolId.LIST_FOLDER -> settings.copy(listFolder = enabled)
@@ -1253,6 +1361,9 @@ internal object SpokeTools {
                 webRequest = on(KEY_WEB_REQUEST),
                 generateImage = on(KEY_GENERATE_IMAGE),
                 askPicture = on(KEY_ASK_PICTURE),
+                zoomImage = on(KEY_ZOOM_IMAGE),
+                zoomPoint = on(KEY_ZOOM_POINT),
+                zoomTile = on(KEY_ZOOM_TILE),
                 workspaceUri = prefs.getString(KEY_WORKSPACE_URI, "").orEmpty(),
                 workspaceName = prefs.getString(KEY_WORKSPACE_NAME, "").orEmpty(),
                 listFolder = on(KEY_LIST_FOLDER),

@@ -389,7 +389,8 @@ static FormattedPrompt format_with_template(
     int max_thought_tokens,
     const std::string& messages_json = "",
     const std::string& tools_json = "",
-    const std::string& system_line = ""
+    const std::string& system_line = "",
+    const std::string& media_lead = ""
 ) {
     FormattedPrompt out;
     if (g_active.templates) {
@@ -404,6 +405,10 @@ static FormattedPrompt format_with_template(
             if (structured) {
                 inputs.messages = common_chat_msgs_parse_oaicompat(common_json::parse(messages_json));
                 prepend_system_line(inputs.messages, system_line);
+                if (!media_lead.empty() && !inputs.messages.empty()) {
+                    auto& last = inputs.messages.back();
+                    last.content = last.content.empty() ? media_lead : (media_lead + last.content);
+                }
                 if (want_tools) {
                     inputs.tools = common_chat_tools_parse_oaicompat(common_json::parse(tools_json));
                     inputs.tool_choice = COMMON_CHAT_TOOL_CHOICE_AUTO;

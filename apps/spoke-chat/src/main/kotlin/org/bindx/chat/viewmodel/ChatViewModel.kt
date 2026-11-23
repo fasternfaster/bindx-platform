@@ -1689,6 +1689,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun injectStreamingSpeechFixture(wavPath: String? = null) = voiceCoordinator.injectStreamingSpeechFixture(wavPath)
     fun injectSpeechInFixture(wavPath: String, modelId: String?) = voiceCoordinator.injectSpeechInFixture(wavPath, modelId)
     fun simulateVoiceTurn(prompt: String) = voiceCoordinator.simulateVoiceTurn(prompt, isHubInstalled)
+
+    fun testVisionTurn(imagePath: String, prompt: String, newChat: Boolean = true) {
+        stopGeneration()
+        if (newChat) startNewChat()
+        viewModelScope.launch {
+            val file = java.io.File(imagePath)
+            if (!file.exists()) {
+                Log.w(TAG, "TEST_VISION_TURN_ERROR code=404 msg=Image not found: $imagePath")
+                return@launch
+            }
+            Log.i(TAG, "TEST_VISION_TURN_START path=$imagePath prompt=${prompt.replace('\n', ' ').take(120)}")
+            withContext(Dispatchers.IO) {
+                attachmentCoordinator.handleImageUri(android.net.Uri.fromFile(file))
+            }
+            sendMessage(prompt)
+        }
+    }
     fun testHubSttTurn(phrase: String) {
         stopGeneration()
         voiceCoordinator.testHubSttTurn(phrase, isHubInstalled, preferredTtsVoice)

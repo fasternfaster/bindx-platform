@@ -44,11 +44,16 @@ internal fun WorkerTextTurn.generateSession(
     if (audio.isNotEmpty()) {
         return generateSpeechIn(sessionId, oneShot, liteRt, llama, prompt, system, spec, images, audio, listener, permissible)
     }
+    val structured = !chatMessagesJson.isNullOrBlank()
     if (images.isNotEmpty() && llama == null) {
         // LiteRT reads the images through its own conversation and keeps no media KV to reuse.
         slots.dropActive()
         liteRt?.dropSessions()
-        return generate(liteRt, null, engine, prompt, system, spec, images, listener, null, null, false, false)
+        return generate(
+            liteRt, null, engine, prompt, system, spec, images, listener, null, null, false, false,
+            if (structured) chatMessagesJson else null,
+            if (structured) toolsJson else null,
+        )
     }
     if (images.isNotEmpty() && llama != null) {
         // The images are in the KV as embeddings after this turn. The slot keeps them, so a follow-up
@@ -61,7 +66,7 @@ internal fun WorkerTextTurn.generateSession(
         } else {
             activateSlot(sessionId, llama, null, permissible, false)
         }
-        val warmUser = if (oneShot) null else warmUserText(prompt, llama, clearTurnsOnMiss = true, mediaKey = mediaKey)
+        val warmUser = if (oneShot || structured) null else warmUserText(prompt, llama, clearTurnsOnMiss = true, mediaKey = mediaKey)
         if (warmUser == null) {
             llama.clearKv()
             slots.clearActiveTurns()
@@ -72,6 +77,8 @@ internal fun WorkerTextTurn.generateSession(
             allowPark = false,
             keepTurns = false,
             images = images,
+            chatMessagesJson = if (structured) chatMessagesJson else null,
+            toolsJson = if (structured) toolsJson else null,
         )
     }
     if (request.silent && llama != null) {
@@ -88,7 +95,6 @@ internal fun WorkerTextTurn.generateSession(
         activateSlot(sessionId, llama, liteRt, permissible, allowParkLite)
     }
     // Tool turns re-prefill. The KV is a Jinja render, so it must not be committed as a warm suffix.
-    val structured = !chatMessagesJson.isNullOrBlank()
     if (structured) {
         llama?.clearKv()
         slots.clearActiveTurns()
@@ -415,10 +421,10 @@ internal fun WorkerTextTurn.generate(
     allowPark: Boolean,
     chatMessagesJson: String? = null,
     toolsJson: String? = null,
-): Boolean = if (liteRt != null && images.isNotEmpty()) {
+): Boolean = if (liteRt != null && !chatMessagesJson.isNullOrBlank()) {
+    liteRt.streamStructured(chatMessagesJson, toolsJson, system, listener, maxTokens = spec.maxTokens, images = images)
+} else if (liteRt != null && images.isNotEmpty()) {
     liteRt.streamWithImages(prompt, images, listener, system, maxTokens = spec.maxTokens)
-} else if (liteRt != null && !chatMessagesJson.isNullOrBlank()) {
-    liteRt.streamStructured(chatMessagesJson, toolsJson, system, listener, maxTokens = spec.maxTokens)
 } else if (liteRt != null) {
     liteRt.streamText(
         prompt,
