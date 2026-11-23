@@ -34,13 +34,15 @@ object ImageFrameLoader {
         uri: Uri,
         maxEdge: Int = MAX_PATCH_EDGE,
         softTokenBudget: Int? = null,
-    ): RgbaImage = loadWithMeta(context, uri, maxEdge, softTokenBudget).image
+        visionTokenBudget: RgbaFrame.VisionTokenBudget? = null,
+    ): RgbaImage = loadWithMeta(context, uri, maxEdge, softTokenBudget, visionTokenBudget).image
 
     fun loadWithMeta(
         context: Context,
         uri: Uri,
         maxEdge: Int = MAX_PATCH_EDGE,
         softTokenBudget: Int? = null,
+        visionTokenBudget: RgbaFrame.VisionTokenBudget? = null,
     ): LoadedFrame {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -56,12 +58,24 @@ object ImageFrameLoader {
         } else {
             bounds.outWidth to bounds.outHeight
         }
-        val targetEdge = if (maxEdge > 0) maxEdge else FrameMemoryHelper.MAX_WIDTH
-        val sampleEdge = if (softTokenBudget != null) {
-            val (tw, th) = RgbaFrame.fittedSizeForSoftTokens(sourceWidth, sourceHeight, softTokenBudget)
-            maxOf(tw, th)
-        } else {
-            targetEdge
+        val targetEdge = if (maxEdge > 0) maxEdge else FrameMemoryHelper.MAX_EDGE
+        val sampleEdge = when {
+            visionTokenBudget != null -> {
+                val (tw, th) = RgbaFrame.fittedSizeForTokens(
+                    sourceWidth,
+                    sourceHeight,
+                    visionTokenBudget.tokenBudget,
+                    visionTokenBudget.patchPx,
+                    visionTokenBudget.minTokens,
+                    visionTokenBudget.maxTokens,
+                )
+                maxOf(tw, th)
+            }
+            softTokenBudget != null -> {
+                val (tw, th) = RgbaFrame.fittedSizeForSoftTokens(sourceWidth, sourceHeight, softTokenBudget)
+                maxOf(tw, th)
+            }
+            else -> targetEdge
         }
         val sample =
             RgbaFrame.inSampleSize(
@@ -79,7 +93,13 @@ object ImageFrameLoader {
                 )
             } ?: throw IllegalArgumentException("Could not decode image")
         val oriented = applyOrientation(decoded, exif)
-        val encoded = encodeBitmap(oriented, targetEdge, recycleSource = true, softTokenBudget = softTokenBudget)
+        val encoded = encodeBitmap(
+            oriented,
+            targetEdge,
+            recycleSource = true,
+            softTokenBudget = softTokenBudget,
+            visionTokenBudget = visionTokenBudget,
+        )
         return LoadedFrame(encoded, sourceWidth, sourceHeight)
     }
 
@@ -155,18 +175,26 @@ object ImageFrameLoader {
         return Rect(l, t, r, b)
     }
 
-    /** Encodes an in-memory [Bitmap] into an [RgbaImage] fitted to [softTokenBudget] or [maxEdge]. */
+    /** Encodes an in-memory [Bitmap] into an [RgbaImage] fitted to [visionTokenBudget], [softTokenBudget], or [maxEdge]. */
     fun encodeBitmap(
         source: Bitmap,
         maxEdge: Int = MAX_PATCH_EDGE,
         recycleSource: Boolean = false,
         softTokenBudget: Int? = null,
+        visionTokenBudget: RgbaFrame.VisionTokenBudget? = null,
     ): RgbaImage {
-        val targetEdge = if (maxEdge > 0) maxEdge else FrameMemoryHelper.MAX_WIDTH
-        val (width, height) = if (softTokenBudget != null) {
-            RgbaFrame.fittedSizeForSoftTokens(source.width, source.height, softTokenBudget)
-        } else {
-            RgbaFrame.fittedSize(
+        val targetEdge = if (maxEdge > 0) maxEdge else FrameMemoryHelper.MAX_EDGE
+        val (width, height) = when {
+            visionTokenBudget != null -> RgbaFrame.fittedSizeForTokens(
+                source.width,
+                source.height,
+                visionTokenBudget.tokenBudget,
+                visionTokenBudget.patchPx,
+                visionTokenBudget.minTokens,
+                visionTokenBudget.maxTokens,
+            )
+            softTokenBudget != null -> RgbaFrame.fittedSizeForSoftTokens(source.width, source.height, softTokenBudget)
+            else -> RgbaFrame.fittedSize(
                 source.width,
                 source.height,
                 targetEdge,

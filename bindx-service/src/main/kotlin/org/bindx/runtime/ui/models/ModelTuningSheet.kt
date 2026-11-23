@@ -10,14 +10,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +41,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,13 +58,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -205,14 +208,38 @@ fun ModelTuningSheet(
         mutableStateOf(TtsOptionsPrefs.load(app, model.modelId))
     }
 
+    val globalVisionMaxEdge = remember { ModelTuningPrefs.resolveGlobalVisionMaxEdge(prefs) }
+    val globalVisionTokenBudget = remember { ModelTuningPrefs.resolveGlobalVisionTokenBudget(prefs) }
+
+    var visionGeometry by remember(model.modelId) {
+        mutableStateOf<org.bindx.runtime.storage.GgufVisionCaps.VisionGeometry?>(null)
+    }
+    LaunchedEffect(model.modelId, isVision) {
+        if (isVision) {
+            visionGeometry = withContext(Dispatchers.IO) {
+                org.bindx.runtime.storage.GgufVisionCaps.inspect(app, model)
+            }
+        }
+    }
+
     var visionMaxEdge by remember {
         mutableIntStateOf(
-            prefs.getInt(ModelTuningPrefs.visionMaxEdgeKey(model.modelId), ModelTuningPrefs.DEFAULT_VISION_MAX_EDGE),
+            prefs.getInt(ModelTuningPrefs.visionMaxEdgeKey(model.modelId), globalVisionMaxEdge),
         )
     }
     var visionMaxEdgeImportant by remember {
         mutableStateOf(
             prefs.getBoolean(ModelTuningPrefs.visionMaxEdgeImportantKey(model.modelId), false),
+        )
+    }
+    var visionTokenBudget by remember(model.modelId) {
+        mutableIntStateOf(
+            prefs.getInt(ModelTuningPrefs.visionTokenBudgetKey(model.modelId), globalVisionTokenBudget),
+        )
+    }
+    var visionTokenBudgetImportant by remember(model.modelId) {
+        mutableStateOf(
+            prefs.getBoolean(ModelTuningPrefs.visionTokenBudgetImportantKey(model.modelId), false),
         )
     }
 
@@ -321,6 +348,11 @@ fun ModelTuningSheet(
     var selectedAccel by remember(model.modelId, modelFormat) {
         mutableStateOf(clampAccelerationForFormat(savedAccel, modelFormat, ggufGpuAvailable))
     }
+    var selectedVisionAccel by remember(model.modelId, modelFormat) {
+        mutableStateOf(
+            ModelTuningPrefs.resolveVisionAccelerationPreference(prefs, model.modelId, modelFormat, ggufGpuAvailable),
+        )
+    }
     val hasPairedMtp = !model.pairedDraftModelUriString.isNullOrBlank() &&
         modelFormat.equals("GGUF", ignoreCase = true)
     var mtpDraftFollowsAccel by remember(model.modelId) {
@@ -340,7 +372,7 @@ fun ModelTuningSheet(
     }
     val savedTts = remember(model.modelId) { ModelTuningPrefs.ttsBackendOverride(prefs, model.modelId) }
     var selectedTts by remember(model.modelId) {
-        mutableStateOf(savedTts ?: ttsDefault ?: Lfm3DepthManifest.NPU)
+        mutableStateOf(savedTts ?: "")
     }
     var coreExpanded by remember {
         mutableStateOf(tuningSectionExpandedByDefault(TuningSheetSection.CORE))
@@ -351,6 +383,7 @@ fun ModelTuningSheet(
     var hardwareExpanded by remember {
         mutableStateOf(tuningSectionExpandedByDefault(TuningSheetSection.HARDWARE))
     }
+    var visionResExpanded by remember { mutableStateOf(false) }
 
     val tuningBudget = remember { readTuningMemoryBudget(app) }
     val accelerator = contextLoadAccelerator(model.fileUriString, selectedAccel)
@@ -404,8 +437,6 @@ fun ModelTuningSheet(
     }
     val filePath = SafModelLoader.formatDisplayPath(model.fileUriString)
 
-    val configuration = LocalConfiguration.current
-    val dialogMaxHeight = (configuration.screenHeightDp * 0.88f).dp
     val scrollState = rememberScrollState()
     val maxTokensFocused = focusControl == org.bindx.client.BindXClient.TUNE_FOCUS_MAX_TOKENS
     val maxTokensBring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
@@ -421,23 +452,17 @@ fun ModelTuningSheet(
     }
     val canScrollDown by remember { derivedStateOf { scrollState.canScrollForward } }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    Surface(
+        color = Color(0xFF121212),
+        modifier = Modifier.fillMaxSize(),
     ) {
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
+        Column(
             modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .heightIn(max = dialogMaxHeight)
-                .padding(horizontal = 8.dp),
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, top = 20.dp, bottom = 20.dp),
-            ) {
                 val headerSubtitle = if (isCloud) {
                     val provider = if (model.providerName.isNotBlank()) model.providerName else "Web API"
                     val protocol = when (model.apiProtocol) {
@@ -510,15 +535,14 @@ fun ModelTuningSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .heightIn(max = dialogMaxHeight - 160.dp),
+                        .weight(1f),
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .verticalScrollWithIndicator(scrollState)
-                            .padding(end = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                            .padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         // Modality graphic updates immediately when capabilities or selections change.
                         val dynamicModalities = remember(isCloud, selectedModality, model.modality, model.modalitiesCsv, apiVision, apiAudio, apiTts) {
@@ -781,6 +805,7 @@ fun ModelTuningSheet(
                                         sliderMax = contextSliderMax,
                                         coResidencyNote = contextBudget?.coResidencyNote,
                                     )
+                                    ModelRamFootprintCard(ram)
                                     ModelThreadKnob(
                                         threadCount = threadCount,
                                         onThreadCountChange = { threadCount = it },
@@ -793,6 +818,14 @@ fun ModelTuningSheet(
                                         modelFormat = modelFormat,
                                         ggufGpuAvailable = ggufGpuAvailable,
                                     )
+                                    if (isVision) {
+                                        ModelVisionAccelerationRow(
+                                            selected = selectedVisionAccel,
+                                            onSelected = { selectedVisionAccel = it },
+                                            modelFormat = modelFormat,
+                                            ggufGpuAvailable = ggufGpuAvailable,
+                                        )
+                                    }
                                     if (hasPairedMtp) {
                                         MtpDraftSwitchRow(
                                             checked = mtpDraft,
@@ -869,67 +902,121 @@ fun ModelTuningSheet(
                                         }
                                     }
                                 }
-                                if (isVision) {
-                                    Card(
+                                if (!isCloud && (isTextToImage || isTts)) ModelRamFootprintCard(ram)
+                            }
+                        }
+                        if (isVision) {
+                            val geom = visionGeometry
+                            val isDynamicTokens = geom?.isDynamicTokenBudget == true
+                            val maxAllowedTokens = if (isDynamicTokens && geom != null) {
+                                if (isCloud) geom.maxTokens else minOf(geom.maxTokens, ModelTuningPrefs.MAX_LOCAL_VISION_TOKEN_BUDGET).coerceAtLeast(geom.minTokens)
+                            } else {
+                                ModelTuningPrefs.MAX_LOCAL_VISION_TOKEN_BUDGET
+                            }
+                            val effectiveBudget = if (isDynamicTokens && geom != null) {
+                                visionTokenBudget.coerceIn(geom.minTokens, maxAllowedTokens)
+                            } else {
+                                visionTokenBudget
+                            }
+                            TuningSection(
+                                title = "Vision Resolution",
+                                expanded = visionResExpanded,
+                                onExpandedChange = { visionResExpanded = it },
+                            ) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E2836)),
-                                        border = BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.3f)),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Column(
-                                            modifier = Modifier.padding(14.dp),
-                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        Row(
+                                            modifier = Modifier.weight(1f),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Column {
-                                                    Text(
-                                                        "Vision Resolution Ceiling",
-                                                        color = Color(0xFF80D8FF),
-                                                        fontSize = 13.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                    )
-                                                    Text(
-                                                        "Max long edge: ${visionMaxEdge}px",
-                                                        color = Color.LightGray,
-                                                        fontSize = 11.sp,
-                                                    )
-                                                }
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Checkbox(
-                                                        checked = visionMaxEdgeImportant,
-                                                        onCheckedChange = { visionMaxEdgeImportant = it },
-                                                        colors = CheckboxDefaults.colors(
-                                                            checkedColor = Color(0xFF00E676),
-                                                            checkmarkColor = Color.Black,
-                                                        ),
-                                                    )
-                                                    Text("Important!", fontSize = 11.sp, color = Color.White)
-                                                }
+                                            Text(
+                                                if (isDynamicTokens) "Token budget: $effectiveBudget" else "Max long edge: ${visionMaxEdge}px",
+                                                color = Color(0xFF80D8FF),
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            org.bindx.runtime.common.ui.InfoIconButton(
+                                                title = "Vision Resolution Ceiling",
+                                                infoText = if (isDynamicTokens && geom != null) {
+                                                    "Patch size: ${geom.patchPx}×${geom.patchPx} px/token · allowed range: ${geom.minTokens}–$maxAllowedTokens tokens. Check Important! to override app settings."
+                                                } else {
+                                                    "Maximum long edge sent to this vision model. Check Important! to override app settings."
+                                                },
+                                            )
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Checkbox(
+                                                checked = if (isDynamicTokens) visionTokenBudgetImportant else visionMaxEdgeImportant,
+                                                onCheckedChange = {
+                                                    if (isDynamicTokens) {
+                                                        visionTokenBudgetImportant = it
+                                                    } else {
+                                                        visionMaxEdgeImportant = it
+                                                    }
+                                                },
+                                                colors = CheckboxDefaults.colors(
+                                                    checkedColor = Color(0xFF00E676),
+                                                    checkmarkColor = Color.Black,
+                                                ),
+                                            )
+                                            Text("Important!", fontSize = 11.sp, color = Color.White)
+                                        }
+                                    }
+                                    @OptIn(ExperimentalLayoutApi::class)
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        if (isDynamicTokens && geom != null) {
+                                            val presets = buildList {
+                                                addAll(
+                                                    ModelTuningPrefs.VISION_TOKEN_BUDGET_PRESETS.filter {
+                                                        it in geom.minTokens..maxAllowedTokens
+                                                    },
+                                                )
+                                                if (maxAllowedTokens !in this) add(maxAllowedTokens)
+                                            }.distinct().sorted()
+                                            presets.forEach { preset ->
+                                                FilterChip(
+                                                    selected = effectiveBudget == preset,
+                                                    onClick = { visionTokenBudget = preset },
+                                                    label = { Text("$preset", fontSize = 11.sp) },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = Color(0xFF80D8FF),
+                                                        selectedLabelColor = Color.Black,
+                                                    ),
+                                                )
                                             }
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                ModelTuningPrefs.VISION_EDGE_PRESETS.forEach { preset ->
-                                                    FilterChip(
-                                                        selected = visionMaxEdge == preset,
-                                                        onClick = { visionMaxEdge = preset },
-                                                        label = { Text("${preset}px", fontSize = 11.sp) },
-                                                        colors = FilterChipDefaults.filterChipColors(
-                                                            selectedContainerColor = Color(0xFF80D8FF),
-                                                            selectedLabelColor = Color.Black,
-                                                        ),
-                                                    )
-                                                }
+                                        } else {
+                                            ModelTuningPrefs.VISION_EDGE_PRESETS.forEach { preset ->
+                                                FilterChip(
+                                                    selected = visionMaxEdge == preset,
+                                                    onClick = { visionMaxEdge = preset },
+                                                    label = { Text("${preset}px", fontSize = 11.sp) },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = Color(0xFF80D8FF),
+                                                        selectedLabelColor = Color.Black,
+                                                    ),
+                                                )
                                             }
                                         }
                                     }
+                                    if (!isCloud && !isDynamicTokens && visionMaxEdge >= 2048) {
+                                        Text(
+                                            "⚠ High on-device vision resolutions significantly increase image processing time and memory use.",
+                                            color = Color(0xFFFFB74D),
+                                            fontSize = 11.sp,
+                                        )
+                                    }
                                 }
-                                if (!isCloud) ModelRamFootprintCard(ram)
                             }
                         }
                         ModelTuningPrivacyNote()
@@ -944,8 +1031,8 @@ fun ModelTuningSheet(
                                 .background(
                                     Brush.verticalGradient(
                                         colors = listOf(
-                                            Color(0xFF1E1E1E).copy(alpha = 0f),
-                                            Color(0xFF1E1E1E),
+                                            Color(0xFF121212).copy(alpha = 0f),
+                                            Color(0xFF121212),
                                         ),
                                     ),
                                 ),
@@ -993,7 +1080,7 @@ fun ModelTuningSheet(
                             selectedAccel = clampAccelerationForFormat(AccelerationPreference.AUTO, modelFormat, ggufGpuAvailable)
                             mtpDraftFollowsAccel = true
                             mtpDraft = ModelTuningPrefs.mtpDraftDefault(selectedAccel)
-                            if (ttsDefault != null) selectedTts = ttsDefault
+                            if (ttsDefault != null) selectedTts = ""
 
                             if (isTextLikeSampling) {
                                 maxTokens = ModelTuningPrefs.DEFAULT_MAX_TOKENS.toFloat()
@@ -1020,8 +1107,16 @@ fun ModelTuningSheet(
                             }
 
                             if (isVision) {
-                                visionMaxEdge = ModelTuningPrefs.DEFAULT_VISION_MAX_EDGE
+                                selectedVisionAccel = org.bindx.runtime.engine.AccelerationPreference.AUTO
+                                visionMaxEdge = globalVisionMaxEdge
                                 visionMaxEdgeImportant = false
+                                val geom = visionGeometry
+                                visionTokenBudget = if (geom?.isDynamicTokenBudget == true) {
+                                    globalVisionTokenBudget.coerceIn(geom.minTokens, geom.maxTokens)
+                                } else {
+                                    globalVisionTokenBudget
+                                }
+                                visionTokenBudgetImportant = false
                             }
 
                             if (isTts) {
@@ -1055,7 +1150,11 @@ fun ModelTuningSheet(
                                     .putString(ModelTuningPrefs.accelKey(model.modelId), clampAccelerationForFormat(selectedAccel, modelFormat, ggufGpuAvailable).name)
                             }
                             if (ttsDefault != null && !isCloud) {
-                                editor.putString(ModelTuningPrefs.ttsBackendKey(model.modelId), selectedTts)
+                                if (selectedTts.isBlank()) {
+                                    editor.remove(ModelTuningPrefs.ttsBackendKey(model.modelId))
+                                } else {
+                                    editor.putString(ModelTuningPrefs.ttsBackendKey(model.modelId), selectedTts)
+                                }
                             }
                             if (isTextLikeSampling) {
                                 editor
@@ -1086,9 +1185,27 @@ fun ModelTuningSheet(
                                     .putBoolean(ModelTuningPrefs.inspectAllStepsKey(model.modelId), inspectAllSteps)
                             }
                             if (isVision) {
+                                if (!isCloud) {
+                                    editor.putString(
+                                        ModelTuningPrefs.visionAccelKey(model.modelId),
+                                        selectedVisionAccel.name,
+                                    )
+                                }
+                                val geom = visionGeometry
                                 editor
                                     .putInt(ModelTuningPrefs.visionMaxEdgeKey(model.modelId), visionMaxEdge)
                                     .putBoolean(ModelTuningPrefs.visionMaxEdgeImportantKey(model.modelId), visionMaxEdgeImportant)
+                                if (geom?.isDynamicTokenBudget == true) {
+                                    editor
+                                        .putInt(
+                                            ModelTuningPrefs.visionTokenBudgetKey(model.modelId),
+                                            visionTokenBudget.coerceIn(geom.minTokens, geom.maxTokens),
+                                        )
+                                        .putBoolean(
+                                            ModelTuningPrefs.visionTokenBudgetImportantKey(model.modelId),
+                                            visionTokenBudgetImportant,
+                                        )
+                                }
                             }
 
                             if (isTts) {
@@ -1165,7 +1282,6 @@ fun ModelTuningSheet(
                 }
             }
         }
-    }
     if (favoriteDialog) {
         ModelFavoriteDialog(
             tags = favoriteTags,

@@ -12,6 +12,8 @@ struct ModelInstance {
     int fd = -1;
     int mmproj_fd = -1;
     std::string mmproj_path;
+    int vision_max_tokens = 0;
+    bool vision_use_gpu = false;
     int n_threads = 4;
     int n_batch = 0;
     size_t size = 0;
@@ -597,6 +599,8 @@ static void unload_locked() {
         g_active.mmproj_fd = -1;
     }
     g_active.mmproj_path.clear();
+    g_active.vision_max_tokens = 0;
+    g_active.vision_use_gpu = false;
     // The draft context points at the target context. Free the speculator and the draft first.
     if (g_active.spec != nullptr) {
         common_speculative_free(g_active.spec);

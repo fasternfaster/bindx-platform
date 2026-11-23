@@ -96,8 +96,20 @@ object VideoClipFrames {
         maxEdge: Int,
         config: VideoSamplingConfig? = null,
         onProgress: ((extractedCount: Int, totalFrames: Int) -> Unit)? = null,
+        visionTokenBudget: org.bindx.runtime.common.frame.RgbaFrame.VisionTokenBudget? = null,
     ): List<FrameMemoryHelper.FrameInput> {
-        val (fw, fh) = frameSize(clip.width, clip.height, maxEdge.coerceIn(1, MAX_FRAME_EDGE))
+        val (fw, fh) = if (visionTokenBudget != null) {
+            org.bindx.runtime.common.frame.RgbaFrame.fittedSizeForTokens(
+                clip.width,
+                clip.height,
+                visionTokenBudget.tokenBudget,
+                visionTokenBudget.patchPx,
+                visionTokenBudget.minTokens,
+                visionTokenBudget.maxTokens,
+            )
+        } else {
+            frameSize(clip.width, clip.height, maxEdge.coerceIn(1, MAX_FRAME_EDGE))
+        }
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, uri)

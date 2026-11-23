@@ -645,7 +645,8 @@ internal class VisionZoomSession(
 internal class AndroidImageCropper(
     private val context: Context,
     private val maxEdge: Int,
-    private val softTokenBudget: Int?,
+    private val softTokenBudget: Int? = null,
+    private val visionTokenBudget: org.bindx.runtime.common.frame.RgbaFrame.VisionTokenBudget? = null,
     private val cacheDir: File = File(context.cacheDir, "vision_zoom"),
 ) : ImageCropper {
     override fun crop(sourceUri: String, rect: PixelRect, label: String): CroppedView {
@@ -659,11 +660,20 @@ internal class AndroidImageCropper(
             bottomPx = rect.bottom,
             outFile = outFile,
         )
-        val (sentW, sentH) = if (softTokenBudget != null) {
-            RgbaFrame.fittedSizeForSoftTokens(cropW, cropH, softTokenBudget)
-        } else {
-            val edge = if (maxEdge > 0) maxEdge else RgbaFrame.MAX_PATCH_EDGE
-            RgbaFrame.fittedSize(cropW, cropH, edge, edge)
+        val (sentW, sentH) = when {
+            visionTokenBudget != null -> RgbaFrame.fittedSizeForTokens(
+                cropW,
+                cropH,
+                visionTokenBudget.tokenBudget,
+                visionTokenBudget.patchPx,
+                visionTokenBudget.minTokens,
+                visionTokenBudget.maxTokens,
+            )
+            softTokenBudget != null -> RgbaFrame.fittedSizeForSoftTokens(cropW, cropH, softTokenBudget)
+            else -> {
+                val edge = if (maxEdge > 0) maxEdge else RgbaFrame.MAX_PATCH_EDGE
+                RgbaFrame.fittedSize(cropW, cropH, edge, edge)
+            }
         }
         android.util.Log.i(
             "SpokeChat",

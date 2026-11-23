@@ -58,7 +58,7 @@ static bool ensure_speech_out_locked(bool skip_depth, bool* effective_skip_depth
         g_active.mtmd_has_audio = false;
     }
     mtmd_context_params params = mtmd_context_params_default();
-    params.use_gpu = g_active.use_gpu;
+    params.use_gpu = g_active.vision_use_gpu;
     params.warmup = false;
     params.print_timings = false;
     params.n_threads = g_active.n_threads;
@@ -67,6 +67,9 @@ static bool ensure_speech_out_locked(bool skip_depth, bool* effective_skip_depth
     // When skip_depth is set, the depthformer blocks stay in the file. The NPU graph owns them.
     params.gen_audio_use_gpu = true;
     params.skip_gen_depthformer = skip_depth;
+    if (g_active.vision_max_tokens > 0) {
+        params.image_max_tokens = g_active.vision_max_tokens;
+    }
     const auto t_start = phase_clock::now();
     mtmd_context* mtmd = nullptr;
     bool with_audio_in = keep_audio;

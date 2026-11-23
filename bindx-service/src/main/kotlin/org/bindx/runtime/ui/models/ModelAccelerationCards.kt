@@ -1,8 +1,11 @@
 package org.bindx.runtime.ui.models
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -129,101 +132,139 @@ internal fun ModelAccelerationCards(
             else -> "Choose execution target or let BindX pick the fastest"
         }
     Column {
-        TuningKnobLabel(
-            title = "Hardware acceleration",
-            valueText =
-                when (selected) {
-                    AccelerationPreference.AUTO -> "Auto"
-                    AccelerationPreference.PREFER_GPU -> "GPU"
-                    AccelerationPreference.PREFER_NPU -> "NPU"
-                    AccelerationPreference.CPU_ONLY -> "CPU Only"
-                },
-            help = help,
+        CompactTuningLabel(
+            title = "Text acceleration",
+            infoText = help,
         )
-        Spacer(modifier = Modifier.height(8.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val allowedPreferences = allowedAccelerationPreferences(modelFormat, ggufGpuAvailable)
-            ACCEL_OPTIONS.filter { it.preference in allowedPreferences }.forEach { option ->
-                val isSelected = selected == option.preference
-                val unavailableReason = unavailableAccelerationReason(option.preference, modelFormat, ggufGpuAvailable)
-                val enabled = unavailableReason == null
-                val titleColor =
-                    when {
+        Spacer(modifier = Modifier.height(6.dp))
+        val allowedPreferences = allowedAccelerationPreferences(modelFormat, ggufGpuAvailable)
+        val options = ACCEL_OPTIONS.filter { it.preference in allowedPreferences }.map { opt ->
+            val shortLabel = when (opt.preference) {
+                AccelerationPreference.AUTO -> "Auto"
+                AccelerationPreference.PREFER_GPU -> "GPU"
+                AccelerationPreference.PREFER_NPU -> "NPU"
+                AccelerationPreference.CPU_ONLY -> "CPU"
+            }
+            Triple(opt.preference, shortLabel, unavailableAccelerationReason(opt.preference, modelFormat, ggufGpuAvailable) == null)
+        }
+        SegmentedOptionBar(
+            options = options,
+            selected = selected,
+            onSelected = onSelected,
+        )
+    }
+}
+
+@Composable
+internal fun CompactTuningLabel(
+    title: String,
+    infoText: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        org.bindx.runtime.common.ui.InfoIconButton(
+            title = title,
+            infoText = infoText,
+        )
+    }
+}
+
+@Composable
+internal fun ModelVisionAccelerationRow(
+    selected: AccelerationPreference,
+    onSelected: (AccelerationPreference) -> Unit,
+    modelFormat: String,
+    ggufGpuAvailable: Boolean = false,
+) {
+    val isGguf = modelFormat.equals("GGUF", ignoreCase = true)
+    val help = if (isGguf) {
+        if (ggufGpuAvailable) {
+            "Vision encoder (mmproj) backend. Auto selects CPU (fast and never stalls the UI). GPU (OpenCL) uses low-priority chunked dispatches to avoid UI freezes."
+        } else {
+            "Vision encoder (mmproj) backend. Auto and CPU run on CPU (no Adreno OpenCL GPU available)."
+        }
+    } else {
+        "Vision encoder backend inside LiteRT-LM. Auto follows the Text backend."
+    }
+    val options = if (isGguf) {
+        buildList {
+            add(Triple(AccelerationPreference.AUTO, "Auto", true))
+            add(Triple(AccelerationPreference.PREFER_GPU, "GPU", ggufGpuAvailable))
+            add(Triple(AccelerationPreference.CPU_ONLY, "CPU", true))
+        }
+    } else {
+        allowedAccelerationPreferences(modelFormat, ggufGpuAvailable).map { pref ->
+            val label = when (pref) {
+                AccelerationPreference.AUTO -> "Auto"
+                AccelerationPreference.PREFER_GPU -> "GPU"
+                AccelerationPreference.PREFER_NPU -> "NPU"
+                AccelerationPreference.CPU_ONLY -> "CPU"
+            }
+            Triple(pref, label, unavailableAccelerationReason(pref, modelFormat, ggufGpuAvailable) == null)
+        }
+    }
+    Column(modifier = Modifier.padding(top = 8.dp)) {
+        CompactTuningLabel(
+            title = "Vision acceleration",
+            infoText = help,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        SegmentedOptionBar(
+            options = options,
+            selected = selected,
+            onSelected = onSelected,
+        )
+    }
+}
+
+@Composable
+internal fun <T> SegmentedOptionBar(
+    options: List<Triple<T, String, Boolean>>,
+    selected: T,
+    onSelected: (T) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF1A1F24), RoundedCornerShape(10.dp))
+            .border(1.dp, Color(0xFF37474F), RoundedCornerShape(10.dp))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        options.forEach { (value, label, enabled) ->
+            val isSelected = selected == value
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .background(
+                        color = if (isSelected) Color(0xFF16384A) else Color.Transparent,
+                        shape = RoundedCornerShape(7.dp),
+                    )
+                    .then(if (enabled) Modifier.clickable { onSelected(value) } else Modifier)
+                    .padding(vertical = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    color = when {
                         !enabled -> Color(0xFF616161)
                         isSelected -> Color(0xFF80D8FF)
-                        else -> Color.White
-                    }
-                val descColor =
-                    when {
-                        !enabled -> Color(0xFF757575)
-                        isSelected -> Color(0xFFB0BEC5)
-                        else -> Color.Gray
-                    }
-                Card(
-                    shape = RoundedCornerShape(10.dp),
-                    colors =
-                        CardDefaults.cardColors(
-                            containerColor =
-                                when {
-                                    !enabled -> Color(0xFF1A1A1A)
-                                    isSelected -> Color(0xFF1B2A32)
-                                    else -> Color(0xFF252525)
-                                },
-                        ),
-                    border =
-                        BorderStroke(
-                            1.dp,
-                            when {
-                                !enabled -> Color(0xFF2A2A2A)
-                                isSelected -> Color(0xFF00B0FF)
-                                else -> Color(0xFF37474F)
-                            },
-                        ),
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (enabled) {
-                                    Modifier.clickable { onSelected(option.preference) }
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = isSelected,
-                            onClick = { if (enabled) onSelected(option.preference) },
-                            enabled = enabled,
-                            colors =
-                                RadioButtonDefaults.colors(
-                                    selectedColor = Color(0xFF00B0FF),
-                                    unselectedColor = Color.Gray,
-                                    disabledSelectedColor = Color(0xFF455A64),
-                                    disabledUnselectedColor = Color(0xFF424242),
-                                ),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = option.title,
-                                fontWeight = if (isSelected && enabled) FontWeight.Bold else FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                color = titleColor,
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = unavailableReason ?: option.description,
-                                fontSize = 11.sp,
-                                color = if (unavailableReason != null) Color(0xFFFFB74D) else descColor,
-                                lineHeight = 14.sp,
-                            )
-                        }
-                    }
-                }
+                        else -> Color(0xFFB0BEC5)
+                    },
+                    fontSize = 12.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                )
             }
         }
     }

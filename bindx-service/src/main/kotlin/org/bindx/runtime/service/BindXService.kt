@@ -255,6 +255,39 @@ class BindXService : Service() {
                         }
                         put("contextWindow", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx))
                         put("maxImageEdge", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveVisionMaxEdge(tuningPrefs, m.modelId))
+                        put("visionMaxEdgeImportant", org.bindx.runtime.ui.models.ModelTuningPrefs.isVisionMaxEdgeImportant(tuningPrefs, m.modelId))
+                        val isVisionCandidate = !isCloud && (
+                            !m.pairedProjectorUriString.isNullOrBlank() ||
+                                m.modality.contains("VISION", ignoreCase = true) ||
+                                m.modalitiesCsv.contains("VISION", ignoreCase = true)
+                            )
+                        val visionGeom = if (isVisionCandidate) {
+                            org.bindx.runtime.storage.GgufVisionCaps.inspect(this@BindXService, m)
+                        } else {
+                            null
+                        }
+                        if (visionGeom != null && visionGeom.isDynamicTokenBudget) {
+                            put("visionPatchPx", visionGeom.patchPx)
+                            put("visionMinTokens", visionGeom.minTokens)
+                            put("visionMaxTokens", visionGeom.maxTokens)
+                            put(
+                                "visionTokenBudget",
+                                org.bindx.runtime.ui.models.ModelTuningPrefs.resolveVisionTokenBudget(
+                                    tuningPrefs,
+                                    m.modelId,
+                                    visionGeom.minTokens,
+                                    visionGeom.maxTokens,
+                                ),
+                            )
+                            put(
+                                "visionTokenBudgetImportant",
+                                org.bindx.runtime.ui.models.ModelTuningPrefs.isVisionTokenBudgetImportant(tuningPrefs, m.modelId),
+                            )
+                            put(
+                                "visionVideoTokenBudget",
+                                org.bindx.runtime.ui.models.ModelTuningPrefs.resolveGlobalVisionVideoTokenBudget(tuningPrefs),
+                            )
+                        }
                         put("isCloud", isCloud)
                         put(
                             "loadedContextWindow",

@@ -15,6 +15,7 @@ internal data class WorkerLoadSpec(
     val maxTokens: Int,
     val projectorUri: String?,
     val acceleration: String,
+    val visionAcceleration: String = "",
     val applyChatTemplate: Boolean,
     val expectShaderCompile: Boolean,
     val modelId: String,
@@ -49,6 +50,7 @@ internal data class WorkerLoadSpec(
         .put("maxTokens", maxTokens)
         .put("projectorUri", projectorUri ?: JSONObject.NULL)
         .put("acceleration", acceleration)
+        .put("visionAcceleration", visionAcceleration)
         .put("applyChatTemplate", applyChatTemplate)
         .put("expectShaderCompile", expectShaderCompile)
         .put("modelId", modelId)
@@ -90,6 +92,7 @@ internal data class WorkerLoadSpec(
                 maxTokens = o.getInt("maxTokens"),
                 projectorUri = projector,
                 acceleration = o.getString("acceleration"),
+                visionAcceleration = o.optString("visionAcceleration", ""),
                 applyChatTemplate = o.optBoolean("applyChatTemplate", true),
                 expectShaderCompile = o.optBoolean("expectShaderCompile", false),
                 modelId = o.optString("modelId"),

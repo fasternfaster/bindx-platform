@@ -6,7 +6,10 @@
 // that buffer into the bitmap, so the mapped SharedMemory is only read here.
 static mtmd::bitmap_ptr bitmap_from_rgba(JNIEnv* env, jobject jframe, jint width, jint height) {
     mtmd::bitmap_ptr empty(nullptr);
-    if (width <= 0 || height <= 0 || width > 3840 || height > 2160) {
+    static constexpr jint kMaxFrameEdge = 16384;
+    static constexpr int64_t kMaxFramePixels = 16777216LL; // 4096x4096 (~16.78 MP)
+    if (width <= 0 || height <= 0 || width > kMaxFrameEdge || height > kMaxFrameEdge ||
+        static_cast<int64_t>(width) * static_cast<int64_t>(height) > kMaxFramePixels) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL size %dx%d", (int)width, (int)height);
         return empty;
     }

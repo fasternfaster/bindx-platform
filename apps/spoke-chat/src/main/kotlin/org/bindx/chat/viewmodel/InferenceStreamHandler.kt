@@ -141,8 +141,8 @@ internal class InferenceStream(
                 sources = turn.nativeFrameMetas,
                 cropper = AndroidImageCropper(
                     context = context,
-                    maxEdge = chosenModel?.maxImageEdge?.takeIf { it > 0 } ?: org.bindx.chat.frame.RgbaFrame.MAX_PATCH_EDGE,
-                    softTokenBudget = softTokenBudgetFor(chosenModel),
+                    maxEdge = maxImageEdgeFor(context, chosenModel),
+                    visionTokenBudget = visionTokenBudgetFor(context, chosenModel),
                 ),
             )
         } else {
@@ -447,14 +447,14 @@ internal class InferenceStream(
                 if (videoFrames != null) {
                     req = FrameMemoryHelper.attachVideoFrames(req, videoFrames)
                 } else if (toolImageRound != null) {
-                    val maxEdge = chosenModel?.maxImageEdge?.takeIf { it > 0 } ?: org.bindx.chat.frame.RgbaFrame.MAX_PATCH_EDGE
-                    val budget = softTokenBudgetFor(chosenModel)
+                    val maxEdge = maxImageEdgeFor(context, chosenModel)
+                    val budget = visionTokenBudgetFor(context, chosenModel)
                     val frames = toolImageRound.effectiveImageUris().map { uri ->
                         org.bindx.chat.frame.ImageFrameLoader.load(
                             context,
                             android.net.Uri.parse(uri),
                             maxEdge,
-                            budget,
+                            visionTokenBudget = budget,
                         ).toFrameInput()
                     }
                     req = FrameMemoryHelper.attachFrames(req, frames)

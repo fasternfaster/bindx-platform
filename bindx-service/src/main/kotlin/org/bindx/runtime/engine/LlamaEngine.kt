@@ -242,7 +242,9 @@ class LlamaEngine(
         }
         val projector = params.projectorUri
         if (projector.isNullOrBlank()) return true
-        val projectorOk = registerProjector(projector)
+        val visionUseGpu = params.visionAccelerationPreference == AccelerationPreference.PREFER_GPU &&
+            LlamaGpuSupport.isAvailable()
+        val projectorOk = registerProjector(projector, visionUseGpu)
         if (projectorOk) residentProjectorUri = projector
         return projectorOk
     }
@@ -371,11 +373,19 @@ class LlamaEngine(
      * A readable file path is passed through. A content URI is a detached fd, mapped in native
      * code as `/proc/self/fd/N` because mtmd only accepts a path.
      */
-    private fun registerProjector(uriString: String): Boolean {
+    private fun registerProjector(
+        uriString: String,
+        visionUseGpu: Boolean = false,
+    ): Boolean {
+        val visionMaxTokens = context?.let { ctx ->
+            org.bindx.runtime.storage.GgufVisionCaps.inspectUri(ctx, uriString)
+                ?.takeIf { it.isDynamicTokenBudget }
+                ?.maxTokens
+        } ?: 0
         val uri = Uri.parse(uriString)
         val filePath = if (uri.scheme == "file" || uri.scheme == null) uri.path else null
         if (filePath != null && File(filePath).canRead()) {
-            return finishProjectorLoad(registerMmproj(filePath, -1))
+            return finishProjectorLoad(registerMmproj(filePath, -1, visionMaxTokens, visionUseGpu))
         }
         val loaderContext = context
         if (loaderContext == null) {
@@ -391,14 +401,16 @@ class LlamaEngine(
                 unload()
                 return false
             }
-        return finishProjectorLoad(registerMmproj(null, fd))
+        return finishProjectorLoad(registerMmproj(null, fd, visionMaxTokens, visionUseGpu))
     }
 
     private fun registerMmproj(
         path: String?,
         fd: Int,
+        visionMaxTokens: Int = 0,
+        visionUseGpu: Boolean = false,
     ): Boolean = try {
-        registerMmprojNative(path, fd)
+        registerMmprojNative(path, fd, visionMaxTokens, visionUseGpu)
     } catch (_: UnsatisfiedLinkError) {
         if (fd >= 0) {
             try {
@@ -798,6 +810,8 @@ class LlamaEngine(
     private external fun registerMmprojNative(
         path: String?,
         fileDescriptor: Int,
+        visionMaxTokens: Int,
+        visionUseGpu: Boolean,
     ): Boolean
 
     private external fun registerDraftNative(

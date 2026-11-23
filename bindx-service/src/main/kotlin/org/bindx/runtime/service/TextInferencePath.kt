@@ -1188,6 +1188,12 @@ internal class TextInferencePath(
             } catch (_: Exception) {
             }
         }
+        val visionAccelPref = ModelTuningPrefs.resolveVisionAccelerationPreference(
+            prefs,
+            modelId,
+            format.name,
+            org.bindx.runtime.engine.LlamaGpuSupport.isAvailable(),
+        )
         val spec = WorkerLoadSpec(
             modelUri = selectedModel.fileUriString,
             sizeBytes = selectedModel.sizeBytes,
@@ -1201,6 +1207,7 @@ internal class TextInferencePath(
             projectorUri = if (format == ModelFormat.GGUF) selectedModel.pairedProjectorUriString else null,
             draftUri = pairedDraftUri(prefs, selectedModel, format, accelPref),
             acceleration = accelPref.name,
+            visionAcceleration = visionAccelPref.name,
             applyChatTemplate = applyChatTemplate,
             expectShaderCompile = expectShaders,
             modelId = modelId,
@@ -1235,8 +1242,15 @@ internal class TextInferencePath(
         var handedOff = false
         var supervisor: KernelPipeSupervisor? = null
         val slot = TurnEndSlot()
+        var wasAlreadyResident = app.lifecycleManager.loadedModelId == modelId && app.lifecycleManager.isModelLoaded.get()
+        val sawLoadFinished = java.util.concurrent.atomic.AtomicBoolean(false)
         val workerCallback = object : IInferenceWorkerCallback.Stub() {
             override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {
+                if (statusCode == org.bindx.core.InferenceStatus.WARMING_UP ||
+                    statusCode == org.bindx.core.InferenceStatus.GENERATING
+                ) {
+                    sawLoadFinished.set(true)
+                }
                 // First token: the worker has already stored the resident URI. Publish before the
                 // reply returns so a TTS request does not sit on [executionMutex] for the whole turn.
                 if (statusCode == org.bindx.core.InferenceStatus.GENERATING) {
@@ -1298,6 +1312,7 @@ internal class TextInferencePath(
             var lmkdRejected: Int? = null
             while (true) {
                 slot.done = CompletableDeferred()
+                sawLoadFinished.set(false)
                 try {
                     app.workerProcessManager.addTurnListener(crash)
                 } catch (_: Exception) {
@@ -1385,15 +1400,17 @@ internal class TextInferencePath(
                     return
                 }
                 end = turnEnd
+                val diedDuringLoad = !wasAlreadyResident && !sawLoadFinished.get()
                 val retryCtx = if (
                     turnEnd is WorkerTurnEnd.Failed &&
                     turnEnd.code == BindXError.ERROR_WORKER_CRASHED
                 ) {
-                    loadDeathRetryContext(nCtx, supervisor?.bytesTransferred ?: 0L)
+                    loadDeathRetryContext(nCtx, supervisor?.bytesTransferred ?: 0L, diedDuringLoad = diedDuringLoad)
                 } else {
                     null
                 }
                 if (retryCtx == null) break
+                wasAlreadyResident = false
                 if (lmkdRejected == null) {
                     val key = ModelTuningPrefs.ctxKey(modelId)
                     lmkdRejected = if (prefs.contains(key)) prefs.getInt(key, nCtx) else nCtx
@@ -1929,9 +1946,13 @@ internal class TurnEndSlot {
     var done: CompletableDeferred<WorkerTurnEnd> = CompletableDeferred()
 }
 
-/** Null when any token byte already moved, or when the context is already at the 512 floor. */
-internal fun loadDeathRetryContext(nCtx: Int, splicedBytes: Long): Int? {
-    if (splicedBytes > 0L) return null
+/** Null when not in the load phase, when any token byte already moved, or when context is at the 512 floor. */
+internal fun loadDeathRetryContext(
+    nCtx: Int,
+    splicedBytes: Long,
+    diedDuringLoad: Boolean = true,
+): Int? {
+    if (!diedDuringLoad || splicedBytes > 0L) return null
     return org.bindx.runtime.engine.ContextFitPlanner.contextAfterLmkdDeath(nCtx)
 }
 

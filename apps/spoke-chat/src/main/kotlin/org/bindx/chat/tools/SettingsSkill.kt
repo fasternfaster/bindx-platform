@@ -19,6 +19,8 @@ internal data class SpokeSettingsSnapshot(
     val autoCompress: Boolean = true,
     val compactionPrompt: String = "",
     val preservedSteps: Int = 0,
+    val visionLocalTokenBudget: Int = 0,
+    val visionCloudMaxEdge: Int = 2048,
     val includeTime: Boolean = true,
     val verboseTranscript: Boolean = false,
     val expandThinking: Boolean = false,
@@ -143,6 +145,8 @@ internal object SettingsSkill {
     private const val PREF_AUTO_COMPRESS = "auto_compress"
     private const val PREF_COMPACTION_PROMPT = "compaction_prompt"
     private const val PREF_PRESERVED_STEPS = "preserved_steps"
+    private const val PREF_VISION_LOCAL_TOKEN_BUDGET = "vision_local_token_budget"
+    private const val PREF_VISION_CLOUD_MAX_EDGE = "vision_cloud_max_edge"
     private const val PREF_VERBOSE_TRANSCRIPT = "transcript_verbose"
     private const val PREF_EXPAND_THINKING = "thinking_expanded"
     private const val PREF_SYSTEM_PROMPT = "system_prompt"
@@ -283,6 +287,28 @@ internal object SettingsSkill {
             },
         ),
         boolPrefDescriptor("include_time", PromptCoordinator.INCLUDE_TIME) { it.includeTime },
+        SettingDescriptor(
+            key = "vision_local_token_budget",
+            kind = ValueKind.INT,
+            clamp = { it.coerceIn(0, 1024) },
+            readValue = { it.visionLocalTokenBudget },
+            writePrefs = { prefs, value ->
+                val clamped = (value as Int).coerceIn(0, 1024)
+                prefs.edit().putInt(PREF_VISION_LOCAL_TOKEN_BUDGET, clamped).apply()
+                if (clamped == 0) "Set vision_local_token_budget to BindX default (0)." else "Set vision_local_token_budget to $clamped."
+            },
+        ),
+        SettingDescriptor(
+            key = "vision_cloud_max_edge",
+            kind = ValueKind.INT,
+            clamp = { it.coerceIn(512, 4096) },
+            readValue = { it.visionCloudMaxEdge },
+            writePrefs = { prefs, value ->
+                val clamped = (value as Int).coerceIn(512, 4096)
+                prefs.edit().putInt(PREF_VISION_CLOUD_MAX_EDGE, clamped).apply()
+                "Set vision_cloud_max_edge to ${clamped}px."
+            },
+        ),
         localScopePrefDescriptor("verbose_transcript", PREF_VERBOSE_TRANSCRIPT) { it.verboseTranscriptMode },
         localScopePrefDescriptor("expand_thinking", PREF_EXPAND_THINKING) { it.expandThinkingMode },
         stringPrefDescriptor("system_prompt", PREF_SYSTEM_PROMPT) { it.systemPrompt },
@@ -362,6 +388,8 @@ internal object SettingsSkill {
             autoCompress = prefs.getBoolean(PREF_AUTO_COMPRESS, true),
             compactionPrompt = prefs.getString(PREF_COMPACTION_PROMPT, "").orEmpty(),
             preservedSteps = CompactionSplit.clampPreserved(prefs.getInt(PREF_PRESERVED_STEPS, 0)),
+            visionLocalTokenBudget = prefs.getInt(PREF_VISION_LOCAL_TOKEN_BUDGET, 0).coerceIn(0, 1024),
+            visionCloudMaxEdge = prefs.getInt(PREF_VISION_CLOUD_MAX_EDGE, 2048).coerceIn(512, 4096),
             includeTime = PromptCoordinator.includeTime(prefs),
             verboseTranscript = verboseMode.isEnabled(),
             expandThinking = expandMode.isEnabled(),

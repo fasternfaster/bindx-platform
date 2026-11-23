@@ -85,16 +85,17 @@ internal object SettingsSearch {
         val verboseTranscript: Boolean,
         val expandThinking: Boolean,
         val includeTime: Boolean,
+        val visionResolution: Boolean = false,
         val persona: Boolean,
     ) {
         val contextAny: Boolean
-            get() = autoCompress || compactionPrompt || preservedSteps
+            get() = autoCompress || compactionPrompt || preservedSteps || includeTime
 
         val toolExecutionAny: Boolean
             get() = verboseTranscript || expandThinking
 
         val any: Boolean
-            get() = contextAny || toolExecutionAny || includeTime || persona
+            get() = contextAny || toolExecutionAny || visionResolution || persona
 
         val count: Int
             get() = listOf(
@@ -104,6 +105,7 @@ internal object SettingsSearch {
                 verboseTranscript,
                 expandThinking,
                 includeTime,
+                visionResolution,
                 persona,
             ).count { it }
     }
@@ -407,10 +409,19 @@ internal object SettingsSearch {
                 "Expand thinking",
                 "Opens each thought and leaves it open. Off shows a short line until you open it.",
             ),
-            includeTime = tabMatch || matches(
+            includeTime = contextSection || matches(
                 query,
                 "Include time",
                 "Puts the device time at the end of each message the model sees. A later message shows that time moved.",
+            ),
+            visionResolution = tabMatch || matches(
+                query,
+                "Vision Resolution",
+                "On-Device Token Budget",
+                "Web API Max Image Edge",
+                "High Resolution",
+                "Max Image Edge",
+                "Token Budget",
             ),
             persona = tabMatch || matches(query, *personaFields.toTypedArray()),
         )

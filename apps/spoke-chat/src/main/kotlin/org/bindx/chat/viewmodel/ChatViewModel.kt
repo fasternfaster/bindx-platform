@@ -528,6 +528,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var autoCompress: Boolean by mutableStateOf(true)
     var compactionPrompt: String by mutableStateOf("")
     var preservedSteps: Int by mutableStateOf(0)
+    var visionLocalTokenBudget: Int by mutableStateOf(0)
+    var visionCloudMaxEdge: Int by mutableStateOf(2048)
     var includeTime: Boolean by mutableStateOf(true)
     var verboseTranscript: LocalScopeToggle by mutableStateOf(LocalScopeToggle.OFF)
     var expandThinking: LocalScopeToggle by mutableStateOf(LocalScopeToggle.OFF)
@@ -763,6 +765,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (storedSteps != preservedSteps) {
             prefs.edit().putInt(PRESERVED_STEPS, preservedSteps).apply()
         }
+        visionLocalTokenBudget = prefs.getInt("vision_local_token_budget", 0).coerceIn(0, 1024)
+        visionCloudMaxEdge = prefs.getInt("vision_cloud_max_edge", 2048).coerceIn(512, 4096)
         includeTime = PromptCoordinator.includeTime(prefs)
         verboseTranscript = EndpointTogglePrefs.readLocalScope(prefs, TRANSCRIPT_VERBOSE, false)
         expandThinking = EndpointTogglePrefs.readLocalScope(prefs, THINKING_EXPANDED, false)
@@ -1854,6 +1858,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         preservedSteps = clamped
         prefs.edit().putInt(PRESERVED_STEPS, clamped).apply()
     }
+    fun updateVisionLocalTokenBudget(budget: Int) {
+        val clamped = budget.coerceIn(0, 1024)
+        visionLocalTokenBudget = clamped
+        prefs.edit().putInt("vision_local_token_budget", clamped).apply()
+    }
+    fun updateVisionCloudMaxEdge(maxEdge: Int) {
+        val clamped = maxEdge.coerceIn(512, 4096)
+        visionCloudMaxEdge = clamped
+        prefs.edit().putInt("vision_cloud_max_edge", clamped).apply()
+    }
     fun updateIncludeTime(enabled: Boolean) {
         includeTime = enabled
         prefs.edit().putBoolean(PromptCoordinator.INCLUDE_TIME, enabled).apply()
@@ -2046,6 +2060,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         autoCompress = snapshot.autoCompress
         compactionPrompt = snapshot.compactionPrompt
         preservedSteps = snapshot.preservedSteps
+        visionLocalTokenBudget = snapshot.visionLocalTokenBudget
+        visionCloudMaxEdge = snapshot.visionCloudMaxEdge
         includeTime = snapshot.includeTime
         verboseTranscript = snapshot.verboseTranscriptMode
         expandThinking = snapshot.expandThinkingMode

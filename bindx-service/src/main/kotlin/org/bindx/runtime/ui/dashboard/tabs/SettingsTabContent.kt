@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Security
@@ -28,6 +29,7 @@ import org.bindx.runtime.privacy.ConsentPrefs
 import org.bindx.runtime.ui.dashboard.ModalitySwitchesCard
 import org.bindx.runtime.ui.models.ModelTuningPrefs
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsTabContent(
     textEnabled: Boolean,
@@ -59,6 +61,10 @@ fun SettingsTabContent(
     onGlobalSystemPromptChange: (String) -> Unit = {},
     onGlobalSystemPromptModeChange: (ModelTuningPrefs.SystemPromptOverrideMode) -> Unit = {},
     onGlobalSystemPromptImportantChange: (Boolean) -> Unit = {},
+    globalVisionTokenBudget: Int = ModelTuningPrefs.DEFAULT_VISION_TOKEN_BUDGET,
+    globalVisionMaxEdge: Int = ModelTuningPrefs.DEFAULT_VISION_MAX_EDGE,
+    onGlobalVisionTokenBudgetChange: (Int) -> Unit = {},
+    onGlobalVisionMaxEdgeChange: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -522,6 +528,88 @@ fun SettingsTabContent(
                             checked = globalSystemPromptImportant,
                             onCheckedChange = onGlobalSystemPromptImportantChange,
                         )
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1A2330)),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, Color(0xFF2C3E50)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Image,
+                            contentDescription = null,
+                            tint = Color(0xFF80D8FF),
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            "Vision Defaults",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        "Platform defaults for vision models. Dynamic token budgets clamp to each weight file's metadata range; fixed-edge and Web API models use Max Long Edge unless overridden per model or app.",
+                        fontSize = 12.sp,
+                        color = Color(0xFFB0BEC5),
+                        lineHeight = 16.sp,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        "Default Vision Token Budget",
+                        fontSize = 12.sp,
+                        color = Color(0xFF80D8FF),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ModelTuningPrefs.VISION_TOKEN_BUDGET_PRESETS.forEach { preset ->
+                            val selected = globalVisionTokenBudget == preset
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onGlobalVisionTokenBudgetChange(preset) },
+                                label = { Text("$preset", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                                colors = settingsChipColors(),
+                                border = settingsChipBorder(selected),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        "Default Max Long Edge",
+                        fontSize = 12.sp,
+                        color = Color(0xFF80D8FF),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ModelTuningPrefs.VISION_EDGE_PRESETS.forEach { preset ->
+                            val selected = globalVisionMaxEdge == preset
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onGlobalVisionMaxEdgeChange(preset) },
+                                label = { Text("${preset}px", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                                colors = settingsChipColors(),
+                                border = settingsChipBorder(selected),
+                            )
+                        }
                     }
                 }
             }

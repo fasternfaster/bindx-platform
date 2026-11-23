@@ -1,19 +1,13 @@
 package org.bindx.runtime.ui.models
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.bindx.runtime.storage.Lfm3DepthManifest
 
 /** TTS graph for this model. Shown only when the folder declares one for this device. */
@@ -25,37 +19,21 @@ internal fun ModelTtsBackendRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp),
+            .padding(top = 8.dp),
     ) {
-        Text(
-            "TTS Model",
-            color = Color.White,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
+        CompactTuningLabel(
+            title = "TTS acceleration",
+            infoText = "Selects whether speech-out uses Auto (NPU when available, otherwise GGUF), the Qualcomm Hexagon NPU depthformer graph, or the GGUF mmproj graph.",
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf(
-                Lfm3DepthManifest.NPU to "NPU (preferred)",
-                Lfm3DepthManifest.GGUF to "GGUF (CPU/GPU)",
-            ).forEach { (backend, label) ->
-                FilterChip(
-                    selected = selected == backend,
-                    onClick = { onSelected(backend) },
-                    label = { Text(label, fontSize = 12.sp, maxLines = 1) },
-                    modifier = Modifier.weight(1f),
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = Color(0xFF252525),
-                        labelColor = Color.White,
-                        selectedContainerColor = Color(0xFF1B2A32),
-                        selectedLabelColor = Color(0xFF80D8FF),
-                    ),
-                )
-            }
-        }
+        Spacer(modifier = Modifier.height(6.dp))
+        SegmentedOptionBar(
+            options = listOf(
+                Triple("", "Auto", true),
+                Triple(Lfm3DepthManifest.NPU, "NPU", true),
+                Triple(Lfm3DepthManifest.GGUF, "GGUF", true),
+            ),
+            selected = selected,
+            onSelected = onSelected,
+        )
     }
 }

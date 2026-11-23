@@ -111,6 +111,12 @@ fun HubDashboard(
     var globalSystemPromptPolicy by remember {
         mutableStateOf(ModelTuningPrefs.loadGlobalSystemPromptPolicy(tuningPrefs))
     }
+    var globalVisionTokenBudget by remember {
+        mutableIntStateOf(ModelTuningPrefs.resolveGlobalVisionTokenBudget(tuningPrefs))
+    }
+    var globalVisionMaxEdge by remember {
+        mutableIntStateOf(ModelTuningPrefs.resolveGlobalVisionMaxEdge(tuningPrefs))
+    }
     var configuredFolderUris by remember {
         mutableStateOf(app.safModelLoader.getConfiguredFolderUris())
     }
@@ -212,36 +218,6 @@ fun HubDashboard(
                 app.syncCloudModels()
             }
         }
-    }
-
-    if (modelToTune != null) {
-        ModelTuningSheet(
-            app = app,
-            model = modelToTune!!,
-            focusControl = tuneFocus,
-            onDismiss = {
-                modelToTune = null
-                tuneFocus = null
-            },
-            onRename = { target ->
-                modelToRename = target
-            },
-            onDelete = { target ->
-                modelToDelete = target
-            },
-            onToggleEnabled = { target, isEnabled ->
-                if (modelToTune?.modelId == target.modelId) {
-                    modelToTune = target.copy(isAvailable = isEnabled)
-                }
-                coroutineScope.launch(Dispatchers.IO) {
-                    app.database.localModelDao().updateAvailability(target.modelId, isEnabled)
-                    app.getSharedPreferences(SafModelLoader.PREFS_DISABLED_MODELS, Context.MODE_PRIVATE)
-                        .edit()
-                        .putBoolean(target.modelId, !isEnabled)
-                        .apply()
-                }
-            },
-        )
     }
 
     if (selectedAppForPermissions != null) {
@@ -615,9 +591,49 @@ fun HubDashboard(
                                 globalSystemPromptPolicy = next
                                 ModelTuningPrefs.saveGlobalSystemPromptPolicy(tuningPrefs, next)
                             },
+                            globalVisionTokenBudget = globalVisionTokenBudget,
+                            globalVisionMaxEdge = globalVisionMaxEdge,
+                            onGlobalVisionTokenBudgetChange = { nextBudget ->
+                                globalVisionTokenBudget = nextBudget
+                                ModelTuningPrefs.saveGlobalVisionTokenBudget(tuningPrefs, nextBudget)
+                            },
+                            onGlobalVisionMaxEdgeChange = { nextEdge ->
+                                globalVisionMaxEdge = nextEdge
+                                ModelTuningPrefs.saveGlobalVisionMaxEdge(tuningPrefs, nextEdge)
+                            },
                         )
                     }
                 }
+            }
+
+            if (modelToTune != null) {
+                ModelTuningSheet(
+                    app = app,
+                    model = modelToTune!!,
+                    focusControl = tuneFocus,
+                    onDismiss = {
+                        modelToTune = null
+                        tuneFocus = null
+                    },
+                    onRename = { target ->
+                        modelToRename = target
+                    },
+                    onDelete = { target ->
+                        modelToDelete = target
+                    },
+                    onToggleEnabled = { target, isEnabled ->
+                        if (modelToTune?.modelId == target.modelId) {
+                            modelToTune = target.copy(isAvailable = isEnabled)
+                        }
+                        coroutineScope.launch(Dispatchers.IO) {
+                            app.database.localModelDao().updateAvailability(target.modelId, isEnabled)
+                            app.getSharedPreferences(SafModelLoader.PREFS_DISABLED_MODELS, Context.MODE_PRIVATE)
+                                .edit()
+                                .putBoolean(target.modelId, !isEnabled)
+                                .apply()
+                        }
+                    },
+                )
             }
 
             val inspectorFullscreenRequest = inspectorFullscreenHost.request

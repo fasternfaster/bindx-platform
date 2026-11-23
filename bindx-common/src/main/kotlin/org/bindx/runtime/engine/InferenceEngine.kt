@@ -46,6 +46,7 @@ data class EngineConfig(
     val modelFormat: ModelFormat = ModelFormat.AUTO,
     val modelUri: String? = null,
     val accelerationPreference: AccelerationPreference = AccelerationPreference.AUTO,
+    val visionAccelerationPreference: AccelerationPreference = AccelerationPreference.AUTO,
     /** Sibling mmproj GGUF. Null leaves the text load unchanged. */
     val projectorUri: String? = null,
     val maxThoughtTokens: Int = -1,

@@ -234,6 +234,13 @@ class HubConnectionCoordinator(
                             format = m.format,
                             modalitiesCsv = m.modalitiesCsv,
                             maxImageEdge = m.maxImageEdge,
+                            visionPatchPx = m.visionPatchPx,
+                            visionMinTokens = m.visionMinTokens,
+                            visionMaxTokens = m.visionMaxTokens,
+                            visionTokenBudget = m.visionTokenBudget,
+                            visionTokenBudgetImportant = m.visionTokenBudgetImportant,
+                            visionMaxEdgeImportant = m.visionMaxEdgeImportant,
+                            visionVideoTokenBudget = m.visionVideoTokenBudget,
                             sttMode = m.sttMode, // every row: an all-in-one TEXT_LLM row must be able to say it streams (STT-05.2)
                             voices = m.voices,
                             acceleration = m.acceleration,

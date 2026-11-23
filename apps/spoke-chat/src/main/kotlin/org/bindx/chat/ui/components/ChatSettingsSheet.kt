@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -104,6 +105,10 @@ internal fun ChatSettingsSheet(
     onPreservedStepsChange: (Int) -> Unit,
     includeTime: Boolean,
     onIncludeTimeChange: (Boolean) -> Unit,
+    visionLocalTokenBudget: Int = 0,
+    onVisionLocalTokenBudgetChange: (Int) -> Unit = {},
+    visionCloudMaxEdge: Int = 2048,
+    onVisionCloudMaxEdgeChange: (Int) -> Unit = {},
     verboseTranscript: LocalScopeToggle,
     onVerboseTranscriptChange: (LocalScopeToggle) -> Unit,
     expandThinking: LocalScopeToggle,
@@ -388,6 +393,10 @@ internal fun ChatSettingsSheet(
                             onPreservedStepsChange = onPreservedStepsChange,
                             includeTime = includeTime,
                             onIncludeTimeChange = onIncludeTimeChange,
+                            visionLocalTokenBudget = visionLocalTokenBudget,
+                            onVisionLocalTokenBudgetChange = onVisionLocalTokenBudgetChange,
+                            visionCloudMaxEdge = visionCloudMaxEdge,
+                            onVisionCloudMaxEdgeChange = onVisionCloudMaxEdgeChange,
                             verboseTranscript = verboseTranscript,
                             onVerboseTranscriptChange = onVerboseTranscriptChange,
                             expandThinking = expandThinking,
@@ -573,6 +582,10 @@ private fun ChatBehaviorSettings(
     onPreservedStepsChange: (Int) -> Unit,
     includeTime: Boolean,
     onIncludeTimeChange: (Boolean) -> Unit,
+    visionLocalTokenBudget: Int = 0,
+    onVisionLocalTokenBudgetChange: (Int) -> Unit = {},
+    visionCloudMaxEdge: Int = 2048,
+    onVisionCloudMaxEdgeChange: (Int) -> Unit = {},
     verboseTranscript: LocalScopeToggle,
     onVerboseTranscriptChange: (LocalScopeToggle) -> Unit,
     expandThinking: LocalScopeToggle,
@@ -593,147 +606,15 @@ private fun ChatBehaviorSettings(
     }
     var contextExpanded by rememberSaveable { mutableStateOf(false) }
     var toolExecutionExpanded by rememberSaveable { mutableStateOf(false) }
+    var visionResolutionExpanded by rememberSaveable { mutableStateOf(false) }
     var personaExpanded by rememberSaveable { mutableStateOf(false) }
     var searchContextExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     var searchToolExecutionExpanded by remember(trimmedQuery) { mutableStateOf(true) }
+    var searchVisionResolutionExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     var searchPersonaExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     var editingPersona by remember { mutableStateOf<PersonaPreset?>(null) }
     var addingPersona by remember { mutableStateOf(false) }
 
-    if (!isSearching || matches.contextAny) {
-        CollapsibleSettingsSection(
-            title = "Context",
-            expanded = if (isSearching) searchContextExpanded else contextExpanded,
-            onToggle = {
-                if (isSearching) {
-                    searchContextExpanded = !searchContextExpanded
-                } else {
-                    contextExpanded = !contextExpanded
-                }
-            },
-        ) {
-            if (!isSearching || matches.autoCompress) {
-                SwitchRow(
-                    title = "Auto-Compress Context",
-                    subtitle = "Automatically compacts historical turns into a memory anchor when approaching context limits.",
-                    checked = autoCompress,
-                    onCheckedChange = onAutoCompressChange,
-                )
-            }
-            if (!isSearching || matches.compactionPrompt) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text("Compaction prompt", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                    Text(
-                        "One prompt for this app. A blank value uses the standard prompt when compacting.",
-                        color = Color.Gray,
-                        fontSize = 12.sp,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    val promptEntry = rememberMultiLineEntry(
-                        maxLines = 8,
-                        minHeight = 90.dp,
-                        maxHeight = 150.dp,
-                        shape = OutlinedTextFieldDefaults.shape,
-                        focusedBorderColor = Color(0xFF4285F4),
-                        unfocusedBorderColor = Color(0xFF444444),
-                    )
-                    OutlinedTextField(
-                        value = compactionPrompt,
-                        onValueChange = onCompactionPromptChange,
-                        modifier = Modifier.fillMaxWidth().then(promptEntry.modifier),
-                        interactionSource = promptEntry.interactionSource,
-                        maxLines = promptEntry.fieldMaxLines,
-                        placeholder = { Text(CompactionSplit.DEFAULT_PROMPT) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = Color.Transparent,
-                            unfocusedBorderColor = Color.Transparent,
-                        ),
-                    )
-                }
-            }
-            if (!isSearching || matches.preservedSteps) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text("Preserved steps", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                    Text(
-                        "Recent messages left verbatim under the anchor, from 0 to 32. The unanswered user turn is kept either way.",
-                        color = Color.Gray,
-                        fontSize = 12.sp,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    var stepsText by remember(preservedSteps) { mutableStateOf(preservedSteps.toString()) }
-                    OutlinedTextField(
-                        value = stepsText,
-                        onValueChange = { raw ->
-                            val digits = raw.filter { it.isDigit() }
-                            if (digits.isEmpty()) {
-                                stepsText = ""
-                            } else {
-                                val parsed = CompactionSplit.parsePreserved(digits)
-                                if (parsed != null) {
-                                    stepsText = parsed.toString()
-                                    if (parsed != preservedSteps) onPreservedStepsChange(parsed)
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        placeholder = { Text("0") },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = Color(0xFF4285F4),
-                            unfocusedBorderColor = Color(0xFF444444),
-                        ),
-                    )
-                }
-            }
-        }
-    }
-
-    if (!isSearching || matches.toolExecutionAny) {
-        CollapsibleSettingsSection(
-            title = "Tool Execution",
-            expanded = if (isSearching) searchToolExecutionExpanded else toolExecutionExpanded,
-            onToggle = {
-                if (isSearching) {
-                    searchToolExecutionExpanded = !searchToolExecutionExpanded
-                } else {
-                    toolExecutionExpanded = !toolExecutionExpanded
-                }
-            },
-        ) {
-            if (!isSearching || matches.verboseTranscript) {
-                LocalScopeSwitchRow(
-                    title = "Verbose transcript",
-                    subtitle = "Shows each thought and tool step. Off keeps a short Working line and the answer.",
-                    value = verboseTranscript,
-                    onValueChange = onVerboseTranscriptChange,
-                    showThreeState = hasWebApiEndpoints,
-                )
-            }
-            if (!isSearching || matches.expandThinking) {
-                LocalScopeSwitchRow(
-                    title = "Expand thinking",
-                    subtitle = "Opens each thought and leaves it open. Off shows a short line until you open it.",
-                    value = expandThinking,
-                    onValueChange = onExpandThinkingChange,
-                    showThreeState = hasWebApiEndpoints,
-                )
-            }
-        }
-    }
-
-    if (!isSearching || matches.includeTime) {
-        SwitchRow(
-            title = "Include time",
-            subtitle = "Adds the current date and timezone to the system prompt, and notes the original date when resuming an older chat. Use the Clock tool for exact time.",
-            checked = includeTime,
-            onCheckedChange = onIncludeTimeChange,
-        )
-    }
     val activePersona = personaPresets.firstOrNull { it.prompt.trim() == systemPrompt.trim() }
     if (!isSearching || matches.persona) {
         CollapsibleSettingsSection(
@@ -825,6 +706,244 @@ private fun ChatBehaviorSettings(
                         unfocusedBorderColor = Color.Transparent,
                     ),
                 )
+            }
+        }
+    }
+
+    if (!isSearching || matches.contextAny) {
+        CollapsibleSettingsSection(
+            title = "Context",
+            expanded = if (isSearching) searchContextExpanded else contextExpanded,
+            onToggle = {
+                if (isSearching) {
+                    searchContextExpanded = !searchContextExpanded
+                } else {
+                    contextExpanded = !contextExpanded
+                }
+            },
+        ) {
+            if (!isSearching || matches.autoCompress) {
+                SwitchRow(
+                    title = "Auto-Compress Context",
+                    subtitle = "Automatically compacts historical turns into a memory anchor when approaching context limits.",
+                    checked = autoCompress,
+                    onCheckedChange = onAutoCompressChange,
+                )
+            }
+            if (!isSearching || matches.compactionPrompt) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text("Compaction prompt", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    Text(
+                        "One prompt for this app. A blank value uses the standard prompt when compacting.",
+                        color = Color.Gray,
+                        fontSize = 12.sp,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val promptEntry = rememberMultiLineEntry(
+                        maxLines = 8,
+                        minHeight = 90.dp,
+                        maxHeight = 150.dp,
+                        shape = OutlinedTextFieldDefaults.shape,
+                        focusedBorderColor = Color(0xFF4285F4),
+                        unfocusedBorderColor = Color(0xFF444444),
+                    )
+                    OutlinedTextField(
+                        value = compactionPrompt,
+                        onValueChange = onCompactionPromptChange,
+                        modifier = Modifier.fillMaxWidth().then(promptEntry.modifier),
+                        interactionSource = promptEntry.interactionSource,
+                        maxLines = promptEntry.fieldMaxLines,
+                        placeholder = { Text(CompactionSplit.DEFAULT_PROMPT) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
+                        ),
+                    )
+                }
+            }
+            if (!isSearching || matches.preservedSteps) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text("Preserved steps", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    Text(
+                        "Recent messages left verbatim under the anchor, from 0 to 32. The unanswered user turn is kept either way.",
+                        color = Color.Gray,
+                        fontSize = 12.sp,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    var stepsText by remember(preservedSteps) { mutableStateOf(preservedSteps.toString()) }
+                    OutlinedTextField(
+                        value = stepsText,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }
+                            if (digits.isEmpty()) {
+                                stepsText = ""
+                            } else {
+                                val parsed = CompactionSplit.parsePreserved(digits)
+                                if (parsed != null) {
+                                    stepsText = parsed.toString()
+                                    if (parsed != preservedSteps) onPreservedStepsChange(parsed)
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        placeholder = { Text("0") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = Color(0xFF4285F4),
+                            unfocusedBorderColor = Color(0xFF444444),
+                        ),
+                    )
+                }
+            }
+            if (!isSearching || matches.includeTime) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Include time",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        InfoIconButton(
+                            title = "Include time",
+                            infoText = "Adds the current date and timezone to the system prompt, and notes the original date when resuming an older chat. Use the Clock tool for exact time.",
+                        )
+                    }
+                    CompactSwitch(
+                        checked = includeTime,
+                        onCheckedChange = onIncludeTimeChange,
+                    )
+                }
+            }
+        }
+    }
+
+    if (!isSearching || matches.toolExecutionAny) {
+        CollapsibleSettingsSection(
+            title = "Tool Execution",
+            expanded = if (isSearching) searchToolExecutionExpanded else toolExecutionExpanded,
+            onToggle = {
+                if (isSearching) {
+                    searchToolExecutionExpanded = !searchToolExecutionExpanded
+                } else {
+                    toolExecutionExpanded = !toolExecutionExpanded
+                }
+            },
+        ) {
+            if (!isSearching || matches.verboseTranscript) {
+                LocalScopeSwitchRow(
+                    title = "Verbose transcript",
+                    subtitle = "Shows each thought and tool step. Off keeps a short Working line and the answer.",
+                    value = verboseTranscript,
+                    onValueChange = onVerboseTranscriptChange,
+                    showThreeState = hasWebApiEndpoints,
+                )
+            }
+            if (!isSearching || matches.expandThinking) {
+                LocalScopeSwitchRow(
+                    title = "Expand thinking",
+                    subtitle = "Opens each thought and leaves it open. Off shows a short line until you open it.",
+                    value = expandThinking,
+                    onValueChange = onExpandThinkingChange,
+                    showThreeState = hasWebApiEndpoints,
+                )
+            }
+        }
+    }
+
+    if (!isSearching || matches.visionResolution) {
+        CollapsibleSettingsSection(
+            title = "Vision Resolution",
+            expanded = if (isSearching) searchVisionResolutionExpanded else visionResolutionExpanded,
+            onToggle = {
+                if (isSearching) {
+                    searchVisionResolutionExpanded = !searchVisionResolutionExpanded
+                } else {
+                    visionResolutionExpanded = !visionResolutionExpanded
+                }
+            },
+            summary = if (visionLocalTokenBudget == 0) {
+                "Local: Default · API: ${visionCloudMaxEdge}px"
+            } else {
+                "Local: $visionLocalTokenBudget · API: ${visionCloudMaxEdge}px"
+            },
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    "On-Device Token Budget",
+                    color = Color.White,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp,
+                )
+                InfoIconButton(
+                    title = "On-Device Token Budget",
+                    infoText = "Overrides the BindX default for dynamic-resolution local vision models (clamped to each model's weight metadata, capped at 1024 tokens for on-device performance; ignored when Hub Important! is locked).\n\nApproximate resolution (at 32×32 px/token):\n• 512 tokens ≈ 0.5 MP\n• 1024 tokens ≈ 1.0 MP\nExact megapixels vary slightly by each model's patch size.",
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(0, 512, 1024).forEach { preset ->
+                    FilterChip(
+                        selected = visionLocalTokenBudget == preset,
+                        onClick = { onVisionLocalTokenBudgetChange(preset) },
+                        label = {
+                            Text(
+                                if (preset == 0) "BindX Default" else "$preset",
+                                fontSize = 12.sp,
+                            )
+                        },
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    "Web API Max Image Edge",
+                    color = Color.White,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp,
+                )
+                InfoIconButton(
+                    title = "Web API Max Image Edge",
+                    infoText = "Maximum long-edge resolution sent to Web API / cloud vision models (ignored when Hub Important! is locked).",
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(1024, 2048, 4096).forEach { edge ->
+                    FilterChip(
+                        selected = visionCloudMaxEdge == edge,
+                        onClick = { onVisionCloudMaxEdgeChange(edge) },
+                        label = { Text("${edge}px", fontSize = 12.sp) },
+                    )
+                }
             }
         }
     }

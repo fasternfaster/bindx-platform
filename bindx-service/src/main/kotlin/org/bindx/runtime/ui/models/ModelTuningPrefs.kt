@@ -87,6 +87,8 @@ object ModelTuningPrefs {
 
     fun accelKey(modelId: String) = "accel_$modelId"
 
+    fun visionAccelKey(modelId: String) = "vision_accel_$modelId"
+
     /** `npu` or `gguf`. Absent means the model manifest's tts_backend (`npu` when this device's graph is declared). */
     fun ttsBackendKey(modelId: String) = "tts_backend_$modelId"
 
@@ -122,6 +124,19 @@ object ModelTuningPrefs {
 
     const val DEFAULT_VISION_MAX_EDGE = 1024
     val VISION_EDGE_PRESETS = listOf(512, 1024, 2048, 4096)
+
+    const val DEFAULT_VISION_TOKEN_BUDGET = 1024
+    const val MAX_LOCAL_VISION_TOKEN_BUDGET = 1024
+    const val DEFAULT_VISION_VIDEO_TOKEN_BUDGET = 768
+    val VISION_TOKEN_BUDGET_PRESETS = listOf(280, 512, 1024)
+
+    const val KEY_GLOBAL_VISION_MAX_EDGE = "global_vision_max_edge"
+    const val KEY_GLOBAL_VISION_TOKEN_BUDGET = "global_vision_token_budget"
+    const val KEY_GLOBAL_VISION_VIDEO_TOKEN_BUDGET = "global_vision_video_token_budget"
+
+    fun visionTokenBudgetKey(modelId: String) = "vision_token_budget_$modelId"
+
+    fun visionTokenBudgetImportantKey(modelId: String) = "vision_token_budget_important_$modelId"
 
     fun mtpDraftKey(modelId: String) = "mtp_draft_$modelId"
 
@@ -166,6 +181,46 @@ object ModelTuningPrefs {
         }
         return if (format != null) {
             clampAccelerationForFormat(pref, format, ggufGpuAvailable)
+        } else {
+            pref
+        }
+    }
+
+    /**
+     * Per-model vision encoder acceleration preference.
+     * GGUF defaults to CPU (UI-safe, avoids OpenCL monopolization while Text LLM runs on GPU);
+     * non-GGUF (LiteRT-LM) defaults to AUTO (follows the Text backend).
+     */
+    fun resolveVisionAccelerationPreference(
+        prefs: SharedPreferences,
+        modelId: String?,
+        format: String? = null,
+        ggufGpuAvailable: Boolean = false,
+    ): org.bindx.runtime.engine.AccelerationPreference {
+        val isGguf = format.equals("GGUF", ignoreCase = true)
+        val defaultPref = org.bindx.runtime.engine.AccelerationPreference.AUTO
+        val pref = if (modelId != null && prefs.contains(visionAccelKey(modelId))) {
+            val name = prefs.getString(visionAccelKey(modelId), defaultPref.name)
+            try {
+                org.bindx.runtime.engine.AccelerationPreference.valueOf(name ?: defaultPref.name)
+            } catch (_: IllegalArgumentException) {
+                defaultPref
+            }
+        } else {
+            defaultPref
+        }
+        return if (isGguf) {
+            when (pref) {
+                org.bindx.runtime.engine.AccelerationPreference.PREFER_GPU ->
+                    if (ggufGpuAvailable) {
+                        org.bindx.runtime.engine.AccelerationPreference.PREFER_GPU
+                    } else {
+                        org.bindx.runtime.engine.AccelerationPreference.AUTO
+                    }
+                org.bindx.runtime.engine.AccelerationPreference.CPU_ONLY ->
+                    org.bindx.runtime.engine.AccelerationPreference.CPU_ONLY
+                else -> org.bindx.runtime.engine.AccelerationPreference.AUTO
+            }
         } else {
             pref
         }
@@ -658,10 +713,37 @@ object ModelTuningPrefs {
         return hub || requestInspect
     }
 
+    fun resolveGlobalVisionMaxEdge(prefs: SharedPreferences): Int =
+        prefs.getInt(KEY_GLOBAL_VISION_MAX_EDGE, DEFAULT_VISION_MAX_EDGE).takeIf { it > 0 } ?: DEFAULT_VISION_MAX_EDGE
+
+    fun saveGlobalVisionMaxEdge(prefs: SharedPreferences, maxEdge: Int) {
+        prefs.edit().putInt(KEY_GLOBAL_VISION_MAX_EDGE, maxEdge.coerceAtLeast(256)).apply()
+    }
+
+    fun resolveGlobalVisionTokenBudget(prefs: SharedPreferences): Int =
+        prefs.getInt(KEY_GLOBAL_VISION_TOKEN_BUDGET, DEFAULT_VISION_TOKEN_BUDGET)
+            .takeIf { it > 0 }
+            ?.coerceAtMost(MAX_LOCAL_VISION_TOKEN_BUDGET)
+            ?: DEFAULT_VISION_TOKEN_BUDGET
+
+    fun saveGlobalVisionTokenBudget(prefs: SharedPreferences, budget: Int) {
+        prefs.edit().putInt(KEY_GLOBAL_VISION_TOKEN_BUDGET, budget.coerceIn(1, MAX_LOCAL_VISION_TOKEN_BUDGET)).apply()
+    }
+
+    fun resolveGlobalVisionVideoTokenBudget(prefs: SharedPreferences): Int =
+        prefs.getInt(KEY_GLOBAL_VISION_VIDEO_TOKEN_BUDGET, DEFAULT_VISION_VIDEO_TOKEN_BUDGET).takeIf { it > 0 }
+            ?: DEFAULT_VISION_VIDEO_TOKEN_BUDGET
+
+    fun isVisionMaxEdgeImportant(prefs: SharedPreferences, modelId: String?): Boolean =
+        modelId != null && prefs.getBoolean(visionMaxEdgeImportantKey(modelId), false)
+
+    fun isVisionTokenBudgetImportant(prefs: SharedPreferences, modelId: String?): Boolean =
+        modelId != null && prefs.getBoolean(visionTokenBudgetImportantKey(modelId), false)
+
     fun resolveVisionMaxEdge(
         prefs: SharedPreferences,
         modelId: String?,
-        defaultEdge: Int = DEFAULT_VISION_MAX_EDGE,
+        defaultEdge: Int = resolveGlobalVisionMaxEdge(prefs),
         appOverride: Int? = null,
     ): Int {
         if (modelId == null) return appOverride ?: defaultEdge
@@ -674,6 +756,28 @@ object ModelTuningPrefs {
         if (hubImportant && hubValue != null) return hubValue
         if (appOverride != null && appOverride > 0) return appOverride
         return hubValue ?: defaultEdge
+    }
+
+    fun resolveVisionTokenBudget(
+        prefs: SharedPreferences,
+        modelId: String?,
+        minTokens: Int,
+        maxTokens: Int,
+        appOverride: Int? = null,
+    ): Int {
+        val minT = minTokens.coerceAtLeast(1)
+        val maxT = minOf(maxTokens, MAX_LOCAL_VISION_TOKEN_BUDGET).coerceAtLeast(minT)
+        val globalDefault = resolveGlobalVisionTokenBudget(prefs).coerceIn(minT, maxT)
+        if (modelId == null) return (appOverride ?: globalDefault).coerceIn(minT, maxT)
+        val hubImportant = isVisionTokenBudgetImportant(prefs, modelId)
+        val hubValue = if (prefs.contains(visionTokenBudgetKey(modelId))) {
+            prefs.getInt(visionTokenBudgetKey(modelId), globalDefault).coerceIn(minT, maxT)
+        } else {
+            null
+        }
+        if (hubImportant && hubValue != null) return hubValue
+        if (appOverride != null && appOverride > 0) return appOverride.coerceIn(minT, maxT)
+        return hubValue ?: globalDefault
     }
 
     enum class SystemPromptOverrideMode {

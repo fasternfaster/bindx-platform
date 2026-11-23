@@ -102,6 +102,8 @@ internal class WorkerTextTurn(
 
     @Volatile private var residentAccel: String? = null
 
+    @Volatile private var residentVisionAccel: String? = null
+
     @Volatile private var residentDraft: String? = null
 
     /** Context window loaded on the resident lane (ENG-16.3.5). Zero until loaded or after unload. */
@@ -173,6 +175,7 @@ internal class WorkerTextTurn(
         slots.discardAll()
         residentUri = null
         residentAccel = null
+        residentVisionAccel = null
         residentDraft = null
         residentNCtx = 0
         residentWeightsEpoch = 0
@@ -261,6 +264,7 @@ internal class WorkerTextTurn(
             val cold = weightsReplaced ||
                 residentUri != spec.modelUri ||
                 residentAccel != spec.acceleration ||
+                residentVisionAccel != spec.visionAcceleration ||
                 residentDraft != spec.draftUri.orEmpty() ||
                 residentNCtx != spec.nCtx ||
                 !engine.isReady()
@@ -274,6 +278,7 @@ internal class WorkerTextTurn(
                 val loadStarted = System.currentTimeMillis()
                 if (!load(engine, spec)) {
                     residentUri = null
+                    residentVisionAccel = null
                     residentNCtx = 0
                     val reason = engine.llamaEngine.lastLoadError?.let { " $it" }.orEmpty()
                     fail(writer, events, BindXError.ERROR_INTERNAL, "Failed to load model '${spec.displayName}' into native engine.$reason")
@@ -282,6 +287,7 @@ internal class WorkerTextTurn(
                 loadDurationMs = System.currentTimeMillis() - loadStarted
                 residentUri = spec.modelUri
                 residentAccel = spec.acceleration
+                residentVisionAccel = spec.visionAcceleration
                 residentDraft = spec.draftUri.orEmpty()
                 residentNCtx = spec.nCtx
                 residentWeightsEpoch = engine.llamaEngine.weightsEpoch
@@ -721,6 +727,8 @@ internal class WorkerTextTurn(
         val format = runCatching { ModelFormat.valueOf(spec.format) }.getOrDefault(ModelFormat.GGUF)
         val accel = runCatching { AccelerationPreference.valueOf(spec.acceleration) }
             .getOrDefault(AccelerationPreference.AUTO)
+        val visionAccel = runCatching { AccelerationPreference.valueOf(spec.visionAcceleration) }
+            .getOrDefault(if (format == ModelFormat.GGUF) AccelerationPreference.CPU_ONLY else AccelerationPreference.AUTO)
         val config = EngineConfig(
             contextLength = spec.nCtx,
             threadCount = spec.nThreads,
@@ -730,6 +738,7 @@ internal class WorkerTextTurn(
             modelFormat = format,
             modelUri = spec.modelUri,
             accelerationPreference = accel,
+            visionAccelerationPreference = visionAccel,
             projectorUri = if (format == ModelFormat.GGUF) spec.projectorUri else null,
             maxThoughtTokens = spec.maxThoughtTokens,
             draftUri = if (format == ModelFormat.GGUF) spec.draftUri else null,

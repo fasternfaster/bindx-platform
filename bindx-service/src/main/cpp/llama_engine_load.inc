@@ -364,7 +364,9 @@ Java_org_bindx_runtime_engine_LlamaEngine_registerMmprojNative(
     JNIEnv* env,
     jobject /* this */,
     jstring jpath,
-    jint fd
+    jint fd,
+    jint vision_max_tokens,
+    jboolean vision_use_gpu
 ) {
     // Replacing the projector frees mtmd out from under a live session.
     live_asr_join_worker();
@@ -416,6 +418,8 @@ Java_org_bindx_runtime_engine_LlamaEngine_registerMmprojNative(
     }
     g_active.mmproj_path = fname;
     g_active.mmproj_fd = kept_fd;
+    g_active.vision_max_tokens = vision_max_tokens > 0 ? static_cast<int>(vision_max_tokens) : 0;
+    g_active.vision_use_gpu = (vision_use_gpu == JNI_TRUE) && g_active.use_gpu;
 
     log_phase("mmproj_register", ms_since(t_register_start), "encoders=deferred");
     __android_log_print(ANDROID_LOG_INFO, TAG,
@@ -446,7 +450,7 @@ static bool ensure_media_locked(bool need_audio) {
     }
 
     mtmd_context_params params = mtmd_context_params_default();
-    params.use_gpu = g_active.use_gpu;
+    params.use_gpu = g_active.vision_use_gpu;
     params.warmup = false;
     params.print_timings = false;
     params.n_threads = g_active.n_threads;
@@ -454,6 +458,9 @@ static bool ensure_media_locked(bool need_audio) {
     params.skip_audio = !need_audio;
     // Speech-out weights stay on CPU even when this load was a speech-in turn. The 2B context is separate.
     params.gen_audio_use_gpu = false;
+    if (g_active.vision_max_tokens > 0) {
+        params.image_max_tokens = g_active.vision_max_tokens;
+    }
 
     __android_log_print(ANDROID_LOG_INFO, TAG, "Loading %s encoder from %s",
                         need_audio ? "media + audio (first speech-in turn)" : "vision (first image turn)",

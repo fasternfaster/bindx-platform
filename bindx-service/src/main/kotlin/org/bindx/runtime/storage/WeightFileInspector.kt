@@ -159,6 +159,16 @@ internal object WeightFileInspector {
         val slidingWindowPattern: List<Int>? = null,
         /** `<arch>.shortconv.l_cache`. Null when the file has no short conv. */
         val shortconvLCache: Int? = null,
+        /** `clip.vision.patch_size` (e.g. 14 or 16). Null when absent. */
+        val visionPatchSize: Int? = null,
+        /** `clip.vision.spatial_merge_size` or `clip.vision.proj_scale_factor`. Null when absent. */
+        val visionSpatialMergeSize: Int? = null,
+        /** `clip.vision.preproc.image_size` or `clip.vision.image_size`. Null when absent. */
+        val visionImageSize: Int? = null,
+        /** `clip.vision.image_min_pixels`. Null when absent. */
+        val visionImageMinPixels: Long? = null,
+        /** `clip.vision.image_max_pixels`. Null when absent. */
+        val visionImageMaxPixels: Long? = null,
     ) {
         /** Modality capability: tags declaring video comprehension or any-to-any omni processing. */
         val seesVideo: Boolean
@@ -456,6 +466,13 @@ internal object WeightFileInspector {
         var slidingWindow: Int? = null
         var slidingWindowPattern: List<Int>? = null
         var shortconvLCache: Int? = null
+        var visionPatchSize: Int? = null
+        var visionSpatialMergeSize: Int? = null
+        var visionSpatialMergeExplicit = false
+        var visionImageSize: Int? = null
+        var visionPreprocImageSize: Int? = null
+        var visionImageMinPixels: Long? = null
+        var visionImageMaxPixels: Long? = null
 
         for (i in 0 until kvCount.toInt()) {
             val key = reader.readString() ?: return null
@@ -504,6 +521,66 @@ internal object WeightFileInspector {
                 // clip.vision.projection_dim: projector output size; may be 0 in older conversions.
                 key == "clip.vision.projection_dim" && (type == 4 || type == 5) -> {
                     projectionDim = reader.readU32().toInt()
+                }
+
+                key == "clip.vision.patch_size" && (type == 4 || type == 5) -> {
+                    visionPatchSize = reader.readU32().toInt()
+                }
+
+                key == "clip.vision.patch_size" && (type == 10 || type == 11) -> {
+                    visionPatchSize = reader.readU64().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                }
+
+                key == "clip.vision.spatial_merge_size" && (type == 4 || type == 5) -> {
+                    visionSpatialMergeSize = reader.readU32().toInt()
+                    visionSpatialMergeExplicit = true
+                }
+
+                key == "clip.vision.spatial_merge_size" && (type == 10 || type == 11) -> {
+                    visionSpatialMergeSize = reader.readU64().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    visionSpatialMergeExplicit = true
+                }
+
+                key == "clip.vision.proj_scale_factor" && (type == 4 || type == 5) -> {
+                    val v = reader.readU32().toInt()
+                    if (!visionSpatialMergeExplicit) visionSpatialMergeSize = v
+                }
+
+                key == "clip.vision.proj_scale_factor" && (type == 10 || type == 11) -> {
+                    val v = reader.readU64().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    if (!visionSpatialMergeExplicit) visionSpatialMergeSize = v
+                }
+
+                key == "clip.vision.preproc.image_size" && (type == 4 || type == 5) -> {
+                    visionPreprocImageSize = reader.readU32().toInt()
+                }
+
+                key == "clip.vision.preproc.image_size" && (type == 10 || type == 11) -> {
+                    visionPreprocImageSize = reader.readU64().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                }
+
+                key == "clip.vision.image_size" && (type == 4 || type == 5) -> {
+                    visionImageSize = reader.readU32().toInt()
+                }
+
+                key == "clip.vision.image_size" && (type == 10 || type == 11) -> {
+                    visionImageSize = reader.readU64().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                }
+
+                key == "clip.vision.image_min_pixels" && (type == 4 || type == 5) -> {
+                    visionImageMinPixels = reader.readU32()
+                }
+
+                key == "clip.vision.image_min_pixels" && (type == 10 || type == 11) -> {
+                    visionImageMinPixels = reader.readU64()
+                }
+
+                key == "clip.vision.image_max_pixels" && (type == 4 || type == 5) -> {
+                    visionImageMaxPixels = reader.readU32()
+                }
+
+                key == "clip.vision.image_max_pixels" && (type == 10 || type == 11) -> {
+                    visionImageMaxPixels = reader.readU64()
                 }
 
                 // <arch>.context_length precedes <arch>.embedding_length in llama.cpp conversions.
@@ -574,7 +651,7 @@ internal object WeightFileInspector {
             // key/values unless the audio-encoder flag has been seen, so an audio projector is never missed.
             // An audio projector is also read until its speech-out flag (it follows the audio keys).
             val isClip = architecture?.contains("clip", ignoreCase = true) == true
-            if (isClip) {
+            if (isClip && hasVisionEncoder == false) {
                 val audioSettled = hasAudioEncoder == false || (hasAudioEncoder == true && hasGenAudioEncoder != null)
                 if (projectorType != null && embeddingLength != null && projectionDim != null && audioSettled) {
                     break
@@ -603,6 +680,11 @@ internal object WeightFileInspector {
             slidingWindow = slidingWindow,
             slidingWindowPattern = slidingWindowPattern,
             shortconvLCache = shortconvLCache,
+            visionPatchSize = visionPatchSize,
+            visionSpatialMergeSize = visionSpatialMergeSize,
+            visionImageSize = visionPreprocImageSize ?: visionImageSize,
+            visionImageMinPixels = visionImageMinPixels,
+            visionImageMaxPixels = visionImageMaxPixels,
         )
     }
 

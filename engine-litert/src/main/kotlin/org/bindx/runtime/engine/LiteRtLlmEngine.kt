@@ -151,6 +151,13 @@ class LiteRtLlmEngine(
         if (!canAccel) {
             Log.w(TAG, "Skipping GPU/NPU for this load: MemoryInfo.lowMemory=true.")
         }
+        fun resolveVisionBackend(defaultBackend: Backend): Backend = when (params.visionAccelerationPreference) {
+            AccelerationPreference.CPU_ONLY -> Backend.CPU(if (params.threadCount > 0) params.threadCount else null)
+            AccelerationPreference.PREFER_GPU -> if (canAccel) Backend.GPU() else defaultBackend
+            AccelerationPreference.PREFER_NPU ->
+                if (canAccel && isFlagshipSnapdragon) Backend.NPU(context.applicationInfo.nativeLibraryDir) else defaultBackend
+            AccelerationPreference.AUTO -> defaultBackend
+        }
 
         /**
          * Attempt one LiteRT backend. On any failure, close the local Engine.
@@ -202,7 +209,7 @@ class LiteRtLlmEngine(
                     LiteRtEngineConfig(
                         modelPath = modelPath,
                         backend = gpu,
-                        visionBackend = gpu,
+                        visionBackend = resolveVisionBackend(gpu),
                         audioBackend = audioBackend,
                         maxNumTokens = maxTokens,
                         cacheDir = cacheDir,
@@ -231,7 +238,7 @@ class LiteRtLlmEngine(
                     LiteRtEngineConfig(
                         modelPath = modelPath,
                         backend = npu,
-                        visionBackend = npu,
+                        visionBackend = resolveVisionBackend(npu),
                         audioBackend = audioBackend,
                         maxNumTokens = maxTokens,
                         cacheDir = cacheDir,
@@ -251,7 +258,7 @@ class LiteRtLlmEngine(
                     LiteRtEngineConfig(
                         modelPath = modelPath,
                         backend = cpu,
-                        visionBackend = cpu,
+                        visionBackend = resolveVisionBackend(cpu),
                         audioBackend = audioBackend,
                         maxNumTokens = maxTokens,
                         cacheDir = cacheDir,

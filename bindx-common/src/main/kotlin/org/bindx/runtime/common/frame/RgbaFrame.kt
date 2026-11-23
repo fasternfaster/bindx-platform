@@ -32,6 +32,50 @@ object RgbaFrame {
                 it.contains("gemma4", ignoreCase = true)
         }
 
+    data class VisionTokenBudget(
+        val tokenBudget: Int,
+        val patchPx: Int = GEMMA_SOFT_TOKEN_PX,
+        val minTokens: Int = 1,
+        val maxTokens: Int = Int.MAX_VALUE,
+    )
+
+    /**
+     * Fits [srcWidth]x[srcHeight] into [tokenBudget] visual tokens (each [patchPx]x[patchPx] px),
+     * preserving aspect ratio with output width and height divisible by [patchPx] and bounded by
+     * [FrameMemoryHelper.MAX_EDGE] and [FrameMemoryHelper.MAX_PIXELS].
+     */
+    fun fittedSizeForTokens(
+        srcWidth: Int,
+        srcHeight: Int,
+        tokenBudget: Int,
+        patchPx: Int,
+        minTokens: Int = 1,
+        maxTokens: Int = Int.MAX_VALUE,
+    ): Pair<Int, Int> {
+        if (srcWidth <= 0 || srcHeight <= 0 || tokenBudget <= 0 || patchPx <= 0) {
+            throw IllegalArgumentException("Frame size, token budget, and patchPx must be positive")
+        }
+        val minT = minTokens.coerceAtLeast(1)
+        val maxT = maxTokens.coerceAtLeast(minT)
+        val budget = tokenBudget.coerceIn(minT, maxT)
+        val maxPx = min(
+            budget.toDouble() * patchPx.toDouble() * patchPx.toDouble(),
+            FrameMemoryHelper.MAX_PIXELS.toDouble(),
+        )
+        val edgeScale = FrameMemoryHelper.MAX_EDGE.toDouble() / max(srcWidth, srcHeight).toDouble()
+        val areaScale = sqrt(maxPx / (srcWidth.toDouble() * srcHeight.toDouble()))
+        val scale = min(1.0, min(areaScale, edgeScale))
+        val maxColsPerAxis = max(1, FrameMemoryHelper.MAX_EDGE / patchPx)
+        var cols = max(1, floor((srcWidth * scale) / patchPx).toInt()).coerceAtMost(maxColsPerAxis)
+        var rows = max(1, floor((srcHeight * scale) / patchPx).toInt()).coerceAtMost(maxColsPerAxis)
+        val maxTokensByPixels = max(1L, FrameMemoryHelper.MAX_PIXELS / (patchPx.toLong() * patchPx.toLong()))
+        val effectiveBudget = min(budget.toLong(), maxTokensByPixels)
+        while (cols.toLong() * rows.toLong() > effectiveBudget && (cols > 1 || rows > 1)) {
+            if (cols >= rows && cols > 1) cols-- else if (rows > 1) rows-- else cols--
+        }
+        return (cols * patchPx) to (rows * patchPx)
+    }
+
     /**
      * Fits [srcWidth]x[srcHeight] into [softTokenBudget] soft tokens (each 48x48 px), preserving aspect ratio
      * with output width and height divisible by 48 (`VIS-05.1`).
@@ -40,20 +84,14 @@ object RgbaFrame {
         srcWidth: Int,
         srcHeight: Int,
         softTokenBudget: Int = GEMMA_DEFAULT_SOFT_TOKENS,
-    ): Pair<Int, Int> {
-        if (srcWidth <= 0 || srcHeight <= 0 || softTokenBudget <= 0) {
-            throw IllegalArgumentException("Frame size and soft-token budget must be positive")
-        }
-        val budget = softTokenBudget.coerceAtMost(GEMMA_MAX_SOFT_TOKENS)
-        val maxPx = budget.toDouble() * GEMMA_SOFT_TOKEN_PX * GEMMA_SOFT_TOKEN_PX
-        val scale = min(1.0, sqrt(maxPx / (srcWidth.toDouble() * srcHeight.toDouble())))
-        var cols = max(1, floor((srcWidth * scale) / GEMMA_SOFT_TOKEN_PX).toInt())
-        var rows = max(1, floor((srcHeight * scale) / GEMMA_SOFT_TOKEN_PX).toInt())
-        while (cols * rows > budget && (cols > 1 || rows > 1)) {
-            if (cols >= rows && cols > 1) cols-- else if (rows > 1) rows-- else cols--
-        }
-        return (cols * GEMMA_SOFT_TOKEN_PX) to (rows * GEMMA_SOFT_TOKEN_PX)
-    }
+    ): Pair<Int, Int> = fittedSizeForTokens(
+        srcWidth = srcWidth,
+        srcHeight = srcHeight,
+        tokenBudget = softTokenBudget,
+        patchPx = GEMMA_SOFT_TOKEN_PX,
+        minTokens = 1,
+        maxTokens = GEMMA_MAX_SOFT_TOKENS,
+    )
 
     fun estimateSoftTokens(width: Int, height: Int): Int {
         if (width <= 0 || height <= 0) return 0

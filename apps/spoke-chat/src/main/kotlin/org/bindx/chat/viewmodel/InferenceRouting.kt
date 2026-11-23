@@ -17,6 +17,7 @@ import org.bindx.chat.frame.ImageFrameLoader
 import org.bindx.chat.tools.SourceImageInfo
 import org.bindx.chat.frame.RgbaFrame
 import org.bindx.chat.frame.RgbaImage
+import org.bindx.runtime.common.frame.RgbaFrame.VisionTokenBudget
 import org.bindx.chat.routing.ImageGenTurn
 import org.bindx.chat.tools.PictureTools
 import org.bindx.chat.tools.ToolRun
@@ -161,7 +162,11 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
         val lines = mutableListOf<String>()
         for ((index, uri) in turnImageUris.withIndex()) {
             val frame = try {
-                loadFrame(uri, describer.maxImageEdge, softTokenBudgetFor(describer))
+                loadFrame(
+                    uri,
+                    maxImageEdgeFor(context, describer),
+                    visionTokenBudgetFor(context, describer),
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -213,7 +218,7 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
     // NATIVE: load every picture now, so a bad file or a blown budget fails before any request.
     val nativeFrameMetas = mutableListOf<SourceImageInfo>()
     val nativeFrames: List<RgbaImage> = if (photoPath == ConversationEngine.PhotoPath.NATIVE) {
-        val maxEdge = chosenTextModel?.maxImageEdge?.takeIf { it > 0 } ?: RgbaFrame.MAX_PATCH_EDGE
+        val maxEdge = maxImageEdgeFor(context, chosenTextModel)
         val loaded = mutableListOf<RgbaImage>()
         val tooMany = branchPictureLimitProblem(branchImageUris.size)
         if (tooMany != null) {
@@ -226,7 +231,7 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
             setGenerating(false)
             return null
         }
-        val budget = softTokenBudgetFor(chosenTextModel)
+        val budget = visionTokenBudgetFor(context, chosenTextModel)
         for ((index, uri) in branchImageUris.withIndex()) {
             try {
                 val meta = loadFrameWithMeta(uri, maxEdge, budget)
@@ -291,7 +296,17 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
             withContext(Dispatchers.IO) {
                 val uri = Uri.parse(videoAttachment.uriString)
                 val clip = VideoClipFrames.probe(context, uri)
-                val maxEdge = chosenTextModel?.maxImageEdge?.takeIf { it > 0 } ?: VideoClipFrames.MAX_FRAME_EDGE
+                val maxEdge = maxImageEdgeFor(context, chosenTextModel, fallback = VideoClipFrames.MAX_FRAME_EDGE)
+                val videoTokenBudget = chosenTextModel?.takeIf { it.visionPatchPx > 0 && it.visionMaxTokens > 0 }?.let { m ->
+                    val target = (m.visionVideoTokenBudget.takeIf { it > 0 } ?: 768)
+                        .coerceIn(m.visionMinTokens.coerceAtLeast(1), m.visionMaxTokens)
+                    VisionTokenBudget(
+                        tokenBudget = target,
+                        patchPx = m.visionPatchPx,
+                        minTokens = m.visionMinTokens.coerceAtLeast(1),
+                        maxTokens = m.visionMaxTokens,
+                    )
+                }
                 val config = if (videoAttachment.videoSamplingFps != null) {
                     org.bindx.runtime.common.attachment.VideoSamplingConfig(
                         startMs = videoAttachment.videoSamplingStartMs ?: 0L,
@@ -302,10 +317,18 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
                 } else {
                     null
                 }
-                VideoClipFrames.decode(context, uri, clip, maxEdge, config) { extracted, total ->
-                    parentUserNode?.videoProgress = extracted to total
-                    onDisplayRefresh()
-                }
+                VideoClipFrames.decode(
+                    context = context,
+                    uri = uri,
+                    clip = clip,
+                    maxEdge = maxEdge,
+                    config = config,
+                    onProgress = { extracted, total ->
+                        parentUserNode?.videoProgress = extracted to total
+                        onDisplayRefresh()
+                    },
+                    visionTokenBudget = videoTokenBudget,
+                )
             }.also {
                 parentUserNode?.videoProgress = null
                 onDisplayRefresh()
@@ -466,27 +489,88 @@ private fun InferenceCoordinator.readAttachment(att: AttachmentItem): ByteArray 
         ?: throw IllegalArgumentException("${att.name} could not be opened")
 }
 
-internal fun softTokenBudgetFor(model: ModelOption?): Int? =
-    if (model != null && RgbaFrame.isGemmaVisionModel(model.id, model.name)) {
-        RgbaFrame.GEMMA_DEFAULT_SOFT_TOKENS
-    } else {
-        null
+internal fun appVisionLocalTokenBudget(context: android.content.Context): Int =
+    context.getSharedPreferences("spoke_chat_prefs", android.content.Context.MODE_PRIVATE)
+        .getInt("vision_local_token_budget", 0)
+        .coerceIn(0, 1024)
+
+internal fun appVisionCloudMaxEdge(context: android.content.Context): Int =
+    context.getSharedPreferences("spoke_chat_prefs", android.content.Context.MODE_PRIVATE)
+        .getInt("vision_cloud_max_edge", 2048)
+        .coerceIn(512, 4096)
+
+internal fun visionTokenBudgetFor(
+    context: android.content.Context,
+    model: ModelOption?,
+): VisionTokenBudget? = visionTokenBudgetFor(model, appVisionLocalTokenBudget(context))
+
+internal fun visionTokenBudgetFor(
+    model: ModelOption?,
+    appLocalTokenBudget: Int = 0,
+): VisionTokenBudget? {
+    if (model == null) return null
+    if (model.visionPatchPx > 0 && model.visionMaxTokens > 0) {
+        val minT = model.visionMinTokens.coerceAtLeast(1)
+        val localMaxT = if (model.isCloud) model.visionMaxTokens else minOf(model.visionMaxTokens, 1024).coerceAtLeast(minT)
+        val budget = when {
+            model.visionTokenBudgetImportant && model.visionTokenBudget > 0 -> model.visionTokenBudget
+            appLocalTokenBudget > 0 -> appLocalTokenBudget
+            model.visionTokenBudget > 0 -> model.visionTokenBudget
+            else -> localMaxT
+        }.coerceIn(minT, localMaxT)
+        return VisionTokenBudget(
+            tokenBudget = budget,
+            patchPx = model.visionPatchPx,
+            minTokens = minT,
+            maxTokens = localMaxT,
+        )
     }
+    // Non-GGUF LiteRT-LM fallback when no GGUF mmproj metadata is available.
+    if (model.format.equals("LITERTLM", ignoreCase = true) && RgbaFrame.isGemmaVisionModel(model.id, model.name)) {
+        return VisionTokenBudget(
+            tokenBudget = RgbaFrame.GEMMA_DEFAULT_SOFT_TOKENS,
+            patchPx = RgbaFrame.GEMMA_SOFT_TOKEN_PX,
+            minTokens = 1,
+            maxTokens = RgbaFrame.GEMMA_MAX_SOFT_TOKENS,
+        )
+    }
+    return null
+}
+
+internal fun maxImageEdgeFor(
+    context: android.content.Context,
+    model: ModelOption?,
+    fallback: Int = RgbaFrame.MAX_PATCH_EDGE,
+): Int = maxImageEdgeFor(model, appVisionCloudMaxEdge(context), fallback)
+
+internal fun maxImageEdgeFor(
+    model: ModelOption?,
+    appCloudMaxEdge: Int = 2048,
+    fallback: Int = RgbaFrame.MAX_PATCH_EDGE,
+): Int {
+    if (model == null) return fallback
+    if (model.visionMaxEdgeImportant && model.maxImageEdge > 0) return model.maxImageEdge
+    if (model.isCloud && appCloudMaxEdge > 0) return appCloudMaxEdge
+    return model.maxImageEdge.takeIf { it > 0 } ?: fallback
+}
+
+internal fun softTokenBudgetFor(model: ModelOption?): Int? =
+    visionTokenBudgetFor(model, 0)?.tokenBudget
 
 private suspend fun InferenceCoordinator.loadFrameWithMeta(
     uri: String,
     maxEdge: Int = RgbaFrame.MAX_PATCH_EDGE,
-    softTokenBudget: Int? = null,
+    visionTokenBudget: VisionTokenBudget? = null,
 ) = withContext(Dispatchers.IO) {
-    ImageFrameLoader.loadWithMeta(context, Uri.parse(uri), maxEdge, softTokenBudget)
+    ImageFrameLoader.loadWithMeta(context, Uri.parse(uri), maxEdge, visionTokenBudget = visionTokenBudget)
 }
 
 private suspend fun InferenceCoordinator.loadFrame(
     uri: String,
     maxEdge: Int = RgbaFrame.MAX_PATCH_EDGE,
-    softTokenBudget: Int? = null,
+    visionTokenBudget: VisionTokenBudget? = null,
 ): RgbaImage = withContext(Dispatchers.IO) {
-    ImageFrameLoader.load(context, Uri.parse(uri), maxEdge, softTokenBudget)
+    ImageFrameLoader.load(context, Uri.parse(uri), maxEdge, visionTokenBudget = visionTokenBudget)
 }
 
 private suspend fun InferenceCoordinator.runDescribe(
@@ -622,7 +706,7 @@ internal suspend fun InferenceCoordinator.runAskPictureTool(
     if (model == null) return ToolRun(PictureTools.NO_VISION, error = true)
     onActiveInferenceModality?.invoke(Modality.VISION)
     return try {
-        val frame = loadFrame(uri, model.maxImageEdge, softTokenBudgetFor(model))
+        val frame = loadFrame(uri, maxImageEdgeFor(context, model), visionTokenBudgetFor(context, model))
         val described = runDescribe(
             client = client,
             model = model,

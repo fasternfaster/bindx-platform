@@ -15,6 +15,13 @@ data class ModelOption(
     val format: String = "",
     val modalitiesCsv: String = "",
     val maxImageEdge: Int = 1024,
+    val visionPatchPx: Int = 0,
+    val visionMinTokens: Int = 0,
+    val visionMaxTokens: Int = 0,
+    val visionTokenBudget: Int = 0,
+    val visionTokenBudgetImportant: Boolean = false,
+    val visionMaxEdgeImportant: Boolean = false,
+    val visionVideoTokenBudget: Int = 0,
     /** For STT: streaming | batch | empty (platform). */
     val sttMode: String = "",
     val voices: List<String> = emptyList(),
