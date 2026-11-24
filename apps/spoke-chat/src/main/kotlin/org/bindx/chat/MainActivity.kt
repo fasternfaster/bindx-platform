@@ -195,6 +195,9 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        if (intent?.getBooleanExtra("EXTRA_DEBUG_MOCK_STORE", false) == true) {
+            BindXClient.mockPlayStorePackage = "org.bindx.mockstore"
+        }
 
         // Register test broadcast receiver
         val filter =
@@ -263,7 +266,12 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onInstallHubApp = {
-                        BindXClient.openInstallPage(this)
+                        val installIntent = BindXClient.buildRuntimeInstallIntent(SpokeChatRecipe.RECIPE)
+                        try {
+                            startActivity(installIntent)
+                        } catch (_: Exception) {
+                            BindXClient.openInstallPage(this)
+                        }
                     },
                 )
             }

@@ -61,3 +61,4 @@ include(":bindx-ui")
 // Showcase Applications
 include(":apps:spoke-chat")
 include(":apps:smart-notes")
+include(":apps:mock-play-store")

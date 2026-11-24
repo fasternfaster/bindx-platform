@@ -839,6 +839,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         wireDictationStaging()
         requestSuffixCount()
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { client.ensureReady(org.bindx.chat.SpokeChatRecipe.RECIPE) }
+        }
     }
 
     fun onResume() {

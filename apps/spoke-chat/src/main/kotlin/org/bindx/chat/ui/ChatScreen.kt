@@ -546,7 +546,7 @@ fun ChatScreen(
                                             )
                                             Spacer(modifier = Modifier.height(8.dp))
                                             Text(
-                                                "Spoke Chat relies entirely on the BindX on-device daemon for 100% private, offline neural intelligence with zero cloud tracking. BindX is not installed on this device.",
+                                                org.bindx.client.OnboardingCopy.DEFAULT.message,
                                                 fontSize = 13.sp,
                                                 color = Color(0xFFB0BEC5),
                                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -561,7 +561,7 @@ fun ChatScreen(
                                             ) {
                                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(modifier = Modifier.width(8.dp))
-                                                Text("Install BindX Daemon", fontWeight = FontWeight.Bold)
+                                                Text(org.bindx.client.OnboardingCopy.DEFAULT.continueLabel, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }

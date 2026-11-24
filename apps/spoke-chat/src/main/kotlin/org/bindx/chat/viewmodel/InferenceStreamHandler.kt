@@ -508,6 +508,8 @@ internal class InferenceStream(
             onDisplayRefresh()
         }
         when (event) {
+            is InferenceEvent.ModelAssigned -> Unit
+
             is InferenceEvent.Routing -> {
                 // The runtime has answered: from here Load or Read may show, not before.
                 val routed = TurnPhases.onRouted(aiNode.bubbleTimerMarks(), System.currentTimeMillis())
