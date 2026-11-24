@@ -182,7 +182,10 @@ fun HubDashboard(
         if (configuredFolderUris.isEmpty()) {
             emptyList()
         } else {
-            wishlistItems.filter { it.packageName in approvedPackageSet }
+            wishlistItems.filter {
+                it.packageName in approvedPackageSet ||
+                    it.packageName == org.bindx.runtime.service.RecipeWishlistManager.USER_WISHLIST_PACKAGE
+            }
         }
     }
 
@@ -776,22 +779,76 @@ fun HubDashboard(
                     title = title,
                     items = scopedItems,
                     isManagerInstalled = isManagerInstalled,
-                    onSaveToWishlist = { item ->
+                    onSaveToWishlist = { item, modelLabel ->
                         coroutineScope.launch(Dispatchers.IO) {
-                            app.database.recipeWishlistDao().updateStatus(
-                                item.packageName,
-                                item.groupId,
-                                org.bindx.runtime.data.db.WishlistStatus.WISHLISTED,
-                            )
+                            val dao = app.database.recipeWishlistDao()
+                            if (item.packageName == org.bindx.runtime.service.RecipeWishlistManager.USER_WISHLIST_PACKAGE) {
+                                dao.delete(item.packageName, item.groupId)
+                            } else {
+                                val userEntry = org.bindx.runtime.service.RecipeWishlistManager.buildUserWishlistEntity(
+                                    source = item,
+                                    modelLabel = modelLabel,
+                                )
+                                val existingUser = dao.getAll().any {
+                                    it.packageName == userEntry.packageName && it.groupId == userEntry.groupId
+                                }
+                                if (existingUser) {
+                                    dao.delete(userEntry.packageName, userEntry.groupId)
+                                } else {
+                                    dao.upsertAll(listOf(userEntry))
+                                }
+                            }
                         }
                     },
-                    onDismissItem = { item ->
+                    onDismissItem = { item, modelLabel ->
                         coroutineScope.launch(Dispatchers.IO) {
-                            app.database.recipeWishlistDao().updateStatus(
-                                item.packageName,
-                                item.groupId,
-                                org.bindx.runtime.data.db.WishlistStatus.DISMISSED,
-                            )
+                            val dao = app.database.recipeWishlistDao()
+                            if (item.packageName == org.bindx.runtime.service.RecipeWishlistManager.USER_WISHLIST_PACKAGE) {
+                                dao.delete(item.packageName, item.groupId)
+                            } else {
+                                val remaining = org.bindx.runtime.service.RecipeWishlistManager.testedModelIdsOf(item)
+                                    .filterNot { it.equals(modelLabel, ignoreCase = true) }
+                                if (remaining.isNotEmpty() && modelLabel != "Any matching model") {
+                                    dao.upsertAll(
+                                        listOf(
+                                            item.copy(
+                                                testedModelIdsCsv = remaining.joinToString(","),
+                                                updatedAtMs = System.currentTimeMillis(),
+                                            ),
+                                        ),
+                                    )
+                                } else {
+                                    dao.updateStatus(
+                                        item.packageName,
+                                        item.groupId,
+                                        org.bindx.runtime.data.db.WishlistStatus.DISMISSED,
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    onSearchModelInManager = { item, modelLabel ->
+                        showWishlistDialog = false
+                        if (!isManagerInstalled) {
+                            onInstallManager()
+                        } else {
+                            val cleanModel = if (modelLabel == "Any matching model") "" else modelLabel
+                            val singleItem = item.copy(testedModelIdsCsv = cleanModel)
+                            val payload = org.bindx.runtime.service.RecipeWishlistManager.buildManagerFulfillPayload(listOf(singleItem))
+                            val intent = android.content.Intent(org.bindx.client.BindXClient.ACTION_FULFILL_RECIPE).apply {
+                                setPackage(org.bindx.client.BindXClient.BINDX_MANAGER_PACKAGE)
+                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                putExtra(org.bindx.client.BindXClient.EXTRA_WISHLIST_PAYLOAD, payload)
+                                putExtra("EXTRA_MODALITY", item.requiredModality)
+                                if (cleanModel.isNotBlank()) {
+                                    putExtra("EXTRA_SUGGESTED_MODEL", cleanModel)
+                                }
+                                putExtra(
+                                    org.bindx.client.BindXClient.EXTRA_CALLING_APP_NAME,
+                                    item.callingAppName,
+                                )
+                            }
+                            runCatching { context.startActivity(intent) }
                         }
                     },
                     onOpenInManager = { selected ->

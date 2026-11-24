@@ -192,17 +192,18 @@ class MainActivity : ComponentActivity() {
             } else {
                 "BindX"
             }
+        val rawWishlistPayload = intent?.getStringExtra(org.bindx.client.BindXClient.EXTRA_WISHLIST_PAYLOAD)
         suggestedModelState.value = intent?.getStringExtra("EXTRA_MODEL_ID")
             ?: intent?.getStringExtra("model_id")
             ?: intent?.getStringExtra("EXTRA_SUGGESTED_MODEL")
-            ?: (if (isRecipe) catalogConfig?.recipeDefaultModelId.orEmpty() else "")
+            ?: (if (isRecipe && rawWishlistPayload.isNullOrBlank()) catalogConfig?.recipeDefaultModelId.orEmpty() else "")
         purposeState.value = intent?.getStringExtra("EXTRA_PURPOSE")
             ?: if (isDownload) "Direct model download" else "On-device neural inference"
         modalityState.value = intent?.getStringExtra("EXTRA_RECIPE_MODALITY")
             ?: intent?.getStringExtra("EXTRA_MODALITY")
             ?: "TEXT_LLM"
         packagePayloadState.value = intent?.getStringExtra("EXTRA_PACKAGE_PAYLOAD")
-        wishlistPayloadState.value = intent?.getStringExtra(org.bindx.client.BindXClient.EXTRA_WISHLIST_PAYLOAD)
+        wishlistPayloadState.value = rawWishlistPayload
     }
 
     override fun onStop() {

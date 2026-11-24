@@ -120,10 +120,21 @@ internal object HubSearch {
             LiveFormat.LFM3 -> params += "filter=gguf"
             LiveFormat.ALL -> Unit
         }
+        val typed = query.search.trim()
+        val slashIdx = typed.indexOf('/')
+        val hasAuthorRepo = slashIdx > 0 &&
+            slashIdx < typed.length - 1 &&
+            typed.indexOf('/', slashIdx + 1) < 0 &&
+            !typed.substring(0, slashIdx).any { it.isWhitespace() }
+        val searchTerm = if (hasAuthorRepo) {
+            params += "author=${encode(typed.substring(0, slashIdx))}"
+            typed.substring(slashIdx + 1).trim()
+        } else {
+            typed
+        }
         val search = buildList {
             if (query.format == LiveFormat.LFM3) add("LFM3")
-            val typed = query.search.trim()
-            if (typed.isNotEmpty()) add(typed)
+            if (searchTerm.isNotEmpty()) add(searchTerm)
         }
         if (search.isNotEmpty()) params += "search=${encode(search.joinToString(" "))}"
         params += "sort=${query.sort.parameter}"

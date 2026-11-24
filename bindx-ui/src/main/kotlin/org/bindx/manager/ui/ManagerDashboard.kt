@@ -719,8 +719,18 @@ fun ManagerDashboard(
                 when (currentTab) {
                     ManagerTab.CATALOG -> {
                         val catalogFilterState = rememberModalityListState()
-                        LaunchedEffect(recipeModality, isDownloadMode, recipeSuggestedModel) {
-                            if (isDownloadMode && recipeSuggestedModel.isBlank() && recipeModality.isNotBlank()) {
+                        LaunchedEffect(recipeModality, isDownloadMode, recipeSuggestedModel, catalog) {
+                            if (recipeSuggestedModel.isNotBlank()) {
+                                catalogBrowse = when (recipeModality.trim().uppercase()) {
+                                    "STT" -> CatalogBrowse.STT
+                                    "TTS" -> CatalogBrowse.TTS
+                                    "VISION", "VIDEO" -> CatalogBrowse.MULTI
+                                    else -> CatalogBrowse.TEXT
+                                }
+                                val resolved = resolveHfSearchQuery(recipeSuggestedModel, catalog)
+                                liveDraft = resolved
+                                liveQuery = liveQuery.copy(search = resolved)
+                            } else if (isDownloadMode && recipeModality.isNotBlank()) {
                                 val mappedFilter = when (recipeModality.trim().uppercase()) {
                                     "STT" -> org.bindx.runtime.common.ui.ModalityFilter.STT
                                     "TTS" -> org.bindx.runtime.common.ui.ModalityFilter.TTS
@@ -773,11 +783,8 @@ fun ManagerDashboard(
                                                         "VISION", "VIDEO" -> CatalogBrowse.MULTI
                                                         else -> CatalogBrowse.TEXT
                                                     }
-                                                    val suggested = group.request.testedModelIds.firstOrNull().orEmpty()
-                                                    if (suggested.isNotBlank()) {
-                                                        liveDraft = suggested
-                                                        liveQuery = liveQuery.copy(search = suggested)
-                                                    }
+                                                    liveDraft = ""
+                                                    liveQuery = liveQuery.copy(search = "")
                                                 },
                                                 onSwitchToHfSearch = {
                                                     val firstMod = matchedGroups.firstOrNull { g ->
@@ -789,14 +796,8 @@ fun ManagerDashboard(
                                                         "VISION", "VIDEO" -> CatalogBrowse.MULTI
                                                         else -> CatalogBrowse.TEXT
                                                     }
-                                                    val firstSuggested = matchedGroups
-                                                        .flatMap { it.request.testedModelIds }
-                                                        .firstOrNull()
-                                                        ?: recipeSuggestedModel
-                                                    if (liveQuery.search.isBlank() && firstSuggested.isNotBlank()) {
-                                                        liveDraft = firstSuggested
-                                                        liveQuery = liveQuery.copy(search = firstSuggested)
-                                                    }
+                                                    liveDraft = ""
+                                                    liveQuery = liveQuery.copy(search = "")
                                                 },
                                                 onSwitchToCatalog = { catalogBrowse = CatalogBrowse.BINDX },
                                                 onDismiss = onDismissDownload,
@@ -1348,4 +1349,14 @@ fun ManagerDashboard(
             onDismiss = { dismissSharedFolder(offer) },
         )
     }
+}
+
+private fun resolveHfSearchQuery(
+    modelId: String,
+    catalog: List<CatalogModel>,
+): String {
+    val trimmed = modelId.trim()
+    if (trimmed.isEmpty() || trimmed.contains('/')) return trimmed
+    val match = org.bindx.manager.ui.components.RecipeSetup.match(catalog, trimmed)
+    return match?.hfRepo?.takeIf { it.isNotBlank() } ?: trimmed
 }

@@ -16,11 +16,39 @@ import org.json.JSONObject
  * Manages BindX Service's persistent Recipe Wishlist (AST-04.2).
  */
 object RecipeWishlistManager {
+    const val USER_WISHLIST_PACKAGE = "wishlist:user"
+    const val USER_WISHLIST_NAME = "Saved Wishlist"
+    private val SYNTHETIC_GROUP_REGEX = Regex("^g\\d+$")
 
     data class RegistrationOutput(
         val resolution: RecipeResolution,
         val upserts: List<RecipeWishlistEntity>,
     )
+
+    fun buildUserWishlistEntity(
+        source: RecipeWishlistEntity,
+        modelLabel: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): RecipeWishlistEntity {
+        val cleanLabel = modelLabel.trim()
+        val testedCsv = if (cleanLabel == "Any matching model") "" else cleanLabel
+        return RecipeWishlistEntity(
+            packageName = USER_WISHLIST_PACKAGE,
+            callingAppName = USER_WISHLIST_NAME,
+            groupId = "user:${source.requiredModality}:${cleanLabel.lowercase()}",
+            requiredModality = source.requiredModality,
+            minTier = source.minTier,
+            minContext = source.minContext,
+            maxSizeBytes = source.maxSizeBytes,
+            family = source.family,
+            testedModelIdsCsv = testedCsv,
+            purpose = source.purpose,
+            status = WishlistStatus.WISHLISTED,
+            matchedModelId = null,
+            createdAtMs = nowMs,
+            updatedAtMs = nowMs,
+        )
+    }
 
     fun evaluateRegistration(
         packageName: String,
@@ -106,6 +134,19 @@ object RecipeWishlistManager {
         effectiveContext: (LocalModelEntity) -> Int = { it.contextWindow },
     ): RecipeResolution {
         val existing = dao.getAll()
+        val incomingGroupIds = recipe.groups.map { it.groupId }.toSet()
+        val incomingModalities = recipe.groups.map { it.requiredModality.uppercase() }.toSet()
+        val staleReferrerRows = existing.filter { row ->
+            row.packageName == packageName &&
+                SYNTHETIC_GROUP_REGEX.matches(row.groupId) &&
+                row.groupId !in incomingGroupIds &&
+                row.requiredModality.uppercase() in incomingModalities
+        }
+        val dismissedModalities = staleReferrerRows
+            .filter { it.status == WishlistStatus.DISMISSED }
+            .map { it.requiredModality.uppercase() }
+            .toSet()
+
         val output = evaluateRegistration(
             packageName = packageName,
             recipe = recipe,
@@ -113,8 +154,18 @@ object RecipeWishlistManager {
             availableModels = availableModels,
             effectiveContext = effectiveContext,
         )
-        if (output.upserts.isNotEmpty()) {
-            dao.upsertAll(output.upserts)
+        val mergedUpserts = output.upserts.map { entity ->
+            if (entity.requiredModality.uppercase() in dismissedModalities && entity.status != WishlistStatus.MET) {
+                entity.copy(status = WishlistStatus.DISMISSED)
+            } else {
+                entity
+            }
+        }
+        for (stale in staleReferrerRows) {
+            dao.delete(packageName, stale.groupId)
+        }
+        if (mergedUpserts.isNotEmpty()) {
+            dao.upsertAll(mergedUpserts)
         }
         return output.resolution
     }

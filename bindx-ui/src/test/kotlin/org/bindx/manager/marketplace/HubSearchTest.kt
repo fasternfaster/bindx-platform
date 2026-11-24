@@ -52,6 +52,14 @@ class HubSearchTest {
     }
 
     @Test
+    fun authorSlashRepoQueryEmitsAuthorAndRepoSearchParams() {
+        val url = HubSearch.pageUrl(LiveQuery(search = "LiquidAI/LFM3-1.7B-GGUF"))
+        assertTrue(url.contains("author=LiquidAI"))
+        assertTrue(url.contains("search=LFM3-1.7B-GGUF"))
+        assertFalse(url.contains("search=LiquidAI"))
+    }
+
+    @Test
     fun nextLinkIsTheFollowingPage() {
         val header = "<https://huggingface.co/api/models?cursor=abc>; rel=\"next\""
         assertEquals("https://huggingface.co/api/models?cursor=abc", HubSearch.nextUrl(header))

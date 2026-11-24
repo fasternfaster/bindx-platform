@@ -124,4 +124,47 @@ class RecipeWishlistManagerTest {
         coVerify(exactly = 1) { dao.delete("org.bindx.notes", "stt") }
         coVerify(exactly = 0) { dao.delete("org.bindx.notes", "image") }
     }
+
+    @Test
+    fun `registerRecipe deletes stale synthetic referrer rows for matching modalities`() = runTest {
+        val dao = mockk<RecipeWishlistDao>(relaxed = true)
+        coEvery { dao.getAll() } returns listOf(
+            RecipeWishlistEntity(
+                packageName = "org.bindx.chat",
+                callingAppName = "Spoke Chat",
+                groupId = "g0",
+                requiredModality = Modality.TEXT_LLM,
+                status = WishlistStatus.UNMET,
+            ),
+            RecipeWishlistEntity(
+                packageName = "org.bindx.chat",
+                callingAppName = "Spoke Chat",
+                groupId = "g2",
+                requiredModality = Modality.TTS,
+                status = WishlistStatus.DISMISSED,
+            ),
+        )
+
+        val recipe = AiRecipe(
+            callingAppName = "Spoke Chat",
+            groups = listOf(
+                AiRecipeGroup(groupId = "chat", requiredModality = Modality.TEXT_LLM, testedModelIds = listOf("gemma-4-E2B-it")),
+                AiRecipeGroup(groupId = "voice_tts", requiredModality = Modality.TTS, testedModelIds = listOf("phonon-31m-en")),
+            ),
+        )
+
+        RecipeWishlistManager.registerRecipe(dao = dao, packageName = "org.bindx.chat", recipe = recipe, availableModels = emptyList())
+
+        coVerify(exactly = 1) { dao.delete("org.bindx.chat", "g0") }
+        coVerify(exactly = 1) { dao.delete("org.bindx.chat", "g2") }
+        coVerify(exactly = 1) {
+            dao.upsertAll(
+                match { rows ->
+                    rows.size == 2 &&
+                        rows.any { it.groupId == "chat" && it.status == WishlistStatus.UNMET } &&
+                        rows.any { it.groupId == "voice_tts" && it.status == WishlistStatus.DISMISSED }
+                },
+            )
+        }
+    }
 }
