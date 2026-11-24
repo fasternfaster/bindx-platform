@@ -125,7 +125,10 @@ fun FirstRunOnboardingBanner(
                     )
                     Button(
                         onClick = onSelectFolder,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF01875F)),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF01875F),
+                            contentColor = Color.White,
+                        ),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -179,7 +182,10 @@ fun FirstRunOnboardingBanner(
                         }
                         Button(
                             onClick = { onApproveApp(pendingApp) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF01875F)),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF01875F),
+                                contentColor = Color.White,
+                            ),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1.4f),
                         ) {
@@ -218,7 +224,10 @@ fun FirstRunOnboardingBanner(
                     )
                     Button(
                         onClick = onGetModelsInManager,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF01875F)),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF01875F),
+                            contentColor = Color.White,
+                        ),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
