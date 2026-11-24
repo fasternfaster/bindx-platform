@@ -721,15 +721,16 @@ fun ManagerDashboard(
                         val catalogFilterState = rememberModalityListState()
                         LaunchedEffect(recipeModality, isDownloadMode, recipeSuggestedModel, catalog) {
                             if (recipeSuggestedModel.isNotBlank()) {
-                                catalogBrowse = when (recipeModality.trim().uppercase()) {
+                                val targetTab = when (recipeModality.trim().uppercase()) {
                                     "STT" -> CatalogBrowse.STT
                                     "TTS" -> CatalogBrowse.TTS
                                     "VISION", "VIDEO" -> CatalogBrowse.MULTI
                                     else -> CatalogBrowse.TEXT
                                 }
+                                catalogBrowse = targetTab
                                 val resolved = resolveHfSearchQuery(recipeSuggestedModel, catalog)
                                 liveDraft = resolved
-                                liveQuery = liveQuery.copy(search = resolved)
+                                liveQuery = HubSearch.withModality(liveQuery, targetTab.modality!!).copy(search = resolved)
                             } else if (isDownloadMode && recipeModality.isNotBlank()) {
                                 val mappedFilter = when (recipeModality.trim().uppercase()) {
                                     "STT" -> org.bindx.runtime.common.ui.ModalityFilter.STT
@@ -777,27 +778,29 @@ fun ManagerDashboard(
                                                 onUseFolderOffer = { useSharedFolder(it) },
                                                 onDismissFolderOffer = { dismissSharedFolder(it) },
                                                 onSearchModalityOnHf = { group ->
-                                                    catalogBrowse = when (group.request.requiredModality.uppercase()) {
+                                                    val targetTab = when (group.request.requiredModality.uppercase()) {
                                                         "STT" -> CatalogBrowse.STT
                                                         "TTS" -> CatalogBrowse.TTS
                                                         "VISION", "VIDEO" -> CatalogBrowse.MULTI
                                                         else -> CatalogBrowse.TEXT
                                                     }
+                                                    catalogBrowse = targetTab
                                                     liveDraft = ""
-                                                    liveQuery = liveQuery.copy(search = "")
+                                                    liveQuery = HubSearch.withModality(liveQuery, targetTab.modality!!).copy(search = "")
                                                 },
                                                 onSwitchToHfSearch = {
                                                     val firstMod = matchedGroups.firstOrNull { g ->
                                                         g.candidates.none { it.isInstalled }
                                                     }?.request?.requiredModality?.uppercase()
-                                                    catalogBrowse = when (firstMod) {
+                                                    val targetTab = when (firstMod) {
                                                         "STT" -> CatalogBrowse.STT
                                                         "TTS" -> CatalogBrowse.TTS
                                                         "VISION", "VIDEO" -> CatalogBrowse.MULTI
                                                         else -> CatalogBrowse.TEXT
                                                     }
+                                                    catalogBrowse = targetTab
                                                     liveDraft = ""
-                                                    liveQuery = liveQuery.copy(search = "")
+                                                    liveQuery = HubSearch.withModality(liveQuery, targetTab.modality!!).copy(search = "")
                                                 },
                                                 onSwitchToCatalog = { catalogBrowse = CatalogBrowse.BINDX },
                                                 onDismiss = onDismissDownload,
