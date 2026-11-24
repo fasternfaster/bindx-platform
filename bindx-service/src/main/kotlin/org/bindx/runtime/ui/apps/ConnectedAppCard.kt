@@ -190,22 +190,31 @@ fun ConnectedAppCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOpenWishlist() }
                         .padding(vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Requested models & filters (${wishlistItems.size})",
+                        text = "This app has missing requirements",
                         fontSize = 12.sp,
-                        color = Color(0xFF64B5F6),
+                        color = Color(0xFFFFD54F),
                         fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        text = "Inspect",
-                        fontSize = 11.sp,
-                        color = Color(0xFF90A4AE),
-                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = { onOpenWishlist() },
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        border = BorderStroke(1.dp, Color(0xFF4FC3F7).copy(alpha = 0.8f)),
+                    ) {
+                        Text(
+                            text = "View",
+                            fontSize = 12.sp,
+                            color = Color(0xFF4FC3F7),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
             }
         }
