@@ -181,7 +181,7 @@ fun ChatTopAppBar(
                                 color = Color(0xFF3E1A1A),
                             ) {
                                 Text(
-                                    text = "Install Hub",
+                                    text = "Install BindX",
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFFFF8A80),

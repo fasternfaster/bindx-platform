@@ -14,13 +14,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import org.bindx.runtime.common.R
 
 @Composable
 fun AppIconImage(packageName: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val drawable = remember(packageName) {
         try {
-            context.packageManager.getApplicationIcon(packageName)
+            if (packageName.startsWith("referrer:")) {
+                val appName = packageName.removePrefix("referrer:").trim()
+                val pm = context.packageManager
+                @Suppress("DEPRECATION")
+                val match = pm.getInstalledApplications(0).firstOrNull { info ->
+                    pm.getApplicationLabel(info).toString().equals(appName, ignoreCase = true)
+                }
+                if (match != null) pm.getApplicationIcon(match) else null
+            } else {
+                context.packageManager.getApplicationIcon(packageName)
+            }
         } catch (_: Exception) {
             null
         }
@@ -32,6 +44,18 @@ fun AppIconImage(packageName: String, modifier: Modifier = Modifier) {
         Image(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = null,
+            modifier = modifier,
+        )
+    } else if (packageName == "org.bindx.runtime") {
+        Image(
+            painter = painterResource(id = R.drawable.ic_bindx_logo),
+            contentDescription = "BindX",
+            modifier = modifier,
+        )
+    } else if (packageName == "org.bindx.manager") {
+        Image(
+            painter = painterResource(id = R.drawable.ic_bindx_manager_logo),
+            contentDescription = "BindX Manager",
             modifier = modifier,
         )
     } else {

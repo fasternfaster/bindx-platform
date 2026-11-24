@@ -242,9 +242,9 @@ fun RecipeWishlistDialog(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (isManagerInstalled) {
-                                        "Find All Missing in Model Manager"
+                                        "Find All Missing in BindX Manager"
                                     } else {
-                                        "Get Model Manager to Download"
+                                        "Get BindX Manager to Download"
                                     },
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
@@ -462,7 +462,7 @@ fun RecipeWishlistDialog(
                                                         ) {
                                                             Icon(
                                                                 imageVector = Icons.Default.Search,
-                                                                contentDescription = "Find in Model Manager",
+                                                                contentDescription = "Find in BindX Manager",
                                                                 tint = Color(0xFF00E676),
                                                                 modifier = Modifier.size(18.dp),
                                                             )
@@ -503,7 +503,7 @@ fun RecipeWishlistDialog(
     if (showLegendDialog) {
         InfoTooltipDialog(
             title = "Action Icons Legend",
-            infoText = "• Bookmark: Save as an independent wishlist item\n• Close (×): Ignore this requirement\n• Search: Find matching models in Model Manager\n• Question (?): Explain what functionality this requirement unlocks\n\nTap any modality or tier badge to see what it means.",
+            infoText = "• Bookmark: Save as an independent wishlist item\n• Close (×): Ignore this requirement\n• Search: Find matching models in BindX Manager\n• Question (?): Explain what functionality this requirement unlocks\n\nTap any modality or tier badge to see what it means.",
             onDismiss = { showLegendDialog = false },
         )
     }

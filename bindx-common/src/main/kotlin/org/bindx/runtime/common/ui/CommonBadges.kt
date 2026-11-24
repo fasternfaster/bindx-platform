@@ -288,13 +288,13 @@ fun CommonFormatBadge(
 fun CommonTierBadge(
     tier: String,
     modifier: Modifier = Modifier,
-    height: Dp = 20.dp,
+    height: Dp = 24.dp,
     onClick: (() -> Unit)? = null,
 ) {
     var showDialog by remember { mutableStateOf(false) }
 
     Surface(
-        shape = RoundedCornerShape(4.dp),
+        shape = RoundedCornerShape(6.dp),
         color = Color(0xFF252A34),
         border = BorderStroke(1.dp, Color(0xFF3D4452)),
         modifier = modifier
@@ -395,10 +395,4 @@ fun CommonGatedBadge(
     }
 }
 
-fun formatTierLabel(tierCode: String): String = when (tierCode.trim().uppercase()) {
-    "NANO" -> "Nano"
-    "SMALL" -> "Small"
-    "MEDIUM" -> "Medium"
-    "LARGE" -> "Large"
-    else -> tierCode.trim().lowercase().replaceFirstChar { it.uppercase() }
-}
+fun formatTierLabel(tierCode: String): String = tierCode.trim().uppercase()

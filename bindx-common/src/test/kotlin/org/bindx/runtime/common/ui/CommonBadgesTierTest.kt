@@ -6,11 +6,11 @@ import org.junit.Test
 
 class CommonBadgesTierTest {
     @Test
-    fun `formatTierLabel avoids screaming snake case`() {
-        assertEquals("Nano", formatTierLabel("NANO"))
-        assertEquals("Small", formatTierLabel("SMALL"))
-        assertEquals("Medium", formatTierLabel("MEDIUM"))
-        assertEquals("Large", formatTierLabel("LARGE"))
+    fun `formatTierLabel formats tier codes in uppercase`() {
+        assertEquals("NANO", formatTierLabel("nano"))
+        assertEquals("SMALL", formatTierLabel("Small"))
+        assertEquals("MEDIUM", formatTierLabel("MEDIUM"))
+        assertEquals("LARGE", formatTierLabel("large"))
     }
 
     @Test

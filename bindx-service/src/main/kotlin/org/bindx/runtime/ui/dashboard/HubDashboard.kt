@@ -519,6 +519,9 @@ fun HubDashboard(
                                     FirstRunOnboardingBanner(
                                         hasFolder = configuredFolderUris.isNotEmpty(),
                                         pendingApp = pendingApp,
+                                        pendingAppWishlist = wishlistItems.filter {
+                                            it.packageName == pendingApp?.packageName
+                                        },
                                         hasUnmetModels = hasUnmet,
                                         hasAnyModels = models.isNotEmpty(),
                                         isManagerInstalled = isManagerInstalled,

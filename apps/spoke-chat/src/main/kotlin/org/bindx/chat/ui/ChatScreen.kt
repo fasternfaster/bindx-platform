@@ -359,7 +359,10 @@ fun ChatScreen(
                                     onChoose = { viewModel.chooseAsk(it) },
                                 )
                             }
-                            ChatInputDock(
+                            val showComposer = viewModel.isHubInstalled &&
+                                (viewModel.isLoadingModels || viewModel.availableModels.isNotEmpty())
+                            if (showComposer) {
+                                ChatInputDock(
                                 inputField = viewModel.composerField,
                                 sttInitializing = viewModel.sttInitializing,
                                 onInputFieldChange = { viewModel.updateComposerField(it) },
@@ -428,6 +431,7 @@ fun ChatScreen(
                                 onOpenImageTuning = { showImageTuningSheet = true },
                                 onClearDraftImageParams = { viewModel.updateDraftImageParams(null) },
                             )
+                            }
                         }
                     },
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),

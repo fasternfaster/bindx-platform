@@ -762,6 +762,23 @@ fun ManagerDashboard(
                                                 callingApp = recipeCallingApp,
                                                 matchedGroups = matchedGroups,
                                                 isSearchingHf = catalogBrowse != CatalogBrowse.BINDX,
+                                                hasFolder = selectedTreeUri != null,
+                                                folderOffer = folderOffer,
+                                                onUseFolderOffer = { useSharedFolder(it) },
+                                                onDismissFolderOffer = { dismissSharedFolder(it) },
+                                                onSearchModalityOnHf = { group ->
+                                                    catalogBrowse = when (group.request.requiredModality.uppercase()) {
+                                                        "STT" -> CatalogBrowse.STT
+                                                        "TTS" -> CatalogBrowse.TTS
+                                                        "VISION", "VIDEO" -> CatalogBrowse.MULTI
+                                                        else -> CatalogBrowse.TEXT
+                                                    }
+                                                    val suggested = group.request.testedModelIds.firstOrNull().orEmpty()
+                                                    if (suggested.isNotBlank()) {
+                                                        liveDraft = suggested
+                                                        liveQuery = liveQuery.copy(search = suggested)
+                                                    }
+                                                },
                                                 onSwitchToHfSearch = {
                                                     val firstMod = matchedGroups.firstOrNull { g ->
                                                         g.candidates.none { it.isInstalled }
@@ -1322,7 +1339,7 @@ fun ManagerDashboard(
     }
 
     val offer = folderOffer
-    if (offer != null) {
+    if (offer != null && !hasActiveRequirements) {
         SharedFolderDialog(
             otherApp = ModelFolderShare.siblingName(context.packageName),
             label = offer.label,

@@ -4,11 +4,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,8 +24,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,17 +44,20 @@ import org.bindx.runtime.common.ui.CommonModalityBadge
 import org.bindx.runtime.common.ui.InfoTooltipDialog
 import org.bindx.runtime.common.ui.OnboardingStep
 import org.bindx.runtime.common.ui.OnboardingStepIndicator
+import org.bindx.runtime.common.ui.modalityExplainer
 import org.bindx.runtime.data.db.AuthorizedApp
+import org.bindx.runtime.data.db.RecipeWishlistEntity
 
 /**
  * Guided first-run BindX setup banner (AST-04.2, AST-04.3):
- * Step 2: Select SAF folder -> Step 3: Approve pending app -> Step 4: Get models (Manager or manual).
+ * Step 2: Select SAF folder -> Step 3: Approve pending app -> Step 4: Get models (BindX Manager or manual).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FirstRunOnboardingBanner(
     hasFolder: Boolean,
     pendingApp: AuthorizedApp?,
+    pendingAppWishlist: List<RecipeWishlistEntity> = emptyList(),
     hasUnmetModels: Boolean,
     hasAnyModels: Boolean,
     isManagerInstalled: Boolean,
@@ -118,7 +120,7 @@ fun FirstRunOnboardingBanner(
                         }
                     }
                     Text(
-                        text = "BindX runs AI models privately on your phone. First, pick the folder where your models are (or will be) stored. You can also install Model Manager later to download models automatically.",
+                        text = "BindX runs AI models privately on your phone. First, pick the folder where your models are (or will be) stored. You can also install BindX Manager later to download models automatically.",
                         color = Color(0xFFB0BEC5),
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
@@ -141,7 +143,7 @@ fun FirstRunOnboardingBanner(
                         AppIconImage(
                             packageName = pendingApp.packageName,
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(38.dp)
                                 .clip(RoundedCornerShape(8.dp)),
                         )
                         Spacer(modifier = Modifier.width(10.dp))
@@ -153,19 +155,48 @@ fun FirstRunOnboardingBanner(
                                 fontSize = 16.sp,
                             )
                             Text(
-                                text = "This app requested access to on-device AI capabilities:",
+                                text = "Requested on-device AI capabilities:",
                                 color = Color(0xFFB0BEC5),
                                 fontSize = 12.sp,
                             )
                         }
                     }
-                    val mods = pendingApp.allowedModalities.split(",").map { it.trim() }.filter { it.isNotBlank() }
-                    if (mods.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            mods.forEach { mod -> CommonModalityBadge(modalityCode = mod) }
+                    val modalityEntries = if (pendingAppWishlist.isNotEmpty()) {
+                        pendingAppWishlist
+                            .distinctBy { it.requiredModality }
+                            .map { it.requiredModality to it.purpose }
+                    } else {
+                        pendingApp.allowedModalities.split(",")
+                            .map { it.trim() }
+                            .filter { it.isNotBlank() }
+                            .map { it to "" }
+                    }
+                    if (modalityEntries.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            modalityEntries.forEach { (mod, purpose) ->
+                                Surface(
+                                    color = Color(0xFF101720),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, Color(0xFF233040)),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        CommonModalityBadge(modalityCode = mod)
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        val desc = purpose.ifBlank { modalityExplainer(mod).second }
+                                        Text(
+                                            text = desc,
+                                            color = Color(0xFFCFD8DC),
+                                            fontSize = 12.sp,
+                                            lineHeight = 16.sp,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                     Row(
@@ -217,7 +248,7 @@ fun FirstRunOnboardingBanner(
                         )
                     }
                     Text(
-                        text = "Your folder and app are ready. Download recommended models or connect a Web API with Model Manager, or place model files in your folder manually.",
+                        text = "Your folder and app are ready. Download recommended models or connect a Web API with BindX Manager, or place model files in your folder manually.",
                         color = Color(0xFFB0BEC5),
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
@@ -231,8 +262,15 @@ fun FirstRunOnboardingBanner(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
+                        AppIconImage(
+                            packageName = "org.bindx.manager",
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(RoundedCornerShape(4.dp)),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (isManagerInstalled) "Open Model Manager" else "Get Model Manager (Google Play)",
+                            text = if (isManagerInstalled) "Open BindX Manager" else "Get BindX Manager (Google Play)",
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
                         )
@@ -256,8 +294,13 @@ fun FirstRunOnboardingBanner(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BindXLearnMoreLink()
-                TextButton(onClick = onDismiss) {
-                    Text("Not Now", color = Color(0xFF90A4AE), fontSize = 12.sp)
+                OutlinedButton(
+                    onClick = onDismiss,
+                    border = BorderStroke(1.dp, Color(0xFF455A64)),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Text("Not Now", color = Color(0xFFCFD8DC), fontSize = 12.sp)
                 }
             }
         }
@@ -266,7 +309,7 @@ fun FirstRunOnboardingBanner(
     if (showSafInfoDialog) {
         InfoTooltipDialog(
             title = "How BindX Storage Works",
-            infoText = "Android's Storage Access Framework lets you keep large AI models in a folder you control (for example Documents/LLM Models) so multiple apps can share them without duplicating files. Model Manager (optional) can download models directly into this same folder.",
+            infoText = "Android's Storage Access Framework lets you keep large AI models in a folder you control (for example Documents/LLM Models) so multiple apps can share them without duplicating files. BindX Manager (optional) can download models directly into this same folder.",
             onDismiss = { showSafInfoDialog = false },
         )
     }
