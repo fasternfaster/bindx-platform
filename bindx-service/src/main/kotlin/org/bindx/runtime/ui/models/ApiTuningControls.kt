@@ -645,6 +645,7 @@ suspend fun probeVisionEndpoint(
             override fun onContextTokens(contextTokens: Int) {}
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
         }
 
         val pfd = app.cloudGatewayBridge.streamInference(req, callback)
@@ -739,6 +740,7 @@ suspend fun probeAudioEndpoint(
             override fun onContextTokens(contextTokens: Int) {}
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
         }
 
         val pfd = app.cloudGatewayBridge.streamInference(req, callback)
@@ -823,6 +825,7 @@ suspend fun probeTtsEndpoint(
             override fun onContextTokens(contextTokens: Int) {}
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
         }
 
         val pfd = app.cloudGatewayBridge.streamInference(req, callback)

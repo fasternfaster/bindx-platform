@@ -34,6 +34,7 @@ class PipedCallbackStatusOrderTest {
             override fun onContextTokens(contextTokens: Int) {}
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
         }
         val piped = PipedCallback(callback, pipe[1])
         piped.status = InferenceStatusNotifier(0L, clock = { 0L }) { code, detail, elapsed ->
@@ -64,6 +65,7 @@ class PipedCallbackStatusOrderTest {
             override fun onContextTokens(contextTokens: Int) {}
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
         }
         val pipe = TokenPipeHelper.createPipe()
         val piped = PipedCallback(callback, pipe[1])

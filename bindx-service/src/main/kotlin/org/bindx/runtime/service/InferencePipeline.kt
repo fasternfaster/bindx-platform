@@ -251,8 +251,49 @@ class InferencePipeline(
                 app.lifecycleManager.onInferenceStarted()
 
                 val imageRequest = Modality.isImageRequest(request.modality)
+                val constraint = request.modelConstraint
+                val assignmentResult = if (
+                    !imageRequest &&
+                    request.modality != Modality.TTS &&
+                    request.modality != Modality.STT &&
+                    request.preferredModelId.isNullOrBlank() &&
+                    constraint != null
+                ) {
+                    val tuningPrefs = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(app)
+                    val favoriteBook = org.bindx.runtime.ui.models.ModalityFavoriteStore.read(tuningPrefs)
+                    val orderedModels = org.bindx.runtime.common.ModalityFavorites.orderFavoritesFirst(
+                        rows = availableModels,
+                        modality = constraint.modality,
+                        favorites = favoriteBook,
+                        id = { it.modelId },
+                        source = { m ->
+                            val isCloud = m.isCloud || m.fileUriString.startsWith("webapi://")
+                            org.bindx.runtime.common.ModalityFavorites.sourceKey(m.modelId, m.fileUriString, isCloud)
+                        },
+                        providerName = { it.providerName },
+                        available = { m ->
+                            val isCloud = m.isCloud || m.fileUriString.startsWith("webapi://")
+                            org.bindx.runtime.common.ModalityFavorites.pickable(isCloud, m.isAvailable, m.classificationError)
+                        },
+                    )
+                    ModelAssignmentResolver.resolve(orderedModels, constraint) { m ->
+                        val isCloud = m.isCloud || m.fileUriString.startsWith("webapi://")
+                        val catalogCtx = if (isCloud || m.hasSidecar) {
+                            m.contextWindow.takeIf { it > 0 } ?: org.bindx.runtime.ui.models.ModelTuningPrefs.DEFAULT_N_CTX
+                        } else {
+                            org.bindx.runtime.ui.models.ModelTuningPrefs.modelDefaultNCtx(m.contextWindow, hasSidecar = false)
+                        }
+                        org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx)
+                    }
+                } else {
+                    null
+                }
                 val textSelection = if (!imageRequest && request.modality != Modality.TTS && request.modality != Modality.STT) {
-                    TextModelSelection.select(availableModels, request.preferredModelId)
+                    if (assignmentResult != null) {
+                        TextModelSelection.Result(assignmentResult.entity, assignmentResult.error)
+                    } else {
+                        TextModelSelection.select(availableModels, request.preferredModelId)
+                    }
                 } else {
                     null
                 }
@@ -394,6 +435,32 @@ class InferencePipeline(
                     piped.onError(BindXError.ERROR_NOT_FOUND, problem)
                     completedNormally = true
                     return@launch
+                }
+                if (assignmentResult?.assigned != null) {
+                    piped.onModelAssigned(assignmentResult.assigned)
+                    if (assignmentResult.assigned.match == org.bindx.core.ModelMatch.FALLBACK) {
+                        piped.onParamsAcknowledged(
+                            org.bindx.core.InferenceAck(
+                                requestId = request.requestId,
+                                reasons = org.bindx.core.InferenceAckReason.MODEL_SUBSTITUTION,
+                                message = "Fallback to ${assignmentResult.assigned.displayName} (${assignmentResult.assigned.modelId})",
+                                askedMinTier = constraint?.minTier,
+                                providedModelId = assignmentResult.assigned.modelId,
+                                providedModelTier = assignmentResult.assigned.tier,
+                            ),
+                        )
+                    }
+                } else if (selectedModel != null) {
+                    piped.onModelAssigned(
+                        org.bindx.core.ModelAssigned(
+                            match = if (!request.preferredModelId.isNullOrBlank()) org.bindx.core.ModelMatch.EXACT else org.bindx.core.ModelMatch.FILTER,
+                            modelId = selectedModel.modelId,
+                            displayName = selectedModel.displayName,
+                            family = selectedModel.family,
+                            tier = selectedModel.tier,
+                            contextWindow = selectedModel.contextWindow,
+                        ),
+                    )
                 }
                 textPath.execute(request, selectedModel, appInfo, piped, startTime, tokenPipe)
                 completedNormally = true

@@ -164,6 +164,7 @@ internal object TestControlIpcHarness {
                                     resultLatch.countDown()
                                 }
                                 override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+                                override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
                                 override fun onParamsAcknowledged(ack: InferenceAck?) {
                                     Log.i(TAG, "TEST_INFERENCE_PARAMS_ACK: reasons=${ack?.reasons} msg=${ack?.message} providedModel=${ack?.providedModelId}")
                                 }
@@ -338,6 +339,7 @@ internal object TestControlIpcHarness {
                             override fun onContextTokens(contextTokens: Int) {}
                             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
                             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+                            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
                         }
                         val pfd = serviceBinder!!.streamInference(binderReq, callback)
                         val readerThread = Thread {

@@ -92,6 +92,7 @@ class WebApiNonEvictingLifecycleTest {
             override fun onContextTokens(contextTokens: Int) {}
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
         }
 
         val request = modelLoadRequest("req-preload", "gpt-4o", Modality.TEXT_LLM, voice = null)
@@ -189,6 +190,7 @@ class WebApiNonEvictingLifecycleTest {
             }
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
         }
 
         val request = InferenceRequest(
@@ -278,6 +280,7 @@ class WebApiNonEvictingLifecycleTest {
                 prefillEmitted = true
             }
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
         }
 
         val request = InferenceRequest(
@@ -463,6 +466,7 @@ class WebApiNonEvictingLifecycleTest {
             override fun onContextTokens(contextTokens: Int) {}
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
         }
 
         val dummyMemory = mockk<android.os.SharedMemory>(relaxed = true)

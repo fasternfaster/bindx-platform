@@ -39,6 +39,7 @@ class CloudGatewayServiceTest {
             override fun onContextTokens(contextTokens: Int) {}
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
         }
 
         val readPipe = binder.loadModel("req-1", "gpt-4o", "TEXT_LLM", null, callback)

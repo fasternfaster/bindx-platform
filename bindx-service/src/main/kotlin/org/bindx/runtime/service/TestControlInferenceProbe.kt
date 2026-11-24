@@ -216,6 +216,7 @@ internal object TestControlInferenceProbe {
                         Log.w(TAG, "TEST_INFERENCE_CONSENT_REQUIRED: intent='$consentIntent'")
                     }
                     override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+                    override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
                     override fun onParamsAcknowledged(ack: InferenceAck?) {
                         Log.i(TAG, "TEST_INFERENCE_PARAMS_ACK: reasons=${ack?.reasons} msg=${ack?.message} providedModel=${ack?.providedModelId}")
                     }

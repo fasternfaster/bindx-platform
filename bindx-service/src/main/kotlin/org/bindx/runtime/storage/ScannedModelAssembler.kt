@@ -305,6 +305,7 @@ internal object ScannedModelAssembler {
                     classificationError = classificationError,
                     defaultTemperature = baseInfo?.samplingTemp,
                     defaultTopK = baseInfo?.samplingTopK,
+                    family = baseInfo?.architecture.orEmpty().ifBlank { inferFamilyFromName(file.name) },
                 )
             models.add(entity)
             android.util.Log.i(
@@ -329,6 +330,7 @@ internal object ScannedModelAssembler {
                     isAvailable = pack.complete && Modality.isUsable(pack.modality),
                     hasSidecar = true,
                     modalitiesCsv = if (pack.complete) pack.modalitiesCsv else "",
+                    family = inferFamilyFromName(pack.modelId),
                 )
             models.add(entity)
             android.util.Log.i(
@@ -383,6 +385,28 @@ internal object ScannedModelAssembler {
     /** A llama manifest pack whose weights GGUF stays the catalog row, including files in a subfolder. */
     private fun llamaPackFor(file: ScannedFile, packs: Map<String, ManifestPackInfo>): ManifestPackInfo? =
         manifestPackFor(file, packs)?.takeIf { it.keepsWeightRow }
+
+    internal fun inferFamilyFromName(name: String): String {
+        val lower = name.lowercase()
+        return when {
+            lower.contains("gemma-4") || lower.contains("gemma4") -> "gemma4"
+            lower.contains("gemma-3") || lower.contains("gemma3") -> "gemma3"
+            lower.contains("gemma-2") || lower.contains("gemma2") || lower.contains("gemma") -> "gemma"
+            lower.contains("qwen3.5") || lower.contains("qwen35") -> "qwen35"
+            lower.contains("qwen3") -> "qwen3"
+            lower.contains("qwen2") || lower.contains("qwen") -> "qwen2"
+            lower.contains("lfm3") -> "lfm3"
+            lower.contains("lfm2") -> "lfm2"
+            lower.contains("llama-3") || lower.contains("llama3") || lower.contains("llama") -> "llama"
+            lower.contains("phi-3") || lower.contains("phi3") || lower.contains("phi-4") || lower.contains("phi4") -> "phi"
+            lower.contains("bonsai") -> "bonsai"
+            lower.contains("whisper") -> "whisper"
+            lower.contains("sherpa") -> "sherpa"
+            lower.contains("piper") -> "piper"
+            lower.contains("phonon") -> "phonon"
+            else -> ""
+        }
+    }
 
     /** Pairs explicit `mmproj` / `draft` files declared in `bindx.json` for a `LLAMA_CPP` pack. */
     private fun findDeclaredCompanions(

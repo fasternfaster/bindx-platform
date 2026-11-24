@@ -551,6 +551,53 @@ class BindXService : Service() {
             editor.commit()
             return buildModelContextTuningJson(model)
         }
+
+        override fun resolveModel(constraint: org.bindx.core.ModelConstraint): org.bindx.core.ModelAssigned? {
+            val callingUid = Binder.getCallingUid()
+            val auth = runBlocking { app.appAuthenticator.authenticateCaller(callingUid) }
+            if (auth is AppAuthenticator.AuthResult.RequiresConsent) {
+                consentManager.triggerConsentFlow(auth, listOf(constraint.modality))
+                return null
+            } else if (auth !is AppAuthenticator.AuthResult.Approved) {
+                return null
+            }
+
+            val webApiAllowed = auth.app.allowWebApi
+            val available = runBlocking(Dispatchers.IO) {
+                app.syncIndexedModels().filter {
+                    val isCloud = it.isCloud || it.fileUriString.startsWith("webapi://")
+                    (it.isAvailable || isCloud) &&
+                        Modality.isUsable(it.modality) &&
+                        (webApiAllowed || !isCloud)
+                }
+            }
+            val tuningPrefs = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(this@BindXService)
+            val favoriteBook = org.bindx.runtime.ui.models.ModalityFavoriteStore.read(tuningPrefs)
+            val ordered = org.bindx.runtime.common.ModalityFavorites.orderFavoritesFirst(
+                rows = available,
+                modality = constraint.modality,
+                favorites = favoriteBook,
+                id = { it.modelId },
+                source = { m ->
+                    val isCloud = m.isCloud || m.fileUriString.startsWith("webapi://")
+                    org.bindx.runtime.common.ModalityFavorites.sourceKey(m.modelId, m.fileUriString, isCloud)
+                },
+                providerName = { it.providerName },
+                available = { m ->
+                    val isCloud = m.isCloud || m.fileUriString.startsWith("webapi://")
+                    org.bindx.runtime.common.ModalityFavorites.pickable(isCloud, m.isAvailable, m.classificationError)
+                },
+            )
+            return ModelAssignmentResolver.resolve(ordered, constraint) { m ->
+                val isCloud = m.isCloud || m.fileUriString.startsWith("webapi://")
+                val catalogCtx = if (isCloud || m.hasSidecar) {
+                    m.contextWindow.takeIf { it > 0 } ?: org.bindx.runtime.ui.models.ModelTuningPrefs.DEFAULT_N_CTX
+                } else {
+                    org.bindx.runtime.ui.models.ModelTuningPrefs.modelDefaultNCtx(m.contextWindow, hasSidecar = false)
+                }
+                org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx)
+            }.assigned
+        }
     }
 
     private fun buildModelContextTuningJson(model: org.bindx.runtime.data.db.LocalModelEntity): String {

@@ -390,6 +390,8 @@ internal class TextInferencePath(
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {
                 callback.onAudioChunk(pcm, sampleRate)
             }
+
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
         }
 
         val readPipe = try {

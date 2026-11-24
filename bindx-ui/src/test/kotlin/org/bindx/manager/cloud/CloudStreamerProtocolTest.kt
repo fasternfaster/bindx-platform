@@ -35,6 +35,7 @@ class CloudStreamerProtocolTest {
             override fun onContextTokens(contextTokens: Int) {}
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
         }
 
         // When streamInference is called for unsloth / OpenAI endpoint, it uses the provided apiKey
@@ -306,6 +307,7 @@ class CloudStreamerProtocolTest {
             override fun onContextTokens(contextTokens: Int) {}
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
         }
 
         streamer.streamInference(
@@ -351,6 +353,7 @@ class CloudStreamerProtocolTest {
             override fun onContextTokens(contextTokens: Int) {}
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
         }
 
         streamer.streamInference(
@@ -489,6 +492,7 @@ class CloudStreamerProtocolTest {
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {
                 audioChunkCalled = true
             }
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
         }
 
         val readBuilder = StringBuilder()
@@ -751,6 +755,7 @@ class CloudStreamerProtocolTest {
             }
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
         }
 
         val readerThread = Thread {
@@ -836,6 +841,7 @@ class CloudStreamerProtocolTest {
             override fun onContextTokens(contextTokens: Int) {}
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
             override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
         }
 
         val readerThread = Thread {

@@ -77,6 +77,8 @@ data class LocalModelEntity(
     val liveSpeechIn: Boolean = false,
     /** Tri-state thinking/reasoning capability from template or API metadata; null when unknown. */
     val canThink: Boolean? = null,
+    /** Model family / architecture parsed from weight headers (e.g. gemma4, qwen2, lfm3); not duplicated in bindx.json. */
+    val family: String = "",
 )
 
 /**

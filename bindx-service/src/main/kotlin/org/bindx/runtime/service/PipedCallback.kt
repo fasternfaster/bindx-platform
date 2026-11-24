@@ -99,6 +99,13 @@ class PipedCallback(
         } catch (_: Exception) {}
     }
 
+    fun onModelAssigned(assigned: org.bindx.core.ModelAssigned) {
+        TurnHeartbeat.beat()
+        try {
+            callback.onModelAssigned(assigned)
+        } catch (_: Exception) {}
+    }
+
     fun onComplete(
         finishReason: String,
         promptTokens: Int,

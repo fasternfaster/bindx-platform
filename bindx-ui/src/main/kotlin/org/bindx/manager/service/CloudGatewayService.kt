@@ -457,6 +457,8 @@ class CloudGatewayService : Service() {
             override fun getModelContextTuningJson(modelId: String): String = ""
 
             override fun setModelContextTuning(modelId: String, contextTokens: Int, growToCeiling: Boolean): String = ""
+
+            override fun resolveModel(constraint: org.bindx.core.ModelConstraint): org.bindx.core.ModelAssigned? = null
         }
 
     private fun extractFrameImages(memories: List<SharedMemory>): List<org.bindx.manager.cloud.ImagePayload> {
