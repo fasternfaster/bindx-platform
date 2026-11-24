@@ -113,6 +113,7 @@ fun ManagerDashboard(
     recipePurpose: String,
     recipeSuggestedModel: String,
     recipeModality: String,
+    wishlistPayload: String? = null,
     onFulfillComplete: () -> Unit,
     onDismissDownload: () -> Unit = onFulfillComplete,
     onDownload: (CatalogModel, Uri) -> Unit,
@@ -644,6 +645,21 @@ fun ManagerDashboard(
 
     // Dialogs
     if (isRecipeMode || (isDownloadMode && recipeSuggestedModel.isNotBlank())) {
+        val wishlistGroups = remember(wishlistPayload) {
+            org.bindx.manager.ui.components.RecipeFulfillmentMatcher.parseWishlistPayload(wishlistPayload)
+        }
+        val matchedGroups = remember(wishlistGroups, catalog, installedModelIds, detectedSoc) {
+            if (wishlistGroups.isEmpty()) {
+                emptyList()
+            } else {
+                org.bindx.manager.ui.components.RecipeFulfillmentMatcher.matchGroups(
+                    groups = wishlistGroups,
+                    catalog = catalog,
+                    installedModelIds = installedModelIds,
+                    deviceSoc = detectedSoc,
+                )
+            }
+        }
         RecipeSetupDialog(
             callingApp = recipeCallingApp,
             purpose = recipePurpose,
@@ -658,6 +674,7 @@ fun ManagerDashboard(
                     onFulfillComplete()
                 }
             },
+            matchedGroups = matchedGroups,
         )
     }
 

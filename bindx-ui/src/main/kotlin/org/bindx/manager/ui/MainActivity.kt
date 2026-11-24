@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
     private val suggestedModelState = mutableStateOf("")
     private val modalityState = mutableStateOf("TEXT_LLM")
     private val packagePayloadState = mutableStateOf<String?>(null)
+    private val wishlistPayloadState = mutableStateOf<String?>(null)
     private val openModelIdState = mutableStateOf<String?>(null)
     private val openModelShaState = mutableStateOf<String?>(null)
     private val openModelFileState = mutableStateOf<String?>(null)
@@ -98,13 +99,18 @@ class MainActivity : ComponentActivity() {
                         recipePurpose = purposeState.value,
                         recipeSuggestedModel = suggestedModelState.value,
                         recipeModality = modalityState.value,
+                        wishlistPayload = wishlistPayloadState.value,
                         onFulfillComplete = {
+                            isRecipeModeState.value = false
+                            wishlistPayloadState.value = null
                             setResult(Activity.RESULT_OK)
                             finish()
                         },
                         onDismissDownload = {
                             isDownloadModeState.value = false
                             if (isRecipeModeState.value) {
+                                isRecipeModeState.value = false
+                                wishlistPayloadState.value = null
                                 finish()
                             }
                         },
@@ -196,6 +202,15 @@ class MainActivity : ComponentActivity() {
             ?: intent?.getStringExtra("EXTRA_MODALITY")
             ?: "TEXT_LLM"
         packagePayloadState.value = intent?.getStringExtra("EXTRA_PACKAGE_PAYLOAD")
+        wishlistPayloadState.value = intent?.getStringExtra(org.bindx.client.BindXClient.EXTRA_WISHLIST_PAYLOAD)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (isFinishing) {
+            isRecipeModeState.value = false
+            wishlistPayloadState.value = null
+        }
     }
 
     private fun startDownload(
