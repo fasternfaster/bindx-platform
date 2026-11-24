@@ -254,6 +254,8 @@ dependencies {
     implementation(libs.androidx.documentfile)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
+    // Play Install Referrer (local Binder IPC only; zero INTERNET permission per SEC-01)
+    implementation("com.android.installreferrer:installreferrer:2.2")
 
     // ONNX Runtime Android Engine, QNN build (CPU plus the QNN execution provider for EPContext graphs).
     // The QNN libraries come from jniLibs (QAIRT 2.50), not the AAR's qnn-runtime dependency.

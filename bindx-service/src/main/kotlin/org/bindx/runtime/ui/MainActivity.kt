@@ -25,6 +25,11 @@ class MainActivity : ComponentActivity() {
         readTuneRequest(intent)
 
         val app = application as BindXApplication
+        org.bindx.runtime.service.InstallReferrerSeeder.fetchAndSeedOnce(this, app)
+        org.bindx.runtime.service.InstallReferrerSeeder.seedFromDebugReferrer(
+            app,
+            intent?.getStringExtra(org.bindx.runtime.service.InstallReferrerSeeder.EXTRA_DEBUG_REFERRER),
+        )
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -71,6 +76,11 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         requestedModalityState.value = intent.getStringExtra("EXTRA_MODALITY")
         readTuneRequest(intent)
+        val app = application as BindXApplication
+        org.bindx.runtime.service.InstallReferrerSeeder.seedFromDebugReferrer(
+            app,
+            intent.getStringExtra(org.bindx.runtime.service.InstallReferrerSeeder.EXTRA_DEBUG_REFERRER),
+        )
     }
 
     private fun readTuneRequest(intent: Intent?) {
