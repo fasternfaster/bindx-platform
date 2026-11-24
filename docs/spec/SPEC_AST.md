@@ -617,80 +617,76 @@ A list query returns repositories and filenames. It does not return `gguf.archit
 ###### req-ast-04
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-AST-004`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** AiRecipe SDK builder and Manager recipe fulfillment modal sheet.[cite: [10](../TRACE.md#cite-10)]
+**Notes:** Batched `AiRecipe` SDK builder, BindX Service Wishlist, optional Model Manager fulfillment, and Play Install Referrer.[cite: [10](../TRACE.md#cite-10)]
 **Cites:** [cite: [10](../TRACE.md#cite-10)]
-Spoke apps declare capability prerequisites as declarative recipes, without hardcoding file paths or managing downloads, and the Manager fulfills them across apps.
+Spoke apps declare capability prerequisites as a single batched declarative recipe sent to BindX Service (`org.bindx.runtime`), without hardcoding file paths, managing downloads, or assuming Model Manager (`org.bindx.manager`) is installed.
 
 ### AST-04.1 Declarative Prerequisite Builder
 ###### req-ast-04-1
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-AST-004`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Declarative prerequisite declaration in Spoke client SDK.
-**Summary:** `AiRecipe` Specification & `ensureReady()` Contract
-Spoke applications declare capability prerequisites without hardcoding file paths or managing downloads:
+**Notes:** Batched, grouped `AiRecipe` declaration and quiet-by-default `BindXClient.ensureReady(recipe)`.
+**Summary:** `AiRecipe` Specification & `BindXClient.ensureReady()` Contract
+Spoke applications send their full recipe once (never per-feature popups) as one or more **capability groups** (`AiRecipeGroup`), each carrying its own justification, constraints, and optional priority-ordered list of tested model IDs:
 
 ```kotlin
-val summarizerRecipe = AiRecipe(
-    requiredModality = Modality.TEXT_LLM,
-    minTier = Tier.MEDIUM,
-    suggestedModelId = "gemma-2-2b-it-q4",
+val notesRecipe = AiRecipe(
     callingAppName = "Offline Notes",
-    purpose = "Enables offline meeting summaries without sending data to the cloud."
+    groups = listOf(
+        AiRecipeGroup(
+            groupId = "summarizer",
+            requiredModality = Modality.TEXT_LLM,
+            minTier = Tier.MEDIUM,
+            minContext = 4096,
+            testedModelIds = listOf("gemma-4-E2B-it", "qwen3.5-2b-instruct-q4"),
+            purpose = "Enables offline meeting summaries without sending data to the cloud."
+        ),
+        AiRecipeGroup(
+            groupId = "voice-notes",
+            requiredModality = Modality.STT,
+            purpose = "Transcribes recorded meetings on-device."
+        )
+    )
 )
 ```
 
+*   **BindX Service as Single Entry Point:** All recipes go to **BindX Service** (`org.bindx.runtime`). Apps never assume Model Manager (`org.bindx.manager`) is installed.
+*   **Quiet by Default & Degraded States:** `BindXClient.ensureReady(recipe)` returns a structured result (`Ready`, `Degraded` with unmet groups, or `ServiceMissing`) so the app handles missing models/modalities and degraded states quietly unless the developer explicitly chooses to surface onboarding UX (for example, when BindX Service is absent or an exact tested model is critical).
+*   **First-Start Discovery Even When Met:** Even when a group is already satisfied by an installed model, BindX surfaces the recipe's recommended models on first registration so the user can add them to their wishlist for later research or dismiss the already-met list.
+
 #### Canonical Onboarding Notification Copy
 
-When the BindX runtime or required model is absent, the SDK surfaces a standardized notification:
+When the BindX runtime (`org.bindx.runtime`) is absent and an app chooses to surface onboarding:
 > *"This app uses on-device intelligence and requires a one-time installation of a helper application. You will need to authorize this app and any others once and install the required intelligence package. Continue, or use the app without intelligence."*
 
-*   **Continue:** Proceeds to installation and model setup.
+*   **Continue:** Proceeds to installation via Play Store (`market://details?id=org.bindx.runtime&referrer=...`).
 *   **Use Without Intelligence:** First-class spoke callback providing graceful degradation.
 
-### AST-04.2 Cross-App Recipe Fulfillment
+### AST-04.2 Cross-App Recipe Fulfillment & BindX Wishlist
 ###### req-ast-04-2
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-AST-004`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Intent-driven fulfillment modal sheet in BindX Manager.
-**Summary:** Manager Recipe Fulfillment Sheet (`ACTION_FULFILL_RECIPE`)
+**Notes:** BindX Service Recipe Wishlist (Models + Apps tabs) and ephemeral Model Manager `FULFILL_RECIPE` handoff.
+**Summary:** BindX Wishlist & Ephemeral Manager Fulfillment (`ACTION_FULFILL_RECIPE`)
+*   **BindX Service Owns the Wishlist:** Unmet (and first-start recommended) recipe groups are persisted in BindX Service's Room database as a **Recipe Wishlist**, keyed by calling app, group ID, priority-ordered `testedModelIds`, constraints, `purpose` (what capability is blocked), and state (`UNMET`, `MET`, `WISHLISTED`, `DISMISSED`).
+*   **Hub UI Surfaces:**
+    *   **Models Tab:** An overall **Wishlist** summary card that opens the full list of wishlisted models and unmet filters across all apps.
+    *   **Apps Tab:** An extra row inside each app card that opens that app's specific requested model IDs, unmet filters, and descriptions of which capabilities are blocked.
+    *   **Manual Dismiss & Auto-Clear:** Every wishlist item is manually dismissable/acknowledgeable if the user prefers another model or wants to ignore it. Whenever a newly downloaded or SAF-added model is indexed by BindX Service, any wishlist filters/items satisfied by that model are removed automatically.
+*   **Ephemeral Model Manager Handoff (`org.bindx.manager.action.FULFILL_RECIPE`):** When Model Manager is installed, BindX Service can deep-link selected wishlist filters or model IDs to Model Manager:
+    *   Model Manager searches `model_catalog.json` (and Hugging Face) for all priority-ordered `testedModelIds` plus SoC-compatible catalog matches, showing which items are already installed vs. newly discoverable higher-ranked models, and tells the user they only need to pick **1 per group**.
+    *   Tapping download enqueues into `ModelDownloadWorker` (which owns progress cards and notifications) and **dismisses the sheet immediately** — it does not stay open waiting for the download or force the user back to the calling app.
+    *   Model Manager does **not** persist these recipe filters: once Model Manager is closed and reopened, the ephemeral filters/model lists are gone and the user returns to BindX to trigger the flow again if needed.
 
-### AST-04.3 Case A: Manager Installed (Direct Intent)
+### AST-04.3 BindX Service Missing (Play Store Install Referrer)
 ###### req-ast-04-3
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-AST-004`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Encodes recipe params into Play Store referrer when Manager is missing.
-**Summary:** Google Play Install Referrer Fallback Loop
-*   **Case A: Manager Installed (Direct Intent) ([`AST-04.2`](#req-ast-04-2)):** Spoke dispatches `org.bindx.manager.action.FULFILL_RECIPE` via `activityResultLauncher`. BindX Manager surfaces the fulfillment bottom sheet, executes model download, and returns `RESULT_OK`:
-    ```kotlin
-    val intent = Intent("org.bindx.manager.action.FULFILL_RECIPE").apply {
-        setPackage("org.bindx.manager")
-        putExtra("EXTRA_RECIPE_MODALITY", recipe.requiredModality.name)
-        putExtra("EXTRA_SUGGESTED_MODEL", recipe.suggestedModelId)
-        putExtra("EXTRA_CALLING_APP_NAME", recipe.callingAppName)
-        putExtra("EXTRA_PURPOSE", recipe.purpose)
-    }
-    activityResultLauncher.launch(intent)
-    ```
-*   **Case B: Manager Missing (Play Store Referrer) ([`AST-04.3`](#req-ast-04-3)):** The SDK formats parameters into the Play Store URI referrer (`market://details?id=org.bindx.manager&referrer=model%3D...`). Upon first launch, `InstallReferrerClient` reads the referrer and triggers the setup modal automatically.
-
-#### Fulfill Recipe Modal Sheet UI
-
-```
-┌────────────────────────────────────────────────────────┐
-│  Notes App Setup                                       │
-│                                                        │
-│  "Offline Notes" needs a language model for:           │
-│  • Enables offline meeting summaries without sending   │
-│    data to the cloud.                                  │
-│                                                        │
-│  Recommended Model:                                    │
-│  📦 Gemma 2 2B (4-bit quantized)                       │
-│  💾 Download Size: 1.4 GB                              │
-│  ⚡ Hardware Fit: Excellent (Snapdragon 8 Gen 2)       │
-│                                                        │
-│  [ Download & Continue ]               [ Cancel ]      │
-└────────────────────────────────────────────────────────┘
-```
+**Notes:** Encodes recipe params into Play Store referrer for `org.bindx.runtime` and reads via local Binder IPC on first launch.
+**Summary:** Google Play Install Referrer Loop for BindX Service
+*   **Missing BindX Service:** When `org.bindx.runtime` is not installed, the SDK formats the batched recipe into the Play Store URI referrer (`market://details?id=org.bindx.runtime&referrer=...`).
+*   **Local Binder IPC Only (`SEC-01` Safe):** Upon first launch of `bindx-service`, `com.android.installreferrer:installreferrer` reads the referrer from Play Store over **local Binder IPC** (requiring zero `INTERNET` permission, preserving [`SEC-01`](SPEC_SEC.md#req-sec-01)).
+*   **Strict Payload Validation:** `bindx-service` validates the decoded referrer against known `Modality` values and safe identifier rules (never arbitrary URLs) and seeds the BindX Recipe Wishlist automatically.
 
 #### Comparison of Onboarding Approaches
 
@@ -704,12 +700,14 @@ When the BindX runtime or required model is absent, the SDK surfaces a standardi
 ###### req-ast-04-4
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-AST-004`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Reset harness and simulated fresh install funnel with Mock Play Store view and unconfigured service launcher.
+**Notes:** Separate Mock Play Store app, SDK debug redirect flag, and `scripts/test_onboarding_harness.ps1` ADB funnel.
 **Summary:** Onboarding Simulation Harness & Mock Store Flow
-*   **Pre-Installed Reset Harness ([`AST-04.4`](#req-ast-04-4)):** A developer/testing harness action or standalone test app allows developers to reset Spoke Chat (`org.bindx.chat`) and BindX Service/Manager (`org.bindx.runtime` / `org.bindx.manager`) to a clean, pre-installed / uninitialized state without requiring physical device factory resets:
-    *   *First-Launch Missing Service Notification:* Spoke Chat launches in an unconfigured state, detects the absent runtime/model, and displays the canonical onboarding notification banner ([`AST-04.1`](#req-ast-04-1)) alerting the user that intelligent features require a one-time helper setup.
-    *   *Mock Play Store Interface:* Tapping "Install" routes the tester to an in-app simulated Mock Google Play Store page containing marketing copy, feature screenshots, and a functional "Install" button.
-    *   *Blank Service Launch & Folder Selection:* Pressing "Install" launches a fresh, blank instance of the Service/Manager app. The user is prompted to select a model storage folder via SAF ([`AST-01`](#req-ast-01)), whereupon the scanner indexes candidate models staged in that directory and returns readiness to the Spoke app.
+*   **Debug Redirect & Separate Mock Play Store App:** A debug flag in the SDK / Spoke routes `market://details?id=org.bindx.runtime&referrer=...` to a separate **Mock Play Store** app instead of the real Play Store.
+*   **ADB Harness & Install Signal (`scripts/test_onboarding_harness.ps1`):**
+    *   *Pre-Installed Reset:* The harness resets Spoke / BindX Service state to simulate a missing runtime.
+    *   *Mock Play Store View:* Tapping "Install" in the Spoke onboarding prompt opens the Mock Play Store page (marketing copy, screenshots, "Install" button) with the captured referrer.
+    *   *Signal & Install:* Pressing "Install" in the Mock Play Store emits a structured logcat/broadcast signal containing the target package and captured referrer. `scripts/test_onboarding_harness.ps1` watches for that signal, runs `adb install -r` for `bindx-service`, injects the captured referrer via debug broadcast/intent to simulate `InstallReferrerClient`, and launches the blank service.
+    *   *Blank Service & Wishlist Clear:* The user picks a SAF folder ([`AST-01`](#req-ast-01)), BindX Service seeds and displays the Recipe Wishlist, and indexing matching models clears the wishlist automatically.
 
 ---
 
@@ -725,10 +723,13 @@ Spoke apps select models through structured constraint filters with no silent fa
 ###### req-ast-05-1
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Eliminates silent model fallbacks via structured assignment descriptors.
-**Summary:** Structured Model Assignment (`ModelAssigned`, No Fallback)
-*   **No Silent Fallbacks:** Spoke apps specify constraint filters (modality, family, min context, max size, min tier). The daemon returns structured descriptors (`match = EXACT | FILTER | FALLBACK`, `modelId`, `displayName`, `family`, `tier`, `context`).
-*   **Fail Loud:** Silent downgrade to weaker models without programmatic acknowledgement is prohibited.
+**Notes:** Transparent `ModelAssigned` descriptors (`allowFallback = true` default; opt-in strict refusal).
+**Summary:** Structured Model Assignment (`ModelAssigned`, Transparent Fallback)
+*   **Constraint Filters & Transparent `ModelAssigned`:** Spoke apps specify constraint filters (`modality`, `family`, `minContext`, `maxSize`, `minTier`, optional priority-ordered `testedModelIds`) and receive structured descriptors (`match = EXACT | FILTER | FALLBACK`, `modelId`, `displayName`, `family`, `tier`, `context`).
+*   **`allowFallback = true` by Default:** By default, BindX returns the best available user-permitted model and marks `match = FALLBACK` (with `InferenceAckReason.MODEL_SUBSTITUTION` on inference turns) so developers can see whether what is offered matches what they tested. Callers may set `allowFallback = false` only when they explicitly want a refusal if no installed model meets the constraints.
+*   **Model Volatility & Rough-Proxy Note:** Models evolve rapidly; demanding a specific model risks pinning an outdated one, and a name or family mismatch does not imply the offered model is worse. `ModelTier` (`NANO` / `SMALL` / `MEDIUM` / `LARGE`) is only a rough file-size / parameter-scale proxy — newer smaller models frequently outperform older larger models.
+*   **Non-Redundant Metadata:** `family` is parsed from weight headers (e.g., GGUF `general.architecture`) at scan/registration time into `LocalModelEntity` and is **not** duplicated in `bindx.json`.
+*   **User-Controlled Routing & Web API Tiers:** Apps do not decide whether a user pipes Web API or LAN models to them; Hub per-app Web API filtering (`SEC-04.7`) and user favorites (`AST-05.11`) govern routing. Web API models are not assumed to be `LARGE` (a LAN server may host a nano model); Model Manager resolves their tier from metadata or Hugging Face name lookup on registration. Matching candidates follow [`AST-05.11`](#req-ast-05-11) favorite order first.
 
 ### AST-05.2 Granular Model Enable/Disable Controls
 ###### req-ast-05-2
