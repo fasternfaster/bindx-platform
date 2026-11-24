@@ -526,7 +526,7 @@ fun HubDashboard(
                                         hasAnyModels = models.isNotEmpty(),
                                         isManagerInstalled = isManagerInstalled,
                                         onSelectFolder = { folderPickerLauncher.launch(null) },
-                                        onApproveApp = { pending ->
+                                        onApproveApp = { pending, selectedCsv ->
                                             coroutineScope.launch(Dispatchers.IO) {
                                                 val resolved = resolveInstalledAppByName(context.packageManager, pending.appName)
                                                 val newPkg = resolved?.first ?: pending.packageName
@@ -536,6 +536,7 @@ fun HubDashboard(
                                                     pending.copy(
                                                         packageName = newPkg,
                                                         certHash = newCert,
+                                                        allowedModalities = selectedCsv.ifBlank { pending.allowedModalities },
                                                         isBlocked = false,
                                                     ),
                                                 )

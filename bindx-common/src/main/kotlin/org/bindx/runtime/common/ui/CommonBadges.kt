@@ -93,6 +93,8 @@ fun ToolCapabilityGlyph(modifier: Modifier = Modifier, size: Dp = 11.dp) {
     )
 }
 
+val COMMON_BADGE_HEIGHT = 22.dp
+
 /**
  * Common interactive Modality Badge supporting single and multimodal models with internal icons.
  * [callsTools] draws the tools glyph on the same row. It is not another modality.
@@ -116,13 +118,15 @@ fun CommonModalityBadge(
             shape = RoundedCornerShape(6.dp),
             color = MultimodalWhite.copy(alpha = 0.10f),
             border = BorderStroke(1.dp, MultimodalWhite.copy(alpha = 0.85f)),
-            modifier = modifier.clickable {
-                if (onClick != null) onClick() else showDialog = true
-            },
+            modifier = modifier
+                .height(COMMON_BADGE_HEIGHT)
+                .clickable {
+                    if (onClick != null) onClick() else showDialog = true
+                },
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 6.dp),
             ) {
                 Text(
                     text = "Multimodal",
@@ -188,13 +192,15 @@ fun CommonModalityBadge(
             shape = RoundedCornerShape(6.dp),
             color = effectiveColor.copy(alpha = 0.18f),
             border = BorderStroke(1.dp, effectiveColor.copy(alpha = 0.45f)),
-            modifier = modifier.clickable {
-                if (onClick != null) onClick() else showDialog = true
-            },
+            modifier = modifier
+                .height(COMMON_BADGE_HEIGHT)
+                .clickable {
+                    if (onClick != null) onClick() else showDialog = true
+                },
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 6.dp),
             ) {
                 Icon(
                     painter = painterResource(id = commonModalityIcon(modalityCode)),
@@ -288,7 +294,7 @@ fun CommonFormatBadge(
 fun CommonTierBadge(
     tier: String,
     modifier: Modifier = Modifier,
-    height: Dp = 24.dp,
+    height: Dp = COMMON_BADGE_HEIGHT,
     onClick: (() -> Unit)? = null,
 ) {
     var showDialog by remember { mutableStateOf(false) }

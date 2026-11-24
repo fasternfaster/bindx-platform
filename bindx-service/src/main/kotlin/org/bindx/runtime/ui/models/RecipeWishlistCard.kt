@@ -380,30 +380,36 @@ fun RecipeWishlistDialog(
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         Column(modifier = Modifier.padding(12.dp)) {
-                                            // Group header with tappable modality & tier badges
-                                            FlowRow(
+                                            // Group header with tappable modality & tier badges + status text
+                                            Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 CommonModalityBadge(modalityCode = modality)
                                                 if (tier.isNotBlank()) {
                                                     CommonTierBadge(tier = tier)
                                                 }
-                                                Surface(
-                                                    shape = RoundedCornerShape(6.dp),
-                                                    color = if (isComboMet) {
-                                                        Color(0xFF1B3828)
-                                                    } else {
-                                                        Color(0xFF3E2D12)
-                                                    },
-                                                ) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                                if (isComboMet) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.CheckCircle,
+                                                        contentDescription = "Met",
+                                                        tint = Color(0xFF00E676),
+                                                        modifier = Modifier.size(15.dp),
+                                                    )
                                                     Text(
-                                                        text = if (isComboMet) "Filter Met" else "Needs Model",
-                                                        color = if (isComboMet) Color(0xFF00E676) else Color(0xFFFFD54F),
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                        text = "Met",
+                                                        color = Color(0xFF00E676),
+                                                        fontSize = 11.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        text = "Needs one of these",
+                                                        color = Color(0xFFB0BEC5),
+                                                        fontSize = 11.5.sp,
+                                                        fontWeight = FontWeight.Medium,
                                                     )
                                                 }
                                             }

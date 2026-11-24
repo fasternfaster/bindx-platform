@@ -1,6 +1,7 @@
 package org.bindx.runtime.ui.dashboard
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -21,6 +22,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -62,7 +65,7 @@ fun FirstRunOnboardingBanner(
     hasAnyModels: Boolean,
     isManagerInstalled: Boolean,
     onSelectFolder: () -> Unit,
-    onApproveApp: (AuthorizedApp) -> Unit,
+    onApproveApp: (AuthorizedApp, String) -> Unit,
     onDeclineApp: (AuthorizedApp) -> Unit,
     onGetModelsInManager: () -> Unit,
     onManualGuide: () -> Unit,
@@ -161,39 +164,71 @@ fun FirstRunOnboardingBanner(
                             )
                         }
                     }
-                    val modalityEntries = if (pendingAppWishlist.isNotEmpty()) {
-                        pendingAppWishlist
-                            .distinctBy { it.requiredModality }
-                            .map { it.requiredModality to it.purpose }
-                    } else {
-                        pendingApp.allowedModalities.split(",")
-                            .map { it.trim() }
-                            .filter { it.isNotBlank() }
-                            .map { it to "" }
+                    val modalityEntries = remember(pendingApp.packageName, pendingAppWishlist, pendingApp.allowedModalities) {
+                        if (pendingAppWishlist.isNotEmpty()) {
+                            pendingAppWishlist
+                                .distinctBy { it.requiredModality }
+                                .map { it.requiredModality to it.purpose }
+                        } else {
+                            pendingApp.allowedModalities.split(",")
+                                .map { it.trim() }
+                                .filter { it.isNotBlank() }
+                                .map { it to "" }
+                        }
+                    }
+                    var selectedModalities by remember(pendingApp.packageName, modalityEntries) {
+                        mutableStateOf(modalityEntries.map { it.first }.toSet())
                     }
                     if (modalityEntries.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             modalityEntries.forEach { (mod, purpose) ->
+                                val isChecked = mod in selectedModalities
+                                val toggle = {
+                                    selectedModalities = if (isChecked) {
+                                        selectedModalities - mod
+                                    } else {
+                                        selectedModalities + mod
+                                    }
+                                }
                                 Surface(
                                     color = Color(0xFF101720),
                                     shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, Color(0xFF233040)),
-                                    modifier = Modifier.fillMaxWidth(),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isChecked) Color(0xFF01875F).copy(alpha = 0.7f) else Color(0xFF233040),
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { toggle() },
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.Top,
                                     ) {
-                                        CommonModalityBadge(modalityCode = mod)
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        val desc = purpose.ifBlank { modalityExplainer(mod).second }
-                                        Text(
-                                            text = desc,
-                                            color = Color(0xFFCFD8DC),
-                                            fontSize = 12.sp,
-                                            lineHeight = 16.sp,
-                                            modifier = Modifier.weight(1f),
+                                        Checkbox(
+                                            checked = isChecked,
+                                            onCheckedChange = { toggle() },
+                                            colors = CheckboxDefaults.colors(
+                                                checkedColor = Color(0xFF01875F),
+                                                uncheckedColor = Color(0xFF78909C),
+                                                checkmarkColor = Color.White,
+                                            ),
+                                            modifier = Modifier.size(22.dp),
                                         )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            CommonModalityBadge(modalityCode = mod)
+                                            val desc = purpose.ifBlank { modalityExplainer(mod).second }
+                                            Text(
+                                                text = desc,
+                                                color = Color(0xFFCFD8DC),
+                                                fontSize = 12.sp,
+                                                lineHeight = 16.sp,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -211,8 +246,19 @@ fun FirstRunOnboardingBanner(
                         ) {
                             Text("Decline", color = Color(0xFFCFD8DC), fontSize = 13.sp)
                         }
+                        val approveLabel = when {
+                            selectedModalities.size == modalityEntries.size -> "Approve All"
+                            else -> "Approve (${selectedModalities.size})"
+                        }
                         Button(
-                            onClick = { onApproveApp(pendingApp) },
+                            onClick = {
+                                val csv = modalityEntries
+                                    .map { it.first }
+                                    .filter { it in selectedModalities }
+                                    .joinToString(",")
+                                onApproveApp(pendingApp, csv)
+                            },
+                            enabled = selectedModalities.isNotEmpty() || modalityEntries.isEmpty(),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color(0xFF01875F),
                                 contentColor = Color.White,
@@ -226,7 +272,7 @@ fun FirstRunOnboardingBanner(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Approve", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(approveLabel, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     }
                 }

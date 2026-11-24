@@ -220,20 +220,30 @@ fun RequirementsFulfillmentBanner(
                                     onClick = { onSearchModalityOnHf(group) },
                                     border = BorderStroke(1.dp, Color(0xFF4FC3F7).copy(alpha = 0.7f)),
                                     shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
                                 ) {
-                                    Image(
-                                        painter = painterResource(id = CommonR.drawable.ic_huggingface),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(15.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "Search",
-                                        color = Color(0xFF4FC3F7),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = "HF",
+                                                color = Color(0xFF4FC3F7),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Image(
+                                                painter = painterResource(id = CommonR.drawable.ic_huggingface),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
+                                        Text(
+                                            text = "Search",
+                                            color = Color(0xFF4FC3F7),
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
                                 }
                             }
                         }
