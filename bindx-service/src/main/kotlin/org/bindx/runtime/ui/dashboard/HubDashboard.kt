@@ -572,7 +572,7 @@ fun HubDashboard(
                                                 handleDownloadModel(null, null)
                                             }
                                         },
-                                        onManualGuide = { showStarterGuideDialog = true },
+                                        onManualGuide = { rescanModels() },
                                         onDismiss = { dismissedFirstRunGuide = true },
                                     )
                                 }

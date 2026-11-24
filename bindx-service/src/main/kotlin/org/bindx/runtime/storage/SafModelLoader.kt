@@ -320,7 +320,14 @@ class SafModelLoader(
         }
         if (deduped.isNotEmpty()) return deduped
         val defaultDocDir = java.io.File("/sdcard/Documents/LLM Models")
-        return if (defaultDocDir.exists()) setOf(Uri.fromFile(defaultDocDir).toString()) else emptySet()
+        val hasDirectStorageAccess =
+            android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R ||
+                android.os.Environment.isExternalStorageManager()
+        return if (hasDirectStorageAccess && defaultDocDir.exists() && defaultDocDir.canRead()) {
+            setOf(Uri.fromFile(defaultDocDir).toString())
+        } else {
+            emptySet()
+        }
     }
 
     /**

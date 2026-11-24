@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -29,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,6 +76,7 @@ fun FirstRunOnboardingBanner(
     modifier: Modifier = Modifier,
 ) {
     var showSafInfoDialog by remember { mutableStateOf(false) }
+    var showManualGuideDialog by remember { mutableStateOf(false) }
 
     val currentStep = when {
         !hasFolder -> OnboardingStep.SELECT_FOLDER
@@ -322,7 +326,7 @@ fun FirstRunOnboardingBanner(
                         )
                     }
                     OutlinedButton(
-                        onClick = onManualGuide,
+                        onClick = { showManualGuideDialog = true },
                         border = BorderStroke(1.dp, Color(0xFF546E7A)),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
@@ -357,6 +361,86 @@ fun FirstRunOnboardingBanner(
             title = "How BindX Storage Works",
             infoText = "Android's Storage Access Framework lets you keep large AI models in a folder you control (for example Documents/LLM Models) so multiple apps can share them without duplicating files. BindX Manager (optional) can download models directly into this same folder.",
             onDismiss = { showSafInfoDialog = false },
+        )
+    }
+
+    if (showManualGuideDialog) {
+        AlertDialog(
+            onDismissRequest = { showManualGuideDialog = false },
+            containerColor = Color(0xFF151E29),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFCFD8DC),
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.FolderOpen,
+                        contentDescription = null,
+                        tint = Color(0xFF4FC3F7),
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Adding Models Manually",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Recommended: Keep one model per subfolder inside your BindX model folder.",
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                    )
+                    Text(
+                        text = "Multimodal (mmproj) & multi-file models: Always place each model that uses an mmproj projector, mtp- draft, or ONNX/QNN pack in its own subfolder with its single base model. Mixing an mmproj file with multiple .gguf models in the same folder causes a layout conflict and prevents them from loading.",
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                    Text(
+                        text = "Standalone .gguf files: Multiple standalone .gguf files in one folder (with no mmproj or mtp- files) still scan and work normally, though one folder per model avoids conflicts if you add projectors later.",
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                    Surface(
+                        color = Color(0xFF0D141C),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, Color(0xFF233040)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "LLM Models/\n  gemma-4-E2B/\n    gemma-4-E2B-it-Q4_K_M.gguf\n    mmproj-gemma-4-E2B-it-Q8_0.gguf\n  qwen2.5-0.5b-instruct-q4_k_m.gguf",
+                            color = Color(0xFF81D4FA),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showManualGuideDialog = false }) {
+                    Text("Got It", color = Color(0xFFB0BEC5))
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showManualGuideDialog = false
+                        onManualGuide()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF01875F),
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Text("Rescan Folder", fontWeight = FontWeight.Bold)
+                }
+            },
         )
     }
 }

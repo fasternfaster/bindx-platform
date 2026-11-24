@@ -259,6 +259,24 @@ class MmprojCatalogTest {
         assertNull(models[0].pairedProjectorUriString)
     }
 
+    @Test
+    fun `multiple standalone ggufs in one flat folder scan cleanly without companions`() {
+        val models =
+            ScannedModelAssembler.assemble(
+                listOf(
+                    scannedGguf("qwen2.5-0.5b-instruct-q4_k_m.gguf", "file:///models/qwen2.5-0.5b-instruct-q4_k_m.gguf"),
+                    scannedGguf("llama-3.2-1b-q4_k_m.gguf", "file:///models/llama-3.2-1b-q4_k_m.gguf"),
+                    scannedGguf("lfm3-1.7b-q4_k_m.gguf", "file:///models/lfm3-1.7b-q4_k_m.gguf"),
+                ),
+            )
+        assertEquals(3, models.size)
+        for (model in models) {
+            assertTrue(model.isAvailable)
+            assertNull(model.classificationError)
+            assertNull(model.pairedProjectorUriString)
+        }
+    }
+
     // ---------------------------------------------------------------------------
     // Helpers
     // ---------------------------------------------------------------------------
@@ -274,4 +292,33 @@ class MmprojCatalogTest {
         dirKey = "/models",
         openStream = { null },
     )
+
+    private fun scannedGguf(
+        name: String,
+        uri: String,
+    ): ScannedFile {
+        val out = java.io.ByteArrayOutputStream()
+        fun le(size: Int, fill: java.nio.ByteBuffer.() -> Unit) =
+            java.nio.ByteBuffer.allocate(size).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply(fill).array()
+        fun str(s: String): ByteArray {
+            val b = s.toByteArray(Charsets.UTF_8)
+            return le(8) { putLong(b.size.toLong()) } + b
+        }
+        out.write(le(4) { putInt(0x46554747) }) // GGUF magic
+        out.write(le(4) { putInt(3) }) // version 3
+        out.write(le(8) { putLong(0) }) // tensor count
+        out.write(le(8) { putLong(1) }) // kv count
+        out.write(str("general.architecture"))
+        out.write(le(4) { putInt(8) }) // string type
+        out.write(str("llama"))
+        val bytes = out.toByteArray()
+        return ScannedFile(
+            name = name,
+            length = 2_000_000_000L,
+            uriString = uri,
+            parentDirName = "models",
+            dirKey = "/models",
+            openStream = { java.io.ByteArrayInputStream(bytes) },
+        )
+    }
 }
