@@ -18,9 +18,11 @@ class MainActivity : ComponentActivity() {
     private var requestedModalityState = mutableStateOf<String?>(null)
     private var tuneModelIdState = mutableStateOf<String?>(null)
     private var tuneFocusState = mutableStateOf<String?>(null)
+    private var isManagerInstalledState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        isManagerInstalledState.value = isAppInstalled("org.bindx.manager")
         requestedModalityState.value = intent?.getStringExtra("EXTRA_MODALITY")
         readTuneRequest(intent)
 
@@ -39,7 +41,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     HubDashboard(
                         app = app,
-                        isManagerInstalled = isAppInstalled("org.bindx.manager"),
+                        isManagerInstalled = isManagerInstalledState.value,
                         requestedModality = requestedModalityState.value,
                         onClearRequestedModality = { requestedModalityState.value = null },
                         requestedTuneModelId = tuneModelIdState.value,
@@ -69,6 +71,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        isManagerInstalledState.value = isAppInstalled("org.bindx.manager")
     }
 
     override fun onNewIntent(intent: Intent) {
