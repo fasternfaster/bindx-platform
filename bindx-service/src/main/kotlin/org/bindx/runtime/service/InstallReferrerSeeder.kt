@@ -16,7 +16,7 @@ import org.bindx.runtime.data.db.RecipeWishlistDao
 
 /**
  * Seeds the BindX Recipe Wishlist from Play Store install referrer on first launch (AST-04.3).
- * Uses local Binder IPC via [InstallReferrerClient] — requires zero `INTERNET` permission (SEC-01).
+ * Uses local Binder IPC via [InstallReferrerClient] - requires zero `INTERNET` permission (SEC-01).
  */
 object InstallReferrerSeeder {
     private const val TAG = "InstallReferrerSeeder"

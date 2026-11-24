@@ -465,7 +465,7 @@ fun RecipeWishlistDialog(
                                                                 } else {
                                                                     fallbackDesc
                                                                 }
-                                                                activeHelpInfo = "$fallbackTitle — $modelLabel" to body
+                                                                activeHelpInfo = "$fallbackTitle - $modelLabel" to body
                                                             },
                                                             modifier = Modifier.size(32.dp),
                                                         ) {

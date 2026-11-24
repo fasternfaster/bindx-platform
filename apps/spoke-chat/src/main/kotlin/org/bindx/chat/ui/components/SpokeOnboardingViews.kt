@@ -168,7 +168,7 @@ fun SpokeMissingBindXView(
                         .height(44.dp),
                 ) {
                     Text(
-                        text = "Cancel — ${OnboardingCopy.DEFAULT.degradedLabel}",
+                        text = "Cancel - ${OnboardingCopy.DEFAULT.degradedLabel}",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = Color(0xFFCFD8DC),
@@ -356,7 +356,7 @@ fun SpokeMissingModelsView(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "Cancel — Browse App & Search Sessions",
+                        text = "Cancel - Browse App & Search Sessions",
                         fontSize = 13.sp,
                         color = Color(0xFFB0BEC5),
                     )
