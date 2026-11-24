@@ -35,16 +35,25 @@ object InstallReferrerSeeder {
             Log.w(TAG, "Rejected invalid/unsafe install referrer payload")
             return false
         }
-        val packageKey = "referrer:${recipe.callingAppName}"
-        authorizedAppDao?.insertOrUpdate(
-            AuthorizedApp(
-                packageName = packageKey,
-                certHash = PENDING_APPROVAL_CERT_HASH,
-                appName = recipe.callingAppName,
-                allowedModalities = recipe.groups.map { it.requiredModality }.distinct().joinToString(","),
-                isBlocked = true,
-            ),
-        )
+        val existingApproved = authorizedAppDao
+            ?.getAll()
+            ?.firstOrNull { app ->
+                app.certHash != PENDING_APPROVAL_CERT_HASH &&
+                    !app.isBlocked &&
+                    app.appName.equals(recipe.callingAppName, ignoreCase = true)
+            }
+        val packageKey = existingApproved?.packageName ?: "referrer:${recipe.callingAppName}"
+        if (existingApproved == null) {
+            authorizedAppDao?.insertOrUpdate(
+                AuthorizedApp(
+                    packageName = packageKey,
+                    certHash = PENDING_APPROVAL_CERT_HASH,
+                    appName = recipe.callingAppName,
+                    allowedModalities = recipe.groups.map { it.requiredModality }.distinct().joinToString(","),
+                    isBlocked = true,
+                ),
+            )
+        }
         RecipeWishlistManager.registerRecipe(
             dao = dao,
             packageName = packageKey,

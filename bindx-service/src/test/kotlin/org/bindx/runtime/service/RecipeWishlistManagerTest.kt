@@ -167,4 +167,73 @@ class RecipeWishlistManagerTest {
             )
         }
     }
+
+    @Test
+    fun `registerRecipe ignores synthetic referrer rows when named modality rows already exist`() = runTest {
+        val dao = mockk<RecipeWishlistDao>(relaxed = true)
+        coEvery { dao.getAll() } returns listOf(
+            RecipeWishlistEntity(
+                packageName = "org.bindx.chat",
+                callingAppName = "Spoke Chat",
+                groupId = "chat",
+                requiredModality = Modality.TEXT_LLM,
+                status = WishlistStatus.UNMET,
+            ),
+            RecipeWishlistEntity(
+                packageName = "org.bindx.chat",
+                callingAppName = "Spoke Chat",
+                groupId = "voice_tts",
+                requiredModality = Modality.TTS,
+                status = WishlistStatus.UNMET,
+            ),
+        )
+
+        val secondReferrer = AiRecipe(
+            callingAppName = "Spoke Chat",
+            groups = listOf(
+                AiRecipeGroup(groupId = "g0", requiredModality = Modality.TEXT_LLM),
+                AiRecipeGroup(groupId = "g1", requiredModality = Modality.TTS),
+            ),
+        )
+
+        RecipeWishlistManager.registerRecipe(
+            dao = dao,
+            packageName = "org.bindx.chat",
+            recipe = secondReferrer,
+            availableModels = emptyList(),
+        )
+
+        coVerify(exactly = 0) { dao.upsertAll(any()) }
+    }
+
+    @Test
+    fun `buildManagerFulfillPayload consolidates duplicate modality and tier entries`() {
+        val payload = RecipeWishlistManager.buildManagerFulfillPayload(
+            listOf(
+                RecipeWishlistEntity(
+                    packageName = "org.bindx.chat",
+                    callingAppName = "Spoke Chat",
+                    groupId = "chat",
+                    requiredModality = Modality.TEXT_LLM,
+                    minTier = ModelTier.SMALL,
+                    testedModelIdsCsv = "gemma-4-E2B-it",
+                    purpose = "Offline chat",
+                ),
+                RecipeWishlistEntity(
+                    packageName = "wishlist:user",
+                    callingAppName = "Saved Wishlist",
+                    groupId = "user:TEXT_LLM:lfm3-1.7b",
+                    requiredModality = Modality.TEXT_LLM,
+                    minTier = ModelTier.SMALL,
+                    testedModelIdsCsv = "LFM3-1.7B",
+                ),
+            ),
+        )
+
+        val root = org.json.JSONObject(payload)
+        val groups = root.getJSONArray("groups")
+        org.junit.Assert.assertEquals(1, groups.length())
+        val tested = groups.getJSONObject(0).getJSONArray("testedModelIds")
+        org.junit.Assert.assertEquals(2, tested.length())
+    }
 }

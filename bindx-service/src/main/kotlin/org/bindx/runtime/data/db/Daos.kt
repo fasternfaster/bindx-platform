@@ -18,6 +18,9 @@ interface AuthorizedAppDao {
     @Query("SELECT * FROM authorized_apps ORDER BY appName ASC")
     fun getAllAppsFlow(): Flow<List<AuthorizedApp>>
 
+    @Query("SELECT * FROM authorized_apps")
+    suspend fun getAll(): List<AuthorizedApp>
+
     @Query("SELECT packageName FROM authorized_apps")
     suspend fun packageNames(): List<String>
 

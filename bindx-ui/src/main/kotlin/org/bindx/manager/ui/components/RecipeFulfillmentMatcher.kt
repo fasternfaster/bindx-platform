@@ -40,7 +40,7 @@ object RecipeFulfillmentMatcher {
             val root = JSONObject(rawJson)
             val fallbackApp = root.optString("callingAppName", "BindX")
             val groups = root.optJSONArray("groups") ?: JSONArray()
-            buildList {
+            val parsed = buildList {
                 for (i in 0 until groups.length()) {
                     val obj = groups.optJSONObject(i) ?: continue
                     val tested = mutableListOf<String>()
@@ -64,6 +64,22 @@ object RecipeFulfillmentMatcher {
                     )
                 }
             }
+            val consolidated = linkedMapOf<Pair<String, String>, WishlistGroupRequest>()
+            for (group in parsed) {
+                val key = group.requiredModality.trim().uppercase() to group.minTier.trim().uppercase()
+                val prev = consolidated[key]
+                if (prev == null) {
+                    consolidated[key] = group
+                } else {
+                    consolidated[key] = prev.copy(
+                        callingAppName = prev.callingAppName.ifBlank { group.callingAppName },
+                        family = prev.family.ifBlank { group.family },
+                        purpose = prev.purpose.ifBlank { group.purpose },
+                        testedModelIds = (prev.testedModelIds + group.testedModelIds).distinct(),
+                    )
+                }
+            }
+            consolidated.values.toList()
         }.getOrDefault(emptyList())
     }
 

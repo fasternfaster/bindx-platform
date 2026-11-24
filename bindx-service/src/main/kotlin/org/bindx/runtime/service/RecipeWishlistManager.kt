@@ -134,8 +134,22 @@ object RecipeWishlistManager {
         effectiveContext: (LocalModelEntity) -> Int = { it.contextWindow },
     ): RecipeResolution {
         val existing = dao.getAll()
-        val incomingGroupIds = recipe.groups.map { it.groupId }.toSet()
-        val incomingModalities = recipe.groups.map { it.requiredModality.uppercase() }.toSet()
+        val existingNamedModalities = existing
+            .filter { it.packageName == packageName && !SYNTHETIC_GROUP_REGEX.matches(it.groupId) }
+            .map { it.requiredModality.uppercase() }
+            .toSet()
+        val filteredRecipe = if (existingNamedModalities.isEmpty()) {
+            recipe
+        } else {
+            recipe.copy(
+                groups = recipe.groups.filterNot { group ->
+                    SYNTHETIC_GROUP_REGEX.matches(group.groupId) &&
+                        group.requiredModality.uppercase() in existingNamedModalities
+                },
+            )
+        }
+        val incomingGroupIds = filteredRecipe.groups.map { it.groupId }.toSet()
+        val incomingModalities = filteredRecipe.groups.map { it.requiredModality.uppercase() }.toSet()
         val staleReferrerRows = existing.filter { row ->
             row.packageName == packageName &&
                 SYNTHETIC_GROUP_REGEX.matches(row.groupId) &&
@@ -149,7 +163,7 @@ object RecipeWishlistManager {
 
         val output = evaluateRegistration(
             packageName = packageName,
-            recipe = recipe,
+            recipe = filteredRecipe,
             existingRows = existing,
             availableModels = availableModels,
             effectiveContext = effectiveContext,
@@ -200,13 +214,57 @@ object RecipeWishlistManager {
         }
     }
 
+    suspend fun reassignPackageCleanly(
+        dao: RecipeWishlistDao,
+        oldPackageName: String,
+        newPackageName: String,
+    ) {
+        if (oldPackageName == newPackageName) return
+        val all = dao.getAll()
+        val oldRows = all.filter { it.packageName == oldPackageName }
+        if (oldRows.isEmpty()) return
+        val targetRows = all.filter { it.packageName == newPackageName }
+        val targetGroupIds = targetRows.map { it.groupId }.toSet()
+        val targetModalities = targetRows.map { it.requiredModality.uppercase() }.toSet()
+        val toInsert = mutableListOf<RecipeWishlistEntity>()
+        for (oldRow in oldRows) {
+            val isDuplicate = oldRow.groupId in targetGroupIds ||
+                (SYNTHETIC_GROUP_REGEX.matches(oldRow.groupId) && oldRow.requiredModality.uppercase() in targetModalities)
+            if (!isDuplicate) {
+                toInsert.add(oldRow.copy(packageName = newPackageName))
+            }
+            dao.delete(oldPackageName, oldRow.groupId)
+        }
+        if (toInsert.isNotEmpty()) {
+            dao.upsertAll(toInsert)
+        }
+    }
+
     /**
      * Builds the ephemeral JSON payload sent to Model Manager via `EXTRA_WISHLIST_PAYLOAD` (AST-04.2).
      */
     fun buildManagerFulfillPayload(items: List<RecipeWishlistEntity>): String {
-        val groupsArray = JSONArray()
+        val consolidated = linkedMapOf<Pair<String, String>, RecipeWishlistEntity>()
         for (item in items) {
-            val tested = item.testedModelIdsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            val key = item.requiredModality.trim().uppercase() to item.minTier.trim().uppercase()
+            val prev = consolidated[key]
+            if (prev == null) {
+                consolidated[key] = item
+            } else {
+                val mergedTested = (testedModelIdsOf(prev) + testedModelIdsOf(item)).distinct()
+                consolidated[key] = prev.copy(
+                    callingAppName = prev.callingAppName.ifBlank { item.callingAppName },
+                    family = prev.family.ifBlank { item.family },
+                    purpose = prev.purpose.ifBlank { item.purpose },
+                    minContext = maxOf(prev.minContext, item.minContext),
+                    maxSizeBytes = if (prev.maxSizeBytes > 0L) prev.maxSizeBytes else item.maxSizeBytes,
+                    testedModelIdsCsv = mergedTested.joinToString(","),
+                )
+            }
+        }
+        val groupsArray = JSONArray()
+        for (item in consolidated.values) {
+            val tested = testedModelIdsOf(item)
             groupsArray.put(
                 JSONObject().apply {
                     put("packageName", item.packageName)
@@ -223,7 +281,7 @@ object RecipeWishlistManager {
             )
         }
         return JSONObject().apply {
-            put("callingAppName", items.firstOrNull()?.callingAppName ?: "BindX")
+            put("callingAppName", consolidated.values.firstOrNull()?.callingAppName ?: "BindX")
             put("groups", groupsArray)
         }.toString()
     }

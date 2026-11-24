@@ -544,7 +544,11 @@ fun HubDashboard(
                                                     ),
                                                 )
                                                 if (newPkg != pending.packageName) {
-                                                    app.database.recipeWishlistDao().reassignPackage(pending.packageName, newPkg)
+                                                    org.bindx.runtime.service.RecipeWishlistManager.reassignPackageCleanly(
+                                                        app.database.recipeWishlistDao(),
+                                                        pending.packageName,
+                                                        newPkg,
+                                                    )
                                                 }
                                             }
                                         },
@@ -616,7 +620,11 @@ fun HubDashboard(
                                         ),
                                     )
                                     if (newPkg != pending.packageName) {
-                                        app.database.recipeWishlistDao().reassignPackage(pending.packageName, newPkg)
+                                        org.bindx.runtime.service.RecipeWishlistManager.reassignPackageCleanly(
+                                            app.database.recipeWishlistDao(),
+                                            pending.packageName,
+                                            newPkg,
+                                        )
                                     }
                                 }
                             },

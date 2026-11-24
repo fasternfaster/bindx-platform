@@ -69,4 +69,24 @@ class RecipeFulfillmentMatcherTest {
         val imgCandidates = matched[1].candidates
         assertEquals(listOf("sdxs-sm8750"), imgCandidates.map { it.model.id })
     }
+
+    @Test
+    fun `parseWishlistPayload consolidates duplicate modality and tier groups`() {
+        val json = """
+            {
+              "callingAppName": "Spoke Chat",
+              "groups": [
+                {"groupId":"chat","requiredModality":"TEXT_LLM","minTier":"SMALL","testedModelIds":["gemma-4-E2B-it"],"purpose":"Chat"},
+                {"groupId":"g0","requiredModality":"TEXT_LLM","minTier":"SMALL","testedModelIds":["LFM3-1.7B"],"purpose":""},
+                {"groupId":"voice_tts","requiredModality":"TTS","minTier":"NANO","testedModelIds":["phonon-31m-en"],"purpose":"Speech"}
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = RecipeFulfillmentMatcher.parseWishlistPayload(json)
+        assertEquals(2, parsed.size)
+        assertEquals(listOf("gemma-4-E2B-it", "LFM3-1.7B"), parsed[0].testedModelIds)
+        assertEquals("Chat", parsed[0].purpose)
+        assertEquals("TTS", parsed[1].requiredModality)
+    }
 }
