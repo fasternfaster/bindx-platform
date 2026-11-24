@@ -654,13 +654,15 @@ val notesRecipe = AiRecipe(
 *   **Quiet by Default & Degraded States:** `BindXClient.ensureReady(recipe)` returns a structured result (`Ready`, `Degraded` with unmet groups, or `ServiceMissing`) so the app handles missing models/modalities and degraded states quietly unless the developer explicitly chooses to surface onboarding UX (for example, when BindX Service is absent or an exact tested model is critical).
 *   **First-Start Discovery Even When Met:** Even when a group is already satisfied by an installed model, BindX surfaces the recipe's recommended models on first registration so the user can add them to their wishlist for later research or dismiss the already-met list.
 
-#### Canonical Onboarding Notification Copy
+#### Canonical Onboarding Notification Copy & Multi-Step Flow
 
 When the BindX runtime (`org.bindx.runtime`) is absent and an app chooses to surface onboarding:
 > *"This app uses on-device intelligence and requires a one-time installation of a helper application. You will need to authorize this app and any others once and install the required intelligence package. Continue, or use the app without intelligence."*
 
-*   **Continue:** Proceeds to installation via Play Store (`market://details?id=org.bindx.runtime&referrer=...`).
+*   **Consistent Multi-Step Progress Indicator:** A shared onboarding step indicator (`Install BindX → Select Folder → Approve App → Get Models`) is carried consistently from the Spoke app through BindX Service to Model Manager so the user can step through with a simple Next / Yes interaction, an easy **Cancel / Close** option, and a **Learn More** (`https://www.bindx.dev`) link at every step.
+*   **Continue (Play Store CTA):** Non-scary, Play Store-styled install button (never red) proceeding to `market://details?id=org.bindx.runtime&referrer=...`.
 *   **Use Without Intelligence:** First-class spoke callback providing graceful degradation.
+*   **Connected Degraded State:** When connected to BindX Service without required models, the spoke displays a single informative card with BindX and optional Model Manager app icons, explaining both local model downloads and Web API connections via Model Manager, with **Cancel** (browse app/sessions), **Continue**, and `https://www.bindx.dev`.
 
 ### AST-04.2 Cross-App Recipe Fulfillment & BindX Wishlist
 ###### req-ast-04-2
@@ -670,11 +672,13 @@ When the BindX runtime (`org.bindx.runtime`) is absent and an app chooses to sur
 **Summary:** BindX Wishlist & Ephemeral Manager Fulfillment (`ACTION_FULFILL_RECIPE`)
 *   **BindX Service Owns the Wishlist:** Unmet (and first-start recommended) recipe groups are persisted in BindX Service's Room database as a **Recipe Wishlist**, keyed by calling app, group ID, priority-ordered `testedModelIds`, constraints, `purpose` (what capability is blocked), and state (`UNMET`, `MET`, `WISHLISTED`, `DISMISSED`).
 *   **Hub UI Surfaces:**
-    *   **Models Tab:** An overall **Wishlist** summary card that opens the full list of wishlisted models and unmet filters across all apps.
-    *   **Apps Tab:** An extra row inside each app card that opens that app's specific requested model IDs, unmet filters, and descriptions of which capabilities are blocked.
+    *   **Models Tab:** An overall **Wishlist** notification bar displaying requesting app icons (tapping an icon switches to the Apps tab and highlights that app's card) and opening the full-screen requirements view across all apps.
+    *   **Apps Tab:** Displays an accurate count badge and, once an app is present/approved, a per-app row reading `"This app has missing requirements"` with an explicit `"View"` action button opening that app's requested model IDs, unmet filters, and capability explanations.
+    *   **Full-Screen Requirements View:** Replaces any constrained modal sheet and never uses `"Recipe"` wording or screaming snake case (`TEXT_LLM`, `UNMET`) in user-facing UI. Shows the requesting app icon/name once at the top, a met requirements summary at the top, compact filter badges, and grouped tables by modality/tier. Each suggested model row has 4 single-icon actions with a header info-tooltip legend: (1) save to independent wishlist, (2) ignore, (3) find in Model Manager now, (4) `?` explain unlocked functionality (falling back to a generic modality/model explanation when `purpose` is omitted).
+    *   **Consistent Tappable Badges:** Every displayed badge in the UI (modality, multimodal, tier, etc.) is tappable to show an explanatory info tooltip.
     *   **Manual Dismiss & Auto-Clear:** Every wishlist item is manually dismissable/acknowledgeable if the user prefers another model or wants to ignore it. Whenever a newly downloaded or SAF-added model is indexed by BindX Service, any wishlist filters/items satisfied by that model are removed automatically.
 *   **Ephemeral Model Manager Handoff (`org.bindx.manager.action.FULFILL_RECIPE`):** When Model Manager is installed, BindX Service can deep-link selected wishlist filters or model IDs to Model Manager:
-    *   Model Manager searches `model_catalog.json` (and Hugging Face) for all priority-ordered `testedModelIds` plus SoC-compatible catalog matches, showing which items are already installed vs. newly discoverable higher-ranked models, and tells the user they only need to pick **1 per group**.
+    *   Uses an in-place / full-screen view reusing existing `ModelCatalogCard` and Hugging Face search components rather than a modal sheet, searching `model_catalog.json` (and Hugging Face) for all priority-ordered `testedModelIds` plus SoC-compatible catalog matches, showing installed vs. uninstalled items, clearly stating the user only needs **1 model per modality** (or **1 omni model**), and keeping a dismissable wishlist bar visible while browsing/searching.
     *   Tapping download enqueues into `ModelDownloadWorker` (which owns progress cards and notifications) and **dismisses the sheet immediately** — it does not stay open waiting for the download or force the user back to the calling app.
     *   Model Manager does **not** persist these recipe filters: once Model Manager is closed and reopened, the ephemeral filters/model lists are gone and the user returns to BindX to trigger the flow again if needed.
 
@@ -684,9 +688,13 @@ When the BindX runtime (`org.bindx.runtime`) is absent and an app chooses to sur
 **Tests:** [`TC-AST-004`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Encodes recipe params into Play Store referrer for `org.bindx.runtime` and reads via local Binder IPC on first launch.
 **Summary:** Google Play Install Referrer Loop for BindX Service
-*   **Missing BindX Service:** When `org.bindx.runtime` is not installed, the SDK formats the batched recipe into the Play Store URI referrer (`market://details?id=org.bindx.runtime&referrer=...`).
+*   **Missing BindX Service:** When `org.bindx.runtime` is not installed, the SDK formats the batched app approval, requested modalities, and recipe into the Play Store URI referrer (`market://details?id=org.bindx.runtime&referrer=...`).
 *   **Local Binder IPC Only (`SEC-01` Safe):** Upon first launch of `bindx-service`, `com.android.installreferrer:installreferrer` reads the referrer from Play Store over **local Binder IPC** (requiring zero `INTERNET` permission, preserving [`SEC-01`](SPEC_SEC.md#req-sec-01)).
-*   **Strict Payload Validation:** `bindx-service` validates the decoded referrer against known `Modality` values and safe identifier rules (never arbitrary URLs) and seeds the BindX Recipe Wishlist automatically.
+*   **Strict Payload Validation & Guided First-Run Sequence:** `bindx-service` validates the decoded referrer against known `Modality` values and safe identifier rules (never arbitrary URLs), creates a **pending-approval entry right away** in the Apps tab, and guides the user through the shared step flow:
+    1. Informative welcome explaining what was installed and what remains (with easy **Cancel / Close** and `https://www.bindx.dev`).
+    2. **SAF folder selection** first (Step 1 of BindX setup).
+    3. **App approval** prompt for the pending-approval entry.
+    4. **Missing models notification** with a choice to provision manually or via **Model Manager** (Play Store deep link), where Model Manager checks BindX's selected SAF folder first on initial setup.
 
 #### Comparison of Onboarding Approaches
 
@@ -700,14 +708,15 @@ When the BindX runtime (`org.bindx.runtime`) is absent and an app chooses to sur
 ###### req-ast-04-4
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-AST-004`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Separate Mock Play Store app, SDK debug redirect flag, and `scripts/test_onboarding_harness.ps1` ADB funnel.
+**Notes:** Separate Mock Play Store app, SDK debug redirect flag, enhanced `install-and-run.bat`, and `scripts/test_onboarding_harness.ps1` ADB funnel.
 **Summary:** Onboarding Simulation Harness & Mock Store Flow
-*   **Debug Redirect & Separate Mock Play Store App:** A debug flag in the SDK / Spoke routes `market://details?id=org.bindx.runtime&referrer=...` to a separate **Mock Play Store** app instead of the real Play Store.
+*   **Debug Redirect & Separate Mock Play Store App:** A debug flag in the SDK / Spoke routes `market://details?id=org.bindx.runtime&referrer=...` (and `org.bindx.manager`) to a separate **Mock Play Store** app instead of the real Play Store.
+*   **Enhanced `install-and-run.bat` & Non-Destructive `.ignore` Staging:** `install-and-run.bat` is updated to load models dynamically from `model_catalog.json` / `bindx-platform/models`, hide/uninstall staged apps and existing on-device models non-destructively via `.ignore`, provide a **Restore All** option to put everything back in one action, and support fast `.ignore` restore so simulated model installs are recognized immediately by BindX without deleting or re-downloading large weights.
 *   **ADB Harness & Install Signal (`scripts/test_onboarding_harness.ps1`):**
-    *   *Pre-Installed Reset:* The harness resets Spoke / BindX Service state to simulate a missing runtime.
+    *   *Pre-Installed Reset:* The harness resets Spoke / BindX Service state (non-destructively hiding staged models/apps) to simulate a missing runtime.
     *   *Mock Play Store View:* Tapping "Install" in the Spoke onboarding prompt opens the Mock Play Store page (marketing copy, screenshots, "Install" button) with the captured referrer.
     *   *Signal & Install:* Pressing "Install" in the Mock Play Store emits a structured logcat/broadcast signal containing the target package and captured referrer. `scripts/test_onboarding_harness.ps1` watches for that signal, runs `adb install -r` for `bindx-service`, injects the captured referrer via debug broadcast/intent to simulate `InstallReferrerClient`, and launches the blank service.
-    *   *Blank Service & Wishlist Clear:* The user picks a SAF folder ([`AST-01`](#req-ast-01)), BindX Service seeds and displays the Recipe Wishlist, and indexing matching models clears the wishlist automatically.
+    *   *Blank Service & Wishlist Clear:* The user picks a SAF folder ([`AST-01`](#req-ast-01)), approves the pending app, sees the missing-models notification, and fast-restores/indexes matching models to clear the wishlist automatically.
 
 ---
 
