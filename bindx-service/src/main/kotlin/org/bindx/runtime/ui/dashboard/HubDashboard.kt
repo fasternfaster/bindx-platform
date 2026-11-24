@@ -162,6 +162,7 @@ fun HubDashboard(
     var modelToRename by remember { mutableStateOf<LocalModelEntity?>(null) }
     var selectedAppForPermissions by remember { mutableStateOf<AuthorizedApp?>(null) }
     var highlightedAppPackage by remember { mutableStateOf<String?>(null) }
+    var dismissedFirstRunGuide by remember { mutableStateOf(false) }
     var showStarterGuideDialog by remember { mutableStateOf(false) }
     var showMissingManagerDialog by remember { mutableStateOf(false) }
 
@@ -508,6 +509,71 @@ fun HubDashboard(
                                 if (appsIdx >= 0) {
                                     coroutineScope.launch { pagerState.animateScrollToPage(appsIdx) }
                                 }
+                            },
+                            onboardingHeader = if (!dismissedFirstRunGuide) {
+                                {
+                                    val pendingApp = apps.firstOrNull { it.isPendingApproval() }
+                                    val hasUnmet = gatedWishlistItems.any {
+                                        it.status != org.bindx.runtime.data.db.WishlistStatus.MET
+                                    }
+                                    FirstRunOnboardingBanner(
+                                        hasFolder = configuredFolderUris.isNotEmpty(),
+                                        pendingApp = pendingApp,
+                                        hasUnmetModels = hasUnmet,
+                                        hasAnyModels = models.isNotEmpty(),
+                                        isManagerInstalled = isManagerInstalled,
+                                        onSelectFolder = { folderPickerLauncher.launch(null) },
+                                        onApproveApp = { pending ->
+                                            coroutineScope.launch(Dispatchers.IO) {
+                                                val resolved = resolveInstalledAppByName(context.packageManager, pending.appName)
+                                                val newPkg = resolved?.first ?: pending.packageName
+                                                val newCert = resolved?.second ?: "APPROVED_REFERRER"
+                                                app.database.authorizedAppDao().revokeApp(pending.packageName)
+                                                app.database.authorizedAppDao().insertOrUpdate(
+                                                    pending.copy(
+                                                        packageName = newPkg,
+                                                        certHash = newCert,
+                                                        isBlocked = false,
+                                                    ),
+                                                )
+                                                if (newPkg != pending.packageName) {
+                                                    app.database.recipeWishlistDao().reassignPackage(pending.packageName, newPkg)
+                                                }
+                                            }
+                                        },
+                                        onDeclineApp = { pending ->
+                                            coroutineScope.launch(Dispatchers.IO) {
+                                                app.database.authorizedAppDao().revokeApp(pending.packageName)
+                                            }
+                                        },
+                                        onGetModelsInManager = {
+                                            val unmet = gatedWishlistItems.filter {
+                                                it.status != org.bindx.runtime.data.db.WishlistStatus.MET
+                                            }
+                                            if (!isManagerInstalled) {
+                                                onInstallManager()
+                                            } else if (unmet.isNotEmpty()) {
+                                                val payload = org.bindx.runtime.service.RecipeWishlistManager.buildManagerFulfillPayload(unmet)
+                                                val intent = android.content.Intent(org.bindx.client.BindXClient.ACTION_FULFILL_RECIPE).apply {
+                                                    setPackage(org.bindx.client.BindXClient.BINDX_MANAGER_PACKAGE)
+                                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    putExtra(org.bindx.client.BindXClient.EXTRA_WISHLIST_PAYLOAD, payload)
+                                                    putExtra(
+                                                        org.bindx.client.BindXClient.EXTRA_CALLING_APP_NAME,
+                                                        unmet.firstOrNull()?.callingAppName ?: "BindX",
+                                                    )
+                                                }
+                                                runCatching { context.startActivity(intent) }
+                                            } else {
+                                                handleDownloadModel(null, null)
+                                            }
+                                        },
+                                        onManualGuide = { showStarterGuideDialog = true },
+                                        onDismiss = { dismissedFirstRunGuide = true },
+                                    )
+                                }
+                            } else {
+                                null
                             },
                         )
 

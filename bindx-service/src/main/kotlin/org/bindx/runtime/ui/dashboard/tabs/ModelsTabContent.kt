@@ -73,6 +73,7 @@ fun ModelsTabContent(
     wishlistItems: List<org.bindx.runtime.data.db.RecipeWishlistEntity> = emptyList(),
     onOpenWishlist: () -> Unit = {},
     onWishlistAppIconClick: (String) -> Unit = {},
+    onboardingHeader: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val foldersToShow = remember(configuredFolderUris) {
@@ -170,6 +171,12 @@ fun ModelsTabContent(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(vertical = 16.dp),
     ) {
+        if (onboardingHeader != null) {
+            item {
+                onboardingHeader()
+            }
+        }
+
         // Capability Wishlist / Request Banner
         if (wishlistItems.isNotEmpty()) {
             item {
