@@ -129,3 +129,37 @@ data class InferenceAuditLog(
     /** Client branch token, stored trimmed and not namespaced. Null on a trunk. */
     val branchId: String? = null,
 )
+
+/** Lifecycle status for [RecipeWishlistEntity] rows (AST-04.2). */
+object WishlistStatus {
+    const val UNMET = "UNMET"
+    const val MET = "MET"
+    const val WISHLISTED = "WISHLISTED"
+    const val DISMISSED = "DISMISSED"
+}
+
+/**
+ * Persistent BindX Service Recipe Wishlist entry (AST-04.2).
+ * Keyed by `(packageName, groupId)` so repeated batched recipe registrations update cleanly
+ * while preserving user `WISHLISTED` / `DISMISSED` decisions.
+ */
+@Entity(
+    tableName = "recipe_wishlist",
+    primaryKeys = ["packageName", "groupId"],
+)
+data class RecipeWishlistEntity(
+    val packageName: String,
+    val callingAppName: String,
+    val groupId: String,
+    val requiredModality: String,
+    val minTier: String = "NANO",
+    val minContext: Int = 0,
+    val maxSizeBytes: Long = 0L,
+    val family: String = "",
+    val testedModelIdsCsv: String = "",
+    val purpose: String = "",
+    val status: String = WishlistStatus.UNMET,
+    val matchedModelId: String? = null,
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val updatedAtMs: Long = System.currentTimeMillis(),
+)

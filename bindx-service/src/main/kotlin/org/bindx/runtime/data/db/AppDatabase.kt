@@ -12,14 +12,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AuthorizedApp::class,
         LocalModelEntity::class,
         InferenceAuditLog::class,
+        RecipeWishlistEntity::class,
     ],
-    version = 19,
+    version = 20,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun authorizedAppDao(): AuthorizedAppDao
     abstract fun localModelDao(): LocalModelDao
     abstract fun inferenceAuditDao(): InferenceAuditDao
+    abstract fun recipeWishlistDao(): RecipeWishlistDao
 
     companion object {
         @Volatile
@@ -109,6 +111,32 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS recipe_wishlist (
+                        packageName TEXT NOT NULL,
+                        callingAppName TEXT NOT NULL,
+                        groupId TEXT NOT NULL,
+                        requiredModality TEXT NOT NULL,
+                        minTier TEXT NOT NULL DEFAULT 'NANO',
+                        minContext INTEGER NOT NULL DEFAULT 0,
+                        maxSizeBytes INTEGER NOT NULL DEFAULT 0,
+                        family TEXT NOT NULL DEFAULT '',
+                        testedModelIdsCsv TEXT NOT NULL DEFAULT '',
+                        purpose TEXT NOT NULL DEFAULT '',
+                        status TEXT NOT NULL DEFAULT 'UNMET',
+                        matchedModelId TEXT DEFAULT NULL,
+                        createdAtMs INTEGER NOT NULL DEFAULT 0,
+                        updatedAtMs INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(packageName, groupId)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase = INSTANCE ?: synchronized(this) {
             val instance = Room.databaseBuilder(
                 context.applicationContext,
@@ -127,6 +155,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_16_17,
                 MIGRATION_17_18,
                 MIGRATION_18_19,
+                MIGRATION_19_20,
             )
                 .fallbackToDestructiveMigration()
                 .build()

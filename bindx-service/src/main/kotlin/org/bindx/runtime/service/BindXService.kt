@@ -598,6 +598,39 @@ class BindXService : Service() {
                 org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx)
             }.assigned
         }
+
+        override fun registerRecipe(recipe: org.bindx.core.AiRecipe): org.bindx.core.RecipeResolution {
+            val callingUid = Binder.getCallingUid()
+            val callingPackage = packageManager.getPackagesForUid(callingUid)?.firstOrNull().orEmpty()
+            val auth = runBlocking { app.appAuthenticator.authenticateCaller(callingUid) }
+            val webApiAllowed = (auth as? AppAuthenticator.AuthResult.Approved)?.app?.allowWebApi ?: true
+            val available = runBlocking(Dispatchers.IO) {
+                app.syncIndexedModels().filter {
+                    val isCloud = it.isCloud || it.fileUriString.startsWith("webapi://")
+                    (it.isAvailable || isCloud) &&
+                        Modality.isUsable(it.modality) &&
+                        (webApiAllowed || !isCloud)
+                }
+            }
+            val tuningPrefs = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(this@BindXService)
+            return runBlocking(Dispatchers.IO) {
+                RecipeWishlistManager.registerRecipe(
+                    dao = app.database.recipeWishlistDao(),
+                    packageName = callingPackage.ifBlank { recipe.callingAppName },
+                    recipe = recipe,
+                    availableModels = available,
+                    effectiveContext = { m ->
+                        val isCloud = m.isCloud || m.fileUriString.startsWith("webapi://")
+                        val catalogCtx = if (isCloud || m.hasSidecar) {
+                            m.contextWindow.takeIf { it > 0 } ?: org.bindx.runtime.ui.models.ModelTuningPrefs.DEFAULT_N_CTX
+                        } else {
+                            org.bindx.runtime.ui.models.ModelTuningPrefs.modelDefaultNCtx(m.contextWindow, hasSidecar = false)
+                        }
+                        org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx)
+                    },
+                )
+            }
+        }
     }
 
     private fun buildModelContextTuningJson(model: org.bindx.runtime.data.db.LocalModelEntity): String {

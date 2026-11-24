@@ -145,3 +145,35 @@ interface InferenceAuditDao {
     @Query("DELETE FROM inference_audit_logs WHERE id IN (:ids)")
     suspend fun deleteLogsByIds(ids: List<Long>)
 }
+
+@Dao
+interface RecipeWishlistDao {
+    @Query("SELECT * FROM recipe_wishlist ORDER BY updatedAtMs DESC")
+    fun getAllFlow(): Flow<List<RecipeWishlistEntity>>
+
+    @Query("SELECT * FROM recipe_wishlist WHERE status != 'DISMISSED' ORDER BY updatedAtMs DESC")
+    fun getActiveFlow(): Flow<List<RecipeWishlistEntity>>
+
+    @Query("SELECT * FROM recipe_wishlist WHERE packageName = :packageName AND status != 'DISMISSED' ORDER BY updatedAtMs DESC")
+    fun getForAppFlow(packageName: String): Flow<List<RecipeWishlistEntity>>
+
+    @Query("SELECT * FROM recipe_wishlist")
+    suspend fun getAll(): List<RecipeWishlistEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<RecipeWishlistEntity>)
+
+    @Query("UPDATE recipe_wishlist SET status = :status, updatedAtMs = :updatedAtMs WHERE packageName = :packageName AND groupId = :groupId")
+    suspend fun updateStatus(
+        packageName: String,
+        groupId: String,
+        status: String,
+        updatedAtMs: Long = System.currentTimeMillis(),
+    )
+
+    @Query("DELETE FROM recipe_wishlist WHERE packageName = :packageName AND groupId = :groupId")
+    suspend fun delete(
+        packageName: String,
+        groupId: String,
+    )
+}

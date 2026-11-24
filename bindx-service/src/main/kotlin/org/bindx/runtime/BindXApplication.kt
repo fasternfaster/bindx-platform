@@ -206,7 +206,14 @@ class BindXApplication : Application() {
                 installCloudModels(cloud)
             }
         } catch (_: Exception) {}
-        return dao.getAllIndexedModels()
+        val finalModels = dao.getAllIndexedModels()
+        try {
+            org.bindx.runtime.service.RecipeWishlistManager.reconcileWithIndexedModels(
+                dao = database.recipeWishlistDao(),
+                indexedModels = finalModels,
+            )
+        } catch (_: Exception) {}
+        return finalModels
     }
 
     private var lastIndexScanAtMs = 0L

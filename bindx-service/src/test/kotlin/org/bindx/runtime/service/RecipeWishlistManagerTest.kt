@@ -1,0 +1,127 @@
+package org.bindx.runtime.service
+
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
+import org.bindx.core.AiRecipe
+import org.bindx.core.AiRecipeGroup
+import org.bindx.core.Modality
+import org.bindx.core.ModelTier
+import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.data.db.RecipeWishlistDao
+import org.bindx.runtime.data.db.RecipeWishlistEntity
+import org.bindx.runtime.data.db.WishlistStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RecipeWishlistManagerTest {
+
+    private fun model(
+        id: String,
+        modality: String = Modality.TEXT_LLM,
+        tier: String = ModelTier.MEDIUM,
+        family: String = "gemma4",
+    ) = LocalModelEntity(
+        modelId = id,
+        displayName = id,
+        modality = modality,
+        tier = tier,
+        contextWindow = 8192,
+        fileUriString = "file:///models/$id.gguf",
+        sizeBytes = 1_500_000_000L,
+        family = family,
+    )
+
+    @Test
+    fun `evaluateRegistration records UNMET groups and first-start MET discovery groups`() {
+        val recipe = AiRecipe(
+            callingAppName = "Offline Notes",
+            groups = listOf(
+                AiRecipeGroup(
+                    groupId = "summary",
+                    requiredModality = Modality.TEXT_LLM,
+                    minTier = ModelTier.MEDIUM,
+                    testedModelIds = listOf("gemma-4-E2B-it"),
+                    purpose = "Summarize notes",
+                ),
+                AiRecipeGroup(
+                    groupId = "stt",
+                    requiredModality = Modality.STT,
+                    purpose = "Transcribe voice",
+                ),
+            ),
+        )
+        val installed = listOf(model("gemma-4-E2B-it"))
+
+        val output = RecipeWishlistManager.evaluateRegistration(
+            packageName = "org.bindx.notes",
+            recipe = recipe,
+            existingRows = emptyList(),
+            availableModels = installed,
+        )
+
+        assertTrue(output.resolution.groups[0].satisfied)
+        assertFalse(output.resolution.groups[1].satisfied)
+        assertEquals(2, output.upserts.size)
+        assertEquals(WishlistStatus.MET, output.upserts[0].status)
+        assertEquals(WishlistStatus.UNMET, output.upserts[1].status)
+    }
+
+    @Test
+    fun `evaluateRegistration preserves DISMISSED status`() {
+        val recipe = AiRecipe(
+            callingAppName = "Offline Notes",
+            groups = listOf(AiRecipeGroup(groupId = "stt", requiredModality = Modality.STT)),
+        )
+        val existing = listOf(
+            RecipeWishlistEntity(
+                packageName = "org.bindx.notes",
+                callingAppName = "Offline Notes",
+                groupId = "stt",
+                requiredModality = Modality.STT,
+                status = WishlistStatus.DISMISSED,
+            ),
+        )
+
+        val output = RecipeWishlistManager.evaluateRegistration(
+            packageName = "org.bindx.notes",
+            recipe = recipe,
+            existingRows = existing,
+            availableModels = emptyList(),
+        )
+
+        assertEquals(WishlistStatus.DISMISSED, output.upserts.single().status)
+    }
+
+    @Test
+    fun `reconcileWithIndexedModels deletes UNMET and WISHLISTED rows when matching model arrives`() = runTest {
+        val dao = mockk<RecipeWishlistDao>(relaxed = true)
+        coEvery { dao.getAll() } returns listOf(
+            RecipeWishlistEntity(
+                packageName = "org.bindx.notes",
+                callingAppName = "Offline Notes",
+                groupId = "stt",
+                requiredModality = Modality.STT,
+                status = WishlistStatus.UNMET,
+            ),
+            RecipeWishlistEntity(
+                packageName = "org.bindx.notes",
+                callingAppName = "Offline Notes",
+                groupId = "image",
+                requiredModality = Modality.TEXT_TO_IMAGE,
+                status = WishlistStatus.WISHLISTED,
+            ),
+        )
+
+        RecipeWishlistManager.reconcileWithIndexedModels(
+            dao = dao,
+            indexedModels = listOf(model("sherpa-en", modality = Modality.STT, tier = ModelTier.NANO)),
+        )
+
+        coVerify(exactly = 1) { dao.delete("org.bindx.notes", "stt") }
+        coVerify(exactly = 0) { dao.delete("org.bindx.notes", "image") }
+    }
+}
