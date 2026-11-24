@@ -215,7 +215,9 @@ fun RecipeWishlistDialog(
                     Surface(
                         color = Color(0xFF151C24),
                         border = BorderStroke(1.dp, Color(0xFF233040)),
-                        modifier = Modifier.navigationBarsPadding(),
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .padding(bottom = 24.dp),
                     ) {
                         Row(
                             modifier = Modifier
