@@ -68,6 +68,49 @@ class ModelDownloadWorker(
         const val CHANNEL_ID = "bindx_downloads"
         const val NOTIFICATION_ID = 2001
         const val MANIFEST_FILE_NAME = "bindx.json"
+        private const val IGNORE_SUFFIX = ".ignore"
+
+        internal fun tryDebugFastRestoreIgnoredModel(
+            root: DocumentFile,
+            modelId: String,
+            targetDirName: String?,
+            modelUrl: String?,
+        ): String? {
+            val rawFileName = modelUrl
+                ?.substringBefore('?')
+                ?.substringBefore('#')
+                ?.substringAfterLast('/')
+                ?.takeIf { it.isNotBlank() }
+            val candidates = buildSet {
+                targetDirName?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it.lowercase()) }
+                modelId.trim().takeIf { it.isNotEmpty() }?.let { add(it.lowercase()) }
+                rawFileName?.let {
+                    add(it.lowercase())
+                    val stem = it.substringBeforeLast('.').trim()
+                    if (stem.isNotEmpty()) add(stem.lowercase())
+                }
+            }
+            if (candidates.isEmpty()) return null
+            val cleanModelId = modelId.trim().lowercase()
+
+            for (entry in root.listFiles()) {
+                val entryName = entry.name ?: continue
+                if (!entryName.endsWith(IGNORE_SUFFIX, ignoreCase = true)) continue
+                val restoredName = entryName.dropLast(IGNORE_SUFFIX.length)
+                if (restoredName.isBlank()) continue
+                val restoredLower = restoredName.lowercase()
+                val restoredStem = restoredName.substringBeforeLast('.').lowercase()
+                val isExactMatch = restoredLower in candidates || restoredStem in candidates
+                val isDirSubstringMatch = entry.isDirectory &&
+                    cleanModelId.length >= 6 &&
+                    restoredLower.length >= 6 &&
+                    (restoredLower.contains(cleanModelId) || cleanModelId.contains(restoredLower))
+                if ((isExactMatch || isDirSubstringMatch) && entry.renameTo(restoredName)) {
+                    return restoredName
+                }
+            }
+            return null
+        }
 
         internal val defaultHttpClient: OkHttpClient by lazy {
             OkHttpClient
@@ -472,6 +515,22 @@ class ModelDownloadWorker(
         updateProgress(0, displayName, 0L, expectedTotal)
 
         val root = rootResolver(treeUriString) ?: return Result.failure()
+
+        val isDebuggable =
+            (applicationContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (isDebuggable) {
+            val restored = tryDebugFastRestoreIgnoredModel(
+                root = root,
+                modelId = modelId,
+                targetDirName = inputData.getString(KEY_TARGET_DIR_NAME),
+                modelUrl = inputData.getString(KEY_MODEL_URL),
+            )
+            if (restored != null) {
+                android.util.Log.i("ModelDownload", "DEBUG_FAST_RESTORE restored '$restored' for modelId=$modelId")
+                updateProgress(100, displayName, expectedTotal, expectedTotal)
+                return Result.success()
+            }
+        }
 
         return if (!packageFilesJson.isNullOrBlank()) {
             downloadPackage(root, modelId, displayName, packageFilesJson, expectedTotal)
