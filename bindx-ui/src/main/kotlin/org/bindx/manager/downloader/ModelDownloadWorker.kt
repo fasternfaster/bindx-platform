@@ -628,7 +628,12 @@ class ModelDownloadWorker(
         displayName: String,
         expectedTotal: Long,
     ): Result {
-        val modelUrl = inputData.getString(KEY_MODEL_URL) ?: return Result.failure()
+        val modelUrl = inputData.getString(KEY_MODEL_URL)?.trim()
+        if (modelUrl.isNullOrBlank()) {
+            val msg = "No downloadable weight file was found for $displayName"
+            showFailureNotification(displayName, msg)
+            return Result.failure(workDataOf(KEY_ERROR_MESSAGE to msg))
+        }
         val sidecarJson = inputData.getString(KEY_SIDECAR_JSON) ?: return Result.failure()
 
         try {

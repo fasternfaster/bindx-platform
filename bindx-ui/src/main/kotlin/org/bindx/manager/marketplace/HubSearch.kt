@@ -851,7 +851,7 @@ internal object HubSearch {
             val slash = path.lastIndexOf('/')
             if (slash < 0) "" else path.substring(0, slash)
         }
-        for ((_, paths) in byDir) {
+        for ((dir, paths) in byDir) {
             val bases = paths.associateBy { it.substringAfterLast('/').lowercase() }
             val piperWeights = bases.keys.filter { it.endsWith(".onnx") && !it.endsWith(".onnx.json") }
             for (weight in piperWeights) {
@@ -886,6 +886,31 @@ internal object HubSearch {
                     sizeText = "",
                     downloadUrl = resolveUrl(repoId, first),
                     packageFiles = pack.map { PackageFile(it, resolveUrl(repoId, it)) },
+                )
+            }
+            val phonon = "flow_lm.onnx" in bases && "mimi_decoder.onnx" in bases
+            if (phonon) {
+                val dirPrefix = if (dir.isEmpty()) "" else "$dir/"
+                val voicesPrefix = "${dirPrefix}voices/"
+                val voiceFiles = files.filter { path ->
+                    path.startsWith(voicesPrefix, ignoreCase = true) &&
+                        path.lowercase().endsWith(".safetensors")
+                }
+                val dirPackFiles = paths.filter { path ->
+                    val leaf = path.substringAfterLast('/').lowercase()
+                    leaf.endsWith(".onnx") ||
+                        leaf == "tokenizer.json" ||
+                        leaf == "config.json" ||
+                        leaf == "bindx.json"
+                }
+                val primary = bases.getValue("flow_lm.onnx")
+                val packPaths = (listOf(primary) + dirPackFiles + voiceFiles).distinct()
+                variants += ModelVariant(
+                    quant = "Phonon",
+                    format = "ONNX",
+                    sizeText = "",
+                    downloadUrl = resolveUrl(repoId, primary),
+                    packageFiles = packPaths.map { PackageFile(it, resolveUrl(repoId, it)) },
                 )
             }
         }

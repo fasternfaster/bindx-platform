@@ -129,6 +129,31 @@ class HubSearchTest {
     }
 
     @Test
+    fun phononTtsRepoBuildsDownloadableOnnxPackage() {
+        val item = HubListItem(
+            id = "bindx-dev/phonon-31m-en",
+            downloads = 100,
+            likes = 10,
+            pipelineTag = "text-to-speech",
+            files = listOf(
+                "flow_lm.onnx",
+                "mimi_decoder.onnx",
+                "tokenizer.json",
+                "config.json",
+                "voices/default-voice.safetensors",
+            ),
+        )
+        val model = HubSearch.toCatalog(item, soc, verified = false)
+        assertEquals("https://huggingface.co/bindx-dev/phonon-31m-en/resolve/main/flow_lm.onnx", model.downloadUrl)
+        assertEquals(1, model.variants.size)
+        val variant = model.variants.single()
+        assertEquals("Phonon", variant.quant)
+        assertEquals("ONNX", variant.format)
+        assertEquals(5, variant.packageFiles.size)
+        assertTrue(variant.packageFiles.any { it.path == "voices/default-voice.safetensors" })
+    }
+
+    @Test
     fun nextLinkIsTheFollowingPage() {
         val header = "<https://huggingface.co/api/models?cursor=abc>; rel=\"next\""
         assertEquals("https://huggingface.co/api/models?cursor=abc", HubSearch.nextUrl(header))
