@@ -26,11 +26,14 @@ call :init_device
 :menu
 cls
 set "choice="
+call :check_mock_listener
 echo ======================================================================
 echo       BINDX PLATFORM: TEST PROFILES ^& MISSING COMPONENT RUNNER
 echo ======================================================================
 if defined TARGET_DEVICE echo  ACTIVE TARGET DEVICE: [!TARGET_DEVICE!] [!TARGET_DESC!]
 if not defined TARGET_DEVICE echo  ACTIVE TARGET DEVICE: [None Selected / Default Emulator]
+if "!MOCK_LISTENER_RUNNING!"=="1" echo  MOCK PLAY STORE LISTENER: [RUNNING]
+if not "!MOCK_LISTENER_RUNNING!"=="1" echo  MOCK PLAY STORE LISTENER: [STOPPED]
 echo.
 echo  [0] Switch / Connect Target Device (Physical USB / Wi-Fi / Emulator)
 echo ======================================================================
@@ -69,9 +72,10 @@ echo  [15] Push Local Models to Target Device (GGUF LLM / Piper TTS / Whisper ST
 echo  [16] Download ^& Push Mobile Starter Pack (1-Click curl + adb)
 echo  [17] Reset App Authorizations (Test Spoke Consent Sheet Flow)
 echo  [18] Restart / Unfreeze Emulator (Kill Stale Processes ^& Fresh Boot)
+echo  [22] Start / Stop Mock Play Store Listener (Auto-install APKs on Install tap)
 echo  [19] Exit
 echo.
-set /p choice="Select an option (0-21): "
+set /p choice="Select an option (0-22): "
 
 if "%choice%"=="0" goto select_device
 if "%choice%"=="1" goto profile_a
@@ -95,6 +99,7 @@ if "%choice%"=="18" goto restart_emulator
 if "%choice%"=="19" goto end
 if "%choice%"=="20" goto stage_clean_onboarding
 if "%choice%"=="21" goto restore_all_ecosystem
+if "%choice%"=="22" goto toggle_mock_listener
 goto menu
 
 :: ======================================================================
@@ -1054,6 +1059,33 @@ echo Emulator restarted successfully and set as active target: [!TARGET_DEVICE!]
 pause
 goto menu
 
+:check_mock_listener
+set "MOCK_LISTENER_RUNNING=0"
+tasklist /FI "WINDOWTITLE eq BindX Mock Play Store Listener*" 2>nul | find /I "powershell.exe" >nul
+if not errorlevel 1 set "MOCK_LISTENER_RUNNING=1"
+exit /b 0
+
+:toggle_mock_listener
+call :check_mock_listener
+if "!MOCK_LISTENER_RUNNING!"=="1" (
+    echo.
+    echo Stopping Mock Play Store Listener...
+    taskkill /FI "WINDOWTITLE eq BindX Mock Play Store Listener*" /T /F >nul 2>&1
+    echo Mock Play Store Listener stopped.
+    pause
+    goto menu
+)
+call :check_device
+if errorlevel 1 goto menu
+echo.
+echo Starting Mock Play Store Listener for [!TARGET_DEVICE!]...
+start "BindX Mock Play Store Listener" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\mock_store_listener.ps1" -Serial "!TARGET_DEVICE!"
+echo Mock Play Store Listener started in a new window.
+echo Tap "Install" in Mock Play Store on the device to auto-install ^& launch.
+pause
+goto menu
+
 :end
+taskkill /FI "WINDOWTITLE eq BindX Mock Play Store Listener*" /T /F >nul 2>&1
 echo Goodbye.
 exit /b 0
