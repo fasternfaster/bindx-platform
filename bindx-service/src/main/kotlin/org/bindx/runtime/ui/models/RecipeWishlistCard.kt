@@ -172,7 +172,10 @@ fun RecipeWishlistDialog(
 
     Dialog(
         onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
