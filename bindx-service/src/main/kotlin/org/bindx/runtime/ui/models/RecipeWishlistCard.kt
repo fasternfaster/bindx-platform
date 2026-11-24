@@ -5,43 +5,61 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import org.bindx.runtime.common.ui.AppIconImage
+import org.bindx.runtime.common.ui.CommonModalityBadge
+import org.bindx.runtime.common.ui.CommonTierBadge
+import org.bindx.runtime.common.ui.InfoTooltipDialog
+import org.bindx.runtime.common.ui.modalityExplainer
 import org.bindx.runtime.data.db.RecipeWishlistEntity
 import org.bindx.runtime.data.db.WishlistStatus
 import org.bindx.runtime.service.RecipeWishlistManager
@@ -137,6 +155,7 @@ fun RecipeWishlistSummaryCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun RecipeWishlistDialog(
     title: String,
@@ -147,124 +166,320 @@ fun RecipeWishlistDialog(
     onOpenInManager: (List<RecipeWishlistEntity>) -> Unit,
     onClose: () -> Unit,
 ) {
-    AlertDialog(
+    var showLegendDialog by remember { mutableStateOf(false) }
+    var activeHelpInfo by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    Dialog(
         onDismissRequest = onClose,
-        containerColor = Color(0xFF161D26),
-        title = {
-            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        },
-        text = {
-            if (items.isEmpty()) {
-                Text(
-                    text = "No active wishlist items or unmet filters.",
-                    color = Color(0xFFB0BEC5),
-                    fontSize = 13.sp,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color(0xFF0E141B),
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = title.replace("Recipe", "Model", ignoreCase = true),
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                        )
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF151C24)),
+                    actions = {
+                        IconButton(onClick = { showLegendDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = "Action legend",
+                                tint = Color(0xFF4FC3F7),
+                            )
+                        }
+                        IconButton(onClick = onClose) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close",
+                                tint = Color(0xFFB0BEC5),
+                            )
+                        }
+                    },
                 )
+            },
+            bottomBar = {
+                val actionable = items.filter { it.status != WishlistStatus.MET }
+                if (actionable.isNotEmpty()) {
+                    Surface(
+                        color = Color(0xFF151C24),
+                        border = BorderStroke(1.dp, Color(0xFF233040)),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Button(
+                                onClick = { onOpenInManager(actionable) },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF01875F)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (isManagerInstalled) {
+                                        "Find All Missing in Model Manager"
+                                    } else {
+                                        "Get Model Manager to Download"
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+        ) { innerPadding ->
+            if (items.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "All model requirements are satisfied.",
+                        color = Color(0xFFB0BEC5),
+                        fontSize = 14.sp,
+                    )
+                }
             } else {
+                val byApp = remember(items) { items.groupBy { it.packageName } }
                 LazyColumn(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 380.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(horizontal = 16.dp),
+                    contentPadding = PaddingValues(vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    items(items, key = { "${it.packageName}:${it.groupId}" }) { item ->
-                        val tested = RecipeWishlistManager.testedModelIdsOf(item)
-                        Surface(
-                            color = Color(0xFF1E2733),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, Color(0xFF2D3A4A)),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "${item.callingAppName} • ${item.requiredModality}",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    val badgeColor = when (item.status) {
-                                        WishlistStatus.MET -> Color(0xFF00E676)
-                                        WishlistStatus.WISHLISTED -> Color(0xFF64B5F6)
-                                        else -> Color(0xFFFFB74D)
-                                    }
-                                    Text(
-                                        text = item.status,
-                                        color = badgeColor,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    IconButton(
-                                        onClick = { onDismissItem(item) },
-                                        modifier = Modifier.size(24.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "Dismiss",
-                                            tint = Color(0xFF90A4AE),
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                }
-                                if (item.purpose.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = item.purpose,
-                                        color = Color(0xFFCFD8DC),
-                                        fontSize = 12.sp,
-                                    )
-                                }
-                                val filterParts = buildList {
-                                    if (item.minTier.isNotBlank()) add("minTier=${item.minTier}")
-                                    if (item.minContext > 0) add("minCtx=${item.minContext}")
-                                    if (item.family.isNotBlank()) add("family=${item.family}")
-                                    if (item.maxSizeBytes > 0L) add("maxMB=${item.maxSizeBytes / (1024 * 1024)}")
-                                }
-                                if (filterParts.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "Filters: ${filterParts.joinToString(", ")}",
-                                        color = Color(0xFF90A4AE),
-                                        fontSize = 11.sp,
-                                    )
-                                }
-                                if (tested.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "Tested models: ${tested.joinToString(", ")}",
-                                        color = Color(0xFF80D8FF),
-                                        fontSize = 11.sp,
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Row(
+                    byApp.forEach { (pkg, appItems) ->
+                        item(key = "app-header-$pkg") {
+                            val appName = appItems.firstOrNull()?.callingAppName ?: pkg
+                            val metItems = appItems.filter { it.status == WishlistStatus.MET }
+                            val unmetItems = appItems.filter { it.status != WishlistStatus.MET }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                // Requesting app shown ONCE at top of its section
+                                Surface(
+                                    color = Color(0xFF17202A),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, Color(0xFF283546)),
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                                 ) {
-                                    if (item.status == WishlistStatus.MET) {
-                                        OutlinedButton(
-                                            onClick = { onSaveToWishlist(item) },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.BookmarkAdd,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(14.dp),
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        AppIconImage(
+                                            packageName = pkg,
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(RoundedCornerShape(8.dp)),
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = appName,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.sp,
                                             )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Wishlist", fontSize = 11.sp)
+                                            Text(
+                                                text = "${unmetItems.size} missing • ${metItems.size} met",
+                                                color = Color(0xFF90A4AE),
+                                                fontSize = 12.sp,
+                                            )
                                         }
                                     }
-                                    Button(
-                                        onClick = { onOpenInManager(listOf(item)) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2)),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                }
+
+                                // Met requirements summary at the top
+                                if (metItems.isNotEmpty()) {
+                                    Surface(
+                                        color = Color(0xFF13261E),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, Color(0xFF2E7D32).copy(alpha = 0.6f)),
+                                        modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        Text(
-                                            text = if (isManagerInstalled) "Find in Manager" else "Get Manager",
-                                            fontSize = 11.sp,
-                                        )
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(
+                                                    imageVector = Icons.Default.CheckCircle,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFF00E676),
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = "Already Satisfied",
+                                                    color = Color(0xFFA5D6A7),
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 12.sp,
+                                                )
+                                            }
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                metItems.forEach { met ->
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        CommonModalityBadge(modalityCode = met.requiredModality)
+                                                        if (met.minTier.isNotBlank()) {
+                                                            CommonTierBadge(tier = met.minTier)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Compact grouped tables by modality + tier combo
+                                val groupedByCombo = appItems.groupBy { it.requiredModality to it.minTier }
+                                groupedByCombo.forEach { (combo, groupItems) ->
+                                    val (modality, tier) = combo
+                                    val isComboMet = groupItems.all { it.status == WishlistStatus.MET }
+                                    Surface(
+                                        color = Color(0xFF161E28),
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, Color(0xFF283546)),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(modifier = Modifier.padding(12.dp)) {
+                                            // Group header with tappable modality & tier badges
+                                            FlowRow(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                CommonModalityBadge(modalityCode = modality)
+                                                if (tier.isNotBlank()) {
+                                                    CommonTierBadge(tier = tier)
+                                                }
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = if (isComboMet) {
+                                                        Color(0xFF1B3828)
+                                                    } else {
+                                                        Color(0xFF3E2D12)
+                                                    },
+                                                ) {
+                                                    Text(
+                                                        text = if (isComboMet) "Filter Met" else "Needs Model",
+                                                        color = if (isComboMet) Color(0xFF00E676) else Color(0xFFFFD54F),
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            HorizontalDivider(color = Color(0xFF233040))
+
+                                            groupItems.forEach { item ->
+                                                val tested = RecipeWishlistManager.testedModelIdsOf(item)
+                                                val rows = if (tested.isNotEmpty()) tested else listOf("Any matching model")
+                                                rows.forEachIndexed { idx, modelLabel ->
+                                                    if (idx > 0) {
+                                                        HorizontalDivider(color = Color(0xFF1E2835))
+                                                    }
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(vertical = 6.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Text(
+                                                            text = modelLabel,
+                                                            color = Color.White,
+                                                            fontSize = 12.5.sp,
+                                                            fontWeight = FontWeight.Medium,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f),
+                                                        )
+                                                        // 4 single-icon actions
+                                                        IconButton(
+                                                            onClick = { onSaveToWishlist(item) },
+                                                            modifier = Modifier.size(32.dp),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.BookmarkAdd,
+                                                                contentDescription = "Save to wishlist",
+                                                                tint = Color(0xFF64B5F6),
+                                                                modifier = Modifier.size(18.dp),
+                                                            )
+                                                        }
+                                                        IconButton(
+                                                            onClick = { onDismissItem(item) },
+                                                            modifier = Modifier.size(32.dp),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Close,
+                                                                contentDescription = "Ignore",
+                                                                tint = Color(0xFF90A4AE),
+                                                                modifier = Modifier.size(18.dp),
+                                                            )
+                                                        }
+                                                        IconButton(
+                                                            onClick = { onOpenInManager(listOf(item)) },
+                                                            modifier = Modifier.size(32.dp),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Search,
+                                                                contentDescription = "Find in Model Manager",
+                                                                tint = Color(0xFF00E676),
+                                                                modifier = Modifier.size(18.dp),
+                                                            )
+                                                        }
+                                                        IconButton(
+                                                            onClick = {
+                                                                val (fallbackTitle, fallbackDesc) = modalityExplainer(item.requiredModality)
+                                                                val body = if (item.purpose.isNotBlank()) {
+                                                                    item.purpose
+                                                                } else {
+                                                                    fallbackDesc
+                                                                }
+                                                                activeHelpInfo = "$fallbackTitle — $modelLabel" to body
+                                                            },
+                                                            modifier = Modifier.size(32.dp),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                                                                contentDescription = "Explain unlocked feature",
+                                                                tint = Color(0xFFFFD54F),
+                                                                modifier = Modifier.size(18.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -272,21 +487,22 @@ fun RecipeWishlistDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            if (items.size > 1) {
-                Button(
-                    onClick = { onOpenInManager(items) },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2)),
-                ) {
-                    Text(if (isManagerInstalled) "Search All in Manager" else "Get Manager", fontSize = 12.sp)
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onClose) {
-                Text("Close", color = Color(0xFFB0BEC5))
-            }
-        },
-    )
+        }
+    }
+
+    if (showLegendDialog) {
+        InfoTooltipDialog(
+            title = "Action Icons Legend",
+            infoText = "• Bookmark: Save as an independent wishlist item\n• Close (×): Ignore this requirement\n• Search: Find matching models in Model Manager\n• Question (?): Explain what functionality this requirement unlocks\n\nTap any modality or tier badge to see what it means.",
+            onDismiss = { showLegendDialog = false },
+        )
+    }
+
+    activeHelpInfo?.let { (helpTitle, helpBody) ->
+        InfoTooltipDialog(
+            title = helpTitle,
+            infoText = helpBody,
+            onDismiss = { activeHelpInfo = null },
+        )
+    }
 }

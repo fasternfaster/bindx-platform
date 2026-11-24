@@ -309,7 +309,7 @@ fun CommonTierBadge(
         ) {
             ModelTierBars(tier = tier, modifier = Modifier.padding(end = 4.dp))
             Text(
-                text = tier.uppercase(),
+                text = formatTierLabel(tier),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color(0xFF90A4AE),
@@ -393,4 +393,12 @@ fun CommonGatedBadge(
             )
         }
     }
+}
+
+fun formatTierLabel(tierCode: String): String = when (tierCode.trim().uppercase()) {
+    "NANO" -> "Nano"
+    "SMALL" -> "Small"
+    "MEDIUM" -> "Medium"
+    "LARGE" -> "Large"
+    else -> tierCode.trim().lowercase().replaceFirstChar { it.uppercase() }
 }

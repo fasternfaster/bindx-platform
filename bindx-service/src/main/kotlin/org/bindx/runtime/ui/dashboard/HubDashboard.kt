@@ -697,10 +697,10 @@ fun HubDashboard(
                     wishlistItems.filter { it.packageName == wishlistFilterPackage }
                 }
                 val title = if (wishlistFilterPackage == null) {
-                    "Recipe Wishlist"
+                    "Model Requirements"
                 } else {
                     val appTitle = scopedItems.firstOrNull()?.callingAppName ?: wishlistFilterPackage.orEmpty()
-                    "$appTitle • Requested Models"
+                    "$appTitle — Model Requirements"
                 }
                 org.bindx.runtime.ui.models.RecipeWishlistDialog(
                     title = title,
