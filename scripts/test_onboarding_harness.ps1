@@ -6,7 +6,8 @@
 #>
 param(
     [string]$Serial = "",
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$FastRestoreModels
 )
 
 $ErrorActionPreference = "Stop"
@@ -39,8 +40,8 @@ $spokeApk = Join-Path $RepoRoot "apps\spoke-chat\build\outputs\apk\debug\spoke-c
 $serviceApk = Join-Path $RepoRoot "bindx-service\build\outputs\apk\debug\bindx-service-debug.apk"
 $managerApk = Join-Path $RepoRoot "bindx-ui\build\outputs\apk\debug\bindx-ui-debug.apk"
 
-# 1. Clean pre-installed state: uninstall BindX Service, install Mock Play Store & Spoke Chat
-adb -s $Serial uninstall org.bindx.runtime 2>$null | Out-Null
+# 1. Clean pre-installed state: non-destructively hide existing models (.ignore), uninstall BindX Service, install Mock Play Store & Spoke Chat
+& (Join-Path $PSScriptRoot "manage_staging.ps1") -Action StageClean -Serial $Serial
 adb -s $Serial install -r -d $mockStoreApk | Out-Null
 adb -s $Serial install -r -d $spokeApk | Out-Null
 adb -s $Serial install -r -d $managerApk | Out-Null
@@ -74,3 +75,9 @@ Write-Host "Captured referrer: $referrer"
 adb -s $Serial install -r -d $serviceApk | Out-Null
 adb -s $Serial shell "am start -n org.bindx.runtime/.ui.MainActivity --es EXTRA_DEBUG_REFERRER '$referrer'"
 Write-Host "BindX Service installed and launched with seeded Recipe Wishlist."
+
+if ($FastRestoreModels) {
+    Start-Sleep -Seconds 2
+    & (Join-Path $PSScriptRoot "manage_staging.ps1") -Action RestoreAll -Serial $Serial
+    Write-Host "Fast-restored staged models and triggered rescan for wishlist auto-clear."
+}

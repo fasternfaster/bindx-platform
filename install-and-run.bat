@@ -53,6 +53,8 @@ echo  [5] Custom Install: Pick specific app(s) to install
 echo  [6] Simulate Uninstall: Remove specific app from device
 echo  [7] Wipe All: Cleanly remove all 4 apps from device
 echo  [8] Manage Models Storage: Fast Wipe [.ignore], Restore, or Hard Delete
+echo  [20] Onboarding Clean Stage: Uninstall Apps + Hide Models [.ignore]
+echo  [21] Restore All: Reinstall Apps + Unhide Models [.ignore] + Rescan
 echo.
 echo --- APP LAUNCHERS ---
 echo  [9] Launch Spoke Chat
@@ -69,7 +71,7 @@ echo  [17] Reset App Authorizations (Test Spoke Consent Sheet Flow)
 echo  [18] Restart / Unfreeze Emulator (Kill Stale Processes ^& Fresh Boot)
 echo  [19] Exit
 echo.
-set /p choice="Select an option (0-19): "
+set /p choice="Select an option (0-21): "
 
 if "%choice%"=="0" goto select_device
 if "%choice%"=="1" goto profile_a
@@ -91,6 +93,8 @@ if "%choice%"=="16" goto download_starter_pack
 if "%choice%"=="17" goto reset_auth
 if "%choice%"=="18" goto restart_emulator
 if "%choice%"=="19" goto end
+if "%choice%"=="20" goto stage_clean_onboarding
+if "%choice%"=="21" goto restore_all_ecosystem
 goto menu
 
 :: ======================================================================
@@ -579,6 +583,22 @@ echo All applications removed from device.
 pause
 goto menu
 
+:stage_clean_onboarding
+call :check_device
+if errorlevel 1 goto menu
+echo.
+powershell -ExecutionPolicy Bypass -File "%~dp0scripts\manage_staging.ps1" -Action StageClean -Serial "%TARGET_SERIAL%"
+pause
+goto menu
+
+:restore_all_ecosystem
+call :check_device
+if errorlevel 1 goto menu
+echo.
+powershell -ExecutionPolicy Bypass -File "%~dp0scripts\manage_staging.ps1" -Action RestoreAll -Serial "%TARGET_SERIAL%"
+pause
+goto menu
+
 :: ======================================================================
 :: LAUNCHERS & TESTS
 :: ======================================================================
@@ -689,12 +709,14 @@ echo  [8] Core Audio Combo: Qwen 2.5 LLM + Piper TTS Lessac
 echo  [9] Full Tri-Modal Combo: Qwen 2.5 LLM + Piper TTS + Whisper STT
 echo  [10] Manage Models Storage [Fast Wipe .ignore, Restore, Hard Delete]
 echo  [11] Enter custom path to any .gguf or .onnx file on your PC
+echo  [D] Dynamic Catalog ^& Repo Models (model_catalog.json + models/)
 echo  [Q] Deploy Qwen 3.4B Snapdragon 8 Elite GenieX QAIRT (QNN NPU)
 echo  [12] Back to main menu
 echo.
 set "model_choice="
-set /p model_choice="Choose option (1-12, Q): "
+set /p model_choice="Choose option (1-12, D, Q): "
 
+if /i "%model_choice%"=="d" goto push_dynamic_catalog
 if /i "%model_choice%"=="q" goto push_snapdragon_qwen
 if "%model_choice%"=="1" goto push_bonsai
 if "%model_choice%"=="2" goto push_qwen
@@ -708,6 +730,12 @@ if "%model_choice%"=="9" goto push_tri_modal
 if "%model_choice%"=="10" goto clear_models
 if "%model_choice%"=="11" goto push_custom
 if "%model_choice%"=="12" goto menu
+goto push_model
+
+:push_dynamic_catalog
+echo.
+powershell -ExecutionPolicy Bypass -File "%~dp0scripts\manage_staging.ps1" -Action CatalogList -Serial "%TARGET_SERIAL%"
+pause
 goto push_model
 
 :push_snapdragon_qwen
