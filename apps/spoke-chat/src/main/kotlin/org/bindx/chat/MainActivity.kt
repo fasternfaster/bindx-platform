@@ -273,6 +273,30 @@ class MainActivity : ComponentActivity() {
                             BindXClient.openInstallPage(this)
                         }
                     },
+                    onOpenModelManager = {
+                        val launchIntent = packageManager.getLaunchIntentForPackage("org.bindx.manager")
+                        if (launchIntent != null) {
+                            startActivity(launchIntent)
+                        } else {
+                            val marketIntent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("market://details?id=org.bindx.manager"),
+                            ).apply {
+                                BindXClient.mockPlayStorePackage?.takeIf { it.isNotBlank() }?.let { setPackage(it) }
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            try {
+                                startActivity(marketIntent)
+                            } catch (_: Exception) {
+                                startActivity(
+                                    Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse("https://play.google.com/store/apps/details?id=org.bindx.manager"),
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        }
+                    },
                 )
             }
         }

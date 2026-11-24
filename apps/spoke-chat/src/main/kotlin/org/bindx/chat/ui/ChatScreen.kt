@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -85,6 +86,7 @@ fun ChatScreen(
     onMicClick: () -> Unit,
     onOpenBindXApp: () -> Unit,
     onInstallHubApp: () -> Unit,
+    onOpenModelManager: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -514,110 +516,37 @@ fun ChatScreen(
                         ) {
                             // Nano / low-tier banner removed â€” Sample Chat works on Nano.
                             // Missing BindX banner or No Models banner or empty greeting state
-                            if (!viewModel.isHubInstalled) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(24.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = Color(0xFF1E1E1E),
-                                        border = BorderStroke(1.dp, Color(0xFFE53935).copy(alpha = 0.5f)),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(24.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Warning,
-                                                contentDescription = null,
-                                                tint = Color(0xFFFF5252),
-                                                modifier = Modifier.size(48.dp),
-                                            )
-                                            Spacer(modifier = Modifier.height(16.dp))
-                                            Text(
-                                                "BindX Daemon Required",
-                                                fontSize = 18.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                            )
-                                            Spacer(modifier = Modifier.height(8.dp))
-                                            Text(
-                                                org.bindx.client.OnboardingCopy.DEFAULT.message,
-                                                fontSize = 13.sp,
-                                                color = Color(0xFFB0BEC5),
-                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                                lineHeight = 18.sp,
-                                            )
-                                            Spacer(modifier = Modifier.height(20.dp))
-                                            Button(
-                                                onClick = onInstallHubApp,
-                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE53935)),
-                                                shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier.fillMaxWidth(),
-                                            ) {
-                                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                Text(org.bindx.client.OnboardingCopy.DEFAULT.continueLabel, fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-                                    }
+                            var dismissedMissingHub by rememberSaveable { mutableStateOf(false) }
+                            var dismissedMissingModels by rememberSaveable { mutableStateOf(false) }
+                            LaunchedEffect(viewModel.isHubInstalled) {
+                                if (viewModel.isHubInstalled) dismissedMissingHub = false
+                            }
+                            LaunchedEffect(viewModel.availableModels.size) {
+                                if (viewModel.availableModels.isNotEmpty()) dismissedMissingModels = false
+                            }
+                            if (!viewModel.isHubInstalled && !dismissedMissingHub) {
+                                SpokeMissingBindXView(
+                                    onInstallBindX = onInstallHubApp,
+                                    onUseWithoutIntelligence = { dismissedMissingHub = true },
+                                )
+                            } else if (
+                                !viewModel.isLoadingModels &&
+                                viewModel.availableModels.isEmpty() &&
+                                viewModel.hubClient != null &&
+                                !dismissedMissingModels
+                            ) {
+                                val isModelManagerInstalled = remember(viewModel.isHubInstalled) {
+                                    runCatching {
+                                        context.packageManager.getPackageInfo("org.bindx.manager", 0)
+                                        true
+                                    }.getOrDefault(false)
                                 }
-                            } else if (!viewModel.isLoadingModels && viewModel.availableModels.isEmpty() && viewModel.hubClient != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(24.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = Color(0xFF1E1E1E),
-                                        border = BorderStroke(1.dp, Color(0xFFFFA000).copy(alpha = 0.5f)),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(24.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Storage,
-                                                contentDescription = null,
-                                                tint = Color(0xFFFFB74D),
-                                                modifier = Modifier.size(48.dp),
-                                            )
-                                            Spacer(modifier = Modifier.height(16.dp))
-                                            Text(
-                                                "No Models Installed",
-                                                fontSize = 18.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                            )
-                                            Spacer(modifier = Modifier.height(8.dp))
-                                            Text(
-                                                "BindX is connected, but no compatible neural models were found in device storage. Open BindX to configure model storage or import local models.",
-                                                fontSize = 13.sp,
-                                                color = Color(0xFFB0BEC5),
-                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                                lineHeight = 18.sp,
-                                            )
-                                            Spacer(modifier = Modifier.height(20.dp))
-                                            Button(
-                                                onClick = onOpenBindXApp,
-                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFA000)),
-                                                shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier.fillMaxWidth(),
-                                            ) {
-                                                Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.Black)
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                Text("Open BindX", fontWeight = FontWeight.Bold, color = Color.Black)
-                                            }
-                                        }
-                                    }
-                                }
+                                SpokeMissingModelsView(
+                                    onOpenBindX = onOpenBindXApp,
+                                    onOpenModelManager = onOpenModelManager,
+                                    isModelManagerInstalled = isModelManagerInstalled,
+                                    onCancel = { dismissedMissingModels = true },
+                                )
                             } else if (viewModel.displayMessages.isEmpty()) {
                                 Box(
                                     modifier = Modifier

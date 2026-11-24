@@ -129,10 +129,10 @@ fun ChatTopAppBar(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (isLoadingModels && currentModelName == "No AI Engine") {
-                                "Connecting..."
-                            } else {
-                                currentModelName
+                            text = when {
+                                isLoadingModels && currentModelName == "No AI Engine" -> "Connecting..."
+                                !isLoadingModels && availableModelsCount == 0 && isHubInstalled -> "Setup needed"
+                                else -> currentModelName
                             },
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -190,19 +190,7 @@ fun ChatTopAppBar(
                             }
                             Spacer(modifier = Modifier.width(4.dp))
                         } else if (!isLoadingModels && availableModelsCount == 0) {
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = Color(0xFF3E2D1A),
-                            ) {
-                                Text(
-                                    text = "No Models",
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFFFD54F),
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(2.dp))
                         } else if (isCloudAudioDegraded) {
                             // Soft cue only; shield / escalate slot intentionally empty.
                             Spacer(modifier = Modifier.width(2.dp))
