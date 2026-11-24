@@ -340,11 +340,11 @@ Parent for the Spoke Chat image-generation requirements moved from [`SPOKE-07`](
 
 ### IMG-02.3 Spoke Chat Generation Controls & Intent Architecture
 ###### req-img-02-3
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-img-02-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-02-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** In Progress (Sprint 38 Task 6): `IMG-02.3.1` (inline `--flags`) and `IMG-02.3.2` (autocomplete/help) shipped; `IMG-02.3.3` (LLM intent decomposition agent) remains open.
+**Notes:** Shipped 2026-11-23 (Sprint 38 Task 6): `IMG-02.3.1` (inline `--flags`), `IMG-02.3.2` (autocomplete/help), and `IMG-02.3.3` (model-aware `image_prompt_guide` skill + `generate_image(prompt, negative_prompt)` tool).
 **Summary:** Image Generation Intent & Slash Command Dispatch (`/image`, `/draw`)
-*   **Generate image tool:** When Tools is on and Generate image is on, and an image model is installed, the model may call `generate_image` with a prompt. The image model receives the picture. A leading `draw` or `create an image` is the request and stays out of that prompt. `/image` and `/draw` stay the manual path. The engine unloads the text model or keeps both under the existing memory policy. The picture is saved on that tool row. JVM only. The phone was not used.
+*   **Generate image tool:** When Tools is on and Generate image is on, and an image model is installed, the model may call `generate_image(prompt, negative_prompt?)` with a prompt tailored to the active image model's token budget (e.g. 77 CLIP tokens for on-device QNN diffusion models vs. long-context natural language for Flux/cloud models). The image model receives the picture and optional `negative_prompt`. A leading `draw` or `create an image` is the request and stays out of that prompt. `/image` and `/draw` stay the manual path. The engine unloads the text model or keeps both under the existing memory policy. The picture is saved on that tool row. JVM only. The phone was not used.
 
 #### IMG-02.3.1 Slash Commands & Inline Flags
 ###### req-img-02-3-1
@@ -366,16 +366,15 @@ Parent for the Spoke Chat image-generation requirements moved from [`SPOKE-07`](
 *   **Trigger Popup:** When the user types `/` as the leading character in `ChatComposer.kt`, a contextual popup menu appears listing `/image`, `/draw`, `/options`, `/help`.
 *   **Inline Help Sheet:** `/image --help` or tapping Help displays a dialog explaining supported flags, allowed ranges, and active defaults.
 
-#### IMG-02.3.3 Conversational Intent Decomposition Agent
+#### IMG-02.3.3 Model-Aware Image Prompt Skill & `generate_image` Tool
 ###### req-img-02-3-3
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-img-02-3-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
-**Tests:** Manual
-**Notes:** Status from evidence: keyword intent routing exists; no LLM agent.
-For natural language prompts without explicit slash commands (e.g., *"draw a red sports car on a rainy mountain road with no people in the frame"*), a two-stage intent agent invokes the primary text LLM with a dedicated Diffusion Intent System Prompt. The model extracts structured JSON:
-*   `prompt`: positive visual description.
-*   `negative_prompt`: extracted constraints (*"people, pedestrians, human figures"*).
-*   Inferred parameters (`steps`, `cfg_scale`, `seed`).
-Spoke Chat dispatches the decomposed parameters directly to `InferenceRequest`.
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-02-3-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+**Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Shipped 2026-11-23 (Sprint 38 Task 6c). Built-in `image_prompt_guide` skill (`SkillKind.IMAGE_PROMPT`) and dynamic `generate_image(prompt, negative_prompt)` tool instructions (`ImagePromptSkillTest`).
+For natural language image requests without explicit slash commands, the active chat model uses the built-in `image_prompt_guide` skill (`ImagePromptSkill`) and the dynamically adapted `generate_image` tool schema (`ImagePromptProfile`) tailored to the currently selected image-generation model:
+*   **Model-aware token & length guidance:** On-device CLIP-77 diffusion models (e.g., QNN SD 1.5 / SD 2.1 / BK-SDM) instruct the model to front-load the main subject and stay within 77 CLIP tokens (~15–55 words) so prompts are not silently truncated; Flux / SD3 / cloud models allow richer natural-language descriptions (20–120 words).
+*   **Expand or summarize:** Brief or vague user requests are expanded with subject, setting, lighting, composition, and style details; verbose prose is summarized into high-signal visual descriptors.
+*   **Structured dispatch:** Exclusions (e.g., *"no people"*, *"without text"*) are passed in `negative_prompt` (`ImageGenerationParams.negativePrompt`) alongside `prompt` in `generate_image`.
 
 ### IMG-02.4 Composer Attachment Tuning Sheet
 ###### req-img-02-4

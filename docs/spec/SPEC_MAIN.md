@@ -155,7 +155,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 ### Domain: Vision Understanding (`VIS`)
 *   [`VIS-01`](SPEC_VISION.md#req-vis-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-01): Multimodal Vision Projector Runtimes.
 *   [`VIS-03`](SPEC_VISION.md#req-vis-03) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-03): Modality Pipeline Routing: Linked vs. Decoupled Tool Delegation.
-*   [`VIS-04`](SPEC_VISION.md#req-vis-04) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-vis-04): Session Image Memory & KV-Cache Prefill.
+*   [`VIS-04`](SPEC_VISION.md#req-vis-04) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-04): Session Image Memory & KV-Cache Prefill.
 *   [`VIS-05`](SPEC_VISION.md#req-vis-05) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-05): Client Media Ingestion, Previews & Storage Invariants.
 
 ### Domain: Full-Duplex Voice Session (`VOICE`)

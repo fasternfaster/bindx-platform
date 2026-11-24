@@ -92,8 +92,8 @@
 
     if (source.empty()) return JNI_TRUE;
 
-    // A tool continuation re-prefills the whole prompt. A warm suffix only wraps another user sentence.
-    const bool warm = jwarm_suffix == JNI_TRUE && frame_bitmaps.empty() && !tools_requested;
+    // A tool continuation or audio turn re-prefills the whole prompt. A warm suffix wraps another user turn (with optional new images).
+    const bool warm = jwarm_suffix == JNI_TRUE && !tools_requested && !has_audio;
     // Set only for a plain-text turn whose draft-mtp speculator is resident. Media stays on llama_decode.
     bool mtp_active = false;
     llama_token mtp_id_last = LLAMA_TOKEN_NULL;
@@ -215,7 +215,8 @@
         }
         auto t_media_start = std::chrono::steady_clock::now();
         if (!eval_media_prompt(formatted_prompt, frame_bitmaps, &n_tokens, &media_stats,
-                               [&](int read) { call_turn_beat(env, thiz, beatMethod, read); })) {
+                               [&](int read) { call_turn_beat(env, thiz, beatMethod, read); },
+                               warm, &context_base)) {
             return JNI_FALSE;
         }
         prefill_ms = std::chrono::duration<double, std::milli>(

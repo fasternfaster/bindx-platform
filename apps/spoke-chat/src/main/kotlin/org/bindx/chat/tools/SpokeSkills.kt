@@ -9,6 +9,7 @@ import org.json.JSONObject
 enum class SkillKind {
     GUIDE,
     SETTINGS,
+    IMAGE_PROMPT,
     CUSTOM,
 }
 
@@ -49,10 +50,17 @@ internal object SpokeSkills {
         "Reads and writes Spoke Chat settings shown on the Settings sheet. Tool and gate switches accept 'off', 'on', or 'api'. Always ask user permission before enabling a tool or switching an 'api'-only tool to 'on'."
     const val SETTINGS_SKILL_BODY =
         "Reads and writes Spoke Chat settings only. Turning on Web access, location, or workspace folder always asks for user confirmation. Ask user permission before switching an 'api'-only tool to 'on'; newly enabled tools apply on the next turn, so ask the user if they want to try again."
+    const val IMAGE_PROMPT_SKILL_ID = "builtin_image_prompt"
+    const val IMAGE_PROMPT_FUNCTION_NAME = "image_prompt_guide"
+    const val IMAGE_PROMPT_SKILL_NAME = "Image Prompt Guide"
+    const val IMAGE_PROMPT_SKILL_DESCRIPTION =
+        "Returns prompt-writing rules for the currently selected image generation model, including token limits (e.g. 77-token CLIP cap), how to expand short prompts or summarize long ones, and how to call generate_image with prompt and negative_prompt."
+    const val IMAGE_PROMPT_SKILL_BODY =
+        "Dynamically adapts prompt expansion, summarization, and token-limit guidance to the currently selected image generation model."
     const val PREFS_KEY_SKILLS = "spoke_skills_json"
     const val PREFS_KEY_SKILLS_MASTER = "spoke_skills_master"
     const val PREFS_KEY_SEED_VERSION = "spoke_skills_seed_version"
-    const val CURRENT_SEED_VERSION = 3
+    const val CURRENT_SEED_VERSION = 4
 
     private const val GUIDE_RESOURCE_PATH = "/skills/bindx_guide.md"
     private const val GUIDE_CLASSPATH = "skills/bindx_guide.md"
@@ -103,6 +111,17 @@ internal object SpokeSkills {
         enabled = false,
     )
 
+    /** Creates the default bundled Image Prompt Guide skill, enabled by default. */
+    fun defaultImagePromptSkill(): SpokeSkill = SpokeSkill(
+        id = IMAGE_PROMPT_SKILL_ID,
+        name = IMAGE_PROMPT_SKILL_NAME,
+        functionName = IMAGE_PROMPT_FUNCTION_NAME,
+        description = IMAGE_PROMPT_SKILL_DESCRIPTION,
+        body = IMAGE_PROMPT_SKILL_BODY,
+        kind = SkillKind.IMAGE_PROMPT,
+        enabled = true,
+    )
+
     /** Reads saved skills from [prefs], seeding built-in skills once per seed version. */
     fun read(prefs: SharedPreferences): List<SpokeSkill> {
         val parsed = parseSkills(prefs.getString(PREFS_KEY_SKILLS, null).orEmpty())
@@ -129,6 +148,9 @@ internal object SpokeSkills {
                     skill
                 }
             }
+        }
+        if (seedVersion < 4 && seeded.none { it.id == IMAGE_PROMPT_SKILL_ID }) {
+            seeded = seeded + defaultImagePromptSkill()
         }
         persistSeed(prefs, seeded)
         return seeded
@@ -215,11 +237,11 @@ internal object SpokeSkills {
             trimmedName,
             trimmedDescription,
             trimmedBody,
-            requireBody = existing.kind != SkillKind.SETTINGS,
+            requireBody = existing.kind != SkillKind.SETTINGS && existing.kind != SkillKind.IMAGE_PROMPT,
         )?.let { return Result.failure(IllegalArgumentException(it)) }
 
         val nextFunctionName = when (existing.kind) {
-            SkillKind.GUIDE, SkillKind.SETTINGS -> existing.functionName
+            SkillKind.GUIDE, SkillKind.SETTINGS, SkillKind.IMAGE_PROMPT -> existing.functionName
             SkillKind.CUSTOM -> {
                 val otherFunctions = current.asSequence()
                     .filter { it.id != id }
@@ -285,10 +307,12 @@ internal object SpokeSkills {
         skills: List<SpokeSkill>,
         masterEnabled: Boolean,
         localModel: Boolean = false,
+        imageModelInstalled: Boolean = true,
     ): List<DynamicTool> {
         if (!masterEnabled) return emptyList()
         return skills.mapNotNull { skill ->
             if (!skill.isActive(localModel)) return@mapNotNull null
+            if (skill.kind == SkillKind.IMAGE_PROMPT && !imageModelInstalled) return@mapNotNull null
             toOfferedTool(skill)
         }
     }
@@ -298,7 +322,8 @@ internal object SpokeSkills {
         skills: List<SpokeSkill>,
         masterMode: ApiScopeToggle,
         localModel: Boolean,
-    ): List<DynamicTool> = offeredTools(skills, masterMode.isActive(localModel), localModel)
+        imageModelInstalled: Boolean = true,
+    ): List<DynamicTool> = offeredTools(skills, masterMode.isActive(localModel), localModel, imageModelInstalled)
 
     /** Returns the first active skill matching [functionName], or null when absent/disabled/API-only on local. */
     fun findEnabledSkill(
@@ -357,6 +382,7 @@ internal object SpokeSkills {
     fun builtInTitle(functionName: String): String? = when (functionName) {
         GUIDE_FUNCTION_NAME -> GUIDE_SKILL_NAME
         SETTINGS_FUNCTION_NAME -> SETTINGS_SKILL_NAME
+        IMAGE_PROMPT_FUNCTION_NAME -> IMAGE_PROMPT_SKILL_NAME
         else -> null
     }
 

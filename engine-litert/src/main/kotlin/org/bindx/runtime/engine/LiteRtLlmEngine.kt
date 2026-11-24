@@ -295,6 +295,10 @@ class LiteRtLlmEngine(
         throw InferenceException(err)
     }
 
+    fun hasWarmConversation(sessionKey: String): Boolean =
+        (activeSessionKey == sessionKey && activeConversation != null) ||
+            parkedConversations.containsKey(sessionKey)
+
     /**
      * Lane 3 images are sent as JPEG beside the text, all in one user message, in the order given.
      * The vision encoder is the one already inside the `.litertlm`; there is no separate projector
@@ -305,6 +309,9 @@ class LiteRtLlmEngine(
         images: List<VisionImage>,
         callback: TokenListener,
         system: String? = null,
+        sessionKey: String? = null,
+        warmUserText: String? = null,
+        allowPark: Boolean = false,
         maxTokens: Int = 0,
     ): Boolean {
         require(images.isNotEmpty()) { "streamWithImages needs at least one image" }
@@ -312,7 +319,16 @@ class LiteRtLlmEngine(
         pendingTurnImageCount = images.size
         pendingTurnImageTokens = LiteRtVisionAccounting.estimateVisionTokens(images.map { it.width to it.height })
         Log.i(TAG, "TEST_LITERT_IMAGE_COUNT ${jpegs.size}")
-        return stream(prompt, jpegs, callback, system, maxTokens = maxTokens)
+        return stream(
+            prompt,
+            jpegs,
+            callback,
+            system,
+            sessionKey = sessionKey,
+            warmUserText = warmUserText,
+            allowPark = allowPark,
+            maxTokens = maxTokens,
+        )
     }
 
     /** True when the loaded bundle has an audio encoder and the engine was built with an audio backend. */
@@ -593,23 +609,20 @@ class LiteRtLlmEngine(
                 closeConversation(throwaway)
             }
         }
-        if (imagesJpeg.isEmpty() && warmUserText != null && sessionKey != null) {
+        if (warmUserText != null && sessionKey != null) {
             val warm = conversationFor(sessionKey, allowPark)
             if (warm != null) {
-                Log.i(TAG, "TEST_RT_04_6_WARM")
-                return collectFromConversation(warm, warmUserText, emptyList(), callback, maxTokens = maxTokens)
+                Log.i(
+                    TAG,
+                    if (imagesJpeg.isEmpty()) "TEST_RT_04_6_WARM" else "TEST_VIS_04_LITERT_WARM_APPEND images=${imagesJpeg.size}",
+                )
+                return collectFromConversation(warm, warmUserText, imagesJpeg, callback, maxTokens = maxTokens)
             }
         }
-        if (imagesJpeg.isNotEmpty()) {
-            dropSessions()
-        } else {
-            parkCurrent(allowPark)
-        }
+        parkCurrent(allowPark)
         val conversation = openStatelessConversation(engine, config, system, maxTokens = maxTokens)
-        if (imagesJpeg.isEmpty()) {
-            activeSessionKey = sessionKey
-            Log.i(TAG, "TEST_RT_04_6_PREFILL")
-        }
+        activeSessionKey = sessionKey
+        Log.i(TAG, "TEST_RT_04_6_PREFILL")
         return runTurn(engine, config, system, conversation, prompt, imagesJpeg, callback, maxTokens = maxTokens)
     }
 

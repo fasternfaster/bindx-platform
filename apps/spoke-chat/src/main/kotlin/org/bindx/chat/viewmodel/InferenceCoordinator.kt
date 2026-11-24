@@ -33,6 +33,7 @@ import org.bindx.chat.tools.ChatSearch
 import org.bindx.chat.tools.ChatToolTrust
 import org.bindx.chat.tools.DocumentPrompt
 import org.bindx.chat.tools.DocumentStore
+import org.bindx.chat.tools.ImagePromptSkill
 import org.bindx.chat.tools.PageCache
 import org.bindx.chat.tools.ParsedToolCall
 import org.bindx.chat.tools.PictureTools
@@ -70,6 +71,7 @@ import org.bindx.chat.viewmodel.coordinators.PromptCoordinator
 import org.bindx.client.BindXClient
 import org.bindx.client.BindXException
 import org.bindx.client.InferenceEvent
+import org.bindx.core.BindXError
 import org.bindx.core.ImageGenerationParams
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
@@ -87,6 +89,9 @@ open class InferenceCoordinator(internal val context: Context) {
 
     /** Composer draft image-generation parameter overrides (`IMG-02.4`). */
     internal var draftImageParams: ImageGenerationParams? = null
+
+    /** Resident session image memory (`VIS-04`) for avoiding redundant frame re-uploads on follow-ups. */
+    internal var warmVisionState: WarmVisionState? = null
 
     /** The chat screen completes this with the chosen label, or null when the user declines. */
     internal var askUser: suspend (AskUserPrompt) -> String? = { null }
@@ -245,121 +250,126 @@ open class InferenceCoordinator(internal val context: Context) {
         activeJob = scope.launch {
             yield()
             val aiNode = conversationTree.nodes[aiNodeId] ?: return@launch
-            val turn = routeInferenceTurn(
-                aiNode = aiNode,
-                conversationTree = conversationTree,
-                aiNodeId = aiNodeId,
-                client = client,
-                prompt = prompt,
-                effectivePrompt = effectivePrompt,
-                currentModelName = currentModelName,
-                availableModels = availableModels,
-                customSystemPrompt = customSystemPrompt,
-                selectedImageGenModelId = selectedImageGenModelId,
-                visionLinked = visionLinked,
-                selectedVisionModelId = selectedVisionModelId,
-                requestedModality = requestedModality,
-                onDisplayRefresh = onDisplayRefresh,
-                onInferenceFailed = onInferenceFailed,
-                onActiveInferenceModality = onActiveInferenceModality,
-                onHubParkingStatus = onHubParkingStatus,
-                setGenerating = ::setGenerating,
-                draftImageParams = draftImageParams,
-            ) ?: return@launch
-            val stream = InferenceStream(
-                turn = turn,
-                conversationTree = conversationTree,
-                prompt = prompt,
-                startTime = startTime,
-                context = context,
-                setGenerating = ::setGenerating,
-                onDisplayRefresh = onDisplayRefresh,
-                onVoiceTranscriptUpdated = onVoiceTranscriptUpdated,
-                onVisibleTextDelta = onVisibleTextDelta,
-                onThinkingActiveChanged = onThinkingActiveChanged,
-                onThinkingTextDelta = onThinkingTextDelta,
-                onInferenceCompleted = onInferenceCompleted,
-                onInferenceFailed = onInferenceFailed,
-                onHubParkingStatus = onHubParkingStatus,
-                onContextTokens = onContextTokens,
-                onAudioChunk = onAudioChunk,
-                onCompleteStats = onCompleteStats,
-            )
-            val turnIsLocal = turn.chosenModel?.isCloud != true
-            val turnMasterActive = SpokeTools.isMasterActive(toolSettings, turnIsLocal)
-            val turnWebAccessActive = SpokeTools.isWebAccessActive(toolSettings, turnIsLocal)
-            val mcpTools = mcpManager?.offeredTools(
-                masterEnabled = turnMasterActive,
-                webAccess = turnWebAccessActive,
-                localModel = turnIsLocal,
-            ).orEmpty()
-            stream.configureTools(
-                client,
-                PictureTools.availability(availableModels, turn.chosenTextModel, selectedVisionModelId),
-                turnSkills,
-                mcpTools,
-                mcpManager?.servers().orEmpty(),
-                mcpManager?.states().orEmpty(),
-            )
-            val pageViewer = WebViewPageViewer(context)
-            try {
-                var executed = 0
-                var answerOnly = false
-                var security = TurnSecurityState()
-                while (true) {
-                    // A later tool round is not retried. A retry would run the same call again.
-                    val maxAttempts = if (executed > 0 || stream.effectiveModality == Modality.TEXT_TO_IMAGE) {
-                        1
-                    } else {
-                        LlmRetryPolicy.MAX_ATTEMPTS
-                    }
-                    for (attempt in 1..maxAttempts) {
-                        if (attempt > 1) {
-                            val retryIndex = attempt - 1
-                            val msg = LlmRetryPolicy.retryMessage(retryIndex)
-                            onInferenceRetrying?.invoke(retryIndex, LlmRetryPolicy.MAX_RETRIES, msg)
-                            stream.aiNode.isError = false
-                            stream.aiNode.isGenerating = true
-                            stream.aiNode.text = msg
-                            stream.aiNode.thinkingText = stream.descriptions
-                            stream.aiNode.beginBubbleLoad(System.currentTimeMillis())
-                            onVoiceTranscriptUpdated(msg)
-                            onDisplayRefresh()
-                            setGenerating(true)
-                            delay(LlmRetryPolicy.delayMsBeforeRetry(retryIndex))
+            var forceFullVisionFrames = false
+            while (true) {
+                val turn = routeInferenceTurn(
+                    aiNode = aiNode,
+                    conversationTree = conversationTree,
+                    aiNodeId = aiNodeId,
+                    client = client,
+                    prompt = prompt,
+                    effectivePrompt = effectivePrompt,
+                    currentModelName = currentModelName,
+                    availableModels = availableModels,
+                    customSystemPrompt = customSystemPrompt,
+                    selectedImageGenModelId = selectedImageGenModelId,
+                    visionLinked = visionLinked,
+                    selectedVisionModelId = selectedVisionModelId,
+                    requestedModality = requestedModality,
+                    onDisplayRefresh = onDisplayRefresh,
+                    onInferenceFailed = onInferenceFailed,
+                    onActiveInferenceModality = onActiveInferenceModality,
+                    onHubParkingStatus = onHubParkingStatus,
+                    setGenerating = ::setGenerating,
+                    draftImageParams = draftImageParams,
+                    warmVisionState = warmVisionState,
+                    forceFullVisionFrames = forceFullVisionFrames,
+                ) ?: return@launch
+                val stream = InferenceStream(
+                    turn = turn,
+                    conversationTree = conversationTree,
+                    prompt = prompt,
+                    startTime = startTime,
+                    context = context,
+                    setGenerating = ::setGenerating,
+                    onDisplayRefresh = onDisplayRefresh,
+                    onVoiceTranscriptUpdated = onVoiceTranscriptUpdated,
+                    onVisibleTextDelta = onVisibleTextDelta,
+                    onThinkingActiveChanged = onThinkingActiveChanged,
+                    onThinkingTextDelta = onThinkingTextDelta,
+                    onInferenceCompleted = onInferenceCompleted,
+                    onInferenceFailed = onInferenceFailed,
+                    onHubParkingStatus = onHubParkingStatus,
+                    onContextTokens = onContextTokens,
+                    onAudioChunk = onAudioChunk,
+                    onCompleteStats = onCompleteStats,
+                )
+                val turnIsLocal = turn.chosenModel?.isCloud != true
+                val turnMasterActive = SpokeTools.isMasterActive(toolSettings, turnIsLocal)
+                val turnWebAccessActive = SpokeTools.isWebAccessActive(toolSettings, turnIsLocal)
+                val mcpTools = mcpManager?.offeredTools(
+                    masterEnabled = turnMasterActive,
+                    webAccess = turnWebAccessActive,
+                    localModel = turnIsLocal,
+                ).orEmpty()
+                stream.configureTools(
+                    client,
+                    PictureTools.availability(availableModels, turn.chosenTextModel, selectedVisionModelId, selectedImageGenModelId),
+                    turnSkills,
+                    mcpTools,
+                    mcpManager?.servers().orEmpty(),
+                    mcpManager?.states().orEmpty(),
+                )
+                val pageViewer = WebViewPageViewer(context)
+                var retryColdMedia = false
+                try {
+                    var executed = 0
+                    var answerOnly = false
+                    var security = TurnSecurityState()
+                    while (true) {
+                        // A later tool round is not retried. A retry would run the same call again.
+                        val maxAttempts = if (executed > 0 || stream.effectiveModality == Modality.TEXT_TO_IMAGE) {
+                            1
+                        } else {
+                            LlmRetryPolicy.MAX_ATTEMPTS
                         }
-                        stream.prepareAttempt(conversationTree, stream.aiNode.id)
-                        stream.prepareRequest(answerOnly)
-                        val idleTimeoutMs = SpokeTurnWatch.idleTimeoutMs(stream.effectiveModality)
-                        try {
-                            openStream(client, stream.request).timeoutAfterIdle(idleTimeoutMs).collect { event ->
-                                if (stream.handle(event)) return@collect
+                        for (attempt in 1..maxAttempts) {
+                            if (attempt > 1) {
+                                val retryIndex = attempt - 1
+                                val msg = LlmRetryPolicy.retryMessage(retryIndex)
+                                onInferenceRetrying?.invoke(retryIndex, LlmRetryPolicy.MAX_RETRIES, msg)
+                                stream.aiNode.isError = false
+                                stream.aiNode.isGenerating = true
+                                stream.aiNode.text = msg
+                                stream.aiNode.thinkingText = stream.descriptions
+                                stream.aiNode.beginBubbleLoad(System.currentTimeMillis())
+                                onVoiceTranscriptUpdated(msg)
+                                onDisplayRefresh()
+                                setGenerating(true)
+                                delay(LlmRetryPolicy.delayMsBeforeRetry(retryIndex))
                             }
-                        } catch (_: TimeoutCancellationException) {
-                            stream.onIdleTimeout(idleTimeoutMs)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: BindXException) {
-                            stream.recordBindXException(e)
-                        } catch (e: Exception) {
-                            stream.recordStreamException(e)
-                        }
-                        if (stream.gotComplete) {
-                            stream.succeeded = true
+                            stream.prepareAttempt(conversationTree, stream.aiNode.id)
+                            stream.prepareRequest(answerOnly)
+                            val idleTimeoutMs = SpokeTurnWatch.idleTimeoutMs(stream.effectiveModality)
+                            try {
+                                openStream(client, stream.request).timeoutAfterIdle(idleTimeoutMs).collect { event ->
+                                    if (stream.handle(event)) return@collect
+                                }
+                            } catch (_: TimeoutCancellationException) {
+                                stream.onIdleTimeout(idleTimeoutMs)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: BindXException) {
+                                stream.recordBindXException(e)
+                            } catch (e: Exception) {
+                                stream.recordStreamException(e)
+                            }
+                            if (stream.gotComplete) {
+                                stream.succeeded = true
+                                break
+                            }
+                            if (executed == 0 && stream.gotError &&
+                                LlmRetryPolicy.shouldRetry(attempt, stream.lastErrorCode, stream.effectiveModality)
+                            ) {
+                                continue
+                            }
                             break
                         }
-                        if (executed == 0 && stream.gotError &&
-                            LlmRetryPolicy.shouldRetry(attempt, stream.lastErrorCode, stream.effectiveModality)
-                        ) {
-                            continue
-                        }
-                        break
-                    }
-                    if (!stream.succeeded) break
-                    when (val decision = ToolLoop.decide(stream.pendingToolCallsJson, executed, stream.maxToolRounds)) {
-                        ToolLoopDecision.Answer, ToolLoopDecision.Cap -> break
+                        if (!stream.succeeded) break
+                        when (val decision = ToolLoop.decide(stream.pendingToolCallsJson, executed, stream.maxToolRounds)) {
+                            ToolLoopDecision.Answer, ToolLoopDecision.Cap -> break
 
-                        is ToolLoopDecision.Run -> {
+                            is ToolLoopDecision.Run -> {
                             if (!isActive) throw CancellationException()
                             // This pass's reasoning and Gen clock belong on the tool row.
                             // The next pass must not overwrite them, and the tool's wall time is not Gen.
@@ -455,6 +465,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                                         client = client,
                                                         model = imageModel,
                                                         prompt = PictureTools.promptOf(arguments),
+                                                        negativePrompt = PictureTools.negativePromptOf(arguments),
                                                         sessionId = conversationTree.auditSessionId,
                                                         parentSessionId = conversationTree.parentSessionId,
                                                         branchId = conversationTree.branchId,
@@ -494,6 +505,13 @@ open class InferenceCoordinator(internal val context: Context) {
                                                     null
                                                 }
                                                 when {
+                                                    matchedSkill?.kind == SkillKind.IMAGE_PROMPT -> {
+                                                        ImagePromptSkill.run(
+                                                            model = PictureTools.imageModel(availableModels, selectedImageGenModelId),
+                                                            contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                                        )
+                                                    }
+
                                                     matchedSkill?.kind == SkillKind.SETTINGS -> {
                                                         val port = settingsPort ?: PrefsSpokeSettingsPort(spokePrefs)
                                                         val outcome = SettingsSkill.run(
@@ -641,13 +659,43 @@ open class InferenceCoordinator(internal val context: Context) {
                         }
                     }
                 }
-                if (stream.succeeded) stream.completeAnswer()
-                stream.applyUnsuccessfulTurn()
-            } catch (_: CancellationException) {
-                stream.applyCancellation()
-            } finally {
-                pageViewer.close()
-                stream.finishTurn(scope)
+                    if (!stream.succeeded &&
+                        !forceFullVisionFrames &&
+                        turn.expectWarmMedia &&
+                        stream.lastErrorCode == BindXError.ERROR_MEDIA_CACHE_MISS
+                    ) {
+                        warmVisionState = null
+                        forceFullVisionFrames = true
+                        retryColdMedia = true
+                        aiNode.isError = false
+                        aiNode.isGenerating = true
+                        aiNode.text = ""
+                        aiNode.thinkingText = null
+                        aiNode.beginBubbleLoad(System.currentTimeMillis())
+                    } else {
+                        if (stream.succeeded) {
+                            stream.completeAnswer()
+                            val chosen = turn.chosenModel
+                            if (chosen != null && !chosen.isCloud && turn.branchImageUris.isNotEmpty() && stream.offeredTools.isEmpty()) {
+                                warmVisionState = WarmVisionState(
+                                    sessionId = conversationTree.auditSessionId,
+                                    modelId = chosen.id,
+                                    lastCompletedAiNodeId = aiNode.id,
+                                    rememberedImageUris = turn.branchImageUris,
+                                )
+                            } else if (warmVisionState?.sessionId == conversationTree.auditSessionId) {
+                                warmVisionState = null
+                            }
+                        }
+                        stream.applyUnsuccessfulTurn()
+                    }
+                } catch (_: CancellationException) {
+                    stream.applyCancellation()
+                } finally {
+                    pageViewer.close()
+                    if (!retryColdMedia) stream.finishTurn(scope)
+                }
+                if (!retryColdMedia) break
             }
         }
     }

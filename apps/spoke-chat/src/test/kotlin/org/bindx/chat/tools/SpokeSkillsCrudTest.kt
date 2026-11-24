@@ -187,8 +187,8 @@ class SpokeSkillsCrudTest {
         var skills = SpokeSkills.read(prefs)
         skills = SpokeSkills.addCustomSkill(skills, "Style Guide", "Tone rules", "Write plainly.").getOrThrow()
         skills = SpokeSkills.addCustomSkill(skills, "Style Guide", "Second", "Be brief.").getOrThrow()
-        val firstCustom = skills[2]
-        val secondCustom = skills[3]
+        val firstCustom = skills.first { it.functionName == "style_guide" }
+        val secondCustom = skills.first { it.functionName == "style_guide_2" }
 
         val missing = SpokeSkills.updateSkill(skills, "does_not_exist", "Name", "Desc", "Body")
         assertTrue(missing.isFailure)
@@ -283,10 +283,12 @@ class SpokeSkillsCrudTest {
         assertTrue(reloaded.any { it.id == customId })
 
         skills = SpokeSkills.removeSkill(reloaded, SpokeSkills.SETTINGS_SKILL_ID)
+        skills = SpokeSkills.removeSkill(skills, SpokeSkills.IMAGE_PROMPT_SKILL_ID)
         SpokeSkills.write(prefs, skills)
         reloaded = SpokeSkills.read(prefs)
         assertFalse(reloaded.any { it.id == SpokeSkills.GUIDE_SKILL_ID })
         assertFalse(reloaded.any { it.id == SpokeSkills.SETTINGS_SKILL_ID })
+        assertFalse(reloaded.any { it.id == SpokeSkills.IMAGE_PROMPT_SKILL_ID })
         assertEquals(listOf(customId), reloaded.map { it.id })
 
         skills = SpokeSkills.removeSkill(reloaded, customId)
@@ -329,7 +331,11 @@ class SpokeSkillsCrudTest {
         assertNull(SpokeSkills.offeredTools(toggledOff, masterEnabled = true).firstOrNull { it.functionName == custom.functionName })
         assertNull(SpokeSkills.runSkill(custom.functionName, "{}", toggledOff, contextTokens = 32_768))
 
-        val onlyCustomOff = SpokeSkills.toggleSkill(toggledOff, SpokeSkills.GUIDE_SKILL_ID, enabled = false)
+        val onlyCustomOff = SpokeSkills.toggleSkill(
+            SpokeSkills.toggleSkill(toggledOff, SpokeSkills.GUIDE_SKILL_ID, enabled = false),
+            SpokeSkills.IMAGE_PROMPT_SKILL_ID,
+            enabled = false,
+        )
         val noBuiltInTools = SpokeToolSettings(master = true, clock = false, calculator = false, searchChat = false)
         assertNull(
             ToolCallCapability.warning(
@@ -650,12 +656,18 @@ class SpokeSkillsCrudTest {
 
         // Master ON: API-scoped skill is omitted on local models, offered & runnable on Web API.
         val localOffered = SpokeSkills.offeredTools(reloaded, ApiScopeToggle.ON, localModel = true)
-        assertEquals(listOf(SpokeSkills.GUIDE_FUNCTION_NAME), localOffered.map { it.functionName })
+        assertEquals(
+            listOf(SpokeSkills.GUIDE_FUNCTION_NAME, SpokeSkills.IMAGE_PROMPT_FUNCTION_NAME),
+            localOffered.map { it.functionName },
+        )
         assertNull(SpokeSkills.findEnabledSkill("cloud_research", reloaded, localModel = true))
         assertNull(SpokeSkills.runSkill("cloud_research", "{}", reloaded, contextTokens = 32_768, localModel = true))
 
         val webOffered = SpokeSkills.offeredTools(reloaded, ApiScopeToggle.ON, localModel = false)
-        assertEquals(listOf(SpokeSkills.GUIDE_FUNCTION_NAME, "cloud_research"), webOffered.map { it.functionName })
+        assertEquals(
+            listOf(SpokeSkills.GUIDE_FUNCTION_NAME, SpokeSkills.IMAGE_PROMPT_FUNCTION_NAME, "cloud_research"),
+            webOffered.map { it.functionName },
+        )
         assertNotNull(SpokeSkills.findEnabledSkill("cloud_research", reloaded, localModel = false))
         assertEquals(
             "Use multi-step synthesis.",
@@ -665,7 +677,7 @@ class SpokeSkillsCrudTest {
         // Master API: omits all skills on local models, offers ON + API skills on Web API.
         assertTrue(SpokeSkills.offeredTools(reloaded, ApiScopeToggle.API, localModel = true).isEmpty())
         assertEquals(
-            listOf(SpokeSkills.GUIDE_FUNCTION_NAME, "cloud_research"),
+            listOf(SpokeSkills.GUIDE_FUNCTION_NAME, SpokeSkills.IMAGE_PROMPT_FUNCTION_NAME, "cloud_research"),
             SpokeSkills.offeredTools(reloaded, ApiScopeToggle.API, localModel = false).map { it.functionName },
         )
 

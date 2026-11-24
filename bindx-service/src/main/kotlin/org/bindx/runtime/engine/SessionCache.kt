@@ -93,8 +93,32 @@ object SessionCache {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    fun decide(stored: List<SessionTurn>, prompt: String, mediaKey: String = ""): SlotDecision {
+    fun combineMediaKeys(existing: String, added: String): String {
+        if (added.isEmpty()) return existing
+        if (existing.isEmpty()) return added
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update("$existing+$added".toByteArray(Charsets.UTF_8))
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun decide(
+        stored: List<SessionTurn>,
+        prompt: String,
+        mediaKey: String = "",
+        allowMediaReuse: Boolean = false,
+    ): SlotDecision {
         if (stored.isEmpty()) return SlotDecision.FullPrefill
+        if (allowMediaReuse && stored.first().role == SessionRole.MEDIA) {
+            val textStored = stored.drop(1)
+            val textParsed = parseSpokePrompt(prompt)
+            if (textParsed.size != textStored.size + 1) return SlotDecision.FullPrefill
+            val samePrefix = textParsed.dropLast(1).zip(textStored).all { (next, kept) ->
+                next.role == kept.role && (next.role == SessionRole.SYSTEM || next.text == kept.text)
+            }
+            val added = textParsed.last()
+            if (!samePrefix || added.role != SessionRole.USER) return SlotDecision.FullPrefill
+            return SlotDecision.WarmSuffix(added.text)
+        }
         val parsed = mediaTurns(mediaKey) + parseSpokePrompt(prompt)
         if (parsed.size != stored.size + 1) return SlotDecision.FullPrefill
         val samePrefix = parsed.dropLast(1).zip(stored).all { (next, kept) ->
@@ -241,7 +265,10 @@ class SessionSlotMemory {
         }
     }
 
-    fun decide(prompt: String, mediaKey: String = ""): SlotDecision = SessionCache.decide(activeTurns, prompt, mediaKey)
+    fun activeMediaKey(): String = activeTurns.firstOrNull { it.role == SessionRole.MEDIA }?.text.orEmpty()
+
+    fun decide(prompt: String, mediaKey: String = "", allowMediaReuse: Boolean = false): SlotDecision =
+        SessionCache.decide(activeTurns, prompt, mediaKey, allowMediaReuse)
 
     fun commit(prompt: String, assistantRaw: String, mediaKey: String = "") {
         activeTurns = SessionCache.committedTurns(prompt, assistantRaw, mediaKey)

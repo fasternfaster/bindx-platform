@@ -15,8 +15,10 @@ import org.bindx.runtime.engine.VisionImage
 
 // Session-slot routing for one text, vision, speech-in or transcription turn (split from WorkerTextTurn, Sprint 26).
 
+internal class MediaCacheMissException : Exception()
+
 /**
- * Keep one text slot warm. A warm hit sends only the new user suffix.
+ * Keep one text/vision slot warm. A warm hit sends only the new user suffix (and any newly attached images).
  * A silent turn restores the KV it evaluated against and is not committed.
  */
 internal fun WorkerTextTurn.generateSession(
@@ -45,42 +47,6 @@ internal fun WorkerTextTurn.generateSession(
         return generateSpeechIn(sessionId, oneShot, liteRt, llama, prompt, system, spec, images, audio, listener, permissible)
     }
     val structured = !chatMessagesJson.isNullOrBlank()
-    if (images.isNotEmpty() && llama == null) {
-        // LiteRT reads the images through its own conversation and keeps no media KV to reuse.
-        slots.dropActive()
-        liteRt?.dropSessions()
-        return generate(
-            liteRt, null, engine, prompt, system, spec, images, listener, null, null, false, false,
-            if (structured) chatMessagesJson else null,
-            if (structured) toolsJson else null,
-        )
-    }
-    if (images.isNotEmpty() && llama != null) {
-        // The images are in the KV as embeddings after this turn. The slot keeps them, so a follow-up
-        // that sends the same images again reads only its new text, and anything else (a new image,
-        // a regenerated turn, another branch, a reloaded worker) reads the whole prompt and every image.
-        if (oneShot) {
-            parkLeaving(sessionId, llama, null, permissible, false)
-            llama.clearKv()
-            slots.clearActiveTurns()
-        } else {
-            activateSlot(sessionId, llama, null, permissible, false)
-        }
-        val warmUser = if (oneShot || structured) null else warmUserText(prompt, llama, clearTurnsOnMiss = true, mediaKey = mediaKey)
-        if (warmUser == null) {
-            llama.clearKv()
-            slots.clearActiveTurns()
-        }
-        return generateChecked(
-            null, llama, engine, prompt, system, spec, listener, warmUser,
-            sessionKey = if (oneShot) null else sessionId,
-            allowPark = false,
-            keepTurns = false,
-            images = images,
-            chatMessagesJson = if (structured) chatMessagesJson else null,
-            toolsJson = if (structured) toolsJson else null,
-        )
-    }
     if (request.silent && llama != null) {
         return generateSilentLlama(llama, engine, sessionId, oneShot, prompt, system, spec, listener, permissible)
     }
@@ -94,17 +60,59 @@ internal fun WorkerTextTurn.generateSession(
     } else if (llama != null || liteRt != null) {
         activateSlot(sessionId, llama, liteRt, permissible, allowParkLite)
     }
+    if (request.expectWarmMedia) {
+        if (oneShot || structured || slots.activeMediaKey().isEmpty()) {
+            Log.i(tag, "TEST_VIS_04_MEDIA_CACHE_MISS reason=no_active_media")
+            throw MediaCacheMissException()
+        }
+        if (liteRt != null && !liteRt.hasWarmConversation(sessionId)) {
+            Log.i(tag, "TEST_VIS_04_MEDIA_CACHE_MISS reason=litert_cold")
+            throw MediaCacheMissException()
+        }
+        val warmUser = warmUserText(
+            prompt,
+            llama,
+            clearTurnsOnMiss = false,
+            mediaKey = mediaKey,
+            allowMediaReuse = true,
+        )
+        if (warmUser == null) {
+            Log.i(tag, "TEST_VIS_04_MEDIA_CACHE_MISS reason=slot_miss")
+            throw MediaCacheMissException()
+        }
+        return generateChecked(
+            liteRt, llama, engine, prompt, system, spec, listener, warmUser,
+            sessionKey = sessionId,
+            allowPark = allowParkLite,
+            keepTurns = false,
+            images = images,
+            appendWarmImages = images.isNotEmpty(),
+            chatMessagesJson = null,
+            toolsJson = null,
+        )
+    }
     // Tool turns re-prefill. The KV is a Jinja render, so it must not be committed as a warm suffix.
     if (structured) {
         llama?.clearKv()
         slots.clearActiveTurns()
     }
-    val warmUser = if (oneShot || structured) null else warmUserText(prompt, llama, clearTurnsOnMiss = true)
+    val allowReuse = images.isEmpty() && slots.activeMediaKey().isNotEmpty()
+    val warmUser = if (oneShot || structured) {
+        null
+    } else {
+        warmUserText(prompt, llama, clearTurnsOnMiss = true, mediaKey = mediaKey, allowMediaReuse = allowReuse)
+    }
+    if (images.isNotEmpty() && warmUser == null) {
+        llama?.clearKv()
+        slots.clearActiveTurns()
+    }
     return generateChecked(
         liteRt, llama, engine, prompt, system, spec, listener, warmUser,
         sessionKey = if (oneShot) null else sessionId,
         allowPark = allowParkLite && !structured,
         keepTurns = false,
+        images = images,
+        appendWarmImages = false,
         chatMessagesJson = if (structured) chatMessagesJson else null,
         toolsJson = if (structured) toolsJson else null,
     )
@@ -355,8 +363,9 @@ internal fun WorkerTextTurn.warmUserText(
     llama: LlamaEngine?,
     clearTurnsOnMiss: Boolean,
     mediaKey: String = "",
+    allowMediaReuse: Boolean = false,
 ): String? {
-    val decision = slots.decide(prompt, mediaKey)
+    val decision = slots.decide(prompt, mediaKey, allowMediaReuse)
     val user = (decision as? SlotDecision.WarmSuffix)?.userText ?: return null
     if (llama != null && !llama.thoughtSpanKnown()) {
         Log.i(tag, "TEST_RT_04_6_MISS")
@@ -382,6 +391,7 @@ internal fun WorkerTextTurn.generateChecked(
     allowPark: Boolean,
     keepTurns: Boolean,
     images: List<VisionImage> = emptyList(),
+    appendWarmImages: Boolean = false,
     chatMessagesJson: String? = null,
     toolsJson: String? = null,
 ): Boolean {
@@ -390,10 +400,11 @@ internal fun WorkerTextTurn.generateChecked(
         emitted++
         listener.onToken(token)
     }
-    // A warm suffix reads only text: the images are already in the KV. A full prefill reads them all.
-    val firstImages = if (warmUser != null) emptyList() else images
+    // A warm suffix reads only text unless appendWarmImages appends newly attached frames.
+    val firstImages = if (warmUser != null && !appendWarmImages) emptyList() else images
+    val firstWarm = if (warmUser != null && (firstImages.isEmpty() || appendWarmImages)) warmUser else null
     val ok = generate(
-        liteRt, llama, engine, prompt, system, spec, firstImages, counting, warmUser, sessionKey, false, allowPark,
+        liteRt, llama, engine, prompt, system, spec, firstImages, counting, firstWarm, sessionKey, false, allowPark,
         chatMessagesJson, toolsJson,
     )
     if (ok || warmUser == null || llama == null || emitted > 0) return ok
@@ -424,7 +435,16 @@ internal fun WorkerTextTurn.generate(
 ): Boolean = if (liteRt != null && !chatMessagesJson.isNullOrBlank()) {
     liteRt.streamStructured(chatMessagesJson, toolsJson, system, listener, maxTokens = spec.maxTokens, images = images)
 } else if (liteRt != null && images.isNotEmpty()) {
-    liteRt.streamWithImages(prompt, images, listener, system, maxTokens = spec.maxTokens)
+    liteRt.streamWithImages(
+        prompt,
+        images,
+        listener,
+        system,
+        sessionKey = sessionKey,
+        warmUserText = warmUser,
+        allowPark = allowPark,
+        maxTokens = spec.maxTokens,
+    )
 } else if (liteRt != null) {
     liteRt.streamText(
         prompt,
@@ -437,7 +457,7 @@ internal fun WorkerTextTurn.generate(
         maxTokens = spec.maxTokens,
     )
 } else if (llama != null) {
-    val warm = warmUser != null && images.isEmpty()
+    val warm = warmUser != null
     lastTurnWarm = warm
     llama.generate(
         prompt = if (warm) warmUser!! else EnginePrompt.join(prompt, system),

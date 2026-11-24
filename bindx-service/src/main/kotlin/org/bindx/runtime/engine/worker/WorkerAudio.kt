@@ -50,7 +50,9 @@ internal object SpeechInTurn {
      * A speech-in turn is never kept as a warm slot: its clips ride only on this turn, and the next
      * turn's history carries the transcript as text, so it would not describe this KV.
      */
-    fun commits(silent: Boolean, audioCount: Int, imageCount: Int, llama: Boolean, oneShot: Boolean): Boolean = !silent && audioCount == 0 && (imageCount == 0 || llama) && !oneShot
+    @Suppress("UNUSED_PARAMETER")
+    fun commits(silent: Boolean, audioCount: Int, imageCount: Int, llama: Boolean, oneShot: Boolean): Boolean =
+        !silent && audioCount == 0 && !oneShot
 
     /**
      * A silent turn with clips is an STT transcription (Sprint 22 Task 15): the same loaded weights hear the

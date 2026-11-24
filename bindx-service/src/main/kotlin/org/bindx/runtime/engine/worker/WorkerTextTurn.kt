@@ -412,9 +412,8 @@ internal class WorkerTextTurn(
                 }
             }
             var generated = false
-            // The media key ties the KV to these exact images. A follow-up that sends the same images
-            // again reuses the KV and the images are not read twice. LiteRT keeps no media KV.
-            val mediaKey = if (activeLlama != null) {
+            // The media key ties the KV to these exact images. Both llama.cpp and LiteRT retain media KV.
+            val mediaKey = if (images.isNotEmpty() && (activeLlama != null || activeLiteRt != null)) {
                 SessionCache.mediaKey(images.map { it.pixels }, images.map { it.width }, images.map { it.height })
             } else {
                 ""
@@ -475,21 +474,26 @@ internal class WorkerTextTurn(
                 return
             }
             val success = try {
-                generateSession(
-                    request,
-                    activeLiteRt,
-                    activeLlama,
-                    engine,
-                    prompt,
-                    system,
-                    spec,
-                    images,
-                    mediaKey,
-                    listener,
-                    audio,
-                    structured.messagesJson,
-                    structured.toolsJson,
-                )
+                try {
+                    generateSession(
+                        request,
+                        activeLiteRt,
+                        activeLlama,
+                        engine,
+                        prompt,
+                        system,
+                        spec,
+                        images,
+                        mediaKey,
+                        listener,
+                        audio,
+                        structured.messagesJson,
+                        structured.toolsJson,
+                    )
+                } catch (_: MediaCacheMissException) {
+                    fail(pipe, events, BindXError.ERROR_MEDIA_CACHE_MISS, BindXError.getMessage(BindXError.ERROR_MEDIA_CACHE_MISS))
+                    return
+                }
             } finally {
                 activeLlama?.contextBeat = null
                 activeLlama?.prefillBeat = null
@@ -551,7 +555,8 @@ internal class WorkerTextTurn(
                 oneShot = SessionCache.isOneShot(request.sessionId.orEmpty()),
             )
             if (keepWarm) {
-                slots.commit(prompt, response.toString(), mediaKey)
+                val committedMediaKey = SessionCache.combineMediaKeys(slots.activeMediaKey(), mediaKey)
+                slots.commit(prompt, response.toString(), committedMediaKey)
                 staleLlama = null
             }
             val durationMs = (System.currentTimeMillis() - genStarted).coerceAtLeast(1L)

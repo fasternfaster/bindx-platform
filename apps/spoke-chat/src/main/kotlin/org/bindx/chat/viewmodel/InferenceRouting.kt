@@ -43,6 +43,26 @@ import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
 import org.bindx.runtime.common.attachment.VideoClipFrames
 
+internal data class WarmVisionState(
+    val sessionId: String,
+    val modelId: String,
+    val lastCompletedAiNodeId: String,
+    val rememberedImageUris: List<String>,
+) {
+    fun matchesFollowUp(
+        sessionId: String,
+        model: ModelOption?,
+        userParentNodeId: String?,
+        branchImageUris: List<String>,
+    ): Boolean {
+        if (model == null || model.isCloud) return false
+        if (this.sessionId != sessionId || this.modelId != model.id) return false
+        if (userParentNodeId != lastCompletedAiNodeId) return false
+        if (branchImageUris.size < rememberedImageUris.size) return false
+        return branchImageUris.take(rememberedImageUris.size) == rememberedImageUris
+    }
+}
+
 internal class RoutedTurn(
     val aiNode: MessageNode,
     val chosenTextModel: ModelOption?,
@@ -62,6 +82,8 @@ internal class RoutedTurn(
     val cleanedPrompt: String,
     val turnSystemPrompt: String,
     val imageParams: ImageGenerationParams? = null,
+    val expectWarmMedia: Boolean = false,
+    val branchImageUris: List<String> = emptyList(),
 )
 
 internal suspend fun InferenceCoordinator.routeInferenceTurn(
@@ -84,6 +106,8 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
     onHubParkingStatus: ((HubParkingStatus?) -> Unit)?,
     setGenerating: (Boolean) -> Unit,
     draftImageParams: ImageGenerationParams? = null,
+    warmVisionState: WarmVisionState? = null,
+    forceFullVisionFrames: Boolean = false,
 ): RoutedTurn? {
     // The key is the catalog id. A display name still matches when no id does.
     val chosenTextModel = TextModelPick.resolve(availableModels, currentModelName)
@@ -215,12 +239,26 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
         null
     }
 
-    // NATIVE: load every picture now, so a bad file or a blown budget fails before any request.
+    // NATIVE: reuse resident visual KV for remembered pictures when possible, loading only new frames.
+    val userParentNodeId = conversationTree.nodes[aiNode.parentId]?.parentId
+    val canReuseWarmMedia = photoPath == ConversationEngine.PhotoPath.NATIVE &&
+        !forceFullVisionFrames &&
+        warmVisionState?.matchesFollowUp(
+            sessionId = conversationTree.auditSessionId,
+            model = chosenTextModel,
+            userParentNodeId = userParentNodeId,
+            branchImageUris = branchImageUris,
+        ) == true
+    val urisToLoad = if (canReuseWarmMedia) {
+        branchImageUris.drop(warmVisionState!!.rememberedImageUris.size)
+    } else {
+        branchImageUris
+    }
     val nativeFrameMetas = mutableListOf<SourceImageInfo>()
-    val nativeFrames: List<RgbaImage> = if (photoPath == ConversationEngine.PhotoPath.NATIVE) {
+    val nativeFrames: List<RgbaImage> = if (photoPath == ConversationEngine.PhotoPath.NATIVE && urisToLoad.isNotEmpty()) {
         val maxEdge = maxImageEdgeFor(context, chosenTextModel)
         val loaded = mutableListOf<RgbaImage>()
-        val tooMany = branchPictureLimitProblem(branchImageUris.size)
+        val tooMany = branchPictureLimitProblem(urisToLoad.size)
         if (tooMany != null) {
             Log.w("SpokeChat", "TEST_SPOKE_07_BRANCH_LIMIT $tooMany")
             aiNode.isError = true
@@ -232,12 +270,13 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
             return null
         }
         val budget = visionTokenBudgetFor(context, chosenTextModel)
-        for ((index, uri) in branchImageUris.withIndex()) {
+        val uriOffset = if (canReuseWarmMedia) warmVisionState!!.rememberedImageUris.size else 0
+        for ((index, uri) in urisToLoad.withIndex()) {
             try {
                 val meta = loadFrameWithMeta(uri, maxEdge, budget)
                 loaded += meta.image
                 nativeFrameMetas += SourceImageInfo(
-                    id = "image_${index + 1}",
+                    id = "image_${uriOffset + index + 1}",
                     uri = uri,
                     origWidth = meta.sourceWidth,
                     origHeight = meta.sourceHeight,
@@ -247,10 +286,10 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w("SpokeChat", "TEST_SPOKE_07_FRAME_FAIL #$index ${e.message}")
+                Log.w("SpokeChat", "TEST_SPOKE_07_FRAME_FAIL #${uriOffset + index} ${e.message}")
                 aiNode.isError = true
                 aiNode.isGenerating = false
-                aiNode.text = unreadablePictureMessage(index, branchImageUris.size)
+                aiNode.text = unreadablePictureMessage(uriOffset + index, branchImageUris.size)
                 onDisplayRefresh()
                 onInferenceFailed?.invoke(500, aiNode.text)
                 setGenerating(false)
@@ -476,6 +515,8 @@ internal suspend fun InferenceCoordinator.routeInferenceTurn(
         cleanedPrompt = cleanedPrompt,
         turnSystemPrompt = turnSystemPrompt,
         imageParams = ImageGenTurn.mergeParams(draftImageParams, parsedImageCmd?.params),
+        expectWarmMedia = canReuseWarmMedia,
+        branchImageUris = if (photoPath == ConversationEngine.PhotoPath.NATIVE) branchImageUris else emptyList(),
     )
 }
 
@@ -647,6 +688,7 @@ internal suspend fun InferenceCoordinator.runGenerateImageTool(
     client: BindXClient,
     model: ModelOption,
     prompt: String,
+    negativePrompt: String = "",
     sessionId: String,
     parentSessionId: String?,
     branchId: String?,
@@ -657,7 +699,14 @@ internal suspend fun InferenceCoordinator.runGenerateImageTool(
     val picture = PictureTools.imageDescription(prompt)
     if (picture.isBlank()) return ToolRun(PictureTools.MISSING_PROMPT, error = true)
     onActiveInferenceModality?.invoke(Modality.TEXT_TO_IMAGE)
-    val request = PictureTools.imageRequest(picture, model, sessionId, parentSessionId, branchId)
+    val request = PictureTools.imageRequest(
+        prompt = picture,
+        model = model,
+        sessionId = sessionId,
+        parentSessionId = parentSessionId,
+        branchId = branchId,
+        negativePrompt = negativePrompt,
+    )
     var parking: HubParkingStatus? = null
     return try {
         val collected = collectGeneratedImage(

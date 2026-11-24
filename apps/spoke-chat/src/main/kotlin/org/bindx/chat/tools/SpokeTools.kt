@@ -117,6 +117,7 @@ data class PictureAvailability(
     val visionModelSelected: Boolean = false,
     val hasDownscaledImage: Boolean = false,
     val hasZoomedView: Boolean = false,
+    val imageModelProfile: ImagePromptProfile? = null,
 )
 
 /** How the loaded model receives one enabled tool. */
@@ -532,12 +533,12 @@ internal object SpokeTools {
         id = SpokeToolId.GENERATE_IMAGE,
         title = "Generate image",
         functionName = "generate_image",
-        userDescription = "Draws a picture by calling the installed image model. The prompt is the picture. The words draw and create an image are the request and stay out of the prompt. /image and /draw still work when typed. Offered only while an image model is installed. The engine unloads the text model or keeps both, using the existing memory policy.",
-        modelDescription = "Draws a picture. prompt is only the picture. Leave out the words draw and create an image.",
-        compactSignature = "generate_image(prompt)",
+        userDescription = "Draws a picture by calling the installed image model, adapting prompt guidance to that model's token budget (e.g. 77-token CLIP cap) and supporting negative_prompt exclusions. /image and /draw still work when typed. Offered only while an image model is installed. The engine unloads the text model or keeps both, using the existing memory policy.",
+        modelDescription = "Draws a picture. prompt is only the picture. Leave out the words draw and create an image. Put exclusions in negative_prompt.",
+        compactSignature = "generate_image(prompt, negative_prompt?)",
         touches = "Runs the image model and saves the picture in this chat. Does not change other files.",
         leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"prompt":{"type":"string","description":"The picture to generate. The words draw and create an image are the request and stay out of this text."}},"required":["prompt"]}""",
+        parametersJson = """{"type":"object","properties":{"prompt":{"type":"string","description":"The picture to generate. The words draw and create an image are the request and stay out of this text."},"negative_prompt":{"type":"string","description":"Visual elements to avoid or exclude from the picture, e.g. 'people, text, watermark, blurry'."}},"required":["prompt"]}""",
         defaultEnabled = false,
     )
 
@@ -1045,7 +1046,19 @@ internal object SpokeTools {
                 else -> enabledForModel(settings, tool.id, localModel)
             }
         }
-        return dietCode(enabled, contextTokens, localModel)
+        val customized = pictures.imageModelProfile?.let { profile ->
+            enabled.map { tool ->
+                if (tool.id == SpokeToolId.GENERATE_IMAGE) {
+                    tool.copy(
+                        modelDescription = ImagePromptSkill.toolModelDescription(profile),
+                        parametersJson = ImagePromptSkill.toolParametersJson(profile),
+                    )
+                } else {
+                    tool
+                }
+            }
+        } ?: enabled
+        return dietCode(customized, contextTokens, localModel)
     }
 
     /**

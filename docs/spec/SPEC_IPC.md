@@ -380,9 +380,9 @@ Every image is serialized into its own shared memory region using a 20-byte bina
 
 ### IPC-03.3 Frame Binary Wire Layouts & Visual Patch Constraints
 ###### req-ipc-03-3
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-03-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-IPC-003`](../TESTING.md#2-ipc-transport-test-cases-ipc)
-**Notes:** Client-side visual downsampling to the active model budget (Gemma soft tokens per `VIS-05.1`; legacy patch ceilings for other towers), <= 42 MiB across at most 10 regions, compressed JPEG frame transport, `List<SharedMemory>` multi-image requests. JVM-verified in FrameMemoryHelperTest, FrameMemoryTest, RgbaFrameTest, AuditRetentionAttachmentTest. **Status correction (2026-10-26):** this row read Shipped while only one frame could be sent; the list was not built. It was built in Sprint 22 Task 7 and stays In Progress until a multi-image turn is verified on device (LiteRT and llama.cpp). Override 2026-10-06 removed universal 1024px for Gemma.
+**Notes:** Client-side visual downsampling to the active model budget (Gemma soft tokens per `VIS-05.1`; legacy patch ceilings for other towers), <= 42 MiB across at most 10 regions, compressed JPEG frame transport, `List<SharedMemory>` multi-image requests. JVM-verified in FrameMemoryHelperTest, FrameMemoryTest, RgbaFrameTest, AuditRetentionAttachmentTest. Phone verified (2026-11-23): 2-image turns on `gemma-4-E4B-it` LiteRT and `LFM3-VL-2B-QAD-Q4_0` `llama.cpp`.
 **Summary:** Ordered Frame List (`List<SharedMemory>`, one `BXF1` region per image)
 
 ---

@@ -4,6 +4,7 @@ import java.util.UUID
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.routing.ImageGenTurn
 import org.bindx.chat.ui.components.ModelOption
+import org.bindx.core.ImageGenerationParams
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
@@ -23,10 +24,12 @@ internal object PictureTools {
         models: List<ModelOption>,
         textModel: ModelOption?,
         selectedVisionModelId: String?,
+        selectedImageGenModelId: String? = null,
     ): PictureAvailability = PictureAvailability(
         imageModelInstalled = models.any { isImageModel(it) },
         centerSeesImages = textModel?.let { ConversationEngine.seesImages(it) } == true,
         visionModelSelected = visionModel(models, selectedVisionModelId) != null,
+        imageModelProfile = imageModel(models, selectedImageGenModelId)?.let(ImagePromptProfile::forModel),
     )
 
     fun isImageModel(model: ModelOption): Boolean {
@@ -50,6 +53,10 @@ internal object PictureTools {
 
     fun promptOf(arguments: String): String = fieldOrPlain(arguments, "prompt")
 
+    fun negativePromptOf(arguments: String): String =
+        SpokeToolRunner.stringField(arguments, "negative_prompt")?.trim()
+            ?: SpokeToolRunner.stringField(arguments, "negativePrompt")?.trim().orEmpty()
+
     /** Picture text the image model receives. Leading request words stay out. */
     fun imageDescription(prompt: String): String = ImageGenTurn.imageDescription(prompt)
 
@@ -72,6 +79,7 @@ internal object PictureTools {
         sessionId: String,
         parentSessionId: String?,
         branchId: String?,
+        negativePrompt: String = "",
     ): InferenceRequest = InferenceRequest(
         requestId = UUID.randomUUID().toString(),
         sessionId = sessionId,
@@ -81,6 +89,9 @@ internal object PictureTools {
         modality = Modality.TEXT_TO_IMAGE,
         preferredModelId = model.id,
         allowWebApi = model.isCloud,
+        imageParams = negativePrompt.trim().takeIf { it.isNotEmpty() }?.let {
+            ImageGenerationParams(negativePrompt = it)
+        },
         historyInPrompt = true,
     )
 

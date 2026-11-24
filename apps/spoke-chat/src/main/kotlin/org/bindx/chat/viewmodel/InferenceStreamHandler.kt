@@ -109,6 +109,7 @@ internal class InferenceStream(
     val cleanedPrompt = turn.cleanedPrompt
     val turnSystemPrompt = turn.turnSystemPrompt
     val imageParams = turn.imageParams
+    val expectWarmMedia = turn.expectWarmMedia
 
     var lastErrorCode = 500
     var lastErrorMessage = ""
@@ -243,6 +244,7 @@ internal class InferenceStream(
                 skills = skills,
                 masterEnabled = masterActive && SpokeSkills.readMasterMode(prefs).isActive(isLocalModel),
                 localModel = isLocalModel,
+                imageModelInstalled = pictures.imageModelInstalled,
             )
             val effectivePictures = pictures.copy(
                 hasDownscaledImage = visionZoomSession?.hasDownscaledImages() == true,
@@ -444,6 +446,7 @@ internal class InferenceStream(
             // The prompt above already carries every earlier turn of this branch, so the runtime must
             // not add the session's stored rows, which also hold discarded and regenerated turns.
             historyInPrompt = true,
+            expectWarmMedia = expectWarmMedia,
         )
         val toolImageRound = if (videoFrames == null) {
             aiNode.toolRounds.lastOrNull()?.takeIf { it.attachImageToModel && it.effectiveImageUris().isNotEmpty() }

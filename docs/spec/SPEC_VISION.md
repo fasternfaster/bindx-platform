@@ -115,9 +115,9 @@ Vision-language models run through paired projector (`mmproj`) loading, the nati
 
 ### VIS-01.5 Multimodal Visual Patch Token Accounting
 ###### req-vis-01-5
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-vis-01-5) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-01-5) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-012`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** `llama.cpp` (`llama_media.inc` `mtmd_helper_get_n_tokens` + `imageTokens`) and LiteRT (`LiteRtLlmEngine` + `LiteRtVisionAccountingTest`) patch token accounting implemented and JVM-verified (2026-11-22); on-device `promptTokens` verification remains open.
+**Notes:** `llama.cpp` (`llama_media.inc` `mtmd_helper_get_n_tokens` + `imageTokens`) and LiteRT (`LiteRtLlmEngine` + `LiteRtVisionAccountingTest`) patch token accounting implemented and JVM-verified (2026-11-22). Phone verified (2026-11-23) on `gemma-4-E4B-it` LiteRT and `LFM3-VL-2B-QAD-Q4_0` `llama.cpp`.
 **Summary:** Multimodal Visual Patch Token Accounting in `promptTokens`
 *   **Patch Grid Token Calculation:** When an inference request carries Lane 3 image frames processed through `libmtmd` or a native LiteRT vision encoder, the native worker and pipeline must dynamically calculate and include visual patch tokens (e.g. 256, 576, or model-specific patch grid count) in `WorkerTurnEnd.promptTokens` and the Room audit record `InferenceAuditLog.promptTokens`.
 *   **Metering Integrity:** Fixes the audit metering defect where image tokens are omitted from prompt token counts, ensuring accurate latency-per-token and context window headroom metrics.
@@ -214,17 +214,12 @@ flowchart TD
 
 ## VIS-04 Session Image Memory & KV-Cache Prefill
 ###### req-vis-04
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-vis-04) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-04) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Status from evidence: session image memory is not implemented yet. / Prefills images into session KV cache; follow-ups send text only while cache is valid.
-**Not built. Current behavior (corrected 2026-10-26):** an image turn does not extend the session KV cache. It wipes it. `llama_engine.cpp` clears the KV before an image prompt, `LiteRtLlmEngine` drops its sessions, and `WorkerTextTurn` skips the session cache on image turns. A follow-up text turn therefore cannot see an earlier image; only the text history Spoke re-sends reaches the model. An earlier version of this section said follow-ups reuse the prefilled visual KV-cache tokens. That was never true and is tracked as an open bug in Sprint 22 Task 8. The text below is the target design, not the shipped behavior.
+**Notes:** Shipped 2026-11-23 (Sprint 38 Task 8). Phone verified (2026-11-23) on `gemma-4-E4B-it` LiteRT and `LFM3-VL-2B-QAD-Q4_0` `llama.cpp`. Prefills images into session KV cache on both `llama.cpp` and LiteRT; follow-ups send text only (or only newly attached frames) while cache is valid, with transparent `ERROR_MEDIA_CACHE_MISS` (412) cold fallback.
 
-Target: when an image is attached to a turn, its visual tokens are prefilled into the session's active KV cache so the image stays in session memory.
-
-#### In-Memory KV-Cache Retention & Image Prefill
-
-*   **Visual KV-Cache Prefill (target):** When an image is attached to a conversation turn, its visual tokens are prefilled into the session's active KV cache in `:inference_worker` ([`RT-04.6`](SPEC_RUNTIME.md#req-rt-04-6)).
-*   **Subsequent Follow-Up Turns (target, not built):** Subsequent user turns in the same conversation session transmit text prompts only, reusing the prefilled visual KV-cache tokens without re-encoding or re-transmitting the image across Lane 3 SharedMemory as long as the cache remains valid.
+*   **Visual KV-Cache Prefill:** When an image is attached to a turn, its visual tokens are retained in the session's active KV cache in `:inference_worker` (`SessionSlotMemory` + `LlamaEngine` / `LiteRtLlmEngine`).
+*   **Subsequent Follow-Up Turns:** While `WarmVisionState` matches the active session, local model, and branch lineage, Spoke Chat omits already-prefilled images from `frameMemories` (sending text only, or only newly attached frames) with `InferenceRequest.expectWarmMedia = true`. If the worker's session KV was evicted or replaced, it fails fast with `BindXError.ERROR_MEDIA_CACHE_MISS` (412) and Spoke Chat transparently retries once with the full `branchImageUris` list. `/image` and `/draw` stay excluded.
 
 #### Silent Read Turn Routing
 
@@ -268,9 +263,9 @@ Parent for the Spoke vision UX requirements moved from [`SPOKE-07`](SPEC_SPOKE.m
 
 ### VIS-05.2 Hierarchical Tiling / Crop-Zoom for High-Res OCR
 ###### req-vis-05-2
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-vis-05-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-05-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Future (Gemini notes 2026-10-06): hierarchical tiling, crop-zoom, or OCR/vision-model handoff so 24MP fine text is not lost. Prefer decision engine and/or tool-call (tile, smart zoom, single-pass, or alternate OCR model); avoid heuristics unless content is very structured.
+**Notes:** Shipped 2026-11-22 (Sprint 38 Task 10). `zoom_image`, `zoom_point`, `zoom_tile`, and `pan_image` Vision tools with EXIF-aware `BitmapRegionDecoder` cropping, scale hints, and structured tool+image support in LiteRT and `llama.cpp` (`VisionZoomSessionTest`, `scripts/test_vis05_zoom.ps1`). Phone verified (2026-11-22) on `gemma-4-E2B` and `LFM3-VL`.
 *   **Model-Driven Crop-Zoom, Point-Zoom, Tile-Zoom & Pan ([`VIS-05.2`](#req-vis-05-2)):** When a native vision turn attaches downscaled images (`< 95%` of native resolution) and Tools are enabled, Spoke appends a concise scale hint to the user message (reporting actual `W×H` resolution and `%` scale, e.g., `[image_1: 4000x3000 shown at 20% scale. If any requested text or small detail is hard to read, DO NOT guess or say it is illegible — call zoom_image with 0..1000 {left, top, right, bottom} coordinates to zoom in first.]`) and offers the enabled inspection tool(s) from the Vision tools section:
     *   **`zoom_image(source, regions)`:** Accepts `image_1` (or a previously cropped `view_1`, … for recursive zoom) and 1–4 normalized `0..1000` bounding boxes (`left`, `top`, `right`, `bottom`). Each box is auto-padded by ~10% (minimum `20` in `0..1000` space, clamped to `0..1000`) so edge text is not clipped, composed into EXIF-oriented native pixel coordinates, and decoded directly from the original file via `BitmapRegionDecoder` without allocating a full-resolution bitmap. Returned crops are sent in a single Lane 3 `frameMemories` pass with their new scale percentage; once a view reaches `>= 95%` (100% native resolution), zoom-further hints stop so the model does not waste rounds zooming into 1:1 pixels.
     *   **`zoom_point(source, points, zoom)`:** Accepts 1–4 normalized `0..1000` `(x, y)` center points (and optional `zoom > 1.0`; omitting `zoom` crops a 100% native-resolution viewport centered on `(x, y)` clamped to image bounds).

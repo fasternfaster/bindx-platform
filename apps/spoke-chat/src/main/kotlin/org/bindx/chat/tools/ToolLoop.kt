@@ -503,6 +503,7 @@ internal object ToolRoundText {
         SpokeTools.SEARCH_FILES.functionName, "grep" -> oneLine(WorkspaceTools.queryOf(arguments).ifBlank { arguments })
         SpokeSkills.GUIDE_FUNCTION_NAME ->
             if (isEmptyArgs(arguments)) "Spoke Chat and BindX guide" else oneLine(arguments)
+        SpokeSkills.IMAGE_PROMPT_FUNCTION_NAME -> "Image prompt guide"
         SpokeSkills.SETTINGS_FUNCTION_NAME -> settingsSummary(arguments)
         else -> {
             val knownTitle = extraToolTitles[name]?.takeIf { it.isNotBlank() }

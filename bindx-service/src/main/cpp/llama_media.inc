@@ -268,7 +268,8 @@ struct MediaEvalStats {
 };
 
 static bool eval_media_prompt(const std::string& formatted, const std::vector<mtmd::bitmap_ptr>& bitmaps, int* n_tokens_out,
-                              MediaEvalStats* media_out, const std::function<void(int)>& on_progress) {
+                              MediaEvalStats* media_out, const std::function<void(int)>& on_progress,
+                              bool warm_append = false, int* context_base_out = nullptr) {
     const char* marker_c = mtmd_get_marker(g_active.mtmd);
     if (marker_c == nullptr || marker_c[0] == '\0') {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL empty media marker");
@@ -289,7 +290,7 @@ static bool eval_media_prompt(const std::string& formatted, const std::vector<mt
     mtmd_input_text text;
     text.text = formatted.c_str();
     text.text_len = formatted.size();
-    text.add_special = true;
+    text.add_special = !warm_append;
     text.parse_special = true;
     std::vector<const mtmd_bitmap*> views;
     views.reserve(bitmaps.size());
@@ -304,17 +305,29 @@ static bool eval_media_prompt(const std::string& formatted, const std::vector<mt
         return false;
     }
 
+    llama_pos new_n_past = 0;
     {
         ScopedGpuComputeLock gpu(LockRole::Chat);
         llama_memory_t mem = llama_get_memory(g_active.ctx);
-        if (mem) {
-            llama_memory_clear(mem, true);
+        if (warm_append) {
+            if (mem) {
+                llama_pos pos = llama_memory_seq_pos_max(mem, 0);
+                if (pos >= 0) new_n_past = pos + 1;
+            }
+            if (context_base_out != nullptr) *context_base_out = static_cast<int>(new_n_past);
+            __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_VIS_04_LLAMA_WARM_APPEND base=%d images=%zu",
+                                static_cast<int>(new_n_past), bitmaps.size());
+        } else {
+            if (mem) {
+                llama_memory_clear(mem, true);
+            }
+            if (context_base_out != nullptr) *context_base_out = 0;
         }
     }
+    const int base_tokens = context_base_out != nullptr ? *context_base_out : 0;
 
     int32_t n_batch = (int32_t)llama_n_batch(g_active.ctx);
     if (n_batch <= 0) n_batch = 512;
-    llama_pos new_n_past = 0;
     // Same steps as mtmd_helper_eval_chunks, split so image encode and text decode are timed apart.
     int32_t eres = 0;
     double image_encode_ms = 0.0;
@@ -371,7 +384,7 @@ static bool eval_media_prompt(const std::string& formatted, const std::vector<mt
             log_phase("image_embd_decode", decode_ms, decode_detail);
             ++image_index;
             tokens_read += static_cast<int>(mtmd_input_chunk_get_n_tokens(chunk));
-            if (on_progress) on_progress(tokens_read);
+            if (on_progress) on_progress(base_tokens + tokens_read);
         } else if (chunk_type == MTMD_INPUT_CHUNK_TYPE_TEXT) {
             size_t n_text = 0;
             mtmd_input_chunk_get_tokens_text(chunk, &n_text);
@@ -388,7 +401,7 @@ static bool eval_media_prompt(const std::string& formatted, const std::vector<mt
             log_phase("text_decode", text_ms, detail);
             if (eres == 0) {
                 tokens_read += static_cast<int>(mtmd_input_chunk_get_n_tokens(chunk));
-                if (on_progress) on_progress(tokens_read);
+                if (on_progress) on_progress(base_tokens + tokens_read);
             }
         } else if (chunk_type == MTMD_INPUT_CHUNK_TYPE_AUDIO) {
             if (!g_active.mtmd_has_audio) {
@@ -444,7 +457,7 @@ static bool eval_media_prompt(const std::string& formatted, const std::vector<mt
             log_phase("audio_embd_decode", ms_since(t_decode), detail);
             ++audio_index;
             tokens_read += static_cast<int>(mtmd_input_chunk_get_n_tokens(chunk));
-            if (on_progress) on_progress(tokens_read);
+            if (on_progress) on_progress(base_tokens + tokens_read);
         } else {
             __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL unsupported chunk type %d",
                                 static_cast<int>(chunk_type));

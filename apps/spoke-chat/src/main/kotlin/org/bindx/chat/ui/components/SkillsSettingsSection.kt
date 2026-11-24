@@ -589,6 +589,7 @@ private fun SkillKindChip(kind: SkillKind) {
     val label = when (kind) {
         SkillKind.GUIDE -> "Guide"
         SkillKind.SETTINGS -> "Settings"
+        SkillKind.IMAGE_PROMPT -> "Image"
         SkillKind.CUSTOM -> "Custom"
     }
     val tint = if (kind == SkillKind.CUSTOM) Color(0xFFB0BEC5) else Color(0xFF64B5F6)
@@ -777,6 +778,12 @@ private fun SkillEditorDialog(
                 if (initialSkill?.kind == SkillKind.SETTINGS) {
                     Text(
                         text = "The built-in Spoke Chat settings action stays attached to this skill.",
+                        color = Color(0xFF64B5F6),
+                        fontSize = 12.sp,
+                    )
+                } else if (initialSkill?.kind == SkillKind.IMAGE_PROMPT) {
+                    Text(
+                        text = "Dynamic guidance for the currently selected image model stays attached to this skill.",
                         color = Color(0xFF64B5F6),
                         fontSize = 12.sp,
                     )

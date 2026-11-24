@@ -137,7 +137,7 @@ class GuideSkillTest {
     fun readSeedsGuideSkillEnabledByDefault() {
         val prefs = FakeSharedPreferences()
         val skills = SpokeSkills.read(prefs)
-        assertEquals(2, skills.size)
+        assertEquals(3, skills.size)
         val guide = skills.first { it.id == SpokeSkills.GUIDE_SKILL_ID }
         assertEquals(SpokeSkills.GUIDE_SKILL_ID, guide.id)
         assertEquals(SpokeSkills.GUIDE_FUNCTION_NAME, guide.functionName)
@@ -165,8 +165,8 @@ class GuideSkillTest {
 
         assertTrue(SpokeSkills.offeredTools(skills, masterEnabled = false).isEmpty())
         val offeredWhenOn = SpokeSkills.offeredTools(skills, masterEnabled = true)
-        assertEquals(listOf("bindx_guide"), offeredWhenOn.map { it.functionName })
-        assertFalse(offeredWhenOn.single().leavesPhone)
+        assertEquals(listOf("bindx_guide", "image_prompt_guide"), offeredWhenOn.map { it.functionName })
+        assertFalse(offeredWhenOn.first().leavesPhone)
 
         val onlySkillsSettings = SpokeToolSettings(
             master = true,
@@ -192,7 +192,7 @@ class GuideSkillTest {
             resident = -1,
             extraTools = offeredWhenOn,
         )
-        assertEquals(listOf("bindx_guide"), turnTools.map { it.functionName })
+        assertEquals(listOf("bindx_guide", "image_prompt_guide"), turnTools.map { it.functionName })
 
         assertTrue(
             ToolSupport.toolsForTurn(
@@ -241,7 +241,8 @@ class GuideSkillTest {
     @Test
     fun guideSchemaHasEmptyPropertiesAndNoRequiredArgs() {
         val prefs = FakeSharedPreferences()
-        val guideTool = SpokeSkills.offeredTools(SpokeSkills.read(prefs), masterEnabled = true).single()
+        val guideTool = SpokeSkills.offeredTools(SpokeSkills.read(prefs), masterEnabled = true)
+            .first { it.functionName == SpokeSkills.GUIDE_FUNCTION_NAME }
 
         val schema = JSONObject(guideTool.parametersJson)
         assertEquals("object", schema.getString("type"))
@@ -338,7 +339,7 @@ class GuideSkillTest {
     fun editingDisablingOrRemovingGuidePersistsWithoutReSeeding() {
         val prefs = FakeSharedPreferences()
         val initial = SpokeSkills.read(prefs)
-        assertEquals(2, initial.size)
+        assertEquals(3, initial.size)
         val guide = initial.first { it.id == SpokeSkills.GUIDE_SKILL_ID }
         val others = initial.filterNot { it.id == SpokeSkills.GUIDE_SKILL_ID }
 
@@ -351,7 +352,7 @@ class GuideSkillTest {
         ) + others
         SpokeSkills.write(prefs, edited)
         val afterEdit = SpokeSkills.read(prefs)
-        assertEquals(2, afterEdit.size)
+        assertEquals(3, afterEdit.size)
         val editedGuide = afterEdit.first { it.id == SpokeSkills.GUIDE_SKILL_ID }
         assertEquals("Edited Guide", editedGuide.name)
         assertEquals("Custom guide body text.", editedGuide.body)
@@ -362,7 +363,7 @@ class GuideSkillTest {
         SpokeSkills.write(prefs, disabled)
         val afterDisable = SpokeSkills.read(prefs)
         assertFalse(afterDisable.first { it.id == SpokeSkills.GUIDE_SKILL_ID }.enabled)
-        assertTrue(SpokeSkills.offeredTools(afterDisable, masterEnabled = true).isEmpty())
+        assertFalse(SpokeSkills.offeredTools(afterDisable, masterEnabled = true).any { it.functionName == SpokeSkills.GUIDE_FUNCTION_NAME })
 
         SpokeSkills.write(prefs, emptyList())
         val afterRemove = SpokeSkills.read(prefs)

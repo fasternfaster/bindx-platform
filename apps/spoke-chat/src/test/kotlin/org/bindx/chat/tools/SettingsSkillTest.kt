@@ -142,9 +142,9 @@ class SettingsSkillTest {
         assertFalse(settings.enabled)
         assertEquals(SpokeSkills.CURRENT_SEED_VERSION, prefs.getInt(SpokeSkills.PREFS_KEY_SEED_VERSION, 0))
 
-        // Default off: only bindx_guide is offered when master is on.
+        // Default off: bindx_guide and image_prompt_guide are offered when master is on.
         assertEquals(
-            listOf("bindx_guide"),
+            listOf("bindx_guide", "image_prompt_guide"),
             SpokeSkills.offeredTools(seeded, masterEnabled = true).map { it.functionName },
         )
 
@@ -156,7 +156,7 @@ class SettingsSkillTest {
         assertTrue(SpokeSkills.offeredTools(enabledList, masterEnabled = false).isEmpty())
 
         val offered = SpokeSkills.offeredTools(enabledList, masterEnabled = true)
-        assertEquals(listOf("bindx_guide", "spoke_settings"), offered.map { it.functionName })
+        assertEquals(listOf("bindx_guide", "spoke_settings", "image_prompt_guide"), offered.map { it.functionName })
         val settingsTool = offered.first { it.functionName == "spoke_settings" }
         assertFalse(settingsTool.leavesPhone)
 
@@ -186,7 +186,7 @@ class SettingsSkillTest {
             searchChat = false,
         )
         assertEquals(
-            listOf("bindx_guide", "spoke_settings"),
+            listOf("bindx_guide", "spoke_settings", "image_prompt_guide"),
             ToolSupport.toolsForTurn(capableModel, onlySkills, resident = -1, extraTools = offered).map { it.functionName },
         )
         assertTrue(
@@ -208,7 +208,10 @@ class SettingsSkillTest {
                 .apply()
         }
         val upgraded = SpokeSkills.read(upgradePrefs)
-        assertEquals(listOf(SpokeSkills.SETTINGS_SKILL_ID), upgraded.map { it.id })
+        assertEquals(
+            listOf(SpokeSkills.SETTINGS_SKILL_ID, SpokeSkills.IMAGE_PROMPT_SKILL_ID),
+            upgraded.map { it.id },
+        )
         assertEquals(SpokeSkills.CURRENT_SEED_VERSION, upgradePrefs.getInt(SpokeSkills.PREFS_KEY_SEED_VERSION, 0))
     }
 

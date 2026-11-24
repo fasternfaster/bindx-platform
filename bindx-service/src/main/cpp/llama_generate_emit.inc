@@ -89,7 +89,11 @@
     __android_log_print(ANDROID_LOG_INFO, TAG, "Llama inference completed: %d tokens in %.1f ms (%.2f tok/s)",
                         gen_tokens, gen_ms, gen_tps);
     log_cl_kernel_phase("generate");
-    const bool prompt_think = formatted_prompt.find("<think>") != std::string::npos;
+    const size_t last_think_open = formatted_prompt.rfind("<think>");
+    const size_t last_think_close = formatted_prompt.rfind("</think>");
+    const bool prompt_think = last_think_open != std::string::npos &&
+        (last_think_close == std::string::npos || last_think_open > last_think_close) &&
+        (formatted_prompt.size() - last_think_open <= 32);
     if (mixed_span_invalid || prompt_think || (saw_think_open && !saw_think_close)) {
         g_thought_span_known = false;
         g_thought_lo = -1;

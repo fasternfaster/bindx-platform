@@ -131,7 +131,7 @@ class SpeechInTurnTest {
         assertFalse(SpeechInTurn.commits(silent = false, audioCount = 1, imageCount = 0, llama = false, oneShot = false))
         // Unchanged rules for turns without audio.
         assertFalse(SpeechInTurn.commits(silent = true, audioCount = 0, imageCount = 0, llama = true, oneShot = false))
-        assertFalse(SpeechInTurn.commits(silent = false, audioCount = 0, imageCount = 1, llama = false, oneShot = false))
+        assertTrue(SpeechInTurn.commits(silent = false, audioCount = 0, imageCount = 1, llama = false, oneShot = false))
         assertTrue(SpeechInTurn.commits(silent = false, audioCount = 0, imageCount = 1, llama = true, oneShot = false))
         assertFalse(SpeechInTurn.commits(silent = false, audioCount = 0, imageCount = 0, llama = true, oneShot = true))
     }
