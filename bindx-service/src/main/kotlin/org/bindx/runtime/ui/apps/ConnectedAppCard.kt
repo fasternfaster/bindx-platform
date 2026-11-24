@@ -43,6 +43,8 @@ fun ConnectedAppCard(
     onRevokeApp: (AuthorizedApp) -> Unit,
     modifier: Modifier = Modifier,
     showEmptyModalitiesPlaceholder: Boolean = true,
+    wishlistItems: List<org.bindx.runtime.data.db.RecipeWishlistEntity> = emptyList(),
+    onOpenWishlist: (() -> Unit)? = null,
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF1B232E)),
@@ -146,6 +148,32 @@ fun ConnectedAppCard(
                     fontSize = 11.sp,
                     color = if (appItem.allowWebApi) Color(0xFF80D8FF) else Color(0xFF78909C),
                 )
+            }
+
+            if (wishlistItems.isNotEmpty() && onOpenWishlist != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(color = Color(0xFF253140))
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenWishlist() }
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Requested models & filters (${wishlistItems.size})",
+                        fontSize = 12.sp,
+                        color = Color(0xFF64B5F6),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Inspect",
+                        fontSize = 11.sp,
+                        color = Color(0xFF90A4AE),
+                    )
+                }
             }
         }
     }

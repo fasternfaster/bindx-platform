@@ -70,6 +70,8 @@ fun ModelsTabContent(
     modifier: Modifier = Modifier,
     totalStorageBytes: Long? = null,
     onOpenManager: () -> Unit = { onDownloadModel(null, null) },
+    wishlistItems: List<org.bindx.runtime.data.db.RecipeWishlistEntity> = emptyList(),
+    onOpenWishlist: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val foldersToShow = remember(configuredFolderUris) {
@@ -168,6 +170,15 @@ fun ModelsTabContent(
         contentPadding = PaddingValues(vertical = 16.dp),
     ) {
         // Capability Wishlist / Request Banner
+        if (wishlistItems.isNotEmpty()) {
+            item {
+                org.bindx.runtime.ui.models.RecipeWishlistSummaryCard(
+                    items = wishlistItems,
+                    onOpenSheet = onOpenWishlist,
+                )
+            }
+        }
+
         if (requestedModality != null) {
             item {
                 Card(

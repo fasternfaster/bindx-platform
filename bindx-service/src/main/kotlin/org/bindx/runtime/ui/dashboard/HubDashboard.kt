@@ -72,6 +72,9 @@ fun HubDashboard(
     val coroutineScope = rememberCoroutineScope()
     val apps by app.database.authorizedAppDao().getAllAppsFlow().collectAsState(initial = emptyList())
     val models by app.database.localModelDao().getAllModelsFlow().collectAsState(initial = emptyList())
+    val wishlistItems by app.database.recipeWishlistDao().getActiveFlow().collectAsState(initial = emptyList())
+    var showWishlistDialog by remember { mutableStateOf(false) }
+    var wishlistFilterPackage by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(models) {
         if (models.isNotEmpty()) org.bindx.runtime.storage.ModelFileDigest.schedule(app, models)
     }
@@ -483,6 +486,11 @@ fun HubDashboard(
                             onAddFolder = { folderPickerLauncher.launch(null) },
                             onRescan = { rescanModels() },
                             onRemoveFolder = onRemoveFolder,
+                            wishlistItems = wishlistItems,
+                            onOpenWishlist = {
+                                wishlistFilterPackage = null
+                                showWishlistDialog = true
+                            },
                         )
 
                         HubTab.APPS -> AppsTabContent(
@@ -492,6 +500,11 @@ fun HubDashboard(
                                 coroutineScope.launch(Dispatchers.IO) {
                                     app.database.authorizedAppDao().revokeApp(target.packageName)
                                 }
+                            },
+                            wishlistItemsByPackage = wishlistItems.groupBy { it.packageName },
+                            onOpenAppWishlist = { target ->
+                                wishlistFilterPackage = target.packageName
+                                showWishlistDialog = true
                             },
                         )
 
@@ -633,6 +646,62 @@ fun HubDashboard(
                                 .apply()
                         }
                     },
+                )
+            }
+
+            if (showWishlistDialog) {
+                val scopedItems = if (wishlistFilterPackage == null) {
+                    wishlistItems
+                } else {
+                    wishlistItems.filter { it.packageName == wishlistFilterPackage }
+                }
+                val title = if (wishlistFilterPackage == null) {
+                    "Recipe Wishlist"
+                } else {
+                    val appTitle = scopedItems.firstOrNull()?.callingAppName ?: wishlistFilterPackage.orEmpty()
+                    "$appTitle • Requested Models"
+                }
+                org.bindx.runtime.ui.models.RecipeWishlistDialog(
+                    title = title,
+                    items = scopedItems,
+                    isManagerInstalled = isManagerInstalled,
+                    onSaveToWishlist = { item ->
+                        coroutineScope.launch(Dispatchers.IO) {
+                            app.database.recipeWishlistDao().updateStatus(
+                                item.packageName,
+                                item.groupId,
+                                org.bindx.runtime.data.db.WishlistStatus.WISHLISTED,
+                            )
+                        }
+                    },
+                    onDismissItem = { item ->
+                        coroutineScope.launch(Dispatchers.IO) {
+                            app.database.recipeWishlistDao().updateStatus(
+                                item.packageName,
+                                item.groupId,
+                                org.bindx.runtime.data.db.WishlistStatus.DISMISSED,
+                            )
+                        }
+                    },
+                    onOpenInManager = { selected ->
+                        showWishlistDialog = false
+                        if (!isManagerInstalled) {
+                            onInstallManager()
+                        } else {
+                            val payload = org.bindx.runtime.service.RecipeWishlistManager.buildManagerFulfillPayload(selected)
+                            val intent = android.content.Intent(org.bindx.client.BindXClient.ACTION_FULFILL_RECIPE).apply {
+                                setPackage(org.bindx.client.BindXClient.BINDX_MANAGER_PACKAGE)
+                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                putExtra(org.bindx.client.BindXClient.EXTRA_WISHLIST_PAYLOAD, payload)
+                                putExtra(
+                                    org.bindx.client.BindXClient.EXTRA_CALLING_APP_NAME,
+                                    selected.firstOrNull()?.callingAppName ?: "BindX",
+                                )
+                            }
+                            runCatching { context.startActivity(intent) }
+                        }
+                    },
+                    onClose = { showWishlistDialog = false },
                 )
             }
 

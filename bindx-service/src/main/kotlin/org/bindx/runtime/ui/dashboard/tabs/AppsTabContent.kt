@@ -40,6 +40,8 @@ fun AppsTabContent(
     onManageApp: (AuthorizedApp) -> Unit,
     onRevokeApp: (AuthorizedApp) -> Unit,
     modifier: Modifier = Modifier,
+    wishlistItemsByPackage: Map<String, List<org.bindx.runtime.data.db.RecipeWishlistEntity>> = emptyMap(),
+    onOpenAppWishlist: (AuthorizedApp) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     LazyColumn(
@@ -136,6 +138,8 @@ fun AppsTabContent(
                     onManageApp = onManageApp,
                     onRevokeApp = onRevokeApp,
                     showEmptyModalitiesPlaceholder = true,
+                    wishlistItems = wishlistItemsByPackage[appItem.packageName].orEmpty(),
+                    onOpenWishlist = { onOpenAppWishlist(appItem) },
                 )
             }
         }
