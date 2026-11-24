@@ -72,5 +72,5 @@ Write-Host "Captured referrer: $referrer"
 
 # 4. Install BindX Service and inject captured referrer
 adb -s $Serial install -r -d $serviceApk | Out-Null
-adb -s $Serial shell am start -n org.bindx.runtime/.ui.MainActivity --es EXTRA_DEBUG_REFERRER "$referrer"
+adb -s $Serial shell "am start -n org.bindx.runtime/.ui.MainActivity --es EXTRA_DEBUG_REFERRER '$referrer'"
 Write-Host "BindX Service installed and launched with seeded Recipe Wishlist."
