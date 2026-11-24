@@ -230,17 +230,20 @@ fun ManagerDashboard(
 
     var folderInstalledIds by remember { mutableStateOf(emptySet<String>()) }
     val catalogIds = remember(catalog) { catalog.map { it.id } }
+    val knownModelIds = remember(catalogIds, liveModels, openDetailsModel?.id) {
+        (catalogIds + liveModels.map { it.id } + listOfNotNull(openDetailsModel?.id)).distinct()
+    }
 
-    suspend fun readFolderInstalled(uri: Uri?): Set<String> {
-        if (uri == null || catalogIds.isEmpty()) return emptySet()
+    suspend fun readFolderInstalled(uri: Uri?, ids: Collection<String> = knownModelIds): Set<String> {
+        if (uri == null || ids.isEmpty()) return emptySet()
         return withContext(Dispatchers.IO) {
             val root = DocumentFile.fromTreeUri(context, uri) ?: return@withContext emptySet()
-            finishedCatalogDownloadIds(root, catalogIds)
+            finishedCatalogDownloadIds(root, ids)
         }
     }
 
-    LaunchedEffect(selectedTreeUri, catalogIds) {
-        folderInstalledIds = readFolderInstalled(selectedTreeUri)
+    LaunchedEffect(selectedTreeUri, knownModelIds) {
+        folderInstalledIds = readFolderInstalled(selectedTreeUri, knownModelIds)
     }
 
     val installedModelIds = remember(daemonModels, catalog, folderInstalledIds) {
@@ -636,11 +639,11 @@ fun ManagerDashboard(
         }
     }
 
-    LaunchedEffect(workInfos) {
+    LaunchedEffect(workInfos, selectedTreeUri, knownModelIds) {
         val infos = workInfos ?: return@LaunchedEffect
         if (infos.any { it.state == WorkInfo.State.SUCCEEDED }) {
             bindxClient?.let { refreshDaemonModels(it) }
-            folderInstalledIds = readFolderInstalled(selectedTreeUri)
+            folderInstalledIds = readFolderInstalled(selectedTreeUri, knownModelIds)
         }
     }
 
