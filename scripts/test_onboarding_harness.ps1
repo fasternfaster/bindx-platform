@@ -25,17 +25,21 @@ if ($Serial -notmatch '^emulator-') {
 }
 Write-Host "Targeting emulator: $Serial"
 
+$MockStoreDir = Join-Path (Split-Path -Parent $RepoRoot) "bindx-plan\tools\mock-play-store"
+
 if (-not $SkipBuild) {
     Push-Location $RepoRoot
     try {
-        .\gradlew :apps:mock-play-store:assembleDebug :apps:spoke-chat:assembleDebug :bindx-service:assembleDebug :bindx-ui:assembleDebug
+        .\gradlew -p $MockStoreDir assembleDebug
+        if ($LASTEXITCODE -ne 0) { throw "Mock Play Store assembleDebug failed." }
+        .\gradlew :apps:spoke-chat:assembleDebug :bindx-service:assembleDebug :bindx-ui:assembleDebug
         if ($LASTEXITCODE -ne 0) { throw "Gradle assembleDebug failed." }
     } finally {
         Pop-Location
     }
 }
 
-$mockStoreApk = Join-Path $RepoRoot "apps\mock-play-store\build\outputs\apk\debug\mock-play-store-debug.apk"
+$mockStoreApk = Join-Path $MockStoreDir "build\outputs\apk\debug\mock-play-store-debug.apk"
 $spokeApk = Join-Path $RepoRoot "apps\spoke-chat\build\outputs\apk\debug\spoke-chat-debug.apk"
 $serviceApk = Join-Path $RepoRoot "bindx-service\build\outputs\apk\debug\bindx-service-debug.apk"
 $managerApk = Join-Path $RepoRoot "bindx-ui\build\outputs\apk\debug\bindx-ui-debug.apk"
