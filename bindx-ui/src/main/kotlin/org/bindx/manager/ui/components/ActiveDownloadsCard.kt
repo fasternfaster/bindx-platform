@@ -3,7 +3,10 @@ package org.bindx.manager.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -13,6 +16,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,6 +46,7 @@ fun ActiveDownloadsCard(
     val pausedVisible = pausedDownloads.filter { it.modelId !in activeIds }
     if (activeDownloads.isEmpty() && failedDownloads.isEmpty() && pausedVisible.isEmpty()) return
     var stoppingId by remember { mutableStateOf<String?>(null) }
+    var inspectedFailure by remember { mutableStateOf<DownloadFailure?>(null) }
     val borderColor = when {
         activeDownloads.isNotEmpty() -> Color(0xFF00B0FF)
         pausedVisible.isNotEmpty() -> Color(0xFFFFB74D)
@@ -116,7 +122,11 @@ fun ActiveDownloadsCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { inspectedFailure = failure },
+                    ) {
                         Text(
                             failure.displayName,
                             fontSize = 12.sp,
@@ -125,7 +135,12 @@ fun ActiveDownloadsCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(failure.message, fontSize = 11.sp, color = Color(0xFFFF8A80), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            failure.message,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = Color(0xFFFF8A80),
+                        )
                     }
                     if (onDismissFailed != null) {
                         TextButton(
@@ -151,6 +166,48 @@ fun ActiveDownloadsCard(
                 onStopDownload(stopId, false)
             },
             onDismiss = { stoppingId = null },
+        )
+    }
+    val failureDetail = inspectedFailure
+    if (failureDetail != null) {
+        val clipboard = LocalClipboardManager.current
+        AlertDialog(
+            onDismissRequest = { inspectedFailure = null },
+            containerColor = Color(0xFF151E29),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFFFCDD2),
+            title = {
+                Text(
+                    text = "${failureDetail.displayName} - Download Error",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                )
+            },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    SelectionContainer {
+                        Text(
+                            text = failureDetail.message,
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp,
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString("${failureDetail.displayName}: ${failureDetail.message}"))
+                    },
+                ) {
+                    Text("Copy", color = Color(0xFF4FC3F7))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { inspectedFailure = null }) {
+                    Text("Close", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
         )
     }
 }
