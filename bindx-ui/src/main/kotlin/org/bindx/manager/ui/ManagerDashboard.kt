@@ -643,39 +643,31 @@ fun ManagerDashboard(
 
     var playgroundTelemetry by remember { mutableStateOf(PlaygroundTelemetry()) }
 
-    // Dialogs
-    if (isRecipeMode || (isDownloadMode && recipeSuggestedModel.isNotBlank())) {
-        val wishlistGroups = remember(wishlistPayload) {
-            org.bindx.manager.ui.components.RecipeFulfillmentMatcher.parseWishlistPayload(wishlistPayload)
+    // In-place requirements state (AST-04.2, AST-04.3)
+    val hasActiveRequirements = isRecipeMode || (isDownloadMode && recipeSuggestedModel.isNotBlank())
+    val wishlistGroups = remember(wishlistPayload) {
+        org.bindx.manager.ui.components.RecipeFulfillmentMatcher.parseWishlistPayload(wishlistPayload)
+    }
+    val matchedGroups = remember(wishlistGroups, catalog, installedModelIds, detectedSoc) {
+        if (wishlistGroups.isEmpty()) {
+            emptyList()
+        } else {
+            org.bindx.manager.ui.components.RecipeFulfillmentMatcher.matchGroups(
+                groups = wishlistGroups,
+                catalog = catalog,
+                installedModelIds = installedModelIds,
+                deviceSoc = detectedSoc,
+            )
         }
-        val matchedGroups = remember(wishlistGroups, catalog, installedModelIds, detectedSoc) {
-            if (wishlistGroups.isEmpty()) {
-                emptyList()
-            } else {
-                org.bindx.manager.ui.components.RecipeFulfillmentMatcher.matchGroups(
-                    groups = wishlistGroups,
-                    catalog = catalog,
-                    installedModelIds = installedModelIds,
-                    deviceSoc = detectedSoc,
-                )
-            }
-        }
-        RecipeSetupDialog(
-            callingApp = recipeCallingApp,
-            purpose = recipePurpose,
-            suggestedModelId = recipeSuggestedModel,
-            model = RecipeSetup.match(catalog, recipeSuggestedModel),
-            hasFolder = selectedTreeUri != null,
-            onDismiss = onDismissDownload,
-            onConfirm = { matched ->
-                queuedDownloads[matched.id] = matched
-                requireFolderAndDownload { uri ->
-                    onDownload(matched, uri)
-                    onFulfillComplete()
-                }
-            },
-            matchedGroups = matchedGroups,
-        )
+    }
+    val recommendedRequirementModels = remember(matchedGroups, catalog, recipeSuggestedModel, installedModelIds) {
+        val fromGroups = matchedGroups
+            .flatMap { it.candidates }
+            .filter { !it.isInstalled && it.model.id !in installedModelIds }
+            .map { it.model }
+        val singleMatch = RecipeSetup.match(catalog, recipeSuggestedModel)
+            ?.takeIf { it.id !in installedModelIds }
+        (fromGroups + listOfNotNull(singleMatch)).distinctBy { it.id }
     }
 
     Scaffold(
@@ -763,6 +755,70 @@ fun ManagerDashboard(
                                 contentPadding = PaddingValues(top = 0.dp, bottom = browseBarClearance),
                                 verticalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
+                                if (hasActiveRequirements) {
+                                    item {
+                                        Box(sideGutter) {
+                                            org.bindx.manager.ui.components.RequirementsFulfillmentBanner(
+                                                callingApp = recipeCallingApp,
+                                                matchedGroups = matchedGroups,
+                                                isSearchingHf = catalogBrowse != CatalogBrowse.BINDX,
+                                                onSwitchToHfSearch = {
+                                                    val firstMod = matchedGroups.firstOrNull { g ->
+                                                        g.candidates.none { it.isInstalled }
+                                                    }?.request?.requiredModality?.uppercase()
+                                                    catalogBrowse = when (firstMod) {
+                                                        "STT" -> CatalogBrowse.STT
+                                                        "TTS" -> CatalogBrowse.TTS
+                                                        "VISION", "VIDEO" -> CatalogBrowse.MULTI
+                                                        else -> CatalogBrowse.TEXT
+                                                    }
+                                                    val firstSuggested = matchedGroups
+                                                        .flatMap { it.request.testedModelIds }
+                                                        .firstOrNull()
+                                                        ?: recipeSuggestedModel
+                                                    if (liveQuery.search.isBlank() && firstSuggested.isNotBlank()) {
+                                                        liveDraft = firstSuggested
+                                                        liveQuery = liveQuery.copy(search = firstSuggested)
+                                                    }
+                                                },
+                                                onSwitchToCatalog = { catalogBrowse = CatalogBrowse.BINDX },
+                                                onDismiss = onDismissDownload,
+                                            )
+                                        }
+                                    }
+                                    if (catalogBrowse == CatalogBrowse.BINDX && recommendedRequirementModels.isNotEmpty()) {
+                                        item {
+                                            Text(
+                                                text = "Recommended for ${recipeCallingApp.ifBlank { "this app" }}",
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.sp,
+                                                modifier = sideGutter,
+                                            )
+                                        }
+                                        items(recommendedRequirementModels.size) { idx ->
+                                            val model = recommendedRequirementModels[idx]
+                                            val (dlProgress, dlPaused) = downloadState(model.id)
+                                            Box(sideGutter) {
+                                                ModelCatalogCard(
+                                                    model = model,
+                                                    isFolderSelected = selectedTreeUri != null,
+                                                    deviceSoc = detectedSoc,
+                                                    isInstalled = model.id in installedModelIds,
+                                                    downloadProgress = dlProgress,
+                                                    downloadPaused = dlPaused,
+                                                    onOpenDetails = { openDetailsModel = model },
+                                                    onDownload = { variant ->
+                                                        enqueueVariant(model, variant)
+                                                        onFulfillComplete()
+                                                    },
+                                                    onStopDownload = { pause -> stopDownload(model.id, model.name, pause) },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
                                 if (catalogBrowse == CatalogBrowse.BINDX && showLegend) {
                                     item { Box(sideGutter) { TaxonomyLegendCard() } }
                                 }
