@@ -8,6 +8,8 @@ import org.bindx.core.AiRecipe
 import org.bindx.core.AiRecipeGroup
 import org.bindx.core.Modality
 import org.bindx.core.ModelTier
+import org.bindx.runtime.data.db.AuthorizedAppDao
+import org.bindx.runtime.data.db.PENDING_APPROVAL_CERT_HASH
 import org.bindx.runtime.data.db.RecipeWishlistDao
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -55,5 +57,42 @@ class InstallReferrerSeederTest {
 
         assertFalse(rejected)
         coVerify(exactly = 0) { dao.upsertAll(any()) }
+    }
+
+    @Test
+    fun `seedFromReferrer creates pending-approval AuthorizedApp when authorizedAppDao provided`() = runTest {
+        val dao = mockk<RecipeWishlistDao>(relaxed = true)
+        val appDao = mockk<AuthorizedAppDao>(relaxed = true)
+        coEvery { dao.getAll() } returns emptyList()
+
+        val recipe = AiRecipe(
+            callingAppName = "Spoke Chat",
+            groups = listOf(
+                AiRecipeGroup(
+                    groupId = "chat",
+                    requiredModality = Modality.TEXT_LLM,
+                    minTier = ModelTier.SMALL,
+                ),
+            ),
+        )
+
+        val ok = InstallReferrerSeeder.seedFromReferrer(
+            dao = dao,
+            rawReferrer = recipe.toReferrerQuery(),
+            availableModels = emptyList(),
+            authorizedAppDao = appDao,
+        )
+
+        assertTrue(ok)
+        coVerify(exactly = 1) {
+            appDao.insertOrUpdate(
+                match {
+                    it.packageName == "referrer:Spoke Chat" &&
+                        it.certHash == PENDING_APPROVAL_CERT_HASH &&
+                        it.isBlocked &&
+                        it.allowedModalities == Modality.TEXT_LLM
+                },
+            )
+        }
     }
 }

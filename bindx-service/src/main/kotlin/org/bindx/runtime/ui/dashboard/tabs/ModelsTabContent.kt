@@ -72,6 +72,7 @@ fun ModelsTabContent(
     onOpenManager: () -> Unit = { onDownloadModel(null, null) },
     wishlistItems: List<org.bindx.runtime.data.db.RecipeWishlistEntity> = emptyList(),
     onOpenWishlist: () -> Unit = {},
+    onWishlistAppIconClick: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val foldersToShow = remember(configuredFolderUris) {
@@ -175,6 +176,7 @@ fun ModelsTabContent(
                 org.bindx.runtime.ui.models.RecipeWishlistSummaryCard(
                     items = wishlistItems,
                     onOpenSheet = onOpenWishlist,
+                    onAppIconClick = onWishlistAppIconClick,
                 )
             }
         }

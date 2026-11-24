@@ -8,7 +8,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.bindx.core.AiRecipe
 import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.data.db.AuthorizedApp
+import org.bindx.runtime.data.db.AuthorizedAppDao
 import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.data.db.PENDING_APPROVAL_CERT_HASH
 import org.bindx.runtime.data.db.RecipeWishlistDao
 
 /**
@@ -24,6 +27,7 @@ object InstallReferrerSeeder {
         dao: RecipeWishlistDao,
         rawReferrer: String?,
         availableModels: List<LocalModelEntity>,
+        authorizedAppDao: AuthorizedAppDao? = null,
     ): Boolean {
         val raw = rawReferrer?.trim() ?: return false
         if (raw.isEmpty()) return false
@@ -31,9 +35,19 @@ object InstallReferrerSeeder {
             Log.w(TAG, "Rejected invalid/unsafe install referrer payload")
             return false
         }
+        val packageKey = "referrer:${recipe.callingAppName}"
+        authorizedAppDao?.insertOrUpdate(
+            AuthorizedApp(
+                packageName = packageKey,
+                certHash = PENDING_APPROVAL_CERT_HASH,
+                appName = recipe.callingAppName,
+                allowedModalities = recipe.groups.map { it.requiredModality }.distinct().joinToString(","),
+                isBlocked = true,
+            ),
+        )
         RecipeWishlistManager.registerRecipe(
             dao = dao,
-            packageName = "referrer:${recipe.callingAppName}",
+            packageName = packageKey,
             recipe = recipe,
             availableModels = availableModels,
         )
@@ -44,7 +58,12 @@ object InstallReferrerSeeder {
         if (rawReferrer.isNullOrBlank()) return
         app.appScope.launch(Dispatchers.IO) {
             val models = app.syncIndexedModels()
-            seedFromReferrer(app.database.recipeWishlistDao(), rawReferrer, models)
+            seedFromReferrer(
+                dao = app.database.recipeWishlistDao(),
+                rawReferrer = rawReferrer,
+                availableModels = models,
+                authorizedAppDao = app.database.authorizedAppDao(),
+            )
         }
     }
 
@@ -63,7 +82,12 @@ object InstallReferrerSeeder {
                             if (!referrer.isNullOrBlank()) {
                                 app.appScope.launch(Dispatchers.IO) {
                                     val models = app.syncIndexedModels()
-                                    seedFromReferrer(app.database.recipeWishlistDao(), referrer, models)
+                                    seedFromReferrer(
+                                        dao = app.database.recipeWishlistDao(),
+                                        rawReferrer = referrer,
+                                        availableModels = models,
+                                        authorizedAppDao = app.database.authorizedAppDao(),
+                                    )
                                 }
                             }
                         }

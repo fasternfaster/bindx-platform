@@ -161,6 +161,7 @@ fun HubDashboard(
     var tuneFocus by remember { mutableStateOf<String?>(null) }
     var modelToRename by remember { mutableStateOf<LocalModelEntity?>(null) }
     var selectedAppForPermissions by remember { mutableStateOf<AuthorizedApp?>(null) }
+    var highlightedAppPackage by remember { mutableStateOf<String?>(null) }
     var showStarterGuideDialog by remember { mutableStateOf(false) }
     var showMissingManagerDialog by remember { mutableStateOf(false) }
 
@@ -173,6 +174,16 @@ fun HubDashboard(
     }
 
     val allDisplayApps = apps
+    val approvedPackageSet = remember(apps) {
+        apps.filter { !it.isPendingApproval() && !it.isBlocked }.map { it.packageName }.toSet()
+    }
+    val gatedWishlistItems = remember(wishlistItems, approvedPackageSet, configuredFolderUris) {
+        if (configuredFolderUris.isEmpty()) {
+            emptyList()
+        } else {
+            wishlistItems.filter { it.packageName in approvedPackageSet }
+        }
+    }
 
     val tabs = remember { HubTab.entries.toTypedArray() }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
@@ -486,16 +497,26 @@ fun HubDashboard(
                             onAddFolder = { folderPickerLauncher.launch(null) },
                             onRescan = { rescanModels() },
                             onRemoveFolder = onRemoveFolder,
-                            wishlistItems = wishlistItems,
+                            wishlistItems = gatedWishlistItems,
                             onOpenWishlist = {
                                 wishlistFilterPackage = null
                                 showWishlistDialog = true
+                            },
+                            onWishlistAppIconClick = { pkg ->
+                                highlightedAppPackage = pkg
+                                val appsIdx = tabs.indexOf(HubTab.APPS)
+                                if (appsIdx >= 0) {
+                                    coroutineScope.launch { pagerState.animateScrollToPage(appsIdx) }
+                                }
                             },
                         )
 
                         HubTab.APPS -> AppsTabContent(
                             apps = allDisplayApps,
-                            onManageApp = { selectedAppForPermissions = it },
+                            onManageApp = {
+                                highlightedAppPackage = null
+                                selectedAppForPermissions = it
+                            },
                             onRevokeApp = { target ->
                                 coroutineScope.launch(Dispatchers.IO) {
                                     app.database.authorizedAppDao().revokeApp(target.packageName)
@@ -503,8 +524,28 @@ fun HubDashboard(
                             },
                             wishlistItemsByPackage = wishlistItems.groupBy { it.packageName },
                             onOpenAppWishlist = { target ->
+                                highlightedAppPackage = null
                                 wishlistFilterPackage = target.packageName
                                 showWishlistDialog = true
+                            },
+                            highlightedPackage = highlightedAppPackage,
+                            onApproveApp = { pending ->
+                                coroutineScope.launch(Dispatchers.IO) {
+                                    val resolved = resolveInstalledAppByName(context.packageManager, pending.appName)
+                                    val newPkg = resolved?.first ?: pending.packageName
+                                    val newCert = resolved?.second ?: "APPROVED_REFERRER"
+                                    app.database.authorizedAppDao().revokeApp(pending.packageName)
+                                    app.database.authorizedAppDao().insertOrUpdate(
+                                        pending.copy(
+                                            packageName = newPkg,
+                                            certHash = newCert,
+                                            isBlocked = false,
+                                        ),
+                                    )
+                                    if (newPkg != pending.packageName) {
+                                        app.database.recipeWishlistDao().reassignPackage(pending.packageName, newPkg)
+                                    }
+                                }
                             },
                         )
 
@@ -726,4 +767,27 @@ fun HubDashboard(
             }
         } // Box
     } // CompositionLocalProvider
+}
+
+internal fun resolveInstalledAppByName(
+    packageManager: android.content.pm.PackageManager,
+    appName: String,
+): Pair<String, String>? {
+    val installed = runCatching {
+        @Suppress("DEPRECATION")
+        packageManager.getInstalledPackages(android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+    }.getOrNull() ?: return null
+    val match = installed.firstOrNull { pkgInfo ->
+        val label = pkgInfo.applicationInfo?.loadLabel(packageManager)?.toString()
+        label.equals(appName, ignoreCase = true)
+    } ?: return null
+    @Suppress("DEPRECATION")
+    val sigBytes = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+        match.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+    } else {
+        match.signatures?.firstOrNull()?.toByteArray()
+    } ?: return null
+    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(sigBytes)
+    val certHex = digest.joinToString("") { "%02x".format(it) }
+    return match.packageName to certHex
 }

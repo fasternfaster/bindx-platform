@@ -45,14 +45,24 @@ fun ConnectedAppCard(
     showEmptyModalitiesPlaceholder: Boolean = true,
     wishlistItems: List<org.bindx.runtime.data.db.RecipeWishlistEntity> = emptyList(),
     onOpenWishlist: (() -> Unit)? = null,
+    isHighlighted: Boolean = false,
+    onApproveApp: ((AuthorizedApp) -> Unit)? = null,
 ) {
+    val isPending = appItem.isPendingApproval()
     Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1B232E)),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isHighlighted) Color(0xFF1E2D3D) else Color(0xFF1B232E),
+        ),
         shape = RoundedCornerShape(12.dp),
         border =
             BorderStroke(
-                1.dp,
-                if (appItem.isBlocked) Color(0xFFFF5252) else Color(0xFF2C3847),
+                if (isHighlighted) 2.dp else 1.dp,
+                when {
+                    isHighlighted -> Color(0xFF4FC3F7)
+                    isPending -> Color(0xFFFFB74D)
+                    appItem.isBlocked -> Color(0xFFFF5252)
+                    else -> Color(0xFF2C3847)
+                },
             ),
         modifier =
             modifier
@@ -74,11 +84,23 @@ fun ConnectedAppCard(
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
                             shape = RoundedCornerShape(4.dp),
-                            color = if (appItem.isBlocked) Color(0xFF421D1D) else Color(0xFF1B3828),
+                            color = when {
+                                isPending -> Color(0xFF3E2D12)
+                                appItem.isBlocked -> Color(0xFF421D1D)
+                                else -> Color(0xFF1B3828)
+                            },
                         ) {
                             Text(
-                                text = if (appItem.isBlocked) "Blocked" else "Authorized",
-                                color = if (appItem.isBlocked) Color(0xFFFF8A80) else Color(0xFF00E676),
+                                text = when {
+                                    isPending -> "Pending Approval"
+                                    appItem.isBlocked -> "Blocked"
+                                    else -> "Authorized"
+                                },
+                                color = when {
+                                    isPending -> Color(0xFFFFD54F)
+                                    appItem.isBlocked -> Color(0xFFFF8A80)
+                                    else -> Color(0xFF00E676)
+                                },
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -87,10 +109,21 @@ fun ConnectedAppCard(
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = appItem.packageName,
+                        text = if (isPending) "Waiting for approval" else appItem.packageName,
                         fontSize = 11.sp,
                         color = Color(0xFF90A4AE),
                     )
+                }
+                if (isPending && onApproveApp != null) {
+                    OutlinedButton(
+                        onClick = { onApproveApp(appItem) },
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        border = BorderStroke(1.dp, Color(0xFF00E676).copy(alpha = 0.7f)),
+                    ) {
+                        Text("Approve", fontSize = 12.sp, color = Color(0xFF00E676), fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
                 }
                 OutlinedButton(
                     onClick = { onRevokeApp(appItem) },

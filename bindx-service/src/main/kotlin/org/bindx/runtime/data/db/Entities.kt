@@ -3,6 +3,8 @@ package org.bindx.runtime.data.db
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
+const val PENDING_APPROVAL_CERT_HASH = "PENDING_APPROVAL"
+
 /**
  * Third-party spoke application authorized to bind to BindX.
  */
@@ -37,6 +39,8 @@ data class AuthorizedApp(
 
     /** `0` is no daily cap. */
     fun dailyQuotaLabel(): String = if (dailyTokenQuota <= 0L) "Unlimited" else "$dailyTokenQuota tokens"
+
+    fun isPendingApproval(): Boolean = certHash == PENDING_APPROVAL_CERT_HASH
 }
 
 /**

@@ -2,6 +2,7 @@ package org.bindx.runtime.ui.models
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkAdd
@@ -34,10 +36,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.common.ui.AppIconImage
 import org.bindx.runtime.data.db.RecipeWishlistEntity
 import org.bindx.runtime.data.db.WishlistStatus
 import org.bindx.runtime.service.RecipeWishlistManager
@@ -47,10 +51,12 @@ fun RecipeWishlistSummaryCard(
     items: List<RecipeWishlistEntity>,
     onOpenSheet: () -> Unit,
     modifier: Modifier = Modifier,
+    onAppIconClick: (String) -> Unit = {},
 ) {
     if (items.isEmpty()) return
     val unmetCount = items.count { it.status == WishlistStatus.UNMET || it.status == WishlistStatus.WISHLISTED }
     val metCount = items.count { it.status == WishlistStatus.MET }
+    val requestingApps = items.map { it.packageName }.distinct()
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF1A2533)),
         shape = RoundedCornerShape(12.dp),
@@ -59,42 +65,74 @@ fun RecipeWishlistSummaryCard(
             .fillMaxWidth()
             .clickable(onClick = onOpenSheet),
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Default.Star,
-                contentDescription = null,
-                tint = Color(0xFF64B5F6),
-                modifier = Modifier.size(24.dp),
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Recipe Wishlist (${items.size})",
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    fontSize = 14.sp,
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Star,
+                    contentDescription = null,
+                    tint = Color(0xFF64B5F6),
+                    modifier = Modifier.size(24.dp),
                 )
-                val subtitle = buildList {
-                    if (unmetCount > 0) add("$unmetCount unmet filter${if (unmetCount == 1) "" else "s"}")
-                    if (metCount > 0) add("$metCount recommended")
-                }.joinToString(" • ")
-                if (subtitle.isNotEmpty()) {
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = subtitle,
-                        fontSize = 12.sp,
-                        color = Color(0xFFB0BEC5),
+                        text = "Model Wishlist (${items.size})",
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        fontSize = 14.sp,
                     )
+                    val subtitle = buildList {
+                        if (unmetCount > 0) add("$unmetCount missing requirement${if (unmetCount == 1) "" else "s"}")
+                        if (metCount > 0) add("$metCount recommended")
+                    }.joinToString(" • ")
+                    if (subtitle.isNotEmpty()) {
+                        Text(
+                            text = subtitle,
+                            fontSize = 12.sp,
+                            color = Color(0xFFB0BEC5),
+                        )
+                    }
+                }
+                Text(
+                    text = "View",
+                    fontSize = 12.sp,
+                    color = Color(0xFF64B5F6),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (requestingApps.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Apps:",
+                        fontSize = 11.sp,
+                        color = Color(0xFF90A4AE),
+                    )
+                    for (pkg in requestingApps) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFF121A24),
+                            border = BorderStroke(1.dp, Color(0xFF2C3E55)),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onAppIconClick(pkg) },
+                        ) {
+                            AppIconImage(
+                                packageName = pkg,
+                                modifier = Modifier
+                                    .padding(4.dp)
+                                    .size(24.dp),
+                            )
+                        }
+                    }
                 }
             }
-            Text(
-                text = "View",
-                fontSize = 12.sp,
-                color = Color(0xFF64B5F6),
-                fontWeight = FontWeight.SemiBold,
-            )
         }
     }
 }

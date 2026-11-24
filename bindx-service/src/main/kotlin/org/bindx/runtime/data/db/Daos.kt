@@ -176,4 +176,10 @@ interface RecipeWishlistDao {
         packageName: String,
         groupId: String,
     )
+
+    @Query("UPDATE recipe_wishlist SET packageName = :newPackageName WHERE packageName = :oldPackageName")
+    suspend fun reassignPackage(
+        oldPackageName: String,
+        newPackageName: String,
+    )
 }
