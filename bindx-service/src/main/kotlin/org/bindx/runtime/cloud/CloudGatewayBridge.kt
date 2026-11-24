@@ -201,7 +201,7 @@ open class CloudGatewayBridge(
                         modelId = fileUri,
                         displayName = displayName,
                         modality = modality,
-                        tier = obj.optString("tier", "LARGE"),
+                        tier = obj.optString("tier", ""),
                         contextWindow = contextWindow,
                         fileUriString = fileUri,
                         sizeBytes = 0L,

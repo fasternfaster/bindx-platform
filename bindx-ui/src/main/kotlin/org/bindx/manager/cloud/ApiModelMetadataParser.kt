@@ -43,6 +43,7 @@ data class DiscoveredApiModel(
     val supportsReasoning: Boolean? = null,
     val supportsTopK: Boolean,
     val extraMetadata: Map<String, String> = emptyMap(),
+    val tier: String = "",
 )
 
 /**
@@ -204,6 +205,7 @@ object ApiModelMetadataParser {
                     supportsReasoning = supportsReasoning,
                     supportsTopK = supportsTopK,
                     extraMetadata = extra,
+                    tier = ApiModelTierResolver.inferTierFromModelId(modelId, extra),
                 ),
             )
         }

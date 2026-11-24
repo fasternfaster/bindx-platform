@@ -51,6 +51,7 @@ data class RegisteredApiModel(
     val supportsReasoning: Boolean? = null,
     val supportsTopK: Boolean,
     val extraMetadata: Map<String, String> = emptyMap(),
+    val tier: String = "",
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("endpointId", endpointId)
@@ -63,6 +64,7 @@ data class RegisteredApiModel(
         if (maxOutputTokens != null) put("maxOutputTokens", maxOutputTokens)
         if (supportsReasoning != null) put("supportsReasoning", supportsReasoning)
         put("supportsTopK", supportsTopK)
+        if (tier.isNotBlank()) put("tier", tier)
         val extraJson = JSONObject()
         extraMetadata.forEach { (k, v) -> extraJson.put(k, v) }
         put("extraMetadata", extraJson)
@@ -107,6 +109,9 @@ data class RegisteredApiModel(
                 },
                 supportsTopK = obj.optBoolean("supportsTopK", false),
                 extraMetadata = extra,
+                tier = obj.optString("tier", "").ifBlank {
+                    ApiModelTierResolver.inferTierFromModelId(obj.getString("modelId"), extra)
+                },
             )
         }
     }

@@ -175,7 +175,15 @@ class CloudGatewayService : Service() {
                                 else -> Modality.TEXT_LLM
                             },
                         )
-                        put("tier", "LARGE")
+                        put(
+                            "tier",
+                            m.tier.ifBlank {
+                                org.bindx.manager.cloud.ApiModelTierResolver.inferTierFromModelId(
+                                    m.modelId,
+                                    m.extraMetadata,
+                                )
+                            },
+                        )
                         put("sizeBytes", 0L)
                         put("format", "API")
                         put("isCloud", true)
