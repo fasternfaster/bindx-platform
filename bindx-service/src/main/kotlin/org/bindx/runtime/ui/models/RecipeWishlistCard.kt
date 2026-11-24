@@ -76,8 +76,12 @@ fun RecipeWishlistSummaryCard(
     onAppIconClick: (String) -> Unit = {},
 ) {
     if (items.isEmpty()) return
-    val unmetCount = items.count { it.status == WishlistStatus.UNMET || it.status == WishlistStatus.WISHLISTED }
-    val metCount = items.count { it.status == WishlistStatus.MET }
+    val groupedSummary = items.groupBy {
+        Triple(it.packageName, it.requiredModality.trim().uppercase(), it.minTier.trim().uppercase())
+    }
+    val totalGroups = groupedSummary.size
+    val metCount = groupedSummary.values.count { group -> group.all { it.status == WishlistStatus.MET } }
+    val unmetCount = totalGroups - metCount
     val requestingApps = items.map { it.packageName }.distinct()
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF1A2533)),
@@ -98,7 +102,7 @@ fun RecipeWishlistSummaryCard(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Model Wishlist (${items.size})",
+                        text = "Model Wishlist ($totalGroups)",
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                         fontSize = 14.sp,
@@ -116,7 +120,7 @@ fun RecipeWishlistSummaryCard(
                     }
                 }
                 Text(
-                    text = "View",
+                    text = "Tap to view",
                     fontSize = 12.sp,
                     color = Color(0xFF64B5F6),
                     fontWeight = FontWeight.SemiBold,
@@ -307,8 +311,14 @@ fun RecipeWishlistDialog(
                     byApp.forEach { (pkg, appItems) ->
                         item(key = "app-header-$pkg") {
                             val appName = appItems.firstOrNull()?.callingAppName ?: pkg
-                            val metItems = appItems.filter { it.status == WishlistStatus.MET }
-                            val unmetItems = appItems.filter { it.status != WishlistStatus.MET }
+                            val groupedByCombo = appItems.groupBy {
+                                it.requiredModality.trim().uppercase() to it.minTier.trim().uppercase()
+                            }
+                            val metGroups = groupedByCombo.values.filter { group ->
+                                group.all { it.status == WishlistStatus.MET }
+                            }
+                            val metGroupCount = metGroups.size
+                            val unmetGroupCount = groupedByCombo.size - metGroupCount
 
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 // Requesting app shown ONCE at top of its section
@@ -352,7 +362,7 @@ fun RecipeWishlistDialog(
                                                 fontSize = 15.sp,
                                             )
                                             Text(
-                                                text = "${unmetItems.size} missing • ${metItems.size} met",
+                                                text = "$unmetGroupCount missing • $metGroupCount met",
                                                 color = Color(0xFF90A4AE),
                                                 fontSize = 12.sp,
                                             )
@@ -361,7 +371,7 @@ fun RecipeWishlistDialog(
                                 }
 
                                 // Met requirements summary at the top
-                                if (metItems.isNotEmpty()) {
+                                if (metGroups.isNotEmpty()) {
                                     Surface(
                                         color = Color(0xFF13261E),
                                         shape = RoundedCornerShape(10.dp),
@@ -391,7 +401,8 @@ fun RecipeWishlistDialog(
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                                             ) {
-                                                metItems.forEach { met ->
+                                                metGroups.forEach { group ->
+                                                    val met = group.first()
                                                     Row(
                                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                                         verticalAlignment = Alignment.CenterVertically,
@@ -408,7 +419,6 @@ fun RecipeWishlistDialog(
                                 }
 
                                 // Compact grouped tables by modality + tier combo
-                                val groupedByCombo = appItems.groupBy { it.requiredModality to it.minTier }
                                 groupedByCombo.forEach { (combo, groupItems) ->
                                     val (modality, tier) = combo
                                     val isComboMet = groupItems.all { it.status == WishlistStatus.MET }
