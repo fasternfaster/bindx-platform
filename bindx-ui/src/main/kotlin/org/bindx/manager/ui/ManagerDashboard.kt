@@ -159,25 +159,33 @@ fun ManagerDashboard(
     var liveJob by remember { mutableStateOf<Job?>(null) }
     val liveSearchToken = remember { intArrayOf(0) }
 
-    fun loadLivePage(url: String) {
+    fun loadLivePages(urls: List<String>) {
         val token = ++liveSearchToken[0]
         liveJob?.cancel()
         val repos = catalog.mapNotNull { model -> model.hfRepo.ifBlank { null } }.toSet()
         val ramBytes = deviceRamBytes
         val compatibleOnly = liveQuery.compatibleOnly
+        val sort = liveQuery.sort
+        val ascending = liveQuery.ascending
         val job = coroutineScope.launch {
             isSearchingLive = true
             liveModels = emptyList()
             liveNextUrl = null
             liveOmittedForRam = 0
             try {
-                var pageUrl: String? = url
+                var pendingUrls: List<String>? = urls
                 var skips = 0
                 var fitted = emptyList<CatalogModel>()
                 var nextUrl: String? = null
                 var omitted = 0
-                while (pageUrl != null && isActive && token == liveSearchToken[0]) {
-                    val page = HuggingFaceMarketplace.fetchLivePage(pageUrl, detectedSoc, repos)
+                while (pendingUrls != null && pendingUrls.isNotEmpty() && isActive && token == liveSearchToken[0]) {
+                    val page = HuggingFaceMarketplace.fetchLivePages(
+                        urls = pendingUrls,
+                        deviceSoc = detectedSoc,
+                        verifiedRepos = repos,
+                        sort = sort,
+                        ascending = ascending,
+                    )
                     if (!isActive || token != liveSearchToken[0]) return@launch
                     val slots = arrayOfNulls<CatalogModel>(page.models.size)
                     val kept = HuggingFaceMarketplace.applyDeviceRam(
@@ -193,7 +201,7 @@ fun ManagerDashboard(
                     val hasNext = !page.nextUrl.isNullOrBlank()
                     if (compatibleOnly && HubSearch.skipFilteredPage(page.models.size, kept.size, skips, hasNext)) {
                         skips++
-                        pageUrl = page.nextUrl
+                        pendingUrls = listOfNotNull(page.nextUrl)
                         liveModels = emptyList()
                         continue
                     }
@@ -212,6 +220,8 @@ fun ManagerDashboard(
         }
         liveJob = job
     }
+
+    fun loadLivePage(url: String) = loadLivePages(listOf(url))
 
     // BindX Client connection & Daemon models
     var bindxClient by remember { mutableStateOf<BindXClient?>(null) }
@@ -302,7 +312,7 @@ fun ManagerDashboard(
 
     LaunchedEffect(liveQuery, catalogBrowse) {
         if (catalogBrowse == CatalogBrowse.BINDX) return@LaunchedEffect
-        loadLivePage(HubSearch.pageUrl(liveQuery))
+        loadLivePages(HubSearch.pageUrls(liveQuery))
     }
 
     var folderOffer by remember { mutableStateOf<FolderOffer?>(null) }

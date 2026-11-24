@@ -177,6 +177,57 @@ object HuggingFaceMarketplace {
         LivePage(models, HubSearch.nextUrl(link))
     }
 
+    suspend fun fetchLivePages(
+        urls: List<String>,
+        deviceSoc: String,
+        verifiedRepos: Set<String> = emptySet(),
+        sort: LiveSort = LiveSort.DOWNLOADS,
+        ascending: Boolean = false,
+        fetchPage: suspend (String) -> Pair<String, String?> = { httpGetWithLink(it) },
+    ): LivePage = withContext(Dispatchers.IO) {
+        if (urls.isEmpty()) return@withContext LivePage(emptyList(), null)
+        if (urls.size == 1) {
+            return@withContext fetchLivePage(urls.first(), deviceSoc, verifiedRepos, fetchPage)
+        }
+        val rawPages = coroutineScope {
+            urls.map { url ->
+                async {
+                    try {
+                        fetchPage(url)
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+        val deduped = linkedMapOf<String, HubListItem>()
+        var firstNext: String? = null
+        for ((body, link) in rawPages) {
+            if (firstNext == null) firstNext = HubSearch.nextUrl(link)
+            val parsed = try {
+                HubSearch.parseList(body)
+            } catch (_: Exception) {
+                emptyList()
+            }
+            for (item in parsed) {
+                deduped.putIfAbsent(item.id.lowercase(), item)
+            }
+        }
+        val comparator = when (sort) {
+            LiveSort.LIKES -> compareBy<HubListItem> { it.likes }
+            else -> compareBy<HubListItem> { it.downloads }
+        }
+        val sorted = if (ascending) {
+            deduped.values.sortedWith(comparator)
+        } else {
+            deduped.values.sortedWith(comparator.reversed())
+        }
+        val models = sorted.map { item ->
+            HubSearch.toCatalog(item, deviceSoc, item.id in verifiedRepos)
+        }
+        LivePage(models, firstNext)
+    }
+
     /**
      * Drops a live row this runtime cannot open when [compatibleOnly] is true.
      * The class comes from the GGUF header of the first shard. A header that cannot

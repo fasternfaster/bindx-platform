@@ -17,17 +17,21 @@ class HubSearchTest {
 
     @Test
     fun oneQueryUsesTheSelectedModalityAndFormat() {
-        val text = HubSearch.pageUrl(LiveQuery(search = "qwen"))
-        assertTrue(text.contains("pipeline_tag=text-generation"))
-        assertTrue(text.contains("filter=gguf"))
-        assertTrue(text.contains("search=qwen"))
-        assertTrue(text.contains("sort=downloads"))
-        assertTrue(text.contains("direction=-1"))
-        assertTrue(text.contains("limit=25"))
-        assertTrue(text.contains("full=true"))
+        val textBrowse = HubSearch.pageUrl(LiveQuery(search = ""))
+        assertTrue(textBrowse.contains("pipeline_tag=text-generation"))
+        assertTrue(textBrowse.contains("filter=gguf"))
+        assertTrue(textBrowse.contains("sort=downloads"))
+        assertTrue(textBrowse.contains("direction=-1"))
+        assertTrue(textBrowse.contains("limit=25"))
+        assertTrue(textBrowse.contains("full=true"))
         assertTrue(LiveQuery().compatibleOnly)
-        assertFalse(text.contains("whisper.cpp"))
-        assertFalse(text.contains("image-text-to-text"))
+        assertFalse(textBrowse.contains("whisper.cpp"))
+        assertFalse(textBrowse.contains("image-text-to-text"))
+
+        val textSearch = HubSearch.pageUrl(LiveQuery(search = "qwen"))
+        assertFalse(textSearch.contains("pipeline_tag="))
+        assertTrue(textSearch.contains("filter=gguf"))
+        assertTrue(textSearch.contains("search=qwen"))
 
         val litert = HubSearch.pageUrl(LiveQuery(format = LiveFormat.LITERT))
         assertTrue(litert.contains("pipeline_tag=text-generation"))
@@ -57,6 +61,71 @@ class HubSearchTest {
         assertTrue(url.contains("author=LiquidAI"))
         assertTrue(url.contains("search=LFM3-1.7B-GGUF"))
         assertFalse(url.contains("search=LiquidAI"))
+        assertFalse(url.contains("pipeline_tag="))
+        assertFalse(url.contains("filter="))
+
+        val urls = HubSearch.pageUrls(LiveQuery(search = "litert-community/gemma-4-E2B-it-litert-lm"))
+        assertEquals(2, urls.size)
+        assertEquals("https://huggingface.co/api/models/litert-community/gemma-4-E2B-it-litert-lm", urls[0])
+    }
+
+    @Test
+    fun litertFormatFansOutAcrossHyphenatedAndLegacyTags() {
+        val urls = HubSearch.pageUrls(LiveQuery(format = LiveFormat.LITERT, search = "gemma"))
+        assertEquals(2, urls.size)
+        assertTrue(urls[0].contains("filter=litert-lm"))
+        assertTrue(urls[1].contains("filter=litertlm"))
+        assertFalse(urls[0].contains("pipeline_tag="))
+        assertFalse(urls[1].contains("pipeline_tag="))
+    }
+
+    @Test
+    fun parseListAcceptsSingleRepoJsonWithNullPipelineTag() {
+        val json = """
+            {
+              "id": "litert-community/gemma-4-E2B-it-litert-lm",
+              "downloads": 1234,
+              "likes": 56,
+              "pipeline_tag": null,
+              "tags": ["litert-lm"],
+              "siblings": [{"rfilename": "gemma-4-E2B-it.litertlm"}]
+            }
+        """.trimIndent()
+        val parsed = HubSearch.parseList(json)
+        assertEquals(1, parsed.size)
+        assertEquals("litert-community/gemma-4-E2B-it-litert-lm", parsed[0].id)
+        assertEquals("", parsed[0].pipelineTag)
+        assertEquals(listOf("gemma-4-E2B-it.litertlm"), parsed[0].files)
+    }
+
+    @Test
+    fun mmprojSidecarIsNeverShownAsStandaloneQuantWhenWeightExceedsRam() {
+        val repo = "unsloth/gemma-4-26B-A4B-it-GGUF"
+        val sizes = mapOf(
+            "mmproj-F16.gguf" to 440L * 1024 * 1024,
+            "gemma-4-26B-A4B-it-Q4_K_M.gguf" to 16L * 1024 * 1024 * 1024,
+        )
+        val model = CatalogModel(
+            id = "unsloth-gemma-4-26B",
+            name = "gemma-4-26B",
+            modalityCode = "TEXT_LLM",
+            tier = "",
+            sizeText = "",
+            description = "",
+            hfRepo = repo,
+        )
+        val kept = HubSearch.retainClassified(
+            model = model,
+            sizes = sizes,
+            deviceSoc = soc,
+            ramBytes = twelveGig,
+            includeExcluded = true,
+        ) { path ->
+            if (path.contains("mmproj")) WeightClass(WeightKind.UNKNOWN) else WeightClass(WeightKind.TEXT_MODEL)
+        }
+        assertNotNull(kept)
+        assertTrue(kept!!.variants.none { it.downloadUrl.contains("mmproj", ignoreCase = true) })
+        assertTrue(kept.variants.any { it.downloadUrl.contains("gemma-4-26B", ignoreCase = true) })
     }
 
     @Test

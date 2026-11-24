@@ -56,6 +56,8 @@ internal data class HubListItem(
     val likes: Int,
     val pipelineTag: String,
     val files: List<String> = emptyList(),
+    val tags: List<String> = emptyList(),
+    val modelType: String = "",
 )
 
 data class LivePage(
@@ -103,29 +105,60 @@ internal object HubSearch {
         return query.copy(modality = modality, format = format)
     }
 
-    fun pageUrl(query: LiveQuery): String {
-        // LFM3 Omni and Audio are tagged any-to-any. The Multi tab's LFM3 chip asks for that tag.
-        val pipeline = if (query.format == LiveFormat.LFM3 && query.modality == LiveModality.VISION) {
-            "any-to-any"
-        } else {
-            query.modality.pipelineTag
-        }
-        val params = mutableListOf("pipeline_tag=${encode(pipeline)}")
-        when (query.format) {
-            LiveFormat.GGUF -> params += "filter=gguf"
-            LiveFormat.LITERT -> params += "filter=litertlm"
-            LiveFormat.WHISPER -> params += "filter=${encode("whisper.cpp")}"
-            LiveFormat.SHERPA -> params += "filter=sherpa-onnx"
-            LiveFormat.PIPER -> params += "filter=piper"
-            LiveFormat.LFM3 -> params += "filter=gguf"
-            LiveFormat.ALL -> Unit
-        }
+    fun pageUrls(query: LiveQuery): List<String> {
         val typed = query.search.trim()
+        if (isAuthorRepoQuery(typed)) {
+            return listOf(detailUrl(typed), pageUrl(query))
+        }
+        if (query.format == LiveFormat.LITERT) {
+            return listOf(
+                pageUrl(query, litertFilter = "litert-lm"),
+                pageUrl(query, litertFilter = "litertlm"),
+            )
+        }
+        if (query.modality == LiveModality.VISION && query.format == LiveFormat.GGUF && typed.isEmpty()) {
+            return listOf(
+                pageUrl(query),
+                pageUrl(query, pipelineOverride = "any-to-any"),
+            )
+        }
+        return listOf(pageUrl(query))
+    }
+
+    fun pageUrl(
+        query: LiveQuery,
+        litertFilter: String = "litertlm",
+        pipelineOverride: String? = null,
+    ): String {
+        val typed = query.search.trim()
+        val hasAuthorRepo = isAuthorRepoQuery(typed)
+        val omitPipelineForTextOrMultiSearch = typed.isNotEmpty() &&
+            (query.modality == LiveModality.TEXT || query.modality == LiveModality.VISION)
+        val omitPipeline = hasAuthorRepo ||
+            (pipelineOverride == null && (omitPipelineForTextOrMultiSearch || litertFilter == "litert-lm"))
+
+        val params = mutableListOf<String>()
+        if (!omitPipeline) {
+            // LFM3 Omni and Audio are tagged any-to-any. The Multi tab's LFM3 chip asks for that tag.
+            val pipeline = pipelineOverride ?: if (query.format == LiveFormat.LFM3 && query.modality == LiveModality.VISION) {
+                "any-to-any"
+            } else {
+                query.modality.pipelineTag
+            }
+            params += "pipeline_tag=${encode(pipeline)}"
+        }
+        if (!hasAuthorRepo) {
+            when (query.format) {
+                LiveFormat.GGUF -> params += "filter=gguf"
+                LiveFormat.LITERT -> params += "filter=${encode(litertFilter)}"
+                LiveFormat.WHISPER -> params += "filter=${encode("whisper.cpp")}"
+                LiveFormat.SHERPA -> params += "filter=sherpa-onnx"
+                LiveFormat.PIPER -> params += "filter=piper"
+                LiveFormat.LFM3 -> params += "filter=gguf"
+                LiveFormat.ALL -> Unit
+            }
+        }
         val slashIdx = typed.indexOf('/')
-        val hasAuthorRepo = slashIdx > 0 &&
-            slashIdx < typed.length - 1 &&
-            typed.indexOf('/', slashIdx + 1) < 0 &&
-            !typed.substring(0, slashIdx).any { it.isWhitespace() }
         val searchTerm = if (hasAuthorRepo) {
             params += "author=${encode(typed.substring(0, slashIdx))}"
             typed.substring(slashIdx + 1).trim()
@@ -142,6 +175,14 @@ internal object HubSearch {
         params += "limit=$PAGE_SIZE"
         params += "full=true"
         return "https://huggingface.co/api/models?${params.joinToString("&")}"
+    }
+
+    private fun isAuthorRepoQuery(typed: String): Boolean {
+        val slashIdx = typed.indexOf('/')
+        return slashIdx > 0 &&
+            slashIdx < typed.length - 1 &&
+            typed.indexOf('/', slashIdx + 1) < 0 &&
+            !typed.substring(0, slashIdx).any { it.isWhitespace() }
     }
 
     fun nextUrl(linkHeader: String?): String? {
@@ -164,18 +205,35 @@ internal object HubSearch {
     }
 
     fun parseList(json: String): List<HubListItem> {
-        val array = JSONArray(json)
+        val trimmed = json.trimStart()
+        val array = if (trimmed.startsWith("{")) {
+            JSONArray().apply { put(JSONObject(trimmed)) }
+        } else {
+            JSONArray(json)
+        }
         val items = mutableListOf<HubListItem>()
         for (i in 0 until array.length()) {
             val obj = array.optJSONObject(i) ?: continue
             val id = obj.optString("id")
             if (id.isBlank()) continue
+            val tagsArr = obj.optJSONArray("tags")
+            val tags = buildList {
+                if (tagsArr != null) {
+                    for (t in 0 until tagsArr.length()) {
+                        tagsArr.optString(t).takeIf { it.isNotBlank() }?.let { add(it) }
+                    }
+                }
+            }
+            val modelType = obj.optJSONObject("config")?.optString("model_type").orEmpty()
+            val rawPipeline = obj.optString("pipeline_tag", "").let { if (it == "null") "" else it }
             items += HubListItem(
                 id = id,
                 downloads = obj.optInt("downloads", 0),
                 likes = obj.optInt("likes", 0),
-                pipelineTag = obj.optString("pipeline_tag"),
+                pipelineTag = rawPipeline,
                 files = siblingNames(obj),
+                tags = tags,
+                modelType = modelType,
             )
         }
         return items
@@ -184,7 +242,7 @@ internal object HubSearch {
     fun toCatalog(item: HubListItem, deviceSoc: String, verified: Boolean): CatalogModel {
         val variants = liveVariants(item.id, item.files, deviceSoc)
         val selected = variants.firstOrNull { it.isDefault } ?: variants.firstOrNull()
-        val modality = modalityCode(item.pipelineTag)
+        val modality = classifyModality(item)
         return CatalogModel(
             id = item.id.replace("/", "-"),
             name = item.id.substringAfter('/').replace("-GGUF", "", ignoreCase = true),
@@ -708,8 +766,39 @@ internal object HubSearch {
         return names
     }
 
+    private fun classifyModality(item: HubListItem): String {
+        val tag = item.pipelineTag.trim()
+        if (tag.isNotEmpty()) return modalityCode(tag)
+
+        // Tier 1: File layout from siblings
+        val lowerFiles = item.files.map { it.lowercase() }
+        if (lowerFiles.any { "mmproj" in it || "vision_encoder" in it }) return "MULTIMODAL"
+        if (lowerFiles.any { it.endsWith("tokens.txt") } && lowerFiles.any { "encoder" in it || "joiner" in it }) {
+            return ModalityCompatibility.STT
+        }
+        if (lowerFiles.any { it.endsWith(".onnx.json") || it.contains("voices/") || it.contains("mimi_decoder") }) {
+            return ModalityCompatibility.TTS
+        }
+
+        // Tier 2: config.model_type
+        when (item.modelType.trim().lowercase()) {
+            "whisper", "wav2vec2", "hubert" -> return ModalityCompatibility.STT
+            "vits", "kokoro" -> return ModalityCompatibility.TTS
+            "qwen2_vl", "qwen2_5_vl", "llava", "paligemma", "gemma4", "internvl" -> return "MULTIMODAL"
+        }
+
+        // Tier 3: tags array
+        val lowerTags = item.tags.map { it.lowercase() }.toSet()
+        return when {
+            "any-to-any" in lowerTags || "image-text-to-text" in lowerTags || "audio-text-to-text" in lowerTags -> "MULTIMODAL"
+            "automatic-speech-recognition" in lowerTags -> ModalityCompatibility.STT
+            "text-to-speech" in lowerTags -> ModalityCompatibility.TTS
+            else -> ModalityCompatibility.TEXT
+        }
+    }
+
     private fun modalityCode(pipelineTag: String): String = when (pipelineTag) {
-        "any-to-any", "image-text-to-text" -> "MULTIMODAL"
+        "any-to-any", "image-text-to-text", "audio-text-to-text" -> "MULTIMODAL"
         "automatic-speech-recognition" -> ModalityCompatibility.STT
         "text-to-speech" -> ModalityCompatibility.TTS
         else -> ModalityCompatibility.TEXT
@@ -970,6 +1059,7 @@ internal object HubSearch {
             if (group.any { it in covered }) continue
             val kind = kinds[group.first()] ?: WeightKind.UNKNOWN
             if (kind == WeightKind.OTHER) continue
+            if (kind != WeightKind.TEXT_MODEL && isSidecarGguf(group.first())) continue
             shown += variantFromGroup(repoId, group, sizes)
         }
         return shown

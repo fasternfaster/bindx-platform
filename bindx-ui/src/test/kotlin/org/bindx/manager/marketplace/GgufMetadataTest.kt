@@ -188,7 +188,7 @@ class GgufMetadataTest {
     @Test
     fun aTextWeightAddsTextWithoutAnMmproj() {
         assertEquals(
-            listOf("TEXT_LLM", "VIDEO", "TTS"),
+            listOf("TEXT_LLM", "TTS"),
             GgufMetadata.fileModalities(
                 weightPath = "LFM3-Omni-2B-heretic.i1-Q4_K_M.gguf",
                 header = null,

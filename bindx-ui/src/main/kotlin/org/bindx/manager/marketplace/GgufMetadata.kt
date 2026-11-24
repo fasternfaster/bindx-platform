@@ -75,7 +75,7 @@ internal object GgufMetadata {
             val tags = mutableListOf<String>()
             if (litert.text) tags += "TEXT_LLM"
             if (litert.vision) tags += "VISION"
-            val video = litert.video || (!chatTemplate.isNullOrEmpty() && seesVideo(chatTemplate))
+            val video = litert.video || (litert.vision && !chatTemplate.isNullOrEmpty() && seesVideo(chatTemplate))
             if (video) tags += "VIDEO"
             if (litert.audio) tags += "STT"
             return ordered(tags)
@@ -111,7 +111,7 @@ internal object GgufMetadata {
         val text = weightIsText(weightPath, header, model)
         if (header == null) {
             val tags = fallback.toMutableList()
-            if (templateSaysVideo) tags += "VIDEO"
+            if (templateSaysVideo && "VISION" in fallback) tags += "VIDEO"
             if (text) tags += "TEXT_LLM"
             return ordered(tags)
         }
