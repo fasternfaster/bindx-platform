@@ -66,4 +66,21 @@ class LifecycleLowMemoryTest {
         m.onLowMemoryCallback()
         assertEquals(1, releases)
     }
+
+    @Test
+    fun onMemoryPressureIgnoresBackgroundStartServiceFailure() {
+        val context = mockk<Context>(relaxed = true)
+        every { context.getSystemService(Context.POWER_SERVICE) } returns mockk<PowerManager>(relaxed = true)
+        every { context.startService(any()) } throws IllegalStateException("Not allowed to start service: app is in background")
+        val m = LifecycleManager(
+            context = context,
+            workerKinds = { emptySet() },
+            unloadKind = { releases++ },
+            keepWarm = { KeepWarm.UNTIL_MEMORY_NEEDED },
+            memorySample = { sample },
+        ).apply { setModelLoaded("gemma-4-E2B-it", "TEXT_LLM", "T2") }
+
+        m.onMemoryPressure("onTrimMemory level 80")
+        assertFalse(m.isModelLoaded.get())
+    }
 }

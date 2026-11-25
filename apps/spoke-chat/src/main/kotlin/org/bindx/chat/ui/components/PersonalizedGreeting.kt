@@ -33,6 +33,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.chat.ui.LocalBackdropActive
+import org.bindx.chat.ui.backdropIconShadow
+import org.bindx.chat.ui.backdropSubtleColor
+import org.bindx.chat.ui.backdropTextShadow
 import java.util.Calendar
 
 data class SuggestionChipItem(
@@ -126,6 +130,7 @@ fun PersonalizedGreeting(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val backdropActive = LocalBackdropActive.current
     var currentGreeting by remember(greetingText) { mutableStateOf(greetingText) }
     var menuExpanded by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
@@ -220,8 +225,10 @@ fun PersonalizedGreeting(
                     Icon(
                         Icons.Default.MoreVert,
                         contentDescription = "Greeting Options",
-                        tint = Color(0xFF757575),
-                        modifier = Modifier.size(18.dp),
+                        tint = backdropSubtleColor(backdropActive, Color(0xFF757575), Color(0xFFBDBDBD)),
+                        modifier = Modifier
+                            .size(18.dp)
+                            .backdropIconShadow(backdropActive),
                     )
                 }
                 DropdownMenu(
@@ -272,7 +279,8 @@ fun PersonalizedGreeting(
         Text(
             text = "What would you like to explore privately today?",
             fontSize = 14.sp,
-            color = Color(0xFF9E9E9E),
+            color = backdropSubtleColor(backdropActive, Color(0xFF9E9E9E), Color(0xFFE0E0E0)),
+            style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
             modifier = Modifier.padding(horizontal = 16.dp),
         )
 

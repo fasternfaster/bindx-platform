@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +48,10 @@ import org.bindx.chat.tools.MemoryUndo
 import org.bindx.chat.tools.ToolApproval
 import org.bindx.chat.tools.ToolRound
 import org.bindx.chat.tools.ToolRoundText
+import org.bindx.chat.ui.LocalBackdropActive
+import org.bindx.chat.ui.backdropIconShadow
+import org.bindx.chat.ui.backdropSubtleColor
+import org.bindx.chat.ui.backdropTextShadow
 import org.bindx.runtime.common.stats.TurnPhases
 import org.bindx.runtime.common.ui.InfoTooltipDialog
 import org.bindx.runtime.common.ui.markdown.DefaultSearchSectionHighlight
@@ -190,6 +195,7 @@ internal fun ToolRoundBlock(
     val chip = MemoryUndo.chip(round.memoryUndo)
     val titleText = ToolRoundText.title(round.name, extraToolTitles)
     val summaryText = ToolRoundText.summary(round.name, round.arguments, extraToolTitles)
+    val backdropActive = LocalBackdropActive.current
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         Row(
             modifier = Modifier
@@ -208,8 +214,10 @@ internal fun ToolRoundBlock(
             Icon(
                 imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                 contentDescription = if (expanded) "Hide tool result" else "Show tool result",
-                tint = Color(0xFF90A4AE),
-                modifier = Modifier.width(16.dp),
+                tint = backdropSubtleColor(backdropActive, Color(0xFF90A4AE), Color(0xFFCFD8DC)),
+                modifier = Modifier
+                    .width(16.dp)
+                    .backdropIconShadow(backdropActive),
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
@@ -218,9 +226,10 @@ internal fun ToolRoundBlock(
                 } else {
                     AnnotatedString(titleText)
                 },
-                color = Color(0xFFB0BEC5),
+                color = backdropSubtleColor(backdropActive, Color(0xFFB0BEC5), Color(0xFFE0E0E0)),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
+                style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
@@ -229,10 +238,11 @@ internal fun ToolRoundBlock(
                 } else {
                     AnnotatedString(summaryText)
                 },
-                color = Color(0xFF90A4AE),
+                color = backdropSubtleColor(backdropActive, Color(0xFF90A4AE), Color(0xFFCFD8DC)),
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                 modifier = Modifier.weight(1f),
             )
             if (mark != null) {
@@ -345,7 +355,8 @@ internal fun ToolRoundBlock(
                 Text(
                     text = line,
                     fontSize = 11.sp,
-                    color = Color(0xFF78909C),
+                    color = backdropSubtleColor(backdropActive, Color(0xFF78909C), Color(0xFFCFD8DC)),
+                    style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                     modifier = Modifier.padding(start = 22.dp, top = 2.dp),
                 )
             }
@@ -359,7 +370,8 @@ internal fun ToolRoundBlock(
                     lead = if (round.apiTimings) "TTFT" else "Load",
                 ),
                 fontSize = 11.sp,
-                color = Color(0xFF78909C),
+                color = backdropSubtleColor(backdropActive, Color(0xFF78909C), Color(0xFFCFD8DC)),
+                style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                 modifier = Modifier.padding(start = 22.dp, top = 2.dp),
             )
         }

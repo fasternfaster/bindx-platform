@@ -15,9 +15,9 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun PrivacyDegradationDialog(
-    /** True when Chat TTS uses Hub Piper (on-device). */
+    /** True when Chat TTS uses an on-device BindX TTS/audio model. */
     hasLocalTts: Boolean = false,
-    /** True when Chat STT uses Hub Whisper (on-device). False while SpeechRecognizer. */
+    /** True when Chat STT uses an on-device BindX STT/audio model. False while SpeechRecognizer. */
     hasLocalStt: Boolean = false,
     onAccept: (dontAskAgain: Boolean) -> Unit,
     onUpgradeInHub: () -> Unit,
@@ -32,7 +32,7 @@ fun PrivacyDegradationDialog(
             "Voice recognition and speech synthesis will use your device's built-in platform speech engines."
 
         platformStt && !platformTts ->
-            "Speech recognition will use Android system dictation (platform STT). Neural TTS remains on-device via BindX."
+            "Speech recognition will use Android system dictation (platform STT). Local speech synthesis remains on-device via BindX."
 
         else ->
             "Speech synthesis will fall back to your device's built-in platform TTS engine."
@@ -40,10 +40,10 @@ fun PrivacyDegradationDialog(
 
     val detail = when {
         platformStt && platformTts ->
-            "⚠️ Privacy Notice: Built-in system providers may transmit your voice and transcripts to external cloud servers (Google or Samsung) for recognition and synthesis.\n\nInstalling / enabling Hub neural STT and TTS keeps audio on-device. Chat uses Hub Whisper when it is installed; this notice appears only for the platform engines Chat is actually using."
+            "⚠️ Privacy Notice: Built-in system providers may transmit your voice and transcripts to external cloud servers (Google or Samsung) for recognition and synthesis.\n\nInstalling and enabling on-device BindX speech models keeps audio on-device. This notice appears only for the platform engines Spoke Chat is actually using."
 
         platformStt && !platformTts ->
-            "⚠️ Privacy Notice: Android SpeechRecognizer / system dictation may leave the device (Google or Samsung cloud). Piper TTS stays local.\n\nThis notice appears only when Chat is not routing recognition through Hub Whisper."
+            "⚠️ Privacy Notice: Android SpeechRecognizer / system dictation may leave the device (Google or Samsung cloud). Your on-device BindX speech output stays local.\n\nThis notice appears only when Spoke Chat is not routing recognition through a local BindX speech model."
 
         else ->
             "⚠️ Privacy Notice: Built-in system TTS providers may transmit text to external cloud servers (Google or Samsung) for synthesis."

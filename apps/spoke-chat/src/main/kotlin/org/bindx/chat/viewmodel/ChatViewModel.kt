@@ -370,6 +370,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private var modalityPipelineOpen = false
     private var preloadDeferred = false
+    private var inForeground = false
 
     /**
      * The modality pipeline is the model picker. While it is open, a selection is saved and
@@ -397,7 +398,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val steps = ModelPreload.plan(text, auto, ttsId)
         if (steps.isEmpty()) return
         val key = ModelPreload.key(steps, auto)
-        when (gatePreload(modalityPipelineOpen, modelPreload.covers(key))) {
+        when (gatePreload(modalityPipelineOpen, modelPreload.covers(key), inForeground = inForeground)) {
             PreloadGate.DeferCancel -> {
                 modelPreload.cancel()
                 preloadDeferred = true
@@ -844,9 +845,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onResume() {
+        inForeground = true
         hubCoordinator.onResume()
         syncExposedHubState()
         voiceCoordinator.resumeAfterCapture()
+        if (preloadDeferred && !modalityPipelineOpen) {
+            preloadDeferred = false
+            scheduleModelPreload(force = true)
+        }
     }
 
     fun onPause() {
@@ -856,6 +862,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onStop() {
+        inForeground = false
+        modelPreload.cancel()
         voiceCoordinator.onStop()
         voicePlaybackCoordinator.stop()
         ttsPlayingNodeId = null

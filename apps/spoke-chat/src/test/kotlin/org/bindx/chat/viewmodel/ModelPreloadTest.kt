@@ -84,4 +84,11 @@ class ModelPreloadTest {
         assertEquals(PreloadGate.Start, gatePreload(pipelineOpen = false, covered = false))
         assertEquals(PreloadGate.Start, gatePreload(pipelineOpen = false, covered = true))
     }
+
+    @Test
+    fun backgroundStateDefersAndCancelsPreload() {
+        assertEquals(PreloadGate.DeferCancel, gatePreload(pipelineOpen = false, covered = false, inForeground = false))
+        assertEquals(PreloadGate.DeferCancel, gatePreload(pipelineOpen = false, covered = true, inForeground = false))
+        assertEquals(PreloadGate.DeferCancel, gatePreload(pipelineOpen = true, covered = true, inForeground = false))
+    }
 }

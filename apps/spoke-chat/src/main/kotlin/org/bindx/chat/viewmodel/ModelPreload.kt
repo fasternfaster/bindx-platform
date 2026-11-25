@@ -48,7 +48,12 @@ internal enum class PreloadGate {
     Keep,
 }
 
-internal fun gatePreload(pipelineOpen: Boolean, covered: Boolean): PreloadGate = when {
+internal fun gatePreload(
+    pipelineOpen: Boolean,
+    covered: Boolean,
+    inForeground: Boolean = true,
+): PreloadGate = when {
+    !inForeground -> PreloadGate.DeferCancel
     !pipelineOpen -> PreloadGate.Start
     covered -> PreloadGate.Keep
     else -> PreloadGate.DeferCancel

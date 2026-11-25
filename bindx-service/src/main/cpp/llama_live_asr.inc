@@ -97,12 +97,39 @@ std::vector<llama_token> live_asr_open_prompt(const std::string& system_line) {
     const std::string tpl = named != nullptr ? named : "";
     const bool already_rendered = tpl.find("<|im_start|>") != std::string::npos && tpl.find("{%") == std::string::npos;
     const std::string line = system_line.empty() ? std::string(k_live_asr_system_line) : system_line;
-    const std::string turn = already_rendered
-                                 ? tpl
-                                 : std::string("<|im_start|>system\n") + line +
-                                       "<|im_end|>\n<|im_start|>assistant\n";
-    __android_log_print(ANDROID_LOG_INFO, TAG, "LIVE_ASR_PROMPT source=%s chars=%zu",
-                        already_rendered ? "pack-template" : "runtime-turn", turn.size());
+    const char* source = "runtime-turn";
+    std::string turn;
+    if (already_rendered) {
+        turn = tpl;
+        source = "pack-template";
+    } else if (g_active.templates != nullptr) {
+        try {
+            common_chat_templates_inputs inputs;
+            common_chat_msg msg;
+            msg.role = "system";
+            msg.content = line;
+            inputs.messages.push_back(std::move(msg));
+            inputs.add_generation_prompt = true;
+            inputs.use_jinja = true;
+            inputs.enable_thinking = false;
+            inputs.reasoning_format = COMMON_REASONING_FORMAT_AUTO;
+            inputs.now = std::chrono::system_clock::now();
+            turn = common_chat_templates_apply(g_active.templates.get(), inputs).prompt.str();
+            if (!turn.empty()) {
+                source = "chat-template-nothink";
+            }
+        } catch (const std::exception& e) {
+            __android_log_print(ANDROID_LOG_WARN, TAG, "LIVE_ASR_PROMPT template failed: %s", e.what());
+            turn.clear();
+        }
+    }
+    if (turn.empty()) {
+        turn = std::string("<|im_start|>system\n") + line + "<|im_end|>\n<|im_start|>assistant\n";
+        if (g_active.template_owns_thinking_off) {
+            turn += "<think></think>\n";
+        }
+    }
+    __android_log_print(ANDROID_LOG_INFO, TAG, "LIVE_ASR_PROMPT source=%s chars=%zu", source, turn.size());
 
     std::vector<llama_token> tokens(turn.size() + 64);
     const int32_t n = llama_tokenize(g_active.vocab, turn.c_str(), (int32_t) turn.size(), tokens.data(),
@@ -146,7 +173,10 @@ void live_asr_append(llama_token id, std::string& utf8) {
         return;
     }
     std::string piece = common_token_to_piece(g_active.vocab, id, /* special */ true);
-    if (piece.empty() || piece.find("<|") != std::string::npos) {
+    if (piece.empty() ||
+        piece.find("<|") != std::string::npos ||
+        piece.find("<think") != std::string::npos ||
+        piece.find("</think>") != std::string::npos) {
         return;
     }
     utf8.append(piece);

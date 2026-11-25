@@ -275,13 +275,13 @@ fun ChatScreen(
                     .fillMaxSize()
                     .background(Color.Black),
             ) {
+                val activeGeneratingNode = viewModel.displayMessages.lastOrNull { it.node.isGenerating }?.node
+                val activeBackdrop = chatBackdrop(
+                    isPreparing = isTurnPreparing(viewModel.isGenerating, activeGeneratingNode),
+                    animationsEnabled = viewModel.backgroundAnimations,
+                )
                 ChatBackdropLayer(
-                    backdrop = chatBackdrop(
-                        isGenerating = viewModel.isGenerating,
-                        voiceOverlay = viewModel.showVoiceOverlay,
-                        composerText = viewModel.composerText,
-                        animationsEnabled = viewModel.backgroundAnimations,
-                    ),
+                    backdrop = activeBackdrop,
                     modifier = Modifier.matchParentSize(),
                 )
                 val parkingSlots = rememberSpokeParkingSlots(
@@ -291,6 +291,9 @@ fun ChatScreen(
                     coupled = viewModel.coupledModalities,
                     webApi = viewModel.effectiveWebApiModalities,
                 )
+                CompositionLocalProvider(
+                    LocalBackdropActive provides (activeBackdrop != ChatBackdrop.Black),
+                ) {
                 Scaffold(
                     modifier = modifier,
                     topBar = {
@@ -1220,6 +1223,7 @@ fun ChatScreen(
                         onPruneChildren = { nodeId -> viewModel.pruneTreeChildren(nodeId) },
                         onDeleteBranch = { nodeId -> viewModel.deleteTreeBranch(nodeId) },
                     )
+                }
                 }
             }
         }

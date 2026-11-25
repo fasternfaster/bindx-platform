@@ -2,16 +2,57 @@ package org.bindx.chat.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+
+internal const val BACKDROP_SCRIM_ALPHA = 0.50f
+
+internal val LocalBackdropActive = compositionLocalOf { false }
+
+internal val BackdropTextShadow = Shadow(
+    color = Color.Black.copy(alpha = 0.9f),
+    offset = Offset(0f, 1.5f),
+    blurRadius = 6f,
+)
+
+internal fun backdropSubtleColor(active: Boolean, base: Color, lifted: Color): Color =
+    if (active) lifted else base
+
+internal fun backdropFaintAlpha(active: Boolean, base: Float = 0.45f, lifted: Float = 0.90f): Float =
+    if (active) lifted else base
+
+internal fun backdropTextShadow(active: Boolean): Shadow? =
+    if (active) BackdropTextShadow else null
+
+internal fun Modifier.backdropIconShadow(active: Boolean): Modifier =
+    if (active) {
+        this.drawBehind {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent),
+                    center = center,
+                    radius = size.maxDimension * 0.75f,
+                ),
+            )
+        }
+    } else {
+        this
+    }
 
 internal enum class ChatBackdrop {
     Black,
@@ -20,14 +61,11 @@ internal enum class ChatBackdrop {
 }
 
 internal fun chatBackdrop(
-    isGenerating: Boolean,
-    voiceOverlay: Boolean,
-    composerText: String,
+    isPreparing: Boolean,
     animationsEnabled: Boolean = true,
 ): ChatBackdrop {
     if (!animationsEnabled) return ChatBackdrop.Black
-    if (AuroraVisibility.show(isGenerating, voiceOverlay)) return ChatBackdrop.Aurora
-    if (composerText.isNotBlank()) return ChatBackdrop.Prism
+    if (AuroraVisibility.show(isPreparing)) return ChatBackdrop.Aurora
     return ChatBackdrop.Black
 }
 
@@ -67,6 +105,11 @@ internal fun ChatBackdropLayer(
                 ChatBackdrop.Prism -> PrismBackground(Modifier.fillMaxSize())
                 ChatBackdrop.Black -> Unit
             }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = BACKDROP_SCRIM_ALPHA)),
+            )
         }
     }
 }

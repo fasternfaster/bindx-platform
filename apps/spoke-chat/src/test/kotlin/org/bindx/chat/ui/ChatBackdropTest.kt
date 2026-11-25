@@ -6,46 +6,18 @@ import org.junit.Test
 
 class ChatBackdropTest {
     @Test
-    fun emptyComposerIsBlack() {
+    fun idleAndTypingStayBlack() {
         assertEquals(
             ChatBackdrop.Black,
-            chatBackdrop(isGenerating = false, voiceOverlay = false, composerText = "  "),
+            chatBackdrop(isPreparing = false),
         )
     }
 
     @Test
-    fun typingShowsPrism() {
-        assertEquals(
-            ChatBackdrop.Prism,
-            chatBackdrop(isGenerating = false, voiceOverlay = false, composerText = "Hello"),
-        )
-        assertEquals(
-            ChatBackdrop.Prism,
-            chatBackdrop(isGenerating = false, voiceOverlay = false, composerText = "/image a cat"),
-        )
-    }
-
-    @Test
-    fun generationShowsAuroraImmediately() {
+    fun preparingShowsAuroraImmediately() {
         assertEquals(
             ChatBackdrop.Aurora,
-            chatBackdrop(isGenerating = true, voiceOverlay = false, composerText = ""),
-        )
-        assertEquals(
-            ChatBackdrop.Aurora,
-            chatBackdrop(isGenerating = true, voiceOverlay = false, composerText = "next"),
-        )
-    }
-
-    @Test
-    fun liveVoiceUsesAurora() {
-        assertEquals(
-            ChatBackdrop.Aurora,
-            chatBackdrop(isGenerating = false, voiceOverlay = true, composerText = ""),
-        )
-        assertEquals(
-            ChatBackdrop.Aurora,
-            chatBackdrop(isGenerating = false, voiceOverlay = true, composerText = "hello"),
+            chatBackdrop(isPreparing = true),
         )
     }
 
@@ -54,9 +26,7 @@ class ChatBackdropTest {
         assertEquals(
             ChatBackdrop.Black,
             chatBackdrop(
-                isGenerating = true,
-                voiceOverlay = true,
-                composerText = "Hello",
+                isPreparing = true,
                 animationsEnabled = false,
             ),
         )

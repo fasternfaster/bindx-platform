@@ -20,6 +20,20 @@ internal data class Lfm3Voice(val gender: String, val locale: String) {
 
         val DEFAULT = Lfm3Voice("female", "en")
 
+        /** Picker-friendly voice labels accepted by [parse] for LFM3-Audio / LFM3-Omni models. */
+        val PICKER_LABELS: List<String> = listOf(
+            "Female (US)", "Male (US)",
+            "Female (UK)", "Male (UK)",
+            "Female (DE)", "Male (DE)",
+            "Female (ES)", "Male (ES)",
+            "Female (FR)", "Male (FR)",
+            "Female (IT)", "Male (IT)",
+            "Female (JA)", "Male (JA)",
+            "Female (KO)", "Male (KO)",
+            "Female (PT)", "Male (PT)",
+            "Female (ZH)", "Male (ZH)",
+        )
+
         /** Accepts "female", "male@de", and picker labels such as "Female (US)", "Male (DE)", "Female (UK)". */
         fun parse(raw: String?): Lfm3Voice {
             val text = raw?.trim().orEmpty().lowercase()

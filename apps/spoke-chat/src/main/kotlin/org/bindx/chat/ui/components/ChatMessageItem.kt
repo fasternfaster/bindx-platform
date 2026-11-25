@@ -46,6 +46,11 @@ import org.bindx.chat.data.SearchMatchKind
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolRoundText
 import org.bindx.chat.engine.ConversationEngine
+import org.bindx.chat.ui.LocalBackdropActive
+import org.bindx.chat.ui.backdropFaintAlpha
+import org.bindx.chat.ui.backdropIconShadow
+import org.bindx.chat.ui.backdropSubtleColor
+import org.bindx.chat.ui.backdropTextShadow
 import org.bindx.chat.ui.statuschrome.ParkingModality
 import org.bindx.chat.ui.components.mermaid.LocalMermaidErrorSink
 import org.bindx.runtime.common.stats.TurnPhases
@@ -94,6 +99,7 @@ fun ChatMessageItem(
     }
     val isUser = node.sender == "USER"
     val context = LocalContext.current
+    val backdropActive = LocalBackdropActive.current
     val itemBringIntoView = remember(node.id) { BringIntoViewRequester() }
     var innerScrolledNonce by remember(node.id) { mutableStateOf<Long?>(null) }
 
@@ -263,7 +269,8 @@ fun ChatMessageItem(
                 Text(
                     text = prefillLine,
                     fontSize = 11.sp,
-                    color = Color(0xFF78909C),
+                    color = backdropSubtleColor(backdropActive, Color(0xFF78909C), Color(0xFFCFD8DC)),
+                    style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                     modifier = Modifier.padding(top = 2.dp, end = 4.dp),
                 )
             }
@@ -289,8 +296,10 @@ fun ChatMessageItem(
                         Icon(
                             Icons.Default.Edit,
                             contentDescription = "Edit Prompt to Branch",
-                            tint = Color(0xFF9E9E9E),
-                            modifier = Modifier.size(14.dp),
+                            tint = backdropSubtleColor(backdropActive, Color(0xFF9E9E9E), Color(0xFFE0E0E0)),
+                            modifier = Modifier
+                                .size(14.dp)
+                                .backdropIconShadow(backdropActive),
                         )
                     }
                 }
@@ -387,7 +396,8 @@ fun ChatMessageItem(
                             text = cleanRoute,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color(0xFF90A4AE),
+                            color = backdropSubtleColor(backdropActive, Color(0xFF90A4AE), Color(0xFFCFD8DC)),
+                            style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = isAnchor),
@@ -520,10 +530,11 @@ fun ChatMessageItem(
                         nextProgress.lines.forEach { line ->
                             Text(
                                 text = line,
-                                color = Color(0xFFB0BEC5),
+                                color = backdropSubtleColor(backdropActive, Color(0xFFB0BEC5), Color(0xFFE0E0E0)),
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                                 modifier = Modifier.padding(start = 20.dp, top = 2.dp),
                             )
                         }
@@ -717,8 +728,9 @@ fun ChatMessageItem(
                                 Text(
                                     text = metricsText,
                                     fontSize = 11.sp,
-                                    color = Color(0xFF78909C),
+                                    color = backdropSubtleColor(backdropActive, Color(0xFF78909C), Color(0xFFCFD8DC)),
                                     fontWeight = FontWeight.Normal,
+                                    style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                                 )
                             }
                         }
@@ -734,7 +746,8 @@ fun ChatMessageItem(
                         Text(
                             text = continuationRead,
                             fontSize = 11.sp,
-                            color = Color(0xFF78909C),
+                            color = backdropSubtleColor(backdropActive, Color(0xFF78909C), Color(0xFFCFD8DC)),
+                            style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                             modifier = Modifier.padding(top = 4.dp, start = 2.dp),
                         )
                     }
@@ -787,9 +800,10 @@ fun ChatMessageItem(
                                 Text(
                                     text = emptyRowLabel,
                                     fontSize = 11.sp,
-                                    color = Color(0xFF78909C),
+                                    color = backdropSubtleColor(backdropActive, Color(0xFF78909C), Color(0xFFCFD8DC)),
                                     fontWeight = FontWeight.Normal,
                                     maxLines = 1,
+                                    style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                                 )
                             }
                         }
@@ -800,7 +814,8 @@ fun ChatMessageItem(
                         Text(
                             text = workedLabel,
                             fontSize = 11.sp,
-                            color = Color(0xFF78909C),
+                            color = backdropSubtleColor(backdropActive, Color(0xFF78909C), Color(0xFFCFD8DC)),
+                            style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                             modifier = Modifier.padding(top = 4.dp, start = 2.dp),
                         )
                     }
@@ -844,7 +859,14 @@ fun ChatMessageItem(
                                     },
                                     modifier = Modifier.size(28.dp),
                                 ) {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = Color(0xFF9E9E9E), modifier = Modifier.size(15.dp))
+                                    Icon(
+                                        Icons.Default.ContentCopy,
+                                        contentDescription = "Copy",
+                                        tint = backdropSubtleColor(backdropActive, Color(0xFF9E9E9E), Color(0xFFE0E0E0)),
+                                        modifier = Modifier
+                                            .size(15.dp)
+                                            .backdropIconShadow(backdropActive),
+                                    )
                                 }
                             }
 
@@ -856,7 +878,7 @@ fun ChatMessageItem(
                                 val speakTint = if (isThisPlayback && ttsPlaybackState != TtsPlaybackState.IDLE) {
                                     Color(0xFF29B6F6)
                                 } else {
-                                    Color(0xFF9E9E9E)
+                                    backdropSubtleColor(backdropActive, Color(0xFF9E9E9E), Color(0xFFE0E0E0))
                                 }
                                 Box(
                                     modifier = Modifier
@@ -878,21 +900,27 @@ fun ChatMessageItem(
                                             Icons.Default.Pause,
                                             contentDescription = "Pause playback",
                                             tint = speakTint,
-                                            modifier = Modifier.size(16.dp),
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .backdropIconShadow(backdropActive),
                                         )
 
                                         isPausedThis -> Icon(
                                             Icons.Default.PlayArrow,
                                             contentDescription = "Resume playback",
                                             tint = speakTint,
-                                            modifier = Modifier.size(16.dp),
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .backdropIconShadow(backdropActive),
                                         )
 
                                         else -> Icon(
                                             Icons.AutoMirrored.Filled.VolumeUp,
                                             contentDescription = "Read aloud",
                                             tint = speakTint,
-                                            modifier = Modifier.size(16.dp),
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .backdropIconShadow(backdropActive),
                                         )
                                     }
                                 }
@@ -906,7 +934,9 @@ fun ChatMessageItem(
                                             Icons.Default.Replay,
                                             contentDescription = "Restart from beginning",
                                             tint = speakTint,
-                                            modifier = Modifier.size(16.dp),
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .backdropIconShadow(backdropActive),
                                         )
                                     }
                                 }
@@ -927,7 +957,14 @@ fun ChatMessageItem(
                                     onClick = { onRetry(node.id) },
                                     modifier = Modifier.size(28.dp),
                                 ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = "Retry", tint = Color(0xFF9E9E9E), modifier = Modifier.size(16.dp))
+                                    Icon(
+                                        Icons.Default.Refresh,
+                                        contentDescription = "Retry",
+                                        tint = backdropSubtleColor(backdropActive, Color(0xFF9E9E9E), Color(0xFFE0E0E0)),
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .backdropIconShadow(backdropActive),
+                                    )
                                 }
                             }
                         }
@@ -1038,6 +1075,7 @@ private fun CollapsedThoughtRow(
     stillThinking: Boolean,
     onClick: () -> Unit,
 ) {
+    val backdropActive = LocalBackdropActive.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1049,7 +1087,9 @@ private fun CollapsedThoughtRow(
             Icons.Default.ExpandMore,
             contentDescription = "Show thinking",
             tint = Color(0xFFB388FF),
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier
+                .size(16.dp)
+                .backdropIconShadow(backdropActive),
         )
         if (stillThinking) {
             Spacer(modifier = Modifier.width(6.dp))
@@ -1062,10 +1102,11 @@ private fun CollapsedThoughtRow(
         Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = label,
-            color = Color(0xFFD1C4E9),
+            color = backdropSubtleColor(backdropActive, Color(0xFFD1C4E9), Color(0xFFEDE7F6)),
             fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
             modifier = Modifier.weight(1f),
         )
     }
@@ -1079,32 +1120,38 @@ private fun FaintChevronRow(
     trailing: String? = null,
     expanded: Boolean = false,
 ) {
+    val backdropActive = LocalBackdropActive.current
+    val contentAlpha = backdropFaintAlpha(backdropActive, 0.45f, 0.90f)
+    val contentColor = backdropSubtleColor(backdropActive, Color(0xFF90A4AE), Color(0xFFCFD8DC)).copy(alpha = contentAlpha)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 2.dp)
-            .alpha(0.45f),
+            .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
             contentDescription = contentDescription,
-            tint = Color(0xFF90A4AE),
-            modifier = Modifier.size(14.dp),
+            tint = contentColor,
+            modifier = Modifier
+                .size(14.dp)
+                .backdropIconShadow(backdropActive),
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = label,
             fontSize = 11.sp,
-            color = Color(0xFF90A4AE),
+            color = contentColor,
+            style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
         )
         if (trailing != null) {
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = trailing,
                 fontSize = 11.sp,
-                color = Color(0xFF90A4AE),
+                color = contentColor,
+                style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
             )
         }
     }
@@ -1119,6 +1166,7 @@ private fun BranchSwitcher(
     modifier: Modifier = Modifier,
 ) {
     if (branchTotal <= 1) return
+    val backdropActive = LocalBackdropActive.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier,
@@ -1135,15 +1183,22 @@ private fun BranchSwitcher(
             Icon(
                 Icons.Default.ChevronLeft,
                 contentDescription = "Previous Branch",
-                tint = if (branchIndex > 1) Color(0xFFB0BEC5) else Color(0xFF555555),
-                modifier = Modifier.size(16.dp),
+                tint = if (branchIndex > 1) {
+                    backdropSubtleColor(backdropActive, Color(0xFFB0BEC5), Color(0xFFE0E0E0))
+                } else {
+                    backdropSubtleColor(backdropActive, Color(0xFF555555), Color(0xFF90A4AE))
+                },
+                modifier = Modifier
+                    .size(16.dp)
+                    .backdropIconShadow(backdropActive),
             )
         }
 
         Text(
             text = "$branchIndex/$branchTotal",
             fontSize = 11.sp,
-            color = Color(0xFF9E9E9E),
+            color = backdropSubtleColor(backdropActive, Color(0xFF9E9E9E), Color(0xFFE0E0E0)),
+            style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
         )
 
         IconButton(
@@ -1158,8 +1213,14 @@ private fun BranchSwitcher(
             Icon(
                 Icons.Default.ChevronRight,
                 contentDescription = "Next Branch",
-                tint = if (branchIndex < branchTotal) Color(0xFFB0BEC5) else Color(0xFF555555),
-                modifier = Modifier.size(16.dp),
+                tint = if (branchIndex < branchTotal) {
+                    backdropSubtleColor(backdropActive, Color(0xFFB0BEC5), Color(0xFFE0E0E0))
+                } else {
+                    backdropSubtleColor(backdropActive, Color(0xFF555555), Color(0xFF90A4AE))
+                },
+                modifier = Modifier
+                    .size(16.dp)
+                    .backdropIconShadow(backdropActive),
             )
         }
     }

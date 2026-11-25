@@ -403,11 +403,15 @@ class LifecycleManager(
             wakeLock?.release()
             telemetryLogger.logWakeLockRelease("bindx:inference_lifecycle", loadedModelId, heldDuration)
         }
-        context.startService(
-            Intent(context, BindXService::class.java).apply {
-                action = BindXService.ACTION_DROP_FOREGROUND
-            },
-        )
+        try {
+            context.startService(
+                Intent(context, BindXService::class.java).apply {
+                    action = BindXService.ACTION_DROP_FOREGROUND
+                },
+            )
+        } catch (e: IllegalStateException) {
+            Log.d(TAG, "dropForeground skipped (app in background): ${e.message}")
+        }
     }
 
     fun setModelLoaded(
