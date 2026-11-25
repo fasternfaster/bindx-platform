@@ -30,8 +30,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -46,17 +48,41 @@ import org.bindx.chat.tools.ToolApproval
 import org.bindx.chat.tools.ToolRound
 import org.bindx.chat.tools.ToolRoundText
 import org.bindx.runtime.common.stats.TurnPhases
+import org.bindx.runtime.common.ui.InfoTooltipDialog
 import org.bindx.runtime.common.ui.markdown.DefaultSearchSectionHighlight
 import org.bindx.runtime.common.ui.markdown.SearchHighlight
 
+internal fun webLeftBadgeInfoText(
+    isCloudTurn: Boolean,
+    webToolLabels: List<String>,
+): String {
+    val base = if (webToolLabels.isNotEmpty()) {
+        "This reply ran a tool that accessed the network off your device (${webToolLabels.joinToString(", ")})."
+    } else {
+        "This reply ran a web or remote MCP tool that accessed the network off your device."
+    }
+    return if (isCloudTurn) {
+        "$base\n\nThe ☁️ icon on the model name means the model itself runs via Web API; this Web badge specifically marks that a network tool was called during the turn."
+    } else {
+        base
+    }
+}
+
 /** Amber mark on a reply that called a tool which leaves the phone. */
 @Composable
-internal fun WebLeftChip() {
+internal fun WebLeftChip(
+    isCloudTurn: Boolean = false,
+    webToolLabels: List<String> = emptyList(),
+) {
+    var showInfo by remember { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(4.dp),
         color = Color(0xFF3E2714),
         border = BorderStroke(0.5.dp, Color(0xFFFF9800)),
-        modifier = Modifier.semantics { contentDescription = "This reply left the phone" },
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .clickable(role = Role.Button) { showInfo = true }
+            .semantics { contentDescription = "This reply left the phone. Tap for details." },
     ) {
         Text(
             text = "Web",
@@ -64,6 +90,13 @@ internal fun WebLeftChip() {
             fontWeight = FontWeight.Bold,
             color = Color(0xFFFFB74D),
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+        )
+    }
+    if (showInfo) {
+        InfoTooltipDialog(
+            title = "Web tool used",
+            infoText = webLeftBadgeInfoText(isCloudTurn, webToolLabels),
+            onDismiss = { showInfo = false },
         )
     }
 }

@@ -44,6 +44,7 @@ import org.bindx.chat.data.MessageNode
 import org.bindx.chat.data.SearchHitFocus
 import org.bindx.chat.data.SearchMatchKind
 import org.bindx.chat.tools.SpokeTools
+import org.bindx.chat.tools.ToolRoundText
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.ui.statuschrome.ParkingModality
 import org.bindx.chat.ui.components.mermaid.LocalMermaidErrorSink
@@ -393,7 +394,15 @@ fun ChatMessageItem(
                         )
                         if (leftThePhone) {
                             Spacer(modifier = Modifier.width(6.dp))
-                            WebLeftChip()
+                            val isCloudTurn = node.isCloudTurn || cleanRoute.contains("☁")
+                            val webToolLabels = node.toolRounds
+                                .filter { SpokeTools.leavesPhone(it.name) }
+                                .map { ToolRoundText.title(it.name, extraToolTitles) }
+                                .distinct()
+                            WebLeftChip(
+                                isCloudTurn = isCloudTurn,
+                                webToolLabels = webToolLabels,
+                            )
                         }
                         if (isAnchor) {
                             Text(
