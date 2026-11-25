@@ -2,9 +2,9 @@ package org.bindx.manager.ui
 
 import java.util.Base64
 import org.bindx.manager.ui.components.PlaygroundTelemetry
-import org.bindx.manager.ui.components.playground.DecodedWav
-import org.bindx.manager.ui.components.playground.StreamingBase64Decoder
-import org.bindx.manager.ui.components.playground.TtsAudioHelper
+import org.bindx.client.ui.playground.DecodedWav
+import org.bindx.client.ui.playground.StreamingBase64Decoder
+import org.bindx.client.ui.playground.TtsAudioHelper
 import org.junit.Assert.*
 import org.junit.Test
 

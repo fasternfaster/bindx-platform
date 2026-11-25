@@ -30,8 +30,6 @@ import org.bindx.audio.duplex.shortsToLeBytes
 import org.bindx.client.AudioStreamEvent
 import org.bindx.client.BindXClient
 import org.bindx.client.HubSttMode
-import org.bindx.client.vad.SileroVad
-import org.bindx.client.vad.SileroVadGate
 import org.bindx.core.AudioChunk
 import org.bindx.core.ExecutionMode
 import org.bindx.core.InferenceRequest

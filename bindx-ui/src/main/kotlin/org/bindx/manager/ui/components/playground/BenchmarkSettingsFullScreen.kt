@@ -1,5 +1,7 @@
 package org.bindx.manager.ui.components.playground
 
+import org.bindx.client.ui.playground.ImagePlaygroundDefaults
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable

@@ -1,5 +1,7 @@
 package org.bindx.manager.ui.components.playground
 
+import org.bindx.client.ui.playground.PlaygroundAudioPlayerCard
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background

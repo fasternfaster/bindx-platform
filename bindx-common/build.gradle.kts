@@ -27,6 +27,7 @@ android {
 }
 
 dependencies {
+    api(libs.bindx.client.ui)
     implementation(libs.bindx.spec)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

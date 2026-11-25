@@ -92,6 +92,8 @@ androidx-room-testing = { group = "androidx.room", name = "room-testing", versio
 # BindX Open SDK & Spec
 bindx-spec = { group = "org.bindx", name = "spec", version = "1.0.0-SNAPSHOT" }
 bindx-client = { group = "org.bindx", name = "client", version = "1.0.0-SNAPSHOT" }
+bindx-client-ui = { group = "org.bindx", name = "client-ui", version = "1.0.0-SNAPSHOT" }
+bindx-client-vad = { group = "org.bindx", name = "client-vad", version = "1.0.0-SNAPSHOT" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

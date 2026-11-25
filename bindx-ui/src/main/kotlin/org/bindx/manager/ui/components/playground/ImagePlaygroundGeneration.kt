@@ -1,5 +1,7 @@
 package org.bindx.manager.ui.components.playground
 
+import org.bindx.client.ui.playground.ImagePlaygroundDefaults
+
 import android.graphics.BitmapFactory
 import java.io.File
 import java.util.Locale

@@ -1,5 +1,8 @@
 package org.bindx.manager.ui.components.playground
 
+import org.bindx.client.ui.playground.ImageDimensionPreset
+import org.bindx.client.ui.playground.ImagePlaygroundDefaults
+
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.runtime.getValue

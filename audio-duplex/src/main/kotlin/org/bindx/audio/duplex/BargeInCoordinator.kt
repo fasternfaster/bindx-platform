@@ -13,8 +13,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.bindx.client.AudioStreamEvent
 import org.bindx.client.BindXClient
-import org.bindx.client.vad.SileroVad
-import org.bindx.client.vad.SileroVadGate
 import org.bindx.core.AudioChunk
 import org.bindx.core.ExecutionMode
 import org.bindx.core.InferenceRequest
@@ -115,152 +113,10 @@ open class BargeInCoordinator(
         if (!host.hubSttAvailable()) host.warmSpeechRecognizerIfNeeded()
         val session = host.voipSession()
         if (session == null || !session.isOpen) {
-            Log.w(TAG, "Barge-in Silero: no open VoIP session; tap-to-stop only")
+            Log.w(TAG, "Barge-in: no open VoIP session; tap-to-stop only")
             return
         }
-        bargeInMonitorJob = scope.launch(Dispatchers.IO) {
-            val vad = try {
-                SileroVad.create(context.applicationContext)
-            } catch (e: Exception) {
-                Log.e(TAG, "SileroVad open failed: ${e.message}", e)
-                return@launch
-            }
-            // Nominate easily for duck + speech buffer; trip only after enough nominated speech.
-            val gate = SileroVadGate(
-                vad,
-                speechThreshold = 0.35f,
-                bargeSustainMs = 280L,
-                ttsOnsetIgnoreMs = 150L,
-            )
-            gate.markTtsPlaying(true)
-            val graceDeadline = System.currentTimeMillis() + BARGE_IN_GRACE_MS
-            val tripLock = Any()
-            var triggered = false
-            synchronized(nominationSpeechLock) { nominationSpeech.clear() }
-            var nominationQuietMs = 0
-            session.onPcmCaptured = pcm@{ samples, n ->
-                if (!bargeInArmed || !host.isTtsPlaying || triggered || n <= 0) return@pcm
-                bargeInRing.push(samples, n)
-                if (System.currentTimeMillis() < graceDeadline) return@pcm
-                val chunk = if (n == samples.size) samples else samples.copyOf(n)
-                val frameMs = chunk.size * 1000 / BARGE_IN_SAMPLE_RATE
-                val forwarded = gate.acceptPcm16(chunk)
-                if (forwarded) {
-                    nominationQuietMs = 0
-                    synchronized(nominationSpeechLock) {
-                        // First speech: seed with ring lookback so phrase head survives Silero lag.
-                        if (nominationSpeech.isEmpty()) {
-                            val snap = bargeInRing.snapshot()
-                            val lead = (BARGE_IN_SAMPLE_RATE * 800 / 1000).coerceAtMost(snap.size)
-                            val start = snap.size - lead
-                            for (i in start until snap.size) nominationSpeech.add(snap[i])
-                        } else {
-                            for (i in 0 until chunk.size) nominationSpeech.add(chunk[i])
-                        }
-                    }
-                } else {
-                    nominationQuietMs += frameMs
-                    if (nominationQuietMs >= 600) {
-                        synchronized(nominationSpeechLock) { nominationSpeech.clear() }
-                        nominationQuietMs = 0
-                    }
-                }
-                if (!bargeConfirmInFlight) {
-                    val nominating = gate.stats.speechRunMs >= 80L
-                    if (nominating) {
-                        host.setNominatingDuck(true)
-                    } else {
-                        host.setNominatingDuck(false)
-                    }
-                }
-                if (!gate.stats.bargeTriggered) return@pcm
-                val speechRunMs = gate.stats.speechRunMs
-                if (speechRunMs < BARGE_MIN_NOMINATION_MS) return@pcm
-                synchronized(tripLock) {
-                    if (triggered) return@pcm
-                    triggered = true
-                }
-                val nomSnap = synchronized(nominationSpeechLock) {
-                    nominationSpeech.toShortArray().also { nominationSpeech.clear() }
-                }
-                lastBargeInPreroll = nomSnap
-                Log.i(
-                    TAG,
-                    "Silero barge-in trip (speechRunMs=%d nominationBufMs=%d ringMs=%d bargeLatencyMs=%d fwd=%d/%d)".format(
-                        speechRunMs,
-                        nomSnap.size * 1000L / BARGE_IN_SAMPLE_RATE,
-                        bargeInRing.bufferedMs(BARGE_IN_SAMPLE_RATE),
-                        gate.stats.bargeLatencyMs,
-                        gate.stats.chunksForwarded,
-                        gate.stats.chunksSeen,
-                    ),
-                )
-                bargeConfirmInFlight = true
-                synchronized(bargeConfirmBridgeLock) { bargeConfirmBridge.clear() }
-                session.onPcmCaptured = bridge@{ bridgeSamples, bridgeN ->
-                    if (bridgeN <= 0 || !bargeConfirmInFlight) return@bridge
-                    val bridgeChunk = if (bridgeN == bridgeSamples.size) bridgeSamples else bridgeSamples.copyOf(bridgeN)
-                    if (!gate.acceptPcm16(bridgeChunk)) return@bridge
-                    synchronized(bargeConfirmBridgeLock) {
-                        for (i in 0 until bridgeChunk.size) bargeConfirmBridge.add(bridgeChunk[i])
-                    }
-                }
-                scope.launch(Dispatchers.IO) {
-                    delay(BARGE_CONFIRM_EXTRA_MS)
-                    val trip = lastBargeInPreroll ?: ShortArray(0)
-                    val bridgeNow = synchronized(bargeConfirmBridgeLock) {
-                        bargeConfirmBridge.toShortArray()
-                    }
-                    val confirmPcm = if (bridgeNow.isEmpty()) trip else trip + bridgeNow
-                    val confirmed = confirmBargePrerollWords(confirmPcm)
-                    withContext(Dispatchers.Main) {
-                        val bridgeSnap = synchronized(bargeConfirmBridgeLock) {
-                            bargeConfirmBridge.toShortArray().also { bargeConfirmBridge.clear() }
-                        }
-                        bargeConfirmInFlight = false
-                        if (confirmed != null && host.ttsOrLoading) {
-                            Log.i(
-                                TAG,
-                                "Barge confirm PASS words='${confirmed.take(80)}' bridgeSamples=${bridgeSnap.size} — stopping TTS",
-                            )
-                            lastBargeConfirmText = confirmed
-                            val tripSnap = lastBargeInPreroll ?: ShortArray(0)
-                            lastBargeInPreroll = if (bridgeSnap.isEmpty()) tripSnap else tripSnap + bridgeSnap
-                            try {
-                                session.flushPlayback()
-                            } catch (_: Exception) {}
-                            host.bargeInToListen()
-                        } else {
-                            Log.i(TAG, "Barge confirm REJECT (silence/bleed) — TTS continues")
-                            lastBargeInPreroll = null
-                            host.setNominatingDuck(false)
-                            session.onPcmCaptured = null
-                            if (host.ttsOrLoading) {
-                                bargeInArmed = false
-                                startBargeInMonitor()
-                            }
-                        }
-                    }
-                }
-            }
-            try {
-                while (isActive && bargeInArmed && host.isTtsPlaying && !triggered) delay(50)
-                if (triggered && bargeConfirmInFlight) {
-                    try {
-                        withTimeout(3_500L) {
-                            while (bargeConfirmInFlight && isActive) delay(40)
-                        }
-                    } catch (_: Exception) {
-                        Log.w(TAG, "Barge confirm wait timed out; closing Silero")
-                    }
-                }
-            } finally {
-                session.onPcmCaptured = null
-                try {
-                    vad.close()
-                } catch (_: Exception) {}
-            }
-        }
+        Log.i(TAG, "Barge-in VAD disabled (sdk-vad not bundled); tap-to-stop only")
     }
 
     private suspend fun confirmBargePrerollWords(prerollRaw: ShortArray): String? {

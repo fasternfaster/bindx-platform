@@ -11,11 +11,19 @@ set "APK_HUB=bindx-service\build\outputs\apk\debug\bindx-service-debug.apk"
 set "APK_MANAGER=bindx-ui\build\outputs\apk\debug\bindx-ui-debug.apk"
 set "APK_CHAT=apps\spoke-chat\build\outputs\apk\debug\spoke-chat-debug.apk"
 set "APK_NOTES=apps\smart-notes\build\outputs\apk\debug\smart-notes-debug.apk"
+set "APK_SAMPLE_CHAT=..\bindx-open\sample-chat\build\outputs\apk\debug\sample-chat-debug.apk"
+set "APK_SAMPLE_TTS=..\bindx-open\sample-tts\build\outputs\apk\debug\sample-tts-debug.apk"
+set "APK_SAMPLE_STT=..\bindx-open\sample-stt\build\outputs\apk\debug\sample-stt-debug.apk"
+set "APK_SAMPLE_IMAGE=..\bindx-open\sample-image\build\outputs\apk\debug\sample-image-debug.apk"
 
 set "PKG_HUB=org.bindx.runtime"
 set "PKG_MANAGER=org.bindx.manager"
 set "PKG_CHAT=org.bindx.chat"
 set "PKG_NOTES=org.bindx.notes"
+set "PKG_SAMPLE_CHAT=org.bindx.sample.chat"
+set "PKG_SAMPLE_TTS=org.bindx.sample.tts"
+set "PKG_SAMPLE_STT=org.bindx.sample.stt"
+set "PKG_SAMPLE_IMAGE=org.bindx.sample.image"
 
 cd /d "%~dp0"
 
@@ -73,9 +81,11 @@ echo  [16] Download ^& Push Mobile Starter Pack (1-Click curl + adb)
 echo  [17] Reset App Authorizations (Test Spoke Consent Sheet Flow)
 echo  [18] Restart / Unfreeze Emulator (Kill Stale Processes ^& Fresh Boot)
 echo  [22] Start / Stop Mock Play Store Listener (Auto-install APKs on Install tap)
+echo  [23] Install All 4 Sample Apps (bindx-open: Chat / TTS / STT / Image)
+echo  [24] Rebuild Sample Apps (bindx-open)
 echo  [19] Exit
 echo.
-set /p choice="Select an option (0-22): "
+set /p choice="Select an option (0-24): "
 
 if "%choice%"=="0" goto select_device
 if "%choice%"=="1" goto profile_a
@@ -100,6 +110,8 @@ if "%choice%"=="19" goto end
 if "%choice%"=="20" goto stage_clean_onboarding
 if "%choice%"=="21" goto restore_all_ecosystem
 if "%choice%"=="22" goto toggle_mock_listener
+if "%choice%"=="23" goto install_samples
+if "%choice%"=="24" goto rebuild_samples
 goto menu
 
 :: ======================================================================
@@ -542,17 +554,50 @@ call :check_device
 if errorlevel 1 goto menu
 echo.
 echo Which app do you want to install?
-echo [1] BindX Daemon (org.bindx.runtime)
-echo [2] BindX Manager (org.bindx.manager)
-echo [3] Spoke Chat Demo (org.bindx.chat)
-echo [4] Smart Notes Demo (org.bindx.notes)
-echo [5] Back
-set /p app_pick="Choose (1-5): "
+echo  [1] BindX Daemon (org.bindx.runtime)
+echo  [2] BindX Manager (org.bindx.manager)
+echo  [3] Spoke Chat Demo (org.bindx.chat)
+echo  [4] Smart Notes Demo (org.bindx.notes)
+echo  [5] Sample Chat (org.bindx.sample.chat)
+echo  [6] Sample TTS (org.bindx.sample.tts)
+echo  [7] Sample STT (org.bindx.sample.stt)
+echo  [8] Sample Image Gen (org.bindx.sample.image)
+echo  [9] All 4 Sample Apps
+echo  [10] Back
+set /p app_pick="Choose (1-10): "
 if "%app_pick%"=="1" "%ADB%" install -r -d "%APK_HUB%"
 if "%app_pick%"=="2" "%ADB%" install -r -d "%APK_MANAGER%"
 if "%app_pick%"=="3" "%ADB%" install -r -d "%APK_CHAT%"
 if "%app_pick%"=="4" "%ADB%" install -r -d "%APK_NOTES%"
-if "%app_pick%"=="5" goto menu
+if "%app_pick%"=="5" call :install_apk_if_exists "%APK_SAMPLE_CHAT%" "Sample Chat"
+if "%app_pick%"=="6" call :install_apk_if_exists "%APK_SAMPLE_TTS%" "Sample TTS"
+if "%app_pick%"=="7" call :install_apk_if_exists "%APK_SAMPLE_STT%" "Sample STT"
+if "%app_pick%"=="8" call :install_apk_if_exists "%APK_SAMPLE_IMAGE%" "Sample Image Gen"
+if "%app_pick%"=="9" goto install_samples_inner
+if "%app_pick%"=="10" goto menu
+pause
+goto menu
+
+:install_apk_if_exists
+if not exist "%~1" (
+    echo [Missing APK] %~2 not built yet: %~1
+    echo Run option [24] Rebuild Sample Apps first.
+    exit /b 1
+)
+echo Installing %~2...
+"%ADB%" install -r -d "%~1"
+exit /b 0
+
+:install_samples
+call :check_device
+if errorlevel 1 goto menu
+:install_samples_inner
+echo.
+echo Installing all 4 bindx-open sample apps...
+call :install_apk_if_exists "%APK_SAMPLE_CHAT%" "Sample Chat"
+call :install_apk_if_exists "%APK_SAMPLE_TTS%" "Sample TTS"
+call :install_apk_if_exists "%APK_SAMPLE_STT%" "Sample STT"
+call :install_apk_if_exists "%APK_SAMPLE_IMAGE%" "Sample Image Gen"
 pause
 goto menu
 
@@ -561,17 +606,33 @@ call :check_device
 if errorlevel 1 goto menu
 echo.
 echo Which component do you want to uninstall to test missing state?
-echo [1] BindX Daemon (org.bindx.runtime)
-echo [2] BindX Manager (org.bindx.manager)
-echo [3] Spoke Chat Demo (org.bindx.chat)
-echo [4] Smart Notes Demo (org.bindx.notes)
-echo [5] Back
-set /p un_pick="Choose (1-5): "
+echo  [1] BindX Daemon (org.bindx.runtime)
+echo  [2] BindX Manager (org.bindx.manager)
+echo  [3] Spoke Chat Demo (org.bindx.chat)
+echo  [4] Smart Notes Demo (org.bindx.notes)
+echo  [5] Sample Chat (org.bindx.sample.chat)
+echo  [6] Sample TTS (org.bindx.sample.tts)
+echo  [7] Sample STT (org.bindx.sample.stt)
+echo  [8] Sample Image Gen (org.bindx.sample.image)
+echo  [9] All 4 Sample Apps
+echo  [10] Back
+set /p un_pick="Choose (1-10): "
 if "%un_pick%"=="1" "%ADB%" uninstall %PKG_HUB%
 if "%un_pick%"=="2" "%ADB%" uninstall %PKG_MANAGER%
 if "%un_pick%"=="3" "%ADB%" uninstall %PKG_CHAT%
 if "%un_pick%"=="4" "%ADB%" uninstall %PKG_NOTES%
-if "%un_pick%"=="5" goto menu
+if "%un_pick%"=="5" "%ADB%" uninstall %PKG_SAMPLE_CHAT%
+if "%un_pick%"=="6" "%ADB%" uninstall %PKG_SAMPLE_TTS%
+if "%un_pick%"=="7" "%ADB%" uninstall %PKG_SAMPLE_STT%
+if "%un_pick%"=="8" "%ADB%" uninstall %PKG_SAMPLE_IMAGE%
+if "%un_pick%"=="9" (
+    "%ADB%" uninstall %PKG_SAMPLE_CHAT% >nul 2>&1
+    "%ADB%" uninstall %PKG_SAMPLE_TTS% >nul 2>&1
+    "%ADB%" uninstall %PKG_SAMPLE_STT% >nul 2>&1
+    "%ADB%" uninstall %PKG_SAMPLE_IMAGE% >nul 2>&1
+    echo Sample apps removed.
+)
+if "%un_pick%"=="10" goto menu
 pause
 goto menu
 
@@ -579,11 +640,15 @@ goto menu
 call :check_device
 if errorlevel 1 goto menu
 echo.
-echo Uninstalling all 4 BindX ecosystem applications...
+echo Uninstalling all BindX ecosystem applications...
 "%ADB%" uninstall %PKG_HUB%
 "%ADB%" uninstall %PKG_MANAGER%
 "%ADB%" uninstall %PKG_CHAT%
 "%ADB%" uninstall %PKG_NOTES%
+"%ADB%" uninstall %PKG_SAMPLE_CHAT% >nul 2>&1
+"%ADB%" uninstall %PKG_SAMPLE_TTS% >nul 2>&1
+"%ADB%" uninstall %PKG_SAMPLE_STT% >nul 2>&1
+"%ADB%" uninstall %PKG_SAMPLE_IMAGE% >nul 2>&1
 echo All applications removed from device.
 pause
 goto menu
@@ -639,6 +704,13 @@ goto menu
 
 :rebuild
 call run-gradle.bat assembleDebug
+pause
+goto menu
+
+:rebuild_samples
+pushd ..\bindx-open
+call gradlew.bat :sample-chat:assembleDebug :sample-tts:assembleDebug :sample-stt:assembleDebug :sample-image:assembleDebug
+popd
 pause
 goto menu
 

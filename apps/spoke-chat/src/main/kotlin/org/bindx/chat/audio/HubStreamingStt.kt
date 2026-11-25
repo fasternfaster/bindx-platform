@@ -16,8 +16,6 @@ import org.bindx.audio.duplex.shortsToLeBytes
 import org.bindx.audio.duplex.silencePadBytes
 import org.bindx.client.AudioStreamEvent
 import org.bindx.client.BindXClient
-import org.bindx.client.vad.SileroVad
-import org.bindx.client.vad.SileroVadGate
 import org.bindx.core.AudioChunk
 import org.bindx.core.ExecutionMode
 import org.bindx.core.InferenceRequest
@@ -71,37 +69,8 @@ internal class HubStreamingStt(
      * Whisper batch [startHubSttListening] remains for HubSttMode.BATCH.
      */
 
-    /** Keep from first Silero-forwarded frame to end of barge ring (drops leading TTS bleed). */
-    private fun speechGatedPreroll(pcm16: ShortArray): ShortArray {
-        if (pcm16.isEmpty()) return pcm16
-        val vad = try {
-            SileroVad.create(context.applicationContext)
-        } catch (e: Exception) {
-            Log.w(TAG, "speechGatedPreroll Vad open failed: ${e.message}; using raw preroll")
-            return pcm16
-        }
-        try {
-            val gate = SileroVadGate(vad)
-            gate.markTtsPlaying(false)
-            val frame = SileroVad.FRAME_SAMPLES
-            var onset = -1
-            var i = 0
-            while (i + frame <= pcm16.size) {
-                val chunk = pcm16.copyOfRange(i, i + frame)
-                if (gate.acceptPcm16(chunk)) {
-                    onset = i
-                    break
-                }
-                i += frame
-            }
-            if (onset < 0) return ShortArray(0)
-            return pcm16.copyOfRange(onset, pcm16.size)
-        } finally {
-            try {
-                vad.close()
-            } catch (_: Exception) {}
-        }
-    }
+    /** Returns the preroll buffer as-is (Silero VAD is not bundled). */
+    private fun speechGatedPreroll(pcm16: ShortArray): ShortArray = pcm16
 
     fun start() {
         utteranceDelivered = false
@@ -154,28 +123,6 @@ internal class HubStreamingStt(
                 return@launch
             }
             val continuousCapture = !host.autoEndpointOnSilence()
-            // Hold-for-review does not need Silero; continuous PCM streams until user stop.
-            val vad = if (continuousCapture) {
-                null
-            } else {
-                try {
-                    SileroVad.create(context.applicationContext)
-                } catch (e: Exception) {
-                    Log.e(TAG, "SileroVad open failed for streaming STT: ${e.message}", e)
-                    host.hubRecording = false
-                    withContext(Dispatchers.Main) { host.onError(e.message ?: "Silero VAD failed") }
-                    return@launch
-                }
-            }
-            val gate = if (vad != null) {
-                SileroVadGate(
-                    vad,
-                    // Be sure the user stopped: long hangover so last syllable is not clipped.
-                    endHangoverMs = if (fromBargeListen) 1500L else 1200L,
-                ).also { it.markTtsPlaying(false) }
-            } else {
-                null
-            }
             var sawSpeech = false
             var firstPartialAt = -1L
             var energySilenceMs = 0
@@ -274,51 +221,39 @@ internal class HubStreamingStt(
                         }
                         return@pcm
                     }
-                    val forward = gate!!.acceptPcm16(chunk)
+                    val forward = rms >= HUB_STT_SPEECH_RMS
                     if (forward) {
                         sawSpeech = true
-                        if (rms < HUB_STT_SPEECH_RMS) {
-                            energySilenceMs += frameMs
+                        energySilenceMs = 0
+                        if (!onsetSeeded) {
+                            onsetSeeded = true
+                            val look = onsetLookback.snapshot()
+                            if (look.isNotEmpty()) {
+                                val lookBytes = shortsToLeBytes(look)
+                                host.appendSttPcm(lookBytes)
+                                VoiceCapture.appendLane4Pcm(lookBytes)
+                                opened.trySend(lookBytes)
+                                Log.i(TAG, "Streaming STT onset lookback samples=${look.size}")
+                            }
                         } else {
-                            energySilenceMs = 0
-                        }
-                        // Hangover quiet: wait on Silero timer but do NOT write silence into STT/WAV.
-                        val writeAudio = rms >= HUB_STT_SPEECH_RMS || !onsetSeeded
-                        if (writeAudio) {
-                            if (!onsetSeeded) {
-                                onsetSeeded = true
-                                val look = onsetLookback.snapshot()
-                                if (look.isNotEmpty()) {
-                                    val lookBytes = shortsToLeBytes(look)
-                                    host.appendSttPcm(lookBytes)
-                                    VoiceCapture.appendLane4Pcm(lookBytes)
-                                    opened.trySend(lookBytes)
-                                    Log.i(TAG, "Streaming STT onset lookback samples=${look.size}")
-                                }
-                            } else {
-                                val bytes = shortsToLeBytes(chunk)
-                                host.appendSttPcm(bytes)
-                                VoiceCapture.appendLane4Pcm(bytes)
-                                if (!opened.trySend(bytes).isSuccess) {
-                                    Log.w(TAG, "Streaming STT PCM channel full; dropping frame")
-                                }
+                            val bytes = shortsToLeBytes(chunk)
+                            host.appendSttPcm(bytes)
+                            VoiceCapture.appendLane4Pcm(bytes)
+                            if (!opened.trySend(bytes).isSuccess) {
+                                Log.w(TAG, "Streaming STT PCM channel full; dropping frame")
                             }
                         }
+                    } else if (sawSpeech) {
+                        energySilenceMs += frameMs
                         if (
                             energySilenceMs >= HUB_STT_ENERGY_END_MS &&
                             System.currentTimeMillis() - onsetAt >= minUtteranceMs
                         ) {
-                            closeStreamingUtterance("energy_silence_stuck_open")
+                            closeStreamingUtterance("energy_silence")
                         }
-                    } else if (sawSpeech && gate!!.stats.chunksForwarded > 0) {
-                        energySilenceMs = 0
-                        if (System.currentTimeMillis() - onsetAt < minUtteranceMs) {
-                            return@pcm
-                        }
-                        closeStreamingUtterance("silero_hangover")
                     }
                 }
-                Log.i(TAG, "Streaming Hub STT listening on VoIP+Silero (post-ready)")
+                Log.i(TAG, "Streaming Hub STT listening on VoIP (post-ready)")
                 scope.launch(Dispatchers.Main) { host.onSttReady() }
             }
             try {
@@ -456,9 +391,6 @@ internal class HubStreamingStt(
                 }
             } finally {
                 session.onPcmCaptured = null
-                try {
-                    vad?.close()
-                } catch (_: Exception) {}
                 host.hubRecording = false
                 try {
                     opened.close()

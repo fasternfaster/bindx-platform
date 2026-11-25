@@ -7,7 +7,7 @@ import org.bindx.manager.ui.components.playground.BenchmarkMatrixColumns
 import org.bindx.manager.ui.components.playground.BenchmarkResultCodec
 import org.bindx.manager.ui.components.playground.BenchmarkSpeech
 import org.bindx.manager.ui.components.playground.BenchmarkTask
-import org.bindx.manager.ui.components.playground.TtsSamplePhrases
+import org.bindx.client.ui.playground.TtsSamplePhrases
 import org.bindx.manager.ui.components.playground.TurnResult
 import org.bindx.manager.ui.components.playground.generateMarkdownSummary
 import org.bindx.manager.ui.components.playground.matrixColumnsFor
@@ -110,7 +110,9 @@ class BenchmarkRtfTest {
 
     @Test
     fun ttsSamplePhrasesAreOneSharedList() {
-        val phrases = TtsSamplePhrases.parse(java.io.File("src/main/assets/" + TtsSamplePhrases.ASSET).readText())
+        val phrases = TtsSamplePhrases.parse(
+            java.io.File("../../bindx-open/sdk-ui/src/main/assets/" + TtsSamplePhrases.ASSET).readText(),
+        )
         assertEquals(9, phrases.size)
         assertEquals(3, TtsSamplePhrases.indexOf(phrases, phrases[3]))
         assertEquals(-1, TtsSamplePhrases.indexOf(phrases, "my own text"))

@@ -1,5 +1,7 @@
 package org.bindx.manager.ui.components.playground
 
+import org.bindx.client.ui.playground.ImagePlaygroundDefaults
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember

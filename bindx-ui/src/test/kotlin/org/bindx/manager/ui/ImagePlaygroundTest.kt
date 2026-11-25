@@ -5,8 +5,8 @@ import org.bindx.core.GeneratedImage
 import org.bindx.core.ImageGenerationParams
 import org.bindx.core.Modality
 import org.bindx.manager.ui.components.PlaygroundTelemetry
-import org.bindx.manager.ui.components.playground.ImageDimensionPreset
-import org.bindx.manager.ui.components.playground.ImagePlaygroundDefaults
+import org.bindx.client.ui.playground.ImageDimensionPreset
+import org.bindx.client.ui.playground.ImagePlaygroundDefaults
 import org.bindx.manager.ui.model.ModalityClassifier
 import org.junit.Assert.*
 import org.junit.Test

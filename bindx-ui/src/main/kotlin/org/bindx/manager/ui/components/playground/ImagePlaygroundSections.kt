@@ -1,5 +1,8 @@
 package org.bindx.manager.ui.components.playground
 
+import org.bindx.client.ui.playground.ImageDimensionPreset
+import org.bindx.client.ui.playground.ImagePlaygroundDefaults
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
