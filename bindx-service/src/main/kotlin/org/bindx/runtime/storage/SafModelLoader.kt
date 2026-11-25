@@ -3,6 +3,7 @@ package org.bindx.runtime.storage
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import org.bindx.core.Modality
 import org.bindx.runtime.data.db.LocalModelEntity
@@ -279,18 +280,43 @@ class SafModelLoader(
             if (!dir.isDirectory) return emptyList()
             return dir.listFiles()?.map { stampFileTree(it, 0) }.orEmpty()
         }
-        val root = DocumentFile.fromTreeUri(context, uri) ?: return emptyList()
-        return root.listFiles().map { stampDocument(it, 0) }
+        val treeDocId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return emptyList()
+        return queryDocumentStampChildren(uri, treeDocId, depth = 0)
     }
 
-    private fun stampDocument(file: DocumentFile, depth: Int): StampNode {
-        val name = file.name ?: ""
-        val children = if (stampIncludesChildren(name, file.isDirectory, depth)) {
-            runCatching { file.listFiles().map { stampDocument(it, depth + 1) } }.getOrDefault(emptyList())
-        } else {
-            emptyList()
+    private fun queryDocumentStampChildren(treeUri: Uri, parentDocId: String, depth: Int): List<StampNode> {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+        )
+        val nodes = mutableListOf<StampNode>()
+        try {
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                while (cursor.moveToNext()) {
+                    val docId = if (idIdx >= 0) cursor.getString(idIdx) else null
+                    val name = (if (nameIdx >= 0) cursor.getString(nameIdx) else null) ?: ""
+                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else null
+                    val isDirectory = mime == DocumentsContract.Document.MIME_TYPE_DIR
+                    val size = if (!isDirectory && sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else 0L
+                    val children = if (docId != null && stampIncludesChildren(name, isDirectory, depth)) {
+                        runCatching { queryDocumentStampChildren(treeUri, docId, depth + 1) }.getOrDefault(emptyList())
+                    } else {
+                        emptyList()
+                    }
+                    nodes.add(StampNode(name, size, children))
+                }
+            }
+        } catch (_: Exception) {
+            return emptyList()
         }
-        return StampNode(name, if (file.isDirectory) 0L else file.length(), children)
+        return nodes
     }
 
     fun getConfiguredFolderUris(): Set<String> {

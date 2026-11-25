@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.bindx.manager.cloud.EndpointLivenessChecker
 import org.bindx.manager.cloud.KeyStoreVault
@@ -29,6 +30,7 @@ class ModelManagerApp : Application() {
     override fun onCreate() {
         super.onCreate()
         appScope.launch {
+            delay(150L)
             webApiRepo.endpoints.value.map { ep ->
                 async { runCatching { livenessChecker.getOrCheckLiveness(ep) } }
             }.awaitAll()

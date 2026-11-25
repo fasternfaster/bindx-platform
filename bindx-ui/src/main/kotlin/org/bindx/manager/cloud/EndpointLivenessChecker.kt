@@ -40,14 +40,12 @@ class EndpointLivenessChecker(
 
     fun notifyCloudModelsChanged() {
         val ctx = context ?: return
-        listOf("org.bindx.runtime", "org.bindx.chat", "org.bindx.notes").forEach { pkg ->
-            try {
-                val intent = android.content.Intent("org.bindx.runtime.action.SYNC_CLOUD_MODELS").apply {
-                    setPackage(pkg)
-                }
-                ctx.sendBroadcast(intent)
-            } catch (_: Exception) {}
-        }
+        try {
+            val intent = android.content.Intent("org.bindx.runtime.action.SYNC_CLOUD_MODELS").apply {
+                setPackage("org.bindx.runtime")
+            }
+            ctx.sendBroadcast(intent)
+        } catch (_: Exception) {}
     }
 
     fun invalidate(endpointId: String) {

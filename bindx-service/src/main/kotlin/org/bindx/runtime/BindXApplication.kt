@@ -37,6 +37,7 @@ class BindXApplication : Application() {
         const val INFERENCE_CHANNEL_ID = "bindx_inference_channel"
         const val AUTH_CHANNEL_ID = "bindx_auth_channel"
         const val PREFS_CLASSIFICATION_SCHEMA = "model_classification_schema"
+        const val PREFS_INDEXED_FOLDER_STAMP = "indexed_folder_stamp"
         lateinit var instance: BindXApplication
             private set
     }
@@ -45,6 +46,21 @@ class BindXApplication : Application() {
 
     /** Last model-folder listing applied by [syncIndexedModels]. Null until the first scan. */
     @Volatile private var lastIndexedFolderStamp: Long? = null
+
+    private fun readPersistedFolderStamp(): Long? {
+        lastIndexedFolderStamp?.let { return it }
+        val prefs = getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
+        if (!prefs.contains(PREFS_INDEXED_FOLDER_STAMP)) return null
+        return prefs.getLong(PREFS_INDEXED_FOLDER_STAMP, 0L).also { lastIndexedFolderStamp = it }
+    }
+
+    private fun persistFolderStamp(stamp: Long) {
+        lastIndexedFolderStamp = stamp
+        getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putLong(PREFS_INDEXED_FOLDER_STAMP, stamp)
+            .apply()
+    }
     val workerResidency by lazy { WorkerResidencyMirror() }
     val workerProcessManager by lazy {
         WorkerProcessManager(
@@ -96,6 +112,7 @@ class BindXApplication : Application() {
         // The library just changed; nobody may reuse a stale answer, and writers do not have to remember
         // to say so.
         lastIndexScanAtMs = 0L
+        org.bindx.runtime.service.SttEngineResolver.invalidateCache(this)
         val finalized = safModelLoader.applyUserOverrides(discovered)
         android.util.Log.i(
             "BindXApp",
@@ -181,23 +198,45 @@ class BindXApplication : Application() {
         val schema = prefs.getInt(PREFS_CLASSIFICATION_SCHEMA, 0)
         val indexed = dao.getAllIndexedModels()
         if (!force && indexed.isNotEmpty() && schema >= ModelModalityClassifier.CLASSIFICATION_SCHEMA) {
+            val savedStamp = readPersistedFolderStamp()
             appScope.launch {
                 val stamp = runCatching { safModelLoader.modelFolderStamp() }.getOrNull()
-                val folderChanged = stamp == null || stamp != lastIndexedFolderStamp
+                val folderChanged = stamp == null || stamp != savedStamp
                 if (folderChanged) {
                     val discovered = safModelLoader.scanAllAvailableModels()
                     commitIndexedModels(discovered)
-                    if (stamp != null) lastIndexedFolderStamp = stamp
+                    if (stamp != null) persistFolderStamp(stamp)
                 }
             }
-        } else {
-            val stamp = runCatching { safModelLoader.modelFolderStamp() }.getOrNull()
-            val folderChanged = stamp == null || stamp != lastIndexedFolderStamp
-            if (indexed.isEmpty() || schema < ModelModalityClassifier.CLASSIFICATION_SCHEMA || folderChanged) {
-                val discovered = safModelLoader.scanAllAvailableModels()
-                commitIndexedModels(discovered)
-                if (stamp != null) lastIndexedFolderStamp = stamp
+            if (cloudRefreshInFlight.compareAndSet(false, true)) {
+                appScope.launch {
+                    try {
+                        val beforeCloud = indexed.filter { it.isCloud }
+                            .map { listOf(it.modelId, it.isAvailable.toString(), it.classificationError.orEmpty(), it.displayName) }
+                        val cloud = cloudGatewayBridge.fetchCloudModels()
+                        if (cloud.isNotEmpty()) {
+                            installCloudModels(cloud)
+                            val afterCloud = dao.getCloudModels()
+                                .map { listOf(it.modelId, it.isAvailable.toString(), it.classificationError.orEmpty(), it.displayName) }
+                            if (beforeCloud != afterCloud) {
+                                notifySpokesCloudModelsChanged()
+                            }
+                        }
+                    } catch (_: Exception) {
+                    } finally {
+                        cloudRefreshInFlight.set(false)
+                    }
+                }
             }
+            return indexed
+        }
+        val savedStamp = readPersistedFolderStamp()
+        val stamp = runCatching { safModelLoader.modelFolderStamp() }.getOrNull()
+        val folderChanged = stamp == null || stamp != savedStamp
+        if (indexed.isEmpty() || schema < ModelModalityClassifier.CLASSIFICATION_SCHEMA || folderChanged) {
+            val discovered = safModelLoader.scanAllAvailableModels()
+            commitIndexedModels(discovered)
+            if (stamp != null) persistFolderStamp(stamp)
         }
         // Fetch external cloud models from CloudGatewayService if registered
         try {
@@ -214,6 +253,18 @@ class BindXApplication : Application() {
             )
         } catch (_: Exception) {}
         return finalModels
+    }
+
+    internal fun notifySpokesCloudModelsChanged() {
+        listOf("org.bindx.chat", "org.bindx.notes").forEach { pkg ->
+            try {
+                sendBroadcast(
+                    android.content.Intent("org.bindx.runtime.action.SYNC_CLOUD_MODELS").apply {
+                        setPackage(pkg)
+                    },
+                )
+            } catch (_: Exception) {}
+        }
     }
 
     private var lastIndexScanAtMs = 0L

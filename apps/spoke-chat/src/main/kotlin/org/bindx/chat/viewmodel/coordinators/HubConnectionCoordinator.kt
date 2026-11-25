@@ -106,6 +106,10 @@ class HubConnectionCoordinator(
         isHubInstalled = BindXClient.isInstalled(application)
         if (isHubInstalled) {
             isLoadingModels = true
+            val cached = CatalogCache.load(application)
+            if (cached.isNotEmpty()) {
+                applyModelCatalog(cached, isFromCache = true)
+            }
             connectToHub()
         } else {
             isLoadingModels = false
@@ -145,20 +149,31 @@ class HubConnectionCoordinator(
         isLoadingModels = true
         // One connection at a time: a new connect replaces the old one and its reconnect budget.
         disposeConnection()
+        val requested = buildSet {
+            add(Modality.TEXT_LLM)
+            add(Modality.VISION)
+            add(Modality.TEXT_TO_IMAGE)
+            add(Modality.TTS)
+            add(Modality.STT)
+            val savedId = selectedTextModelId
+            if (!savedId.isNullOrBlank() && savedId.startsWith("webapi://")) {
+                val endpointId = savedId.removePrefix("webapi://").substringBefore('/')
+                if (endpointId.isNotBlank()) {
+                    add("priority_endpoint:$endpointId")
+                }
+            }
+        }
         serviceConnection =
             BindXClient.connect(
                 context = application,
-                requestedModalities = setOf(
-                    Modality.TEXT_LLM,
-                    Modality.VISION,
-                    Modality.TEXT_TO_IMAGE,
-                    Modality.TTS,
-                    Modality.STT,
-                ),
+                requestedModalities = requested,
                 onReady = { client: BindXClient ->
                     Log.i("HubConnectionCoordinator", "BindXClient.connect onReady; refreshing models")
                     hubClient = client
                     onHubClientReady(client)
+                    if (availableModels.isNotEmpty() && !selectedTextModelId.isNullOrBlank()) {
+                        onModelsReady?.invoke()
+                    }
                     refreshAvailableModels()
                 },
                 // The SDK reconnects on its own, at most BindXRetry.MAX_RETRIES times (the same limit as the
@@ -187,76 +202,81 @@ class HubConnectionCoordinator(
         refreshJob = scopeProvider().launch(Dispatchers.IO) {
             Log.i("HubConnectionCoordinator", "refreshAvailableModels: fetching catalog")
             val all = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
-                val textModels = client.getAvailableModels(Modality.TEXT_LLM)
-                val visionModels = client.getAvailableModels(Modality.VISION)
-                val imageModels = client.getAvailableModels(Modality.TEXT_TO_IMAGE)
-                val ttsModels = client.getAvailableModels(Modality.TTS)
-                val sttModels = client.getAvailableModels(Modality.STT)
-                // Combine all discovered models, deduplicating by ID while preserving modalities
-                (textModels + visionModels + imageModels + ttsModels + sttModels).distinctBy { it.id }
+                client.getAvailableModels("").distinctBy { it.id }
             } ?: run {
-                Log.w("HubConnectionCoordinator", "refreshAvailableModels: timed out after 15s")
+                Log.w("HubConnectionCoordinator", "refreshAvailableModels: timed out after 30s")
                 emptyList()
             }
             Log.i("HubConnectionCoordinator", "refreshAvailableModels: fetched ${all.size} models")
-            withContext(Dispatchers.Main) {
-                availableModels.clear()
-                for (m in all) {
-                    val resolvedStt = if (m.modality == Modality.STT) {
-                        val mode = SpeechInCatalog.catalogMode(m.sttMode)
-                        if (mode == null) {
-                            Log.e("HubConnectionCoordinator", "STT model ${m.id} has no catalog sttMode; omitting it.")
-                            continue
-                        }
-                        mode
-                    } else {
-                        HubSttMode.NONE
+            val mapped = ArrayList<ModelOption>(all.size)
+            for (m in all) {
+                val resolvedStt = if (m.modality == Modality.STT) {
+                    val mode = SpeechInCatalog.catalogMode(m.sttMode)
+                    if (mode == null) {
+                        Log.e("HubConnectionCoordinator", "STT model ${m.id} has no catalog sttMode; omitting it.")
+                        continue
                     }
-                    availableModels.add(
-                        ModelOption(
-                            id = m.id,
-                            name = m.displayName,
-                            modality = m.modality,
-                            tier = m.tier,
-                            sizeText = if (m.isCloud) "" else formatBytes(m.sizeBytes),
-                            isCurrent = false,
-                            isCloud = m.isCloud,
-                            note =
-                                when {
-                                    m.isCloud -> if (m.providerName.isNotBlank()) "☁️ ${m.providerName}" else "☁️ Web API"
-                                    m.modality == Modality.TEXT_TO_IMAGE -> "Text-to-Image Diffusion • 512x512"
-                                    m.modality == Modality.TTS -> "Neural Voice • 22.05 kHz American English"
-                                    m.modality == Modality.STT -> SpeechInCatalog.noteForMode(resolvedStt)
-                                    else -> if (m.isResident) "Active in RAM • Zero Latency" else "100% On-Device • Private & Offline"
-                                },
-                            sizeBytes = m.sizeBytes,
-                            contextWindow = m.contextWindow,
-                            format = m.format,
-                            modalitiesCsv = m.modalitiesCsv,
-                            maxImageEdge = m.maxImageEdge,
-                            visionPatchPx = m.visionPatchPx,
-                            visionMinTokens = m.visionMinTokens,
-                            visionMaxTokens = m.visionMaxTokens,
-                            visionTokenBudget = m.visionTokenBudget,
-                            visionTokenBudgetImportant = m.visionTokenBudgetImportant,
-                            visionMaxEdgeImportant = m.visionMaxEdgeImportant,
-                            visionVideoTokenBudget = m.visionVideoTokenBudget,
-                            sttMode = m.sttMode, // every row: an all-in-one TEXT_LLM row must be able to say it streams (STT-05.2)
-                            voices = m.voices,
-                            acceleration = m.acceleration,
-                            isAvailable = m.isAvailable,
-                            classificationError = m.classificationError,
-                            providerName = m.providerName,
-                            favoriteModalities = m.favoriteModalities,
-                            canCallTools = m.canCallTools,
-                            canThink = m.canThink,
-                            hubThinkingEnabled = m.hubThinkingEnabled,
-                            hubThinkingLockedOff = m.hubThinkingLockedOff,
-                            loadedContextWindow = m.loadedContextWindow,
-                            growContext = m.growContext,
-                        ),
-                    )
+                    mode
+                } else {
+                    HubSttMode.NONE
                 }
+                mapped.add(
+                    ModelOption(
+                        id = m.id,
+                        name = m.displayName,
+                        modality = m.modality,
+                        tier = m.tier,
+                        sizeText = if (m.isCloud) "" else formatBytes(m.sizeBytes),
+                        isCurrent = false,
+                        isCloud = m.isCloud,
+                        note =
+                            when {
+                                m.isCloud -> if (m.providerName.isNotBlank()) "☁️ ${m.providerName}" else "☁️ Web API"
+                                m.modality == Modality.TEXT_TO_IMAGE -> "Text-to-Image Diffusion • 512x512"
+                                m.modality == Modality.TTS -> "Neural Voice • 22.05 kHz American English"
+                                m.modality == Modality.STT -> SpeechInCatalog.noteForMode(resolvedStt)
+                                else -> if (m.isResident) "Active in RAM • Zero Latency" else "100% On-Device • Private & Offline"
+                            },
+                        sizeBytes = m.sizeBytes,
+                        contextWindow = m.contextWindow,
+                        format = m.format,
+                        modalitiesCsv = m.modalitiesCsv,
+                        maxImageEdge = m.maxImageEdge,
+                        visionPatchPx = m.visionPatchPx,
+                        visionMinTokens = m.visionMinTokens,
+                        visionMaxTokens = m.visionMaxTokens,
+                        visionTokenBudget = m.visionTokenBudget,
+                        visionTokenBudgetImportant = m.visionTokenBudgetImportant,
+                        visionMaxEdgeImportant = m.visionMaxEdgeImportant,
+                        visionVideoTokenBudget = m.visionVideoTokenBudget,
+                        sttMode = m.sttMode, // every row: an all-in-one TEXT_LLM row must be able to say it streams (STT-05.2)
+                        voices = m.voices,
+                        acceleration = m.acceleration,
+                        isAvailable = m.isAvailable,
+                        classificationError = m.classificationError,
+                        providerName = m.providerName,
+                        favoriteModalities = m.favoriteModalities,
+                        canCallTools = m.canCallTools,
+                        canThink = m.canThink,
+                        hubThinkingEnabled = m.hubThinkingEnabled,
+                        hubThinkingLockedOff = m.hubThinkingLockedOff,
+                        loadedContextWindow = m.loadedContextWindow,
+                        growContext = m.growContext,
+                    ),
+                )
+            }
+            if (mapped.isNotEmpty()) {
+                CatalogCache.save(application, mapped)
+            }
+            withContext(Dispatchers.Main) {
+                applyModelCatalog(mapped, isFromCache = false)
+            }
+        }
+    }
+
+    private fun applyModelCatalog(models: List<ModelOption>, isFromCache: Boolean) {
+        availableModels.clear()
+        availableModels.addAll(models)
                 val chatModels: List<ModelOption> =
                     availableModels.filter {
                         it.modality == Modality.TEXT_LLM ||
@@ -400,9 +420,9 @@ class HubConnectionCoordinator(
                 if (!centerSees) visionLinked = false
                 if (chosenChatModel?.let { ConversationEngine.canLinkSpeechIn(it) } != true) sttLinked = false
 
-                isLoadingModels = false
-                onModelsReady?.invoke()
-            }
+        if (!isFromCache) {
+            isLoadingModels = false
+            onModelsReady?.invoke()
         }
     }
 

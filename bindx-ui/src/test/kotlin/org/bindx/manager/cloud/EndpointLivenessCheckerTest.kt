@@ -75,4 +75,16 @@ class EndpointLivenessCheckerTest {
         // getCachedLiveness reflects current cache
         assertEquals(liveness3, checker.getCachedLiveness("ep-test"))
     }
+
+    @Test
+    fun notifyCloudModelsChangedTargetsOnlyRuntime() {
+        val repo = mockk<WebApiRepository>(relaxed = true)
+        val vault = mockk<KeyStoreVault>(relaxed = true)
+        val context = mockk<android.content.Context>(relaxed = true)
+
+        val checker = EndpointLivenessChecker(repo, vault, context = context)
+        checker.notifyCloudModelsChanged()
+
+        io.mockk.verify(exactly = 1) { context.sendBroadcast(any()) }
+    }
 }

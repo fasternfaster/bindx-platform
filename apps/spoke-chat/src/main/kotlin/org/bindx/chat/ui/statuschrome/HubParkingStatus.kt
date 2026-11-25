@@ -175,25 +175,38 @@ fun overlayHubParking(
 
         InferenceStatus.LOADING_WEIGHTS -> {
             if (!hub.isCrossModalitySwap) {
-                val phase = progress
-                if (phase < 0.5f) {
-                    listOf(
-                        ResidentModalitySlot(
-                            own,
-                            modelId = modelId,
-                            status = ModelChromeStatus.UNLOADING,
-                            progress = phase / 0.5f,
-                        ),
-                    )
-                } else {
+                val replacingResident = hub.swapFrom.equals(hub.modality, ignoreCase = true) ||
+                    clientSlots.any { it.modality == own }
+                if (!replacingResident) {
                     listOf(
                         ResidentModalitySlot(
                             own,
                             modelId = modelId,
                             status = ModelChromeStatus.LOADING_WEIGHTS,
-                            progress = ((phase - 0.5f) / 0.5f).coerceAtMost(1f),
+                            progress = progress,
                         ),
                     )
+                } else {
+                    val phase = progress
+                    if (phase < 0.5f) {
+                        listOf(
+                            ResidentModalitySlot(
+                                own,
+                                modelId = modelId,
+                                status = ModelChromeStatus.UNLOADING,
+                                progress = phase / 0.5f,
+                            ),
+                        )
+                    } else {
+                        listOf(
+                            ResidentModalitySlot(
+                                own,
+                                modelId = modelId,
+                                status = ModelChromeStatus.LOADING_WEIGHTS,
+                                progress = ((phase - 0.5f) / 0.5f).coerceAtMost(1f),
+                            ),
+                        )
+                    }
                 }
             } else {
                 val from = ParkingModality.fromHubCode(hub.swapFrom) ?: own

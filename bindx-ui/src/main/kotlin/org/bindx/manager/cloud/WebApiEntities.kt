@@ -63,6 +63,7 @@ data class RegisteredApiModel(
         put("contextWindow", contextWindow)
         if (maxOutputTokens != null) put("maxOutputTokens", maxOutputTokens)
         if (supportsReasoning != null) put("supportsReasoning", supportsReasoning)
+        put(KEY_REASONING_TRISTATE, true)
         put("supportsTopK", supportsTopK)
         if (tier.isNotBlank()) put("tier", tier)
         val extraJson = JSONObject()
@@ -71,6 +72,8 @@ data class RegisteredApiModel(
     }
 
     companion object {
+        private const val KEY_REASONING_TRISTATE = "reasoningTriState"
+
         fun fromJson(obj: JSONObject): RegisteredApiModel {
             val modalities = mutableSetOf<String>()
             val modArray = obj.optJSONArray("supportedModalities")
@@ -93,6 +96,19 @@ data class RegisteredApiModel(
                 }
             }
 
+            val triState = obj.optBoolean(KEY_REASONING_TRISTATE, false)
+            val rawReasoning = if (obj.has("supportsReasoning") && !obj.isNull("supportsReasoning")) {
+                obj.getBoolean("supportsReasoning")
+            } else {
+                null
+            }
+            val supportsReasoning = if (triState) {
+                rawReasoning
+            } else {
+                // Legacy pre-tri-state records defaulted unknown to false; preserve true, migrate false -> null.
+                if (rawReasoning == true) true else null
+            }
+
             return RegisteredApiModel(
                 endpointId = obj.getString("endpointId"),
                 modelId = obj.getString("modelId"),
@@ -102,11 +118,7 @@ data class RegisteredApiModel(
                 modalitySource = ModalitySource.valueOf(obj.optString("modalitySource", "DEFAULT_TEXT")),
                 contextWindow = obj.optInt("contextWindow", 8192),
                 maxOutputTokens = if (obj.has("maxOutputTokens")) obj.optInt("maxOutputTokens") else null,
-                supportsReasoning = if (obj.has("supportsReasoning") && !obj.isNull("supportsReasoning")) {
-                    obj.getBoolean("supportsReasoning")
-                } else {
-                    null
-                },
+                supportsReasoning = supportsReasoning,
                 supportsTopK = obj.optBoolean("supportsTopK", false),
                 extraMetadata = extra,
                 tier = obj.optString("tier", "").ifBlank {

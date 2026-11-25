@@ -1,5 +1,6 @@
 package org.bindx.chat.ui.components
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -191,7 +192,7 @@ fun ChatTopAppBar(
                             Spacer(modifier = Modifier.width(4.dp))
                         } else if (!isLoadingModels && availableModelsCount == 0) {
                             Spacer(modifier = Modifier.width(2.dp))
-                        } else if (isCloudAudioDegraded) {
+                        } else if (!isLoadingModels && isCloudAudioDegraded) {
                             // Soft cue only; shield / escalate slot intentionally empty.
                             Spacer(modifier = Modifier.width(2.dp))
                             Surface(
@@ -226,23 +227,28 @@ fun ChatTopAppBar(
             }
         },
         actions = {
-            // SPOKE-07.1: parking strip RIGHT of model picker, LEFT of context speedometer.
-            if (parkingSlots.isNotEmpty() || showParkingToolsIcon) {
-                ModelStatusParkingStrip(
-                    slots = parkingSlots,
-                    modifier = Modifier.padding(end = 4.dp),
-                    showToolsIcon = showParkingToolsIcon,
-                    onSlotClick = onParkingSlotClick,
+            Row(
+                modifier = Modifier.animateContentSize(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // SPOKE-07.1: parking strip RIGHT of model picker, LEFT of context speedometer.
+                if (parkingSlots.isNotEmpty() || showParkingToolsIcon) {
+                    ModelStatusParkingStrip(
+                        slots = parkingSlots,
+                        modifier = Modifier.padding(end = 4.dp),
+                        showToolsIcon = showParkingToolsIcon,
+                        onSlotClick = onParkingSlotClick,
+                    )
+                }
+                ContextSpeedometerGauge(
+                    usedTokens = usedTokens,
+                    maxContextTokens = maxContextTokens,
+                    modelName = currentModelName.substringBefore(" ("),
+                    onCompressContext = onCompressContext,
+                    onOpenDetails = onOpenContextCapacity,
+                    modifier = Modifier.padding(end = 8.dp),
                 )
             }
-            ContextSpeedometerGauge(
-                usedTokens = usedTokens,
-                maxContextTokens = maxContextTokens,
-                modelName = currentModelName.substringBefore(" ("),
-                onCompressContext = onCompressContext,
-                onOpenDetails = onOpenContextCapacity,
-                modifier = Modifier.padding(end = 8.dp),
-            )
             // Lev 2026-10-28: no + here; New Chat lives in the left drawer. Frees room for the parking strip.
         },
         colors = TopAppBarDefaults.topAppBarColors(

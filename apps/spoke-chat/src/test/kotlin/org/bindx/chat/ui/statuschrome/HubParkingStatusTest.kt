@@ -65,6 +65,15 @@ class HubParkingStatusTest {
     }
 
     @Test
+    fun coldLoad_playsOnlyLoadingWithoutUnloading() {
+        val hub = hub(InferenceStatus.LOADING_WEIGHTS, Modality.TEXT_LLM, "", "")
+        val slot = overlayHubParking(emptyList(), hub, swapProgress = 0.25f).single()
+        assertEquals(ParkingModality.TEXT, slot.modality)
+        assertEquals(ModelChromeStatus.LOADING_WEIGHTS, slot.status)
+        assertEquals(0.25f, slot.progress, 0.001f)
+    }
+
+    @Test
     fun tokenThenLateWarmup_doesNotDowngrade() {
         val loading = reduceHubParkingStatus(
             null,

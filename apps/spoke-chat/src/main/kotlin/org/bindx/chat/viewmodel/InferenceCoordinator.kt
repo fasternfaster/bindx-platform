@@ -2,6 +2,9 @@ package org.bindx.chat.viewmodel
 
 import android.content.Context
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.io.File
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
@@ -109,7 +112,7 @@ open class InferenceCoordinator(internal val context: Context) {
     internal var replyNodeId: String? = null
 
     /** True while the ask card is up, so ending that turn does not start a model preload. */
-    internal var awaitingUser: Boolean = false
+    internal var awaitingUser: Boolean by mutableStateOf(false)
 
     fun cancelActiveJob() {
         activeJob?.cancel()

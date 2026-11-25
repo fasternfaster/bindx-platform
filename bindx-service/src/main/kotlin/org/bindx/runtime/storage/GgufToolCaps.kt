@@ -59,16 +59,24 @@ private object GgufTemplateCapCache {
         score: (WeightFileInspector.ChatTemplateSources) -> Boolean?,
     ): Boolean? {
         val cache = caches.getOrPut(prefsName) { ConcurrentHashMap() }
+        val prefs = runCatching { context.getSharedPreferences(prefsName, Context.MODE_PRIVATE) }.getOrNull()
         val file = plainFile(uriString)
         if (file != null) {
+            val len = file.length()
+            val mod = file.lastModified()
             val hit = cache[uriString]
-            if (hit != null && hit.length == file.length() && hit.modified == file.lastModified()) return hit.value
+            if (hit != null && hit.length == len && hit.modified == mod) return hit.value
+            val persisted = decodePlainPrefs(prefs?.getString(plainPrefsKey(uriString), null), len, mod)
+            if (persisted != null) {
+                cache[uriString] = Cached(len, mod, persisted)
+                return persisted
+            }
             val value = read(context, uriString, score) ?: return null
-            cache[uriString] = Cached(file.length(), file.lastModified(), value)
+            cache[uriString] = Cached(len, mod, value)
+            prefs?.edit()?.putString(plainPrefsKey(uriString), "$len|$mod|$value")?.apply()
             return value
         }
         cache[uriString]?.let { return it.value }
-        val prefs = runCatching { context.getSharedPreferences(prefsName, Context.MODE_PRIVATE) }.getOrNull()
         if (prefs != null && prefs.contains(uriString)) {
             val persisted = prefs.getBoolean(uriString, false)
             cache[uriString] = Cached(-1L, -1L, persisted)
@@ -78,6 +86,18 @@ private object GgufTemplateCapCache {
         cache[uriString] = Cached(-1L, -1L, value)
         prefs?.edit()?.putBoolean(uriString, value)?.apply()
         return value
+    }
+
+    private fun plainPrefsKey(uriString: String): String = "file:$uriString"
+
+    private fun decodePlainPrefs(raw: String?, expectedLen: Long, expectedMod: Long): Boolean? {
+        if (raw.isNullOrBlank()) return null
+        val parts = raw.split('|')
+        if (parts.size != 3) return null
+        val len = parts[0].toLongOrNull() ?: return null
+        val mod = parts[1].toLongOrNull() ?: return null
+        if (len != expectedLen || mod != expectedMod) return null
+        return parts[2].toBooleanStrictOrNull()
     }
 
     private fun read(

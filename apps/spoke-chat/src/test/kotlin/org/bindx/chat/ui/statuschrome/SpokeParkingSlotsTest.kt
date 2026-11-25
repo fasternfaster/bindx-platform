@@ -141,7 +141,7 @@ class SpokeParkingSlotsTest {
         assertEquals(3, slots.size)
         assertTrue(slots.all { it.coupled })
         assertTrue(slots.all { it.status == ModelChromeStatus.LOADING_WEIGHTS })
-        assertTrue(slots.all { it.progress == 0.5f })
+        assertTrue(slots.all { it.progress == 0.75f })
     }
 
     @Test

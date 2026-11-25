@@ -35,7 +35,8 @@ internal class ModelPreloadRunner(
         // A chat turn is using the worker. Starting another text preload cancels
         // the previous one, and that cancel used to kill the worker mid-reply.
         if (busy()) return
-        if (!force && (key == completedKey || (key == activeKey && job?.isActive == true))) return
+        if (key == activeKey && job?.isActive == true) return
+        if (!force && key == completedKey) return
         job?.cancel()
         activeKey = key
         currentModality = null

@@ -29,6 +29,8 @@ class SessionCoordinator(
 ) {
     var conversationTree: ConversationTree by mutableStateOf(ConversationTree())
         private set
+    var hasLiveToolCall: Boolean by mutableStateOf(false)
+        private set
     val displayMessages: SnapshotStateList<DisplayMessage> = mutableStateListOf()
     val sessionsList: SnapshotStateList<SessionSummary> = mutableStateListOf()
     val pendingAttachments: SnapshotStateList<AttachmentItem> = mutableStateListOf()
@@ -190,6 +192,7 @@ class SessionCoordinator(
         if (conversationTree.foldAnchorRootsIntoThread()) {
             sessionManager.saveSession(conversationTree)
         }
+        hasLiveToolCall = conversationTree.nodes.values.any { !it.liveToolName.isNullOrBlank() }
         val updated = conversationTree.getActiveDisplayThread()
         if (displayMessages.size == updated.size) {
             for (i in displayMessages.indices) {

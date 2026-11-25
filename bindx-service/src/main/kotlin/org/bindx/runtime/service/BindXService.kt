@@ -73,17 +73,8 @@ class BindXService : Service() {
             if (intent?.action == "org.bindx.runtime.action.SYNC_CLOUD_MODELS") {
                 Log.i(TAG, "SYNC_CLOUD_MODELS broadcast received, refreshing cloud models")
                 app.appScope.launch(Dispatchers.IO) {
-                    app.invalidateModelIndex()
                     app.syncCloudModels()
-                    listOf("org.bindx.chat", "org.bindx.notes").forEach { pkg ->
-                        try {
-                            sendBroadcast(
-                                Intent("org.bindx.runtime.action.SYNC_CLOUD_MODELS").apply {
-                                    setPackage(pkg)
-                                },
-                            )
-                        } catch (_: Exception) {}
-                    }
+                    app.notifySpokesCloudModelsChanged()
                 }
             }
         }
@@ -126,10 +117,10 @@ class BindXService : Service() {
             val callingUid = Binder.getCallingUid()
             app.appScope.launch {
                 runCatching { app.cloudGatewayBridge.getService()?.registerSession(requestedModalities) }
-                runCatching { app.syncIndexedModels() }
             }
             serviceScope.launch {
                 val cleanedModalities = requestedModalities
+                    .filterNot { it.startsWith("priority_endpoint:") }
                     .flatMap { it.split(",") }
                     .map { it.trim().uppercase() }
                     .filter { it.isNotEmpty() }
@@ -201,7 +192,8 @@ class BindXService : Service() {
                 app.appAuthenticator.authenticateCaller(callingUid)
             }
             if (auth is AppAuthenticator.AuthResult.RequiresConsent) {
-                consentManager.triggerConsentFlow(auth, listOf(modality))
+                val consentModality = modality.trim().ifBlank { Modality.TEXT_LLM }
+                consentManager.triggerConsentFlow(auth, listOf(consentModality))
                 return "[]"
             } else if (auth is AppAuthenticator.AuthResult.Denied) {
                 return "[]"
@@ -212,16 +204,20 @@ class BindXService : Service() {
                 val webApiAllowed = (auth as? AppAuthenticator.AuthResult.Approved)?.app?.allowWebApi ?: true
                 val all = app.syncIndexedModels().filter { (it.isAvailable || it.isCloud || it.fileUriString.startsWith("webapi://")) && Modality.isUsable(it.modality) && (webApiAllowed || !(it.isCloud || it.fileUriString.startsWith("webapi://"))) }
                 val target = modality.trim().uppercase()
-                all.filter { m ->
-                    val isTextRequest = target in listOf(Modality.TEXT_LLM, "TEXT")
-                    val hasTextCapability = m.modality.contains("TEXT", ignoreCase = true) ||
-                        m.modalitiesCsv.split(',', ';', '|').any { tag ->
-                            val clean = tag.trim()
-                            clean.equals(Modality.TEXT_LLM, ignoreCase = true) || clean.equals("TEXT", ignoreCase = true)
-                        }
-                    m.modality.equals(modality, ignoreCase = true) ||
-                        (isTextRequest && hasTextCapability) ||
-                        m.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }.contains(target)
+                if (target.isEmpty()) {
+                    all
+                } else {
+                    all.filter { m ->
+                        val isTextRequest = target in listOf(Modality.TEXT_LLM, "TEXT")
+                        val hasTextCapability = m.modality.contains("TEXT", ignoreCase = true) ||
+                            m.modalitiesCsv.split(',', ';', '|').any { tag ->
+                                val clean = tag.trim()
+                                clean.equals(Modality.TEXT_LLM, ignoreCase = true) || clean.equals("TEXT", ignoreCase = true)
+                            }
+                        m.modality.equals(modality, ignoreCase = true) ||
+                            (isTextRequest && hasTextCapability) ||
+                            m.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }.contains(target)
+                    }
                 }
             }
             // IPC-01.5: expose Hub-tuned n_ctx (ModelTuningPrefs) so Spoke gauge/default matches Manager.
@@ -309,7 +305,7 @@ class BindXService : Service() {
                         val format = if (isCloud) "API" else org.bindx.runtime.ui.models.detectModelFormat(m.fileUriString, m.modality)
                         put("format", format)
                         // Saved acceleration setting as the concrete backend a load runs on (GPU / NPU / CPU, never AUTO).
-                        val ggufGpu = format.equals("GGUF", ignoreCase = true) && org.bindx.runtime.engine.LlamaGpuSupport.isAvailable()
+                        val ggufGpu = format.equals("GGUF", ignoreCase = true) && org.bindx.runtime.engine.LlamaGpuSupport.isAvailable(this@BindXService)
                         put(
                             "acceleration",
                             if (isCloud) {

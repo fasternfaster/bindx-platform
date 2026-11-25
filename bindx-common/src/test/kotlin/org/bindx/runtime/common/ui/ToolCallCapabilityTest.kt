@@ -44,11 +44,10 @@ class ToolCallCapabilityTest {
         assertTrue(ToolCallCapability.matchesToolsFilter(true))
         assertFalse(ToolCallCapability.matchesToolsFilter(false))
         assertFalse(ToolCallCapability.matchesToolsFilter(null))
-        assertTrue(ToolCallCapability.showParkingToolsIcon(true, working = true, toolCallInFlight = false))
-        assertTrue(ToolCallCapability.showParkingToolsIcon(true, working = false, toolCallInFlight = true))
-        assertFalse(ToolCallCapability.showParkingToolsIcon(true, working = false, toolCallInFlight = false))
-        assertFalse(ToolCallCapability.showParkingToolsIcon(false, working = true, toolCallInFlight = true))
-        assertFalse(ToolCallCapability.showParkingToolsIcon(null, working = true, toolCallInFlight = true))
+        assertTrue(ToolCallCapability.showParkingToolsIcon(true, toolCallInFlight = true))
+        assertFalse(ToolCallCapability.showParkingToolsIcon(true, toolCallInFlight = false))
+        assertFalse(ToolCallCapability.showParkingToolsIcon(false, toolCallInFlight = true))
+        assertFalse(ToolCallCapability.showParkingToolsIcon(null, toolCallInFlight = true))
     }
 
     @Test

@@ -114,6 +114,7 @@ fun spokeParkingSlots(
     coupled: Set<ParkingModality> = emptySet(),
     hubs: List<HubParkingStatus> = emptyList(),
     webApi: Set<ParkingModality> = emptySet(),
+    replacingModalities: Set<ParkingModality> = resident,
 ): List<ResidentModalitySlot> {
     val phases = buildList {
         if (hub != null) add(hub)
@@ -121,10 +122,11 @@ fun spokeParkingSlots(
             if (hub == null || !extra.modality.equals(hub.modality, ignoreCase = true)) add(extra)
         }
     }
+    val replacingSlots = replacingModalities.map { ResidentModalitySlot(it, status = ModelChromeStatus.IDLE) }
     val live = mutableListOf<ResidentModalitySlot>()
     for (phase in phases) {
         val progress = if (phase.code == InferenceStatus.LOADING_WEIGHTS) hubProgress else 1f
-        val produced = overlayHubParking(clientSlots = emptyList(), hub = phase, swapProgress = progress)
+        val produced = overlayHubParking(clientSlots = replacingSlots, hub = phase, swapProgress = progress)
         val expanded = if (
             produced.size == 1 &&
             coupled.size > 1 &&
@@ -191,14 +193,23 @@ fun rememberSpokeParkingSlots(
     }
 
     val loadPhase = if (hubConnected) hubPhases.firstOrNull { it.code == InferenceStatus.LOADING_WEIGHTS } else null
+    var residentAtLoadStart by remember { mutableStateOf<Set<ParkingModality>?>(null) }
     LaunchedEffect(loadPhase) {
         val hub = loadPhase
         when {
-            hub == null -> hubProgress.snapTo(1f)
+            hub == null -> {
+                residentAtLoadStart = null
+                hubProgress.snapTo(1f)
+            }
 
             else -> {
-                // Cross-modality: corridor over one duration. Same icon: unload then load, two.
-                val duration = if (hub.isCrossModalitySwap) swapDurationMs else swapDurationMs * 2
+                val snapshot = shown
+                residentAtLoadStart = snapshot
+                val own = ParkingModality.fromHubCode(hub.modality)
+                val loadWasResident = hub.swapFrom.equals(hub.modality, ignoreCase = true) ||
+                    (own != null && own in snapshot)
+                // Cross-modality or cold load: one duration. Replacing same-modality resident: unload then load, two.
+                val duration = if (!hub.isCrossModalitySwap && loadWasResident) swapDurationMs * 2 else swapDurationMs
                 hubProgress.snapTo(0f)
                 hubProgress.animateTo(1f, tween(durationMillis = duration, easing = LinearEasing))
             }
@@ -213,5 +224,6 @@ fun rememberSpokeParkingSlots(
         coupled = if (hubConnected) coupled else emptySet(),
         hubs = if (hubConnected) hubPhases else emptyList(),
         webApi = if (hubConnected) webApi else emptySet(),
+        replacingModalities = residentAtLoadStart ?: shown,
     )
 }

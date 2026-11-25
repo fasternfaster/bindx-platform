@@ -88,18 +88,31 @@ internal object GgufVisionCaps {
 
     @Synchronized
     fun inspectUri(context: Context, uriString: String): VisionGeometry? {
+        val prefs = runCatching { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }.getOrNull()
         val file = plainFile(uriString)
         if (file != null) {
+            val len = file.length()
+            val mod = file.lastModified()
             val hit = cache[uriString]
-            if (hit != null && hit.length == file.length() && hit.modified == file.lastModified()) {
+            if (hit != null && hit.length == len && hit.modified == mod) {
                 return hit.value
             }
+            val plainKey = plainPrefsKey(uriString)
+            val rawPlain = prefs?.getString(plainKey, null)
+            if (rawPlain != null) {
+                val parts = rawPlain.split('|', limit = 3)
+                if (parts.size == 3 && parts[0].toLongOrNull() == len && parts[1].toLongOrNull() == mod) {
+                    val persisted = decodePrefs(parts[2])
+                    cache[uriString] = Cached(len, mod, persisted)
+                    return persisted
+                }
+            }
             val value = read(context, uriString)
-            cache[uriString] = Cached(file.length(), file.lastModified(), value)
+            cache[uriString] = Cached(len, mod, value)
+            prefs?.edit()?.putString(plainKey, "$len|$mod|${encodePrefs(value)}")?.apply()
             return value
         }
         cache[uriString]?.let { return it.value }
-        val prefs = runCatching { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }.getOrNull()
         if (prefs != null && prefs.contains(uriString)) {
             val persisted = decodePrefs(prefs.getString(uriString, null))
             cache[uriString] = Cached(-1L, -1L, persisted)
@@ -110,6 +123,8 @@ internal object GgufVisionCaps {
         prefs?.edit()?.putString(uriString, encodePrefs(value))?.apply()
         return value
     }
+
+    private fun plainPrefsKey(uriString: String): String = "file:$uriString"
 
     private fun read(context: Context, uriString: String): VisionGeometry? {
         val opened = open(context, uriString) ?: return null

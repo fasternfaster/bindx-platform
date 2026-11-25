@@ -584,7 +584,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             locationPermissionDecision != null ||
             workspacePickDecision != null ||
             inferenceCoordinator.awaitingUser ||
-            sessionCoordinator.conversationTree.nodes.values.any { !it.liveToolName.isNullOrBlank() }
+            sessionCoordinator.hasLiveToolCall
 
     val toolsWarningText: String?
         get() {
@@ -615,7 +615,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val showParkingToolsIcon: Boolean
         get() = ToolCallCapability.showParkingToolsIcon(
             ToolCallCapability.asNullable(selectedToolFact()),
-            working = isGenerating && (activeInferenceModality == null || activeInferenceModality == Modality.TEXT_LLM),
             toolCallInFlight = toolCallInFlight,
         )
 

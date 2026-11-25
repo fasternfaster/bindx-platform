@@ -102,8 +102,8 @@ object ToolCallCapability {
         }
     }
 
-    fun showParkingToolsIcon(canCallTools: Boolean?, working: Boolean, toolCallInFlight: Boolean): Boolean =
-        canCallTools == true && (working || toolCallInFlight)
+    fun showParkingToolsIcon(canCallTools: Boolean?, toolCallInFlight: Boolean): Boolean =
+        canCallTools == true && toolCallInFlight
 
     private fun webFact(protocol: String): ToolCallFact {
         val trimmed = protocol.trim()

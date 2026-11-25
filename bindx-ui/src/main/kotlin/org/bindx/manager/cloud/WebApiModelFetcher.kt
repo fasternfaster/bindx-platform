@@ -112,7 +112,8 @@ class WebApiModelFetcher(
             null
         }
 
-        val rootProps = fetchPropsJson("$cleanBase/props") ?: return models
+        val propsBase = if (cleanBase.endsWith("/v1")) cleanBase.removeSuffix("/v1") else cleanBase
+        val rootProps = fetchPropsJson("$propsBase/props") ?: return models
         val rootTemplate = rootProps.optString("chat_template", "").takeIf { it.isNotBlank() }
         val rootAlias = rootProps.optString("model_alias", "")
 
@@ -129,7 +130,7 @@ class WebApiModelFetcher(
             for (m in models.take(16)) {
                 if (templatesById.containsKey(m.id)) continue
                 val encoded = URLEncoder.encode(m.id, "UTF-8")
-                val modelProps = fetchPropsJson("$cleanBase/props?model=$encoded") ?: continue
+                val modelProps = fetchPropsJson("$propsBase/props?model=$encoded") ?: continue
                 val tmpl = modelProps.optString("chat_template", "").takeIf { it.isNotBlank() } ?: continue
                 templatesById[m.id] = tmpl
             }

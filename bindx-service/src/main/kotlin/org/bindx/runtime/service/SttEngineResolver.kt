@@ -2,6 +2,7 @@ package org.bindx.runtime.service
 
 import android.content.Context
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.storage.LiveSpeechIn
 import org.bindx.runtime.storage.ManifestPackGrouper
@@ -86,11 +87,47 @@ internal object SttEngineResolver {
         }
     }
 
+    private const val PREFS_NAME = "stt_engine_caps"
+    private const val NONE_SENTINEL = "NONE"
+    private val cache = ConcurrentHashMap<String, String>()
+
+    fun invalidateCache(context: Context? = null) {
+        cache.clear()
+        runCatching { context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit()?.clear()?.apply() }
+    }
+
     /**
      * The engine from the model's files only (weight file extension, or canonical `bindx.json` manifest),
      * or null when the files do not say. No filename heuristics. Used for catalog `sttMode`.
      */
     fun detect(model: LocalModelEntity, context: Context? = null): SttEngineType? {
+        if (model.isCloud || model.fileUriString.startsWith("webapi://")) {
+            return null
+        }
+        val key = "${model.modelId}|${model.fileUriString}|${model.sizeBytes}"
+        cache[key]?.let { cached ->
+            return if (cached == NONE_SENTINEL) null else runCatching { SttEngineType.valueOf(cached) }.getOrNull()
+        }
+        val prefs = runCatching { context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }.getOrNull()
+        val persisted = prefs?.getString(key, null)
+        if (persisted == NONE_SENTINEL) {
+            cache[key] = persisted
+            return null
+        }
+        val persistedType = persisted?.let { name -> SttEngineType.entries.firstOrNull { it.name == name } }
+        if (persistedType != null) {
+            cache[key] = persistedType.name
+            return persistedType
+        }
+
+        val detected = detectUncached(model, context)
+        val encoded = detected?.name ?: NONE_SENTINEL
+        cache[key] = encoded
+        prefs?.edit()?.putString(key, encoded)?.apply()
+        return detected
+    }
+
+    private fun detectUncached(model: LocalModelEntity, context: Context? = null): SttEngineType? {
         // 1. Standalone Whisper binary weight extensions
         val cleanUri = model.fileUriString.lowercase()
         val leaf = cleanUri.substringAfterLast('/').substringAfterLast('\\')

@@ -65,10 +65,22 @@ class CloudGatewayService : Service() {
             .build()
     }
 
-    private fun warmUpEndpoints(force: Boolean = false) {
+    private fun warmUpEndpoints(
+        force: Boolean = false,
+        priorityEndpointId: String? = null,
+    ) {
         val app = applicationContext as? ModelManagerApp ?: return
+        val endpoints = app.webApiRepo.endpoints.value
+        val (prioritized, rest) = if (!priorityEndpointId.isNullOrBlank()) {
+            endpoints.partition { it.id == priorityEndpointId }
+        } else {
+            emptyList<org.bindx.manager.cloud.WebApiEndpoint>() to endpoints
+        }
         serviceScope.launch {
-            app.webApiRepo.endpoints.value.forEach { ep ->
+            prioritized.forEach { ep ->
+                launch { runCatching { livenessChecker.getOrCheckLiveness(ep, force = force) } }
+            }
+            rest.forEach { ep ->
                 launch { runCatching { livenessChecker.getOrCheckLiveness(ep, force = force) } }
             }
         }
@@ -84,7 +96,11 @@ class CloudGatewayService : Service() {
             override fun getServiceVersion(): Int = 1
 
             override fun registerSession(requestedModalities: List<String>?) {
-                warmUpEndpoints(force = true)
+                val priorityId = requestedModalities
+                    ?.firstOrNull { it.startsWith("priority_endpoint:") }
+                    ?.removePrefix("priority_endpoint:")
+                    ?.takeIf { it.isNotBlank() }
+                warmUpEndpoints(force = false, priorityEndpointId = priorityId)
             }
 
             override fun hasCapability(
