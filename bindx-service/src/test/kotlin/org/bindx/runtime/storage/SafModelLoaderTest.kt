@@ -1131,4 +1131,29 @@ class SafModelLoaderTest {
             rootDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `findDuplicateModelGroups ignores content and file aliases for the same file`() {
+        val safCopy = org.bindx.runtime.data.db.LocalModelEntity(
+            modelId = "gemma-4-E2B-it",
+            displayName = "gemma 4 E2B it",
+            modality = "TEXT_LLM",
+            tier = "MEDIUM",
+            contextWindow = 0,
+            fileUriString = "content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FLLM%20Models/document/primary%3ADocuments%2FLLM%20Models%2Fgemma-4-E2B%2Fgemma-4-E2B-it.litertlm",
+            sizeBytes = 2588147712L,
+            isAvailable = true,
+        )
+        val fileAlias = safCopy.copy(
+            fileUriString = "file:///sdcard/Documents/LLM%20Models/gemma-4-E2B/gemma-4-E2B-it.litertlm",
+        )
+        assertTrue(SafModelLoader.findDuplicateModelGroups(listOf(safCopy, fileAlias)).isEmpty())
+
+        val secondCopy = safCopy.copy(
+            fileUriString = "file:///sdcard/Documents/Backup/gemma-4-E2B-it.litertlm",
+        )
+        val realDuplicates = SafModelLoader.findDuplicateModelGroups(listOf(safCopy, fileAlias, secondCopy))
+        assertEquals(1, realDuplicates.size)
+        assertEquals(2, realDuplicates[0].copies.size)
+    }
 }

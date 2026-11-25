@@ -352,7 +352,11 @@ class SafModelLoader(
      * Automatically falls back to all configured directories if treeUris is empty.
      */
     fun scanAllAvailableModels(treeUris: Collection<Uri> = emptyList()): List<LocalModelEntity> {
-        val urisToScan = if (treeUris.isNotEmpty()) treeUris else getConfiguredFolderUris().map { Uri.parse(it) }
+        val urisToScan = if (treeUris.isNotEmpty()) {
+            ModelFolderUris.dedupeFolderUris(treeUris.map { it.toString() }).map { Uri.parse(it) }
+        } else {
+            getConfiguredFolderUris().map { Uri.parse(it) }
+        }
         var totalFootprint = 0L
         val results =
             urisToScan
@@ -412,8 +416,35 @@ class SafModelLoader(
         const val PREF_SCANNED_FOLDER_TOTAL_BYTES = "scanned_folder_total_bytes"
         const val PREF_DETECTED_DUPLICATES_JSON = "detected_duplicate_models_json"
 
+        internal fun canonicalFileKey(uriString: String): String {
+            val decoded = decodeUri(uriString.trim())
+            val lower = decoded.lowercase()
+            val docIdx = lower.indexOf("/document/")
+            if (lower.startsWith("content://") && docIdx >= 0) {
+                val docPart = decoded.substring(docIdx + "/document/".length)
+                val withoutVolume = if (docPart.startsWith("primary:", ignoreCase = true)) {
+                    docPart.substring("primary:".length)
+                } else {
+                    docPart
+                }
+                return withoutVolume.trim('/').lowercase()
+            }
+            if (lower.startsWith("file://")) {
+                var path = decoded.substring("file://".length)
+                for (prefix in listOf("/sdcard/", "/storage/emulated/0/", "/mnt/sdcard/")) {
+                    if (path.startsWith(prefix, ignoreCase = true)) {
+                        path = path.substring(prefix.length)
+                        break
+                    }
+                }
+                return path.trim('/').lowercase()
+            }
+            return lower
+        }
+
         fun findDuplicateModelGroups(discovered: List<LocalModelEntity>): List<DuplicateModelGroup> = discovered
-            .distinctBy { it.fileUriString }
+            .sortedBy { if (it.fileUriString.startsWith("content://", ignoreCase = true)) 0 else 1 }
+            .distinctBy { canonicalFileKey(it.fileUriString) }
             .groupBy { it.modelId }
             .filter { (_, list) -> list.size > 1 }
             .map { (modelId, list) ->
@@ -494,8 +525,11 @@ class SafModelLoader(
                         ),
                     )
                 }
-                if (copies.size > 1) {
-                    out.add(DuplicateModelGroup(modelId = modelId, displayName = displayName, copies = copies))
+                val dedupedCopies = copies
+                    .sortedBy { if (it.fileUriString.startsWith("content://", ignoreCase = true)) 0 else 1 }
+                    .distinctBy { canonicalFileKey(it.fileUriString) }
+                if (dedupedCopies.size > 1) {
+                    out.add(DuplicateModelGroup(modelId = modelId, displayName = displayName, copies = dedupedCopies))
                 }
             }
             return out
