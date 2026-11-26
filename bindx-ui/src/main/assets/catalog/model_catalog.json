@@ -7,50 +7,83 @@
       "id": "curated_1",
       "title": "Quick Starter Suite",
       "badge": "⚡ QUICK STARTER",
-      "description": "Ultra-lightweight models running smoothly on any phone with under 400 MB RAM.",
+      "description": "Ultra-lightweight text LLM, streaming Sherpa-ONNX speech-to-text, and Phonon TTS running smoothly on any phone.",
       "model_ids": [
         "smollm2-360m-instruct",
-        "ggml-tiny.en",
-        "piper-en-us-lessac"
+        "sherpa-onnx-streaming-zipformer-en-20m-2023-02-17-mobile",
+        "phonon-31m-en"
       ],
       "highlights": [
-        "RAM Footprint: < 400 MB (Runs on any phone)",
-        "Zero Cloud Dependency: Fully offline text & speech",
-        "Instant Latency: Minimal battery consumption"
+        "Compact Footprint: Under 500 MB total download",
+        "Real-Time Streaming STT: Sherpa-ONNX Zipformer 20M",
+        "Natural Speech: Phonon 31M flow-matching TTS"
       ]
     },
     {
       "id": "curated_2",
       "title": "Balanced Productivity Suite",
       "badge": "⚖️ BALANCED SUITE",
-      "description": "A 1B assistant, streaming speech-to-text, a Piper voice, and Whisper Small. Each file is a format BindX opens.",
+      "description": "A 1B assistant, X-ASR 160ms streaming speech-to-text, and Phonon 31M speech synthesis. Each file is a format BindX opens.",
       "model_ids": [
         "llama-3.2-1b-instruct",
-        "sherpa-onnx-streaming-zipformer-en-20m-2023-02-17-mobile",
-        "en_US-amy-medium",
-        "whisper-small-stt"
+        "sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05",
+        "phonon-31m-en"
       ],
       "highlights": [
-        "Fits everyday phones",
-        "Piper voice with streaming speech recognition",
-        "Whisper Small for longer recordings"
+        "Fits everyday phones (~1.04 GB total)",
+        "X-ASR 160ms low-latency streaming STT with punctuation",
+        "Phonon 31M natural voice synthesis"
       ]
     },
     {
       "id": "curated_3",
       "title": "Flagship Multimodal Studio",
       "badge": "🔥 FLAGSHIP SUITE",
-      "description": "A 1.5B assistant, streaming speech recognition, a Phonon voice, and 1-step image generation. Each file is a format BindX opens.",
+      "description": "Gemma 4 E4B multimodal assistant, X-ASR 160ms streaming STT, Phonon 31M voice, and 1-step image generation.",
       "model_ids": [
-        "qwen2.5-1.5b-instruct",
-        "sherpa-onnx-streaming-zipformer-en-20m-2023-02-17-mobile",
+        "gemma-4-E4B-it-gguf",
+        "sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05",
         "phonon-31m-en",
         "sdxs_512_dreamshaper"
       ],
       "highlights": [
-        "Qwen 2.5 1.5B for longer answers",
-        "Streaming speech recognition",
-        "Phonon 31M speech and SDXS images on the Hexagon NPU"
+        "Gemma 4 E4B (GGUF) for flagship text, vision, video & audio",
+        "X-ASR 160ms streaming speech recognition",
+        "Phonon 31M speech and SDXS 512 images on the Hexagon NPU"
+      ]
+    },
+    {
+      "id": "curated_liquidai",
+      "title": "Liquid AI Suite",
+      "badge": "LIQUID AI SUITE",
+      "description": "Liquid Foundation Models (LFM3) for omni multimodal, vision-language, reasoning, and speech. Downloading all four overlaps in capabilities—pick the ones you need: Omni skips reasoning for fast all-in-one multimodal + tool calling, while Audio, VL, and 1.7B support reasoning and tools.",
+      "model_ids": [
+        "LFM3-Omni-2B-Q4_K_M",
+        "LFM3-VL-2B-QAD-Q4_0",
+        "LFM3-1.7B-QAD-Q4_0",
+        "LFM3-Audio-2B-Q4_K_M"
+      ],
+      "highlights": [
+        "LFM3 Omni 2B: text, vision, video, STT, TTS & tool calling (non-reasoning)",
+        "LFM3 Audio 2B: speech-to-speech, voice tool calling & text-only reasoning",
+        "LFM3 VL 2B & 1.7B QAD: visual/text reasoning and local agent tool calling"
+      ]
+    },
+    {
+      "id": "curated_gemma",
+      "title": "Gemma Suite",
+      "badge": "GEMMA SUITE",
+      "description": "Google Gemma 4 E2B and E4B multimodal models in both LiteRT-LM and GGUF formats. You don't need every build—LiteRT-LM targets mobile GPU/NPU while GGUF runs via llama.cpp, and E2B trades size for E4B quality.",
+      "model_ids": [
+        "gemma-4-E2B-it",
+        "gemma-4-E4B-it",
+        "gemma-4-E2B-it-gguf",
+        "gemma-4-E4B-it-gguf"
+      ],
+      "highlights": [
+        "Gemma 4 E2B & E4B: text, vision, video, and speech understanding",
+        "LiteRT-LM builds optimized for mobile GPU/NPU",
+        "GGUF builds for universal llama.cpp compatibility"
       ]
     }
   ],
@@ -63,7 +96,6 @@
       "size_text": "398 MB",
       "description": "Alibaba's ultra-efficient 0.5B assistant. Exceptional multilingual ability, coding, reasoning, and low memory consumption.",
       "download_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
-      "curated_sets": [],
       "benchmarks": {
         "SM8750": {
           "tokens_per_sec": 45.5,
@@ -81,9 +113,6 @@
       "size_text": "75 MB",
       "description": "Ultra-fast, private speech-to-text with zero cloud access. Transcribes voice notes near real-time.",
       "download_url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin",
-      "curated_sets": [
-        "curated_1"
-      ],
       "benchmarks": {
         "SM8750": {
           "rtf": 0.61,
@@ -130,9 +159,6 @@
           "hardware_target": "CPU_NEON"
         }
       },
-      "curated_sets": [
-        "curated_1"
-      ],
       "benchmarks": {
         "SM8750": {
           "latency_ms": 45.0,
@@ -190,9 +216,6 @@
       "size_text": "1.04 GB",
       "description": "Balanced intelligent model with excellent reasoning, coding, and summarization abilities.",
       "download_url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-      "curated_sets": [
-        "curated_3"
-      ],
       "benchmarks": {
         "SM8750": {
           "tokens_per_sec": 38.0,
@@ -210,9 +233,6 @@
       "size_text": "465 MB",
       "description": "Transcribes meetings and voice notes into written text with zero internet access.",
       "download_url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
-      "curated_sets": [
-        "curated_2"
-      ],
       "benchmarks": {},
       "stt_mode": "batch",
       "sha256": "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"
@@ -227,6 +247,8 @@
       "download_url": "https://huggingface.co/bindx-dev/phonon-31m-en/resolve/main/flow_lm.onnx",
       "hf_repo": "bindx-dev/phonon-31m-en",
       "curated_sets": [
+        "curated_1",
+        "curated_2",
         "curated_3"
       ],
       "benchmarks": {
@@ -521,8 +543,7 @@
       "description": "Sherpa-ONNX Zipformer streaming transducer for real-time live transcription with zero cloud roundtrips.",
       "download_url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/main/encoder-epoch-99-avg-1.int8.onnx",
       "curated_sets": [
-        "curated_2",
-        "curated_3"
+        "curated_1"
       ],
       "benchmarks": {
         "SM8750": {
@@ -578,59 +599,6 @@
       },
       "stt_mode": "streaming",
       "sha256": "3810755ce7c3ab26b42a8bcf39d191308fa27fb0f53358823ba46141d03b7eb3"
-    },
-    {
-      "id": "bk-sdm-tiny-lcm-qnn-sm8750",
-      "target_soc": "SM8750",
-      "name": "BK-SDM-Tiny LCM (Snapdragon 8 Elite)",
-      "modality": "TEXT_TO_IMAGE",
-      "tier": "SMALL",
-      "size_text": "450 MB",
-      "description": "QNN NPU context binary package targeting Snapdragon 8 Elite (SM8750). Blazing 2-4 step 512x512 image generation in ~450ms.",
-      "download_url": "https://huggingface.co/bindx-dev/bk-sdm-tiny-lcm-qnn-sm8750/resolve/main/text_encoder.bin",
-      "curated_sets": [],
-      "benchmarks": {
-        "SM8750": {
-          "latency_ms": 450.0,
-          "device": "Galaxy S25",
-          "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
-        }
-      },
-      "package": {
-        "files": [
-          {
-            "path": "text_encoder.bin",
-            "url": "https://huggingface.co/bindx-dev/bk-sdm-tiny-lcm-qnn-sm8750/resolve/main/text_encoder.bin",
-            "size_bytes": 120000000
-          },
-          {
-            "path": "unet.bin",
-            "url": "https://huggingface.co/bindx-dev/bk-sdm-tiny-lcm-qnn-sm8750/resolve/main/unet.bin",
-            "size_bytes": 280000000
-          },
-          {
-            "path": "vae.bin",
-            "url": "https://huggingface.co/bindx-dev/bk-sdm-tiny-lcm-qnn-sm8750/resolve/main/vae.bin",
-            "size_bytes": 50000000
-          }
-        ],
-        "manifest": {
-          "manifest_version": 1,
-          "id": "bk-sdm-tiny-lcm-qnn-sm8750",
-          "display_name": "BK-SDM-Tiny LCM (Snapdragon 8 Elite)",
-          "modality": "TEXT_TO_IMAGE",
-          "tier": "SMALL",
-          "engine": "QNN",
-          "soc": "SM8750",
-          "entry_points": {
-            "text_encoder": "text_encoder.bin",
-            "unet": "unet.bin",
-            "vae": "vae.bin"
-          },
-          "ram_required_mb": 450,
-          "hardware_target": "NPU_HTP"
-        }
-      }
     },
     {
       "id": "alpie_seed-grpo-Q2_K",
@@ -732,7 +700,10 @@
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
       },
-      "sha256": "43a7d09a0e9cba91b63eb7052488b9564569bddfd65754d2e426465e572a7452"
+      "sha256": "43a7d09a0e9cba91b63eb7052488b9564569bddfd65754d2e426465e572a7452",
+      "curated_sets": [
+        "curated_liquidai"
+      ]
     },
     {
       "id": "LFM3-Omni-2B-Q4_K_M",
@@ -768,12 +739,50 @@
           {
             "path": "tts-sm8750.onnx",
             "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8750/resolve/main/tts-sm8750.onnx",
-            "size_bytes": 337
+            "size_bytes": 337,
+            "target_soc": "SM8750"
           },
           {
             "path": "tts-sm8750.bin",
             "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8750/resolve/main/tts-sm8750.bin",
-            "size_bytes": 218816120
+            "size_bytes": 218816120,
+            "target_soc": "SM8750"
+          },
+          {
+            "path": "tts-sm8550.onnx",
+            "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8550/resolve/main/tts-sm8550.onnx",
+            "size_bytes": 337,
+            "target_soc": "SM8550"
+          },
+          {
+            "path": "tts-sm8550.bin",
+            "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8550/resolve/main/tts-sm8550.bin",
+            "size_bytes": 218820608,
+            "target_soc": "SM8550"
+          },
+          {
+            "path": "tts-sm8850.onnx",
+            "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8850/resolve/main/tts-sm8850.onnx",
+            "size_bytes": 337,
+            "target_soc": "SM8850"
+          },
+          {
+            "path": "tts-sm8850.bin",
+            "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8850/resolve/main/tts-sm8850.bin",
+            "size_bytes": 218894336,
+            "target_soc": "SM8850"
+          },
+          {
+            "path": "tts-sm8975.onnx",
+            "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8975/resolve/main/tts-sm8975.onnx",
+            "size_bytes": 337,
+            "target_soc": "SM8975"
+          },
+          {
+            "path": "tts-sm8975.bin",
+            "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8975/resolve/main/tts-sm8975.bin",
+            "size_bytes": 218898432,
+            "target_soc": "SM8975"
           }
         ],
         "manifest": {
@@ -789,10 +798,19 @@
             "weights": "LFM3-Omni-2B-Q4_K_M.gguf",
             "mmproj": "mmproj-LFM3-Omni-2B-Q8_0.gguf",
             "tts_sm8750": "tts-sm8750.onnx",
-            "tts_sm8750_context": "tts-sm8750.bin"
+            "tts_sm8750_context": "tts-sm8750.bin",
+            "tts_sm8550": "tts-sm8550.onnx",
+            "tts_sm8550_context": "tts-sm8550.bin",
+            "tts_sm8850": "tts-sm8850.onnx",
+            "tts_sm8850_context": "tts-sm8850.bin",
+            "tts_sm8975": "tts-sm8975.onnx",
+            "tts_sm8975_context": "tts-sm8975.bin"
           }
         }
-      }
+      },
+      "curated_sets": [
+        "curated_liquidai"
+      ]
     },
     {
       "id": "LFM3-Audio-2B-Q4_K_M",
@@ -821,12 +839,50 @@
           {
             "path": "tts-sm8750.onnx",
             "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8750/resolve/main/tts-sm8750.onnx",
-            "size_bytes": 337
+            "size_bytes": 337,
+            "target_soc": "SM8750"
           },
           {
             "path": "tts-sm8750.bin",
             "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8750/resolve/main/tts-sm8750.bin",
-            "size_bytes": 218816120
+            "size_bytes": 218816120,
+            "target_soc": "SM8750"
+          },
+          {
+            "path": "tts-sm8550.onnx",
+            "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8550/resolve/main/tts-sm8550.onnx",
+            "size_bytes": 337,
+            "target_soc": "SM8550"
+          },
+          {
+            "path": "tts-sm8550.bin",
+            "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8550/resolve/main/tts-sm8550.bin",
+            "size_bytes": 218820608,
+            "target_soc": "SM8550"
+          },
+          {
+            "path": "tts-sm8850.onnx",
+            "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8850/resolve/main/tts-sm8850.onnx",
+            "size_bytes": 337,
+            "target_soc": "SM8850"
+          },
+          {
+            "path": "tts-sm8850.bin",
+            "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8850/resolve/main/tts-sm8850.bin",
+            "size_bytes": 218894336,
+            "target_soc": "SM8850"
+          },
+          {
+            "path": "tts-sm8975.onnx",
+            "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8975/resolve/main/tts-sm8975.onnx",
+            "size_bytes": 337,
+            "target_soc": "SM8975"
+          },
+          {
+            "path": "tts-sm8975.bin",
+            "url": "https://huggingface.co/bindx-dev/lfm3-tts-sm8975/resolve/main/tts-sm8975.bin",
+            "size_bytes": 218898432,
+            "target_soc": "SM8975"
           }
         ],
         "manifest": {
@@ -842,10 +898,19 @@
             "weights": "LFM3-Audio-2B-Q4_K_M.gguf",
             "mmproj": "mmproj-LFM3-Audio-2B-F16.gguf",
             "tts_sm8750": "tts-sm8750.onnx",
-            "tts_sm8750_context": "tts-sm8750.bin"
+            "tts_sm8750_context": "tts-sm8750.bin",
+            "tts_sm8550": "tts-sm8550.onnx",
+            "tts_sm8550_context": "tts-sm8550.bin",
+            "tts_sm8850": "tts-sm8850.onnx",
+            "tts_sm8850_context": "tts-sm8850.bin",
+            "tts_sm8975": "tts-sm8975.onnx",
+            "tts_sm8975_context": "tts-sm8975.bin"
           }
         }
-      }
+      },
+      "curated_sets": [
+        "curated_liquidai"
+      ]
     },
     {
       "id": "LFM3-VL-2B-QAD-Q4_0",
@@ -864,7 +929,10 @@
         }
       },
       "modalities_csv": "TEXT_LLM,VISION,VIDEO",
-      "sha256": "621c455376cb96a20891697deb9975c6fb47dd5ea98ed3ad1f3b7e8f24f0b1e6"
+      "sha256": "621c455376cb96a20891697deb9975c6fb47dd5ea98ed3ad1f3b7e8f24f0b1e6",
+      "curated_sets": [
+        "curated_liquidai"
+      ]
     },
     {
       "id": "gemma-4-E2B-it",
@@ -883,7 +951,10 @@
         }
       },
       "modalities_csv": "TEXT_LLM,VISION,VIDEO,STT",
-      "sha256": "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c"
+      "sha256": "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c",
+      "curated_sets": [
+        "curated_gemma"
+      ]
     },
     {
       "id": "gemma-4-E4B-it",
@@ -902,7 +973,10 @@
         }
       },
       "modalities_csv": "TEXT_LLM,VISION,VIDEO,STT",
-      "sha256": "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0"
+      "sha256": "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0",
+      "curated_sets": [
+        "curated_gemma"
+      ]
     },
     {
       "id": "gemma-4-E2B-it-gguf",
@@ -921,7 +995,10 @@
         }
       },
       "modalities_csv": "TEXT_LLM,VISION,VIDEO,STT",
-      "sha256": "71e6e8cb64a76da1a734fb8f6ba389d2784950d9902f5e87244fca0a15190c94"
+      "sha256": "71e6e8cb64a76da1a734fb8f6ba389d2784950d9902f5e87244fca0a15190c94",
+      "curated_sets": [
+        "curated_gemma"
+      ]
     },
     {
       "id": "gemma-4-E4B-it-gguf",
@@ -932,7 +1009,10 @@
       "description": "Gemma 4 E4B 4-bit quantized GGUF offering advanced reasoning on mobile multi-core CPU.",
       "download_url": "https://huggingface.co/lmstudio-community/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_K_M.gguf",
       "hf_repo": "lmstudio-community/gemma-4-E4B-it-GGUF",
-      "curated_sets": [],
+      "curated_sets": [
+        "curated_3",
+        "curated_gemma"
+      ],
       "benchmarks": {
         "SM8750": {
           "tokens_per_sec": 18.2,
@@ -1159,9 +1239,6 @@
           "hardware_target": "CPU_NEON"
         }
       },
-      "curated_sets": [
-        "curated_2"
-      ],
       "benchmarks": {
         "SM8750": {
           "rtf": 0.06,
@@ -1208,7 +1285,6 @@
           "hardware_target": "CPU_NEON"
         }
       },
-      "curated_sets": [],
       "benchmarks": {},
       "sha256": "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2"
     },
@@ -1419,7 +1495,11 @@
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
       },
-      "sha256": "8a6fca056e1a342546edd78be4d50274e2c01898e7b8ae8fc336f6410319c399"
+      "sha256": "8a6fca056e1a342546edd78be4d50274e2c01898e7b8ae8fc336f6410319c399",
+      "curated_sets": [
+        "curated_2",
+        "curated_3"
+      ]
     },
     {
       "id": "sdxs_512_dreamshaper_sm8850",

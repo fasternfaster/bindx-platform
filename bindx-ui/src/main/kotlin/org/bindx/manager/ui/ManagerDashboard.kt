@@ -13,18 +13,18 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -34,7 +34,6 @@ import androidx.core.content.ContextCompat
 import androidx.documentfile.provider.DocumentFile
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import kotlin.math.round
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -923,57 +922,47 @@ fun ManagerDashboard(
                                 val curatedSets = catalogConfig?.curatedSets
                                 if (catalogBrowse == CatalogBrowse.BINDX && !curatedSets.isNullOrEmpty()) {
                                     item(key = "curated_sets") {
-                                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                                            // Card width matches the model cards below (row width minus both gutters), and the gap is
-                                            // a few dp narrower than the gutter so the neighbour's border shows on both sides.
-                                            val gap = 12.dp
-                                            val cardWidth = maxWidth - sidePadding * 2
-                                            // Gutter spacers: spacedBy adds a gap after the spacer too, so each spacer is one gap
-                                            // shorter than the gutter, which puts the snapped card at exactly the model-card inset.
-                                            val spacer = sidePadding - gap
-                                            val scrollState = rememberScrollState()
-                                            val stepPx = with(LocalDensity.current) { (cardWidth + gap).toPx() }
-                                            // Snap to a card boundary once the swipe settles, so a card never rests half off screen.
-                                            LaunchedEffect(stepPx) {
-                                                snapshotFlow { scrollState.isScrollInProgress }.collect { scrolling ->
-                                                    if (scrolling) return@collect
-                                                    val target = round(scrollState.value / stepPx) * stepPx
-                                                    val delta = target - scrollState.value
-                                                    if (delta != 0f) scrollState.animateScrollBy(delta)
-                                                }
-                                            }
-                                            // IntrinsicSize.Max gives every card the same height as the tallest one.
-                                            Row(
+                                        val pagerState = rememberPagerState(pageCount = { curatedSets.size })
+                                        val density = LocalDensity.current
+                                        var maxCardHeightPx by remember(curatedSets, sidePadding) { mutableIntStateOf(0) }
+                                        HorizontalPager(
+                                            state = pagerState,
+                                            contentPadding = PaddingValues(horizontal = sidePadding),
+                                            pageSpacing = 12.dp,
+                                            beyondViewportPageCount = curatedSets.size,
+                                            verticalAlignment = androidx.compose.ui.Alignment.Top,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) { page ->
+                                            val curatedSet = curatedSets[page]
+                                            CuratedSetCard(
+                                                curatedSet = curatedSet,
+                                                deviceSoc = detectedSoc,
+                                                isFolderSelected = selectedTreeUri != null,
+                                                installedModelIds = installedModelIds,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .horizontalScroll(scrollState)
-                                                    .height(IntrinsicSize.Max),
-                                                horizontalArrangement = Arrangement.spacedBy(gap),
-                                                verticalAlignment = androidx.compose.ui.Alignment.Top,
-                                            ) {
-                                                Spacer(modifier = Modifier.width(spacer))
-                                                curatedSets.forEach { curatedSet ->
-                                                    CuratedSetCard(
-                                                        curatedSet = curatedSet,
-                                                        deviceSoc = detectedSoc,
-                                                        isFolderSelected = selectedTreeUri != null,
-                                                        installedModelIds = installedModelIds,
-                                                        modifier = Modifier.width(cardWidth).fillMaxHeight(),
-                                                        onClick = { openCuratedSet = curatedSet },
-                                                        onDownloadSet = {
-                                                            val pending = curatedSet.models.filter { model ->
-                                                                model.id !in installedModelIds
-                                                            }
-                                                            pending.forEach { queuedDownloads[it.id] = it }
-                                                            requireFolderAndDownload { uri ->
-                                                                pending.forEach { model -> onDownload(model, uri) }
-                                                            }
+                                                    .onSizeChanged { size ->
+                                                        if (size.height > maxCardHeightPx) maxCardHeightPx = size.height
+                                                    }
+                                                    .then(
+                                                        if (maxCardHeightPx > 0) {
+                                                            Modifier.height(with(density) { maxCardHeightPx.toDp() })
+                                                        } else {
+                                                            Modifier
                                                         },
-                                                        onDownloadModel = { model -> enqueueIncoming(model) },
-                                                    )
-                                                }
-                                                Spacer(modifier = Modifier.width(spacer))
-                                            }
+                                                    ),
+                                                onClick = { openCuratedSet = curatedSet },
+                                                onDownloadSet = {
+                                                    val pending = curatedSet.models.filter { model ->
+                                                        model.id !in installedModelIds
+                                                    }
+                                                    pending.forEach { queuedDownloads[it.id] = it }
+                                                    requireFolderAndDownload { uri ->
+                                                        pending.forEach { model -> onDownload(model, uri) }
+                                                    }
+                                                },
+                                                onDownloadModel = { model -> enqueueIncoming(model) },
+                                            )
                                         }
                                     }
                                 }

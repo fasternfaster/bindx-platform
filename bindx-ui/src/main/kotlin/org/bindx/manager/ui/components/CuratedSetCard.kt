@@ -15,12 +15,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
+import org.bindx.manager.R
 import org.bindx.manager.ui.data.CatalogCuratedSet
 import org.bindx.manager.ui.model.CatalogModel
+import org.bindx.runtime.common.ui.CommonModalityBadge
 import org.bindx.runtime.common.ui.formatModelListCount
 import org.bindx.runtime.common.ui.sizeTextToBytes
 import org.bindx.runtime.engine.HardwareAssetMatrix
@@ -126,6 +130,26 @@ fun resolveCuratedSetColors(set: CatalogCuratedSet): CuratedSetThemeColors = whe
         buttonContent = Color(0xFF1F1735),
     )
 
+    set.id == "curated_liquidai" || set.badge.contains("LIQUID", ignoreCase = true) -> CuratedSetThemeColors(
+        accent = Color(0xFF2DD4BF),
+        container = Color(0xFF0B2524),
+        border = Color(0xFF2DD4BF),
+        badgeContainer = Color(0xFF2DD4BF).copy(alpha = 0.2f),
+        badgeBorder = Color(0xFF2DD4BF).copy(alpha = 0.5f),
+        buttonContainer = Color(0xFF2DD4BF),
+        buttonContent = Color.Black,
+    )
+
+    set.id == "curated_gemma" || set.badge.contains("GEMMA", ignoreCase = true) -> CuratedSetThemeColors(
+        accent = Color(0xFF60A5FA),
+        container = Color(0xFF101D38),
+        border = Color(0xFF60A5FA),
+        badgeContainer = Color(0xFF60A5FA).copy(alpha = 0.2f),
+        badgeBorder = Color(0xFF60A5FA).copy(alpha = 0.5f),
+        buttonContainer = Color(0xFF60A5FA),
+        buttonContent = Color.Black,
+    )
+
     else -> CuratedSetThemeColors(
         accent = Color(0xFF818CF8),
         container = Color(0xFF1E1B4B),
@@ -135,6 +159,45 @@ fun resolveCuratedSetColors(set: CatalogCuratedSet): CuratedSetThemeColors = whe
         buttonContainer = Color(0xFF818CF8),
         buttonContent = Color.Black,
     )
+}
+
+/** Suite badge with optional brand logo (Gemma, Liquid AI). */
+@Composable
+fun CuratedSetBadge(
+    curatedSet: CatalogCuratedSet,
+    theme: CuratedSetThemeColors,
+) {
+    val logoRes = when {
+        curatedSet.id == "curated_gemma" || curatedSet.badge.contains("GEMMA", ignoreCase = true) -> R.drawable.ic_logo_gemma
+        curatedSet.id == "curated_liquidai" || curatedSet.badge.contains("LIQUID", ignoreCase = true) -> R.drawable.ic_logo_liquid_ai
+        else -> null
+    }
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = theme.badgeContainer,
+        border = BorderStroke(1.dp, theme.badgeBorder),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        ) {
+            if (logoRes != null) {
+                Icon(
+                    painter = painterResource(id = logoRes),
+                    contentDescription = null,
+                    tint = theme.accent,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+            Text(
+                curatedSet.badge,
+                color = theme.accent,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+            )
+        }
+    }
 }
 
 /**
@@ -170,19 +233,7 @@ fun CuratedSetCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = theme.badgeContainer,
-                    border = BorderStroke(1.dp, theme.badgeBorder),
-                ) {
-                    Text(
-                        curatedSet.badge,
-                        color = theme.accent,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
+                CuratedSetBadge(curatedSet = curatedSet, theme = theme)
                 Text("Total: $totalSize", color = theme.accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
 
@@ -221,13 +272,21 @@ fun CuratedSetCard(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("\u2022", color = theme.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        CommonModalityBadge(
+                            modalityCode = model.modalityCode,
+                            taskTag = model.taskTag,
+                            taskColor = model.taskColor,
+                            modalitiesCsv = model.modalitiesCsv,
+                            compact = true,
+                        )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             model.name,
                             color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         if (!isCompatible) {

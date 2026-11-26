@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,7 +25,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -108,33 +111,50 @@ fun CommonModalityBadge(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     callsTools: Boolean = false,
+    compact: Boolean = false,
 ) {
     val tags = ModalityTags.of(modalityCode, modalitiesCsv)
     val isMulti = tags.size > 1
     var showDialog by remember { mutableStateOf(false) }
+    val badgeHeight = if (compact) 18.dp else COMMON_BADGE_HEIGHT
+    val badgeShape = RoundedCornerShape(if (compact) 4.dp else 6.dp)
+    val hPad = if (compact) 4.dp else 6.dp
+    val iconSize = if (compact) 10.dp else 11.dp
+    val badgeTextStyle = LocalTextStyle.current.copy(
+        platformStyle = PlatformTextStyle(includeFontPadding = false),
+        lineHeightStyle = LineHeightStyle(
+            alignment = LineHeightStyle.Alignment.Center,
+            trim = LineHeightStyle.Trim.Both,
+        ),
+    )
 
     if (isMulti) {
         Surface(
-            shape = RoundedCornerShape(6.dp),
+            shape = badgeShape,
             color = MultimodalWhite.copy(alpha = 0.10f),
             border = BorderStroke(1.dp, MultimodalWhite.copy(alpha = 0.85f)),
             modifier = modifier
-                .height(COMMON_BADGE_HEIGHT)
+                .height(badgeHeight)
                 .clickable {
                     if (onClick != null) onClick() else showDialog = true
                 },
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 6.dp),
+                modifier = Modifier.padding(horizontal = hPad),
             ) {
-                Text(
-                    text = "Multimodal",
-                    color = MultimodalWhite,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
-                )
-                Spacer(modifier = Modifier.width(3.dp))
+                if (!compact) {
+                    Text(
+                        text = "Multimodal",
+                        color = MultimodalWhite,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        maxLines = 1,
+                        style = badgeTextStyle,
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                }
                 val statuses = ModalityTags.statuses(modalityCode, modalitiesCsv)
                 tags.forEach { tag ->
                     val status = statuses[tag] ?: ModalityTags.ModalityStatus.CONFIRMED
@@ -146,7 +166,7 @@ fun CommonModalityBadge(
                             painter = painterResource(id = commonModalityIcon(tag)),
                             contentDescription = null,
                             tint = commonModalityColor(tag),
-                            modifier = Modifier.size(11.dp),
+                            modifier = Modifier.size(iconSize),
                         )
                         when (status) {
                             ModalityTags.ModalityStatus.UNCONFIRMED -> {
@@ -188,32 +208,45 @@ fun CommonModalityBadge(
             ModalityTags.ModalityStatus.FAILED -> " ✗"
             ModalityTags.ModalityStatus.CONFIRMED -> ""
         }
+        val rawLabel = if (taskTag.isNotBlank() && taskTag != "Multimodal") taskTag else commonModalityFace(modalityCode).first
+        val displayLabel = if (compact) {
+            when (rawLabel) {
+                "Text Gen" -> "Text"
+                "Image Gen" -> "Image"
+                else -> rawLabel
+            }
+        } else {
+            rawLabel
+        }
         Surface(
-            shape = RoundedCornerShape(6.dp),
+            shape = badgeShape,
             color = effectiveColor.copy(alpha = 0.18f),
             border = BorderStroke(1.dp, effectiveColor.copy(alpha = 0.45f)),
             modifier = modifier
-                .height(COMMON_BADGE_HEIGHT)
+                .height(badgeHeight)
                 .clickable {
                     if (onClick != null) onClick() else showDialog = true
                 },
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 6.dp),
+                modifier = Modifier.padding(horizontal = hPad),
             ) {
                 Icon(
                     painter = painterResource(id = commonModalityIcon(modalityCode)),
                     contentDescription = null,
                     tint = effectiveColor,
-                    modifier = Modifier.size(11.dp),
+                    modifier = Modifier.size(iconSize),
                 )
-                Spacer(modifier = Modifier.width(3.dp))
+                Spacer(modifier = Modifier.width(if (compact) 2.dp else 3.dp))
                 Text(
-                    text = (if (taskTag.isNotBlank() && taskTag != "Multimodal") taskTag else commonModalityFace(modalityCode).first) + statusSuffix,
+                    text = displayLabel + statusSuffix,
                     color = effectiveColor,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
+                    fontSize = if (compact) 9.sp else 10.sp,
+                    lineHeight = if (compact) 11.sp else 12.sp,
+                    maxLines = 1,
+                    style = badgeTextStyle,
                 )
                 if (callsTools) {
                     Spacer(modifier = Modifier.width(3.dp))
@@ -402,3 +435,49 @@ fun CommonGatedBadge(
 }
 
 fun formatTierLabel(tierCode: String): String = tierCode.trim().uppercase()
+
+/**
+ * Explainer for Real-Time Factor (RTF) used on speech cards, details, and benchmark views.
+ */
+fun rtfExplainer(): Pair<String, String> =
+    "Real-Time Factor (RTF)" to
+        "RTF = processing time ÷ audio length.\n\nLower is better. Below 1.0x means faster than real time (for example, 0.2x processes 5 seconds of audio in 1 second). Above 1.0x means slower than real time."
+
+/**
+ * Interactive RTF badge with an info icon that explains what RTF means and that lower is better.
+ */
+@Composable
+fun CommonRtfBadge(
+    text: String,
+    modifier: Modifier = Modifier,
+    accentColor: Color = Color(0xFF00E676),
+    onClick: (() -> Unit)? = null,
+) {
+    var showDialog by remember { mutableStateOf(false) }
+
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = accentColor.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+        modifier = modifier.clickable {
+            if (onClick != null) onClick() else showDialog = true
+        },
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+        ) {
+            Text(
+                text = text,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = accentColor,
+            )
+        }
+    }
+
+    if (showDialog && onClick == null) {
+        val (title, desc) = rtfExplainer()
+        InfoTooltipDialog(title = title, infoText = desc, onDismiss = { showDialog = false })
+    }
+}

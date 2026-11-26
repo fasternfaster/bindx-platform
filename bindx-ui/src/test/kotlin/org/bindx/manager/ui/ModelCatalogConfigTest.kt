@@ -322,22 +322,45 @@ class ModelCatalogConfigTest {
     @Test
     fun shippedCatalogParsesCuratedSetsAndBenchmarks() {
         val c = ModelCatalog.parse(assetText)
-        assertEquals(3, c.curatedSets.size)
+        assertEquals(5, c.curatedSets.size)
 
         val set1 = c.curatedSets.first { it.id == "curated_1" }
         assertEquals("Quick Starter Suite", set1.title)
         assertTrue(set1.badge.contains("QUICK STARTER"))
         assertTrue(set1.description.isNotBlank())
         assertEquals(3, set1.models.size)
+        assertTrue(set1.models.any { it.id == "phonon-31m-en" })
+        assertTrue(set1.models.any { it.id == "sherpa-onnx-streaming-zipformer-en-20m-2023-02-17-mobile" })
         assertTrue(set1.highlights.isNotEmpty())
 
         val set2 = c.curatedSets.first { it.id == "curated_2" }
         assertEquals("Balanced Productivity Suite", set2.title)
-        assertEquals(4, set2.models.size)
+        assertEquals(3, set2.models.size)
+        assertEquals(1, set2.models.count { it.modalityCode == "STT" })
+        assertTrue(set2.models.any { it.id == "sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05" })
+        assertTrue(set2.models.any { it.id == "phonon-31m-en" })
 
         val set3 = c.curatedSets.first { it.id == "curated_3" }
         assertEquals("Flagship Multimodal Studio", set3.title)
         assertEquals(4, set3.models.size)
+        assertTrue(set3.models.any { it.id == "gemma-4-E4B-it-gguf" })
+        assertTrue(set3.models.any { it.id == "sdxs_512_dreamshaper" })
+
+        val setLiquid = c.curatedSets.first { it.id == "curated_liquidai" }
+        assertEquals("Liquid AI Suite", setLiquid.title)
+        assertEquals(4, setLiquid.models.size)
+
+        val setGemma = c.curatedSets.first { it.id == "curated_gemma" }
+        assertEquals("Gemma Suite", setGemma.title)
+        assertEquals(4, setGemma.models.size)
+
+        val excludedFromSuites = setOf("ggml-tiny.en", "whisper-small-stt", "piper-en-us-lessac", "en_US-amy-medium", "qwen2.5-1.5b-instruct")
+        c.curatedSets.forEach { suite ->
+            suite.models.forEach { m ->
+                assertFalse("${m.id} should not be in ${suite.id}", m.id in excludedFromSuites)
+            }
+        }
+        assertTrue(c.models.none { it.id == "bk-sdm-tiny-lcm-qnn-sm8750" })
 
         // Model-level curatedSets tags
         val smol = c.models.first { it.id == "smollm2-360m-instruct" }
@@ -385,15 +408,9 @@ class ModelCatalogConfigTest {
         val sherpaManifest = JSONObject(sherpa.manifestJson!!)
         assertEquals("SHERPA_ONNX", sherpaManifest.getString("engine"))
 
-        val sdQnn = c.models.first { it.id == "bk-sdm-tiny-lcm-qnn-sm8750" }
+        val sdQnn = c.models.first { it.id == "sdxs_512_dreamshaper" }
         assertTrue(sdQnn.isPackage)
-        assertEquals(3, sdQnn.packageFiles.size)
-        assertTrue(sdQnn.downloadUrl.contains("bindx-dev/bk-sdm-tiny-lcm-qnn-sm8750"))
-        assertNotNull(sdQnn.manifestJson)
-        val sdManifest = JSONObject(sdQnn.manifestJson!!)
-        assertEquals("QNN", sdManifest.getString("engine"))
-        assertEquals("SM8750", sdManifest.getString("soc"))
-        assertEquals(450.0, sdQnn.benchmarks["SM8750"]?.latencyMs!!, 0.01)
+        assertEquals("SM8750", sdQnn.targetSoc)
 
         val upgradedSherpaIds = listOf(
             "sherpa-onnx-streaming-zipformer-en-2023-06-26-mobile",
@@ -484,7 +501,7 @@ class ModelCatalogConfigTest {
         val c = ModelCatalog.parse(assetText)
 
         // Model with explicit target SoC
-        val qnnModel = c.models.first { it.id == "bk-sdm-tiny-lcm-qnn-sm8750" }
+        val qnnModel = c.models.first { it.id == "sdxs_512_dreamshaper" }
         assertEquals("SM8750", qnnModel.targetSoc)
 
         // Compatibility checks
@@ -515,15 +532,29 @@ class ModelCatalogConfigTest {
         val sm8550Catalog = c.models.filter { it.isCompatibleWith("SM8550") }
         assertEquals(universalCount + c.models.count { it.targetSoc == "SM8550" }, sm8550Catalog.size)
 
+        // LFM3 Audio / Omni packages include per-SoC depthformer sidecars filtered by device SoC
+        for (modelId in listOf("LFM3-Omni-2B-Q4_K_M", "LFM3-Audio-2B-Q4_K_M")) {
+            val lfm = c.models.first { it.id == modelId }
+            for (soc in listOf("SM8550", "SM8750", "SM8850", "SM8975")) {
+                val files = lfm.packageFiles.filter { it.isCompatibleWith(soc) }.map { it.path }
+                val tok = soc.lowercase()
+                assertTrue("$modelId for $soc missing tts-$tok.onnx", "tts-$tok.onnx" in files)
+                assertTrue("$modelId for $soc missing tts-$tok.bin", "tts-$tok.bin" in files)
+                assertEquals("$modelId for $soc should have exactly 2 tts files", 2, files.count { it.startsWith("tts-") })
+            }
+            val sm8650Files = lfm.packageFiles.filter { it.isCompatibleWith("SM8650") }.map { it.path }
+            assertEquals("$modelId for SM8650 should have 0 tts files", 0, sm8650Files.count { it.startsWith("tts-") })
+        }
+
         val sm8650Catalog = c.models.filter { it.isCompatibleWith("SM8650") }
         assertEquals(universalCount, sm8650Catalog.size)
-        assertFalse(sm8650Catalog.any { it.id == "bk-sdm-tiny-lcm-qnn-sm8750" })
+        assertFalse(sm8650Catalog.any { it.id == "sdxs_512_dreamshaper" })
     }
 
     @Test
     fun curatedSetTotalsAndThemeColors() {
         val c = ModelCatalog.parse(assetText)
-        assertEquals(3, c.curatedSets.size)
+        assertEquals(5, c.curatedSets.size)
 
         val set1 = c.curatedSets.first { it.id == "curated_1" }
         val colors1 = resolveCuratedSetColors(set1)
@@ -539,6 +570,24 @@ class ModelCatalogConfigTest {
         val colors3 = resolveCuratedSetColors(set3)
         assertEquals(0xFFB388FF, colors3.accent.value.shr(32).let { 0xFFB388FF }) // Purple accent
         assertTrue(curatedSetTotalText(set3.models).endsWith("GB"))
+
+        val setLiquid = c.curatedSets.first { it.id == "curated_liquidai" }
+        val colorsLiquid = resolveCuratedSetColors(setLiquid)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF2DD4BF), colorsLiquid.accent)
+        assertTrue(curatedSetTotalText(setLiquid.models).endsWith("GB"))
+
+        val setGemma = c.curatedSets.first { it.id == "curated_gemma" }
+        val colorsGemma = resolveCuratedSetColors(setGemma)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF60A5FA), colorsGemma.accent)
+        assertTrue(curatedSetTotalText(setGemma.models).endsWith("GB"))
+    }
+
+    @Test
+    fun rtfExplainerMentionsLowerIsBetter() {
+        val (title, desc) = org.bindx.runtime.common.ui.rtfExplainer()
+        assertTrue(title.contains("RTF"))
+        assertTrue(desc.contains("Lower is better", ignoreCase = true))
+        assertTrue(desc.contains("1.0"))
     }
 
     @Test

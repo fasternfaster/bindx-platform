@@ -34,6 +34,7 @@ import org.bindx.manager.ui.model.ModelVariant
 import org.bindx.runtime.common.ui.CommonFormatBadge
 import org.bindx.runtime.common.ui.CommonGatedBadge
 import org.bindx.runtime.common.ui.CommonModalityBadge
+import org.bindx.runtime.common.ui.CommonRtfBadge
 import org.bindx.runtime.common.ui.ToolCallCapability
 import org.bindx.runtime.common.ui.CommonSttModeBadge
 import org.bindx.runtime.common.ui.CommonTierBadge
@@ -163,6 +164,9 @@ fun ModelCatalogCard(
                 else -> "- t/s"
             }
         }
+    }
+    val isRtfMetric = remember(matchingBenchmark, model.modalityCode) {
+        matchingBenchmark?.rtf != null || (matchingBenchmark == null && model.modalityCode.uppercase() in setOf("STT", "TTS"))
     }
 
     val weightBytes = HubSearch.cardWeightBytes(variants, selectedVariant, userPickedQuant).let { bytes ->
@@ -375,12 +379,16 @@ fun ModelCatalogCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = metricText,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF00E676),
-                )
+                if (isRtfMetric) {
+                    CommonRtfBadge(text = metricText)
+                } else {
+                    Text(
+                        text = metricText,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF00E676),
+                    )
+                }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

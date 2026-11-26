@@ -65,19 +65,7 @@ fun CuratedSetDetailPanel(
                     modifier = Modifier.size(18.dp),
                 )
             }
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = theme.accent.copy(alpha = 0.18f),
-                border = BorderStroke(1.dp, theme.border),
-            ) {
-                Text(
-                    text = curatedSet.badge,
-                    color = theme.accent,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-            }
+            CuratedSetBadge(curatedSet = curatedSet, theme = theme)
             Spacer(modifier = Modifier.weight(1f))
             Text("Total: $totalSize", fontSize = 12.sp, color = Color(0xFFAAAAAA))
         }

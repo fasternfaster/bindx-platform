@@ -95,7 +95,8 @@ object ModelCatalog {
                 val url = f.optString("url").ifBlank { f.optString("download_url") }
                 if (path.isNotBlank() && url.isNotBlank()) {
                     val sizeBytes = f.optLong("size_bytes", f.optLong("size", 0L))
-                    packageFiles.add(PackageFile(path, url, sizeBytes, f.optString("sha256")))
+                    val fileTargetSoc = f.optString("target_soc").trim().ifBlank { null }
+                    packageFiles.add(PackageFile(path, url, sizeBytes, f.optString("sha256"), fileTargetSoc))
                 }
             }
         }
@@ -146,7 +147,8 @@ object ModelCatalog {
                 if (url.isBlank()) fail("$at.package.files[$i].url must be a non-blank string")
                 check(url.startsWith("https://")) { "$ASSET: $at.package.files[$i].url must be https" }
                 val sizeBytes = f.optLong("size_bytes", f.optLong("size", 0L))
-                packageFiles.add(PackageFile(path, url, sizeBytes, f.optString("sha256")))
+                val fileTargetSoc = f.optString("target_soc").trim().ifBlank { null }
+                packageFiles.add(PackageFile(path, url, sizeBytes, f.optString("sha256"), fileTargetSoc))
             }
         }
 

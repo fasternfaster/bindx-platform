@@ -45,6 +45,8 @@ import org.bindx.runtime.common.ui.chat.UserMessageBubble
 import org.bindx.runtime.common.ui.chat.pinFollowGrowth
 import org.bindx.runtime.common.ui.chat.rememberFollowStreamConnection
 import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
+import org.bindx.runtime.common.ui.InfoTooltipDialog
+import org.bindx.runtime.common.ui.rtfExplainer
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 /**
@@ -442,7 +444,12 @@ fun CandidateModelExecutionCard(
                                 MetricPill(label = "Steps/s", value = if (stepsPerSec > 0.0) String.format("%.1f", stepsPerSec) else "---", color = Color(0xFFF48FB1))
                             } else if (result.isSpeech) {
                                 MetricPill(label = if (result.task == BenchmarkTask.STT) "1st Token" else "1st Audio", value = formatBenchmarkTtft(displayTtft), color = Color(0xFF00B0FF))
-                                MetricPill(label = BenchmarkSpeech.RTF_LABEL, value = BenchmarkSpeech.rtfText(result.overallRealTimeFactor), color = BenchmarkSpeech.rtfColor(result.overallRealTimeFactor))
+                                var showRtfInfo by remember { mutableStateOf(false) }
+                                if (showRtfInfo) {
+                                    val (title, desc) = rtfExplainer()
+                                    InfoTooltipDialog(title = title, infoText = desc, onDismiss = { showRtfInfo = false })
+                                }
+                                MetricPill(label = BenchmarkSpeech.RTF_LABEL, value = BenchmarkSpeech.rtfText(result.overallRealTimeFactor), color = BenchmarkSpeech.rtfColor(result.overallRealTimeFactor), onClick = { showRtfInfo = true })
                                 MetricPill(label = "Audio", value = String.format("%.1fs", result.totalAudioMs / 1000.0), color = Color(0xFFCE93D8))
                             } else {
                                 MetricPill(label = "TTFT", value = formatBenchmarkTtft(displayTtft), color = Color(0xFF00B0FF))

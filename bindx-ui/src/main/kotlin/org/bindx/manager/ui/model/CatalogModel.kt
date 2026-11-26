@@ -9,7 +9,12 @@ data class PackageFile(
     val sizeBytes: Long = 0L,
     /** Lowercase SHA-256 of this file, the Hugging Face LFS oid. */
     val sha256: String = "",
-)
+    /** Optional SoC tag (e.g. `SM8750`) when a package bundles per-SoC sidecars. */
+    val targetSoc: String? = null,
+) {
+    fun isCompatibleWith(deviceSoc: String = HardwareAssetMatrix.getSocModel()): Boolean =
+        HardwareAssetMatrix.isSocCompatible(targetSoc, deviceSoc)
+}
 
 /** A file the user can add to a package download, or leave out. */
 data class OptionalFile(

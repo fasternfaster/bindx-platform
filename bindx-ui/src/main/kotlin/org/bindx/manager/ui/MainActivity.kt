@@ -308,6 +308,7 @@ private fun packageEntries(model: CatalogModel, weightBytes: Long): JSONArray {
         )
     }
     for (file in model.packageFiles) {
+        if (!file.isCompatibleWith()) continue
         array.put(
             JSONObject().apply {
                 put("path", file.path)

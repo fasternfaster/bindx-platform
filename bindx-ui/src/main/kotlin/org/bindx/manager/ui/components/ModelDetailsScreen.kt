@@ -60,6 +60,7 @@ import org.bindx.manager.ui.readme.ReadmeRemoteImage
 import org.bindx.runtime.common.ui.CommonFormatBadge
 import org.bindx.runtime.common.ui.CommonGatedBadge
 import org.bindx.runtime.common.ui.CommonModalityBadge
+import org.bindx.runtime.common.ui.CommonRtfBadge
 import org.bindx.runtime.common.ui.ToolCallCapability
 import org.bindx.runtime.common.ui.CommonModalityFlowGraphic
 import org.bindx.runtime.common.ui.CommonSttModeBadge
@@ -193,6 +194,9 @@ fun ModelDetailsScreen(
                 else -> "- t/s"
             }
         }
+    }
+    val isRtfMetric = remember(matchingBenchmark, model.modalityCode) {
+        matchingBenchmark?.rtf != null || (matchingBenchmark == null && model.modalityCode.uppercase() in setOf("STT", "TTS"))
     }
 
     val weightBytes = HubSearch.cardWeightBytes(variants, selectedVariant, userPickedQuant).let { bytes ->
@@ -549,12 +553,16 @@ fun ModelDetailsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(
-                            text = metricText,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF00E676),
-                        )
+                        if (isRtfMetric) {
+                            CommonRtfBadge(text = metricText)
+                        } else {
+                            Text(
+                                text = metricText,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF00E676),
+                            )
+                        }
 
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val details = hfDetails
@@ -695,7 +703,7 @@ fun ModelDetailsScreen(
                 } else {
                     fromVariant
                 }
-                HubSearch.withFileSizes(listed, treeSizes)
+                HubSearch.withFileSizes(listed, treeSizes).filter { it.isCompatibleWith() }
             }
 
             if (filesList.isNotEmpty()) {

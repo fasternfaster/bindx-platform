@@ -50,6 +50,8 @@ import org.bindx.runtime.common.stats.TurnMetrics
 import org.bindx.runtime.common.stats.TurnPhase
 import org.bindx.runtime.common.ui.BindXModelCard
 import org.bindx.runtime.common.ui.FavoriteCardMark
+import org.bindx.runtime.common.ui.InfoTooltipDialog
+import org.bindx.runtime.common.ui.rtfExplainer
 import org.bindx.runtime.common.ui.favoriteModalitiesShown
 import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.ModalityTags
@@ -414,6 +416,11 @@ fun TestWorkspaceSection(
                 if (showContext) {
                     PlaygroundMetricsPanel(telemetry = telemetry)
                 } else if (speech != null) {
+                    var showRtfInfo by remember { mutableStateOf(false) }
+                    if (showRtfInfo) {
+                        val (title, desc) = rtfExplainer()
+                        InfoTooltipDialog(title = title, infoText = desc, onDismiss = { showRtfInfo = false })
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -430,6 +437,7 @@ fun TestWorkspaceSection(
                             label = speech.label,
                             value = speech.rtfText,
                             highlightColor = Color(0xFF00E676),
+                            onClick = { showRtfInfo = true },
                         )
                         if (!speech.wallClock) {
                             TelemetryMetricItem(
@@ -588,8 +596,12 @@ private fun TelemetryMetricItem(
     label: String,
     value: String,
     highlightColor: Color,
+    onClick: (() -> Unit)? = null,
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+    ) {
         Text(
             text = label,
             fontSize = 10.sp,

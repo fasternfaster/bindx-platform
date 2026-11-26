@@ -603,10 +603,7 @@ A list query returns repositories and filenames. It does not return `gguf.archit
     *   *Failures Are Manager Rows, Not WorkManager Rows:* A failed download is recorded in the Manager's own `download_failures` table when the worker fails (`DownloadFailure.record`, keyed by the work id), because WorkManager keeps finished work in its own database and exposes no per-row delete.
         *   The card lists those rows. Dismiss deletes exactly the dismissed row, so dismissing one never clears the others.
         *   The list is Dismiss-only (no retry row), because a failure is normally a bad catalog link or config.
-    *   *Failure-Card Fixture:* `bk-sdm-tiny-lcm-qnn-sm8750` is the catalog row that stays missing.
-        *   Its repository is public and holds only a README, so each file of that package answers 404. The download worker fails, and the row exercises the failure card (`Download failed HTTP 404 for text_encoder.bin`). Dismiss deletes that one row.
-        *   The row keeps the plain `bindx-dev/<model-id>` id it will use the day the bins land. The repository has to exist for that: Hugging Face answers 401 for a repository that is not there, and 401 reads as a gated model, so Model Details offers *Connect HF* in place of *Download* and no failure is ever recorded.
-        *   The row stays a placeholder while [`IMG-01.7.2`](SPEC_IMAGE.md#req-img-01-7-2) leaves BK-SDM unbuilt. Compiling those weights later means moving this fixture to another row first.
+    *   *Failure-Card Fixture:* Removed `bk-sdm-tiny-lcm-qnn-sm8750` from `model_catalog.json` (2026-11-25) since weights are not uploaded.
     *   *Row Sizes Come From The Row's URL:* A catalog file's `size_bytes`, and the `size_text` summed from them, are the bytes that URL serves, never the size of a copy on a PC.
         *   The progress total, the speed, the ETA, the card size, and the RAM figure all read those numbers. The downloader checks no hash, so a stale byte count is the only signal. `scripts/catalog_file_identity.py` records `sha256` the same way.
         *   A pinned URL is the subject of its own benchmark. Moving a pin to new bytes without a new measurement leaves the card quoting a result no file produced, so a pin sits on the bytes that were measured and moves only with a fresh figure.
