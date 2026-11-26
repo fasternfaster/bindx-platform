@@ -329,7 +329,7 @@ class CloudGatewayService : Service() {
                     apiKey = apiKey,
                     requestId = request.requestId,
                     modality = request.modality,
-                    maxTokens = request.textParams?.maxTokens ?: registeredModel?.maxOutputTokens,
+                    maxTokens = request.textParams?.maxTokens?.takeIf { it > 0 } ?: registeredModel?.maxOutputTokens,
                     temperature = request.textParams?.temperature?.toDouble(),
                     topP = request.textParams?.topP?.toDouble(),
                     topK = request.textParams?.topK,

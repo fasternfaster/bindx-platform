@@ -1,7 +1,11 @@
 package org.bindx.manager.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -13,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -54,13 +59,45 @@ private val LAN_IP_REGEX = Regex(
     RegexOption.IGNORE_CASE,
 )
 
-private fun isCommercialProviderUrl(rawUrl: String): Boolean {
-    val host = runCatching {
-        val withScheme = if (rawUrl.contains("://")) rawUrl else "https://$rawUrl"
-        Uri.parse(withScheme).host.orEmpty()
-    }.getOrDefault("")
+private fun isCommercialProviderHost(host: String): Boolean {
     if (host.isBlank()) return false
     return !LAN_IP_REGEX.matches(host) && !host.endsWith(".local", ignoreCase = true) && !host.endsWith(".lan", ignoreCase = true)
+}
+
+internal fun resolveProviderWebUrl(
+    extraMetadata: Map<String, String>,
+    baseUrl: String?,
+    modelId: String = "",
+): String? {
+    val extraUrl = extraMetadata["provider_url"] ?: extraMetadata["model_url"]
+    if (!extraUrl.isNullOrBlank()) {
+        return extraUrl.trim()
+    }
+    val rawBase = baseUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val host = runCatching {
+        val withScheme = if (rawBase.contains("://")) rawBase else "https://$rawBase"
+        java.net.URI(withScheme).host.orEmpty().lowercase(Locale.US)
+    }.getOrDefault("")
+    if (!isCommercialProviderHost(host)) return null
+
+    return when (host) {
+        "generativelanguage.googleapis.com" -> "https://ai.google.dev/gemini-api/docs/models"
+        "api.openai.com" -> "https://platform.openai.com/docs/models"
+        "api.anthropic.com" -> "https://docs.anthropic.com/en/docs/about-claude/models/overview"
+        "openrouter.ai" -> {
+            val slug = modelId.trim()
+            if (slug.isNotEmpty()) "https://openrouter.ai/$slug" else "https://openrouter.ai/models"
+        }
+        "api.groq.com" -> "https://console.groq.com/docs/models"
+        "api.mistral.ai" -> "https://docs.mistral.ai/getting-started/models/"
+        "api.deepseek.com" -> "https://api-docs.deepseek.com/"
+        "api.x.ai" -> "https://docs.x.ai/docs/models"
+        "api.together.xyz" -> "https://docs.together.ai/docs/serverless-models"
+        "api.fireworks.ai" -> "https://fireworks.ai/models"
+        else -> {
+            if (host.startsWith("api.") || host.endsWith(".googleapis.com")) null else "https://$host"
+        }
+    }
 }
 
 /**
@@ -160,18 +197,8 @@ fun ApiModelDetailsScreen(
     }
 
     // Resolve Provider / About link (only for commercial cloud providers when not an HF repo)
-    val providerUrl = remember(model.extraMetadata, endpoint?.baseUrl) {
-        val extraUrl = model.extraMetadata["provider_url"] ?: model.extraMetadata["model_url"]
-        if (!extraUrl.isNullOrBlank()) {
-            extraUrl.trim()
-        } else {
-            val base = endpoint?.baseUrl?.trim()
-            if (!base.isNullOrBlank() && isCommercialProviderUrl(base)) {
-                base
-            } else {
-                null
-            }
-        }
+    val providerUrl = remember(model.extraMetadata, endpoint?.baseUrl, model.modelId) {
+        resolveProviderWebUrl(model.extraMetadata, endpoint?.baseUrl, model.modelId)
     }
 
     // Resolve saved Playground / Benchmark runs specifically for this Web API model (never local device SoC benchmarks)
@@ -582,9 +609,39 @@ fun ApiModelDetailsScreen(
                     }
 
                     if (endpoint != null) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("Base URL", endpoint.baseUrl))
+                                    Toast.makeText(context, "Copied base URL", Toast.LENGTH_SHORT).show()
+                                },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text("Base URL", color = Color(0xFFAAAAAA), fontSize = 12.sp)
-                            Text(endpoint.baseUrl, color = Color(0xFF80D8FF), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(
+                                modifier = Modifier.weight(1f).padding(start = 12.dp),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    endpoint.baseUrl,
+                                    color = Color(0xFF80D8FF),
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.Default.ContentCopy,
+                                    contentDescription = "Copy base URL",
+                                    tint = Color(0xFF80D8FF),
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
                         }
                     }
 

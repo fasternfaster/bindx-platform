@@ -84,11 +84,11 @@ Web API inference is physically isolated from the runtime daemon and governed as
 
 ### SEC-04.1 Gemini Adapter
 ###### req-sec-04-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-04-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SEC-006`](../TESTING.md#1-security--authentication-test-cases-sec)
-**Notes:** Google AI free tier with cumulative monthly token cap. Key stays in the manager vault.
+**Notes:** Google AI free tier with cumulative monthly token cap; key stays in manager vault. Phone verified (2026-11-25) in Model Manager Playground and Spoke Chat (thinking + answer streamed; tools HTTP 400 additionalProperties fix, Playground follow-up fix, and 503 retry covered by JVM tests; phone re-check open).
 **Summary:** Gemini generateContent Adapter
-*   **Gemini Adapter ([`SEC-04.1`](#req-sec-04-1)):** The manager maps `InferenceRequest` prompt, system prompt, multi-turn history, temperature, topP, topK, max tokens, and thinking budget (`generationConfig.thinkingConfig.thinkingBudget` / `includeThoughts`) onto Gemini `streamGenerateContent` and streams text and `<think>`-wrapped thought parts back as `onToken`. The Google AI free-tier key stays in the manager keystore. The daemon does not open a socket. The manager enforces a strict, configurable cumulative token cutoff counter (`gemini_free_tier_token_cap`, default enabled) tracking total monthly tokens in local encrypted preferences; once reached, requests fail fast with `ERROR_QUOTA_EXCEEDED` (429) to prevent unintended billing.
+*   **Gemini Adapter ([`SEC-04.1`](#req-sec-04-1)):** The manager maps `InferenceRequest` prompt, system prompt, multi-turn history, temperature, topP, topK, max tokens, and thinking budget (`generationConfig.thinkingConfig.thinkingBudget` / `includeThoughts`) onto Gemini `streamGenerateContent` and streams text and `<think>`-wrapped thought parts back as `onToken`, extracting candidate `finishReason` from SSE chunks. Tool schemas in `functionDeclarations[].parameters` are sanitized to Gemini-supported `Schema` fields (stripping unsupported JSON Schema keywords such as `additionalProperties`), and transient HTTP `503` responses perform one bounded retry without invalidating endpoint liveness. The Google AI free-tier key stays in the manager keystore. The daemon does not open a socket. The manager enforces a strict, configurable cumulative token cutoff counter (`gemini_free_tier_token_cap`, default enabled) tracking total monthly tokens in local encrypted preferences; once reached, requests fail fast with `ERROR_QUOTA_EXCEEDED` (429) to prevent unintended billing.
 
 ### SEC-04.2 OpenAI-Compatible Adapter
 ###### req-sec-04-2

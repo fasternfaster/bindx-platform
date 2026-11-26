@@ -142,11 +142,69 @@ internal object WebApiTools {
                 JSONObject()
                     .put("name", function.optString("name"))
                     .put("description", function.optString("description"))
-                    .put("parameters", function.optJSONObject("parameters") ?: JSONObject()),
+                    .put("parameters", sanitizeGeminiSchema(function.optJSONObject("parameters") ?: JSONObject())),
             )
         }
         return JSONObject().put("functionDeclarations", declarations)
     }
+
+    internal fun sanitizeGeminiSchema(schema: JSONObject): JSONObject {
+        val out = JSONObject()
+        val keys = schema.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (key !in GEMINI_SCHEMA_KEYS) continue
+            val value = schema.opt(key)
+            when (key) {
+                "properties" -> if (value is JSONObject) {
+                    val sanitizedProps = JSONObject()
+                    val propKeys = value.keys()
+                    while (propKeys.hasNext()) {
+                        val propKey = propKeys.next()
+                        val propVal = value.opt(propKey)
+                        sanitizedProps.put(propKey, if (propVal is JSONObject) sanitizeGeminiSchema(propVal) else propVal)
+                    }
+                    out.put(key, sanitizedProps)
+                }
+                "items" -> out.put(key, if (value is JSONObject) sanitizeGeminiSchema(value) else value)
+                "anyOf" -> if (value is JSONArray) {
+                    val sanitizedArray = JSONArray()
+                    for (i in 0 until value.length()) {
+                        val elem = value.opt(i)
+                        sanitizedArray.put(if (elem is JSONObject) sanitizeGeminiSchema(elem) else elem)
+                    }
+                    out.put(key, sanitizedArray)
+                }
+                else -> out.put(key, value)
+            }
+        }
+        return out
+    }
+
+    private val GEMINI_SCHEMA_KEYS = setOf(
+        "type",
+        "format",
+        "title",
+        "description",
+        "nullable",
+        "enum",
+        "maxItems",
+        "minItems",
+        "properties",
+        "required",
+        "minProperties",
+        "maxProperties",
+        "minLength",
+        "maxLength",
+        "pattern",
+        "example",
+        "anyOf",
+        "propertyOrdering",
+        "default",
+        "items",
+        "minimum",
+        "maximum",
+    )
 
     fun responsesTools(tools: JSONArray): JSONArray {
         val out = JSONArray()
@@ -245,14 +303,29 @@ internal object WebApiTools {
             val name = function?.optString("name").orEmpty().ifBlank { call.optString("name") }
             if (name.isBlank()) continue
             val arguments = function?.optString("arguments") ?: call.optString("arguments")
-            parts.put(
-                JSONObject().put(
-                    "functionCall",
-                    JSONObject().put("name", name).put("args", jsonObject(arguments)),
-                ),
+            val sig = call.optString("thought_signature")
+                .ifBlank { call.optString("thoughtSignature") }
+                .ifBlank { "skip_thought_signature_validator" }
+            val part = JSONObject().put(
+                "functionCall",
+                JSONObject().put("name", name).put("args", jsonObject(arguments)),
             )
+            part.put("thoughtSignature", sig)
+            parts.put(part)
         }
         return parts
+    }
+
+    fun stripOpenAiThoughtSignatures(messages: JSONArray) {
+        for (i in 0 until messages.length()) {
+            val msg = messages.optJSONObject(i) ?: continue
+            val calls = msg.optJSONArray("tool_calls") ?: continue
+            for (c in 0 until calls.length()) {
+                val call = calls.optJSONObject(c) ?: continue
+                call.remove("thought_signature")
+                call.remove("thoughtSignature")
+            }
+        }
     }
 
     private fun geminiToolResponse(message: JSONObject): JSONArray {
@@ -345,16 +418,19 @@ internal object WebApiTools {
         val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: return emptyList()
         val fragments = ArrayList<ToolFragment>()
         for (i in 0 until parts.length()) {
-            val call = parts.optJSONObject(i)?.optJSONObject("functionCall") ?: continue
+            val part = parts.optJSONObject(i) ?: continue
+            val call = part.optJSONObject("functionCall") ?: continue
             val name = call.optString("name")
             if (name.isBlank()) continue
             val args = call.optJSONObject("args")
+            val thoughtSignature = part.optString("thoughtSignature").ifBlank { part.optString("thought_signature") }
             fragments.add(
                 ToolFragment(
                     index = fragments.size,
                     name = name,
                     arguments = args?.toString() ?: "{}",
                     argumentsReplace = true,
+                    thoughtSignature = thoughtSignature,
                 ),
             )
         }
@@ -399,11 +475,17 @@ data class ToolFragment(
     val name: String = "",
     val arguments: String = "",
     val argumentsReplace: Boolean = false,
+    val thoughtSignature: String = "",
 )
 
 /** Tool-call pieces from one streamed reply, in provider order. */
 internal class WebApiToolCalls {
-    private class Slot(var id: String = "", var name: String = "", val args: StringBuilder = StringBuilder())
+    private class Slot(
+        var id: String = "",
+        var name: String = "",
+        val args: StringBuilder = StringBuilder(),
+        var thoughtSignature: String = "",
+    )
 
     private val slots = LinkedHashMap<Int, Slot>()
 
@@ -414,6 +496,7 @@ internal class WebApiToolCalls {
             if (fragment.name.isNotBlank()) slot.name = fragment.name
             if (fragment.argumentsReplace) slot.args.clear()
             if (fragment.arguments.isNotEmpty()) slot.args.append(fragment.arguments)
+            if (fragment.thoughtSignature.isNotBlank()) slot.thoughtSignature = fragment.thoughtSignature
         }
     }
 
@@ -426,7 +509,12 @@ internal class WebApiToolCalls {
                 JSONObject()
                     .put("id", slot.id.ifBlank { "call-$index" })
                     .put("name", slot.name)
-                    .put("arguments", slot.args.toString()),
+                    .put("arguments", slot.args.toString())
+                    .apply {
+                        if (slot.thoughtSignature.isNotBlank()) {
+                            put("thought_signature", slot.thoughtSignature)
+                        }
+                    },
             )
         }
         if (calls.length() == 0) return ""

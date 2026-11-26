@@ -881,4 +881,189 @@ class CloudStreamerProtocolTest {
         assertEquals(271, stats.contextTokens)
         assertEquals(0L, stats.loadMs)
     }
+
+    @Test
+    fun parseSseDataExtractsGeminiFinishReason() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val streamer = CloudStreamer(OkHttpClient(), vault)
+
+        val stopDelta = streamer.parseSseData(
+            ApiProtocol.GEMINI,
+            """{"candidates":[{"content":{"parts":[{"text":"Done"}]},"finishReason":"STOP"}]}""",
+        )
+        assertEquals("Done", stopDelta.text)
+        assertEquals("STOP", stopDelta.finishReason)
+
+        val maxTokensDelta = streamer.parseSseData(
+            ApiProtocol.GEMINI,
+            """{"candidates":[{"content":{"parts":[{"text":"Thinking...","thought":true}]},"finishReason":"MAX_TOKENS"}]}""",
+        )
+        assertEquals("Thinking...", maxTokensDelta.reasoning)
+        assertEquals("MAX_TOKENS", maxTokensDelta.finishReason)
+    }
+
+    @Test
+    fun streamInferenceRetriesOnceOn503AndCompletesOnSecondAttempt() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val attempts = java.util.concurrent.atomic.AtomicInteger(0)
+        val sse = """
+            data: {"candidates":[{"content":{"parts":[{"text":"Recovered"}]}}]}
+
+            data: {"candidates":[{"content":{"parts":[{"text":"!"}]},"finishReason":"STOP"}]}
+
+        """.trimIndent()
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val attempt = attempts.incrementAndGet()
+                if (attempt == 1) {
+                    okhttp3.Response.Builder()
+                        .request(request)
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(503)
+                        .message("Service Unavailable")
+                        .body("""{"error":{"message":"High demand"}}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                } else {
+                    okhttp3.Response.Builder()
+                        .request(request)
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .header("Content-Type", "text/event-stream")
+                        .body(sse.toResponseBody("text/event-stream".toMediaType()))
+                        .build()
+                }
+            }
+            .build()
+
+        val streamer = CloudStreamer(client, vault).apply { retry503DelayMs = 0L }
+        val pipe = TokenPipeHelper.createPipe()
+        var completedStats: org.bindx.core.InferenceStats? = null
+        var errorCodeReported: Int? = null
+        var timeoutOrFailureCount = 0
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val callback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String?) {}
+            override fun onComplete(stats: org.bindx.core.InferenceStats?) {
+                completedStats = stats
+                latch.countDown()
+            }
+            override fun onError(errorCode: Int, errorMessage: String?) {
+                errorCodeReported = errorCode
+                latch.countDown()
+            }
+            override fun onConsentRequired(consentIntent: android.content.Intent?) {}
+            override fun onParamsAcknowledged(ack: org.bindx.core.InferenceAck?) {}
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
+            override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
+            override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
+            override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
+            override fun onContextTokens(contextTokens: Int) {}
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
+        }
+
+        val output = StringBuilder()
+        val readerThread = Thread {
+            try {
+                val input = TokenPipeHelper.openInputStream(pipe[0])
+                val reader = java.io.InputStreamReader(input, Charsets.UTF_8)
+                val buf = CharArray(1024)
+                while (true) {
+                    val read = reader.read(buf)
+                    if (read == -1) break
+                    output.append(buf, 0, read)
+                }
+            } catch (_: Exception) {}
+        }
+        readerThread.start()
+
+        streamer.streamInference(
+            prompt = "Hi",
+            callback = callback,
+            writePipe = pipe[1],
+            protocol = ApiProtocol.GEMINI,
+            baseUrl = "https://generativelanguage.googleapis.com",
+            modelId = "gemini-2.5-flash",
+            apiKey = "test-key",
+            onTimeoutOrFailure = { timeoutOrFailureCount++ },
+        )
+
+        assertTrue(latch.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        readerThread.join(2000)
+        TokenPipeHelper.closePipe(pipe[0])
+
+        assertEquals(2, attempts.get())
+        assertEquals(null, errorCodeReported)
+        assertEquals("STOP", completedStats?.finishReason)
+        assertEquals("Recovered!", output.toString())
+        assertEquals(0, timeoutOrFailureCount)
+    }
+
+    @Test
+    fun streamInferenceReports503AfterRetryWithoutTriggeringTimeoutOrFailure() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val attempts = java.util.concurrent.atomic.AtomicInteger(0)
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                attempts.incrementAndGet()
+                okhttp3.Response.Builder()
+                    .request(chain.request())
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(503)
+                    .message("Service Unavailable")
+                    .body("""{"error":{"message":"High demand"}}""".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val streamer = CloudStreamer(client, vault).apply { retry503DelayMs = 0L }
+        val pipe = TokenPipeHelper.createPipe()
+        var errorCodeReported: Int? = null
+        var errorMessageReported: String? = null
+        var timeoutOrFailureCount = 0
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val callback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String?) {}
+            override fun onComplete(stats: org.bindx.core.InferenceStats?) {
+                latch.countDown()
+            }
+            override fun onError(errorCode: Int, errorMessage: String?) {
+                errorCodeReported = errorCode
+                errorMessageReported = errorMessage
+                latch.countDown()
+            }
+            override fun onConsentRequired(consentIntent: android.content.Intent?) {}
+            override fun onParamsAcknowledged(ack: org.bindx.core.InferenceAck?) {}
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
+            override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
+            override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
+            override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
+            override fun onContextTokens(contextTokens: Int) {}
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
+        }
+
+        streamer.streamInference(
+            prompt = "Hi",
+            callback = callback,
+            writePipe = pipe[1],
+            protocol = ApiProtocol.GEMINI,
+            baseUrl = "https://generativelanguage.googleapis.com",
+            modelId = "gemini-2.5-flash",
+            apiKey = "test-key",
+            onTimeoutOrFailure = { timeoutOrFailureCount++ },
+        )
+
+        assertTrue(latch.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        TokenPipeHelper.closePipe(pipe[0])
+
+        assertEquals(2, attempts.get())
+        assertEquals(503, errorCodeReported)
+        assertEquals("HTTP 503: High demand", errorMessageReported)
+        assertEquals(0, timeoutOrFailureCount)
+    }
 }

@@ -32,6 +32,8 @@ data class ToolRound(
     val memoryUndo: String = "",
     /** Optional UI-only inspection image (e.g. click target marked with a red X). */
     val debugImageUri: String = "",
+    /** Opaque Gemini thought signature associated with this tool call, if any. */
+    val thoughtSignature: String = "",
 ) {
     fun effectiveImageUris(): List<String> =
         imageUris.ifEmpty { listOfNotNull(imageUri.takeIf { it.isNotBlank() }) }
@@ -57,6 +59,9 @@ data class ToolRound(
         }
         .put("memoryUndo", memoryUndo)
         .put("debugImageUri", debugImageUri)
+        .apply {
+            if (thoughtSignature.isNotBlank()) put("thoughtSignature", thoughtSignature)
+        }
 
     companion object {
         fun fromJson(obj: JSONObject): ToolRound = ToolRound(
@@ -80,6 +85,7 @@ data class ToolRound(
             } ?: emptyList(),
             memoryUndo = obj.optString("memoryUndo"),
             debugImageUri = obj.optString("debugImageUri"),
+            thoughtSignature = obj.optString("thoughtSignature"),
         )
     }
 }

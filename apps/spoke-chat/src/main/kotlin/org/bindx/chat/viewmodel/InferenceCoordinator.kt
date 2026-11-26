@@ -639,6 +639,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                 attachImageToModel = outcome.attachImageToModel,
                                 memoryUndo = outcome.memoryUndo,
                                 debugImageUri = outcome.debugImageUri,
+                                thoughtSignature = decision.call.thoughtSignature,
                             )
                             withContext(Dispatchers.IO) {
                                 recordToolAudit(
@@ -743,6 +744,7 @@ open class InferenceCoordinator(internal val context: Context) {
             promptTokens = roundPromptTokens,
             loadMs = roundLoadMs,
             apiTimings = roundApiTimings,
+            thoughtSignature = call.thoughtSignature,
         )
         stream.textBuffer.clear()
         stream.thinkingBuffer.clear()

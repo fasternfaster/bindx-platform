@@ -162,7 +162,7 @@ fun TextPlaygroundHarness(
                         modality = Modality.TEXT_LLM,
                         preferredModelId = selectedModel.id,
                         textParams = TextGenerationParams(
-                            maxTokens = 2048,
+                            maxTokens = if (selectedModel.isCloud) 0 else 2048,
                             temperature = 0.7f,
                             applyChatTemplate = true,
                         ),
@@ -313,6 +313,16 @@ fun TextPlaygroundHarness(
                     }
             } finally {
                 isGenerating = false
+                if (assistantIdx in messages.indices && messages[assistantIdx].isStreaming) {
+                    val curr = messages[assistantIdx]
+                    val parsed = parseThoughtTags(accumulated.toString(), isStreaming = false)
+                    messages[assistantIdx] = curr.copy(
+                        text = parsed.answer.ifBlank { curr.text },
+                        thinkingText = parsed.thinking ?: curr.thinkingText,
+                        isStillThinking = false,
+                        isStreaming = false,
+                    )
+                }
             }
         }
     }

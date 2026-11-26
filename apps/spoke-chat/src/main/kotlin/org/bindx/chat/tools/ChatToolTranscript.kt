@@ -161,6 +161,11 @@ internal object ChatToolTranscript {
                     .put("name", round.name)
                     .put("arguments", round.arguments),
             )
+            .apply {
+                if (round.thoughtSignature.isNotBlank()) {
+                    put("thought_signature", round.thoughtSignature)
+                }
+            }
         arr.put(
             JSONObject()
                 .put("role", "assistant")

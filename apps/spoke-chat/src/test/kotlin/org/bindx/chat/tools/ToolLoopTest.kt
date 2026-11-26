@@ -277,4 +277,50 @@ class ToolLoopTest {
         assertEquals(SpokeTools.TEMPLATE_REASON, ToolSupport.unsupportedReason(gguf, resident = 0))
         assertNull(ToolLoop.firstCall("not-json"))
     }
+
+    @Test
+    fun thoughtSignaturePreservedThroughToolLoopAndTranscript() {
+        val json = """[{"id":"call-0","name":"web_search","arguments":"{\"query\":\"bindx\"}","thought_signature":"sig-xyz"}]"""
+        val call = ToolLoop.firstCall(json)
+        assertTrue(call != null)
+        assertEquals("sig-xyz", call!!.thoughtSignature)
+
+        val round = ToolRound(
+            id = call.id,
+            name = call.name,
+            arguments = call.arguments,
+            result = "ok",
+            error = false,
+            preface = "",
+            thoughtSignature = call.thoughtSignature,
+        )
+        val restored = ToolRound.fromJson(round.toJson())
+        assertEquals("sig-xyz", restored.thoughtSignature)
+
+        val tree = org.bindx.chat.data.ConversationTree()
+        val user = org.bindx.chat.data.MessageNode(id = "u1", parentId = null, sender = "USER", text = "Search")
+        val ai = org.bindx.chat.data.MessageNode(
+            id = "a1",
+            parentId = "u1",
+            sender = "AI",
+            text = "",
+            toolRounds = listOf(restored),
+        )
+        tree.nodes["u1"] = user
+        tree.nodes["a1"] = ai
+
+        val messages = org.json.JSONArray(
+            ChatToolTranscript.messagesJson(
+                tree = tree,
+                aiNodeId = "a1",
+                currentPrompt = "Search",
+                customSystemPrompt = "",
+            ),
+        )
+        val assistantMsg = (0 until messages.length())
+            .map { messages.getJSONObject(it) }
+            .first { it.optString("role") == "assistant" }
+        val toolCall = assistantMsg.getJSONArray("tool_calls").getJSONObject(0)
+        assertEquals("sig-xyz", toolCall.getString("thought_signature"))
+    }
 }

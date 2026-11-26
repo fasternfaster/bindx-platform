@@ -9,6 +9,7 @@ internal data class ParsedToolCall(
     val id: String,
     val name: String,
     val arguments: String,
+    val thoughtSignature: String = "",
 )
 
 internal sealed class ToolLoopDecision {
@@ -101,7 +102,13 @@ internal object ToolLoop {
         val name = obj.optString("name").trim()
         if (name.isEmpty()) return null
         val id = obj.optString("id").trim().ifEmpty { "call-0" }
-        return ParsedToolCall(id = id, name = name, arguments = obj.optString("arguments"))
+        val thoughtSignature = obj.optString("thought_signature").ifBlank { obj.optString("thoughtSignature") }
+        return ParsedToolCall(
+            id = id,
+            name = name,
+            arguments = obj.optString("arguments"),
+            thoughtSignature = thoughtSignature,
+        )
     }
 }
 

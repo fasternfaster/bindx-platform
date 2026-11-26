@@ -36,6 +36,7 @@ class CloudStreamer(
     private val client: OkHttpClient,
     private val vault: KeyStoreVault,
 ) {
+    internal var retry503DelayMs: Long = 1500L
     /**
      * Backward-compatible helper for Gemini endpoints.
      */
@@ -204,254 +205,279 @@ class CloudStreamer(
             .post(payload.toString().toRequestBody("application/json".toMediaType()))
             .build()
 
-        val call = client.newCall(request)
-        onCallCreated(call)
+        fun enqueueAttempt(attempt: Int) {
+            val call = client.newCall(request)
+            onCallCreated(call)
 
-        call.enqueue(
-            object : Callback {
-                override fun onFailure(
-                    call: Call,
-                    e: IOException,
-                ) {
-                    onCallFinished()
-                    if (call.isCanceled()) {
-                        try {
-                            writer.close()
-                        } catch (_: Exception) {}
-                        TokenPipeHelper.closePipe(writePipe)
-                        return
-                    }
-                    val errorMsg = e.localizedMessage ?: "Cloud gateway network failure."
-                    onTimeoutOrFailure?.invoke()
-                    try {
-                        writer.writeError(BindXError.ERROR_INTERNAL, errorMsg)
-                        writer.close()
-                    } catch (_: Exception) {
-                    }
-                    TokenPipeHelper.closePipe(writePipe)
-                    callback.onError(BindXError.ERROR_INTERNAL, errorMsg)
-                }
-
-                override fun onResponse(
-                    call: Call,
-                    response: Response,
-                ) {
-                    onCallFinished()
-                    if (call.isCanceled()) {
-                        try {
-                            writer.close()
-                        } catch (_: Exception) {}
-                        TokenPipeHelper.closePipe(writePipe)
-                        return
-                    }
-                    if (!response.isSuccessful) {
-                        if (response.code in listOf(502, 503, 504)) {
-                            onTimeoutOrFailure?.invoke()
-                        }
-                        val errorBody = try {
-                            response.body?.string()
-                        } catch (_: Exception) {
-                            null
-                        }
-                        val errorMsg = parseHttpError(response.code, response.message, errorBody)
-                        try {
-                            writer.writeError(response.code, errorMsg)
-                            writer.close()
-                        } catch (_: Exception) {
-                        }
-                        TokenPipeHelper.closePipe(writePipe)
-                        callback.onError(response.code, errorMsg)
-                        return
-                    }
-
-                    val contentType = response.header("Content-Type", "")?.lowercase() ?: ""
-                    if (contentType.contains("audio") || contentType.contains("octet-stream")) {
-                        val durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
-                        var audioBytesCount = 0
-                        try {
-                            val audioBytes = response.body?.bytes() ?: ByteArray(0)
-                            audioBytesCount = audioBytes.size
-                            if (audioBytes.isNotEmpty()) {
-                                writer.writeRaw("data:audio/wav;base64,")
-                                val b64Audio = java.util.Base64.getEncoder().encodeToString(audioBytes)
-                                val chunkSize = 16384
-                                var offset = 0
-                                while (offset < b64Audio.length) {
-                                    val end = (offset + chunkSize).coerceAtMost(b64Audio.length)
-                                    writer.writeRaw(b64Audio.substring(offset, end))
-                                    offset = end
-                                }
-                            }
-                            writer.close()
-                        } catch (e: Exception) {
+            call.enqueue(
+                object : Callback {
+                    override fun onFailure(
+                        call: Call,
+                        e: IOException,
+                    ) {
+                        onCallFinished()
+                        if (call.isCanceled()) {
                             try {
                                 writer.close()
                             } catch (_: Exception) {}
                             TokenPipeHelper.closePipe(writePipe)
-                            callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "Audio stream error")
                             return
-                        } finally {
-                            TokenPipeHelper.closePipe(writePipe)
                         }
+                        val errorMsg = e.localizedMessage ?: "Cloud gateway network failure."
+                        onTimeoutOrFailure?.invoke()
                         try {
-                            callback.onStatusUpdate(InferenceStatus.IDLE, statusDetail, durationMs)
-                        } catch (_: Exception) {}
-                        val audioTokens = (audioBytesCount / 1024).coerceAtLeast(1)
-                        val stats = InferenceStats(
-                            finishReason = "STOP",
-                            promptTokens = (prompt.length / 4).coerceAtLeast(1),
-                            completionTokens = audioTokens,
-                            durationMs = durationMs,
-                            ttftMs = durationMs,
-                            generationMs = durationMs,
-                        )
-                        callback.onComplete(stats)
-                        return
-                    }
-
-                    var totalTokens = 0
-                    var ttftMs = 0L
-                    var firstTokenEmitted = false
-                    var promptTokens = (prompt.length / 4).coerceAtLeast(1)
-                    var finishReason = "STOP"
-                    var inReasoningBlock = false
-                    var serverTimings: WebApiTimings.Sample? = null
-                    val contextCount = WebApiContextCount(promptTokens)
-                    val toolCalls = WebApiToolCalls()
-
-                    response.body?.source()?.let { source ->
-                        val durationMs: Long
-                        try {
-                            while (!source.exhausted()) {
-                                if (call.isCanceled()) break
-                                val line = source.readUtf8Line() ?: break
-                                if (line.startsWith("data: ")) {
-                                    val data = line.removePrefix("data: ").trim()
-                                    if (data == "[DONE]") {
-                                        break
-                                    }
-
-                                    val delta = parseSseData(protocol, data)
-                                    if (delta.promptTokens > 0) promptTokens = delta.promptTokens
-                                    if (delta.completionTokens > 0) totalTokens = delta.completionTokens
-                                    if (delta.timings != null) serverTimings = delta.timings
-                                    if (delta.finishReason != null) finishReason = delta.finishReason
-                                    toolCalls.add(delta.toolFragments)
-                                    publishContext(callback, contextCount.onDelta(delta))
-
-                                    if (delta.reasoning.isNotEmpty() || delta.text.isNotEmpty()) {
-                                        if (!firstTokenEmitted) {
-                                            firstTokenEmitted = true
-                                            ttftMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
-                                            try {
-                                                callback.onPrefill(promptTokens, ttftMs)
-                                                callback.onStatusUpdate(InferenceStatus.GENERATING, statusDetail, ttftMs)
-                                            } catch (_: Exception) {}
-                                        }
-                                        val chunkBuilder = StringBuilder()
-                                        if (delta.reasoning.isNotEmpty()) {
-                                            if (!inReasoningBlock) {
-                                                chunkBuilder.append("<think>\n")
-                                                inReasoningBlock = true
-                                            }
-                                            chunkBuilder.append(delta.reasoning)
-                                            totalTokens++
-                                        }
-                                        if (delta.text.isNotEmpty()) {
-                                            if (inReasoningBlock) {
-                                                chunkBuilder.append("\n</think>\n")
-                                                inReasoningBlock = false
-                                            }
-                                            chunkBuilder.append(delta.text)
-                                            totalTokens++
-                                        }
-                                        writer.writeRaw(chunkBuilder.toString())
-                                    }
-                                }
-                            }
-                            if (inReasoningBlock && !call.isCanceled()) {
-                                writer.writeRaw("\n</think>\n")
-                                inReasoningBlock = false
-                            }
-                            if (call.isCanceled()) {
-                                writer.close()
-                                TokenPipeHelper.closePipe(writePipe)
-                                return@let
-                            }
-                            durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
-                            writer.close()
-                        } catch (e: Lane2WriteTimeoutException) {
-                            try {
-                                writer.close()
-                            } catch (_: Exception) {
-                            }
-                            TokenPipeHelper.closePipe(writePipe)
-                            callback.onError(BindXError.ERROR_TIMEOUT, e.message ?: "Lane 2 write timed out")
-                            return@let
-                        } catch (e: Exception) {
-                            try {
-                                writer.close()
-                            } catch (_: Exception) {
-                            }
-                            TokenPipeHelper.closePipe(writePipe)
-                            callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "Pipe stream error")
-                            return@let
-                        } finally {
-                            TokenPipeHelper.closePipe(writePipe)
-                        }
-                        try {
-                            callback.onStatusUpdate(InferenceStatus.IDLE, statusDetail, durationMs)
-                        } catch (_: Exception) {}
-                        if (protocol == ApiProtocol.GEMINI && (promptTokens + totalTokens) > 0) {
-                            try {
-                                vault.addGeminiTokens(currentMonth, (promptTokens + totalTokens).toLong())
-                            } catch (_: Exception) {}
-                        }
-                        val contextTokens = contextCount.finalCount()
-                        publishContext(callback, contextCount.finish())
-                        val toolCallsJson = toolCalls.toJson()
-                        val reportedFinish = if (toolCallsJson.isNotEmpty()) {
-                            org.bindx.runtime.engine.EngineTurnCounts.FINISH_TOOL_CALL
-                        } else {
-                            finishReason
-                        }
-                        val timings = serverTimings
-                        val stats = if (timings != null) {
-                            InferenceStats(
-                                finishReason = reportedFinish,
-                                promptTokens = timings.promptTokens,
-                                completionTokens = timings.completionTokens,
-                                durationMs = durationMs,
-                                ttftMs = ttftMs,
-                                prefillMs = timings.promptMs,
-                                generationMs = timings.generationMs,
-                                contextTokens = contextTokens,
-                                toolCallsJson = toolCallsJson,
-                                apiTimings = true,
-                            )
-                        } else {
-                            InferenceStats(
-                                finishReason = reportedFinish,
-                                promptTokens = promptTokens,
-                                completionTokens = totalTokens,
-                                durationMs = durationMs,
-                                ttftMs = ttftMs,
-                                contextTokens = contextTokens,
-                                toolCallsJson = toolCallsJson,
-                            )
-                        }
-                        callback.onComplete(stats)
-                    } ?: run {
-                        try {
+                            writer.writeError(BindXError.ERROR_INTERNAL, errorMsg)
                             writer.close()
                         } catch (_: Exception) {
                         }
                         TokenPipeHelper.closePipe(writePipe)
-                        callback.onError(BindXError.ERROR_INTERNAL, "Empty response body from cloud.")
+                        callback.onError(BindXError.ERROR_INTERNAL, errorMsg)
                     }
-                }
-            },
-        )
+
+                    override fun onResponse(
+                        call: Call,
+                        response: Response,
+                    ) {
+                        if (call.isCanceled()) {
+                            onCallFinished()
+                            response.close()
+                            try {
+                                writer.close()
+                            } catch (_: Exception) {}
+                            TokenPipeHelper.closePipe(writePipe)
+                            return
+                        }
+                        if (!response.isSuccessful && response.code == 503 && attempt < 1) {
+                            response.close()
+                            if (retry503DelayMs > 0L) {
+                                try {
+                                    Thread.sleep(retry503DelayMs)
+                                } catch (_: InterruptedException) {
+                                    Thread.currentThread().interrupt()
+                                }
+                            }
+                            if (!call.isCanceled()) {
+                                enqueueAttempt(attempt + 1)
+                                return
+                            }
+                            onCallFinished()
+                            try {
+                                writer.close()
+                            } catch (_: Exception) {}
+                            TokenPipeHelper.closePipe(writePipe)
+                            return
+                        }
+                        onCallFinished()
+                        if (!response.isSuccessful) {
+                            if (response.code in listOf(502, 504)) {
+                                onTimeoutOrFailure?.invoke()
+                            }
+                            val errorBody = try {
+                                response.body?.string()
+                            } catch (_: Exception) {
+                                null
+                            }
+                            val errorMsg = parseHttpError(response.code, response.message, errorBody)
+                            try {
+                                writer.writeError(response.code, errorMsg)
+                                writer.close()
+                            } catch (_: Exception) {
+                            }
+                            TokenPipeHelper.closePipe(writePipe)
+                            callback.onError(response.code, errorMsg)
+                            return
+                        }
+
+                        val contentType = response.header("Content-Type", "")?.lowercase() ?: ""
+                        if (contentType.contains("audio") || contentType.contains("octet-stream")) {
+                            val durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
+                            var audioBytesCount = 0
+                            try {
+                                val audioBytes = response.body?.bytes() ?: ByteArray(0)
+                                audioBytesCount = audioBytes.size
+                                if (audioBytes.isNotEmpty()) {
+                                    writer.writeRaw("data:audio/wav;base64,")
+                                    val b64Audio = java.util.Base64.getEncoder().encodeToString(audioBytes)
+                                    val chunkSize = 16384
+                                    var offset = 0
+                                    while (offset < b64Audio.length) {
+                                        val end = (offset + chunkSize).coerceAtMost(b64Audio.length)
+                                        writer.writeRaw(b64Audio.substring(offset, end))
+                                        offset = end
+                                    }
+                                }
+                                writer.close()
+                            } catch (e: Exception) {
+                                try {
+                                    writer.close()
+                                } catch (_: Exception) {}
+                                TokenPipeHelper.closePipe(writePipe)
+                                callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "Audio stream error")
+                                return
+                            } finally {
+                                TokenPipeHelper.closePipe(writePipe)
+                            }
+                            try {
+                                callback.onStatusUpdate(InferenceStatus.IDLE, statusDetail, durationMs)
+                            } catch (_: Exception) {}
+                            val audioTokens = (audioBytesCount / 1024).coerceAtLeast(1)
+                            val stats = InferenceStats(
+                                finishReason = "STOP",
+                                promptTokens = (prompt.length / 4).coerceAtLeast(1),
+                                completionTokens = audioTokens,
+                                durationMs = durationMs,
+                                ttftMs = durationMs,
+                                generationMs = durationMs,
+                            )
+                            callback.onComplete(stats)
+                            return
+                        }
+
+                        var totalTokens = 0
+                        var ttftMs = 0L
+                        var firstTokenEmitted = false
+                        var promptTokens = (prompt.length / 4).coerceAtLeast(1)
+                        var finishReason = "STOP"
+                        var inReasoningBlock = false
+                        var serverTimings: WebApiTimings.Sample? = null
+                        val contextCount = WebApiContextCount(promptTokens)
+                        val toolCalls = WebApiToolCalls()
+
+                        response.body?.source()?.let { source ->
+                            val durationMs: Long
+                            try {
+                                while (!source.exhausted()) {
+                                    if (call.isCanceled()) break
+                                    val line = source.readUtf8Line() ?: break
+                                    if (line.startsWith("data:")) {
+                                        val data = line.removePrefix("data:").trim()
+                                        if (data == "[DONE]") {
+                                            break
+                                        }
+
+                                        val delta = parseSseData(protocol, data)
+                                        if (delta.promptTokens > 0) promptTokens = delta.promptTokens
+                                        if (delta.completionTokens > 0) totalTokens = delta.completionTokens
+                                        if (delta.timings != null) serverTimings = delta.timings
+                                        if (delta.finishReason != null) finishReason = delta.finishReason
+                                        toolCalls.add(delta.toolFragments)
+                                        publishContext(callback, contextCount.onDelta(delta))
+
+                                        if (delta.reasoning.isNotEmpty() || delta.text.isNotEmpty()) {
+                                            if (!firstTokenEmitted) {
+                                                firstTokenEmitted = true
+                                                ttftMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
+                                                try {
+                                                    callback.onPrefill(promptTokens, ttftMs)
+                                                    callback.onStatusUpdate(InferenceStatus.GENERATING, statusDetail, ttftMs)
+                                                } catch (_: Exception) {}
+                                            }
+                                            val chunkBuilder = StringBuilder()
+                                            if (delta.reasoning.isNotEmpty()) {
+                                                if (!inReasoningBlock) {
+                                                    chunkBuilder.append("<think>\n")
+                                                    inReasoningBlock = true
+                                                }
+                                                chunkBuilder.append(delta.reasoning)
+                                                totalTokens++
+                                            }
+                                            if (delta.text.isNotEmpty()) {
+                                                if (inReasoningBlock) {
+                                                    chunkBuilder.append("\n</think>\n")
+                                                    inReasoningBlock = false
+                                                }
+                                                chunkBuilder.append(delta.text)
+                                                totalTokens++
+                                            }
+                                            writer.writeRaw(chunkBuilder.toString())
+                                        }
+                                    }
+                                }
+                                if (inReasoningBlock && !call.isCanceled()) {
+                                    writer.writeRaw("\n</think>\n")
+                                    inReasoningBlock = false
+                                }
+                                if (call.isCanceled()) {
+                                    writer.close()
+                                    TokenPipeHelper.closePipe(writePipe)
+                                    return@let
+                                }
+                                durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
+                                writer.close()
+                            } catch (e: Lane2WriteTimeoutException) {
+                                try {
+                                    writer.close()
+                                } catch (_: Exception) {
+                                }
+                                TokenPipeHelper.closePipe(writePipe)
+                                callback.onError(BindXError.ERROR_TIMEOUT, e.message ?: "Lane 2 write timed out")
+                                return@let
+                            } catch (e: Exception) {
+                                try {
+                                    writer.close()
+                                } catch (_: Exception) {
+                                }
+                                TokenPipeHelper.closePipe(writePipe)
+                                callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "Pipe stream error")
+                                return@let
+                            } finally {
+                                TokenPipeHelper.closePipe(writePipe)
+                            }
+                            try {
+                                callback.onStatusUpdate(InferenceStatus.IDLE, statusDetail, durationMs)
+                            } catch (_: Exception) {}
+                            if (protocol == ApiProtocol.GEMINI && (promptTokens + totalTokens) > 0) {
+                                try {
+                                    vault.addGeminiTokens(currentMonth, (promptTokens + totalTokens).toLong())
+                                } catch (_: Exception) {}
+                            }
+                            val contextTokens = contextCount.finalCount()
+                            publishContext(callback, contextCount.finish())
+                            val toolCallsJson = toolCalls.toJson()
+                            val reportedFinish = if (toolCallsJson.isNotEmpty()) {
+                                org.bindx.runtime.engine.EngineTurnCounts.FINISH_TOOL_CALL
+                            } else {
+                                finishReason
+                            }
+                            val timings = serverTimings
+                            val stats = if (timings != null) {
+                                InferenceStats(
+                                    finishReason = reportedFinish,
+                                    promptTokens = timings.promptTokens,
+                                    completionTokens = timings.completionTokens,
+                                    durationMs = durationMs,
+                                    ttftMs = ttftMs,
+                                    prefillMs = timings.promptMs,
+                                    generationMs = timings.generationMs,
+                                    contextTokens = contextTokens,
+                                    toolCallsJson = toolCallsJson,
+                                    apiTimings = true,
+                                )
+                            } else {
+                                InferenceStats(
+                                    finishReason = reportedFinish,
+                                    promptTokens = promptTokens,
+                                    completionTokens = totalTokens,
+                                    durationMs = durationMs,
+                                    ttftMs = ttftMs,
+                                    contextTokens = contextTokens,
+                                    toolCallsJson = toolCallsJson,
+                                )
+                            }
+                            callback.onComplete(stats)
+                        } ?: run {
+                            try {
+                                writer.close()
+                            } catch (_: Exception) {
+                            }
+                            TokenPipeHelper.closePipe(writePipe)
+                            callback.onError(BindXError.ERROR_INTERNAL, "Empty response body from cloud.")
+                        }
+                    }
+                },
+            )
+        }
+        enqueueAttempt(attempt = 0)
     }
 
     /**
@@ -972,6 +998,7 @@ class CloudStreamer(
                 val resolvedMessages = WebApiTools.messagesBody(messagesJson, prompt)
                 val messages = if (resolvedMessages != null) {
                     val array = JSONArray(resolvedMessages)
+                    WebApiTools.stripOpenAiThoughtSignatures(array)
                     attachOpenAiMedia(array, images, audios)
                     array
                 } else {
@@ -1432,6 +1459,12 @@ class CloudStreamer(
 
             ApiProtocol.GEMINI -> {
                 val (text, reasoning) = extractGeminiParts(data)
+                val candidate = json.optJSONArray("candidates")?.optJSONObject(0)
+                val finishReason = if (candidate != null && candidate.has("finishReason") && !candidate.isNull("finishReason")) {
+                    candidate.optString("finishReason").takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
                 var pTokens = 0
                 var cTokens = 0
                 var contextTokens = 0
@@ -1442,7 +1475,7 @@ class CloudStreamer(
                     val thoughts = usage.optInt("thoughtsTokenCount", 0)
                     contextTokens = webApiUsageContext(usage.optInt("totalTokenCount", 0), pTokens, cTokens, thoughts)
                 }
-                ParsedTokenDelta(text, pTokens, cTokens, reasoning = reasoning, contextTokens = contextTokens)
+                ParsedTokenDelta(text, pTokens, cTokens, finishReason = finishReason, reasoning = reasoning, contextTokens = contextTokens)
             }
         }
         parsed.copy(toolFragments = WebApiTools.fragments(protocol, json))

@@ -178,4 +178,112 @@ class WebApiToolsTest {
         assertEquals("clock", JSONArray(gemini.toJson()).getJSONObject(0).getString("name"))
         assertEquals("{}", JSONArray(gemini.toJson()).getJSONObject(0).getString("arguments"))
     }
+
+    @Test
+    fun geminiToolStripsAdditionalPropertiesAndUnsupportedSchemaKeys() {
+        val rawTools = JSONArray().put(
+            JSONObject()
+                .put("type", "function")
+                .put(
+                    "function",
+                    JSONObject()
+                        .put("name", "web_request")
+                        .put("description", "Make an HTTP request")
+                        .put(
+                            "parameters",
+                            JSONObject(
+                                """
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "${'$'}schema": "https://json-schema.org/draft/2020-12/schema",
+                                  "properties": {
+                                    "method": {"type": "string", "enum": ["GET", "POST"], "description": "HTTP method"},
+                                    "headers": {"type": "object", "description": "Headers", "additionalProperties": {"type": "string"}},
+                                    "tags": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "string", "additionalProperties": false}},
+                                    "choice": {"anyOf": [{"type": "string", "additionalProperties": false}, {"type": "integer"}]}
+                                  },
+                                  "required": ["method"]
+                                }
+                                """.trimIndent(),
+                            ),
+                        ),
+                ),
+        )
+
+        val geminiTool = WebApiTools.geminiTool(rawTools)
+        val decl = geminiTool.getJSONArray("functionDeclarations").getJSONObject(0)
+        val params = decl.getJSONObject("parameters")
+        assertFalse(params.has("additionalProperties"))
+        assertFalse(params.has("\$schema"))
+        assertEquals("object", params.getString("type"))
+        assertEquals("method", params.getJSONArray("required").getString(0))
+
+        val props = params.getJSONObject("properties")
+        val headers = props.getJSONObject("headers")
+        assertEquals("object", headers.getString("type"))
+        assertEquals("Headers", headers.getString("description"))
+        assertFalse(headers.has("additionalProperties"))
+
+        val tags = props.getJSONObject("tags")
+        assertEquals(1, tags.getInt("minItems"))
+        assertEquals(4, tags.getInt("maxItems"))
+        assertFalse(tags.getJSONObject("items").has("additionalProperties"))
+        assertEquals("string", tags.getJSONObject("items").getString("type"))
+
+        val anyOf = props.getJSONObject("choice").getJSONArray("anyOf")
+        assertFalse(anyOf.getJSONObject(0).has("additionalProperties"))
+        assertEquals("string", anyOf.getJSONObject(0).getString("type"))
+        assertEquals("integer", anyOf.getJSONObject(1).getString("type"))
+    }
+
+    @Test
+    fun geminiThoughtSignatureRoundTripsAndStripsForOpenAi() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val streamer = CloudStreamer(OkHttpClient(), vault)
+
+        val calls = WebApiToolCalls()
+        calls.add(
+            streamer.parseSseData(
+                ApiProtocol.GEMINI,
+                """{"candidates":[{"content":{"parts":[{"functionCall":{"name":"web_search","args":{"query":"bindx"}},"thoughtSignature":"sig-abc-123"}]}}]}""",
+            ).toolFragments,
+        )
+        val emitted = JSONArray(calls.toJson())
+        assertEquals("sig-abc-123", emitted.getJSONObject(0).getString("thought_signature"))
+
+        val withSigMessages = """
+            [{"role":"user","content":"Search bindx"},
+             {"role":"assistant","content":"","tool_calls":[{"id":"c1","type":"function","thought_signature":"sig-abc-123","function":{"name":"web_search","arguments":"{\"query\":\"bindx\"}"}}]},
+             {"role":"tool","tool_call_id":"c1","name":"web_search","content":"ok"}]
+        """.trimIndent()
+        val geminiWithSig = WebApiTools.gemini(withSigMessages, null)
+        val modelPartWithSig = geminiWithSig.contents.getJSONObject(1).getJSONArray("parts").getJSONObject(0)
+        assertEquals("sig-abc-123", modelPartWithSig.getString("thoughtSignature"))
+        assertEquals("web_search", modelPartWithSig.getJSONObject("functionCall").getString("name"))
+
+        val withoutSigMessages = """
+            [{"role":"user","content":"Search bindx"},
+             {"role":"assistant","content":"","tool_calls":[{"id":"c1","type":"function","function":{"name":"web_search","arguments":"{\"query\":\"bindx\"}"}}]},
+             {"role":"tool","tool_call_id":"c1","name":"web_search","content":"ok"}]
+        """.trimIndent()
+        val geminiWithoutSig = WebApiTools.gemini(withoutSigMessages, null)
+        val modelPartFallback = geminiWithoutSig.contents.getJSONObject(1).getJSONArray("parts").getJSONObject(0)
+        assertEquals("skip_thought_signature_validator", modelPartFallback.getString("thoughtSignature"))
+
+        val openAiPayload = streamer.buildPayload(
+            protocol = ApiProtocol.OPENAI_CHAT,
+            modelId = "gpt-4o",
+            prompt = "User: hi",
+            systemPrompt = null,
+            maxTokens = 64,
+            temperature = null,
+            topP = null,
+            topK = null,
+            messagesJson = withSigMessages,
+        )
+        val openAiCall = openAiPayload.getJSONArray("messages").getJSONObject(1).getJSONArray("tool_calls").getJSONObject(0)
+        assertFalse(openAiCall.has("thought_signature"))
+        assertFalse(openAiCall.has("thoughtSignature"))
+    }
 }
