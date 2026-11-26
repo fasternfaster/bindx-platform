@@ -77,6 +77,7 @@ import org.bindx.runtime.common.folder.ModelFolderShare
 import org.bindx.runtime.common.folder.SharedFolderDialog
 import org.bindx.runtime.common.ui.ChromeTab
 import org.bindx.runtime.common.ui.DashboardBrandHeader
+import org.bindx.runtime.common.ui.LocalScrollCollapseState
 import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.ModelListKeys
@@ -684,7 +685,8 @@ fun ManagerDashboard(
         (fromGroups + listOfNotNull(singleMatch)).distinctBy { it.id }
     }
 
-    Scaffold(
+    CompositionLocalProvider(LocalScrollCollapseState provides chrome) {
+        Scaffold(
         topBar = {
             val catalogPercent = if (currentTab == ManagerTab.CATALOG) {
                 null
@@ -1351,6 +1353,7 @@ fun ManagerDashboard(
                 }
             }
         }
+    }
     }
 
     val offer = folderOffer

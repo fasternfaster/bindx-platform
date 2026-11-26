@@ -1,5 +1,6 @@
 package org.bindx.runtime.common.ui
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -53,6 +54,48 @@ class ScrollCollapseTest {
         val state = ScrollCollapseState(rangePx)
         assertEquals(0f, state.progress, 0.001f)
         state.expand()
+        assertEquals(0f, state.progress, 0.001f)
+    }
+
+    @Test
+    fun contentFirstExpandLetsContentScrollDownBeforeOpeningChrome() {
+        val state = ScrollCollapseState(rangePx).apply {
+            contentFirstExpand = true
+        }
+        // Collapsing still happens first on upward drag.
+        val preCollapse = state.connection.onPreScroll(Offset(0f, -rangePx), NestedScrollSource.UserInput)
+        assertEquals(-rangePx, preCollapse.y, 0.001f)
+        assertEquals(1f, state.progress, 0.001f)
+
+        // Downward drag: pre-scroll yields to content, and consumed fling does not open chrome prematurely.
+        val preExpand = state.connection.onPreScroll(Offset(0f, 100f), NestedScrollSource.UserInput)
+        assertEquals(0f, preExpand.y, 0.001f)
+        assertEquals(1f, state.progress, 0.001f)
+
+        state.connection.onPostScroll(
+            consumed = Offset(0f, 100f),
+            available = Offset.Zero,
+            source = NestedScrollSource.SideEffect,
+        )
+        assertEquals(1f, state.progress, 0.001f)
+
+        // Once content reaches top and leaves unconsumed available.y > 0, chrome expands.
+        state.connection.onPostScroll(
+            consumed = Offset.Zero,
+            available = Offset(0f, rangePx / 2f),
+            source = NestedScrollSource.UserInput,
+        )
+        assertEquals(0.5f, state.progress, 0.001f)
+    }
+
+    @Test
+    fun scrollByDirectlyAdjustsChromeEvenInContentFirstMode() {
+        val state = ScrollCollapseState(rangePx).apply {
+            contentFirstExpand = true
+        }
+        state.scrollBy(-rangePx / 2f)
+        assertEquals(0.5f, state.progress, 0.001f)
+        state.scrollBy(rangePx / 2f)
         assertEquals(0f, state.progress, 0.001f)
     }
 }

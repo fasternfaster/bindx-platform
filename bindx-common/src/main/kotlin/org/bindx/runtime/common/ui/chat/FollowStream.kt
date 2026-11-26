@@ -87,12 +87,22 @@ object FollowStream {
         val growth = maxPx - previousMaxPx
         return if (growth > 0) growth else 0
     }
+
+    /**
+     * Total scrollable content height (`maxOffsetPx + viewportPx`), or -1 when unknown.
+     * Tracking content height instead of raw `maxOffsetPx` prevents viewport shrinkage
+     * (e.g., an expanding top bar) from looking like new streaming content.
+     */
+    fun contentHeightPx(maxOffsetPx: Int, viewportPx: Int): Int {
+        if (maxOffsetPx < 0 || maxOffsetPx == Int.MAX_VALUE || viewportPx <= 0) return -1
+        return maxOffsetPx + viewportPx
+    }
 }
 
 /**
  * Applies [FollowStream.followGrowthDeltaPx] before the scrolling child is placed,
  * so a new line does not draw the live timer low and then snap it back.
- * [previousMaxPx] index 0 is updated for a finite max even when not following,
+ * [previousMaxPx] index 0 stores the last observed content height even when not following,
  * so a later follow does not replay growth from while the user was scrolled up.
  */
 fun Modifier.pinFollowGrowth(
@@ -102,13 +112,13 @@ fun Modifier.pinFollowGrowth(
 ): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints)
     layout(placeable.width, placeable.height) {
-        val max = scrollState.maxValue
-        if (max != Int.MAX_VALUE) {
-            val delta = FollowStream.followGrowthDeltaPx(following.value, previousMaxPx[0], max)
+        val contentHeight = FollowStream.contentHeightPx(scrollState.maxValue, placeable.height)
+        if (contentHeight >= 0) {
+            val delta = FollowStream.followGrowthDeltaPx(following.value, previousMaxPx[0], contentHeight)
             if (delta != 0) {
                 scrollState.dispatchRawDelta(delta.toFloat())
             }
-            previousMaxPx[0] = max
+            previousMaxPx[0] = contentHeight
         }
         placeable.place(0, 0)
     }
@@ -172,9 +182,16 @@ fun rememberFollowStreamConnection(
 
     LaunchedEffect(followingBottom.value, messageCount) {
         if (!followingBottom.value || messageCount == 0) return@LaunchedEffect
-        snapshotFlow { scrollState.maxValue }.collect { max ->
-            if (!FollowStream.shouldPin(followingBottom.value, grew = true)) return@collect
-            if (scrollState.value != max) {
+        var lastContentHeight = -1
+        snapshotFlow {
+            FollowStream.contentHeightPx(scrollState.maxValue, scrollState.viewportSize)
+        }.collect { contentHeight ->
+            if (contentHeight < 0) return@collect
+            val grew = lastContentHeight < 0 || contentHeight > lastContentHeight
+            lastContentHeight = contentHeight
+            if (!FollowStream.shouldPin(followingBottom.value, grew = grew)) return@collect
+            val max = scrollState.maxValue
+            if (max != Int.MAX_VALUE && scrollState.value != max) {
                 scrollState.scrollTo(max)
             }
         }

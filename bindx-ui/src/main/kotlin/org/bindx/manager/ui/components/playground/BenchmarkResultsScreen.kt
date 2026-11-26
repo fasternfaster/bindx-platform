@@ -6,6 +6,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -46,6 +49,7 @@ import org.bindx.runtime.common.ui.chat.pinFollowGrowth
 import org.bindx.runtime.common.ui.chat.rememberFollowStreamConnection
 import org.bindx.runtime.common.ui.statuschrome.ModelChromeStatus
 import org.bindx.runtime.common.ui.InfoTooltipDialog
+import org.bindx.runtime.common.ui.LocalScrollCollapseState
 import org.bindx.runtime.common.ui.rtfExplainer
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
@@ -79,6 +83,13 @@ fun BenchmarkResultsFullScreen(
     modifier: Modifier = Modifier,
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val chrome = LocalScrollCollapseState.current
+    DisposableEffect(chrome) {
+        chrome?.contentFirstExpand = true
+        onDispose {
+            chrome?.contentFirstExpand = false
+        }
+    }
     // Total pages = Candidates count + 1 (for Summary Matrix on final page)
     val pageCount = candidates.size + 1
     val pagerState = rememberPagerState(
@@ -95,6 +106,15 @@ fun BenchmarkResultsFullScreen(
     ) {
         // Summary Matrix page has its own header (Copy MD + Back); the top bar only stays there while a run is live (Stop / cooldown).
         val showTopBar = isBenchmarkRunning || pagerState.currentPage < candidates.size
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .draggable(
+                    orientation = Orientation.Vertical,
+                    state = rememberDraggableState { delta -> chrome?.scrollBy(delta) },
+                ),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
         // Top Bar: Back, Model index Title, Prev/Next & Stop / Thermal buttons
         if (showTopBar) {
             Row(
@@ -251,6 +271,8 @@ fun BenchmarkResultsFullScreen(
             }
         }
 
+        }
+
         // Main Horizontal Pager
         HorizontalPager(
             state = pagerState,
@@ -296,6 +318,7 @@ fun CandidateModelExecutionCard(
     onOpenThermal: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val chrome = LocalScrollCollapseState.current
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF16161A)),
         shape = RoundedCornerShape(12.dp),
@@ -306,7 +329,12 @@ fun CandidateModelExecutionCard(
             // Sticky Header
             Surface(
                 color = Color(0xFF1F1F24),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .draggable(
+                        orientation = Orientation.Vertical,
+                        state = rememberDraggableState { delta -> chrome?.scrollBy(delta) },
+                    ),
             ) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
@@ -704,13 +732,16 @@ fun CandidateModelExecutionCard(
 @Composable
 private fun BenchmarkImageResult(path: String) {
     val bmp = remember(path) { android.graphics.BitmapFactory.decodeFile(path) } ?: return
+    val aspectRatio = remember(bmp) {
+        if (bmp.width > 0 && bmp.height > 0) bmp.width.toFloat() / bmp.height.toFloat() else 1f
+    }
     Image(
         bitmap = bmp.asImageBitmap(),
         contentDescription = "Generated image",
-        contentScale = ContentScale.Fit,
+        contentScale = ContentScale.FillWidth,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 360.dp)
+            .aspectRatio(aspectRatio)
             .clip(RoundedCornerShape(8.dp)),
     )
 }

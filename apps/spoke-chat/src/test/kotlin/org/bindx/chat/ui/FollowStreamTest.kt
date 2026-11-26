@@ -121,4 +121,18 @@ class FollowStreamTest {
         assertEquals(0, FollowStream.followGrowthDeltaPx(following = false, previousMaxPx = 400, maxPx = 480))
         assertEquals(0, FollowStream.followGrowthDeltaPx(following = true, previousMaxPx = 400, maxPx = Int.MAX_VALUE))
     }
+
+    @Test
+    fun viewportShrinkageDoesNotCountAsContentGrowth() {
+        val initialContent = FollowStream.contentHeightPx(maxOffsetPx = 400, viewportPx = 800)
+        // Top bar expands by 120 px: viewport shrinks to 680 and maxOffset rises to 520, but content is unchanged.
+        val shrunkViewportContent = FollowStream.contentHeightPx(maxOffsetPx = 520, viewportPx = 680)
+        assertEquals(1200, initialContent)
+        assertEquals(1200, shrunkViewportContent)
+        assertEquals(0, FollowStream.followGrowthDeltaPx(following = true, previousMaxPx = initialContent, maxPx = shrunkViewportContent))
+
+        // Actual content growth of 60 px is still tracked accurately.
+        val grownContent = FollowStream.contentHeightPx(maxOffsetPx = 580, viewportPx = 680)
+        assertEquals(60, FollowStream.followGrowthDeltaPx(following = true, previousMaxPx = shrunkViewportContent, maxPx = grownContent))
+    }
 }

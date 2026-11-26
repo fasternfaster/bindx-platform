@@ -1,6 +1,7 @@
 package org.bindx.runtime.common.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -42,10 +43,19 @@ class ScrollCollapseState(var rangePx: Float) {
     var progress by mutableFloatStateOf(0f)
         private set
 
+    /**
+     * When true, downward drags (`available.y > 0`) scroll the content first and only expand
+     * the chrome in `onPostScroll` once the content reaches its top.
+     */
+    var contentFirstExpand: Boolean = false
+
     /** Manual expand, used when the already-selected tab is tapped again. */
     fun expand() {
         progress = 0f
     }
+
+    /** Direct vertical drag delta (in pixels), used by non-scrollable header bars. */
+    fun scrollBy(deltaYPx: Float): Float = take(deltaYPx, NestedScrollSource.UserInput)
 
     private fun take(deltaYPx: Float, source: NestedScrollSource): Float {
         if (!ScrollCollapse.isGesture(source) || rangePx <= 0f) return 0f
@@ -56,15 +66,24 @@ class ScrollCollapseState(var rangePx: Float) {
     }
 
     val connection: NestedScrollConnection = object : NestedScrollConnection {
-        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset = Offset(0f, take(available.y, source))
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (contentFirstExpand && available.y > 0f) return Offset.Zero
+            return Offset(0f, take(available.y, source))
+        }
 
         // Pixels the list could not take (a short list already at its top) still move the chrome.
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-            if (source == NestedScrollSource.SideEffect) take(consumed.y + available.y, source) else take(available.y, source)
+            if (source == NestedScrollSource.SideEffect && !contentFirstExpand) {
+                take(consumed.y + available.y, source)
+            } else {
+                take(available.y, source)
+            }
             return Offset.Zero
         }
     }
 }
+
+val LocalScrollCollapseState = compositionLocalOf<ScrollCollapseState?> { null }
 
 /** The chrome starts at its tab-row travel; [ScrollAwareTopBar] updates [rangePx] once the header is measured. */
 @Composable
