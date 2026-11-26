@@ -213,4 +213,14 @@ class ContextBudgetTest {
         assertTrue(note.contains("too high"))
         assertTrue(note.contains("lmkd"))
     }
+
+    @Test
+    fun cloudContextBoundsAllowOneMillionAndFormatMegatokens() {
+        assertEquals(1_048_576, parseTypedContext("1048576", CLOUD_CONTEXT_MAX))
+        assertEquals(262_144, parseTypedContext("1048576"))
+        assertEquals("1M", formatContextLabel(1_048_576))
+        assertEquals("1M", formatContextLabel(1_000_000))
+        assertEquals(0, contextSliderStops(1_048_576, CLOUD_CONTEXT_MAX))
+        assertEquals(listOf(512, 262_656, 524_800, 786_432, 1_048_576), contextSliderTickLabels(1_048_576, CLOUD_CONTEXT_MAX))
+    }
 }

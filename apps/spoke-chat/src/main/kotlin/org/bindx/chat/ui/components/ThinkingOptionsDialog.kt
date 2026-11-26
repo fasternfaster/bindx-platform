@@ -2,7 +2,6 @@ package org.bindx.chat.ui.components
 
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,7 +12,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Psychology
@@ -41,13 +42,21 @@ private data class ThinkingTierOption(
     val description: String,
 )
 
-private val THINKING_OPTIONS = listOf(
-    ThinkingTierOption(null, "Default (Hub)", "Inherits the setting configured in Hub model tuning"),
-    ThinkingTierOption("off", "Off", "Direct responses without internal reasoning tokens"),
-    ThinkingTierOption("low", "Low", "Concise reasoning for straightforward tasks"),
-    ThinkingTierOption("med", "Medium", "Balanced reasoning for general problem solving"),
-    ThinkingTierOption("high", "High", "Deep, extensive reasoning for complex problems"),
-)
+private fun geminiMajorVersion(modelId: String): Int =
+    Regex("""gemini-(\d+)""").find(modelId.lowercase())?.groupValues?.get(1)?.toIntOrNull() ?: 0
+
+private fun thinkingOptionsForModel(supportsXHigh: Boolean): List<ThinkingTierOption> = buildList {
+    add(ThinkingTierOption(null, "Default (Hub)", "Inherits the setting configured in Hub model tuning"))
+    if (!supportsXHigh) {
+        add(ThinkingTierOption("off", "Off", "Direct responses without internal reasoning tokens"))
+    }
+    add(ThinkingTierOption("low", "Low", "Concise reasoning for straightforward tasks"))
+    add(ThinkingTierOption("med", "Medium", "Balanced reasoning for general problem solving"))
+    add(ThinkingTierOption("high", "High", "Deep, extensive reasoning for complex problems"))
+    if (supportsXHigh) {
+        add(ThinkingTierOption("xhigh", "XHigh", "Maximum reasoning depth (Gemini 4+)"))
+    }
+}
 
 @Composable
 fun ThinkingOptionsDialog(
@@ -56,6 +65,11 @@ fun ThinkingOptionsDialog(
     modelDisplayName: String,
     onDismiss: () -> Unit,
 ) {
+    val geminiMajor = remember(modelId) { geminiMajorVersion(modelId) }
+    val usesThinkingLevel = geminiMajor >= 3
+    val supportsXHigh = geminiMajor >= 4
+    val options = remember(supportsXHigh) { thinkingOptionsForModel(supportsXHigh) }
+
     val prefs = remember(context) {
         context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
     }
@@ -96,17 +110,23 @@ fun ThinkingOptionsDialog(
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "Select reasoning effort override for this model in Spoke Chat. Overridden values are audited in Inspector.",
+                    text = if (usesThinkingLevel) {
+                        "Select reasoning level (thinkingLevel) override for this model in Spoke Chat. Overridden values are audited in Inspector."
+                    } else {
+                        "Select reasoning effort override for this model in Spoke Chat. Overridden values are audited in Inspector."
+                    },
                     fontSize = 12.sp,
                     color = Color(0xFFB0BEC5),
                     lineHeight = 16.sp,
                 )
                 Spacer(Modifier.height(4.dp))
-                THINKING_OPTIONS.forEach { opt ->
+                options.forEach { opt ->
                     val isSelected = selectedTier == opt.id
                     Surface(
                         shape = RoundedCornerShape(8.dp),

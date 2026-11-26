@@ -12,6 +12,7 @@ enum class ThinkingTier {
     LOW,
     MEDIUM,
     HIGH,
+    XHIGH,
     CUSTOM,
     ;
 
@@ -20,6 +21,7 @@ enum class ThinkingTier {
         LOW -> "low"
         MEDIUM -> "med"
         HIGH -> "high"
+        XHIGH -> "xhigh"
         CUSTOM -> "custom"
     }
 
@@ -29,6 +31,7 @@ enum class ThinkingTier {
             "low" -> LOW
             "med" -> MEDIUM
             "high" -> HIGH
+            "xhigh" -> XHIGH
             "custom" -> CUSTOM
             else -> null
         }
@@ -53,6 +56,7 @@ internal object ThinkingBudget {
     const val LOW_CAP = 2_048
     const val MEDIUM_CAP = 8_192
     const val HIGH_CAP = 16_384
+    const val XHIGH_CAP = 32_768
     const val LOW_ANSWER_CAP = 4_096
     const val HEADROOM_MIN = 1_000
     const val THINKING_SLIDER_STEP = 512
@@ -65,6 +69,7 @@ internal object ThinkingBudget {
             ThinkingTier.LOW -> minOf(share(contextTokens, 5, 100), LOW_CAP)
             ThinkingTier.MEDIUM -> minOf(share(contextTokens, 125, 1_000), MEDIUM_CAP)
             ThinkingTier.HIGH -> minOf(share(contextTokens, 25, 100), HIGH_CAP)
+            ThinkingTier.XHIGH -> minOf(share(contextTokens, 35, 100), XHIGH_CAP)
             ThinkingTier.CUSTOM -> customTokens
         }
     }
@@ -75,7 +80,7 @@ internal object ThinkingBudget {
             ThinkingTier.OFF -> 0
             ThinkingTier.LOW -> minOf(share(contextTokens, 5, 100), LOW_ANSWER_CAP)
             ThinkingTier.MEDIUM -> minOf(share(contextTokens, 75, 1_000), MEDIUM_CAP)
-            ThinkingTier.HIGH, ThinkingTier.CUSTOM -> minOf(share(contextTokens, 125, 1_000), HIGH_CAP)
+            ThinkingTier.HIGH, ThinkingTier.XHIGH, ThinkingTier.CUSTOM -> minOf(share(contextTokens, 125, 1_000), HIGH_CAP)
         }
     }
 

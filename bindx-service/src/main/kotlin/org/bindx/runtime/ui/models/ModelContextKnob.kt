@@ -36,12 +36,13 @@ internal fun ModelContextKnob(
     lmkdNote: String?,
     sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX,
     coResidencyNote: String? = null,
+    maxBound: Int = TEXT_CONTEXT_TYPED_MAX,
 ) {
     val entry = rememberExactEntry()
     fun applyTyped(raw: String?) {
         if (raw == null) return
         val parsed = if (linear) {
-            parseTypedContext(raw)
+            parseTypedContext(raw, maxBound)
         } else {
             parsePresetTypedContext(raw, contextSteps)
         }
@@ -79,6 +80,7 @@ internal fun ModelContextKnob(
                 contextSize = contextSize,
                 onContextSizeChange = onContextSizeChange,
                 sliderMax = sliderMax,
+                maxBound = maxBound,
             )
         } else {
             PresetContextSlider(

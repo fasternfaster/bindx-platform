@@ -112,8 +112,9 @@ fun CommonLinearContextSlider(
     onContextSizeChange: (Int) -> Unit,
     sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX,
     accent: Color = Color(0xFF00E676),
+    maxBound: Int = TEXT_CONTEXT_TYPED_MAX,
 ) {
-    val max = sliderMax.coerceIn(TEXT_CONTEXT_SLIDER_MIN, TEXT_CONTEXT_TYPED_MAX)
+    val max = sliderMax.coerceIn(TEXT_CONTEXT_SLIDER_MIN, maxBound.coerceAtLeast(TEXT_CONTEXT_SLIDER_MIN))
     val onStep = contextSize in TEXT_CONTEXT_SLIDER_MIN..max &&
         (contextSize - TEXT_CONTEXT_SLIDER_MIN) % TEXT_CONTEXT_SLIDER_STEP == 0
     Row(
@@ -121,7 +122,7 @@ fun CommonLinearContextSlider(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(
-            onClick = { onContextSizeChange(contextSliderDown(contextSize, max)) },
+            onClick = { onContextSizeChange(contextSliderDown(contextSize, max, maxBound)) },
             enabled = contextSize > TEXT_CONTEXT_SLIDER_MIN,
             modifier = Modifier.size(32.dp),
         ) {
@@ -130,11 +131,11 @@ fun CommonLinearContextSlider(
         Slider(
             value = contextSize.coerceIn(TEXT_CONTEXT_SLIDER_MIN, max).toFloat(),
             onValueChange = { raw ->
-                val snapped = snapContextSlider(raw.roundToInt(), max)
+                val snapped = snapContextSlider(raw.roundToInt(), max, maxBound)
                 if (snapped != contextSize) onContextSizeChange(snapped)
             },
             valueRange = TEXT_CONTEXT_SLIDER_MIN.toFloat()..max.toFloat(),
-            steps = if (onStep) contextSliderStops(max) else 0,
+            steps = if (onStep) contextSliderStops(max, maxBound) else 0,
             modifier = Modifier.weight(1f),
             colors = SliderDefaults.colors(
                 thumbColor = accent,
@@ -142,7 +143,7 @@ fun CommonLinearContextSlider(
             ),
         )
         IconButton(
-            onClick = { onContextSizeChange(contextSliderUp(contextSize, max)) },
+            onClick = { onContextSizeChange(contextSliderUp(contextSize, max, maxBound)) },
             enabled = contextSize < max,
             modifier = Modifier.size(32.dp),
         ) {
@@ -153,7 +154,7 @@ fun CommonLinearContextSlider(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        contextSliderTickLabels(max).forEach { tokens ->
+        contextSliderTickLabels(max, maxBound).forEach { tokens ->
             Text(
                 formatContextLabel(tokens),
                 fontSize = 10.sp,

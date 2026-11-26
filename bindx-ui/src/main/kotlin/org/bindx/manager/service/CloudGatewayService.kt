@@ -205,6 +205,7 @@ class CloudGatewayService : Service() {
                         put("isCloud", true)
                         put("providerName", provider)
                         put("contextWindow", m.contextWindow)
+                        if (m.maxOutputTokens != null && m.maxOutputTokens > 0) put("maxOutputTokens", m.maxOutputTokens)
                         put("endpointId", m.endpointId)
                         put("protocol", ep?.protocol?.name ?: "")
                         put("supportsReasoning", m.supportsReasoning == true)

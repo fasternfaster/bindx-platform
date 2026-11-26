@@ -1066,4 +1066,69 @@ class CloudStreamerProtocolTest {
         assertEquals("HTTP 503: High demand", errorMessageReported)
         assertEquals(0, timeoutOrFailureCount)
     }
+
+    @Test
+    fun gemini3And4UseThinkingLevelIncludingXhighWhile25KeepsThinkingBudget() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val streamer = CloudStreamer(OkHttpClient(), vault)
+
+        fun thinkingCfg(modelId: String, tier: String?, maxThought: Int? = null): org.json.JSONObject =
+            streamer.buildPayload(
+                protocol = ApiProtocol.GEMINI,
+                modelId = modelId,
+                prompt = "Reason",
+                systemPrompt = null,
+                maxTokens = null,
+                temperature = null,
+                topP = null,
+                topK = null,
+                thoughtTier = tier,
+                maxThoughtTokens = maxThought,
+            ).getJSONObject("generationConfig").getJSONObject("thinkingConfig")
+
+        // Gemini 4 Hydrogen: tier strings take priority over resolved Hub token caps
+        val h4Low = thinkingCfg("gemini-4-hydrogen", "low", 2048)
+        assertEquals("low", h4Low.getString("thinkingLevel"))
+        assertTrue(h4Low.getBoolean("includeThoughts"))
+        org.junit.Assert.assertFalse(h4Low.has("thinkingBudget"))
+
+        val h4Med = thinkingCfg("gemini-4-hydrogen", "med", 8192)
+        assertEquals("medium", h4Med.getString("thinkingLevel"))
+        assertTrue(h4Med.getBoolean("includeThoughts"))
+
+        val h4High = thinkingCfg("gemini-4-hydrogen", "high", 16384)
+        assertEquals("high", h4High.getString("thinkingLevel"))
+        assertTrue(h4High.getBoolean("includeThoughts"))
+
+        val h4Xhigh = thinkingCfg("gemini-4-hydrogen", "xhigh", 32768)
+        assertEquals("xhigh", h4Xhigh.getString("thinkingLevel"))
+        assertTrue(h4Xhigh.getBoolean("includeThoughts"))
+
+        val h4Unlimited = thinkingCfg("gemini-4-hydrogen", "custom", -1)
+        assertEquals("xhigh", h4Unlimited.getString("thinkingLevel"))
+        assertTrue(h4Unlimited.getBoolean("includeThoughts"))
+
+        val h4Off = thinkingCfg("gemini-4-hydrogen", "off", 0)
+        assertEquals("low", h4Off.getString("thinkingLevel"))
+        org.junit.Assert.assertFalse(h4Off.has("includeThoughts"))
+
+        val h4CustomBudget = thinkingCfg("gemini-4-hydrogen", "custom", 4096)
+        assertEquals(4096, h4CustomBudget.getInt("thinkingBudget"))
+        assertTrue(h4CustomBudget.getBoolean("includeThoughts"))
+        org.junit.Assert.assertFalse(h4CustomBudget.has("thinkingLevel"))
+
+        // Gemini 3: off on flash -> minimal, xhigh clamps to high
+        val g3Off = thinkingCfg("gemini-3-flash", "off", 0)
+        assertEquals("minimal", g3Off.getString("thinkingLevel"))
+        org.junit.Assert.assertFalse(g3Off.has("includeThoughts"))
+
+        val g3Xhigh = thinkingCfg("gemini-3-pro", "xhigh", null)
+        assertEquals("high", g3Xhigh.getString("thinkingLevel"))
+
+        // Gemini 2.5: keeps thinkingBudget
+        val g25Med = thinkingCfg("gemini-2.5-flash", "med", 8192)
+        assertEquals(8192, g25Med.getInt("thinkingBudget"))
+        assertTrue(g25Med.getBoolean("includeThoughts"))
+        org.junit.Assert.assertFalse(g25Med.has("thinkingLevel"))
+    }
 }

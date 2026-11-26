@@ -29,16 +29,9 @@ import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.cloud.*
 import org.bindx.runtime.common.ui.InfoTooltipDialog
 import org.bindx.runtime.common.ui.ModelNameSearchField
-import org.bindx.runtime.common.ui.ModelOriginCycle
-import org.bindx.runtime.common.ui.ModelOriginCycleButton
-import org.bindx.runtime.common.ui.formatFilterButtonSummary
 import org.bindx.runtime.common.ui.formatModelListCount
 import org.bindx.runtime.common.ui.matchesNameQuery
-import org.bindx.runtime.common.ui.matchesOriginCycle
-import org.bindx.runtime.common.ui.modelListIsNarrowed
-import org.bindx.runtime.common.ui.showsOriginCycleButton
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
-import org.bindx.runtime.common.ui.webApiLivenessSucceeded
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,8 +63,6 @@ fun WebApiSettingsCard(
     var protocolDropdownExpanded by remember { mutableStateOf(false) }
     var showModelsModal by remember { mutableStateOf(false) }
     var discoverNameQuery by remember { mutableStateOf("") }
-    var discoverOrigin by remember { mutableStateOf(ModelOriginCycle.ALL) }
-    var discoverUp by remember { mutableStateOf(true) }
     var showModalityInfoDialog by remember { mutableStateOf(false) }
     var endpointLivenessMap by remember { mutableStateOf<Map<String, EndpointLiveness>>(emptyMap()) }
     var isRefreshingEndpoints by remember { mutableStateOf(false) }
@@ -106,8 +97,6 @@ fun WebApiSettingsCard(
         discoveredModels = emptyList()
         selectedModelIds.clear()
         discoverNameQuery = ""
-        discoverOrigin = ModelOriginCycle.ALL
-        discoverUp = true
         showModelsModal = false
     }
 
@@ -350,16 +339,20 @@ fun WebApiSettingsCard(
                                     is WebApiModelFetcher.FetchResult.Success -> {
                                         discoveredModels = res.models
                                         discoverNameQuery = ""
-                                        discoverOrigin = ModelOriginCycle.ALL
-                                        discoverUp = true
                                         selectedModelIds.clear()
-                                        selectedModelIds.addAll(res.models.map { it.id })
+                                        val previousIds = editingEndpointId?.let { editId ->
+                                            registeredModels.filter { it.endpointId == editId }.map { it.modelId }.toSet()
+                                        }.orEmpty()
+                                        if (previousIds.isNotEmpty()) {
+                                            selectedModelIds.addAll(res.models.map { it.id }.filter { it in previousIds })
+                                        } else {
+                                            selectedModelIds.addAll(res.models.map { it.id })
+                                        }
                                         successMessage = "Found ${res.models.size} models."
                                         showModelsModal = true
                                     }
 
                                     is WebApiModelFetcher.FetchResult.Error -> {
-                                        discoverUp = false
                                         errorMessage = res.message
                                     }
                                 }
@@ -376,14 +369,29 @@ fun WebApiSettingsCard(
                     }
 
                     if (editingEndpointId != null) {
+                        Button(
+                            onClick = {
+                                val endpointId = editingEndpointId ?: return@Button
+                                val endpoint = WebApiEndpoint(
+                                    id = endpointId,
+                                    name = name.ifBlank { "External API" },
+                                    baseUrl = baseUrl.trim(),
+                                    protocol = selectedProtocol,
+                                    modelsPath = modelsPath.trim(),
+                                    hasApiKey = apiKey.isNotBlank(),
+                                )
+                                app.webApiRepo.saveEndpoint(endpoint, apiKey.takeIf { it.isNotBlank() })
+                                resetForm()
+                                successMessage = "Saved endpoint."
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
+                            enabled = !isLoading && baseUrl.isNotBlank(),
+                        ) {
+                            Text("Save", fontWeight = FontWeight.SemiBold)
+                        }
+
                         OutlinedButton(onClick = { resetForm() }) {
                             Text("Cancel")
-                        }
-                    }
-
-                    if (discoveredModels.isNotEmpty()) {
-                        OutlinedButton(onClick = { showModelsModal = true }) {
-                            Text("View Models (${discoveredModels.size})")
                         }
                     }
                 }
@@ -403,14 +411,8 @@ fun WebApiSettingsCard(
     // Modal Dialog for Discovered Models Selection
     if (showModelsModal && discoveredModels.isNotEmpty()) {
         val visibleModels = discoveredModels.filter { model ->
-            matchesNameQuery("${model.displayName} ${model.id}", discoverNameQuery) &&
-                matchesOriginCycle(
-                    discoverOrigin,
-                    isWebApi = true,
-                    connected = webApiLivenessSucceeded(isAvailable = discoverUp, error = null),
-                )
+            matchesNameQuery("${model.displayName} ${model.id}", discoverNameQuery)
         }
-        val originNarrowed = discoverOrigin != ModelOriginCycle.ALL
         val allSelected = visibleModels.isNotEmpty() && visibleModels.all { selectedModelIds.contains(it.id) }
         AlertDialog(
             onDismissRequest = { showModelsModal = false },
@@ -429,7 +431,7 @@ fun WebApiSettingsCard(
                                     visibleModels.size,
                                     discoverNameQuery,
                                     chipSelected = false,
-                                    originNarrowed = originNarrowed,
+                                    originNarrowed = false,
                                 ),
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
@@ -471,28 +473,6 @@ fun WebApiSettingsCard(
                         query = discoverNameQuery,
                         onQueryChange = { discoverNameQuery = it },
                     )
-                    if (showsOriginCycleButton(discoveredModels.map { true })) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            val summaryNarrowed = modelListIsNarrowed(discoverNameQuery, chipSelected = false, originNarrowed)
-                            Text(
-                                text = formatFilterButtonSummary(
-                                    discoveredModels.size,
-                                    visibleModels.size,
-                                    discoverNameQuery,
-                                    chipSelected = false,
-                                    originNarrowed = originNarrowed,
-                                ),
-                                color = if (summaryNarrowed) Color(0xFF00E5FF) else Color(0xFFB0BEC5),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            ModelOriginCycleButton(cycle = discoverOrigin, onCycle = { discoverOrigin = discoverOrigin.next() })
-                        }
-                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     if (visibleModels.isEmpty()) {
                         Text("No models match.", color = Color(0xFF94A3B8), fontSize = 13.sp)

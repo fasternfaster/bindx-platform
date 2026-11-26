@@ -48,12 +48,16 @@ internal fun ModelCoreGenerationKnobs(
     thinkingModifier: Modifier = Modifier,
     /** False for Web API models whose Reasoning capability is off. */
     showThinking: Boolean = true,
+    maxTokensCeiling: Int = ModelTuningPrefs.MAX_TOKENS_MAX,
+    usesThinkingLevel: Boolean = false,
+    supportsXHigh: Boolean = false,
 ) {
     val maxEntry = rememberExactEntry()
     val rawThoughtBudget = ThinkingBudget.effective(thinkingTier, contextTokens, 0, thinkingCustom)
     val thoughtBudget = if (showThinking && rawThoughtBudget > 0) rawThoughtBudget else 0
     val minMaxTokens = maxOf(ModelTuningPrefs.MAX_TOKENS_MIN, thoughtBudget)
-    val effectiveMaxTokens = maxTokens.coerceIn(minMaxTokens.toFloat(), ModelTuningPrefs.MAX_TOKENS_MAX.toFloat())
+    val upperMaxTokens = maxTokensCeiling.coerceAtLeast(minMaxTokens)
+    val effectiveMaxTokens = maxTokens.coerceIn(minMaxTokens.toFloat(), upperMaxTokens.toFloat())
     Column(modifier = maxTokensModifier) {
         TuningKnobLabel(
             title = "Longest answer allowed",
@@ -62,7 +66,7 @@ internal fun ModelCoreGenerationKnobs(
             onValueClick = {
                 val raw = maxEntry.takeBadgeTap(effectiveMaxTokens.toInt().toString())
                 if (raw != null) {
-                    parseExactInt(raw, minMaxTokens, ModelTuningPrefs.MAX_TOKENS_MAX)
+                    parseExactInt(raw, minMaxTokens, upperMaxTokens)
                         ?.let { onMaxTokensChange(it.toFloat()) }
                 }
             },
@@ -74,7 +78,7 @@ internal fun ModelCoreGenerationKnobs(
             accent = Color(0xFFAB47BC),
             decimal = false,
             onCommit = { raw ->
-                parseExactInt(raw, minMaxTokens, ModelTuningPrefs.MAX_TOKENS_MAX)
+                parseExactInt(raw, minMaxTokens, upperMaxTokens)
                     ?.let { onMaxTokensChange(it.toFloat()) }
             },
         )
@@ -84,7 +88,7 @@ internal fun ModelCoreGenerationKnobs(
         ) {
             IconButton(
                 onClick = {
-                    val next = (effectiveMaxTokens - 64f).coerceIn(minMaxTokens.toFloat(), ModelTuningPrefs.MAX_TOKENS_MAX.toFloat())
+                    val next = (effectiveMaxTokens - 64f).coerceIn(minMaxTokens.toFloat(), upperMaxTokens.toFloat())
                     onMaxTokensChange(kotlin.math.round(next))
                 },
                 enabled = effectiveMaxTokens > minMaxTokens.toFloat(),
@@ -95,7 +99,7 @@ internal fun ModelCoreGenerationKnobs(
             Slider(
                 value = effectiveMaxTokens,
                 onValueChange = { onMaxTokensChange(kotlin.math.round(it.coerceAtLeast(minMaxTokens.toFloat()))) },
-                valueRange = minMaxTokens.toFloat()..ModelTuningPrefs.MAX_TOKENS_MAX.toFloat(),
+                valueRange = minMaxTokens.toFloat()..upperMaxTokens.toFloat(),
                 modifier = Modifier.weight(1f),
                 colors = SliderDefaults.colors(
                     thumbColor = Color(0xFFAB47BC),
@@ -104,10 +108,10 @@ internal fun ModelCoreGenerationKnobs(
             )
             IconButton(
                 onClick = {
-                    val next = (effectiveMaxTokens + 64f).coerceIn(minMaxTokens.toFloat(), ModelTuningPrefs.MAX_TOKENS_MAX.toFloat())
+                    val next = (effectiveMaxTokens + 64f).coerceIn(minMaxTokens.toFloat(), upperMaxTokens.toFloat())
                     onMaxTokensChange(kotlin.math.round(next))
                 },
-                enabled = effectiveMaxTokens < ModelTuningPrefs.MAX_TOKENS_MAX.toFloat(),
+                enabled = effectiveMaxTokens < upperMaxTokens.toFloat(),
                 modifier = Modifier.size(32.dp),
             ) {
                 Icon(Icons.Default.Add, contentDescription = "Increase max tokens", tint = Color.LightGray)
@@ -119,7 +123,7 @@ internal fun ModelCoreGenerationKnobs(
         ) {
             Text("$minMaxTokens", fontSize = 10.sp, color = Color.Gray)
             Text("Default: ${ModelTuningPrefs.DEFAULT_MAX_TOKENS}", fontSize = 10.sp, color = Color(0xFF81C784))
-            Text("32K", fontSize = 10.sp, color = Color.Gray)
+            Text(formatContextLabel(upperMaxTokens), fontSize = 10.sp, color = Color.Gray)
         }
         ImportantLockRow(checked = maxTokensImportant, onCheckedChange = onMaxTokensImportantChange)
     }
@@ -134,6 +138,8 @@ internal fun ModelCoreGenerationKnobs(
             important = thinkingImportant,
             onImportantChange = onThinkingImportantChange,
             modifier = thinkingModifier,
+            usesThinkingLevel = usesThinkingLevel,
+            supportsXHigh = supportsXHigh,
         )
     }
 }
@@ -363,41 +369,81 @@ private fun ThinkingTierRow(
     important: Boolean,
     onImportantChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    usesThinkingLevel: Boolean = false,
+    supportsXHigh: Boolean = false,
 ) {
     val entry = rememberExactEntry()
     val customDraft = if (customTokens < 0) "-1" else customTokens.coerceAtLeast(0).toString()
-    val valueText = when {
-        tier == ThinkingTier.OFF -> "Off"
-        tier == ThinkingTier.CUSTOM && customTokens < 0 -> "Unlimited"
-        tier == ThinkingTier.CUSTOM -> "%,d".format(customTokens)
-        else -> "%,d".format(ThinkingBudget.effective(tier, contextTokens, 0, customTokens))
+    val valueText = if (usesThinkingLevel) {
+        when (tier) {
+            ThinkingTier.OFF -> "Off"
+            ThinkingTier.LOW -> "Low"
+            ThinkingTier.MEDIUM -> "Med"
+            ThinkingTier.HIGH -> "High"
+            ThinkingTier.XHIGH -> if (supportsXHigh) "XHigh" else "High"
+            ThinkingTier.CUSTOM -> if (customTokens < 0) (if (supportsXHigh) "XHigh" else "High") else "%,d".format(customTokens)
+        }
+    } else {
+        when {
+            tier == ThinkingTier.OFF -> "Off"
+            tier == ThinkingTier.CUSTOM && customTokens < 0 -> "Unlimited"
+            tier == ThinkingTier.CUSTOM -> "%,d".format(customTokens)
+            else -> "%,d".format(ThinkingBudget.effective(tier, contextTokens, 0, customTokens))
+        }
     }
     fun applyCustom(raw: String?) {
         val parsed = raw?.let { ThinkingBudget.parseThinkingCustom(it, contextTokens) } ?: return
         onCustomTokensChange(parsed)
     }
+    val chipChoices = if (usesThinkingLevel && supportsXHigh) {
+        listOf(
+            ThinkingTier.LOW to "Low",
+            ThinkingTier.MEDIUM to "Med",
+            ThinkingTier.HIGH to "High",
+            ThinkingTier.XHIGH to "XHigh",
+        )
+    } else {
+        listOf(
+            ThinkingTier.OFF to "Off",
+            ThinkingTier.LOW to "Low",
+            ThinkingTier.MEDIUM to "Med",
+            ThinkingTier.HIGH to "High",
+        )
+    }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TuningKnobLabel(
             title = "Thinking",
             valueText = valueText,
-            help = "A share of the context window, with a hard cap. Type -1 for unlimited. Unlimited uses the whole context and is not capped like High.",
-            technicalAlias = "max_thought_tokens",
-            onValueClick = {
-                if (entry.closedFromField) {
-                    entry.closedFromField = false
-                } else if (tier != ThinkingTier.CUSTOM) {
-                    val seed = if (customTokens != 0) {
-                        customTokens
-                    } else {
-                        ThinkingBudget.effective(tier, contextTokens, 0)
-                    }
-                    if (customTokens != seed) onCustomTokensChange(seed)
-                    onTierChange(ThinkingTier.CUSTOM)
-                    entry.openWith(if (seed < 0) "-1" else seed.toString())
-                } else if (!entry.open) {
-                    entry.openWith(customDraft)
+            help = if (usesThinkingLevel) {
+                if (supportsXHigh) {
+                    "Discrete reasoning depth sent to the model (Low, Med, High, XHigh)."
                 } else {
-                    applyCustom(entry.finish())
+                    "Discrete reasoning depth sent to the model (Off, Low, Med, High)."
+                }
+            } else {
+                "A share of the context window, with a hard cap. Type -1 for unlimited. Unlimited uses the whole context and is not capped like High."
+            },
+            technicalAlias = if (usesThinkingLevel) "thinkingLevel" else "max_thought_tokens",
+            onValueClick = if (usesThinkingLevel) {
+                null
+            } else {
+                {
+                    if (entry.closedFromField) {
+                        entry.closedFromField = false
+                    } else if (tier != ThinkingTier.CUSTOM) {
+                        val seed = if (customTokens != 0) {
+                            customTokens
+                        } else {
+                            ThinkingBudget.effective(tier, contextTokens, 0)
+                        }
+                        if (customTokens != seed) onCustomTokensChange(seed)
+                        onTierChange(ThinkingTier.CUSTOM)
+                        entry.openWith(if (seed < 0) "-1" else seed.toString())
+                    } else if (!entry.open) {
+                        entry.openWith(customDraft)
+                    } else {
+                        applyCustom(entry.finish())
+                    }
                 }
             },
         )
@@ -405,12 +451,7 @@ private fun ThinkingTierRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            listOf(
-                ThinkingTier.OFF to "Off",
-                ThinkingTier.LOW to "Low",
-                ThinkingTier.MEDIUM to "Med",
-                ThinkingTier.HIGH to "High",
-            ).forEach { (choice, label) ->
+            chipChoices.forEach { (choice, label) ->
                 FilterChip(
                     selected = tier == choice,
                     onClick = {
@@ -429,21 +470,23 @@ private fun ThinkingTierRow(
                 )
             }
         }
-        KnobExactField(
-            entry = entry,
-            current = customDraft,
-            label = "Thinking tokens",
-            accent = Color(0xFF80D8FF),
-            decimal = false,
-            signed = true,
-            onCommit = { applyCustom(it) },
-        )
-        if (tier == ThinkingTier.CUSTOM) {
-            ThinkingCustomSlider(
-                customTokens = customTokens,
-                contextTokens = contextTokens,
-                onCustomTokensChange = onCustomTokensChange,
+        if (!usesThinkingLevel) {
+            KnobExactField(
+                entry = entry,
+                current = customDraft,
+                label = "Thinking tokens",
+                accent = Color(0xFF80D8FF),
+                decimal = false,
+                signed = true,
+                onCommit = { applyCustom(it) },
             )
+            if (tier == ThinkingTier.CUSTOM) {
+                ThinkingCustomSlider(
+                    customTokens = customTokens,
+                    contextTokens = contextTokens,
+                    onCustomTokensChange = onCustomTokensChange,
+                )
+            }
         }
         ImportantLockRow(checked = important, onCheckedChange = onImportantChange)
     }

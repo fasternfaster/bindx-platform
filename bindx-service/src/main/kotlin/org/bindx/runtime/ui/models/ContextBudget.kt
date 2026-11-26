@@ -17,6 +17,7 @@ const val TEXT_CONTEXT_SLIDER_STEP = org.bindx.runtime.common.TEXT_CONTEXT_SLIDE
 /** Typed context entry (ENG-16.3.3). Not rounded to [TEXT_CONTEXT_SLIDER_STEP]. */
 const val TEXT_CONTEXT_TYPED_MIN = org.bindx.runtime.common.TEXT_CONTEXT_TYPED_MIN
 const val TEXT_CONTEXT_TYPED_MAX = org.bindx.runtime.common.TEXT_CONTEXT_TYPED_MAX
+const val CLOUD_CONTEXT_MAX = org.bindx.runtime.common.CLOUD_CONTEXT_MAX
 
 /** Compose [androidx.compose.material3.Slider] stops between the endpoints. */
 const val TEXT_CONTEXT_SLIDER_STOPS = org.bindx.runtime.common.TEXT_CONTEXT_SLIDER_STOPS
@@ -27,23 +28,39 @@ fun textVisionContextSteps(): List<Int> = org.bindx.runtime.common.textVisionCon
 internal fun usesLinearContextSlider(modality: String): Boolean = org.bindx.runtime.common.usesLinearContextSlider(modality)
 
 /** Clamp to the typed bounds. Does not round to the slider step. */
-fun clampTypedContext(value: Int): Int = org.bindx.runtime.common.clampTypedContext(value)
+fun clampTypedContext(value: Int, maxBound: Int = TEXT_CONTEXT_TYPED_MAX): Int =
+    org.bindx.runtime.common.clampTypedContext(value, maxBound)
 
-/** Null when [raw] is not an integer. A value outside 512..262144 clamps to the nearer bound. */
-fun parseTypedContext(raw: String): Int? = org.bindx.runtime.common.parseTypedContext(raw)
+/** Null when [raw] is not an integer. A value outside 512..[maxBound] clamps to the nearer bound. */
+fun parseTypedContext(raw: String, maxBound: Int = TEXT_CONTEXT_TYPED_MAX): Int? =
+    org.bindx.runtime.common.parseTypedContext(raw, maxBound)
 
 /** Nearest slider step inside 512..[sliderMax]. Used only when the user moves the slider. */
-fun snapContextSlider(value: Int, sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX): Int = commonSnapSlider(value, sliderMax)
+fun snapContextSlider(
+    value: Int,
+    sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX,
+    maxBound: Int = TEXT_CONTEXT_TYPED_MAX,
+): Int = commonSnapSlider(value, sliderMax, maxBound)
 
-fun contextSliderDown(current: Int, sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX): Int = commonSliderDown(current, sliderMax)
+fun contextSliderDown(
+    current: Int,
+    sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX,
+    maxBound: Int = TEXT_CONTEXT_TYPED_MAX,
+): Int = commonSliderDown(current, sliderMax, maxBound)
 
-fun contextSliderUp(current: Int, sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX): Int = commonSliderUp(current, sliderMax)
+fun contextSliderUp(
+    current: Int,
+    sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX,
+    maxBound: Int = TEXT_CONTEXT_TYPED_MAX,
+): Int = commonSliderUp(current, sliderMax, maxBound)
 
 /** Stops between the endpoints for a slider whose top is [sliderMax]. */
-fun contextSliderStops(sliderMax: Int): Int = org.bindx.runtime.common.contextSliderStops(sliderMax)
+fun contextSliderStops(sliderMax: Int, maxBound: Int = TEXT_CONTEXT_TYPED_MAX): Int =
+    org.bindx.runtime.common.contextSliderStops(sliderMax, maxBound)
 
 /** Five labels from 512 to [sliderMax], on the 512 step. */
-fun contextSliderTickLabels(sliderMax: Int): List<Int> = org.bindx.runtime.common.contextSliderTickLabels(sliderMax)
+fun contextSliderTickLabels(sliderMax: Int, maxBound: Int = TEXT_CONTEXT_TYPED_MAX): List<Int> =
+    org.bindx.runtime.common.contextSliderTickLabels(sliderMax, maxBound)
 
 internal fun formatContextLabel(tokens: Int): String = org.bindx.runtime.common.formatContextLabel(tokens)
 
@@ -55,7 +72,8 @@ internal fun initialContextSelection(
     linear: Boolean,
     savedOrRecommended: Int,
     steps: List<Int>,
-): Int = org.bindx.runtime.common.initialContextSelection(linear, savedOrRecommended, steps)
+    maxBound: Int = TEXT_CONTEXT_TYPED_MAX,
+): Int = org.bindx.runtime.common.initialContextSelection(linear, savedOrRecommended, steps, maxBound)
 
 internal fun contextLoadAccelerator(
     fileUri: String,

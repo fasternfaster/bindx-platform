@@ -1318,16 +1318,59 @@ class CloudStreamer(
                 }
                 val normalizedTier = thoughtTier?.lowercase(Locale.US)
                 val isThinkingOff = normalizedTier == "off" || normalizedTier == "none" || maxThoughtTokens == 0
-                val geminiThinkingBudget: Int? = when {
-                    isThinkingOff -> 0
-                    maxThoughtTokens != null && maxThoughtTokens > 0 -> maxThoughtTokens
-                    maxThoughtTokens != null && maxThoughtTokens < 0 -> -1
-                    normalizedTier == "low" -> 2048
-                    normalizedTier == "med" || normalizedTier == "medium" -> 8192
-                    normalizedTier == "high" -> 16384
-                    else -> null
+                val geminiMajor = geminiMajorVersion(modelId)
+                var geminiThinkingLevel: String? = null
+                var geminiThinkingIncludeThoughts = false
+                var geminiThinkingBudget: Int? = null
+                if (geminiMajor >= 3) {
+                    when {
+                        isThinkingOff -> {
+                            geminiThinkingLevel = if (geminiMajor == 3 && modelId.contains("flash", ignoreCase = true)) {
+                                "minimal"
+                            } else {
+                                "low"
+                            }
+                            geminiThinkingIncludeThoughts = false
+                        }
+                        normalizedTier == "low" -> {
+                            geminiThinkingLevel = "low"
+                            geminiThinkingIncludeThoughts = true
+                        }
+                        normalizedTier == "med" || normalizedTier == "medium" -> {
+                            geminiThinkingLevel = "medium"
+                            geminiThinkingIncludeThoughts = true
+                        }
+                        normalizedTier == "high" -> {
+                            geminiThinkingLevel = "high"
+                            geminiThinkingIncludeThoughts = true
+                        }
+                        normalizedTier == "xhigh" -> {
+                            geminiThinkingLevel = if (geminiMajor >= 4) "xhigh" else "high"
+                            geminiThinkingIncludeThoughts = true
+                        }
+                        maxThoughtTokens != null && maxThoughtTokens < 0 -> {
+                            geminiThinkingLevel = if (geminiMajor >= 4) "xhigh" else "high"
+                            geminiThinkingIncludeThoughts = true
+                        }
+                        maxThoughtTokens != null && maxThoughtTokens > 0 -> {
+                            geminiThinkingBudget = maxThoughtTokens
+                            geminiThinkingIncludeThoughts = true
+                        }
+                    }
+                } else {
+                    geminiThinkingBudget = when {
+                        isThinkingOff -> 0
+                        maxThoughtTokens != null && maxThoughtTokens > 0 -> maxThoughtTokens
+                        maxThoughtTokens != null && maxThoughtTokens < 0 -> -1
+                        normalizedTier == "low" -> 2048
+                        normalizedTier == "med" || normalizedTier == "medium" -> 8192
+                        normalizedTier == "high" -> 16384
+                        else -> null
+                    }
+                    geminiThinkingIncludeThoughts = geminiThinkingBudget != null && geminiThinkingBudget != 0
                 }
-                if (temperature != null || topP != null || topK != null || maxTokens != null || geminiThinkingBudget != null) {
+                val hasThinkingConfig = geminiThinkingLevel != null || geminiThinkingBudget != null
+                if (temperature != null || topP != null || topK != null || maxTokens != null || hasThinkingConfig) {
                     put(
                         "generationConfig",
                         JSONObject().apply {
@@ -1335,12 +1378,20 @@ class CloudStreamer(
                             if (topP != null) put("topP", topP)
                             if (topK != null && topK > 0) put("topK", topK)
                             if (maxTokens != null && maxTokens > 0) put("maxOutputTokens", maxTokens)
-                            if (geminiThinkingBudget != null) {
+                            if (geminiThinkingLevel != null) {
+                                put(
+                                    "thinkingConfig",
+                                    JSONObject().apply {
+                                        put("thinkingLevel", geminiThinkingLevel)
+                                        if (geminiThinkingIncludeThoughts) put("includeThoughts", true)
+                                    },
+                                )
+                            } else if (geminiThinkingBudget != null) {
                                 put(
                                     "thinkingConfig",
                                     JSONObject().apply {
                                         put("thinkingBudget", geminiThinkingBudget)
-                                        if (geminiThinkingBudget != 0) put("includeThoughts", true)
+                                        if (geminiThinkingIncludeThoughts) put("includeThoughts", true)
                                     },
                                 )
                             }
@@ -1482,6 +1533,9 @@ class CloudStreamer(
     } catch (_: Exception) {
         ParsedTokenDelta("")
     }
+
+    private fun geminiMajorVersion(modelId: String): Int =
+        Regex("""gemini-(\d+)""").find(modelId.lowercase(Locale.US))?.groupValues?.get(1)?.toIntOrNull() ?: 0
 
     private fun extractGeminiParts(jsonString: String): Pair<String, String> = try {
         val json = JSONObject(jsonString)

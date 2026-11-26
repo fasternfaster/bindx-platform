@@ -28,13 +28,15 @@ internal fun contextPresetsForModality(
     modality: String,
     metadataCtx: Int,
     hasSidecar: Boolean,
+    maxBound: Int = TEXT_CONTEXT_TYPED_MAX,
 ): Pair<List<Int>, Int> {
     val mod = modality.trim().uppercase()
     val isAudio = mod == Modality.TTS || mod == Modality.STT
     val isImage = mod == Modality.TEXT_TO_IMAGE
     if (!isAudio && !isImage) {
+        val upper = maxBound.coerceAtLeast(TEXT_CONTEXT_TYPED_MIN)
         val recommended =
-            if (hasSidecar && metadataCtx in TEXT_CONTEXT_TYPED_MIN..TEXT_CONTEXT_TYPED_MAX) {
+            if ((hasSidecar || upper > TEXT_CONTEXT_TYPED_MAX) && metadataCtx in TEXT_CONTEXT_TYPED_MIN..upper) {
                 metadataCtx
             } else {
                 // No sidecar: the GGUF's declared context, capped (what the daemon loads by default).

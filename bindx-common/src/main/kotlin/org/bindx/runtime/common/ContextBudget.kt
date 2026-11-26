@@ -19,6 +19,7 @@ const val TEXT_CONTEXT_SLIDER_STEP = 512
 /** Typed context entry (ENG-16.3.3). Not rounded to [TEXT_CONTEXT_SLIDER_STEP]. */
 const val TEXT_CONTEXT_TYPED_MIN = 512
 const val TEXT_CONTEXT_TYPED_MAX = 262_144
+const val CLOUD_CONTEXT_MAX = 2_097_152
 
 /** Compose slider stops between the default endpoints. */
 const val TEXT_CONTEXT_SLIDER_STOPS =
@@ -33,12 +34,13 @@ fun usesLinearContextSlider(modality: String): Boolean {
 }
 
 /** Clamp to the typed bounds. Does not round to the slider step. */
-fun clampTypedContext(value: Int): Int = value.coerceIn(TEXT_CONTEXT_TYPED_MIN, TEXT_CONTEXT_TYPED_MAX)
+fun clampTypedContext(value: Int, maxBound: Int = TEXT_CONTEXT_TYPED_MAX): Int =
+    value.coerceIn(TEXT_CONTEXT_TYPED_MIN, maxBound.coerceAtLeast(TEXT_CONTEXT_TYPED_MIN))
 
-/** Null when [raw] is not an integer. A value outside 512..262144 clamps to the nearer bound. */
-fun parseTypedContext(raw: String): Int? {
+/** Null when [raw] is not an integer. A value outside 512..[maxBound] clamps to the nearer bound. */
+fun parseTypedContext(raw: String, maxBound: Int = TEXT_CONTEXT_TYPED_MAX): Int? {
     val value = raw.trim().toIntOrNull() ?: return null
-    return clampTypedContext(value)
+    return clampTypedContext(value, maxBound)
 }
 
 /** Keeps a typed preset value inside the preset list's ends. Does not snap to a step. */
@@ -49,49 +51,66 @@ fun parsePresetTypedContext(raw: String, steps: List<Int>): Int? {
 }
 
 /** Nearest slider step inside 512..[sliderMax]. Used only when the user moves the slider. */
-fun snapContextSlider(value: Int, sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX): Int {
-    val max = sliderCeiling(sliderMax)
+fun snapContextSlider(
+    value: Int,
+    sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX,
+    maxBound: Int = TEXT_CONTEXT_TYPED_MAX,
+): Int {
+    val max = sliderCeiling(sliderMax, maxBound)
     val clamped = value.coerceIn(TEXT_CONTEXT_SLIDER_MIN, max)
     val steps = ((clamped - TEXT_CONTEXT_SLIDER_MIN).toDouble() / TEXT_CONTEXT_SLIDER_STEP).roundToInt()
     return (TEXT_CONTEXT_SLIDER_MIN + steps * TEXT_CONTEXT_SLIDER_STEP)
         .coerceIn(TEXT_CONTEXT_SLIDER_MIN, max)
 }
 
-fun contextSliderDown(current: Int, sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX): Int {
-    val max = sliderCeiling(sliderMax)
+fun contextSliderDown(
+    current: Int,
+    sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX,
+    maxBound: Int = TEXT_CONTEXT_TYPED_MAX,
+): Int {
+    val max = sliderCeiling(sliderMax, maxBound)
     if (current > max) return max
-    val snapped = snapContextSlider(current, max)
+    val snapped = snapContextSlider(current, max, maxBound)
     val lower = if (snapped < current) snapped else snapped - TEXT_CONTEXT_SLIDER_STEP
     return lower.coerceAtLeast(TEXT_CONTEXT_SLIDER_MIN)
 }
 
-fun contextSliderUp(current: Int, sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX): Int {
-    val max = sliderCeiling(sliderMax)
+fun contextSliderUp(
+    current: Int,
+    sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX,
+    maxBound: Int = TEXT_CONTEXT_TYPED_MAX,
+): Int {
+    val max = sliderCeiling(sliderMax, maxBound)
     if (current >= max) return max
-    val snapped = snapContextSlider(current, max)
+    val snapped = snapContextSlider(current, max, maxBound)
     val higher = if (snapped > current) snapped else snapped + TEXT_CONTEXT_SLIDER_STEP
     return higher.coerceAtMost(max)
 }
 
-private fun sliderCeiling(sliderMax: Int): Int = sliderMax.coerceIn(TEXT_CONTEXT_SLIDER_MIN, TEXT_CONTEXT_TYPED_MAX)
+private fun sliderCeiling(sliderMax: Int, maxBound: Int = TEXT_CONTEXT_TYPED_MAX): Int =
+    sliderMax.coerceIn(TEXT_CONTEXT_SLIDER_MIN, maxBound.coerceAtLeast(TEXT_CONTEXT_SLIDER_MIN))
 
 /** Stops between the endpoints for a slider whose top is [sliderMax]. */
-fun contextSliderStops(sliderMax: Int): Int {
-    val max = sliderCeiling(sliderMax)
-    return ((max - TEXT_CONTEXT_SLIDER_MIN) / TEXT_CONTEXT_SLIDER_STEP - 1).coerceAtLeast(0)
+fun contextSliderStops(sliderMax: Int, maxBound: Int = TEXT_CONTEXT_TYPED_MAX): Int {
+    val max = sliderCeiling(sliderMax, maxBound)
+    val stepCount = (max - TEXT_CONTEXT_SLIDER_MIN) / TEXT_CONTEXT_SLIDER_STEP
+    if (stepCount > 512) return 0
+    return (stepCount - 1).coerceAtLeast(0)
 }
 
 /** Five labels from 512 to [sliderMax], on the 512 step. */
-fun contextSliderTickLabels(sliderMax: Int): List<Int> {
-    val max = sliderCeiling(sliderMax)
+fun contextSliderTickLabels(sliderMax: Int, maxBound: Int = TEXT_CONTEXT_TYPED_MAX): List<Int> {
+    val max = sliderCeiling(sliderMax, maxBound)
     if (max == TEXT_CONTEXT_SLIDER_MIN) return listOf(max)
     return (0..4).map { i ->
-        val raw = TEXT_CONTEXT_SLIDER_MIN + ((max - TEXT_CONTEXT_SLIDER_MIN) * i) / 4
-        snapContextSlider(raw, max)
+        val raw = TEXT_CONTEXT_SLIDER_MIN + ((max - TEXT_CONTEXT_SLIDER_MIN).toLong() * i / 4).toInt()
+        snapContextSlider(raw, max, maxBound)
     }.distinct()
 }
 
 fun formatContextLabel(tokens: Int): String = when {
+    tokens >= 1_048_576 && tokens % 1_048_576 == 0 -> "${tokens / 1_048_576}M"
+    tokens >= 1_000_000 && tokens % 1_000_000 == 0 -> "${tokens / 1_000_000}M"
     tokens >= 1024 && tokens % 1024 == 0 -> "${tokens / 1024}K"
     tokens >= 1000 -> "${tokens / 1000}K"
     else -> tokens.toString()
@@ -105,8 +124,9 @@ fun initialContextSelection(
     linear: Boolean,
     savedOrRecommended: Int,
     steps: List<Int>,
+    maxBound: Int = TEXT_CONTEXT_TYPED_MAX,
 ): Int {
-    if (linear) return clampTypedContext(savedOrRecommended)
+    if (linear) return clampTypedContext(savedOrRecommended, maxBound)
     if (steps.isEmpty()) return savedOrRecommended
     return steps.minByOrNull { abs(it - savedOrRecommended) } ?: steps.first()
 }

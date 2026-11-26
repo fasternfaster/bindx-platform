@@ -47,6 +47,13 @@ object ModelTuningPrefs {
 
     const val MAX_TOKENS_MIN = 256
     const val MAX_TOKENS_MAX = 32768
+    const val CLOUD_MAX_TOKENS_MAX = 131072
+
+    fun maxTokensUpperBound(modelId: String?): Int {
+        if (modelId?.startsWith("webapi://") != true) return MAX_TOKENS_MAX
+        return maxOf(MAX_TOKENS_MAX, org.bindx.runtime.cloud.CloudGatewayBridge.maxOutputTokensFor(modelId))
+            .coerceAtMost(CLOUD_MAX_TOKENS_MAX)
+    }
     const val TOP_K_MIN = 1
     const val TOP_K_MAX = 100
     const val TEMP_MIN = 0f
@@ -299,10 +306,11 @@ object ModelTuningPrefs {
         prefs: SharedPreferences,
         modelId: String?,
     ): Int {
+        val upper = if (modelId?.startsWith("webapi://") == true) CLOUD_MAX_TOKENS_MAX else MAX_TOKENS_MAX
         if (modelId != null && prefs.contains(maxTokensKey(modelId))) {
             return prefs
                 .getInt(maxTokensKey(modelId), DEFAULT_MAX_TOKENS)
-                .coerceIn(MAX_TOKENS_MIN, MAX_TOKENS_MAX)
+                .coerceIn(MAX_TOKENS_MIN, upper)
         }
         return DEFAULT_MAX_TOKENS
     }
@@ -385,7 +393,8 @@ object ModelTuningPrefs {
         val important = modelId != null && prefs.getBoolean(maxTokensImportantKey(modelId), false)
         val hub = hubMaxTokens(prefs, modelId)
         val asked = requestMax?.takeIf { it > 0 }
-        return resolveIntDial(hub, asked, important, MAX_TOKENS_MIN, MAX_TOKENS_MAX)
+        val upper = if (modelId?.startsWith("webapi://") == true) CLOUD_MAX_TOKENS_MAX else MAX_TOKENS_MAX
+        return resolveIntDial(hub, asked, important, MAX_TOKENS_MIN, upper)
     }
 
     /** [modelDefault] is the model's own recommendation (GGUF `general.sampling.temp`); it replaces the hub default only. */
@@ -483,10 +492,11 @@ object ModelTuningPrefs {
         modelId: String?,
         fallback: Int = DEFAULT_N_CTX,
     ): Int {
+        val maxCtx = if (modelId?.startsWith("webapi://") == true) CLOUD_CONTEXT_MAX else TEXT_CONTEXT_TYPED_MAX
         if (modelId != null && prefs.contains(ctxKey(modelId))) {
-            return prefs.getInt(ctxKey(modelId), fallback).coerceIn(TEXT_CONTEXT_TYPED_MIN, TEXT_CONTEXT_TYPED_MAX)
+            return prefs.getInt(ctxKey(modelId), fallback).coerceIn(TEXT_CONTEXT_TYPED_MIN, maxCtx)
         }
-        return fallback.coerceIn(TEXT_CONTEXT_TYPED_MIN, TEXT_CONTEXT_TYPED_MAX)
+        return fallback.coerceIn(TEXT_CONTEXT_TYPED_MIN, maxCtx)
     }
 
     /** Set after a pre-token LMKD backoff loaded a smaller context (ENG-07.5.3). */

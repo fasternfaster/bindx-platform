@@ -34,6 +34,10 @@ open class CloudGatewayBridge(
         const val CLOUD_SERVICE = "org.bindx.manager.service.CloudGatewayService"
         const val BIND_ACTION = "org.bindx.manager.action.BIND_CLOUD"
         private const val BIND_TIMEOUT_MS = 3_000L
+
+        private val cloudMaxOutputTokens = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+        fun maxOutputTokensFor(modelId: String): Int = cloudMaxOutputTokens[modelId] ?: 0
     }
 
     private val bindMutex = Mutex()
@@ -173,12 +177,17 @@ open class CloudGatewayBridge(
                 val modality = obj.optString("modality", "TEXT_LLM")
                 val providerName = obj.optString("providerName", "")
                 val contextWindow = obj.optInt("contextWindow", 4096)
+                val maxOutputTokens = obj.optInt("maxOutputTokens", 0)
                 val endpointId = obj.optString("endpointId", "default")
                 val modalitiesCsv = obj.optString("modalitiesCsv", modality)
 
                 val isAvailable = obj.optBoolean("isAvailable", true)
                 val classificationError = obj.optString("classificationError", "").takeIf { it.isNotBlank() }
                 val fileUri = "webapi://$endpointId/$id"
+                if (maxOutputTokens > 0) {
+                    cloudMaxOutputTokens[fileUri] = maxOutputTokens
+                    cloudMaxOutputTokens[id] = maxOutputTokens
+                }
 
                 val chatTemplate = obj.optString("chatTemplate", "")
                 val templateCanThink = if (chatTemplate.isNotBlank()) {

@@ -55,7 +55,7 @@ data class DiscoveredApiModel(
 object ApiModelMetadataParser {
 
     private val KNOWN_VISION_PREFIXES = listOf(
-        "gemini-2", "gemini-3", "gpt-4o", "gpt-4.1", "gpt-5", "o3", "o4",
+        "gemini-2", "gemini-3", "gemini-4", "gpt-4o", "gpt-4.1", "gpt-5", "o3", "o4",
         "claude-3", "claude-4", "pixtral", "qwen2.5-vl", "qwen3-vl",
         "gemma-3", "gemma-4", "llama-4", "llava", "internvl", "minicpm-v",
     )
@@ -317,7 +317,7 @@ object ApiModelMetadataParser {
 
         // Static prefix heuristics
         return when {
-            lowerId.startsWith("gemini-2") || lowerId.startsWith("gemini-3") -> 1_000_000
+            lowerId.startsWith("gemini-2") || lowerId.startsWith("gemini-3") || lowerId.startsWith("gemini-4") -> 1_000_000
             lowerId.startsWith("claude-3") || lowerId.startsWith("claude-4") -> 200_000
             lowerId.startsWith("gpt-4o") || lowerId.startsWith("o1") || lowerId.startsWith("o3") || lowerId.startsWith("o4") -> 128_000
             lowerId.startsWith("qwen2.5") -> 32_768

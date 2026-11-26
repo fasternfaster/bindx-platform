@@ -171,17 +171,22 @@ fun ModelTuningSheet(
     }
     val unclassified = !Modality.isUsable(model.modality)
 
+    val cloudContextMax = if (isCloud) {
+        maxOf(TEXT_CONTEXT_TYPED_MAX, model.contextWindow).coerceAtMost(CLOUD_CONTEXT_MAX)
+    } else {
+        TEXT_CONTEXT_TYPED_MAX
+    }
     val presetModality = selectedModality.ifBlank { model.modality }
     val linearContext = usesLinearContextSlider(presetModality)
-    val (contextSteps, recommendedContext) = remember(presetModality, model.contextWindow, model.hasSidecar) {
-        contextPresetsForModality(presetModality, model.contextWindow, model.hasSidecar)
+    val (contextSteps, recommendedContext) = remember(presetModality, model.contextWindow, model.hasSidecar, cloudContextMax) {
+        contextPresetsForModality(presetModality, model.contextWindow, model.hasSidecar, maxBound = cloudContextMax)
     }
     val savedContextRaw = if (prefs.contains(ModelTuningPrefs.ctxKey(model.modelId))) {
         prefs.getInt(ModelTuningPrefs.ctxKey(model.modelId), recommendedContext)
     } else {
         recommendedContext
     }
-    val initialContext = initialContextSelection(linearContext, savedContextRaw, contextSteps)
+    val initialContext = initialContextSelection(linearContext, savedContextRaw, contextSteps, maxBound = cloudContextMax)
 
     val savedThreads = if (prefs.contains(ModelTuningPrefs.threadsKey(model.modelId))) {
         prefs.getInt(ModelTuningPrefs.threadsKey(model.modelId), deviceDefaultThreads)
@@ -304,9 +309,12 @@ fun ModelTuningSheet(
         mutableStateOf(prefs.getBoolean(ModelTuningPrefs.inspectAllStepsKey(model.modelId), false))
     }
 
+    val maxTokensCeiling = remember(model.modelId, isCloud) {
+        if (isCloud) ModelTuningPrefs.maxTokensUpperBound(model.modelId) else ModelTuningPrefs.MAX_TOKENS_MAX
+    }
     val savedMaxTokens = if (prefs.contains(ModelTuningPrefs.maxTokensKey(model.modelId))) {
         prefs.getInt(ModelTuningPrefs.maxTokensKey(model.modelId), ModelTuningPrefs.DEFAULT_MAX_TOKENS)
-            .coerceIn(ModelTuningPrefs.MAX_TOKENS_MIN, ModelTuningPrefs.MAX_TOKENS_MAX)
+            .coerceIn(ModelTuningPrefs.MAX_TOKENS_MIN, maxTokensCeiling)
     } else {
         ModelTuningPrefs.DEFAULT_MAX_TOKENS
     }
@@ -687,6 +695,13 @@ fun ModelTuningSheet(
                                 onExpandedChange = { coreExpanded = it },
                             ) {
                                 if (isTextLikeSampling) {
+                                    val geminiMajor = if (isCloud && model.apiProtocol.equals("GEMINI", ignoreCase = true)) {
+                                        Regex("""gemini-(\d+)""").find(model.modelId.lowercase())?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                                    } else {
+                                        0
+                                    }
+                                    val usesThinkingLevel = geminiMajor >= 3
+                                    val supportsXHigh = geminiMajor >= 4
                                     ModelCoreGenerationKnobs(
                                         maxTokens = maxTokens,
                                         onMaxTokensChange = { maxTokens = it },
@@ -717,17 +732,24 @@ fun ModelTuningSheet(
                                         thinkingTier = thinkingTier,
                                         onThinkingTierChange = {
                                             thinkingTier = it
-                                            val b = ThinkingBudget.effective(it, contextSize, 0, thinkingCustom)
-                                            if (b > 0 && maxTokens < b) maxTokens = b.toFloat()
+                                            if (!usesThinkingLevel) {
+                                                val b = ThinkingBudget.effective(it, contextSize, 0, thinkingCustom)
+                                                if (b > 0 && maxTokens < b) maxTokens = b.toFloat()
+                                            }
                                         },
                                         thinkingCustom = thinkingCustom,
                                         onThinkingCustomChange = {
                                             thinkingCustom = it
-                                            val b = ThinkingBudget.effective(thinkingTier, contextSize, 0, it)
-                                            if (b > 0 && maxTokens < b) maxTokens = b.toFloat()
+                                            if (!usesThinkingLevel) {
+                                                val b = ThinkingBudget.effective(thinkingTier, contextSize, 0, it)
+                                                if (b > 0 && maxTokens < b) maxTokens = b.toFloat()
+                                            }
                                         },
                                         contextTokens = contextSize,
                                         showThinking = canThink != false,
+                                        maxTokensCeiling = maxTokensCeiling,
+                                        usesThinkingLevel = usesThinkingLevel,
+                                        supportsXHigh = supportsXHigh,
                                         thinkingImportant = maxThoughtTokensImportant,
                                         onThinkingImportantChange = { maxThoughtTokensImportant = it },
                                     )
@@ -853,7 +875,8 @@ fun ModelTuningSheet(
                                         recommendedSource = "provider",
                                         budgetWarning = null,
                                         lmkdNote = null,
-                                        sliderMax = model.contextWindow.coerceAtLeast(2048),
+                                        sliderMax = model.contextWindow.coerceIn(2048, cloudContextMax),
+                                        maxBound = cloudContextMax,
                                     )
                                 } else if (!isTextToImage && !isTts) {
                                     val weightHeader = remember(model.fileUriString) {

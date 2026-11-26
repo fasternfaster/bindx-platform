@@ -276,4 +276,30 @@ class ModelTuningPrefsResolutionTest {
         every { prefs.getBoolean(key, any()) } returns true
         assertTrue(ModelTuningPrefs.resolveMtpDraft(prefs, "gemma", AccelerationPreference.PREFER_GPU))
     }
+
+    @Test
+    fun cloudMaxTokensPreserves64kWhileLocalClampsTo32k() {
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        val cloudId = "webapi://ep/gemini-2.5-flash"
+        every { prefs.contains(ModelTuningPrefs.maxTokensKey(cloudId)) } returns true
+        every { prefs.getInt(ModelTuningPrefs.maxTokensKey(cloudId), any()) } returns 65536
+        every { prefs.getBoolean(ModelTuningPrefs.maxTokensImportantKey(cloudId), false) } returns false
+
+        val cloudResolved = ModelTuningPrefs.resolveMaxTokens(prefs, cloudId, null)
+        assertEquals(65536, cloudResolved.value)
+
+        val localId = "local-gemma"
+        every { prefs.contains(ModelTuningPrefs.maxTokensKey(localId)) } returns true
+        every { prefs.getInt(ModelTuningPrefs.maxTokensKey(localId), any()) } returns 65536
+        every { prefs.getBoolean(ModelTuningPrefs.maxTokensImportantKey(localId), false) } returns false
+
+        val localResolved = ModelTuningPrefs.resolveMaxTokens(prefs, localId, null)
+        assertEquals(ModelTuningPrefs.MAX_TOKENS_MAX, localResolved.value)
+    }
+
+    @Test
+    fun thinkingTierRoundTripsXhigh() {
+        assertEquals("xhigh", ThinkingTier.XHIGH.stored())
+        assertEquals(ThinkingTier.XHIGH, ThinkingTier.fromStored("xhigh"))
+    }
 }

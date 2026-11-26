@@ -576,6 +576,7 @@ fun NormalChatTurnItem(
                                                     "low" -> "Low"
                                                     "med" -> "Med"
                                                     "high" -> "High"
+                                                    "xhigh" -> "XHigh"
                                                     else -> thoughtTier.replaceFirstChar { it.uppercase() }
                                                 }
                                                 val label = if (isThoughtOverride) "Thinking: $tierName (App)" else "Thinking: $tierName"
