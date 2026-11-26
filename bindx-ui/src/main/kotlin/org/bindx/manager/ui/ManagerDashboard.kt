@@ -72,10 +72,12 @@ import org.bindx.manager.ui.model.installedFileCard
 import org.bindx.manager.ui.model.playgroundSelection
 import org.bindx.manager.ui.model.playgroundSurface
 import org.bindx.runtime.common.ModelFileIdentity
+import org.bindx.runtime.common.R as CommonR
 import org.bindx.runtime.common.folder.FolderOffer
 import org.bindx.runtime.common.folder.ModelFolderShare
 import org.bindx.runtime.common.folder.SharedFolderDialog
 import org.bindx.runtime.common.ui.ChromeTab
+import org.bindx.runtime.common.ui.DashboardBrandHeader
 import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.ModelListKeys
@@ -717,6 +719,13 @@ fun ManagerDashboard(
                         openDetailsModel = null
                         openApiModelDetails = null
                     }
+                },
+                header = {
+                    DashboardBrandHeader(
+                        title = "BindX Manager",
+                        tagline = "Model Downloader & Cloud Bridge",
+                        iconRes = CommonR.drawable.ic_bindx_manager_logo,
+                    )
                 },
             )
         },

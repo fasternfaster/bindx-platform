@@ -877,10 +877,10 @@ Users can assign friendly custom names (e.g., `"Qwen 2.5 Mini"`) stored in local
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Decision logic is JVM-tested (`ScrollCollapseTest`); the chrome itself is phone-checked on both dashboards (2026-07-27).
 **Summary:** Scroll-Aware Shared Tab Chrome (`:bindx-common`)
-*   **One Chrome Primitive ([`AST-05.9`](#req-ast-05-9)):** The dashboard top bar is one shared component in `:bindx-common` (`ScrollAwareTopBar` + `ScrollCollapseState`), used by the BindX Hub (`HubDashboard`) and the Model Manager (`ManagerDashboard`), so both dashboards collapse identically.
+*   **One Chrome Primitive ([`AST-05.9`](#req-ast-05-9)):** The dashboard top bar is one shared component in `:bindx-common` (`ScrollAwareTopBar` + `ScrollCollapseState`), used by the BindX Hub (`HubDashboard`) and the Model Manager (`ManagerDashboard`), so both dashboards collapse identically. Both dashboards render the shared `DashboardBrandHeader` (app icon, app name, and green tagline) above the tab row (`BindX` with `ic_bindx_logo` in the Hub; `BindX Manager` with `ic_bindx_manager_logo` in the Manager).
     *   **Status inset:** The chrome always reserves the status bar inset, so the tab row stays below the notification bar whether or not a header is present.
 *   **Proportional, Not Threshold:** Chrome state is a progress value from 0 (open) to 1 (collapsed), moved by gesture pixels across the chrome's own travel.
-    *   **Travel:** `ScrollCollapse.TAB_TRAVEL_DP` (38 dp tab row) plus the header height the bar measures (about 102 dp on the Hub, tab row only in the Manager).
+    *   **Travel:** `ScrollCollapse.TAB_TRAVEL_DP` (38 dp tab row) plus the natural header height the bar measures. As progress increases, the header slides upward out of its clip bounds at its natural height (never shrinking the icon or getting covered by the tabs).
     *   **Fraction:** The chrome renders at that fraction of its travel, so it starts moving on the first pixel of a scroll instead of all at once.
     *   **Gesture split:** The chrome claims its travel from a gesture *before* the list: chrome shrink pixels + list scroll pixels = finger pixels, so the row under the finger does not drift.
     *   **At an end:** Once the chrome is at either end of its travel every pixel belongs to the list.
@@ -890,7 +890,7 @@ Users can assign friendly custom names (e.g., `"Qwen 2.5 Mini"`) stored in local
     *   Progress is clamped at 0 and 1.
     *   The keyboard (IME) forces full collapse.
 *   **At Full Progress:**
-    *   The Hub `BindX` wordmark header has scrolled out of the top bar.
+    *   The `DashboardBrandHeader` (app icon, app name, and green tagline) has scrolled up and out of the top bar in both BindX and BindX Manager.
     *   The tab row is at `34 dp` instead of `72 dp`.
     *   The icon has faded out.
     *   Each tab shows its name alone (13 sp shrink-to-fit).

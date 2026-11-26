@@ -1,25 +1,27 @@
 package org.bindx.runtime.common.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 /**
  * Dashboard top bar shared by the BindX Hub and the Model Manager (AST-05.9).
@@ -44,7 +46,7 @@ fun ScrollAwareTopBar(
     val density = LocalDensity.current
     val progress = maxOf(state.progress, if (WindowInsets.isImeVisible) 1f else 0f)
     val eased by animateFloatAsState(progress, label = "chromeProgress")
-    var headerDp by remember { mutableStateOf(0.dp) }
+    val tabTravelPx = with(density) { ScrollCollapse.TAB_TRAVEL_DP.dp.toPx() }
 
     Surface(color = CHROME_SURFACE, modifier = modifier.fillMaxWidth()) {
         Column(
@@ -52,19 +54,22 @@ fun ScrollAwareTopBar(
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout)),
         ) {
-            // Unconstrained until the natural height is known, so the first measurement is the header itself.
-            val openHeader = if (headerDp == 0.dp) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().height(headerDp * (1f - eased))
             Box(
-                modifier = openHeader
+                modifier = Modifier
+                    .fillMaxWidth()
                     .clipToBounds()
-                    .graphicsLayer { alpha = 1f - eased }
-                    .onSizeChanged {
-                        if (eased < 0.01f) {
-                            with(density) {
-                                headerDp = it.height.toDp()
-                                // The chrome must claim exactly the height it gives up, so the range is its own travel.
-                                state.rangePx = (headerDp + ScrollCollapse.TAB_TRAVEL_DP.dp).toPx()
-                            }
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(
+                            constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity),
+                        )
+                        val fullHeight = placeable.height
+                        val targetRange = fullHeight + tabTravelPx
+                        if (state.rangePx != targetRange) {
+                            state.rangePx = targetRange
+                        }
+                        val visibleHeight = (fullHeight * (1f - eased)).roundToInt().coerceIn(0, fullHeight)
+                        layout(placeable.width, visibleHeight) {
+                            placeable.placeRelative(0, visibleHeight - fullHeight)
                         }
                     },
             ) {
@@ -140,6 +145,44 @@ fun ScrollAwareTopBar(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Shared brand header displaying an app icon, title, and green tagline above the dashboard tabs (AST-05.9). */
+@Composable
+fun DashboardBrandHeader(
+    title: String,
+    tagline: String,
+    @DrawableRes iconRes: Int,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(
+            painter = painterResource(id = iconRes),
+            contentDescription = null,
+            modifier = Modifier.size(36.dp),
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+            )
+            Text(
+                text = tagline,
+                fontSize = 12.sp,
+                color = ACCENT,
+                maxLines = 1,
+            )
         }
     }
 }

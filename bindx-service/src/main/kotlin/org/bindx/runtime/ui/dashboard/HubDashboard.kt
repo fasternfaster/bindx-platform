@@ -19,16 +19,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.common.R as CommonR
 import org.bindx.runtime.common.folder.FolderOffer
 import org.bindx.runtime.common.folder.ModelFolderShare
 import org.bindx.runtime.common.folder.SharedFolderDialog
 import org.bindx.runtime.common.ui.ChromeTab
+import org.bindx.runtime.common.ui.DashboardBrandHeader
 import org.bindx.runtime.common.ui.ScrollAwareTopBar
 import org.bindx.runtime.common.ui.rememberScrollCollapseState
 import org.bindx.runtime.data.db.AuthorizedApp
@@ -461,19 +462,10 @@ fun HubDashboard(
                             }
                         },
                         header = {
-                            TopAppBar(
-                                title = {
-                                    Column {
-                                        Text("BindX", fontWeight = FontWeight.Bold, color = Color.White)
-                                        Text(
-                                            "On-Device Intelligence, Under Your Control",
-                                            fontSize = 12.sp,
-                                            color = Color(0xFF00E676),
-                                        )
-                                    }
-                                },
-                                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF1E1E1E)),
-                                windowInsets = WindowInsets(0, 0, 0, 0),
+                            DashboardBrandHeader(
+                                title = "BindX",
+                                tagline = "On-Device Intelligence, Under Your Control",
+                                iconRes = CommonR.drawable.ic_bindx_logo,
                             )
                         },
                     )
