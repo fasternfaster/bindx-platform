@@ -782,7 +782,9 @@
           "display_name": "Liquid AI LFM3 Omni 2B",
           "modality": "MULTIMODAL",
           "engine": "LLAMA_CPP",
-          "tts_rules": ["numbers"],
+          "tts_rules": [
+            "numbers"
+          ],
           "entry_points": {
             "weights": "LFM3-Omni-2B-Q4_K_M.gguf",
             "mmproj": "mmproj-LFM3-Omni-2B-Q8_0.gguf",
@@ -833,7 +835,9 @@
           "display_name": "Liquid AI LFM3 Audio 2B",
           "modality": "MULTIMODAL",
           "engine": "LLAMA_CPP",
-          "tts_rules": ["numbers"],
+          "tts_rules": [
+            "numbers"
+          ],
           "entry_points": {
             "weights": "LFM3-Audio-2B-Q4_K_M.gguf",
             "mmproj": "mmproj-LFM3-Audio-2B-F16.gguf",
@@ -1416,6 +1420,471 @@
         }
       },
       "sha256": "8a6fca056e1a342546edd78be4d50274e2c01898e7b8ae8fc336f6410319c399"
+    },
+    {
+      "id": "sdxs_512_dreamshaper_sm8850",
+      "name": "SDXS 512 QNN Context (8 Elite Gen 5)",
+      "modality": "TEXT_TO_IMAGE",
+      "tier": "SMALL",
+      "size_text": "486 MB",
+      "target_soc": "SM8850",
+      "description": "On-device compiled 1-step distilled diffusion context binaries for Snapdragon 8 Elite Gen 5 (SM8850).",
+      "download_url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper-sm8850/resolve/main/text_encoder.bin",
+      "hf_repo": "bindx-dev/sdxs_512_dreamshaper-sm8850",
+      "benchmarks": {
+        "SM8850": {
+          "latency_ms": 334.0,
+          "resolution": "512x512",
+          "device": "Snapdragon 8 Elite Gen 5 QRD (SM8850 QNN NPU)",
+          "source": "On-Device QDC Profiling (2026-11-25)"
+        }
+      },
+      "package": {
+        "files": [
+          {
+            "path": "text_encoder.bin",
+            "url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper-sm8850/resolve/main/text_encoder.bin",
+            "size_bytes": 163098624
+          },
+          {
+            "path": "unet.bin",
+            "url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper-sm8850/resolve/main/unet.bin",
+            "size_bytes": 320745472
+          },
+          {
+            "path": "vae.bin",
+            "url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper-sm8850/resolve/main/vae.bin",
+            "size_bytes": 1855488
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "sdxs_512_dreamshaper_sm8850",
+          "display_name": "SDXS 512 QNN Context (8 Elite Gen 5)",
+          "modality": "TEXT_TO_IMAGE",
+          "tier": "SMALL",
+          "engine": "QNN",
+          "architecture": "sdxs_1step",
+          "soc": "SM8850",
+          "entry_points": {
+            "text_encoder": "text_encoder.bin",
+            "unet": "unet.bin",
+            "vae": "vae.bin"
+          },
+          "hardware_target": "NPU_HTP"
+        }
+      }
+    },
+    {
+      "id": "sdxs_512_dreamshaper_sm8975",
+      "name": "SDXS 512 QNN Context (8 Elite Extreme Gen 6)",
+      "modality": "TEXT_TO_IMAGE",
+      "tier": "SMALL",
+      "size_text": "484 MB",
+      "target_soc": "SM8975",
+      "description": "On-device compiled 1-step distilled diffusion context binaries for Snapdragon 8 Elite Extreme Gen 6 (SM8975).",
+      "download_url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper-sm8975/resolve/main/text_encoder.bin",
+      "hf_repo": "bindx-dev/sdxs_512_dreamshaper-sm8975",
+      "benchmarks": {
+        "SM8975": {
+          "latency_ms": 309.0,
+          "resolution": "512x512",
+          "device": "Snapdragon 8 Elite Extreme Gen 6 QRD (SM8975 QNN NPU)",
+          "source": "On-Device QDC Profiling (2026-11-25)"
+        }
+      },
+      "package": {
+        "files": [
+          {
+            "path": "text_encoder.bin",
+            "url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper-sm8975/resolve/main/text_encoder.bin",
+            "size_bytes": 162488320
+          },
+          {
+            "path": "unet.bin",
+            "url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper-sm8975/resolve/main/unet.bin",
+            "size_bytes": 319377408
+          },
+          {
+            "path": "vae.bin",
+            "url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper-sm8975/resolve/main/vae.bin",
+            "size_bytes": 1691648
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "sdxs_512_dreamshaper_sm8975",
+          "display_name": "SDXS 512 QNN Context (8 Elite Extreme Gen 6)",
+          "modality": "TEXT_TO_IMAGE",
+          "tier": "SMALL",
+          "engine": "QNN",
+          "architecture": "sdxs_1step",
+          "soc": "SM8975",
+          "entry_points": {
+            "text_encoder": "text_encoder.bin",
+            "unet": "unet.bin",
+            "vae": "vae.bin"
+          },
+          "hardware_target": "NPU_HTP"
+        }
+      }
+    },
+    {
+      "id": "stable_diffusion_v1_5_sm8850",
+      "name": "Stable Diffusion v1.5 QNN (8 Elite Gen 5)",
+      "modality": "TEXT_TO_IMAGE",
+      "tier": "MEDIUM",
+      "size_text": "1.1 GB",
+      "target_soc": "SM8850",
+      "description": "Standard SD 1.5 pipeline compiled Ahead-Of-Time for Snapdragon 8 Elite Gen 5 (SM8850).",
+      "download_url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5-sm8850/resolve/main/text_encoder.bin",
+      "hf_repo": "bindx-dev/stable_diffusion_v1_5-sm8850",
+      "benchmarks": {
+        "SM8850": {
+          "latency_ms": 21174.0,
+          "resolution": "512x512",
+          "device": "Snapdragon 8 Elite Gen 5 QRD (SM8850 QNN NPU)",
+          "source": "On-Device QDC Profiling (2026-11-25)"
+        }
+      },
+      "package": {
+        "files": [
+          {
+            "path": "text_encoder.bin",
+            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5-sm8850/resolve/main/text_encoder.bin",
+            "size_bytes": 163094528
+          },
+          {
+            "path": "unet.bin",
+            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5-sm8850/resolve/main/unet.bin",
+            "size_bytes": 874905600
+          },
+          {
+            "path": "vae.bin",
+            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5-sm8850/resolve/main/vae.bin",
+            "size_bytes": 62533632
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "stable_diffusion_v1_5_sm8850",
+          "display_name": "Stable Diffusion v1.5 QNN (8 Elite Gen 5)",
+          "modality": "TEXT_TO_IMAGE",
+          "tier": "MEDIUM",
+          "engine": "QNN",
+          "architecture": "sd15",
+          "soc": "SM8850",
+          "entry_points": {
+            "text_encoder": "text_encoder.bin",
+            "unet": "unet.bin",
+            "vae": "vae.bin"
+          },
+          "hardware_target": "NPU_HTP"
+        }
+      }
+    },
+    {
+      "id": "stable_diffusion_v1_5_sm8975",
+      "name": "Stable Diffusion v1.5 QNN (8 Elite Extreme Gen 6)",
+      "modality": "TEXT_TO_IMAGE",
+      "tier": "MEDIUM",
+      "size_text": "1.1 GB",
+      "target_soc": "SM8975",
+      "description": "Standard SD 1.5 pipeline compiled Ahead-Of-Time for Snapdragon 8 Elite Extreme Gen 6 (SM8975).",
+      "download_url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5-sm8975/resolve/main/text_encoder.bin",
+      "hf_repo": "bindx-dev/stable_diffusion_v1_5-sm8975",
+      "benchmarks": {
+        "SM8975": {
+          "latency_ms": 29151.0,
+          "resolution": "512x512",
+          "device": "Snapdragon 8 Elite Extreme Gen 6 QRD (SM8975 QNN NPU)",
+          "source": "On-Device QDC Profiling (2026-11-25)"
+        }
+      },
+      "package": {
+        "files": [
+          {
+            "path": "text_encoder.bin",
+            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5-sm8975/resolve/main/text_encoder.bin",
+            "size_bytes": 162484224
+          },
+          {
+            "path": "unet.bin",
+            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5-sm8975/resolve/main/unet.bin",
+            "size_bytes": 871686144
+          },
+          {
+            "path": "vae.bin",
+            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5-sm8975/resolve/main/vae.bin",
+            "size_bytes": 65622016
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "stable_diffusion_v1_5_sm8975",
+          "display_name": "Stable Diffusion v1.5 QNN (8 Elite Extreme Gen 6)",
+          "modality": "TEXT_TO_IMAGE",
+          "tier": "MEDIUM",
+          "engine": "QNN",
+          "architecture": "sd15",
+          "soc": "SM8975",
+          "entry_points": {
+            "text_encoder": "text_encoder.bin",
+            "unet": "unet.bin",
+            "vae": "vae.bin"
+          },
+          "hardware_target": "NPU_HTP"
+        }
+      }
+    },
+    {
+      "id": "dreamshaper8_lcm_sm8850",
+      "name": "DreamShaper 8 LCM QNN (8 Elite Gen 5)",
+      "modality": "TEXT_TO_IMAGE",
+      "tier": "MEDIUM",
+      "size_text": "1.1 GB",
+      "target_soc": "SM8850",
+      "description": "DreamShaper 8 fused with LCM-LoRA (4-step) compiled for Snapdragon 8 Elite Gen 5 (SM8850).",
+      "download_url": "https://huggingface.co/bindx-dev/dreamshaper8_lcm-sm8850/resolve/main/text_encoder.bin",
+      "hf_repo": "bindx-dev/dreamshaper8_lcm-sm8850",
+      "benchmarks": {
+        "SM8850": {
+          "latency_ms": 6152.0,
+          "resolution": "512x512",
+          "device": "Snapdragon 8 Elite Gen 5 QRD (SM8850 QNN NPU)",
+          "source": "On-Device QDC Profiling (2026-11-25)"
+        }
+      },
+      "package": {
+        "files": [
+          {
+            "path": "text_encoder.bin",
+            "url": "https://huggingface.co/bindx-dev/dreamshaper8_lcm-sm8850/resolve/main/text_encoder.bin",
+            "size_bytes": 163094528
+          },
+          {
+            "path": "unet.bin",
+            "url": "https://huggingface.co/bindx-dev/dreamshaper8_lcm-sm8850/resolve/main/unet.bin",
+            "size_bytes": 874868736
+          },
+          {
+            "path": "vae.bin",
+            "url": "https://huggingface.co/bindx-dev/dreamshaper8_lcm-sm8850/resolve/main/vae.bin",
+            "size_bytes": 62533632
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "dreamshaper8_lcm_sm8850",
+          "display_name": "DreamShaper 8 LCM QNN (8 Elite Gen 5)",
+          "modality": "TEXT_TO_IMAGE",
+          "tier": "MEDIUM",
+          "engine": "QNN",
+          "architecture": "sd15_lcm_4step",
+          "soc": "SM8850",
+          "entry_points": {
+            "text_encoder": "text_encoder.bin",
+            "unet": "unet.bin",
+            "vae": "vae.bin"
+          },
+          "hardware_target": "NPU_HTP"
+        }
+      }
+    },
+    {
+      "id": "dreamshaper8_lcm_sm8975",
+      "name": "DreamShaper 8 LCM QNN (8 Elite Extreme Gen 6)",
+      "modality": "TEXT_TO_IMAGE",
+      "tier": "MEDIUM",
+      "size_text": "1.1 GB",
+      "target_soc": "SM8975",
+      "description": "DreamShaper 8 fused with LCM-LoRA (4-step) compiled for Snapdragon 8 Elite Extreme Gen 6 (SM8975).",
+      "download_url": "https://huggingface.co/bindx-dev/dreamshaper8_lcm-sm8975/resolve/main/text_encoder.bin",
+      "hf_repo": "bindx-dev/dreamshaper8_lcm-sm8975",
+      "benchmarks": {
+        "SM8975": {
+          "latency_ms": 7695.0,
+          "resolution": "512x512",
+          "device": "Snapdragon 8 Elite Extreme Gen 6 QRD (SM8975 QNN NPU)",
+          "source": "On-Device QDC Profiling (2026-11-25)"
+        }
+      },
+      "package": {
+        "files": [
+          {
+            "path": "text_encoder.bin",
+            "url": "https://huggingface.co/bindx-dev/dreamshaper8_lcm-sm8975/resolve/main/text_encoder.bin",
+            "size_bytes": 162484224
+          },
+          {
+            "path": "unet.bin",
+            "url": "https://huggingface.co/bindx-dev/dreamshaper8_lcm-sm8975/resolve/main/unet.bin",
+            "size_bytes": 871694336
+          },
+          {
+            "path": "vae.bin",
+            "url": "https://huggingface.co/bindx-dev/dreamshaper8_lcm-sm8975/resolve/main/vae.bin",
+            "size_bytes": 65622016
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "dreamshaper8_lcm_sm8975",
+          "display_name": "DreamShaper 8 LCM QNN (8 Elite Extreme Gen 6)",
+          "modality": "TEXT_TO_IMAGE",
+          "tier": "MEDIUM",
+          "engine": "QNN",
+          "architecture": "sd15_lcm_4step",
+          "soc": "SM8975",
+          "entry_points": {
+            "text_encoder": "text_encoder.bin",
+            "unet": "unet.bin",
+            "vae": "vae.bin"
+          },
+          "hardware_target": "NPU_HTP"
+        }
+      }
+    },
+    {
+      "id": "sdxs_512_dreamshaper_sm8550",
+      "name": "SDXS 512 QNN Context (8 Gen 2)",
+      "modality": "TEXT_TO_IMAGE",
+      "tier": "SMALL",
+      "size_text": "486 MB",
+      "target_soc": "SM8550",
+      "description": "On-device compiled 1-step distilled diffusion context binaries for Snapdragon 8 Gen 2 (SM8550).",
+      "download_url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper-sm8550/resolve/main/text_encoder.bin",
+      "hf_repo": "bindx-dev/sdxs_512_dreamshaper-sm8550",
+      "benchmarks": {},
+      "package": {
+        "files": [
+          {
+            "path": "text_encoder.bin",
+            "url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper-sm8550/resolve/main/text_encoder.bin",
+            "size_bytes": 163074048
+          },
+          {
+            "path": "unet.bin",
+            "url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper-sm8550/resolve/main/unet.bin",
+            "size_bytes": 320618496
+          },
+          {
+            "path": "vae.bin",
+            "url": "https://huggingface.co/bindx-dev/sdxs_512_dreamshaper-sm8550/resolve/main/vae.bin",
+            "size_bytes": 1818624
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "sdxs_512_dreamshaper_sm8550",
+          "display_name": "SDXS 512 QNN Context (8 Gen 2)",
+          "modality": "TEXT_TO_IMAGE",
+          "tier": "SMALL",
+          "engine": "QNN",
+          "architecture": "sdxs_1step",
+          "soc": "SM8550",
+          "entry_points": {
+            "text_encoder": "text_encoder.bin",
+            "unet": "unet.bin",
+            "vae": "vae.bin"
+          },
+          "hardware_target": "NPU_HTP"
+        }
+      }
+    },
+    {
+      "id": "stable_diffusion_v1_5_sm8550",
+      "name": "Stable Diffusion v1.5 QNN (8 Gen 2)",
+      "modality": "TEXT_TO_IMAGE",
+      "tier": "MEDIUM",
+      "size_text": "1.1 GB",
+      "target_soc": "SM8550",
+      "description": "Standard SD 1.5 pipeline compiled Ahead-Of-Time for Snapdragon 8 Gen 2 (SM8550).",
+      "download_url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5-sm8550/resolve/main/text_encoder.bin",
+      "hf_repo": "bindx-dev/stable_diffusion_v1_5-sm8550",
+      "benchmarks": {},
+      "package": {
+        "files": [
+          {
+            "path": "text_encoder.bin",
+            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5-sm8550/resolve/main/text_encoder.bin",
+            "size_bytes": 163069952
+          },
+          {
+            "path": "unet.bin",
+            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5-sm8550/resolve/main/unet.bin",
+            "size_bytes": 874045440
+          },
+          {
+            "path": "vae.bin",
+            "url": "https://huggingface.co/bindx-dev/stable_diffusion_v1_5-sm8550/resolve/main/vae.bin",
+            "size_bytes": 61902848
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "stable_diffusion_v1_5_sm8550",
+          "display_name": "Stable Diffusion v1.5 QNN (8 Gen 2)",
+          "modality": "TEXT_TO_IMAGE",
+          "tier": "MEDIUM",
+          "engine": "QNN",
+          "architecture": "sd15",
+          "soc": "SM8550",
+          "entry_points": {
+            "text_encoder": "text_encoder.bin",
+            "unet": "unet.bin",
+            "vae": "vae.bin"
+          },
+          "hardware_target": "NPU_HTP"
+        }
+      }
+    },
+    {
+      "id": "dreamshaper8_lcm_sm8550",
+      "name": "DreamShaper 8 LCM QNN (8 Gen 2)",
+      "modality": "TEXT_TO_IMAGE",
+      "tier": "MEDIUM",
+      "size_text": "1.1 GB",
+      "target_soc": "SM8550",
+      "description": "DreamShaper 8 fused with LCM-LoRA (4-step) compiled for Snapdragon 8 Gen 2 (SM8550).",
+      "download_url": "https://huggingface.co/bindx-dev/dreamshaper8_lcm-sm8550/resolve/main/text_encoder.bin",
+      "hf_repo": "bindx-dev/dreamshaper8_lcm-sm8550",
+      "benchmarks": {},
+      "package": {
+        "files": [
+          {
+            "path": "text_encoder.bin",
+            "url": "https://huggingface.co/bindx-dev/dreamshaper8_lcm-sm8550/resolve/main/text_encoder.bin",
+            "size_bytes": 163069952
+          },
+          {
+            "path": "unet.bin",
+            "url": "https://huggingface.co/bindx-dev/dreamshaper8_lcm-sm8550/resolve/main/unet.bin",
+            "size_bytes": 874012672
+          },
+          {
+            "path": "vae.bin",
+            "url": "https://huggingface.co/bindx-dev/dreamshaper8_lcm-sm8550/resolve/main/vae.bin",
+            "size_bytes": 61902848
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "dreamshaper8_lcm_sm8550",
+          "display_name": "DreamShaper 8 LCM QNN (8 Gen 2)",
+          "modality": "TEXT_TO_IMAGE",
+          "tier": "MEDIUM",
+          "engine": "QNN",
+          "architecture": "sd15_lcm_4step",
+          "soc": "SM8550",
+          "entry_points": {
+            "text_encoder": "text_encoder.bin",
+            "unet": "unet.bin",
+            "vae": "vae.bin"
+          },
+          "hardware_target": "NPU_HTP"
+        }
+      }
     }
   ]
 }

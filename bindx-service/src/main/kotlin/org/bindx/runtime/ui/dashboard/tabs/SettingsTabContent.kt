@@ -97,14 +97,14 @@ fun SettingsTabContent(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column {
                         Text(
-                            "Privacy First & 100% On-Device",
+                            "Privacy First & Local Runtime",
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF00E676),
                             fontSize = 15.sp,
                         )
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            "Your prompts, conversations, notes, and neural models run entirely locally. The BindX service intentionally omits the android.permission.INTERNET permission, providing a zero-leak guarantee.",
+                            "On-device models run locally inside the BindX service, which intentionally omits android.permission.INTERNET so the daemon cannot open network sockets. Optional Web API models route separately through BindX Manager.",
                             fontSize = 12.sp,
                             color = Color(0xFFDDDDDD),
                             lineHeight = 16.sp,

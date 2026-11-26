@@ -117,3 +117,4 @@ scripts/test_sprint6_sd.ps1
 scripts/*.png
 scripts/*_latent_nhwc.*
 /run_sdxs_pc.py
+/scratch/

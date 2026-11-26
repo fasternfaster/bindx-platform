@@ -503,11 +503,20 @@ class ModelCatalogConfigTest {
 
         // Catalog filtering by SoC
         val sm8750Catalog = c.models.filter { it.isCompatibleWith("SM8750") }
-        assertEquals(c.models.size, sm8750Catalog.size) // All compatible on SM8750
+        val universalCount = c.models.count { it.targetSoc == null }
+        assertEquals(universalCount + c.models.count { it.targetSoc == "SM8750" }, sm8750Catalog.size)
+
+        val sm8850Catalog = c.models.filter { it.isCompatibleWith("SM8850") }
+        assertEquals(universalCount + c.models.count { it.targetSoc == "SM8850" }, sm8850Catalog.size)
+
+        val sm8975Catalog = c.models.filter { it.isCompatibleWith("SM8975") }
+        assertEquals(universalCount + c.models.count { it.targetSoc == "SM8975" }, sm8975Catalog.size)
+
+        val sm8550Catalog = c.models.filter { it.isCompatibleWith("SM8550") }
+        assertEquals(universalCount + c.models.count { it.targetSoc == "SM8550" }, sm8550Catalog.size)
 
         val sm8650Catalog = c.models.filter { it.isCompatibleWith("SM8650") }
-        val sm8750ExclusiveCount = c.models.count { it.targetSoc == "SM8750" }
-        assertEquals(c.models.size - sm8750ExclusiveCount, sm8650Catalog.size)
+        assertEquals(universalCount, sm8650Catalog.size)
         assertFalse(sm8650Catalog.any { it.id == "bk-sdm-tiny-lcm-qnn-sm8750" })
     }
 

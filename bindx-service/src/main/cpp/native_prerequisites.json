@@ -13,9 +13,9 @@
       "class": 1,
       "abi": "any",
       "path": "qnn/include/QnnInterface.h",
-      "version": "2.50.0.260828",
-      "source": "Qualcomm AI Runtime SDK (Community) 2.50.0.260828, obtained by hand from the Qualcomm software catalog per bindx-service/src/main/cpp/qnn/README.md. Licensed: may be copied onto a build machine and shipped as object code, may not be published. No download URL is recorded here on purpose.",
-      "sha256": "d95bdfbbf9d12e9b8781e0d592f5ee066dd8d0ffdeb63cd27b711f34dbeb3c8e",
+      "version": "2.52.1.261105",
+      "source": "Qualcomm AI Runtime SDK (Community) 2.52.1.261105, obtained by hand from the Qualcomm software catalog per bindx-service/src/main/cpp/qnn/README.md. Licensed: may be copied onto a build machine and shipped as object code, may not be published. No download URL is recorded here on purpose.",
+      "sha256": "6117855dee9b0fffe23b78f977eef4f3bd1b1711bf0c8796c75f57a53b3b0138",
       "remedy": "Copy include/QNN/ from the QAIRT SDK to bindx-service/src/main/cpp/qnn/include/ per bindx-service/src/main/cpp/qnn/README.md. There is no download script for this and there never will be."
     },
     {
@@ -146,9 +146,9 @@
       "class": 1,
       "abi": "arm64-v8a",
       "path": "../jniLibs/arm64-v8a/libQnnHtp.so",
-      "version": "2.50.0.260828",
-      "source": "QAIRT 2.50.0.260828, so-libs/android-arm64-ubuntu-gcc9.4/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
-      "sha256": "09e930b6af975bae23bcf6965ac2ce60f6b999aff37cb7eabe9b4d7c1bc3f264",
+      "version": "2.52.1.261105",
+      "source": "QAIRT 2.52.1.261105, lib/aarch64-android/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
+      "sha256": "20560278825a607d05d069e7074698e15b2d071881c004ad37a4f3fbbd14346a",
       "remedy": "Copy from the same QAIRT version as the headers: the HTP stub/skel and the LiteRT-LM models are built for one SDK version. bindx-service/src/main/cpp/qnn/README.md."
     },
     {
@@ -157,9 +157,9 @@
       "class": 1,
       "abi": "arm64-v8a",
       "path": "../jniLibs/arm64-v8a/libQnnHtpPrepare.so",
-      "version": "2.50.0.260828",
-      "source": "QAIRT 2.50.0.260828, so-libs/android-arm64-ubuntu-gcc9.4/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
-      "sha256": "fb2580518a1072b2d32324727c187b8c8fc77a385ded839666eb5bc66cd0ad94",
+      "version": "2.52.1.261105",
+      "source": "QAIRT 2.52.1.261105, lib/aarch64-android/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
+      "sha256": "0f8b601dd845bd422b4c85c16d9f9839b9e2999b62b4a313711ec5993ccf211f",
       "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
     },
     {
@@ -168,9 +168,20 @@
       "class": 1,
       "abi": "arm64-v8a",
       "path": "../jniLibs/arm64-v8a/libQnnHtpV73Stub.so",
-      "version": "2.50.0.260828",
-      "source": "QAIRT 2.50.0.260828, so-libs/android-arm64-ubuntu-gcc9.4/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
-      "sha256": "d4749b598dad6f57db495da1b9d6490d9b02dd88032b3bcfd9015728dd8bcc0a",
+      "version": "2.52.1.261105",
+      "source": "QAIRT 2.52.1.261105, lib/aarch64-android/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
+      "sha256": "9ec2786ebcd44a151025aafb601d8a6e6bab3449ea4988b989e640c70adba153",
+      "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
+    },
+    {
+      "id": "qairt-htp-v73-skel-arm64-v8a",
+      "role": "packaged",
+      "class": 1,
+      "abi": "arm64-v8a",
+      "path": "../jniLibs/arm64-v8a/libQnnHtpV73Skel.so",
+      "version": "2.52.1.261105",
+      "source": "QAIRT 2.52.1.261105, lib/hexagon-v73/unsigned/ of the hand-installed SDK, the Hexagon skel for SM8550 (v73). No download URL on purpose.",
+      "sha256": "75bb3c44b98f54d2cdc8f09404944bd8ba4b64f86f426d0c27a18286744cf4f1",
       "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
     },
     {
@@ -179,9 +190,9 @@
       "class": 1,
       "abi": "arm64-v8a",
       "path": "../jniLibs/arm64-v8a/libQnnHtpV75Stub.so",
-      "version": "2.50.0.260828",
-      "source": "QAIRT 2.50.0.260828, so-libs/android-arm64-ubuntu-gcc9.4/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
-      "sha256": "8be2bf0b0c6839d3e3bf9d8435e9b92d3fde0ccdea343d89960d75285ad28dab",
+      "version": "2.52.1.261105",
+      "source": "QAIRT 2.52.1.261105, lib/aarch64-android/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
+      "sha256": "f69d61440e0db1330509e549e2b174eb91d0e9f712663a86c84fc8d0e6f1d8ad",
       "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
     },
     {
@@ -190,9 +201,9 @@
       "class": 1,
       "abi": "arm64-v8a",
       "path": "../jniLibs/arm64-v8a/libQnnHtpV79Stub.so",
-      "version": "2.50.0.260828",
-      "source": "QAIRT 2.50.0.260828, so-libs/android-arm64-ubuntu-gcc9.4/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
-      "sha256": "42c2e49965c66e4924fe509ba9547c4d04ad9e618c950dd8b1eaa84fab0d0ca9",
+      "version": "2.52.1.261105",
+      "source": "QAIRT 2.52.1.261105, lib/aarch64-android/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
+      "sha256": "59e35608e5effc75e0a13c4a7e53aca1b5df68c9693270a8a67a34107dafb78f",
       "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
     },
     {
@@ -201,9 +212,53 @@
       "class": 1,
       "abi": "arm64-v8a",
       "path": "../jniLibs/arm64-v8a/libQnnHtpV79Skel.so",
-      "version": "2.50.0.260828",
-      "source": "QAIRT 2.50.0.260828, lib/aarch64-android/ of the hand-installed SDK, the Hexagon skel for SM8750 (v79). No download URL on purpose.",
-      "sha256": "238675526b2932efe83a66784937e310ce238e76577e16e9c4358e81711e5333",
+      "version": "2.52.1.261105",
+      "source": "QAIRT 2.52.1.261105, lib/hexagon-v79/unsigned/ of the hand-installed SDK, the Hexagon skel for SM8750 (v79). No download URL on purpose.",
+      "sha256": "6b43879dfc7b36bac0f3805459b28549f9f822435742f59e03a42820e12b66a3",
+      "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
+    },
+    {
+      "id": "qairt-htp-v81-stub-arm64-v8a",
+      "role": "packaged",
+      "class": 1,
+      "abi": "arm64-v8a",
+      "path": "../jniLibs/arm64-v8a/libQnnHtpV81Stub.so",
+      "version": "2.52.1.261105",
+      "source": "QAIRT 2.52.1.261105, lib/aarch64-android/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
+      "sha256": "743e7dfc6936ad72147b3827bb58c758ddc3549825886c82c39509702d13ac5f",
+      "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
+    },
+    {
+      "id": "qairt-htp-v81-skel-arm64-v8a",
+      "role": "packaged",
+      "class": 1,
+      "abi": "arm64-v8a",
+      "path": "../jniLibs/arm64-v8a/libQnnHtpV81Skel.so",
+      "version": "2.52.1.261105",
+      "source": "QAIRT 2.52.1.261105, lib/hexagon-v81/unsigned/ of the hand-installed SDK, the Hexagon skel for SM8850 (v81). No download URL on purpose.",
+      "sha256": "3d997b549976d2305342377b3536bc5cacb3d61bcc9eec4a77604d9dd3e884f2",
+      "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
+    },
+    {
+      "id": "qairt-htp-v85-stub-arm64-v8a",
+      "role": "packaged",
+      "class": 1,
+      "abi": "arm64-v8a",
+      "path": "../jniLibs/arm64-v8a/libQnnHtpV85Stub.so",
+      "version": "2.52.1.261105",
+      "source": "QAIRT 2.52.1.261105, lib/aarch64-android/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
+      "sha256": "55032efdfa1c1f6b6b65d2876a42a0ba8dabbda588355d23fc0d705ea522c71c",
+      "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
+    },
+    {
+      "id": "qairt-htp-v85-skel-arm64-v8a",
+      "role": "packaged",
+      "class": 1,
+      "abi": "arm64-v8a",
+      "path": "../jniLibs/arm64-v8a/libQnnHtpV85Skel.so",
+      "version": "2.52.1.261105",
+      "source": "QAIRT 2.52.1.261105, lib/hexagon-v85/unsigned/ of the hand-installed SDK, the Hexagon skel for SM8975 (v85). No download URL on purpose.",
+      "sha256": "c72f6d9877a715e7fe5352840f810989825a9e025b8d4bea5e9e2da98f134de3",
       "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
     },
     {
@@ -212,9 +267,9 @@
       "class": 1,
       "abi": "arm64-v8a",
       "path": "../jniLibs/arm64-v8a/libQnnSystem.so",
-      "version": "2.50.0.260828",
-      "source": "QAIRT 2.50.0.260828, so-libs/android-arm64-ubuntu-gcc9.4/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
-      "sha256": "b30bd9880dc48f6c5349185a7d45b326f8a064b10072e60094354fa23d9a2027",
+      "version": "2.52.1.261105",
+      "source": "QAIRT 2.52.1.261105, lib/aarch64-android/ of the hand-installed SDK, shipped as object code under that license. No download URL on purpose.",
+      "sha256": "187ef360409784a6d7517587579a63a3a36c934d091aa3debaff1b559c938022",
       "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
     }
   ]

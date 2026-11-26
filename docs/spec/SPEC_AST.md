@@ -615,17 +615,17 @@ A list query returns repositories and filenames. It does not return `gguf.archit
 
 ## AST-04 Declarative Recipes & Seamless Onboarding
 ###### req-ast-04
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-04) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-AST-004`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Batched `AiRecipe` SDK builder, BindX Service Wishlist, optional Model Manager fulfillment, and Play Install Referrer.[cite: [10](../TRACE.md#cite-10)]
+**Notes:** Shipped 2026-11-25. Batched `AiRecipe` SDK builder, BindX Service Wishlist, optional Model Manager fulfillment, and Play Install Referrer.[cite: [10](../TRACE.md#cite-10)]
 **Cites:** [cite: [10](../TRACE.md#cite-10)]
 Spoke apps declare capability prerequisites as a single batched declarative recipe sent to BindX Service (`org.bindx.runtime`), without hardcoding file paths, managing downloads, or assuming Model Manager (`org.bindx.manager`) is installed.
 
 ### AST-04.1 Declarative Prerequisite Builder
 ###### req-ast-04-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-04-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-004`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Batched, grouped `AiRecipe` declaration and quiet-by-default `BindXClient.ensureReady(recipe)`.
+**Notes:** Shipped 2026-11-25. Batched, grouped `AiRecipe` declaration and quiet-by-default `BindXClient.ensureReady(recipe)`.
 **Summary:** `AiRecipe` Specification & `BindXClient.ensureReady()` Contract
 Spoke applications send their full recipe once (never per-feature popups) as one or more **capability groups** (`AiRecipeGroup`), each carrying its own justification, constraints, and optional priority-ordered list of tested model IDs:
 
@@ -667,9 +667,9 @@ When the BindX runtime (`org.bindx.runtime`) is absent and an app chooses to sur
 
 ### AST-04.2 Cross-App Recipe Fulfillment & BindX Wishlist
 ###### req-ast-04-2
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-04-2) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-004`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** BindX Service Recipe Wishlist (Models + Apps tabs) and ephemeral Model Manager `FULFILL_RECIPE` handoff.
+**Notes:** Shipped 2026-11-25. BindX Service Recipe Wishlist (Models + Apps tabs) and ephemeral Model Manager `FULFILL_RECIPE` handoff.
 **Summary:** BindX Wishlist & Ephemeral Manager Fulfillment (`ACTION_FULFILL_RECIPE`)
 *   **BindX Service Owns the Wishlist:** Unmet (and first-start recommended) recipe groups are persisted in BindX Service's Room database as a **Recipe Wishlist**, keyed by calling app, group ID, priority-ordered `testedModelIds`, constraints, `purpose` (what capability is blocked), and state (`UNMET`, `MET`, `WISHLISTED`, `DISMISSED`).
 *   **Hub UI Surfaces:**
@@ -686,9 +686,9 @@ When the BindX runtime (`org.bindx.runtime`) is absent and an app chooses to sur
 
 ### AST-04.3 BindX Service Missing (Play Store Install Referrer)
 ###### req-ast-04-3
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-04-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-004`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Encodes recipe params into Play Store referrer for `org.bindx.runtime` and reads via local Binder IPC on first launch.
+**Notes:** Shipped 2026-11-25. Encodes recipe params into Play Store referrer for `org.bindx.runtime` and reads via local Binder IPC on first launch.
 **Summary:** Google Play Install Referrer Loop for BindX Service
 *   **Missing BindX Service:** When `org.bindx.runtime` is not installed, the SDK formats the batched app approval, requested modalities, and recipe into the Play Store URI referrer (`market://details?id=org.bindx.runtime&referrer=...`).
 *   **Local Binder IPC Only (`SEC-01` Safe):** Upon first launch of `bindx-service`, `com.android.installreferrer:installreferrer` reads the referrer from Play Store over **local Binder IPC** (requiring zero `INTERNET` permission, preserving [`SEC-01`](SPEC_SEC.md#req-sec-01)).
@@ -708,9 +708,9 @@ When the BindX runtime (`org.bindx.runtime`) is absent and an app chooses to sur
 
 ### AST-04.4 Onboarding Simulation Harness & Mock Play Store Testing Flow
 ###### req-ast-04-4
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-04-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-AST-004`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Separate Mock Play Store app, SDK debug redirect flag, enhanced `install-and-run.bat`, and `scripts/test_onboarding_harness.ps1` ADB funnel.
+**Notes:** Shipped 2026-11-25. Separate Mock Play Store app, SDK debug redirect flag, enhanced `install-and-run.bat`, and `scripts/test_onboarding_harness.ps1` ADB funnel.
 **Summary:** Onboarding Simulation Harness & Mock Store Flow
 *   **Debug Redirect & Separate Mock Play Store App:** A debug flag in the SDK / Spoke routes `market://details?id=org.bindx.runtime&referrer=...` (and `org.bindx.manager`) to a separate **Mock Play Store** app instead of the real Play Store.
 *   **Enhanced `install-and-run.bat` & Non-Destructive `.ignore` Staging:** `install-and-run.bat` is updated to load models dynamically from `model_catalog.json` / `bindx-platform/models`, hide/uninstall staged apps and existing on-device models non-destructively via `.ignore`, provide a **Restore All** option to put everything back in one action, and support fast `.ignore` restore so simulated model installs are recognized immediately by BindX without deleting or re-downloading large weights.
@@ -732,9 +732,9 @@ Spoke apps select models through structured constraint filters with no silent fa
 
 ### AST-05.1 Structured Model Assignment
 ###### req-ast-05-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
-**Notes:** Transparent `ModelAssigned` descriptors (`allowFallback = true` default; opt-in strict refusal).
+**Notes:** Shipped 2026-11-25. Transparent `ModelAssigned` descriptors (`allowFallback = true` default; opt-in strict refusal).
 **Summary:** Structured Model Assignment (`ModelAssigned`, Transparent Fallback)
 *   **Constraint Filters & Transparent `ModelAssigned`:** Spoke apps specify constraint filters (`modality`, `family`, `minContext`, `maxSize`, `minTier`, optional priority-ordered `testedModelIds`) and receive structured descriptors (`match = EXACT | FILTER | FALLBACK`, `modelId`, `displayName`, `family`, `tier`, `context`).
 *   **`allowFallback = true` by Default:** By default, BindX returns the best available user-permitted model and marks `match = FALLBACK` (with `InferenceAckReason.MODEL_SUBSTITUTION` on inference turns) so developers can see whether what is offered matches what they tested. Callers may set `allowFallback = false` only when they explicitly want a refusal if no installed model meets the constraints.

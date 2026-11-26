@@ -21,11 +21,22 @@ Qualcomm QNN context binaries contain serialized machine code specific to the He
 
 | Qualcomm Marketing Name | Part Number | HTP Version | `--htp_socs` | `--soc_model` (Compiler Flag) | VTCM Cache |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Snapdragon 8 Elite** (Galaxy S25) | `SM8750` / `SM8750-AC` | **HTP v79** | `sm8750` | `85` | 8 MB |
-| **Snapdragon 8 Gen 3** (Galaxy S24) | `SM8650` | **HTP v75** | `sm8650` | `70` | 8 MB |
+| **Snapdragon 8 Elite Extreme Gen 6** | `SM8975` | **HTP v85** | `sm8975` | `103` *(WSL2 Linux QAIRT 2.52.1)* | 8 MB+ |
+| **Snapdragon 8 Elite Gen 5** | `SM8850` | **HTP v81** | `sm8850` | `87` | 8 MB |
+| **Snapdragon 8 Elite** (Galaxy S25) | `SM8750` / `SM8750-AC` | **HTP v79** | `sm8750` | `69` | 8 MB |
+| **Snapdragon 8 Gen 3** (Galaxy S24) | `SM8650` | **HTP v75** | `sm8650` | `57` | 8 MB |
 | **Snapdragon 8 Gen 2** (Galaxy S23) | `SM8550` | **HTP v73** | `sm8550` | `43` | 8 MB |
 | **Snapdragon 8 Gen 1** (Galaxy S22) | `SM8450` | **HTP v69** | `sm8450` | `36` | 4 MB |
 | **Snapdragon X Elite** (Windows PC) | `SC8380XP` | **HTP v73** | `sc8380xp` | `60` | 8 MB |
+
+### Cross-SoC QDC Benchmark Results (2026-11-25, QAIRT 2.52.1)
+
+| Model | Config | `SM8850` (Gen 5, V81) | `SM8975` (Gen 6, V85) |
+| :--- | :--- | :---: | :---: |
+| **`sdxs_512_dreamshaper`** | 1-step W8A16 | `178 ms` NPU / `334 ms` e2e (`731 MB` RSS) | `218 ms` NPU / `309 ms` e2e (`736 MB` RSS) |
+| **`stable_diffusion_v1_5`** | 20 steps, CFG 7.5 W8A16 | `20.93 s` NPU / `21.17 s` e2e (`1,313 MB` RSS) | `29.05 s` NPU / `29.15 s` e2e (`1,327 MB` RSS) |
+| **`dreamshaper8_lcm`** | 4 steps, CFG 1.5 W8A16 | `6.05 s` NPU / `6.15 s` e2e (`1,311 MB` RSS) | `7.58 s` NPU / `7.70 s` e2e (`1,327 MB` RSS) |
+| **`realvis51_inpaint`** | 10 steps, `0.65` img2img FP16 EPContext | `2.05 s` UNet NPU (`173 ms` VAE enc, `176 ms` dec) | `1.53 s` UNet NPU (`140 ms` VAE enc, `129 ms` dec) |
 
 > [!TIP]
 > **Multi-SoC Binaries:** To produce a single binary that runs across multiple device generations (e.g., both S24 and S25), pass multiple targets:

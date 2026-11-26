@@ -158,6 +158,10 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * **Memory:** Peak RSS 1220 MB (< 2.5 GB design ceiling).
   * **Payload Delivery:** An older baseline delivered a PNG as a base64 data URI on `onToken`. Current delivery is a typed `onImageGenerated` file path.
   * **Test Script:** Automated verification script `powershell scripts/test_sprint6_sd.ps1` passes all assertions.
+  * **QDC Multi-SoC Verification (2026-11-25, QAIRT 2.52.1):**
+    * **`QRD8750` (`SM8750`, HTP `v79`):** `sdxs_512_dreamshaper` cold `781 ms` (`241 ms` load, `728 MB` RSS).
+    * **`SM8850` (Gen 5, HTP `v81`):** `sdxs_512_dreamshaper` warm `178 ms` NPU / `334 ms` e2e (`731 MB` RSS); `stable_diffusion_v1_5` 20-step `20.93 s` NPU / `21.17 s` e2e (`1,313 MB` RSS); `dreamshaper8_lcm` 4-step `6.05 s` NPU / `6.15 s` e2e (`1,311 MB` RSS); `realvis51_inpaint` 10-step `2.05 s` UNet NPU.
+    * **`SM8975` (Gen 6, HTP `v85`, Android 17):** `sdxs_512_dreamshaper` warm `218 ms` NPU / `309 ms` e2e (`736 MB` RSS); `stable_diffusion_v1_5` 20-step `29.05 s` NPU / `29.15 s` e2e (`1,327 MB` RSS); `dreamshaper8_lcm` 4-step `7.58 s` NPU / `7.70 s` e2e (`1,327 MB` RSS); `realvis51_inpaint` 10-step `1.53 s` UNet NPU (`2.34 GB` HWM).
   * **Qualcomm SD 2.1 Compatibility:** On Snapdragon 8 Elite for Galaxy, select the Qualcomm AI Hub SD 2.1 W8A16 bundle directory. Verify graph discovery succeeds without SD 1.5 graph aliases, encoder and UNet text-conditioning tensor shapes match the binary metadata (`[1, 77, 1024]`), generation completes at 512×512, and Lane 2 remains empty. Record latency and peak RSS; emulator verification is not a substitute for HTP device verification.
 
 ##### IMG-01.2.1 Progressive Denoising Previews & Progress (Shipped)

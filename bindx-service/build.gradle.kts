@@ -130,12 +130,10 @@ android {
             keepDebugSymbols.add("**/libQnnHtp*Skel.so")
             useLegacyPackaging = true
             excludes += "**/libomp.so"
-            // Exclude legacy Hexagon HTP skels, keeping only V79 for SM8750 (Snapdragon 8 Elite) test device
+            // Exclude legacy Hexagon HTP skels, keeping V73 (SM8550), V79 (SM8750), V81 (SM8850), and V85 (SM8975)
             excludes += "**/libQnnHtpV68*.so"
             excludes += "**/libQnnHtpV69*.so"
-            excludes += "**/libQnnHtpV73*.so"
             excludes += "**/libQnnHtpV75*.so"
-            excludes += "**/libQnnHtpV81*.so"
             pickFirsts += "**/libQnn*.so"
             pickFirsts += "**/libc++_shared.so"
             pickFirsts += "**/libonnxruntime.so"
@@ -159,10 +157,15 @@ val bindxDeclaredNativeLibs = mapOf(
         "libsherpa-onnx-c-api.so",
         "libQnnHtp.so",
         "libQnnHtpPrepare.so",
+        "libQnnHtpV73Skel.so",
         "libQnnHtpV73Stub.so",
         "libQnnHtpV75Stub.so",
         "libQnnHtpV79Skel.so",
         "libQnnHtpV79Stub.so",
+        "libQnnHtpV81Skel.so",
+        "libQnnHtpV81Stub.so",
+        "libQnnHtpV85Skel.so",
+        "libQnnHtpV85Stub.so",
         "libQnnSystem.so",
         "libonnxruntime.so",
         "libonnxruntime4j_jni.so",
@@ -274,7 +277,7 @@ dependencies {
     implementation("com.android.installreferrer:installreferrer:2.2")
 
     // ONNX Runtime Android Engine, QNN build (CPU plus the QNN execution provider for EPContext graphs).
-    // The QNN libraries come from jniLibs (QAIRT 2.50), not the AAR's qnn-runtime dependency.
+    // The QNN libraries come from jniLibs (QAIRT 2.52.1), not the AAR's qnn-runtime dependency.
     implementation(libs.onnxruntime.android) {
         exclude(group = "com.qualcomm.qti", module = "qnn-runtime")
     }

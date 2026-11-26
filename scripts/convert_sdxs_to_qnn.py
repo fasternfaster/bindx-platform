@@ -14,8 +14,10 @@ import numpy as np
 
 # Map SoC to HTP architecture override index
 SOC_MODEL_MAP = {
-    "sm8750": 85,    # Snapdragon 8 Elite (HTP v79)
-    "sm8650": 70,    # Snapdragon 8 Gen 3 (HTP v75)
+    "sm8975": 103,   # Snapdragon 8 Elite Extreme Gen 6 (HTP v85)
+    "sm8850": 87,    # Snapdragon 8 Elite Gen 5 (HTP v81)
+    "sm8750": 69,    # Snapdragon 8 Elite (HTP v79)
+    "sm8650": 57,    # Snapdragon 8 Gen 3 (HTP v75)
     "sm8550": 43,    # Snapdragon 8 Gen 2 (HTP v73)
     "sm8450": 36,    # Snapdragon 8 Gen 1 (HTP v69)
     "sc8380xp": 60,  # Snapdragon X Elite (HTP v73)
@@ -244,7 +246,11 @@ def convert_model(name, onnx_file, shape_args, calib_list, build_dir, bin_dir, l
 
 CLIP_TOKENS = 77
 # (dsp_arch, QNN soc_model) for fp16 context binaries; matches the HTP simulator config.
-HTP_FP16_DEVICE = {"sm8750": ("v79", 69)}
+HTP_FP16_DEVICE = {
+    "sm8750": ("v79", 69),
+    "sm8850": ("v81", 87),
+    "sm8975": ("v85", 103),
+}
 
 
 def write_epcontext_wrapper(onnx_path, bin_name, inputs, outputs):
