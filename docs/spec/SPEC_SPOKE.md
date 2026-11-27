@@ -483,7 +483,7 @@ When Web API endpoints are reported as available, eligible Spoke Chat settings u
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Shipped 2026-11-22 (Sprint 36 closed).
 **Summary:** Tools tab toggles use `off / on / api`
-*   **Tools tab toggles ([`SPOKE-19.2`](#req-spoke-19-2)):** On the Spoke Chat settings **Tools** tab, all toggles (the top-level `Tools` master toggle, category/gate toggles, and individual tool toggles) use `off / on / api` when Web API endpoints are available. `api` enables the tool or gate only when the active turn uses a Web API model, and omits those tool definitions on local models so on-device models do not lose responsiveness prefilling large tool schemas.
+*   **Tools tab toggles ([`SPOKE-19.2`](#req-spoke-19-2)):** On the Spoke Chat settings **Tools** tab, all toggles (the top-level `Tools` master toggle, category/gate toggles, and individual tool toggles) use `off / on / api` when Web API endpoints are available. `api` enables the tool or gate only when the active turn uses a Web API model, and omits those tool definitions on local models so on-device models do not lose responsiveness prefilling large tool schemas. The Tools tab also displays the currently loaded model's `LOCAL` / `API` status and name alongside an `Effective` toggle that previews which tools, gates, MCP tools, section counts, and token costs are active for that loaded model.
 
 ### SPOKE-19.3 Skills Tab Three-State Toggles (`off / on / api`)
 ###### req-spoke-19-3

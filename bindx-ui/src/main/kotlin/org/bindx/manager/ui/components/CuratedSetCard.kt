@@ -33,8 +33,8 @@ import org.bindx.runtime.engine.HardwareAssetMatrix
 fun curatedSetIsComplete(models: List<CatalogModel>, installedModelIds: Set<String>): Boolean = models.all { it.id in installedModelIds }
 
 /**
- * Suite action: the queued download button, or `Suite Downloaded` once every model in the set is installed.
- * Shared by the card and the full-screen suite view.
+ * Full-width suite action: the queued download button, or `Suite Downloaded` once every model in the set is installed.
+ * Used by the full-screen suite view.
  */
 @Composable
 fun CuratedSetDownloadAction(
@@ -166,6 +166,7 @@ fun resolveCuratedSetColors(set: CatalogCuratedSet): CuratedSetThemeColors = whe
 fun CuratedSetBadge(
     curatedSet: CatalogCuratedSet,
     theme: CuratedSetThemeColors,
+    modifier: Modifier = Modifier,
 ) {
     val logoRes = when {
         curatedSet.id == "curated_gemma" || curatedSet.badge.contains("GEMMA", ignoreCase = true) -> R.drawable.ic_logo_gemma
@@ -176,6 +177,7 @@ fun CuratedSetBadge(
         shape = RoundedCornerShape(6.dp),
         color = theme.badgeContainer,
         border = BorderStroke(1.dp, theme.badgeBorder),
+        modifier = modifier,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -195,15 +197,83 @@ fun CuratedSetBadge(
                 color = theme.accent,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
+@Composable
+private fun CuratedSetHeaderDownloadAction(
+    theme: CuratedSetThemeColors,
+    totalText: String,
+    isComplete: Boolean,
+    isFolderSelected: Boolean,
+    onDownloadSet: () -> Unit,
+) {
+    if (isComplete) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = theme.buttonContainer.copy(alpha = 0.18f),
+            border = BorderStroke(1.dp, theme.border),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Default.Check,
+                    contentDescription = "Suite downloaded",
+                    tint = theme.accent,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    "Downloaded",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = theme.accent,
+                    maxLines = 1,
+                )
+            }
+        }
+    } else {
+        Surface(
+            onClick = onDownloadSet,
+            shape = RoundedCornerShape(8.dp),
+            color = theme.buttonContainer,
+            contentColor = theme.buttonContent,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Default.Download,
+                    contentDescription = if (isFolderSelected) {
+                        "Download entire suite ($totalText)"
+                    } else {
+                        "Set folder and download suite ($totalText)"
+                    },
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    totalText,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
 /**
- * Curated model suite card in the horizontally scrolling `Get Started` row; the badge is the heading, followed by the
- * description, model count, per-model line with the compatibility marker, and the download action. Tapping the card
- * opens the full-screen suite view. The caller sizes the card, and the row gives every card the same height.
+ * Curated model suite card in the horizontally scrolling `Get Started` row; the header shows the badge and compact
+ * download action, followed by a concise summary, model count, and per-model lines with compatibility markers.
+ * Tapping the card opens the full-screen suite view with the full description and highlights.
  */
 @Composable
 fun CuratedSetCard(
@@ -226,26 +296,37 @@ fun CuratedSetCard(
         shape = RoundedCornerShape(14.dp),
         modifier = modifier.clickable { onClick() },
     ) {
-        Column(modifier = Modifier.padding(14.dp).fillMaxSize()) {
-            // Header Row: Badge & Total Size
+        Column(modifier = Modifier.padding(14.dp).fillMaxWidth()) {
+            // Header Row: Badge & Download Action
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                CuratedSetBadge(curatedSet = curatedSet, theme = theme)
-                Text("Total: $totalSize", color = theme.accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                CuratedSetBadge(
+                    curatedSet = curatedSet,
+                    theme = theme,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                CuratedSetHeaderDownloadAction(
+                    theme = theme,
+                    totalText = totalSize,
+                    isComplete = isComplete,
+                    isFolderSelected = isFolderSelected,
+                    onDownloadSet = onDownloadSet,
+                )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            if (curatedSet.description.isNotBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
+            if (curatedSet.cardSummary.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    curatedSet.description,
+                    curatedSet.cardSummary,
                     fontSize = 12.sp,
                     color = Color(0xFFCBD5E1),
                     lineHeight = 16.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
@@ -323,16 +404,6 @@ fun CuratedSetCard(
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.weight(1f))
-            Spacer(modifier = Modifier.height(14.dp))
-            CuratedSetDownloadAction(
-                theme = theme,
-                totalText = totalSize,
-                isComplete = isComplete,
-                isFolderSelected = isFolderSelected,
-                onDownloadSet = onDownloadSet,
-            )
         }
     }
 }

@@ -1047,6 +1047,7 @@ fun ChatScreen(
                         onChooseWorkspace = onChooseWorkspace,
                         onClearWorkspace = { viewModel.clearWorkspace() },
                         modelLoaded = textModel != null,
+                        activeModelName = textModel?.name,
                         contextTokens = textModel?.contextWindow ?: 0,
                         localModel = textModel != null && !textModel.isCloud,
                         factsInPrompt = viewModel.factsInPrompt,

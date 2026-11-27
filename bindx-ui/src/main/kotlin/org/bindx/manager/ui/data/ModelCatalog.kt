@@ -18,7 +18,10 @@ data class CatalogCuratedSet(
     val description: String,
     val models: List<CatalogModel>,
     val highlights: List<String> = emptyList(),
-)
+    val cardDescription: String? = null,
+) {
+    val cardSummary: String get() = cardDescription?.takeIf { it.isNotBlank() } ?: description
+}
 
 /** The curated catalog: models offered for first-run hydrate/download, plus the curated sets. */
 data class CatalogConfig(
@@ -56,10 +59,15 @@ object ModelCatalog {
                 val title = s.str("title", "curated_sets[$i]")
                 val badge = s.str("badge", "curated_sets[$i]")
                 val description = s.str("description", "curated_sets[$i]")
+                val cardDescription = if (s.has("card_description") && !s.isNull("card_description")) {
+                    s.str("card_description", "curated_sets[$i]")
+                } else {
+                    null
+                }
                 val modelIds = s.strings("model_ids", "curated_sets[$i]")
                 val highlights = if (s.has("highlights")) s.strings("highlights", "curated_sets[$i]") else emptyList()
                 val setModels = modelIds.mapIndexed { j, mId -> ref(mId, "curated_sets[$i].model_ids[$j]") }
-                list.add(CatalogCuratedSet(setId, title, badge, description, setModels, highlights))
+                list.add(CatalogCuratedSet(setId, title, badge, description, setModels, highlights, cardDescription))
             }
             list.groupBy { it.id }.filterValues { it.size > 1 }.keys.firstOrNull()?.let { fail("duplicate curated set id '$it'") }
             list

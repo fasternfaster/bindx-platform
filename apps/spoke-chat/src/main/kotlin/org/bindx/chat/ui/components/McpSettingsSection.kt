@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.tools.ApiScopeToggle
+import org.bindx.chat.tools.CostEstimate
 import org.bindx.chat.tools.ToolTokenEstimator
 import org.bindx.chat.tools.mcp.McpAddressPolicy
 import org.bindx.chat.tools.mcp.McpBoundTool
@@ -83,6 +84,8 @@ internal fun McpSettingsSection(
     onToggleAllToolsMode: (String, ApiScopeToggle) -> Unit = { s, m -> onToggleAllTools(s, m.isEnabled()) },
     searchQuery: String = "",
     showTopDivider: Boolean = true,
+    effectiveLocalModel: Boolean? = null,
+    masterEffective: Boolean = true,
 ) {
     var editorState by remember { mutableStateOf<McpEditorState?>(null) }
     var pendingDelete by remember { mutableStateOf<McpServerConfig?>(null) }
@@ -169,6 +172,8 @@ internal fun McpSettingsSection(
                         onToggleAllToolsMode(server.id, mode)
                     },
                     onShowToolInfo = { tool -> infoTool = tool },
+                    effectiveLocalModel = effectiveLocalModel,
+                    masterEffective = masterEffective,
                 )
             }
         }
@@ -281,6 +286,8 @@ private fun McpServerCard(
     onToggleToolMode: (String, ApiScopeToggle) -> Unit,
     onToggleAllToolsMode: (ApiScopeToggle) -> Unit,
     onShowToolInfo: (McpBoundTool) -> Unit,
+    effectiveLocalModel: Boolean? = null,
+    masterEffective: Boolean = true,
 ) {
     val requiresWebAccess = McpAddressPolicy.validate(server.url).getOrNull()?.requiresWebAccess == true
     val blockedByWebAccess = requiresWebAccess && !webAccess
@@ -354,10 +361,27 @@ private fun McpServerCard(
                 }
             }
             if (isConnected && totalToolsCount > 0) {
+                val serverGateActive = if (effectiveLocalModel != null) {
+                    masterEffective && !blockedByWebAccess
+                } else {
+                    true
+                }
                 if (!isFilteredSubset) {
-                    val enabledCount = state.tools.count { it.remoteName in server.enabledTools }
-                    val serverCost = remember(server, state) {
-                        ToolTokenEstimator.mcpServerEnabledCost(server, state)
+                    val enabledCount = if (effectiveLocalModel != null) {
+                        if (serverGateActive) {
+                            state.tools.count { server.toolMode(it.remoteName).isActive(effectiveLocalModel) }
+                        } else {
+                            0
+                        }
+                    } else {
+                        state.tools.count { it.remoteName in server.enabledTools }
+                    }
+                    val serverCost = remember(server, state, effectiveLocalModel, serverGateActive) {
+                        if (effectiveLocalModel != null && !serverGateActive) {
+                            CostEstimate.ZERO
+                        } else {
+                            ToolTokenEstimator.mcpServerEnabledCost(server, state, effectiveLocalModel)
+                        }
                     }
                     val allMode = when {
                         state.tools.all { server.toolMode(it.remoteName) == ApiScopeToggle.API } -> ApiScopeToggle.API
@@ -382,12 +406,22 @@ private fun McpServerCard(
                                 fontSize = 11.sp,
                             )
                         }
-                        ApiScopeSwitch(
-                            value = allMode,
-                            onValueChange = onToggleAllToolsMode,
-                            showThreeState = hasWebApiEndpoints,
-                            enabled = toolsSupported,
-                        )
+                        if (effectiveLocalModel != null) {
+                            EffectiveStateBadge(
+                                when {
+                                    enabledCount > 0 -> EffectiveToolState.ACTIVE
+                                    !serverGateActive -> EffectiveToolState.INACTIVE_GATED
+                                    else -> EffectiveToolState.INACTIVE_OFF
+                                },
+                            )
+                        } else {
+                            ApiScopeSwitch(
+                                value = allMode,
+                                onValueChange = onToggleAllToolsMode,
+                                showThreeState = hasWebApiEndpoints,
+                                enabled = toolsSupported,
+                            )
+                        }
                     }
                 } else {
                     Text(
@@ -451,6 +485,7 @@ private fun McpServerCard(
                                 fontSize = 12.sp,
                             )
                         } else {
+                            val serverGateActive = masterEffective && !blockedByWebAccess
                             toolsToShow.forEach { tool ->
                                 McpToolRow(
                                     tool = tool,
@@ -458,6 +493,16 @@ private fun McpServerCard(
                                     showThreeState = hasWebApiEndpoints,
                                     enabled = toolsSupported,
                                     showDescription = isSearching,
+                                    effectiveState = if (effectiveLocalModel != null) {
+                                        resolveEffectiveToolState(
+                                            mode = server.toolMode(tool.remoteName),
+                                            localModel = effectiveLocalModel,
+                                            gateActive = serverGateActive,
+                                            toolsSupported = toolsSupported,
+                                        )
+                                    } else {
+                                        null
+                                    },
                                     onModeChange = { mode -> onToggleToolMode(tool.remoteName, mode) },
                                     onInfo = { onShowToolInfo(tool) },
                                 )
@@ -518,6 +563,7 @@ private fun McpToolRow(
     showThreeState: Boolean,
     enabled: Boolean,
     showDescription: Boolean = false,
+    effectiveState: EffectiveToolState? = null,
     onModeChange: (ApiScopeToggle) -> Unit,
     onInfo: () -> Unit,
 ) {
@@ -572,12 +618,16 @@ private fun McpToolRow(
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 6.dp),
         )
-        ApiScopeSwitch(
-            value = mode,
-            onValueChange = onModeChange,
-            showThreeState = showThreeState,
-            enabled = enabled,
-        )
+        if (effectiveState != null) {
+            EffectiveStateBadge(effectiveState)
+        } else {
+            ApiScopeSwitch(
+                value = mode,
+                onValueChange = onModeChange,
+                showThreeState = showThreeState,
+                enabled = enabled,
+            )
+        }
     }
 }
 

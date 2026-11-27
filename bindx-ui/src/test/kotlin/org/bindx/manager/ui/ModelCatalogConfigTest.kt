@@ -328,6 +328,8 @@ class ModelCatalogConfigTest {
         assertEquals("Quick Starter Suite", set1.title)
         assertTrue(set1.badge.contains("QUICK STARTER"))
         assertTrue(set1.description.isNotBlank())
+        assertNull(set1.cardDescription)
+        assertEquals(set1.description, set1.cardSummary)
         assertEquals(3, set1.models.size)
         assertTrue(set1.models.any { it.id == "phonon-31m-en" })
         assertTrue(set1.models.any { it.id == "sherpa-onnx-streaming-zipformer-en-20m-2023-02-17-mobile" })
@@ -349,10 +351,16 @@ class ModelCatalogConfigTest {
         val setLiquid = c.curatedSets.first { it.id == "curated_liquidai" }
         assertEquals("Liquid AI Suite", setLiquid.title)
         assertEquals(4, setLiquid.models.size)
+        assertFalse(setLiquid.cardDescription.isNullOrBlank())
+        assertTrue(setLiquid.cardDescription!!.length < setLiquid.description.length)
+        assertEquals(setLiquid.cardDescription, setLiquid.cardSummary)
 
         val setGemma = c.curatedSets.first { it.id == "curated_gemma" }
         assertEquals("Gemma Suite", setGemma.title)
         assertEquals(4, setGemma.models.size)
+        assertFalse(setGemma.cardDescription.isNullOrBlank())
+        assertTrue(setGemma.cardDescription!!.length < setGemma.description.length)
+        assertEquals(setGemma.cardDescription, setGemma.cardSummary)
 
         val excludedFromSuites = setOf("ggml-tiny.en", "whisper-small-stt", "piper-en-us-lessac", "en_US-amy-medium", "qwen2.5-1.5b-instruct")
         c.curatedSets.forEach { suite ->
@@ -464,6 +472,12 @@ class ModelCatalogConfigTest {
                 val sets = it.getJSONArray("curated_sets")
                 sets.getJSONObject(0).remove("title")
             }.contains("curated_sets[0].title must be a non-blank string"),
+        )
+        assertTrue(
+            err {
+                val sets = it.getJSONArray("curated_sets")
+                sets.getJSONObject(0).put("card_description", "")
+            }.contains("curated_sets[0].card_description must be a non-blank string"),
         )
         assertTrue(
             err {

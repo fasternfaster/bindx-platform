@@ -948,7 +948,7 @@ fun ManagerDashboard(
                                                     }
                                                     .then(
                                                         if (maxCardHeightPx > 0) {
-                                                            Modifier.height(with(density) { maxCardHeightPx.toDp() })
+                                                            Modifier.heightIn(min = with(density) { maxCardHeightPx.toDp() })
                                                         } else {
                                                             Modifier
                                                         },

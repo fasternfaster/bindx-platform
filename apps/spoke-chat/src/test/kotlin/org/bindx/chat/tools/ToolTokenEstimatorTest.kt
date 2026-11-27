@@ -174,4 +174,32 @@ class ToolTokenEstimatorTest {
         assertEquals(2, ToolTokenEstimator.countEnabledSkills(skills, skillsMaster = true))
         assertEquals(0, ToolTokenEstimator.countEnabledSkills(skills, skillsMaster = false))
     }
+
+    @Test
+    fun effectiveModelCostAndCountRespectApiOnlyScopes() {
+        val settings = SpokeToolSettings(
+            master = true,
+            clock = true,
+            calculator = true,
+            webAccess = true,
+            webSearch = true,
+            apiOnlyKeys = setOf(SpokeTools.KEY_WEB_ACCESS, SpokeTools.prefKey(SpokeToolId.CALCULATOR)),
+        )
+        val localCount = ToolTokenEstimator.countEnabledTools(settings, emptyList(), emptyMap(), localModel = true)
+        val apiCount = ToolTokenEstimator.countEnabledTools(settings, emptyList(), emptyMap(), localModel = false)
+        assertTrue(apiCount > localCount)
+
+        val localCost = ToolTokenEstimator.totalEnabledToolsCost(settings, emptyList(), emptyMap(), localModel = true)
+        val apiCost = ToolTokenEstimator.totalEnabledToolsCost(settings, emptyList(), emptyMap(), localModel = false)
+        assertTrue(apiCost.tokens > localCost.tokens)
+
+        val webTools = listOf(SpokeTools.WEB_SEARCH)
+        assertEquals(
+            CostEstimate.ZERO,
+            ToolTokenEstimator.sectionEnabledCost(settings, webTools, requireWebAccess = true, localModel = true),
+        )
+        assertTrue(
+            ToolTokenEstimator.sectionEnabledCost(settings, webTools, requireWebAccess = true, localModel = false).tokens > 0,
+        )
+    }
 }

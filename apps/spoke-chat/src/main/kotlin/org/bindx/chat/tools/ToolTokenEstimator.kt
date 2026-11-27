@@ -113,11 +113,20 @@ internal object ToolTokenEstimator {
         return offeredToolCost(dynamic)
     }
 
-    fun mcpServerEnabledCost(server: McpServerConfig, state: McpServerState): CostEstimate {
+    fun mcpServerEnabledCost(
+        server: McpServerConfig,
+        state: McpServerState,
+        localModel: Boolean? = null,
+    ): CostEstimate {
         if (state.status != McpConnectionStatus.CONNECTED) return CostEstimate.ZERO
         var totalChars = 0
         for (tool in state.tools) {
-            if (tool.remoteName in server.enabledTools) {
+            val active = if (localModel != null) {
+                server.toolMode(tool.remoteName).isActive(localModel)
+            } else {
+                tool.remoteName in server.enabledTools
+            }
+            if (active) {
                 totalChars += mcpToolCost(server.name, tool).chars
             }
         }
@@ -130,16 +139,33 @@ internal object ToolTokenEstimator {
         includeDocuments: Boolean = false,
         requireWorkspace: Boolean = false,
         requireWebAccess: Boolean = false,
+        localModel: Boolean? = null,
     ): CostEstimate {
+        if (localModel != null && !SpokeTools.isMasterActive(settings, localModel)) return CostEstimate.ZERO
         if (requireWorkspace && settings.workspaceUri.isBlank()) return CostEstimate.ZERO
-        if (requireWebAccess && !settings.webAccess) return CostEstimate.ZERO
+        val webActive = if (localModel != null) {
+            SpokeTools.isWebAccessActive(settings, localModel)
+        } else {
+            settings.webAccess
+        }
+        if (requireWebAccess && !webActive) return CostEstimate.ZERO
         var totalChars = 0
         for (tool in sectionTools) {
-            if (SpokeTools.saved(settings, tool.id)) {
+            val active = if (localModel != null) {
+                SpokeTools.savedMode(settings, tool.id).isActive(localModel)
+            } else {
+                SpokeTools.saved(settings, tool.id)
+            }
+            if (active) {
                 totalChars += settingsToolCost(tool.id).chars
             }
         }
-        if (includeDocuments && settings.documents) {
+        val docsActive = if (localModel != null) {
+            SpokeTools.isDocumentsActive(settings, localModel)
+        } else {
+            settings.documents
+        }
+        if (includeDocuments && docsActive) {
             totalChars += documentsToolCost().chars
         }
         return CostEstimate.fromChars(totalChars)
@@ -149,22 +175,31 @@ internal object ToolTokenEstimator {
         settings: SpokeToolSettings,
         mcpServers: List<McpServerConfig>,
         mcpStates: Map<String, McpServerState>,
+        localModel: Boolean? = null,
     ): CostEstimate {
-        if (!settings.master) return CostEstimate.ZERO
+        val masterActive = if (localModel != null) SpokeTools.isMasterActive(settings, localModel) else settings.master
+        if (!masterActive) return CostEstimate.ZERO
         var totalChars = 0
         for (tool in SpokeTools.CATALOG) {
             if (!tool.inSettings || tool.documentReader) continue
-            if (SpokeTools.enabled(settings, tool.id)) {
+            val active = if (localModel != null) {
+                SpokeTools.enabledForModel(settings, tool.id, localModel)
+            } else {
+                SpokeTools.enabled(settings, tool.id)
+            }
+            if (active) {
                 totalChars += settingsToolCost(tool.id).chars
             }
         }
-        if (settings.documents) {
+        val docsActive = if (localModel != null) SpokeTools.isDocumentsActive(settings, localModel) else settings.documents
+        if (docsActive) {
             totalChars += documentsToolCost().chars
         }
+        val webActive = if (localModel != null) SpokeTools.isWebAccessActive(settings, localModel) else settings.webAccess
         for (server in mcpServers) {
-            if (!McpAddressPolicy.isAllowedNow(server.url, settings.webAccess)) continue
+            if (!McpAddressPolicy.isAllowedNow(server.url, webActive)) continue
             val state = mcpStates[server.id] ?: continue
-            totalChars += mcpServerEnabledCost(server, state).chars
+            totalChars += mcpServerEnabledCost(server, state, localModel).chars
         }
         return CostEstimate.fromChars(totalChars)
     }
@@ -208,17 +243,31 @@ internal object ToolTokenEstimator {
         settings: SpokeToolSettings,
         mcpServers: List<McpServerConfig>,
         mcpStates: Map<String, McpServerState>,
+        localModel: Boolean? = null,
     ): Int {
-        if (!settings.master) return 0
+        val masterActive = if (localModel != null) SpokeTools.isMasterActive(settings, localModel) else settings.master
+        if (!masterActive) return 0
         var count = SpokeTools.CATALOG.count {
-            it.inSettings && !it.documentReader && SpokeTools.enabled(settings, it.id)
+            it.inSettings && !it.documentReader && if (localModel != null) {
+                SpokeTools.enabledForModel(settings, it.id, localModel)
+            } else {
+                SpokeTools.enabled(settings, it.id)
+            }
         }
-        if (settings.documents) count++
+        val docsActive = if (localModel != null) SpokeTools.isDocumentsActive(settings, localModel) else settings.documents
+        if (docsActive) count++
+        val webActive = if (localModel != null) SpokeTools.isWebAccessActive(settings, localModel) else settings.webAccess
         for (server in mcpServers) {
-            if (!McpAddressPolicy.isAllowedNow(server.url, settings.webAccess)) continue
+            if (!McpAddressPolicy.isAllowedNow(server.url, webActive)) continue
             val state = mcpStates[server.id] ?: continue
             if (state.status != McpConnectionStatus.CONNECTED) continue
-            count += state.tools.count { it.remoteName in server.enabledTools }
+            count += state.tools.count {
+                if (localModel != null) {
+                    server.toolMode(it.remoteName).isActive(localModel)
+                } else {
+                    it.remoteName in server.enabledTools
+                }
+            }
         }
         return count
     }

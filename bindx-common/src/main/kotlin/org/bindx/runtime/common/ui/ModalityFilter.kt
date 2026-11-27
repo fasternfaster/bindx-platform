@@ -1,5 +1,7 @@
 package org.bindx.runtime.common.ui
 
+import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -29,6 +31,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -810,11 +814,53 @@ class ModalityListState(
  */
 fun lockedBarChips(available: List<ModalityFilter>, required: Set<ModalityFilter>): List<ModalityFilter> = ModalityFilter.entries.filter { it != ModalityFilter.ALL && (it in required || it in available) }
 
-@Composable
-fun rememberModalityListState(apiOnly: Boolean = false): ModalityListState =
-    rememberSaveable(apiOnly, saver = ModalityListState.Saver) {
-        ModalityListState(ModalityFilter.ALL, ModelSort.MODALITY, apiOnly = apiOnly)
+internal object ModelOriginCyclePrefs {
+    const val PREFS_NAME = "bindx_model_list_prefs"
+    private const val KEY_GENERAL = "origin_cycle"
+    private const val KEY_API_ONLY = "origin_cycle_api_only"
+
+    fun keyFor(apiOnly: Boolean): String = if (apiOnly) KEY_API_ONLY else KEY_GENERAL
+
+    fun normalize(raw: String?, apiOnly: Boolean): ModelOriginCycle {
+        val parsed = raw?.let { name -> runCatching { ModelOriginCycle.valueOf(name) }.getOrNull() }
+        return if (apiOnly) {
+            if (parsed == ModelOriginCycle.API_UP) ModelOriginCycle.API_UP else ModelOriginCycle.API
+        } else {
+            parsed ?: ModelOriginCycle.ALL
+        }
     }
+
+    fun read(prefs: SharedPreferences, apiOnly: Boolean): ModelOriginCycle =
+        normalize(runCatching { prefs.getString(keyFor(apiOnly), null) }.getOrNull(), apiOnly)
+
+    fun write(prefs: SharedPreferences, apiOnly: Boolean, cycle: ModelOriginCycle) {
+        runCatching { prefs.edit().putString(keyFor(apiOnly), cycle.name).apply() }
+    }
+}
+
+@Composable
+fun rememberModalityListState(apiOnly: Boolean = false): ModalityListState {
+    val context = LocalContext.current
+    val prefs = remember(context) {
+        runCatching {
+            context.getSharedPreferences(ModelOriginCyclePrefs.PREFS_NAME, Context.MODE_PRIVATE)
+        }.getOrNull()
+    }
+    val state = rememberSaveable(apiOnly, saver = ModalityListState.Saver) {
+        val initialOrigin = prefs?.let { ModelOriginCyclePrefs.read(it, apiOnly) }
+            ?: if (apiOnly) ModelOriginCycle.API else ModelOriginCycle.ALL
+        ModalityListState(
+            filter = ModalityFilter.ALL,
+            sort = ModelSort.MODALITY,
+            apiOnly = apiOnly,
+            origin = initialOrigin,
+        )
+    }
+    LaunchedEffect(state.origin, prefs, apiOnly) {
+        prefs?.let { ModelOriginCyclePrefs.write(it, apiOnly, state.origin) }
+    }
+    return state
+}
 
 /**
  * Hierarchical filter & sort bar shared across BindX Service, Model Manager, and Spoke Chat (`AST-05.3`).

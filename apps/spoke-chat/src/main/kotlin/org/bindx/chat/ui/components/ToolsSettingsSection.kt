@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import org.bindx.chat.tools.ApiScopeToggle
+import org.bindx.chat.tools.CostEstimate
 import org.bindx.chat.tools.PictureAvailability
 import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
@@ -75,7 +76,71 @@ import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolTokenEstimator
 import org.bindx.chat.tools.mcp.McpServerConfig
 import org.bindx.chat.tools.mcp.McpServerState
+import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
+
+internal enum class EffectiveToolState {
+    ACTIVE,
+    INACTIVE_OFF,
+    INACTIVE_API_ONLY,
+    INACTIVE_GATED,
+}
+
+internal fun resolveEffectiveToolState(
+    mode: ApiScopeToggle,
+    localModel: Boolean,
+    gateActive: Boolean = true,
+    toolsSupported: Boolean = true,
+): EffectiveToolState = when {
+    mode == ApiScopeToggle.OFF -> EffectiveToolState.INACTIVE_OFF
+    mode == ApiScopeToggle.API && localModel -> EffectiveToolState.INACTIVE_API_ONLY
+    !toolsSupported || !gateActive -> EffectiveToolState.INACTIVE_GATED
+    else -> EffectiveToolState.ACTIVE
+}
+
+@Composable
+internal fun EffectiveStateBadge(state: EffectiveToolState) {
+    val (label, bg, border, tint) = when (state) {
+        EffectiveToolState.ACTIVE -> listOf(
+            "ON",
+            Color(0xFF163322),
+            Color(0xFF2E7D32),
+            Color(0xFF81C784),
+        )
+        EffectiveToolState.INACTIVE_API_ONLY -> listOf(
+            "API only",
+            Color(0xFF2B2416),
+            Color(0xFF6D5422),
+            Color(0xFFFFB74D),
+        )
+        EffectiveToolState.INACTIVE_OFF -> listOf(
+            "OFF",
+            Color(0xFF22262C),
+            Color(0xFF3A4048),
+            Color(0xFF9E9E9E),
+        )
+        EffectiveToolState.INACTIVE_GATED -> listOf(
+            "OFF",
+            Color(0xFF22262C),
+            Color(0xFF4A4030),
+            Color(0xFFB0A080),
+        )
+    }
+    Surface(
+        color = bg as Color,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, border as Color),
+    ) {
+        Text(
+            text = label as String,
+            color = tint as Color,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+    }
+}
 
 /**
  * Tools block in Chat & Model Settings. Each tool is a name, an info icon, and a switch.
@@ -93,6 +158,7 @@ internal fun ToolsSettingsSection(
     onChooseWorkspace: () -> Unit,
     onClearWorkspace: () -> Unit,
     modelLoaded: Boolean = false,
+    activeModelName: String? = null,
     contextTokens: Int = 0,
     localModel: Boolean = false,
     factsInPrompt: Boolean = false,
@@ -185,13 +251,97 @@ internal fun ToolsSettingsSection(
 
     val allExpanded = generalExpanded && memoryExpanded && visionExpanded && workspaceExpanded && webAccessExpanded
 
-    val totalToolsCost = remember(settings, mcpServers, mcpStates) {
-        ToolTokenEstimator.totalEnabledToolsCost(settings, mcpServers, mcpStates)
+    var showEffective by rememberSaveable { mutableStateOf(false) }
+    val effectiveActive = showEffective && modelLoaded
+    val effectiveLocalModel: Boolean? = if (effectiveActive) localModel else null
+    val masterEffective = !effectiveActive || (toolsSupported && SpokeTools.isMasterActive(settings, localModel))
+    val webAccessEffective = if (effectiveActive) {
+        masterEffective && SpokeTools.isWebAccessActive(settings, localModel)
+    } else {
+        settings.webAccess
+    }
+
+    val totalToolsCost = remember(settings, mcpServers, mcpStates, effectiveLocalModel, toolsSupported) {
+        if (effectiveActive && !toolsSupported) {
+            CostEstimate.ZERO
+        } else {
+            ToolTokenEstimator.totalEnabledToolsCost(settings, mcpServers, mcpStates, effectiveLocalModel)
+        }
     }
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        if (!isSearching) {
+            Surface(
+                color = Color(0xFF181B20),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, Color(0xFF2B3038)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (modelLoaded) {
+                            Surface(
+                                color = if (localModel) Color(0xFF163322) else Color(0xFF16384A),
+                                shape = RoundedCornerShape(6.dp),
+                            ) {
+                                Text(
+                                    text = if (localModel) "LOCAL" else "API",
+                                    color = if (localModel) Color(0xFF81C784) else Color(0xFF64B5F6),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                            Text(
+                                text = activeModelName?.takeIf { it.isNotBlank() }
+                                    ?: if (localModel) "Local model" else "Web API model",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else {
+                            Text(
+                                text = "No model loaded",
+                                color = Color(0xFF9E9E9E),
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "Effective",
+                            color = if (modelLoaded) Color(0xFFB0BEC5) else Color(0xFF757575),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        CompactSwitch(
+                            checked = showEffective,
+                            onCheckedChange = { showEffective = it },
+                            enabled = modelLoaded,
+                        )
+                    }
+                }
+            }
+        }
         if (!isSearching || matches.master) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -214,17 +364,28 @@ internal fun ToolsSettingsSection(
                     )
                     Text(
                         text = ToolTokenEstimator.formatTokens(totalToolsCost.tokens),
-                        color = if (settings.master && totalToolsCost.tokens > 0) Color(0xFF90CAF9) else Color(0xFF9E9E9E),
+                        color = if (masterEffective && totalToolsCost.tokens > 0) Color(0xFF90CAF9) else Color(0xFF9E9E9E),
                         fontSize = 11.sp,
                         maxLines = 1,
                     )
                 }
-                ApiScopeSwitch(
-                    value = SpokeTools.masterMode(settings),
-                    onValueChange = { onSettingsChange(SpokeTools.withMasterMode(settings, it)) },
-                    showThreeState = hasWebApiEndpoints,
-                    enabled = toolsSupported,
-                )
+                if (effectiveActive) {
+                    EffectiveStateBadge(
+                        resolveEffectiveToolState(
+                            mode = SpokeTools.masterMode(settings),
+                            localModel = localModel,
+                            gateActive = true,
+                            toolsSupported = toolsSupported,
+                        ),
+                    )
+                } else {
+                    ApiScopeSwitch(
+                        value = SpokeTools.masterMode(settings),
+                        onValueChange = { onSettingsChange(SpokeTools.withMasterMode(settings, it)) },
+                        showThreeState = hasWebApiEndpoints,
+                        enabled = toolsSupported,
+                    )
+                }
             }
         }
         if (!toolsSupported && (!isSearching || matches.any)) {
@@ -295,9 +456,23 @@ internal fun ToolsSettingsSection(
         val shownGeneralTools = if (isSearching) matches.generalTools else generalTools
         val showDocuments = !isSearching || matches.documents
         if (!isSearching || matches.generalAny) {
-            val generalOnCount = generalTools.count { SpokeTools.enabled(settings, it.id) } + if (settings.documents) 1 else 0
-            val generalCost = remember(settings, generalTools) {
-                ToolTokenEstimator.sectionEnabledCost(settings, generalTools, includeDocuments = true)
+            val generalOnCount = if (effectiveActive) {
+                generalTools.count { masterEffective && SpokeTools.enabledForModel(settings, it.id, localModel) } +
+                    if (masterEffective && SpokeTools.isDocumentsActive(settings, localModel)) 1 else 0
+            } else {
+                generalTools.count { SpokeTools.enabled(settings, it.id) } + if (settings.documents) 1 else 0
+            }
+            val generalCost = remember(settings, generalTools, effectiveLocalModel, toolsSupported) {
+                if (effectiveActive && !toolsSupported) {
+                    CostEstimate.ZERO
+                } else {
+                    ToolTokenEstimator.sectionEnabledCost(
+                        settings,
+                        generalTools,
+                        includeDocuments = true,
+                        localModel = effectiveLocalModel,
+                    )
+                }
             }
             CollapsibleSettingsSection(
                 title = "General",
@@ -330,6 +505,8 @@ internal fun ToolsSettingsSection(
                         pictures = pictures,
                         documentsInChat = documentsInChat,
                         searchCaption = if (isSearching) SettingsSearch.toolSearchCaption(tool) else null,
+                        effectiveActive = effectiveActive,
+                        effectiveGateActive = masterEffective,
                         onModeChange = { mode ->
                             onSettingsChange(SpokeTools.withMode(settings, tool.id, mode))
                             if (mode.isEnabled() && tool.id == SpokeToolId.GET_LOCATION) {
@@ -356,6 +533,8 @@ internal fun ToolsSettingsSection(
                             pictures = pictures,
                             documentsInChat = documentsInChat,
                             searchCaption = if (isSearching) SettingsSearch.documentsSearchCaption() else null,
+                            effectiveActive = effectiveActive,
+                            effectiveGateActive = masterEffective,
                             onSettingsChange = onSettingsChange,
                             onShowInfo = showInfo,
                         )
@@ -373,6 +552,8 @@ internal fun ToolsSettingsSection(
                         pictures = pictures,
                         documentsInChat = documentsInChat,
                         searchCaption = if (isSearching) SettingsSearch.documentsSearchCaption() else null,
+                        effectiveActive = effectiveActive,
+                        effectiveGateActive = masterEffective,
                         onSettingsChange = onSettingsChange,
                         onShowInfo = showInfo,
                     )
@@ -382,9 +563,17 @@ internal fun ToolsSettingsSection(
 
         val shownMemoryTools = if (isSearching) matches.memoryTools else memoryTools
         if (!isSearching || matches.memoryAny) {
-            val memoryOnCount = memoryTools.count { SpokeTools.enabled(settings, it.id) }
-            val memoryCost = remember(settings, memoryTools) {
-                ToolTokenEstimator.sectionEnabledCost(settings, memoryTools)
+            val memoryOnCount = if (effectiveActive) {
+                memoryTools.count { masterEffective && SpokeTools.enabledForModel(settings, it.id, localModel) }
+            } else {
+                memoryTools.count { SpokeTools.enabled(settings, it.id) }
+            }
+            val memoryCost = remember(settings, memoryTools, effectiveLocalModel, toolsSupported) {
+                if (effectiveActive && !toolsSupported) {
+                    CostEstimate.ZERO
+                } else {
+                    ToolTokenEstimator.sectionEnabledCost(settings, memoryTools, localModel = effectiveLocalModel)
+                }
             }
             CollapsibleSettingsSection(
                 title = "Memory",
@@ -416,6 +605,8 @@ internal fun ToolsSettingsSection(
                         pictures = pictures,
                         documentsInChat = documentsInChat,
                         searchCaption = if (isSearching) SettingsSearch.toolSearchCaption(tool) else null,
+                        effectiveActive = effectiveActive,
+                        effectiveGateActive = masterEffective,
                         onModeChange = { mode ->
                             onSettingsChange(SpokeTools.withMode(settings, tool.id, mode))
                         },
@@ -428,9 +619,17 @@ internal fun ToolsSettingsSection(
 
         val shownVisionTools = if (isSearching) matches.visionTools else visionTools
         if (!isSearching || matches.visionAny) {
-            val visionOnCount = visionTools.count { SpokeTools.enabled(settings, it.id) }
-            val visionCost = remember(settings, visionTools) {
-                ToolTokenEstimator.sectionEnabledCost(settings, visionTools)
+            val visionOnCount = if (effectiveActive) {
+                visionTools.count { masterEffective && SpokeTools.enabledForModel(settings, it.id, localModel) }
+            } else {
+                visionTools.count { SpokeTools.enabled(settings, it.id) }
+            }
+            val visionCost = remember(settings, visionTools, effectiveLocalModel, toolsSupported) {
+                if (effectiveActive && !toolsSupported) {
+                    CostEstimate.ZERO
+                } else {
+                    ToolTokenEstimator.sectionEnabledCost(settings, visionTools, localModel = effectiveLocalModel)
+                }
             }
             CollapsibleSettingsSection(
                 title = "Vision",
@@ -468,6 +667,8 @@ internal fun ToolsSettingsSection(
                         pictures = pictures,
                         documentsInChat = documentsInChat,
                         searchCaption = if (isSearching) SettingsSearch.toolSearchCaption(tool) else null,
+                        effectiveActive = effectiveActive,
+                        effectiveGateActive = masterEffective,
                         onModeChange = { mode ->
                             onSettingsChange(SpokeTools.withMode(settings, tool.id, mode))
                         },
@@ -480,14 +681,27 @@ internal fun ToolsSettingsSection(
         val shownWorkspaceTools = if (isSearching) matches.workspaceTools else workspaceTools
         val showWorkspaceFolder = !isSearching || matches.workspaceFolder
         if (!isSearching || matches.workspaceAny) {
-            val workspaceOnCount = workspaceTools.count { SpokeTools.saved(settings, it.id) }
+            val workspaceOnCount = if (effectiveActive) {
+                workspaceTools.count { masterEffective && SpokeTools.enabledForModel(settings, it.id, localModel) }
+            } else {
+                workspaceTools.count { SpokeTools.saved(settings, it.id) }
+            }
             val workspaceSummary = if (settings.workspaceUri.isBlank()) {
                 "No folder"
             } else {
                 "$workspaceOnCount/${workspaceTools.size} on"
             }
-            val workspaceCost = remember(settings, workspaceTools) {
-                ToolTokenEstimator.sectionEnabledCost(settings, workspaceTools, requireWorkspace = true)
+            val workspaceCost = remember(settings, workspaceTools, effectiveLocalModel, toolsSupported) {
+                if (effectiveActive && !toolsSupported) {
+                    CostEstimate.ZERO
+                } else {
+                    ToolTokenEstimator.sectionEnabledCost(
+                        settings,
+                        workspaceTools,
+                        requireWorkspace = true,
+                        localModel = effectiveLocalModel,
+                    )
+                }
             }
             CollapsibleSettingsSection(
                 title = "Workspace",
@@ -528,6 +742,8 @@ internal fun ToolsSettingsSection(
                         pictures = pictures,
                         documentsInChat = documentsInChat,
                         searchCaption = if (isSearching) SettingsSearch.toolSearchCaption(tool) else null,
+                        effectiveActive = effectiveActive,
+                        effectiveGateActive = masterEffective && settings.workspaceUri.isNotBlank(),
                         onModeChange = { onSettingsChange(SpokeTools.withMode(settings, tool.id, it)) },
                         onShowInfo = showInfo,
                     )
@@ -538,10 +754,34 @@ internal fun ToolsSettingsSection(
         val shownWebTools = if (isSearching) matches.webTools else webTools
         val showWebAccessGate = !isSearching || matches.webAccessGate
         if (!isSearching || matches.webAny) {
-            val webOnCount = webTools.count { SpokeTools.saved(settings, it.id) }
-            val webSummary = if (!settings.webAccess) "Off" else "$webOnCount/${webTools.size} on"
-            val webCost = remember(settings, webTools) {
-                ToolTokenEstimator.sectionEnabledCost(settings, webTools, requireWebAccess = true)
+            val webOnCount = if (effectiveActive) {
+                webTools.count { masterEffective && SpokeTools.enabledForModel(settings, it.id, localModel) }
+            } else {
+                webTools.count { SpokeTools.saved(settings, it.id) }
+            }
+            val webSummary = if (effectiveActive) {
+                when {
+                    !masterEffective -> "Off"
+                    SpokeTools.webAccessMode(settings) == ApiScopeToggle.API && localModel -> "API only"
+                    !webAccessEffective -> "Off"
+                    else -> "$webOnCount/${webTools.size} on"
+                }
+            } else if (!settings.webAccess) {
+                "Off"
+            } else {
+                "$webOnCount/${webTools.size} on"
+            }
+            val webCost = remember(settings, webTools, effectiveLocalModel, toolsSupported) {
+                if (effectiveActive && !toolsSupported) {
+                    CostEstimate.ZERO
+                } else {
+                    ToolTokenEstimator.sectionEnabledCost(
+                        settings,
+                        webTools,
+                        requireWebAccess = true,
+                        localModel = effectiveLocalModel,
+                    )
+                }
             }
             CollapsibleSettingsSection(
                 title = "Web Access",
@@ -562,6 +802,16 @@ internal fun ToolsSettingsSection(
                         mode = SpokeTools.webAccessMode(settings),
                         showThreeState = hasWebApiEndpoints,
                         enabled = toolsSupported,
+                        effectiveState = if (effectiveActive) {
+                            resolveEffectiveToolState(
+                                mode = SpokeTools.webAccessMode(settings),
+                                localModel = localModel,
+                                gateActive = masterEffective,
+                                toolsSupported = toolsSupported,
+                            )
+                        } else {
+                            null
+                        },
                         onModeChange = { want ->
                             if (!want.isEnabled()) {
                                 onSettingsChange(SpokeTools.withWebAccessMode(settings, ApiScopeToggle.OFF))
@@ -590,6 +840,8 @@ internal fun ToolsSettingsSection(
                         pictures = pictures,
                         documentsInChat = documentsInChat,
                         searchCaption = if (isSearching) SettingsSearch.toolSearchCaption(tool) else null,
+                        effectiveActive = effectiveActive,
+                        effectiveGateActive = webAccessEffective,
                         onModeChange = { onSettingsChange(SpokeTools.withMode(settings, tool.id, it)) },
                         onShowInfo = showInfo,
                     )
@@ -601,7 +853,7 @@ internal fun ToolsSettingsSection(
             McpSettingsSection(
                 servers = mcpServers,
                 states = mcpStates,
-                webAccess = settings.webAccess,
+                webAccess = webAccessEffective,
                 toolsSupported = toolsSupported,
                 hasWebApiEndpoints = hasWebApiEndpoints,
                 onAddServer = onAddMcpServer,
@@ -615,6 +867,8 @@ internal fun ToolsSettingsSection(
                 onToggleAllToolsMode = onToggleAllMcpToolsMode,
                 searchQuery = trimmedQuery,
                 showTopDivider = !isSearching || matches.hasBuiltInMatches,
+                effectiveLocalModel = effectiveLocalModel,
+                masterEffective = masterEffective,
             )
         }
     }
@@ -714,6 +968,8 @@ private fun CatalogToolRow(
     pictures: PictureAvailability,
     documentsInChat: Boolean,
     searchCaption: String? = null,
+    effectiveActive: Boolean = false,
+    effectiveGateActive: Boolean = true,
     onModeChange: (ApiScopeToggle) -> Unit,
     onShowInfo: (String, String, String?) -> Unit,
     onEditFacts: (() -> Unit)? = null,
@@ -737,6 +993,16 @@ private fun CatalogToolRow(
         indent = indent,
         contextMark = contextMarkLabel(delivery),
         searchCaption = searchCaption,
+        effectiveState = if (effectiveActive) {
+            resolveEffectiveToolState(
+                mode = mode,
+                localModel = localModel,
+                gateActive = effectiveGateActive,
+                toolsSupported = toolsSupported,
+            )
+        } else {
+            null
+        },
         onModeChange = onModeChange,
         onInfo = {
             onShowInfo(
@@ -761,6 +1027,8 @@ private fun DocumentsCatalogRow(
     pictures: PictureAvailability,
     documentsInChat: Boolean,
     searchCaption: String? = null,
+    effectiveActive: Boolean = false,
+    effectiveGateActive: Boolean = true,
     onSettingsChange: (SpokeToolSettings) -> Unit,
     onShowInfo: (String, String, String?) -> Unit,
 ) {
@@ -776,12 +1044,23 @@ private fun DocumentsCatalogRow(
         pictures,
         documentsInChat,
     )
+    val documentsMode = SpokeTools.documentsMode(settings)
     DocumentsRow(
-        mode = SpokeTools.documentsMode(settings),
+        mode = documentsMode,
         showThreeState = hasWebApiEndpoints,
         enabled = toolsSupported,
         contextMark = contextMarkLabel(documentDelivery),
         searchCaption = searchCaption,
+        effectiveState = if (effectiveActive) {
+            resolveEffectiveToolState(
+                mode = documentsMode,
+                localModel = localModel,
+                gateActive = effectiveGateActive,
+                toolsSupported = toolsSupported,
+            )
+        } else {
+            null
+        },
         onModeChange = { onSettingsChange(SpokeTools.withDocumentsMode(settings, it)) },
         onInfo = {
             val body = if (documentDelivery == null) {
@@ -896,6 +1175,7 @@ private fun WebAccessRow(
     mode: ApiScopeToggle,
     showThreeState: Boolean,
     enabled: Boolean,
+    effectiveState: EffectiveToolState? = null,
     onModeChange: (ApiScopeToggle) -> Unit,
     onInfo: () -> Unit,
 ) {
@@ -905,12 +1185,16 @@ private fun WebAccessRow(
     ) {
         InfoLabel("Web access", "About web access", onInfo)
         Spacer(modifier = Modifier.weight(1f))
-        ApiScopeSwitch(
-            value = mode,
-            onValueChange = onModeChange,
-            showThreeState = showThreeState,
-            enabled = enabled,
-        )
+        if (effectiveState != null) {
+            EffectiveStateBadge(effectiveState)
+        } else {
+            ApiScopeSwitch(
+                value = mode,
+                onValueChange = onModeChange,
+                showThreeState = showThreeState,
+                enabled = enabled,
+            )
+        }
     }
 }
 
@@ -957,6 +1241,7 @@ private fun DocumentsRow(
     onInfo: () -> Unit,
     contextMark: String? = null,
     searchCaption: String? = null,
+    effectiveState: EffectiveToolState? = null,
 ) {
     val costText = remember { ToolTokenEstimator.formatTokens(ToolTokenEstimator.documentsToolCost().tokens) }
     Row(
@@ -998,12 +1283,16 @@ private fun DocumentsRow(
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 6.dp),
         )
-        ApiScopeSwitch(
-            value = mode,
-            onValueChange = onModeChange,
-            showThreeState = showThreeState,
-            enabled = enabled,
-        )
+        if (effectiveState != null) {
+            EffectiveStateBadge(effectiveState)
+        } else {
+            ApiScopeSwitch(
+                value = mode,
+                onValueChange = onModeChange,
+                showThreeState = showThreeState,
+                enabled = enabled,
+            )
+        }
     }
 }
 
@@ -1021,6 +1310,7 @@ private fun ToolRow(
     indent: Boolean = false,
     contextMark: String? = null,
     searchCaption: String? = null,
+    effectiveState: EffectiveToolState? = null,
     onEditFacts: (() -> Unit)? = null,
 ) {
     val costText = remember(tool.id) {
@@ -1077,12 +1367,16 @@ private fun ToolRow(
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 6.dp),
         )
-        ApiScopeSwitch(
-            value = mode,
-            onValueChange = onModeChange,
-            showThreeState = showThreeState,
-            enabled = enabled,
-        )
+        if (effectiveState != null) {
+            EffectiveStateBadge(effectiveState)
+        } else {
+            ApiScopeSwitch(
+                value = mode,
+                onValueChange = onModeChange,
+                showThreeState = showThreeState,
+                enabled = enabled,
+            )
+        }
     }
 }
 

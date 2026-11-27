@@ -56,6 +56,7 @@
       "id": "curated_liquidai",
       "title": "Liquid AI Suite",
       "badge": "LIQUID AI SUITE",
+      "card_description": "Liquid Foundation Models (LFM3) for omni multimodal, vision-language, reasoning, and speech.",
       "description": "Liquid Foundation Models (LFM3) for omni multimodal, vision-language, reasoning, and speech. Downloading all four overlaps in capabilities—pick the ones you need: Omni skips reasoning for fast all-in-one multimodal + tool calling, while Audio, VL, and 1.7B support reasoning and tools.",
       "model_ids": [
         "LFM3-Omni-2B-Q4_K_M",
@@ -73,6 +74,7 @@
       "id": "curated_gemma",
       "title": "Gemma Suite",
       "badge": "GEMMA SUITE",
+      "card_description": "Google Gemma 4 E2B and E4B multimodal models in both LiteRT-LM and GGUF formats.",
       "description": "Google Gemma 4 E2B and E4B multimodal models in both LiteRT-LM and GGUF formats. You don't need every build—LiteRT-LM targets mobile GPU/NPU while GGUF runs via llama.cpp, and E2B trades size for E4B quality.",
       "model_ids": [
         "gemma-4-E2B-it",

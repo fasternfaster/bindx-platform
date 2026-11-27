@@ -135,4 +135,20 @@ class OriginCycleTest {
         assertEquals(ModelOriginCycle.API, state.origin)
         assertFalse(state.isOriginNarrowed())
     }
+
+    @Test
+    fun originCyclePrefsNormalizeAndSeparateKeys() {
+        assertFalse(ModelOriginCyclePrefs.keyFor(false) == ModelOriginCyclePrefs.keyFor(true))
+
+        assertEquals(ModelOriginCycle.ALL, ModelOriginCyclePrefs.normalize(null, apiOnly = false))
+        assertEquals(ModelOriginCycle.ALL, ModelOriginCyclePrefs.normalize("INVALID", apiOnly = false))
+        assertEquals(ModelOriginCycle.LOCAL, ModelOriginCyclePrefs.normalize("LOCAL", apiOnly = false))
+        assertEquals(ModelOriginCycle.API, ModelOriginCyclePrefs.normalize("API", apiOnly = false))
+        assertEquals(ModelOriginCycle.API_UP, ModelOriginCyclePrefs.normalize("API_UP", apiOnly = false))
+
+        assertEquals(ModelOriginCycle.API, ModelOriginCyclePrefs.normalize(null, apiOnly = true))
+        assertEquals(ModelOriginCycle.API, ModelOriginCyclePrefs.normalize("LOCAL", apiOnly = true))
+        assertEquals(ModelOriginCycle.API, ModelOriginCyclePrefs.normalize("ALL", apiOnly = true))
+        assertEquals(ModelOriginCycle.API_UP, ModelOriginCyclePrefs.normalize("API_UP", apiOnly = true))
+    }
 }
