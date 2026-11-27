@@ -174,8 +174,8 @@ class DocumentToolsTest {
             val section = DocumentText.section(DocumentText.linesOf(text), 1, DocumentText.SECTION_LINES, 4_000)
             assertTrue(section.text.contains("# Page 1"))
             assertTrue(section.text.contains("Hello"))
-            assertFalse(section.text.contains("# Page 2"))
-            assertFalse(section.text.contains("Notes"))
+            assertTrue(section.text.contains("# Page 2"))
+            assertTrue(section.text.contains("Notes"))
             val attachment = AttachmentItem(
                 name = "notes.pdf",
                 mimeType = DocumentKind.PDF.mime,
@@ -205,7 +205,7 @@ class DocumentToolsTest {
                 documents = store,
             )
             assertTrue(indexed.contains("Hello"))
-            assertFalse(indexed.contains("Notes"))
+            assertTrue(indexed.contains("Notes"))
             assertEquals("summarize", user.text)
         } finally {
             root.deleteRecursively()
@@ -250,7 +250,7 @@ class DocumentToolsTest {
     }
 
     @Test
-    fun aScanHeadingStillEndsBeforeTheNextPage() {
+    fun aScanFirstPageContinuesIntoTheNextPageText() {
         val root = Files.createTempDirectory("pdf-scan-section").toFile()
         try {
             val store = DocumentStore(root)
@@ -261,8 +261,9 @@ class DocumentToolsTest {
             assertFalse(text.contains("# Page 2 (scan)"))
             assertTrue(text.contains("Hello"))
             val section = DocumentText.section(DocumentText.linesOf(text), 1, DocumentText.SECTION_LINES, 4_000)
-            assertEquals("# Page 1 (scan)", section.text)
-            assertFalse(section.text.contains("Hello"))
+            assertTrue(section.text.contains("# Page 1 (scan)"))
+            assertTrue(section.text.contains("# Page 2"))
+            assertTrue(section.text.contains("Hello"))
         } finally {
             root.deleteRecursively()
         }
@@ -343,7 +344,11 @@ class DocumentToolsTest {
             "",
             documents = library,
         )
-        assertTrue(prompt.contains("[doc-1 — notes.md, 4 lines]"))
+        assertTrue(
+            prompt.contains(
+                "[doc-1 — notes.md, lines 1–2 of 4 | call read_document_chunk(doc_id=\"doc-1\", offset=3) or search_document(doc_id=\"doc-1\", query=\"...\") for more]",
+            ),
+        )
         assertTrue(prompt.contains("FIRST_BODY"))
         assertFalse(prompt.contains("SECRET_REST"))
         assertTrue(prompt.contains("please summarize"))
@@ -381,7 +386,9 @@ class DocumentToolsTest {
             "",
             documents = library,
         )
-        assertTrue(prompt.contains("[doc-1 — notes.md, 4 lines]"))
+        val expectedHint =
+            "[doc-1 — notes.md, 4 lines | call read_document_chunk(doc_id=\"doc-1\") or search_document(doc_id=\"doc-1\", query=\"...\") to read]"
+        assertTrue(prompt.contains(expectedHint))
         assertFalse(prompt.contains("FIRST_BODY"))
         assertFalse(prompt.contains("SECRET_REST"))
         assertTrue(prompt.contains("and the rest?"))
@@ -390,7 +397,7 @@ class DocumentToolsTest {
         val messages = JSONArray(
             ChatToolTranscript.messagesJson(tree, reply.id, "and the rest?", "", documents = library),
         )
-        assertTrue(messages.getJSONObject(0).getString("content").contains("[doc-1 — notes.md, 4 lines]"))
+        assertTrue(messages.getJSONObject(0).getString("content").contains(expectedHint))
         assertFalse(messages.getJSONObject(0).getString("content").contains("FIRST_BODY"))
         assertFalse(messages.getJSONObject(2).getString("content").contains("FIRST_BODY"))
     }
@@ -490,7 +497,11 @@ class DocumentToolsTest {
             documents = library,
         )
         assertTrue(prompt.contains("[doc-a — a.txt, 1 line]"))
-        assertTrue(prompt.contains("[doc-b — b.txt, 1 line]"))
+        assertTrue(
+            prompt.contains(
+                "[doc-b — b.txt, lines 1–1 of 1 | truncated — call search_document(doc_id=\"doc-b\", query=\"...\") to search]",
+            ),
+        )
         assertEquals(3_000, prompt.count { it == 'A' })
         assertEquals(1_000, prompt.count { it == 'B' })
         assertFalse(prompt.contains("B".repeat(1_001)))
@@ -541,7 +552,7 @@ class DocumentToolsTest {
         assertFalse(whole.error)
         assertEquals("[$id — lines 1–3 of 3]\nalpha\nbeta\ngamma", whole.text)
         val page = read(id, text, """{"doc_id":"$id","offset":2,"limit":1}""")
-        assertEquals("[$id — lines 2–2 of 3]\nbeta", page.text)
+        assertEquals("[$id — lines 2–2 of 3 | call read_document_chunk(doc_id=\"$id\", offset=3) to continue]\nbeta", page.text)
         val numbered = read(id, text, """{"doc_id":"$id","offset_line":2,"max_lines":1}""")
         assertEquals(page.text, numbered.text)
         val fromJsonNumber = DocumentTools.read(
@@ -549,11 +560,11 @@ class DocumentToolsTest {
             chat(id, text),
             0,
         )
-        assertEquals("[$id — lines 2–2 of 3]\nbeta", fromJsonNumber.text)
+        assertEquals("[$id — lines 2–2 of 3 | call read_document_chunk(doc_id=\"$id\", offset=3) to continue]\nbeta", fromJsonNumber.text)
 
         val headed = "# One\nkeep\n# Two\ndrop"
         val section = read(id, headed, """{"doc_id":"$id"}""")
-        assertEquals("[$id — lines 1–2 of 4]\n# One\nkeep", section.text)
+        assertEquals("[$id — lines 1–2 of 4 | call read_document_chunk(doc_id=\"$id\", offset=3) to continue]\n# One\nkeep", section.text)
         val explicit = read(id, headed, """{"doc_id":"$id","limit":10}""")
         assertEquals("[$id — lines 1–4 of 4]\n# One\nkeep\n# Two\ndrop", explicit.text)
 
@@ -571,7 +582,7 @@ class DocumentToolsTest {
         val short = List(100) { "a" }.joinToString("\n")
         val lines = read(id, short, """{"doc_id":"$id","limit":200}""")
         assertFalse(lines.error)
-        assertTrue(lines.text.startsWith("[$id — lines 1–80 of 100]"))
+        assertTrue(lines.text.startsWith("[$id — lines 1–80 of 100 | call read_document_chunk(doc_id=\"$id\", offset=81) to continue]"))
         assertEquals(List(80) { "a" }.joinToString("\n"), lines.text.substringAfter("\n"))
 
         val wide = List(40) { "x".repeat(100) }.joinToString("\n")
@@ -579,12 +590,12 @@ class DocumentToolsTest {
         val body = chars.text.substringAfter("\n")
         assertTrue(body.length <= DocumentText.READ_CHARS)
         assertEquals(1_918, body.length)
-        assertTrue(chars.text.startsWith("[$id — lines 1–19 of 40]"))
+        assertTrue(chars.text.startsWith("[$id — lines 1–19 of 40 | call read_document_chunk(doc_id=\"$id\", offset=20) to continue]"))
 
         val smallLines = read(id, short, """{"doc_id":"$id","limit":200}""", 8_192)
-        assertTrue(smallLines.text.startsWith("[$id — lines 1–40 of 100]"))
+        assertTrue(smallLines.text.startsWith("[$id — lines 1–40 of 100 | call read_document_chunk(doc_id=\"$id\", offset=41) to continue]"))
         val smallSection = read(id, short, """{"doc_id":"$id"}""", 8_192)
-        assertTrue(smallSection.text.startsWith("[$id — lines 1–20 of 100]"))
+        assertTrue(smallSection.text.startsWith("[$id — lines 1–20 of 100 | call read_document_chunk(doc_id=\"$id\", offset=21) to continue]"))
     }
 
     @Test
@@ -742,6 +753,100 @@ class DocumentToolsTest {
         )
         val pending = AttachmentItem(name = "b.txt", mimeType = "text/plain", docId = "wait")
         assertEquals(setOf("saved", "wait"), DocumentPrompt.idsIn(tree, listOf(pending)))
+        assertEquals(
+            mapOf("saved" to "a.txt", "wait" to "b.txt"),
+            DocumentPrompt.namesByIdIn(tree, listOf(pending)),
+        )
+    }
+
+    @Test
+    fun readFileRedirectsToReadDocumentChunkWhenFilenameMatchesAttachedDoc() {
+        val docs = ChatDocuments(
+            ids = setOf("doc-42"),
+            library = MapLibrary(mapOf("doc-42" to "# Page 1\nhello")),
+            namesById = mapOf("doc-42" to "report.pdf"),
+        )
+        val emptyWorkspace = object : WorkspaceEntry {
+            override val name = "root"
+            override val isDirectory = true
+            override fun children() = emptyList<WorkspaceEntry>()
+            override fun child(name: String): WorkspaceEntry? = null
+            override fun byteLength() = 0L
+            override fun readBytes(maxBytes: Int) = ByteArray(0)
+            override fun writeText(text: String) = false
+            override fun addFile(name: String): WorkspaceEntry? = null
+            override fun addDirectory(name: String): WorkspaceEntry? = null
+        }
+
+        val matched = SpokeToolRunner.run(
+            "read_file",
+            """{"path":"report.pdf"}""",
+            ToolTurnContext(workspace = emptyWorkspace, documents = docs),
+        )
+        assertTrue(matched.error)
+        assertTrue(matched.text.contains("That file is not in the workspace."))
+        assertTrue(matched.text.contains("\"report.pdf\" is an attached chat document"))
+        assertTrue(matched.text.contains("read_document_chunk(doc_id=\"doc-42\")"))
+
+        val prefixed = SpokeToolRunner.run(
+            "read_file",
+            """{"path":"./report.pdf"}""",
+            ToolTurnContext(workspace = emptyWorkspace, documents = docs),
+        )
+        assertTrue(prefixed.error)
+        assertTrue(prefixed.text.contains("read_document_chunk(doc_id=\"doc-42\")"))
+
+        val noWorkspace = SpokeToolRunner.run(
+            "read_file",
+            """{"path":"report.pdf"}""",
+            ToolTurnContext(workspace = null, documents = docs),
+        )
+        assertTrue(noWorkspace.error)
+        assertTrue(noWorkspace.text.contains(WorkspaceTools.NO_FOLDER))
+        assertTrue(noWorkspace.text.contains("read_document_chunk(doc_id=\"doc-42\")"))
+
+        val unrelated = SpokeToolRunner.run(
+            "read_file",
+            """{"path":"other.txt"}""",
+            ToolTurnContext(workspace = emptyWorkspace, documents = docs),
+        )
+        assertTrue(unrelated.error)
+        assertEquals("Error: That file is not in the workspace.", unrelated.text)
+    }
+
+    @Test
+    fun writeFromStreamAndStreamingReaderWorkWithoutScratchLeftovers() {
+        val root = Files.createTempDirectory("pdf-stream").toFile()
+        try {
+            val store = DocumentStore(root)
+            val lines = store.writeFromStream("doc-stream", DocumentKind.PDF, samplePdf().inputStream())
+            assertTrue(lines > 1)
+            assertFalse(File(root, "attachments/docs/doc-stream/tmp").exists())
+            assertEquals(lines, store.lineCount("doc-stream"))
+
+            val found = store.search("doc-stream", "Notes", 8)
+            assertTrue(found != null && found.hits.any { it.contains("Notes") })
+
+            val chunk = store.readLines("doc-stream", startLine = 2, maxLines = 2, maxChars = 2_000, stopAtHeading = false)
+            assertTrue(chunk != null && chunk.text.contains("Hello"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun pasteTextCapsOversizedDocumentsAtPasteCap() {
+        val root = Files.createTempDirectory("pdf-paste-cap").toFile()
+        try {
+            val store = DocumentStore(root)
+            val big = "A".repeat(DocumentText.PASTE_CAP + 500)
+            store.writeFromStream("doc-big", DocumentKind.TEXT, big.toByteArray(Charsets.UTF_8).inputStream())
+            val pasted = store.pasteText("doc-big").orEmpty()
+            assertTrue(pasted.length < big.length)
+            assertTrue(pasted.contains("Truncated at ${DocumentText.PASTE_CAP} characters"))
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     @Test

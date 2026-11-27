@@ -19,8 +19,10 @@ internal object DocumentText {
     const val SECTION_LINES = 40
     const val READ_LINES = 80
     const val READ_CHARS = 2_000
+    const val PASTE_CAP = 64 * 1024
 
     private val HEADING = Regex("""^#{1,6}\s+\S""")
+    private val PAGE_HEADING = Regex("""^#\s+Page\s+\d+(?:\s+\(scan\))?$""")
 
     /** TXT, MD, CSV, HTML, DOCX, and PDF. DOC and EPUB stay out of this cache. */
     fun kind(name: String, mime: String): DocumentKind? {
@@ -61,11 +63,41 @@ internal object DocumentText {
     }
 
     fun indexLine(docId: String, name: String, lineCount: Int, byteCount: Long = 0L): String {
-        val label = name.replace(Regex("""\s+"""), " ").trim().ifEmpty { "document" }
+        val label = cleanLabel(name)
         val noun = if (lineCount == 1) "line" else "lines"
         val size = if (byteCount > 0L) ", $byteCount bytes" else ""
         return "[$docId \u2014 $label, $lineCount $noun$size]"
     }
+
+    fun indexLineWithHint(docId: String, name: String, lineCount: Int, byteCount: Long = 0L): String {
+        if (lineCount < 1) return indexLine(docId, name, lineCount, byteCount)
+        val label = cleanLabel(name)
+        val noun = if (lineCount == 1) "line" else "lines"
+        val size = if (byteCount > 0L) ", $byteCount bytes" else ""
+        return "[$docId \u2014 $label, $lineCount $noun$size | call read_document_chunk(doc_id=\"$docId\") or search_document(doc_id=\"$docId\", query=\"...\") to read]"
+    }
+
+    fun previewHeader(
+        docId: String,
+        name: String,
+        end: Int,
+        total: Int,
+        byteCount: Long = 0L,
+        truncated: Boolean = false,
+    ): String {
+        if (end >= total && !truncated) return indexLine(docId, name, total, byteCount)
+        val label = cleanLabel(name)
+        val size = if (byteCount > 0L) ", $byteCount bytes" else ""
+        val tail = if (end < total) {
+            "call read_document_chunk(doc_id=\"$docId\", offset=${end + 1}) or search_document(doc_id=\"$docId\", query=\"...\") for more"
+        } else {
+            "truncated \u2014 call search_document(doc_id=\"$docId\", query=\"...\") to search"
+        }
+        return "[$docId \u2014 $label, lines 1\u2013$end of $total$size | $tail]"
+    }
+
+    private fun cleanLabel(name: String): String =
+        name.replace(Regex("""\s+"""), " ").trim().ifEmpty { "document" }
 
     /** Hits past the cap. [extra] is the number already counted and left out. */
     fun moreMatches(extra: Int): String {
@@ -86,15 +118,27 @@ internal object DocumentText {
         return take(lines, startLine, maxLines, maxChars, stopAtHeading = false)
     }
 
-    fun header(docId: String, start: Int, end: Int, total: Int, byteCount: Long = -1L): String {
+    fun header(
+        docId: String,
+        start: Int,
+        end: Int,
+        total: Int,
+        byteCount: Long = -1L,
+        continueHint: String? = null,
+    ): String {
         val size = if (byteCount > 0L) ", $byteCount bytes" else ""
-        return "[$docId \u2014 lines $start\u2013$end of $total$size]"
+        val tail = if (end < total && !continueHint.isNullOrBlank()) " | $continueHint" else ""
+        return "[$docId \u2014 lines $start\u2013$end of $total$size$tail]"
     }
 
     fun emptyHeader(docId: String): String = "[$docId \u2014 empty file]"
 
     /** Case-insensitive phrase search. Each hit is `line: snippet`. */
-    fun search(lines: List<String>, query: String, hitCap: Int): SearchResult {
+    fun search(lines: List<String>, query: String, hitCap: Int): SearchResult =
+        searchSequence(lines.asSequence(), query, hitCap)
+
+    /** Streaming case-insensitive phrase search over a line sequence. */
+    fun searchSequence(lines: Sequence<String>, query: String, hitCap: Int): SearchResult {
         val needle = query.lowercase()
         val hits = ArrayList<String>()
         var extra = 0
@@ -110,7 +154,13 @@ internal object DocumentText {
         return SearchResult(hits, extra)
     }
 
-    data class Page(val text: String, val start: Int, val end: Int)
+    fun clipPaste(text: String, maxChars: Int = PASTE_CAP): String {
+        if (text.length <= maxChars) return text
+        return text.take(maxChars).trimEnd() +
+            "\n\n[Truncated at $maxChars characters \u2014 enable Documents tools to search and read the full file.]"
+    }
+
+    data class Page(val text: String, val start: Int, val end: Int, val truncated: Boolean = false)
 
     data class SearchResult(val hits: List<String>, val extra: Int)
 
@@ -154,12 +204,33 @@ internal object DocumentText {
         if (lines.isEmpty() || maxLines < 1 || maxChars < 1) return Page("", startLine, startLine - 1)
         val start = startLine.coerceAtLeast(1)
         if (start > lines.size) return Page("", start, start - 1)
+        return takeSequence(lines.asSequence(), start, maxLines, maxChars, stopAtHeading)
+    }
+
+    /** Streaming line-range reader over a line sequence. */
+    fun takeSequence(
+        lines: Sequence<String>,
+        startLine: Int,
+        maxLines: Int,
+        maxChars: Int,
+        stopAtHeading: Boolean,
+    ): Page {
+        if (maxLines < 1 || maxChars < 1) return Page("", startLine, startLine - 1)
+        val start = startLine.coerceAtLeast(1)
+        val iterator = lines.iterator()
+        var index = 0
+        while (index < start - 1) {
+            if (!iterator.hasNext()) return Page("", start, start - 1)
+            iterator.next()
+            index++
+        }
+        if (!iterator.hasNext()) return Page("", start, start - 1)
         val body = StringBuilder()
-        var index = start - 1
         var taken = 0
         var fence = false
-        while (index < lines.size && taken < maxLines) {
-            val row = lines[index]
+        var truncated = false
+        while (iterator.hasNext() && taken < maxLines) {
+            val row = iterator.next()
             val opensFence = row.startsWith("```")
             if (stopAtHeading && taken > 0 && !fence && !opensFence && isHeading(row)) break
             if (opensFence) fence = !fence
@@ -170,6 +241,7 @@ internal object DocumentText {
                     body.append(row.take(room))
                     index++
                 }
+                truncated = true
                 break
             }
             if (body.isNotEmpty()) body.append('\n')
@@ -177,10 +249,11 @@ internal object DocumentText {
             index++
             taken++
         }
-        return Page(body.toString(), start, index)
+        return Page(body.toString(), start, index, truncated)
     }
 
-    private fun isHeading(line: String): Boolean = HEADING.containsMatchIn(line)
+    private fun isHeading(line: String): Boolean =
+        HEADING.containsMatchIn(line) && !PAGE_HEADING.matches(line)
 
     private fun snippet(line: String, at: Int, needleLength: Int): String {
         val width = 160

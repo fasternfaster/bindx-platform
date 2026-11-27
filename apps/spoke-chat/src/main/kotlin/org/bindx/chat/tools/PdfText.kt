@@ -1,5 +1,6 @@
 package org.bindx.chat.tools
 
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
@@ -7,6 +8,7 @@ import com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionURI
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
+import java.io.File
 
 /**
  * One PDF page becomes a heading, then its text, then one line per URI link.
@@ -22,6 +24,9 @@ internal object PdfText {
     /** Fewer characters than this, ignoring spaces, and the page heading says `(scan)`. */
     private const val SCAN_BODY_CHARS = 5
 
+    /** Main-memory ceiling for PDFBox before spilling to temp files. */
+    const val PDFBOX_MEMORY_CAP_BYTES = 8L * 1024L * 1024L
+
     fun extract(bytes: ByteArray): PdfDocument {
         PDDocument.load(bytes).use { document ->
             val count = document.numberOfPages
@@ -32,6 +37,35 @@ internal object PdfText {
             }
             val text = pages.joinToString("\n")
             return PdfDocument(text, DocumentText.linesOf(text).size)
+        }
+    }
+
+    /**
+     * Streams a PDF from [sourceFile] directly into [outputFile] one page at a time using
+     * disk-backed PDFBox memory so large PDFs do not exhaust heap. Returns the total line count.
+     */
+    fun extractToFile(sourceFile: File, outputFile: File, scratchDir: File? = null): Int {
+        val memory = MemoryUsageSetting.setupMixed(PDFBOX_MEMORY_CAP_BYTES)
+        if (scratchDir != null) {
+            scratchDir.mkdirs()
+            memory.setTempDir(scratchDir)
+        }
+        PDDocument.load(sourceFile, memory).use { document ->
+            val count = document.numberOfPages
+            if (count == 0) {
+                outputFile.writeText("", Charsets.UTF_8)
+                return 0
+            }
+            var totalLines = 0
+            outputFile.bufferedWriter(Charsets.UTF_8).use { writer ->
+                for (index in 0 until count) {
+                    if (index > 0) writer.write('\n'.code)
+                    val page = pageText(document, document.getPage(index), index + 1)
+                    writer.write(page)
+                    totalLines += DocumentText.linesOf(page).size
+                }
+            }
+            return totalLines
         }
     }
 

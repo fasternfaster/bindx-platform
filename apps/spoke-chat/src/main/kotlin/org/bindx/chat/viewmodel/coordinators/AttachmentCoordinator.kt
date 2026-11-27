@@ -24,7 +24,7 @@ class AttachmentCoordinator(
     private val pendingAttachments: SnapshotStateList<AttachmentItem>,
     private val filesDir: File = context.filesDir,
 ) {
-    fun handlePickedUri(uri: Uri) {
+    suspend fun handlePickedUri(uri: Uri) {
         val mime = try {
             context.contentResolver?.getType(uri).orEmpty()
         } catch (_: Exception) {
@@ -95,16 +95,18 @@ class AttachmentCoordinator(
         }
     }
 
-    fun handleDocumentUri(uri: Uri) {
+    suspend fun handleDocumentUri(uri: Uri) {
         try {
-            var fileName: String = "document.txt"
-            var fileSize: Long = 0L
-            context.contentResolver?.query(uri, null, null, null, null)?.use { cursor ->
-                val nameIdx: Int = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                val sizeIdx: Int = cursor.getColumnIndex(OpenableColumns.SIZE)
-                if (cursor.moveToFirst()) {
-                    if (nameIdx >= 0) fileName = cursor.getString(nameIdx)
-                    if (sizeIdx >= 0) fileSize = cursor.getLong(sizeIdx)
+            var fileName = "document.txt"
+            var fileSize = 0L
+            withContext(Dispatchers.IO) {
+                context.contentResolver?.query(uri, null, null, null, null)?.use { cursor ->
+                    val nameIdx: Int = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeIdx: Int = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (cursor.moveToFirst()) {
+                        if (nameIdx >= 0) fileName = cursor.getString(nameIdx)
+                        if (sizeIdx >= 0) fileSize = cursor.getLong(sizeIdx)
+                    }
                 }
             }
             val mime = try {
@@ -114,21 +116,22 @@ class AttachmentCoordinator(
             }
             val kind = DocumentText.kind(fileName, mime)
             if (kind != null) {
-                val bytes = context.contentResolver?.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
-                stageCachedDocument(fileName, kind, bytes, fileSize)
+                stageCachedDocumentFromUri(uri, fileName, kind, fileSize)
                 return
             }
             // Bounded read: a binary file has no line breaks, so a line read could pull the whole file into the prompt.
-            val head: ByteArray = context.contentResolver?.openInputStream(uri)?.use { stream ->
-                val buffer = ByteArray(MAX_TEXT_BYTES)
-                var filled = 0
-                while (filled < buffer.size) {
-                    val n = stream.read(buffer, filled, buffer.size - filled)
-                    if (n < 0) break
-                    filled += n
-                }
-                buffer.copyOf(filled)
-            } ?: ByteArray(0)
+            val head: ByteArray = withContext(Dispatchers.IO) {
+                context.contentResolver?.openInputStream(uri)?.use { stream ->
+                    val buffer = ByteArray(MAX_TEXT_BYTES)
+                    var filled = 0
+                    while (filled < buffer.size) {
+                        val n = stream.read(buffer, filled, buffer.size - filled)
+                        if (n < 0) break
+                        filled += n
+                    }
+                    buffer.copyOf(filled)
+                } ?: ByteArray(0)
+            }
             if (head.any { it == 0.toByte() }) {
                 try {
                     Toast.makeText(context, "$fileName is not a text file and cannot be attached.", Toast.LENGTH_LONG).show()
@@ -160,6 +163,63 @@ class AttachmentCoordinator(
             } catch (_: Exception) {}
         }
     }
+
+    private suspend fun stageCachedDocumentFromUri(
+        uri: Uri,
+        fileName: String,
+        kind: DocumentKind,
+        fileSize: Long,
+    ): Boolean {
+        if (!ConversationEngine.canAddAttachment(pendingAttachments.size)) {
+            showToast("Up to ${ConversationEngine.MAX_ATTACHMENTS} attachments.", Toast.LENGTH_SHORT)
+            return false
+        }
+        if (fileSize >= LARGE_FILE_TOAST_BYTES) {
+            showToast("Reading $fileName\u2026", Toast.LENGTH_SHORT)
+        }
+        val id = UUID.randomUUID().toString()
+        val store = DocumentStore(filesDir)
+        var actualBytes = fileSize
+        val lineCount = try {
+            withContext(Dispatchers.IO) {
+                if (kind == DocumentKind.PDF) PDFBoxResourceLoader.init(context)
+                val stream = context.contentResolver?.openInputStream(uri)
+                    ?: error("Could not open file stream.")
+                val lines = stream.use { store.writeFromStream(id, kind, it) }
+                if (actualBytes <= 0L) actualBytes = store.sourceBytes(id).coerceAtLeast(0L)
+                lines
+            }
+        } catch (t: Throwable) {
+            val detail = if (t is OutOfMemoryError) {
+                "File is too large to process in memory."
+            } else {
+                t.message ?: "Unknown error"
+            }
+            showToast("Could not read file: $detail", Toast.LENGTH_LONG)
+            return false
+        }
+        pendingAttachments.add(
+            AttachmentItem(
+                id = id,
+                name = fileName,
+                mimeType = kind.mime,
+                docId = id,
+                lineCount = lineCount,
+                sizeBytes = actualBytes,
+            ),
+        )
+        showToast("Attached $fileName (${formatSize(actualBytes)})", Toast.LENGTH_SHORT)
+        return true
+    }
+
+    private fun showToast(message: String, length: Int) {
+        try {
+            Toast.makeText(context, message, length).show()
+        } catch (_: Exception) {}
+    }
+
+    private fun formatSize(bytes: Long): String =
+        if (bytes >= 1024L * 1024L) "${bytes / (1024L * 1024L)} MB" else "${bytes / 1024L} KB"
 
     /**
      * Caches a TXT, Markdown, CSV, HTML, DOCX, or PDF file and stages it.
@@ -294,6 +354,7 @@ class AttachmentCoordinator(
     companion object {
         /** Most bytes of a text attachment that go into the prompt (about 16k tokens). */
         const val MAX_TEXT_BYTES: Int = 64 * 1024
+        private const val LARGE_FILE_TOAST_BYTES: Long = 5L * 1024L * 1024L
 
         /** Strips a cache-style `<uuid>_` prefix so users see the original file name. */
         fun cleanDisplayName(name: String): String = ImageAttachmentHelper.cleanDisplayName(name)

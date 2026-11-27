@@ -1492,8 +1492,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         attachmentCoordinator.handleVideoUri(uri, name, config)
     }
 
-    fun handlePickedUri(uri: android.net.Uri) = attachmentCoordinator.handlePickedUri(uri)
-    fun handleDocumentUri(uri: android.net.Uri) = attachmentCoordinator.handleDocumentUri(uri)
+    fun handlePickedUri(uri: android.net.Uri) {
+        viewModelScope.launch { attachmentCoordinator.handlePickedUri(uri) }
+    }
+
+    fun handleDocumentUri(uri: android.net.Uri) {
+        viewModelScope.launch { attachmentCoordinator.handleDocumentUri(uri) }
+    }
     fun handleImageUri(uri: android.net.Uri, fromCamera: Boolean = false) = attachmentCoordinator.handleImageUri(uri, fromCamera)
     fun handleImageUris(uris: List<android.net.Uri>) {
         viewModelScope.launch { attachmentCoordinator.handleImageUris(uris) }

@@ -188,7 +188,7 @@ internal object SpokeToolRunner {
             SpokeTools.RUN_PYTHON.functionName,
             -> CodeTools.run(name, arguments, context.workspace, context.sandbox, budget.textChars)
             SpokeTools.LIST_FOLDER.functionName -> withWorkspace(context) { WorkspaceTools.list(it, arguments) }
-            SpokeTools.READ_FILE.functionName -> withWorkspace(context) { WorkspaceTools.read(it, arguments, budget) }
+            SpokeTools.READ_FILE.functionName -> readFileWithAttachmentHint(arguments, context, budget)
             SpokeTools.SEARCH_FILES.functionName, "grep" ->
                 withWorkspace(context) { WorkspaceTools.search(it, arguments, budget) }
             SpokeTools.WRITE_FILE.functionName,
@@ -304,6 +304,28 @@ internal object SpokeToolRunner {
         val field = stringField(arguments, "expression")
         if (field != null) return field
         return arguments.trim()
+    }
+
+    private fun readFileWithAttachmentHint(
+        arguments: String,
+        context: ToolTurnContext,
+        budget: ResultCaps.Budget,
+    ): ToolRun {
+        val result = withWorkspace(context) { WorkspaceTools.read(it, arguments, budget) }
+        if (result.error &&
+            (result.text == WorkspaceTools.NO_FOLDER || result.text == "That file is not in the workspace.")
+        ) {
+            val path = stringField(arguments, "path", "file", "file_path")?.trim().orEmpty()
+            val matched = context.documents?.matchAttachedPath(path)
+            if (matched != null) {
+                return ToolRun(
+                    "${result.text} \"${matched.second}\" is an attached chat document, not a workspace file. " +
+                        "Call read_document_chunk(doc_id=\"${matched.first}\") or search_document(doc_id=\"${matched.first}\", query=\"...\") instead.",
+                    error = true,
+                )
+            }
+        }
+        return result
     }
 
     private fun withWorkspace(context: ToolTurnContext, run: (WorkspaceEntry) -> ToolRun): ToolRun {

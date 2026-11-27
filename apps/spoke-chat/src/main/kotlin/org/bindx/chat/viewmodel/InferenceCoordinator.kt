@@ -577,6 +577,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                                                 documents = ChatDocuments(
                                                                     DocumentPrompt.idsIn(conversationTree),
                                                                     documentStore,
+                                                                    DocumentPrompt.namesByIdIn(conversationTree),
                                                                 ),
                                                                 pages = pageCache,
                                                                 chatId = conversationTree.sessionId,
