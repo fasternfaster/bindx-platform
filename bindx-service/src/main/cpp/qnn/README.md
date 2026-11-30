@@ -35,10 +35,11 @@ Copy these into `bindx-service/src/main/jniLibs/arm64-v8a/`:
 | `lib/aarch64-android/` | `libQnnHtpV85Stub.so` |
 | `lib/aarch64-android/` | `libQnnSystem.so` |
 | `lib/hexagon-v73/unsigned/` | `libQnnHtpV73Skel.so` |
+| `lib/hexagon-v75/unsigned/` | `libQnnHtpV75Skel.so` |
 | `lib/hexagon-v79/unsigned/` | `libQnnHtpV79Skel.so` |
 | `lib/hexagon-v81/unsigned/` | `libQnnHtpV81Skel.so` |
 | `lib/hexagon-v85/unsigned/` | `libQnnHtpV85Skel.so` |
 
-`jniLibs/` is gitignored. The service packaging step puts those files into the APK. `Backend.NPU` and `qnn_engine.cpp` load them from the app native-library directory. Leave the older Hexagon skels (V68, V69, V75) out. The Gradle file already drops them while keeping V73 (`SM8550`), V79 (`SM8750`), V81 (`SM8850`), and V85 (`SM8975`).
+`jniLibs/` is gitignored. The service packaging step puts those files into the APK. `Backend.NPU` and `qnn_engine.cpp` load them from the app native-library directory. Leave the older Hexagon skels (V68, V69) out. The Gradle file already drops them while keeping V73 (`SM8550`), V75 (`SM8650`), V79 (`SM8750`), V81 (`SM8850`), and V85 (`SM8975`).
 
 A phone that already has matching libraries under `/vendor/lib64` can run without the APK copies. A Play build that has to run QNN / `.litertlm` models on the NPU needs the copies above inside the APK.

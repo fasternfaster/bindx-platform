@@ -43,6 +43,15 @@ SOC_CONFIGS = {
         "marketing": "qualcomm-snapdragon-8-gen-2",
         "reference": "Snapdragon 8 Gen 2 HDK (SM8550)",
     },
+    "sm8650": {
+        "soc_upper": "SM8650",
+        "dsp_arch": "v75",
+        "htp_version": 75,
+        "soc_model": 57,
+        "host": "windows",
+        "marketing": "qualcomm-snapdragon-8-gen-3",
+        "reference": "Snapdragon 8 Gen 3 QRD (SM8650)",
+    },
     "sm8850": {
         "soc_upper": "SM8850",
         "dsp_arch": "v81",
@@ -262,6 +271,7 @@ def export_sd15_or_lcm(preset: str, socs: list[str], qairt_root: Path) -> None:
     unet_onnx = scratch / "unet.onnx"
     vae_onnx = scratch / "vae.onnx"
 
+    te_dim = 768
     if preset == "sd15":
         repo_id = "runwayml/stable-diffusion-v1-5"
         model_id = "stable_diffusion_v1_5"
@@ -276,6 +286,14 @@ def export_sd15_or_lcm(preset: str, socs: list[str], qairt_root: Path) -> None:
         arch = "sd15_lcm_4step"
         folder_prefix = "dreamshaper8-lcm-qnn"
         lcm_lora = "latent-consistency/lcm-lora-sdv1-5"
+    elif preset == "sd21":
+        repo_id = "sd2-community/stable-diffusion-2-1-base"
+        model_id = "stable_diffusion_v2_1"
+        display_name = "Stable Diffusion v2.1"
+        arch = "sd21"
+        folder_prefix = "sd21-qnn"
+        lcm_lora = None
+        te_dim = 1024
     else:
         raise ValueError(preset)
 
@@ -338,7 +356,7 @@ def export_sd15_or_lcm(preset: str, socs: list[str], qairt_root: Path) -> None:
                     (
                         torch.tensor([999], dtype=torch.int32),
                         torch.randn(1, 4, 64, 64, dtype=torch.float32),
-                        torch.randn(1, CLIP_TOKENS, 768, dtype=torch.float32),
+                        torch.randn(1, CLIP_TOKENS, te_dim, dtype=torch.float32),
                     ),
                     str(unet_onnx),
                     input_names=["timestep", "latent", "text_emb"],
@@ -418,7 +436,7 @@ def export_sd15_or_lcm(preset: str, socs: list[str], qairt_root: Path) -> None:
     unet_dlc = ensure_dlc_w8a16(
         "unet",
         unet_onnx,
-        ["-s", "timestep", "1", "-s", "latent", "1,4,64,64", "-s", "text_emb", f"1,{CLIP_TOKENS},768"],
+        ["-s", "timestep", "1", "-s", "latent", "1,4,64,64", "-s", "text_emb", f"1,{CLIP_TOKENS},{te_dim}"],
         unet_list,
         scratch,
         qairt_root,
@@ -450,7 +468,7 @@ def export_sd15_or_lcm(preset: str, socs: list[str], qairt_root: Path) -> None:
                     "inputs": {"tokens": {"shape": [1, CLIP_TOKENS], "dtype": "int32"}},
                     "outputs": {
                         "text_embedding": {
-                            "shape": [1, CLIP_TOKENS, 768],
+                            "shape": [1, CLIP_TOKENS, te_dim],
                             "dtype": "uint16",
                             "quantization_parameters": te_encs["text_embedding"],
                         }
@@ -460,7 +478,7 @@ def export_sd15_or_lcm(preset: str, socs: list[str], qairt_root: Path) -> None:
                     "inputs": {
                         "timestep": {"shape": [1], "dtype": "int32"},
                         "latent": {"shape": [1, 4, 64, 64], "dtype": "uint16", "quantization_parameters": unet_encs["latent"]},
-                        "text_emb": {"shape": [1, CLIP_TOKENS, 768], "dtype": "uint16", "quantization_parameters": unet_encs["text_emb"]},
+                        "text_emb": {"shape": [1, CLIP_TOKENS, te_dim], "dtype": "uint16", "quantization_parameters": unet_encs["text_emb"]},
                     },
                     "outputs": {
                         "output_latent": {
@@ -738,12 +756,12 @@ def export_realvis51_inpaint(socs: list[str], qairt_root: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Batch-convert BindX diffusion packs for multiple Snapdragon SoCs.")
-    parser.add_argument("--preset", required=True, choices=["sd15", "dreamshaper8_lcm", "realvis51_inpaint"])
+    parser.add_argument("--preset", required=True, choices=["sd15", "dreamshaper8_lcm", "sd21", "realvis51_inpaint"])
     parser.add_argument("--socs", nargs="+", default=["sm8550", "sm8850", "sm8975"], choices=list(SOC_CONFIGS.keys()))
     parser.add_argument("--qairt-sdk", type=Path, default=QAIRT_DEFAULT)
     args = parser.parse_args()
 
-    if args.preset in ("sd15", "dreamshaper8_lcm"):
+    if args.preset in ("sd15", "dreamshaper8_lcm", "sd21"):
         export_sd15_or_lcm(args.preset, args.socs, args.qairt_sdk)
     else:
         export_realvis51_inpaint(args.socs, args.qairt_sdk)

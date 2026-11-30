@@ -196,6 +196,17 @@
       "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
     },
     {
+      "id": "qairt-htp-v75-skel-arm64-v8a",
+      "role": "packaged",
+      "class": 1,
+      "abi": "arm64-v8a",
+      "path": "../jniLibs/arm64-v8a/libQnnHtpV75Skel.so",
+      "version": "2.52.1.261105",
+      "source": "QAIRT 2.52.1.261105, lib/hexagon-v75/unsigned/ of the hand-installed SDK, the Hexagon skel for SM8650 (v75). No download URL on purpose.",
+      "sha256": "8eba32caa0d42eef793639b883e24c287c446dc50687606fed6f6033c70b8d8c",
+      "remedy": "Copy from the same QAIRT version as the headers. bindx-service/src/main/cpp/qnn/README.md."
+    },
+    {
       "id": "qairt-htp-v79-stub-arm64-v8a",
       "role": "packaged",
       "class": 1,

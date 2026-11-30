@@ -130,10 +130,9 @@ android {
             keepDebugSymbols.add("**/libQnnHtp*Skel.so")
             useLegacyPackaging = true
             excludes += "**/libomp.so"
-            // Exclude legacy Hexagon HTP skels, keeping V73 (SM8550), V79 (SM8750), V81 (SM8850), and V85 (SM8975)
+            // Exclude legacy Hexagon HTP skels, keeping V73 (SM8550), V75 (SM8650), V79 (SM8750), V81 (SM8850), and V85 (SM8975)
             excludes += "**/libQnnHtpV68*.so"
             excludes += "**/libQnnHtpV69*.so"
-            excludes += "**/libQnnHtpV75*.so"
             pickFirsts += "**/libQnn*.so"
             pickFirsts += "**/libc++_shared.so"
             pickFirsts += "**/libonnxruntime.so"
@@ -159,6 +158,7 @@ val bindxDeclaredNativeLibs = mapOf(
         "libQnnHtpPrepare.so",
         "libQnnHtpV73Skel.so",
         "libQnnHtpV73Stub.so",
+        "libQnnHtpV75Skel.so",
         "libQnnHtpV75Stub.so",
         "libQnnHtpV79Skel.so",
         "libQnnHtpV79Stub.so",

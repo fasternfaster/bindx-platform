@@ -546,23 +546,26 @@ class ModelCatalogConfigTest {
         val sm8550Catalog = c.models.filter { it.isCompatibleWith("SM8550") }
         assertEquals(universalCount + c.models.count { it.targetSoc == "SM8550" }, sm8550Catalog.size)
 
+        val sm8650Catalog = c.models.filter { it.isCompatibleWith("SM8650") }
+        assertEquals(universalCount + c.models.count { it.targetSoc == "SM8650" }, sm8650Catalog.size)
+
+        val tensorG4Catalog = c.models.filter { it.isCompatibleWith("TENSOR_G4") }
+        assertEquals(universalCount, tensorG4Catalog.size)
+        assertFalse(tensorG4Catalog.any { it.id == "bk-sdm-tiny-lcm-qnn-sm8750" })
+
         // LFM3 Audio / Omni packages include per-SoC depthformer sidecars filtered by device SoC
         for (modelId in listOf("LFM3-Omni-2B-Q4_K_M", "LFM3-Audio-2B-Q4_K_M")) {
             val lfm = c.models.first { it.id == modelId }
-            for (soc in listOf("SM8550", "SM8750", "SM8850", "SM8975")) {
+            for (soc in listOf("SM8550", "SM8650", "SM8750", "SM8850", "SM8975")) {
                 val files = lfm.packageFiles.filter { it.isCompatibleWith(soc) }.map { it.path }
                 val tok = soc.lowercase()
                 assertTrue("$modelId for $soc missing tts-$tok.onnx", "tts-$tok.onnx" in files)
                 assertTrue("$modelId for $soc missing tts-$tok.bin", "tts-$tok.bin" in files)
                 assertEquals("$modelId for $soc should have exactly 2 tts files", 2, files.count { it.startsWith("tts-") })
             }
-            val sm8650Files = lfm.packageFiles.filter { it.isCompatibleWith("SM8650") }.map { it.path }
-            assertEquals("$modelId for SM8650 should have 0 tts files", 0, sm8650Files.count { it.startsWith("tts-") })
+            val tensorG4Files = lfm.packageFiles.filter { it.isCompatibleWith("TENSOR_G4") }.map { it.path }
+            assertEquals("$modelId for TENSOR_G4 should have 0 tts files", 0, tensorG4Files.count { it.startsWith("tts-") })
         }
-
-        val sm8650Catalog = c.models.filter { it.isCompatibleWith("SM8650") }
-        assertEquals(universalCount, sm8650Catalog.size)
-        assertFalse(sm8650Catalog.any { it.id == "sdxs_512_dreamshaper" })
     }
 
     @Test
