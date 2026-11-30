@@ -13,6 +13,10 @@ class AppAuthenticator(
     private val context: Context,
     private val db: AppDatabase,
 ) {
+    companion object {
+        const val APPROVED_REFERRER_CERT_HASH = "APPROVED_REFERRER"
+    }
+
     sealed class AuthResult {
         data class Approved(
             val app: AuthorizedApp,
@@ -56,23 +60,53 @@ class AppAuthenticator(
             }
 
         val registeredApp = db.authorizedAppDao().getApp(packageName, certHash)
+        val effectiveApp =
+            if (registeredApp != null) {
+                registeredApp
+            } else {
+                val referrerApp =
+                    db.authorizedAppDao().getAll().firstOrNull {
+                        it.certHash == APPROVED_REFERRER_CERT_HASH &&
+                            !it.isBlocked &&
+                            (it.packageName == "referrer:$appName" || it.appName.equals(appName, ignoreCase = true))
+                    }
+                if (referrerApp != null) {
+                    val promoted =
+                        referrerApp.copy(
+                            packageName = packageName,
+                            certHash = certHash,
+                            appName = appName,
+                            isBlocked = false,
+                        )
+                    db.authorizedAppDao().revokeApp(referrerApp.packageName)
+                    db.authorizedAppDao().insertOrUpdate(promoted)
+                    org.bindx.runtime.service.RecipeWishlistManager.reassignPackageCleanly(
+                        db.recipeWishlistDao(),
+                        referrerApp.packageName,
+                        packageName,
+                    )
+                    promoted
+                } else {
+                    null
+                }
+            }
 
         return when {
-            registeredApp == null -> AuthResult.RequiresConsent(packageName, certHash, appName)
+            effectiveApp == null -> AuthResult.RequiresConsent(packageName, certHash, appName)
 
-            registeredApp.isBlocked -> AuthResult.Denied("Access revoked by user", BindXError.ERROR_FORBIDDEN)
+            effectiveApp.isBlocked -> AuthResult.Denied("Access revoked by user", BindXError.ERROR_FORBIDDEN)
 
-            registeredApp.isExpired() -> AuthResult.RequiresConsent(packageName, certHash, appName)
+            effectiveApp.isExpired() -> AuthResult.RequiresConsent(packageName, certHash, appName)
 
-            registeredApp.isThrottled() -> AuthResult.Denied("Daily token quota exceeded", BindXError.ERROR_QUOTA_EXCEEDED)
+            effectiveApp.isThrottled() -> AuthResult.Denied("Daily token quota exceeded", BindXError.ERROR_QUOTA_EXCEEDED)
 
             requiredModality != null &&
-                !registeredApp.allowsModality(
+                !effectiveApp.allowsModality(
                     requiredModality,
                 )
             -> AuthResult.RequiresConsent(packageName, certHash, appName)
 
-            else -> AuthResult.Approved(registeredApp)
+            else -> AuthResult.Approved(effectiveApp)
         }
     }
 

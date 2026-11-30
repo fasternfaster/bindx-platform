@@ -88,4 +88,30 @@ class AppAuthenticatorTest {
             )
         assertTrue(app.isExpired())
     }
+
+    @Test
+    fun `authenticateCaller promotes approved referrer row on bind`() = runTest {
+        val referrerRow =
+            AuthorizedApp(
+                packageName = "referrer:Spoke Chat",
+                certHash = AppAuthenticator.APPROVED_REFERRER_CERT_HASH,
+                appName = "Spoke Chat",
+                allowedModalities = "TEXT_LLM",
+                isBlocked = false,
+            )
+        every { mockPm.getPackagesForUid(10042) } returns arrayOf("org.bindx.chat")
+        every { mockPm.getApplicationLabel(any()) } returns "Spoke Chat"
+        coEvery { mockDao.getApp("org.bindx.chat", any()) } returns null
+        coEvery { mockDao.getAll() } returns listOf(referrerRow)
+
+        val result = authenticator.authenticateCaller(callingUid = 10042, requiredModality = "TEXT_LLM")
+
+        assertTrue(result is AppAuthenticator.AuthResult.Approved)
+        val approved = (result as AppAuthenticator.AuthResult.Approved).app
+        assertEquals("org.bindx.chat", approved.packageName)
+        assertEquals("Spoke Chat", approved.appName)
+        assertFalse(approved.isBlocked)
+        io.mockk.coVerify { mockDao.revokeApp("referrer:Spoke Chat") }
+        io.mockk.coVerify { mockDao.insertOrUpdate(match { it.packageName == "org.bindx.chat" && !it.isBlocked }) }
+    }
 }

@@ -523,25 +523,13 @@ fun HubDashboard(
                                         onSelectFolder = { folderPickerLauncher.launch(null) },
                                         onApproveApp = { pending, selectedCsv ->
                                             coroutineScope.launch(Dispatchers.IO) {
-                                                val resolved = resolveInstalledAppByName(context.packageManager, pending.appName)
-                                                val newPkg = resolved?.first ?: pending.packageName
-                                                val newCert = resolved?.second ?: "APPROVED_REFERRER"
-                                                app.database.authorizedAppDao().revokeApp(pending.packageName)
                                                 app.database.authorizedAppDao().insertOrUpdate(
                                                     pending.copy(
-                                                        packageName = newPkg,
-                                                        certHash = newCert,
+                                                        certHash = org.bindx.runtime.security.AppAuthenticator.APPROVED_REFERRER_CERT_HASH,
                                                         allowedModalities = selectedCsv.ifBlank { pending.allowedModalities },
                                                         isBlocked = false,
                                                     ),
                                                 )
-                                                if (newPkg != pending.packageName) {
-                                                    org.bindx.runtime.service.RecipeWishlistManager.reassignPackageCleanly(
-                                                        app.database.recipeWishlistDao(),
-                                                        pending.packageName,
-                                                        newPkg,
-                                                    )
-                                                }
                                             }
                                         },
                                         onDeclineApp = { pending ->
@@ -600,24 +588,12 @@ fun HubDashboard(
                             highlightedPackage = highlightedAppPackage,
                             onApproveApp = { pending ->
                                 coroutineScope.launch(Dispatchers.IO) {
-                                    val resolved = resolveInstalledAppByName(context.packageManager, pending.appName)
-                                    val newPkg = resolved?.first ?: pending.packageName
-                                    val newCert = resolved?.second ?: "APPROVED_REFERRER"
-                                    app.database.authorizedAppDao().revokeApp(pending.packageName)
                                     app.database.authorizedAppDao().insertOrUpdate(
                                         pending.copy(
-                                            packageName = newPkg,
-                                            certHash = newCert,
+                                            certHash = org.bindx.runtime.security.AppAuthenticator.APPROVED_REFERRER_CERT_HASH,
                                             isBlocked = false,
                                         ),
                                     )
-                                    if (newPkg != pending.packageName) {
-                                        org.bindx.runtime.service.RecipeWishlistManager.reassignPackageCleanly(
-                                            app.database.recipeWishlistDao(),
-                                            pending.packageName,
-                                            newPkg,
-                                        )
-                                    }
                                 }
                             },
                         )
@@ -894,27 +870,4 @@ fun HubDashboard(
             }
         } // Box
     } // CompositionLocalProvider
-}
-
-internal fun resolveInstalledAppByName(
-    packageManager: android.content.pm.PackageManager,
-    appName: String,
-): Pair<String, String>? {
-    val installed = runCatching {
-        @Suppress("DEPRECATION")
-        packageManager.getInstalledPackages(android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
-    }.getOrNull() ?: return null
-    val match = installed.firstOrNull { pkgInfo ->
-        val label = pkgInfo.applicationInfo?.loadLabel(packageManager)?.toString()
-        label.equals(appName, ignoreCase = true)
-    } ?: return null
-    @Suppress("DEPRECATION")
-    val sigBytes = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-        match.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
-    } else {
-        match.signatures?.firstOrNull()?.toByteArray()
-    } ?: return null
-    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(sigBytes)
-    val certHex = digest.joinToString("") { "%02x".format(it) }
-    return match.packageName to certHex
 }
