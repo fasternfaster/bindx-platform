@@ -974,6 +974,71 @@ class StreamInferenceCharacterizationTest {
         assertTrue(pass2Messages.contains("clock"))
     }
 
+    @Test
+    fun thinkingWarningWaitsForTwoConsecutiveNonTrivialTurns() {
+        val thinkingModel = textModel().copy(hubThinkingEnabled = true, canThink = true)
+        val harness = harness(
+            script(InferenceEvent.Token("Hello!"), complete()),
+            script(InferenceEvent.Token("Quantum entanglement links particles."), complete()),
+            script(InferenceEvent.Token("Classical correlation has no non-local state."), complete()),
+        )
+
+        val turn1 = harness.run(prompt = "hi", models = listOf(thinkingModel))
+        assertTrue(turn1.thinkingExpected)
+        assertFalse(turn1.thinkingExpectedButEmpty)
+
+        val turn2 = harness.runNext(
+            parentAiId = turn1.id,
+            prompt = "Explain how quantum entanglement works",
+            models = listOf(thinkingModel),
+        )
+        assertTrue(turn2.thinkingExpected)
+        assertFalse(turn2.thinkingExpectedButEmpty)
+
+        val turn3 = harness.runNext(
+            parentAiId = turn2.id,
+            prompt = "Now compare it with classical correlation",
+            models = listOf(thinkingModel),
+        )
+        assertTrue(turn3.thinkingExpected)
+        assertTrue(turn3.thinkingExpectedButEmpty)
+    }
+
+    @Test
+    fun thinkingOnceSuppressesWarningOnSubsequentTurns() {
+        val thinkingModel = textModel().copy(hubThinkingEnabled = true, canThink = true)
+        val harness = harness(
+            script(
+                InferenceEvent.Token("<think>Let me reason through this.</think>"),
+                InferenceEvent.Token("Entanglement is a quantum correlation."),
+                complete(),
+            ),
+            script(InferenceEvent.Token("First unreasoned reply."), complete()),
+            script(InferenceEvent.Token("Second unreasoned reply."), complete()),
+            mutablePrefs = true,
+        )
+
+        val turn1 = harness.run(
+            prompt = "Explain how quantum entanglement works",
+            models = listOf(thinkingModel),
+        )
+        assertFalse(turn1.thinkingExpectedButEmpty)
+
+        val turn2 = harness.runNext(
+            parentAiId = turn1.id,
+            prompt = "Now compare it with classical correlation",
+            models = listOf(thinkingModel),
+        )
+        assertFalse(turn2.thinkingExpectedButEmpty)
+
+        val turn3 = harness.runNext(
+            parentAiId = turn2.id,
+            prompt = "Give another concrete physics example please",
+            models = listOf(thinkingModel),
+        )
+        assertFalse(turn3.thinkingExpectedButEmpty)
+    }
+
     private fun complete() = InferenceEvent.Complete(
         finishReason = "STOP",
         promptTokens = 1,
@@ -993,21 +1058,27 @@ class StreamInferenceCharacterizationTest {
         toolsEnabled: Boolean = false,
         generateImage: Boolean = false,
         askPicture: Boolean = false,
+        mutablePrefs: Boolean = false,
     ): Harness {
         val customRounds = maxRounds != SpokeTools.DEFAULT_MAX_ROUNDS
         val needsTools = customRounds || askUser || toolsEnabled || generateImage || askPicture
-        val ctx = if (!needsTools) {
+        val ctx = if (!needsTools && !mutablePrefs) {
             context
         } else {
             SpokeStreamContext(
                 tempFolder.newFolder(),
                 ints = if (customRounds) mapOf(SpokeTools.KEY_MAX_ROUNDS to maxRounds) else emptyMap(),
-                bools = buildMap {
-                    put(SpokeTools.KEY_MASTER, true)
-                    if (askUser) put(SpokeTools.KEY_ASK_USER, true)
-                    if (generateImage) put(SpokeTools.KEY_GENERATE_IMAGE, true)
-                    if (askPicture) put(SpokeTools.KEY_ASK_PICTURE, true)
+                bools = if (!needsTools) {
+                    emptyMap()
+                } else {
+                    buildMap {
+                        put(SpokeTools.KEY_MASTER, true)
+                        if (askUser) put(SpokeTools.KEY_ASK_USER, true)
+                        if (generateImage) put(SpokeTools.KEY_GENERATE_IMAGE, true)
+                        if (askPicture) put(SpokeTools.KEY_ASK_PICTURE, true)
+                    }
                 },
+                mutablePrefs = mutablePrefs,
             )
         }
         val bound = if (ctx === context) client else BindXClient(ctx, service)
@@ -1115,6 +1186,58 @@ class StreamInferenceCharacterizationTest {
                 )
             }
             val ai = tree.appendChild(user.id, "AI", "")
+            return runOnAiNode(
+                ai = ai,
+                prompt = prompt,
+                system = system,
+                requestedModality = requestedModality,
+                models = models,
+                selectedImageGenModelId = selectedImageGenModelId,
+                selectedVisionModelId = selectedVisionModelId,
+                modelKey = modelKey,
+            )
+        }
+
+        fun runNext(
+            parentAiId: String,
+            prompt: String,
+            system: String = "",
+            requestedModality: String? = null,
+            models: List<ModelOption> = listOf(textModel()),
+            attachment: AttachmentItem? = null,
+            selectedImageGenModelId: String? = null,
+            selectedVisionModelId: String? = null,
+            modelKey: String = "Qwen",
+        ): MessageNode {
+            val user = tree.appendChild(
+                parentAiId,
+                "USER",
+                prompt,
+                attachments = listOfNotNull(attachment),
+            )
+            val ai = tree.appendChild(user.id, "AI", "")
+            return runOnAiNode(
+                ai = ai,
+                prompt = prompt,
+                system = system,
+                requestedModality = requestedModality,
+                models = models,
+                selectedImageGenModelId = selectedImageGenModelId,
+                selectedVisionModelId = selectedVisionModelId,
+                modelKey = modelKey,
+            )
+        }
+
+        private fun runOnAiNode(
+            ai: MessageNode,
+            prompt: String,
+            system: String,
+            requestedModality: String?,
+            models: List<ModelOption>,
+            selectedImageGenModelId: String?,
+            selectedVisionModelId: String?,
+            modelKey: String,
+        ): MessageNode {
             runBlocking {
                 coordinator.streamInference(
                     scope = this,
@@ -1151,8 +1274,11 @@ private class SpokeStreamContext(
     private val dir: File,
     private val ints: Map<String, Int> = emptyMap(),
     private val bools: Map<String, Boolean> = emptyMap(),
+    mutablePrefs: Boolean = false,
 ) : android.app.Activity() {
-    private val prefs: SharedPreferences = if (ints.isEmpty() && bools.isEmpty()) {
+    private val prefs: SharedPreferences = if (mutablePrefs) {
+        MutableSpokePrefs(ints, bools)
+    } else if (ints.isEmpty() && bools.isEmpty()) {
         EmptySpokePrefs
     } else {
         MappedSpokePrefs(ints, bools)
@@ -1163,6 +1289,53 @@ private class SpokeStreamContext(
     override fun getCacheDir(): File = dir
 
     override fun getFilesDir(): File = dir
+}
+
+private class MutableSpokePrefs(
+    ints: Map<String, Int>,
+    bools: Map<String, Boolean>,
+) : SharedPreferences by EmptySpokePrefs {
+    private val intMap = ints.toMutableMap()
+    private val boolMap = bools.toMutableMap()
+
+    override fun getInt(key: String?, defValue: Int): Int =
+        if (key == null) defValue else intMap[key] ?: defValue
+
+    override fun getBoolean(key: String?, defValue: Boolean): Boolean =
+        if (key == null) defValue else boolMap[key] ?: defValue
+
+    override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+        private val pendingBools = mutableMapOf<String, Boolean?>()
+        private val pendingInts = mutableMapOf<String, Int?>()
+        override fun putString(key: String?, value: String?) = this
+        override fun putStringSet(key: String?, values: MutableSet<String>?) = this
+        override fun putInt(key: String?, value: Int) = apply { if (key != null) pendingInts[key] = value }
+        override fun putLong(key: String?, value: Long) = this
+        override fun putFloat(key: String?, value: Float) = this
+        override fun putBoolean(key: String?, value: Boolean) = apply { if (key != null) pendingBools[key] = value }
+        override fun remove(key: String?) = apply {
+            if (key != null) {
+                pendingBools[key] = null
+                pendingInts[key] = null
+            }
+        }
+        override fun clear() = apply {
+            intMap.clear()
+            boolMap.clear()
+        }
+        override fun commit(): Boolean {
+            apply()
+            return true
+        }
+        override fun apply() {
+            for ((k, v) in pendingBools) {
+                if (v == null) boolMap.remove(k) else boolMap[k] = v
+            }
+            for ((k, v) in pendingInts) {
+                if (v == null) intMap.remove(k) else intMap[k] = v
+            }
+        }
+    }
 }
 
 private class MappedSpokePrefs(

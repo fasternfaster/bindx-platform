@@ -945,6 +945,7 @@ internal class InferenceStream(
                 } else {
                     aiNode.route?.trim()?.ifBlank { null }
                 }
+                val modelProducedThinking = ThinkingWarningGuard.hasThinking(aiNode)
                 if (descriptions != null && aiNode.toolRounds.isEmpty()) {
                     val modelThinking = aiNode.thinkingText?.trim().orEmpty()
                     aiNode.thinkingText = if (modelThinking.isEmpty() || modelThinking == descriptions) {
@@ -957,9 +958,21 @@ internal class InferenceStream(
                     aiNode.stampThinkingDuration(nowMs)
                 }
                 if (!gotError && aiNode.text.isNotBlank()) {
-                    aiNode.thinkingExpectedButEmpty = turnThinkingExpected &&
-                        aiNode.thinkingText.isNullOrBlank() &&
-                        aiNode.toolRounds.all { it.thinking.isBlank() }
+                    val spokeChatPrefs = context.getSharedPreferences(ThinkingWarningGuard.PREFS_NAME, Context.MODE_PRIVATE)
+                    if (modelProducedThinking) {
+                        ThinkingWarningGuard.markModelHasThought(spokeChatPrefs, chosenModel?.id)
+                    }
+                    aiNode.thinkingExpected = turnThinkingExpected
+                    val parentUser = aiNode.parentId?.let { conversationTree.nodes[it] }?.takeIf { it.sender == "USER" }
+                    val hasTurnAttachments = (parentUser?.attachments?.isNotEmpty() == true) || requestAudio != null
+                    aiNode.thinkingExpectedButEmpty = ThinkingWarningGuard.shouldWarnOnBranch(
+                        tree = conversationTree,
+                        aiNode = aiNode,
+                        currentPrompt = cleanedPrompt,
+                        currentHasAttachments = hasTurnAttachments,
+                        turnThinkingExpected = turnThinkingExpected,
+                        modelHasEverThought = ThinkingWarningGuard.hasModelEverThought(spokeChatPrefs, chosenModel?.id),
+                    )
                 }
 
                 pendingToolCallsJson = toolCalls
