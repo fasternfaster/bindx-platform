@@ -15,7 +15,7 @@
 #>
 param(
     [string]$Device = "emulator-5554",
-    [string]$ArtifactDir = "C:\Users\levst\.gemini\antigravity\brain\54635447-f68f-417d-bdc3-15a140d09f39",
+    [string]$ArtifactDir = "$PSScriptRoot\..\build\test_artifacts",
     [int]$InferenceTimeoutSec = 25,
     [string]$Scenario = "all"
 )
