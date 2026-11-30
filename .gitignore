@@ -53,8 +53,8 @@ signing.properties
 .env
 .env.*
 !.env.example
-# Exception: committed shared DEBUG keystore (private repo; never for Play/release)
-!keystore/bindx-debug.keystore
+
+/keystore/
 
 # OS files
 .DS_Store

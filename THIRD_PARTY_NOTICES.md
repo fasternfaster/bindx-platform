@@ -33,7 +33,7 @@ LiteRT-LM does not compile against those headers. `LiteRtLlmEngine` loads `libQn
 | whisper.cpp and ggml | `bindx-service/src/main/cpp/whisper.cpp/LICENSE` | MIT. Copyright (c) 2023-2024 The ggml authors | Yes |
 | Piper | Not vendored. Voices are model files | Upstream Piper code is MIT. Voice files keep their own licenses | Yes, on the same line as ONNX Runtime |
 | ONNX Runtime 1.28.0 | Maven `com.microsoft.onnxruntime:onnxruntime-android`. Also used by `bindx-open` | MIT. Copyright (c) Microsoft Corporation | Yes, on the Piper line |
-| sherpa-onnx | `bindx-service/src/main/cpp/sherpa-onnx/include/c-api.h`. `libsherpa-onnx-c-api.so` is local and not in git | Apache-2.0 upstream (Xiaomi Corporation and the k2-fsa authors). This tree has the C header and does not have the upstream LICENSE file beside it | No |
+| sherpa-onnx | `bindx-service/src/main/cpp/sherpa-onnx/include/c-api.h`. `libsherpa-onnx-c-api.so` is local and not in git | Apache-2.0 upstream (Xiaomi Corporation and the k2-fsa authors). Upstream LICENSE is stored beside the C header at `bindx-service/src/main/cpp/sherpa-onnx/LICENSE` | No |
 | LiteRT-LM 0.12.0 | Maven `com.google.ai.edge.litertlm:litertlm-android` | Apache-2.0 | No |
 | Vulkan-Hpp | `bindx-service/src/main/cpp/vulkan_include/` | Apache-2.0 OR MIT. Copyright 2015-2022 The Khronos Group Inc. | No |
 | AndroidX, Kotlin, coroutines, OkHttp, Compose | Gradle version catalog | Apache-2.0 | No |
@@ -62,6 +62,5 @@ Files under `models/` are gitignored (`/models/`, `*.bin`, `*.gguf`, `*.safetens
 
 ## Gaps still open
 
-* The sherpa-onnx upstream LICENSE file is not stored next to the vendored header.
 * `NOTICE.txt` includes font, LLVM, RapidJSON, and Eigen notices that this audit could not tie to a BindX compile target. The file stays because it is Qualcomm's required notice.
 * The Manager "Open Source Licenses & Attributions" dialog used to name only QNN and llama.cpp, and the llama.cpp line did not match the vendored LICENSE. That dialog now follows this inventory.
