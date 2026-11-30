@@ -14,6 +14,7 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -48,6 +49,8 @@ fun AssistantMessageBubble(
     modalityIcon: ImageVector = Icons.AutoMirrored.Filled.Chat,
     modalityTint: Color = Color(0xFFF59E0B),
     onCopy: (() -> Unit)? = null,
+    reportAppId: String? = null,
+    reportModality: String = "TEXT_LLM",
     /**
      * Metrics in the action row, left of the copy button, such as the phase timers. It takes the row's free
      * width and wraps there. Runs in its own scope so a ticking clock redraws only itself.
@@ -192,6 +195,23 @@ fun AssistantMessageBubble(
                             contentDescription = "Copy",
                             tint = Color(0xFF78909C),
                             modifier = Modifier.size(14.dp),
+                        )
+                    }
+                    if (reportAppId != null) {
+                        val reportAppVersion = remember(context) {
+                            runCatching {
+                                context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0"
+                            }.getOrDefault("1.0")
+                        }
+                        org.bindx.runtime.common.ui.report.AiContentReportOverflowButton(
+                            appId = reportAppId,
+                            appVersion = reportAppVersion,
+                            modelId = modelName,
+                            modality = reportModality,
+                            responseSnippet = text,
+                            iconTint = Color(0xFF78909C),
+                            buttonSize = 24.dp,
+                            iconSize = 14.dp,
                         )
                     }
                 }

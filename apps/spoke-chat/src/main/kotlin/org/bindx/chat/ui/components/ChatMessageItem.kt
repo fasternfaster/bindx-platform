@@ -966,6 +966,21 @@ fun ChatMessageItem(
                                             .backdropIconShadow(backdropActive),
                                     )
                                 }
+                                val reportAppVersion = remember(context) {
+                                    runCatching {
+                                        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0"
+                                    }.getOrDefault("1.0")
+                                }
+                                org.bindx.runtime.common.ui.report.AiContentReportOverflowButton(
+                                    appId = "org.bindx.chat",
+                                    appVersion = reportAppVersion,
+                                    modelId = cleanRoute.ifBlank { "Assistant" },
+                                    modality = if (node.generatedImageUri != null) "IMAGE_GEN" else "TEXT_LLM",
+                                    responseSnippet = node.text,
+                                    iconTint = backdropSubtleColor(backdropActive, Color(0xFF9E9E9E), Color(0xFFE0E0E0)),
+                                    buttonSize = 28.dp,
+                                    iconSize = 16.dp,
+                                )
                             }
                         }
                     }

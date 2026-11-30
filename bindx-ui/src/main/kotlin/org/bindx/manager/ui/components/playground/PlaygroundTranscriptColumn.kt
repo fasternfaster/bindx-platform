@@ -64,6 +64,7 @@ internal fun PlaygroundTranscriptColumn(
                         durationMs = msg.telemetry?.durationMs?.takeIf { msg.showsBubbleFooter() } ?: 0L,
                         modalityIcon = modalityIcon,
                         modalityTint = modalityTint,
+                        reportAppId = "org.bindx.manager",
                         captionSlot = { PlaygroundTurnCaption(msg) },
                     )
                 }
