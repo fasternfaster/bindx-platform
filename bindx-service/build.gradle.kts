@@ -87,10 +87,6 @@ android {
         }
     }
 
-    lint {
-        checkReleaseBuilds = false
-    }
-
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
