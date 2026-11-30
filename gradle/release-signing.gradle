@@ -1,0 +1,43 @@
+// Release signing from environment variables (CI) or untracked keystore/release.properties (local).
+// Falls back to existing debug signing when release credentials are absent so contributor builds stay green.
+
+def storeFilePath = System.getenv('BINDX_RELEASE_STORE_FILE')
+def storePasswordVal = System.getenv('BINDX_RELEASE_STORE_PASSWORD')
+def keyAliasVal = System.getenv('BINDX_RELEASE_KEY_ALIAS')
+def keyPasswordVal = System.getenv('BINDX_RELEASE_KEY_PASSWORD')
+
+if (!storeFilePath || !storePasswordVal || !keyAliasVal || !keyPasswordVal) {
+    def propsFile = rootProject.file('keystore/release.properties')
+    if (propsFile.exists()) {
+        def props = new Properties()
+        propsFile.withInputStream { props.load(it) }
+        storeFilePath = storeFilePath ?: props['storeFile']
+        storePasswordVal = storePasswordVal ?: props['storePassword']
+        keyAliasVal = keyAliasVal ?: props['keyAlias']
+        keyPasswordVal = keyPasswordVal ?: props['keyPassword']
+    }
+}
+
+if (storeFilePath && storePasswordVal && keyAliasVal && keyPasswordVal) {
+    def resolvedFile = new File(storeFilePath)
+    if (!resolvedFile.isAbsolute()) {
+        resolvedFile = rootProject.file("keystore/${storeFilePath}")
+    }
+    if (resolvedFile.exists()) {
+        android {
+            signingConfigs {
+                release {
+                    storeFile resolvedFile
+                    storePassword storePasswordVal
+                    keyAlias keyAliasVal
+                    keyPassword keyPasswordVal
+                }
+            }
+            buildTypes {
+                release {
+                    signingConfig signingConfigs.release
+                }
+            }
+        }
+    }
+}

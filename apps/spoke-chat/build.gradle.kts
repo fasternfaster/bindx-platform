@@ -143,3 +143,4 @@ val sideloadSigning = rootProject.file("keystore/debug-signing.gradle")
 if (sideloadSigning.exists()) {
     apply(from = sideloadSigning)
 }
+apply(from = rootProject.file("gradle/release-signing.gradle"))

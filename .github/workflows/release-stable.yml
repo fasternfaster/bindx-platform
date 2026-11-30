@@ -43,13 +43,43 @@ jobs:
           BINDX_OPEN_TOKEN: ${{ secrets.BINDX_OPEN_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -z "${BINDX_OPEN_TOKEN}" ]; then
-            echo "Missing Actions secret BINDX_OPEN_TOKEN. It needs read access to fasternfaster/bindx-open."
+          PIN=$(tr -d '[:space:]' < bindx-open.rev)
+          if [ -z "${PIN}" ]; then
+            echo "bindx-open.rev is empty." >&2
             exit 1
           fi
-          git clone --depth 1 --branch master \
-            "https://x-access-token:${BINDX_OPEN_TOKEN}@github.com/fasternfaster/bindx-open.git" \
-            "${GITHUB_WORKSPACE}/../bindx-open"
+          git init "${GITHUB_WORKSPACE}/../bindx-open"
+          if [ -n "${BINDX_OPEN_TOKEN}" ]; then
+            REMOTE_URL="https://x-access-token:${BINDX_OPEN_TOKEN}@github.com/fasternfaster/bindx-open.git"
+          else
+            REMOTE_URL="https://github.com/fasternfaster/bindx-open.git"
+          fi
+          git -C "${GITHUB_WORKSPACE}/../bindx-open" remote add origin "${REMOTE_URL}"
+          git -C "${GITHUB_WORKSPACE}/../bindx-open" fetch --depth 1 origin "${PIN}"
+          git -C "${GITHUB_WORKSPACE}/../bindx-open" checkout FETCH_HEAD
+
+      - name: Decode release keystore
+        env:
+          BINDX_RELEASE_KEYSTORE_BASE64: ${{ secrets.BINDX_RELEASE_KEYSTORE_BASE64 }}
+          BINDX_RELEASE_STORE_PASSWORD: ${{ secrets.BINDX_RELEASE_STORE_PASSWORD }}
+          BINDX_RELEASE_KEY_ALIAS: ${{ secrets.BINDX_RELEASE_KEY_ALIAS }}
+          BINDX_RELEASE_KEY_PASSWORD: ${{ secrets.BINDX_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for var in BINDX_RELEASE_KEYSTORE_BASE64 BINDX_RELEASE_STORE_PASSWORD BINDX_RELEASE_KEY_ALIAS BINDX_RELEASE_KEY_PASSWORD; do
+            if [ -z "${!var:-}" ]; then
+              echo "Missing required Actions secret: $var" >&2
+              exit 1
+            fi
+          done
+          KS_PATH="${RUNNER_TEMP}/bindx-release.jks"
+          echo "${BINDX_RELEASE_KEYSTORE_BASE64}" | base64 -d > "${KS_PATH}"
+          {
+            echo "BINDX_RELEASE_STORE_FILE=${KS_PATH}"
+            echo "BINDX_RELEASE_STORE_PASSWORD=${BINDX_RELEASE_STORE_PASSWORD}"
+            echo "BINDX_RELEASE_KEY_ALIAS=${BINDX_RELEASE_KEY_ALIAS}"
+            echo "BINDX_RELEASE_KEY_PASSWORD=${BINDX_RELEASE_KEY_PASSWORD}"
+          } >> "${GITHUB_ENV}"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -70,8 +100,8 @@ jobs:
       - name: Run Unit Tests
         run: ./gradlew testDebugUnitTest --stacktrace
 
-      - name: Assemble Debug APKs
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Assemble Release APKs
+        run: ./gradlew assembleRelease --stacktrace
 
       - name: Stage versioned APK assets
         env:
@@ -79,14 +109,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-apks
-          cp bindx-service/build/outputs/apk/debug/bindx-service-debug.apk \
-            "release-apks/bindx-service-daemon-${VERSION}-debug.apk"
-          cp apps/spoke-chat/build/outputs/apk/debug/spoke-chat-debug.apk \
-            "release-apks/spoke-chat-${VERSION}-debug.apk"
-          cp bindx-ui/build/outputs/apk/debug/bindx-ui-debug.apk \
-            "release-apks/bindx-ui-${VERSION}-debug.apk"
-          cp apps/smart-notes/build/outputs/apk/debug/smart-notes-debug.apk \
-            "release-apks/smart-notes-${VERSION}-debug.apk"
+          cp bindx-service/build/outputs/apk/release/bindx-service-release.apk \
+            "release-apks/bindx-service-daemon-${VERSION}-release.apk"
+          cp apps/spoke-chat/build/outputs/apk/release/spoke-chat-release.apk \
+            "release-apks/spoke-chat-${VERSION}-release.apk"
+          cp bindx-ui/build/outputs/apk/release/bindx-ui-release.apk \
+            "release-apks/bindx-ui-${VERSION}-release.apk"
+          cp apps/smart-notes/build/outputs/apk/release/smart-notes-release.apk \
+            "release-apks/smart-notes-${VERSION}-release.apk"
           ls -la release-apks/
 
       # softprops creates the tag from the current commit if missing (dispatch path).
@@ -105,18 +135,22 @@ jobs:
             Built from `${{ github.sha }}`.
 
             **Primary (install these first):**
-            1. **BindX daemon** (`org.bindx.runtime`) → `bindx-service-daemon-${{ steps.ver.outputs.version }}-debug.apk`
-            2. **Sample Spoke Chat** (`org.bindx.chat`) → `spoke-chat-${{ steps.ver.outputs.version }}-debug.apk`
+            1. **BindX daemon** (`org.bindx.runtime`) → `bindx-service-daemon-${{ steps.ver.outputs.version }}-release.apk`
+            2. **Sample Spoke Chat** (`org.bindx.chat`) → `spoke-chat-${{ steps.ver.outputs.version }}-release.apk`
 
             **Also included:**
-            - **BindX Manager** (`org.bindx.manager`) → `bindx-ui-${{ steps.ver.outputs.version }}-debug.apk`
-            - **Sample Smart Notes** (`org.bindx.notes`) → `smart-notes-${{ steps.ver.outputs.version }}-debug.apk`
+            - **BindX Manager** (`org.bindx.manager`) → `bindx-ui-${{ steps.ver.outputs.version }}-release.apk`
+            - **Sample Smart Notes** (`org.bindx.notes`) → `smart-notes-${{ steps.ver.outputs.version }}-release.apk`
 
             Models are **not** bundled — see [docs/releases.md](../blob/master/docs/releases.md).
 
             Maven Central SDK publish is **manual** (Actions → Publish Client SDK to Maven Central) and is not run automatically.
           files: |
-            release-apks/bindx-service-daemon-${{ steps.ver.outputs.version }}-debug.apk
-            release-apks/spoke-chat-${{ steps.ver.outputs.version }}-debug.apk
-            release-apks/bindx-ui-${{ steps.ver.outputs.version }}-debug.apk
-            release-apks/smart-notes-${{ steps.ver.outputs.version }}-debug.apk
+            release-apks/bindx-service-daemon-${{ steps.ver.outputs.version }}-release.apk
+            release-apks/spoke-chat-${{ steps.ver.outputs.version }}-release.apk
+            release-apks/bindx-ui-${{ steps.ver.outputs.version }}-release.apk
+            release-apks/smart-notes-${{ steps.ver.outputs.version }}-release.apk
+
+      - name: Clean up release keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/bindx-release.jks"
