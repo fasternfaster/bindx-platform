@@ -91,6 +91,18 @@ data class AiContentReportPayload(
 object AiContentReportClient {
     const val DEFAULT_ENDPOINT = "https://www.bindx.dev/api/report"
 
+    internal fun isAcceptedReportResponse(
+        code: Int,
+        contentType: String?,
+        body: String,
+    ): Boolean {
+        if (code !in 200..299) return false
+        val isJson = contentType?.lowercase()?.contains("application/json") == true
+        if (!isJson) return false
+        val compact = body.replace(Regex("\\s+"), "")
+        return compact.contains("\"ok\":true")
+    }
+
     suspend fun submit(
         payload: AiContentReportPayload,
         endpoint: String = DEFAULT_ENDPOINT,
@@ -98,18 +110,22 @@ object AiContentReportClient {
         runCatching {
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
+                instanceFollowRedirects = false
                 connectTimeout = 10_000
                 readTimeout = 10_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Accept", "application/json")
             }
             try {
                 conn.outputStream.use { out ->
                     out.write(payload.toJsonString().toByteArray(Charsets.UTF_8))
                 }
                 val code = conn.responseCode
-                if (code !in 200..299) {
-                    error("Report failed (HTTP $code)")
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                if (!isAcceptedReportResponse(code, conn.contentType, body)) {
+                    error("Report endpoint unavailable (HTTP $code)")
                 }
             } finally {
                 conn.disconnect()

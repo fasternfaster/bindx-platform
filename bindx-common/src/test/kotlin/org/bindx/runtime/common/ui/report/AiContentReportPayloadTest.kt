@@ -43,4 +43,36 @@ class AiContentReportPayloadTest {
             json,
         )
     }
+
+    @Test
+    fun `isAcceptedReportResponse requires 2xx JSON with ok true`() {
+        assertTrue(
+            AiContentReportClient.isAcceptedReportResponse(
+                201,
+                "application/json; charset=utf-8",
+                """{"ok": true}""",
+            ),
+        )
+        assertFalse(
+            AiContentReportClient.isAcceptedReportResponse(
+                200,
+                "text/html; charset=utf-8",
+                "<html><body>Not Found</body></html>",
+            ),
+        )
+        assertFalse(
+            AiContentReportClient.isAcceptedReportResponse(
+                200,
+                "application/json",
+                """{"ok":false}""",
+            ),
+        )
+        assertFalse(
+            AiContentReportClient.isAcceptedReportResponse(
+                404,
+                "application/json",
+                """{"ok":true}""",
+            ),
+        )
+    }
 }
