@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "org.bindx.runtime.common"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 26

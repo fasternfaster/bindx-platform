@@ -42,13 +42,13 @@ val extractOnnxRuntime by tasks.registering(Sync::class) {
 
 android {
     namespace = "org.bindx.runtime"
-    compileSdk = 35
+    compileSdk = 36
     ndkVersion = "26.1.10909125"
 
     defaultConfig {
         applicationId = "org.bindx.runtime"
         minSdk = 27
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
 
