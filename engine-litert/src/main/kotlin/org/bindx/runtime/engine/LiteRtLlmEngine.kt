@@ -83,6 +83,8 @@ class LiteRtLlmEngine(
     private var loadedHearsAudio = false
     private var activeBackendName: String = "NPU"
     private var activeConfig: EngineConfig? = null
+    private var ownedFd: Int = -1
+    private var activeFdLink: File? = null
 
     /** Live session occupancy. The worker relays this on Lane 1. */
     var contextBeat: ((Int) -> Unit)? = null
@@ -127,10 +129,11 @@ class LiteRtLlmEngine(
         params: EngineConfig,
     ): Boolean {
         unload()
+        ownedFd = fd
         activeConfig = params
 
         val modelPath = resolveModelPath(fd, params)
-        if (modelPath.isNullOrBlank() || !File(modelPath).exists()) {
+        if (modelPath.isNullOrBlank() || !isReadableFile(File(modelPath))) {
             val err = "LiteRtLlmEngine: Model file not accessible at path: $modelPath (fd=$fd, uri=${params.modelUri})"
             Log.e(TAG, err)
             throw InferenceException(err)
@@ -190,6 +193,12 @@ class LiteRtLlmEngine(
                     engine?.close()
                 } catch (closeEx: Exception) {
                     Log.w(TAG, "Error closing failed LiteRT engine ($label): ${closeEx.message}")
+                }
+                val msg = t.message.orEmpty()
+                if (msg.contains("PERMISSION_DENIED", ignoreCase = true) ||
+                    msg.contains("Permission denied", ignoreCase = true)
+                ) {
+                    throw InferenceException("LiteRT model file is not readable at '$modelPath': $msg", t)
                 }
                 false
             }
@@ -1152,6 +1161,12 @@ class LiteRtLlmEngine(
             loadedModelPath = null
             loadedHearsAudio = false
             activeConfig = null
+            if (ownedFd >= 0) {
+                runCatching { android.os.ParcelFileDescriptor.adoptFd(ownedFd).close() }
+                ownedFd = -1
+            }
+            activeFdLink?.let { link -> runCatching { link.delete() } }
+            activeFdLink = null
         }
     }
 
@@ -1185,6 +1200,9 @@ class LiteRtLlmEngine(
         }
     }
 
+    private fun isReadableFile(file: File): Boolean =
+        file.exists() && runCatching { file.inputStream().use { true } }.getOrDefault(false)
+
     private fun resolveModelPath(
         fd: Int,
         params: EngineConfig,
@@ -1193,7 +1211,7 @@ class LiteRtLlmEngine(
         params.modelUri?.let { rawUri ->
             if (rawUri.startsWith("file://") || rawUri.startsWith("/")) {
                 val clean = UriUtils.decodeUri(rawUri.removePrefix("file://"))
-                if (File(clean).exists()) return clean
+                if (isReadableFile(File(clean))) return clean
             }
             // Decoded document URI (e.g. primary:Documents/... or content://.../primary%3A...)
             val decoded = UriUtils.decodeUri(rawUri)
@@ -1205,7 +1223,7 @@ class LiteRtLlmEngine(
             }
             if (relPath != null) {
                 val sdcardFile = File("/sdcard", relPath)
-                if (sdcardFile.exists()) return sdcardFile.absolutePath
+                if (isReadableFile(sdcardFile)) return sdcardFile.absolutePath
             }
         }
 
@@ -1215,7 +1233,10 @@ class LiteRtLlmEngine(
             val procFile = File(procPath)
             if (procFile.exists()) {
                 val canonical = runCatching { procFile.canonicalPath }.getOrNull()
-                if (canonical != null && File(canonical).exists() && (canonical.endsWith(".litertlm") || canonical.endsWith(".tflite"))) {
+                if (canonical != null &&
+                    isReadableFile(File(canonical)) &&
+                    (canonical.endsWith(".litertlm") || canonical.endsWith(".tflite"))
+                ) {
                     return canonical
                 }
             }
@@ -1234,14 +1255,28 @@ class LiteRtLlmEngine(
                     File("/sdcard/Android/data/org.bindx.runtime/files/models", fileName),
                 )
             for (c in candidates) {
-                if (c.exists()) return c.absolutePath
+                if (isReadableFile(c)) return c.absolutePath
             }
         }
 
-        // Fallback to /proc/self/fd
+        // SAF FD symlink fallback (preserving .litertlm / .tflite extension for LiteRT-LM)
         if (fd >= 0) {
             val procPath = "/proc/self/fd/$fd"
-            if (File(procPath).exists()) {
+            val rawName = params.modelUri?.let { UriUtils.decodeUri(it).substringAfterLast('/') }.orEmpty()
+            val safeName = rawName.substringAfterLast(':').replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .takeIf { it.endsWith(".litertlm") || it.endsWith(".tflite") }
+                ?: "model_$fd.litertlm"
+            val linkDir = File(context.cacheDir, "litert_fd").apply { mkdirs() }
+            val linkFile = File(linkDir, safeName)
+            runCatching {
+                linkFile.delete()
+                android.system.Os.symlink(procPath, linkFile.absolutePath)
+            }
+            if (isReadableFile(linkFile)) {
+                activeFdLink = linkFile
+                return linkFile.absolutePath
+            }
+            if (isReadableFile(File(procPath))) {
                 return procPath
             }
         }
@@ -1254,9 +1289,10 @@ class LiteRtLlmEngine(
         return try {
             val file = File(modelPath)
             if (!file.exists()) return false
-            val buffer = ByteArray(minOf(file.length(), 65536L).toInt())
-            file.inputStream().use { it.read(buffer) }
-            String(buffer, Charsets.ISO_8859_1).lowercase().contains("tf_lite_audio_encoder")
+            val buffer = ByteArray(65536)
+            val read = file.inputStream().use { it.read(buffer) }
+            if (read <= 0) return false
+            String(buffer, 0, read, Charsets.ISO_8859_1).lowercase().contains("tf_lite_audio_encoder")
         } catch (_: Throwable) {
             false
         }
@@ -1266,9 +1302,10 @@ class LiteRtLlmEngine(
         return try {
             val file = File(modelPath)
             if (!file.exists()) return false
-            val buffer = ByteArray(minOf(file.length(), 65536L).toInt())
-            file.inputStream().use { it.read(buffer) }
-            val headerStr = String(buffer, Charsets.ISO_8859_1).lowercase()
+            val buffer = ByteArray(65536)
+            val read = file.inputStream().use { it.read(buffer) }
+            if (read <= 0) return false
+            val headerStr = String(buffer, 0, read, Charsets.ISO_8859_1).lowercase()
             headerStr.contains("tf_lite_aux")
         } catch (_: Throwable) {
             false
