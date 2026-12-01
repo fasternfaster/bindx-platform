@@ -15,6 +15,7 @@ import java.nio.LongBuffer
 import java.util.concurrent.ConcurrentHashMap
 import org.bindx.runtime.audio.WavPcm
 import org.bindx.runtime.storage.ManifestPackGrouper
+import org.bindx.runtime.storage.SafPackAccessor
 import org.json.JSONObject
 
 /**
@@ -88,6 +89,7 @@ class PhononTtsEngine(
         val defaultVoiceRelPath: String?,
         val voicesDirRelPath: String?,
         val modelDir: File,
+        val modelDirUri: Uri? = null,
     )
 
     private data class TensorState(val shape: LongArray, val data: FloatArray)
@@ -121,14 +123,11 @@ class PhononTtsEngine(
     fun getOrLoadManifest(modelDirUri: Uri?, modelId: String): ManifestConfig {
         manifestCache[modelId]?.let { return it }
 
-        val dir = resolveDirectory(modelDirUri)
-            ?: throw IllegalStateException("Phonon model directory cannot be resolved from URI: $modelDirUri")
-        val manifestFile = File(dir, ManifestPackGrouper.MANIFEST_FILE)
-        if (!manifestFile.exists()) {
-            throw IllegalStateException("Phonon ${ManifestPackGrouper.MANIFEST_FILE} not found in directory: ${dir.absolutePath}")
-        }
+        val accessor = SafPackAccessor.fromUri(context, modelDirUri)
+        val manifestText = accessor.readText(ManifestPackGrouper.MANIFEST_FILE)
+            ?: throw IllegalStateException("Phonon ${ManifestPackGrouper.MANIFEST_FILE} not found for URI: $modelDirUri")
 
-        val json = JSONObject(manifestFile.readText())
+        val json = JSONObject(manifestText)
         val entryPoints = json.optJSONObject("entry_points")
             ?: throw IllegalStateException("Phonon ${ManifestPackGrouper.MANIFEST_FILE} missing entry_points")
 
@@ -149,10 +148,32 @@ class PhononTtsEngine(
             tokenizerRelPath = tokenizerPath,
             defaultVoiceRelPath = defaultVoicePath,
             voicesDirRelPath = voicesDirPath,
-            modelDir = dir,
+            modelDir = resolveDirectory(modelDirUri) ?: File(""),
+            modelDirUri = modelDirUri,
         )
         manifestCache[modelId] = config
         return config
+    }
+
+    private fun packAccessor(config: ManifestConfig): SafPackAccessor {
+        config.modelDirUri?.let { return SafPackAccessor.fromUri(context, it) }
+        if (config.modelDir.path.isNotEmpty() && config.modelDir.isDirectory && config.modelDir.canRead()) {
+            return SafPackAccessor.forDirectory(context, config.modelDir)
+        }
+        return SafPackAccessor.fromUri(context, null)
+    }
+
+    private fun loadOnnxSession(
+        sessionKey: String,
+        accessor: SafPackAccessor,
+        relPath: String,
+    ): OrtSession? {
+        onnxEngine.getSession(sessionKey)?.let { return it }
+        accessor.resolveReadableFile(relPath)?.let { file ->
+            return onnxEngine.loadSessionFromPath(sessionKey, file.absolutePath)
+        }
+        val uri = accessor.resolveUri(relPath) ?: return null
+        return onnxEngine.loadSessionFromUri(sessionKey, uri)
     }
 
     /**
@@ -161,17 +182,16 @@ class PhononTtsEngine(
      */
     fun warmSessions(modelDirUri: Uri?, modelId: String) {
         val config = getOrLoadManifest(modelDirUri, modelId)
-        val flowLmFile = File(config.modelDir, config.flowLmRelPath)
-        val mimiDecoderFile = File(config.modelDir, config.mimiDecoderRelPath)
+        val accessor = packAccessor(config)
         val flowSessionKey = "${config.id}_flow_lm"
         val mimiSessionKey = "${config.id}_mimi_decoder"
-        if (!flowLmFile.exists() || !mimiDecoderFile.exists()) {
+        val hasFlow = onnxEngine.isResident(flowSessionKey) || accessor.exists(config.flowLmRelPath)
+        val hasMimi = onnxEngine.isResident(mimiSessionKey) || accessor.exists(config.mimiDecoderRelPath)
+        if (!hasFlow || !hasMimi) {
             throw IllegalStateException("Phonon weights are missing for '$modelId'.")
         }
-        val flow = onnxEngine.getSession(flowSessionKey)
-            ?: onnxEngine.loadSessionFromPath(flowSessionKey, flowLmFile.absolutePath)
-        val mimi = onnxEngine.getSession(mimiSessionKey)
-            ?: onnxEngine.loadSessionFromPath(mimiSessionKey, mimiDecoderFile.absolutePath)
+        val flow = loadOnnxSession(flowSessionKey, accessor, config.flowLmRelPath)
+        val mimi = loadOnnxSession(mimiSessionKey, accessor, config.mimiDecoderRelPath)
         if (flow == null || mimi == null) {
             throw IllegalStateException("Phonon session did not load for '$modelId'.")
         }
@@ -282,20 +302,16 @@ class PhononTtsEngine(
 
         val voicePrompt = getOrLoadVoicePrompt(config, voiceName)
 
-        val flowLmFile = File(config.modelDir, config.flowLmRelPath)
-        val mimiDecoderFile = File(config.modelDir, config.mimiDecoderRelPath)
-
+        val accessor = packAccessor(config)
         val flowSessionKey = "${config.id}_flow_lm"
         val mimiSessionKey = "${config.id}_mimi_decoder"
 
-        val hasFlow = onnxEngine.isResident(flowSessionKey) || flowLmFile.exists()
-        val hasMimi = onnxEngine.isResident(mimiSessionKey) || mimiDecoderFile.exists()
+        val hasFlow = onnxEngine.isResident(flowSessionKey) || accessor.exists(config.flowLmRelPath)
+        val hasMimi = onnxEngine.isResident(mimiSessionKey) || accessor.exists(config.mimiDecoderRelPath)
 
         return if (hasFlow && hasMimi) {
-            val flowSession = onnxEngine.getSession(flowSessionKey)
-                ?: onnxEngine.loadSessionFromPath(flowSessionKey, flowLmFile.absolutePath)
-            val mimiSession = onnxEngine.getSession(mimiSessionKey)
-                ?: onnxEngine.loadSessionFromPath(mimiSessionKey, mimiDecoderFile.absolutePath)
+            val flowSession = loadOnnxSession(flowSessionKey, accessor, config.flowLmRelPath)
+            val mimiSession = loadOnnxSession(mimiSessionKey, accessor, config.mimiDecoderRelPath)
 
             if (flowSession != null && mimiSession != null) {
                 val env = onnxEngine.getEnvironment()
@@ -680,58 +696,59 @@ class PhononTtsEngine(
     }
 
     private fun getOrLoadTokenizer(config: ManifestConfig): PhononBpeTokenizer = tokenizerCache.getOrPut(config.id) {
-        val tokenizerFile = File(config.modelDir, config.tokenizerRelPath)
-        if (tokenizerFile.exists()) {
-            PhononBpeTokenizer.fromFile(tokenizerFile)
-        } else {
-            PhononBpeTokenizer(vocab = mapOf("<unk>" to 0L, "<s>" to 1L, "</s>" to 2L))
-        }
+        packAccessor(config).openInputStream(config.tokenizerRelPath)?.use { stream ->
+            PhononBpeTokenizer.fromStream(stream)
+        } ?: PhononBpeTokenizer(vocab = mapOf("<unk>" to 0L, "<s>" to 1L, "</s>" to 2L))
     }
 
     private fun getOrLoadVoicePrompt(config: ManifestConfig, voiceName: String?): FloatArray {
         val normalizedVoice = voiceName?.trim()?.takeIf { it.isNotBlank() } ?: "Default (US)"
         val cacheKey = "${config.id}:${normalizedVoice.lowercase(java.util.Locale.US)}"
         return voicePromptCache.getOrPut(cacheKey) {
-            val voicesDir = if (config.voicesDirRelPath != null) File(config.modelDir, config.voicesDirRelPath) else File(config.modelDir, "voices")
+            val accessor = packAccessor(config)
+            val voicesRelDir = config.voicesDirRelPath?.trim('/')?.takeIf { it.isNotEmpty() } ?: "voices"
             val candidates = org.bindx.runtime.common.ui.VoiceNames.candidateFilenames(normalizedVoice)
-            var candidateFile: File? = null
+            var candidateRelPath: String? = null
             for (c in candidates) {
-                val f = File(voicesDir, "$c.safetensors").takeIf { it.exists() }
-                    ?: File(voicesDir, "$c.bin").takeIf { it.exists() }
-                    ?: File(voicesDir, c).takeIf { it.exists() }
-                if (f != null) {
-                    candidateFile = f
+                val rel = listOf("$voicesRelDir/$c.safetensors", "$voicesRelDir/$c.bin", "$voicesRelDir/$c")
+                    .firstOrNull { accessor.exists(it) }
+                if (rel != null) {
+                    candidateRelPath = rel
                     break
                 }
             }
-            if (candidateFile == null && voicesDir.exists() && voicesDir.isDirectory) {
-                val dirFiles = voicesDir.listFiles().orEmpty()
+            if (candidateRelPath == null) {
+                val dirEntries = accessor.listFiles(voicesRelDir)
                 for (c in candidates) {
-                    val match = dirFiles.firstOrNull { file ->
-                        (file.name.endsWith(".safetensors", ignoreCase = true) || file.name.endsWith(".bin", ignoreCase = true)) &&
-                            (file.nameWithoutExtension.equals(c, ignoreCase = true) || file.name.equals(c, ignoreCase = true))
+                    val match = dirEntries.firstOrNull { entry ->
+                        val name = entry.name
+                        val stem = name.substringBeforeLast('.')
+                        (name.endsWith(".safetensors", ignoreCase = true) || name.endsWith(".bin", ignoreCase = true)) &&
+                            (stem.equals(c, ignoreCase = true) || name.equals(c, ignoreCase = true))
                     }
                     if (match != null) {
-                        candidateFile = match
+                        candidateRelPath = match.relPath
                         break
                     }
                 }
             }
 
-            val promptFile = candidateFile
-                ?: config.defaultVoiceRelPath?.let { File(config.modelDir, it) }?.takeIf { it.exists() }
-                ?: File(config.modelDir, "default-voice.safetensors").takeIf { it.exists() }
-                ?: File(voicesDir, "default-voice.safetensors").takeIf { it.exists() }
-                ?: File(voicesDir, "default.bin").takeIf { it.exists() }
+            val promptRelPath = candidateRelPath
+                ?: config.defaultVoiceRelPath?.takeIf { accessor.exists(it) }
+                ?: "default-voice.safetensors".takeIf { accessor.exists(it) }
+                ?: "$voicesRelDir/default-voice.safetensors".takeIf { accessor.exists(it) }
+                ?: "$voicesRelDir/default.bin".takeIf { accessor.exists(it) }
 
-            if (candidateFile == null && !normalizedVoice.startsWith("Default", ignoreCase = true)) {
-                Log.w(TAG, "Voice prompt '$normalizedVoice' not found in ${voicesDir.absolutePath} (candidates=$candidates); falling back to ${promptFile?.name ?: "zeros"}")
+            if (candidateRelPath == null && !normalizedVoice.startsWith("Default", ignoreCase = true)) {
+                Log.w(TAG, "Voice prompt '$normalizedVoice' not found in $voicesRelDir (candidates=$candidates); falling back to ${promptRelPath ?: "zeros"}")
             } else {
-                Log.i(TAG, "Loaded voice prompt '$normalizedVoice' -> ${promptFile?.name ?: "zeros"} for model=${config.id}")
+                Log.i(TAG, "Loaded voice prompt '$normalizedVoice' -> ${promptRelPath ?: "zeros"} for model=${config.id}")
             }
 
-            if (promptFile != null) {
-                SafetensorsReader.readFloatTensor(promptFile) ?: FloatArray(512 * 125)
+            if (promptRelPath != null) {
+                accessor.openInputStream(promptRelPath)?.use { stream ->
+                    SafetensorsReader.readFloatTensor(stream)
+                } ?: FloatArray(512 * 125)
             } else {
                 FloatArray(512 * 125)
             }
