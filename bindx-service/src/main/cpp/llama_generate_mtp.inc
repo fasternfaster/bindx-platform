@@ -54,12 +54,13 @@
                 in_thinking = true;
             }
             if (!piece_str.empty()) {
-                utf8_stream_buf.append(piece_str);
-                size_t incomplete = get_trailing_incomplete_utf8_bytes(utf8_stream_buf);
+                utf8_stream_buf.append(piece_str, id);
+                size_t incomplete = get_trailing_incomplete_utf8_bytes(utf8_stream_buf.text);
                 if (utf8_stream_buf.size() > incomplete) {
-                    std::string ready_str = utf8_stream_buf.substr(0, utf8_stream_buf.size() - incomplete);
-                    utf8_stream_buf.erase(0, ready_str.size());
-                    std::string client = render_special ? standardizer.push(ready_str) : ready_str;
+                    const size_t ready_len = utf8_stream_buf.size() - incomplete;
+                    common_chat_input ready = utf8_stream_buf.substr(0, ready_len);
+                    utf8_stream_buf = utf8_stream_buf.substr(ready_len);
+                    std::string client = render_special ? standardizer.push(ready) : ready.text;
                     if (thought_session) in_thinking = standardizer.thinking();
                     if (!emit(client)) {
                         if (!keep_going && !env->ExceptionCheck()) {
@@ -204,9 +205,9 @@
                 max_steps = std::max(max_steps, generated + 512);
 
                 if (!utf8_stream_buf.empty() && !env->ExceptionCheck()) {
-                    std::string pending = std::move(utf8_stream_buf);
-                    utf8_stream_buf.clear();
-                    std::string client = standardizer.active() ? standardizer.push(pending) : pending;
+                    common_chat_input pending = std::move(utf8_stream_buf);
+                    utf8_stream_buf = common_chat_input();
+                    std::string client = standardizer.active() ? standardizer.push(pending) : pending.text;
                     emit(client);
                 }
                 std::string client_close = "\n</think>\n";

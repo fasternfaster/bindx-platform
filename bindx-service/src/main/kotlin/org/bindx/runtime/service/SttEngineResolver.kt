@@ -162,28 +162,21 @@ internal object SttEngineResolver {
             }
         }
 
-        // 4. DocumentFile check if content:// URI (read canonical bindx.json via SAF)
+        // 4. SafPackAccessor check if content:// URI (read canonical bindx.json via SAF)
         if (context != null && model.fileUriString.startsWith("content://", ignoreCase = true)) {
             try {
                 val uri = android.net.Uri.parse(model.fileUriString)
-                val doc = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, uri)
-                    ?: androidx.documentfile.provider.DocumentFile.fromSingleUri(context, uri)
-                val manifestDoc = doc?.takeIf { it.isDirectory }?.findFile(ManifestPackGrouper.MANIFEST_FILE)
-                val text = manifestDoc?.let {
-                    context.contentResolver.openInputStream(it.uri)?.use { stream -> stream.bufferedReader().readText() }
-                }
-                if (!text.isNullOrBlank()) {
-                    val json = JSONObject(text)
-                    if (json.optInt("manifest_version", 0) >= 1) {
-                        val engine = json.optString("engine")
-                        if (engine.equals(ManifestPackGrouper.ENGINE_SHERPA, ignoreCase = true)) {
-                            val ep = json.optJSONObject("entry_points")
-                            val complete = ep != null &&
-                                listOf("encoder", "decoder", "joiner", "tokens").all { k -> ep.optString(k).isNotBlank() }
-                            if (complete) return SttEngineType.SHERPA
-                        } else if (engine.equals(ManifestPackGrouper.ENGINE_WHISPER, ignoreCase = true)) {
-                            return SttEngineType.WHISPER
-                        }
+                val accessor = org.bindx.runtime.storage.SafPackAccessor.fromUri(context, uri)
+                val json = ManifestPackGrouper.readManifestJson(accessor)
+                if (json != null) {
+                    val engine = json.optString("engine")
+                    if (engine.equals(ManifestPackGrouper.ENGINE_SHERPA, ignoreCase = true)) {
+                        val ep = json.optJSONObject("entry_points")
+                        val complete = ep != null &&
+                            listOf("encoder", "decoder", "joiner", "tokens").all { k -> ep.optString(k).isNotBlank() }
+                        if (complete) return SttEngineType.SHERPA
+                    } else if (engine.equals(ManifestPackGrouper.ENGINE_WHISPER, ignoreCase = true)) {
+                        return SttEngineType.WHISPER
                     }
                 }
             } catch (_: Exception) {

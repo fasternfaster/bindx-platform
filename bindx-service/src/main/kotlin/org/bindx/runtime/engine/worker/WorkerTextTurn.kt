@@ -427,6 +427,7 @@ internal class WorkerTextTurn(
                         spec.modelId,
                     ),
                     org.bindx.runtime.engine.HardwareAssetMatrix.getSocModel(),
+                    context,
                 )
                 activeLlama.prepareSpeechDepth(depth)
             }

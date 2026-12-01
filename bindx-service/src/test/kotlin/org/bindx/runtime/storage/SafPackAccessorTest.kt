@@ -61,4 +61,85 @@ class SafPackAccessorTest {
         assertTrue(voices.any { it.contains("Marius", ignoreCase = true) })
         assertEquals(2, voices.size)
     }
+
+    @Test
+    fun `isQnnDiffusionPack detects valid QNN diffusion manifest and rejects non-QNN`() {
+        val qnnDir = tempFolder.newFolder("qnn-sd")
+        File(qnnDir, "bindx.json").writeText(
+            """
+            {
+              "manifest_version": 1,
+              "engine": "QNN",
+              "modality": "TEXT_TO_IMAGE",
+              "entry_points": {
+                "text_encoder": "text_encoder.bin",
+                "unet": "unet.bin",
+                "vae": "vae_decoder.bin"
+              }
+            }
+            """.trimIndent(),
+        )
+        val qnnAccessor = SafPackAccessor.forDirectory(null, qnnDir)
+        assertTrue(ManifestPackGrouper.isQnnDiffusionPack(qnnAccessor))
+
+        val nonQnnDir = tempFolder.newFolder("phonon-non-qnn")
+        File(nonQnnDir, "bindx.json").writeText(
+            """
+            {
+              "manifest_version": 1,
+              "engine": "PHONON_ONNX",
+              "modality": "TTS",
+              "entry_points": {
+                "flow_lm": "flow_lm.onnx",
+                "mimi_decoder": "mimi_decoder.onnx"
+              }
+            }
+            """.trimIndent(),
+        )
+        val nonQnnAccessor = SafPackAccessor.forDirectory(null, nonQnnDir)
+        assertFalse(ManifestPackGrouper.isQnnDiffusionPack(nonQnnAccessor))
+    }
+
+    @Test
+    fun `isSherpaPack and isInpaintPack detect valid manifests via SafPackAccessor`() {
+        val sherpaDir = tempFolder.newFolder("sherpa-pack")
+        File(sherpaDir, "bindx.json").writeText(
+            """
+            {
+              "manifest_version": 1,
+              "engine": "SHERPA_ONNX",
+              "modality": "STT",
+              "entry_points": {
+                "encoder": "encoder.onnx",
+                "decoder": "decoder.onnx",
+                "joiner": "joiner.onnx",
+                "tokens": "tokens.txt"
+              }
+            }
+            """.trimIndent(),
+        )
+        val sherpaAccessor = SafPackAccessor.forDirectory(null, sherpaDir)
+        assertTrue(ManifestPackGrouper.isSherpaPack(sherpaAccessor))
+        assertFalse(ManifestPackGrouper.isInpaintPack(sherpaAccessor))
+
+        val inpaintDir = tempFolder.newFolder("inpaint-pack")
+        File(inpaintDir, "bindx.json").writeText(
+            """
+            {
+              "manifest_version": 1,
+              "engine": "EPCONTEXT_INPAINT",
+              "modality": "IMAGE_EDIT",
+              "entry_points": {
+                "text_encoder": "te/model.onnx",
+                "vae_encoder": "ve/model.onnx",
+                "unet": "unet/model.onnx",
+                "vae_decoder": "vd/model.onnx"
+              }
+            }
+            """.trimIndent(),
+        )
+        val inpaintAccessor = SafPackAccessor.forDirectory(null, inpaintDir)
+        assertTrue(ManifestPackGrouper.isInpaintPack(inpaintAccessor))
+        assertFalse(ManifestPackGrouper.isSherpaPack(inpaintAccessor))
+    }
 }

@@ -44,6 +44,7 @@ internal fun WorkerTextTurn.speakOut(
         spec.modelUri,
         ModelTuningPrefs.ttsBackendOverride(ModelTuningPrefs.prefs(context), spec.modelId),
         HardwareAssetMatrix.getSocModel(),
+        context,
     )
     llama.prepareSpeechDepth(depth)
     Log.i(

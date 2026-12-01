@@ -76,7 +76,11 @@ internal class WorkerBatchSttTurn(
             }
 
             val resolvedSherpaDir = resolveSherpaDir(spec)
-            val isSherpa = spec.format.equals("SHERPA", ignoreCase = true) || resolvedSherpaDir != null
+            val isSafSherpa = spec.modelUri.startsWith("content://", ignoreCase = true) &&
+                ManifestPackGrouper.isSherpaPack(
+                    org.bindx.runtime.storage.SafPackAccessor.fromUri(context, Uri.parse(spec.modelUri)),
+                )
+            val isSherpa = spec.format.equals("SHERPA", ignoreCase = true) || resolvedSherpaDir != null || isSafSherpa
 
             val transcript: String
             val cold: Boolean
@@ -85,7 +89,7 @@ internal class WorkerBatchSttTurn(
             var generationMs = 0L
 
             if (isSherpa) {
-                val dir = resolvedSherpaDir?.takeIf { it.isDirectory && it.canRead() }
+                val dir = resolvedSherpaDir?.takeIf { ManifestPackGrouper.isSherpaPack(it) }
                 val safUri = if (dir == null && spec.modelUri.isNotBlank()) {
                     runCatching { Uri.parse(spec.modelUri) }.getOrNull()
                 } else {

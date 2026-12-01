@@ -121,6 +121,17 @@ internal object ManifestPackGrouper {
         return if (json.optInt("manifest_version", 0) >= 1) json else null
     }
 
+    /** Reads and validates `bindx.json` (`manifest_version >= 1`) via [accessor], or returns null. */
+    fun readManifestJson(accessor: SafPackAccessor): JSONObject? {
+        val text = accessor.readText(MANIFEST_FILE) ?: return null
+        val json = try {
+            JSONObject(text)
+        } catch (_: Exception) {
+            return null
+        }
+        return if (json.optInt("manifest_version", 0) >= 1) json else null
+    }
+
     fun readManifestId(dir: File): String? = readManifestJson(dir)
         ?.let { it.optString("id").ifBlank { it.optString("model_id") } }
         ?.takeIf { it.isNotBlank() }
@@ -159,8 +170,20 @@ internal object ManifestPackGrouper {
 
     fun isSherpaPack(dir: File): Boolean = readSherpaEntryPoints(dir) != null
 
-    fun isInpaintPack(dir: File): Boolean {
-        val json = readManifestJson(dir) ?: return false
+    fun isSherpaPack(accessor: SafPackAccessor): Boolean {
+        val json = readManifestJson(accessor) ?: return false
+        if (!json.optString("engine").equals(ENGINE_SHERPA, ignoreCase = true)) return false
+        val points = json.optJSONObject("entry_points") ?: return false
+        return listOf("encoder", "decoder", "joiner", "tokens").all { points.optString(it).isNotBlank() }
+    }
+
+    fun isInpaintPack(dir: File): Boolean =
+        readManifestJson(dir)?.let(::isInpaintManifest) == true
+
+    fun isInpaintPack(accessor: SafPackAccessor): Boolean =
+        readManifestJson(accessor)?.let(::isInpaintManifest) == true
+
+    private fun isInpaintManifest(json: JSONObject): Boolean {
         val engine = json.optString("engine")
         val modality = ModelModalityClassifier.normalizeKnownModality(json.optString("modality"))
         if (!engine.equals(ENGINE_EPCONTEXT_INPAINT, ignoreCase = true) && modality != Modality.IMAGE_EDIT) {
@@ -170,6 +193,26 @@ internal object ManifestPackGrouper {
         return listOf("text_encoder", "vae_encoder", "unet", "vae_decoder").all {
             points.optString(it).isNotBlank()
         }
+    }
+
+    fun stageInpaintPack(context: android.content.Context, packUri: android.net.Uri): File? {
+        val accessor = SafPackAccessor.fromUri(context, packUri)
+        val json = readManifestJson(accessor)?.takeIf(::isInpaintManifest) ?: return null
+        val points = json.optJSONObject("entry_points") ?: return null
+        val key = packUri.toString()
+        val manifestFile = accessor.stageFile(context, key, MANIFEST_FILE) ?: return null
+        val rootDir = manifestFile.parentFile ?: return null
+        for (stageKey in listOf("text_encoder", "vae_encoder", "unet", "vae_decoder")) {
+            val rel = points.optString(stageKey).trim().replace('\\', '/').trimStart('/')
+            if (rel.isBlank()) return null
+            val subDir = rel.substringBeforeLast('/', "")
+            if (subDir.isNotEmpty()) {
+                accessor.stageDirectoryFiles(context, key, subDir) ?: return null
+            } else {
+                accessor.stageFile(context, key, rel) ?: return null
+            }
+        }
+        return rootDir.takeIf { isInpaintPack(it) }
     }
 
     fun readInpaintEntryPoints(dir: File): InpaintEntryPoints? {
@@ -192,8 +235,13 @@ internal object ManifestPackGrouper {
         )
     }
 
-    fun isQnnDiffusionPack(dir: File): Boolean {
-        val json = readManifestJson(dir) ?: return false
+    fun isQnnDiffusionPack(dir: File): Boolean =
+        readManifestJson(dir)?.let(::isQnnDiffusionManifest) == true
+
+    fun isQnnDiffusionPack(accessor: SafPackAccessor): Boolean =
+        readManifestJson(accessor)?.let(::isQnnDiffusionManifest) == true
+
+    private fun isQnnDiffusionManifest(json: JSONObject): Boolean {
         val engine = json.optString("engine")
         val modality = ModelModalityClassifier.normalizeKnownModality(json.optString("modality"))
         if (engine.isNotBlank() && !engine.equals(ENGINE_QNN, ignoreCase = true)) return false

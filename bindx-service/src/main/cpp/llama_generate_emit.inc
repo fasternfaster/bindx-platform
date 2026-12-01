@@ -3,15 +3,15 @@
 
     // Flush any remaining buffered bytes at generation completion (if not cancelled by client)
     if (keep_going && !utf8_stream_buf.empty() && !env->ExceptionCheck()) {
-        size_t incomplete = get_trailing_incomplete_utf8_bytes(utf8_stream_buf);
+        size_t incomplete = get_trailing_incomplete_utf8_bytes(utf8_stream_buf.text);
         if (incomplete > 0) {
-            utf8_stream_buf.resize(utf8_stream_buf.size() - incomplete);
-            utf8_stream_buf.append("\xEF\xBF\xBD");
+            utf8_stream_buf.truncate(utf8_stream_buf.size() - incomplete);
+            utf8_stream_buf.append("\xEF\xBF\xBD", LLAMA_TOKEN_NULL);
         }
         if (!utf8_stream_buf.empty()) {
-            std::string pending = std::move(utf8_stream_buf);
-            utf8_stream_buf.clear();
-            std::string client = standardizer.active() ? standardizer.push(pending) : pending;
+            common_chat_input pending = std::move(utf8_stream_buf);
+            utf8_stream_buf = common_chat_input();
+            std::string client = standardizer.active() ? standardizer.push(pending) : pending.text;
             if (!emit(client) && env->ExceptionCheck()) {
                 __android_log_print(ANDROID_LOG_WARN, TAG, "Token listener threw while flushing; stopping");
             }

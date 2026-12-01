@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,6 +78,8 @@ fun ModelsTabContent(
     onboardingHeader: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val foldersToShow = remember(configuredFolderUris) {
         SafModelLoader.dedupeByDisplayLabel(configuredFolderUris).toSet()
     }
@@ -358,7 +362,11 @@ fun ModelsTabContent(
             items(shownModels, key = { it.modelId }) { model ->
                 ModelItemRow(
                     model = model,
-                    onClick = { onTuneModel(it) },
+                    onClick = {
+                        focusManager.clearFocus(force = true)
+                        keyboardController?.hide()
+                        onTuneModel(it)
+                    },
                     cacheRevision = cacheRevision,
                     callsTools = toolFacts[model.modelId] == true,
                 )

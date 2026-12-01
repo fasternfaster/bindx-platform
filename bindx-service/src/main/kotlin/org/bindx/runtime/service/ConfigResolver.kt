@@ -79,13 +79,16 @@ internal object ConfigResolver {
         )
     }
 
-    fun readModelDefaultSystemPrompt(model: LocalModelEntity?): String? {
+    fun readModelDefaultSystemPrompt(
+        model: LocalModelEntity?,
+        context: android.content.Context? = null,
+    ): String? {
         if (model == null || model.isCloud || model.fileUriString.isBlank()) return null
-        return runCatching {
+        val filePrompt = runCatching {
             val rawPath = LiveSpeechIn.decodeUriToPath(model.fileUriString)
                 ?: model.fileUriString.takeIf { !it.startsWith("content://", ignoreCase = true) }
                     ?.removePrefix("file://")
-                ?: return null
+                ?: return@runCatching null
             val target = File(rawPath)
             val candidates = buildList {
                 if (target.isDirectory) {
@@ -105,6 +108,16 @@ internal object ConfigResolver {
                 if (value != null) return@runCatching value
             }
             null
+        }.getOrNull()
+        if (filePrompt != null) return filePrompt
+        if (context == null || !model.fileUriString.startsWith("content://", ignoreCase = true)) return null
+        return runCatching {
+            val accessor = org.bindx.runtime.storage.SafPackAccessor.fromUri(
+                context,
+                android.net.Uri.parse(model.fileUriString),
+            )
+            val parsed = ManifestPackGrouper.readManifestJson(accessor) ?: return@runCatching null
+            normalize(parsed.optString("system_prompt"))
         }.getOrNull()
     }
 
@@ -144,6 +157,7 @@ internal object ConfigResolver {
         prefs: SharedPreferences,
         skipOverride: Boolean = false,
         engineDefault: String? = null,
+        context: android.content.Context? = null,
     ): ResolvedPromptRequest {
         if (skipOverride) {
             return ResolvedPromptRequest(
@@ -160,7 +174,7 @@ internal object ConfigResolver {
         val appAsked = normalize(request.systemPrompt) ?: rawMessages?.let { extractSystemFromChatMessages(it) }
         val resolution = resolveSystemPrompt(
             engineDefault = engineDefault,
-            modelDefault = readModelDefaultSystemPrompt(model),
+            modelDefault = readModelDefaultSystemPrompt(model, context),
             appRequest = appAsked,
             hubPolicy = ModelTuningPrefs.loadGlobalSystemPromptPolicy(prefs),
         )

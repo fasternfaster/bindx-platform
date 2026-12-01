@@ -242,9 +242,11 @@ class QnnEngine(
         callerContext: Context,
     ): Boolean {
         val accessor = SafPackAccessor.fromUri(callerContext, packUri)
-        accessor.resolveReadableFile("bindx.json")?.parentFile?.let { readableDir ->
-            return loadDiffusionModel(readableDir.absolutePath)
-        }
+        accessor.resolveReadableFile("bindx.json")?.parentFile
+            ?.takeIf { org.bindx.runtime.storage.ManifestPackGrouper.isQnnDiffusionPack(it) }
+            ?.let { readableDir ->
+                return loadDiffusionModel(readableDir.absolutePath)
+            }
         val key = packUri.toString()
         if (isDiffusionResident() && diffusionDir == key) {
             Log.i(TAG, "diffusion already warm; skip reload uri=$key")

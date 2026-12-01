@@ -597,20 +597,20 @@ public:
         }
     }
 
-    std::string push(const std::string& raw) {
-        if (raw.empty()) return "";
-        fed.append(raw);
+    std::string push(const common_chat_input& chunk) {
+        if (chunk.empty()) return "";
+        fed.append(chunk.text);
         if (!session || !alive) {
             if (tools_active) return "";
             if (open) {
                 open = false;
-                return "\n</think>\n" + raw;
+                return "\n</think>\n" + chunk.text;
             }
-            return raw;
+            return chunk.text;
         }
         try {
             common_chat_msg prev = session->msg();
-            session->feed(common_chat_input(raw));
+            session->feed(chunk);
             return render(common_chat_msg_diff::compute_diffs(prev, session->msg()));
         } catch (const std::exception& e) {
             if (tools_active) {
@@ -623,10 +623,10 @@ public:
             }
             __android_log_print(ANDROID_LOG_WARN, TAG, "Thought parse failed, forwarding raw: %s", e.what());
             alive = false;
-            std::string out = raw;
+            std::string out = chunk.text;
             if (open) {
                 open = false;
-                out = "\n</think>\n" + raw;
+                out = "\n</think>\n" + chunk.text;
             }
             return out;
         }
@@ -660,7 +660,11 @@ public:
     std::string force_close() {
         if (session && alive) {
             try {
-                session->feed(common_chat_input(kv_end_tag()));
+                const std::string tag_str = kv_end_tag();
+                common_chat_input input = g_active.vocab
+                    ? common_chat_input_tokenize(g_active.vocab, tag_str)
+                    : common_chat_input(tag_str);
+                session->feed(input);
             } catch (const std::exception& e) {
                 __android_log_print(ANDROID_LOG_WARN, TAG, "Thought force-close parse failed: %s", e.what());
                 alive = false;

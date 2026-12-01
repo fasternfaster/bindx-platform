@@ -55,7 +55,17 @@ internal object DiffusionPackPath {
 
     fun isInpaintPack(dir: File): Boolean = ManifestPackGrouper.isInpaintPack(dir)
 
+    fun isInpaintPack(context: android.content.Context, modelUri: String): Boolean = runCatching {
+        val uri = android.net.Uri.parse(modelUri)
+        ManifestPackGrouper.isInpaintPack(org.bindx.runtime.storage.SafPackAccessor.fromUri(context, uri))
+    }.getOrDefault(false)
+
     fun isDiffusionPack(dir: File): Boolean = ManifestPackGrouper.isQnnDiffusionPack(dir)
+
+    fun isDiffusionPack(context: android.content.Context, modelUri: String): Boolean = runCatching {
+        val uri = android.net.Uri.parse(modelUri)
+        ManifestPackGrouper.isQnnDiffusionPack(org.bindx.runtime.storage.SafPackAccessor.fromUri(context, uri))
+    }.getOrDefault(false)
 
     private fun matches(dir: File, label: String): Boolean {
         if (label.isBlank()) return false

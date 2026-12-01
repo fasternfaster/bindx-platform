@@ -41,15 +41,18 @@ internal object Lfm3DepthManifest {
      * Speech-rule tokens from `tts_rules`. Only `numbers` is accepted.
      * Unknown tokens are ignored. Empty when the manifest has no list.
      */
-    fun ttsRules(modelUri: String?): String {
-        val dir = modelDirectory(modelUri) ?: return ""
-        val manifest = File(dir, ManifestPackGrouper.MANIFEST_FILE)
-        if (!manifest.isFile) return ""
-        val json = try {
-            JSONObject(manifest.readText())
-        } catch (_: Exception) {
-            return ""
+    fun ttsRules(modelUri: String?, context: android.content.Context? = null): String {
+        val dir = modelDirectory(modelUri)
+        val fileJson = dir?.let { ManifestPackGrouper.readManifestJson(it) }
+        val json = fileJson ?: run {
+            if (context == null || modelUri.isNullOrBlank()) return ""
+            val accessor = SafPackAccessor.fromUri(context, android.net.Uri.parse(modelUri))
+            ManifestPackGrouper.readManifestJson(accessor) ?: return ""
         }
+        return parseTtsRules(json)
+    }
+
+    private fun parseTtsRules(json: JSONObject): String {
         if (json.optInt("manifest_version", 0) < 1) return ""
         val arr = json.optJSONArray("tts_rules") ?: return ""
         val kept = ArrayList<String>(1)
@@ -76,8 +79,13 @@ internal object Lfm3DepthManifest {
      * Manifest backend when this folder declares a TTS graph for [socModel], otherwise null.
      * `npu` when the entry exists and [BACKEND_KEY] is absent.
      */
-    fun peek(modelUri: String?, socModel: String): String? {
-        val read = read(modelDirectory(modelUri), socModel) ?: return null
+    fun peek(modelUri: String?, socModel: String, context: android.content.Context? = null): String? {
+        val dir = modelDirectory(modelUri)
+        val read = read(dir, socModel) ?: run {
+            if (context == null || modelUri.isNullOrBlank()) return null
+            val accessor = SafPackAccessor.fromUri(context, android.net.Uri.parse(modelUri))
+            ManifestPackGrouper.readManifestJson(accessor)?.let { parseRead(it, socModel) }
+        } ?: return null
         if (read.wrapperName.isNullOrBlank()) return null
         return read.backend ?: NPU
     }
@@ -87,16 +95,27 @@ internal object Lfm3DepthManifest {
      * `npu` with no entry for [socModel], a missing wrapper, a missing context binary, or a wrapper that
      * does not name that binary is an error. `gguf` never requires those files.
      */
-    fun resolve(modelUri: String?, override: String?, socModel: String): Choice {
+    fun resolve(
+        modelUri: String?,
+        override: String?,
+        socModel: String,
+        context: android.content.Context? = null,
+    ): Choice {
         val dir = modelDirectory(modelUri)
+        val accessor = if (context != null && !modelUri.isNullOrBlank()) {
+            SafPackAccessor.fromUri(context, android.net.Uri.parse(modelUri))
+        } else {
+            null
+        }
         val read = read(dir, socModel)
+            ?: accessor?.let { ManifestPackGrouper.readManifestJson(it) }?.let { parseRead(it, socModel) }
         val hasEntry = !read?.wrapperName.isNullOrBlank()
         val picked = normalizeBackend(override)
             ?: read?.backend
             ?: if (hasEntry) NPU else GGUF
         if (picked == GGUF) return gguf()
         val label = socLabel(socModel)
-        if (dir == null) {
+        if (dir == null && accessor == null) {
             return npuError("the loaded model has no readable folder, so the bundled TTS graph cannot be opened")
         }
         if (!hasEntry) {
@@ -114,21 +133,28 @@ internal object Lfm3DepthManifest {
             return npuError("TTS context binary for $label must be $expectedBin")
         }
         if (contextName.isNullOrBlank()) {
-            return npuError("missing ${File(dir, expectedBin).absolutePath}")
+            val prefix = dir?.let { File(it, expectedBin).absolutePath } ?: expectedBin
+            return npuError("missing $prefix")
         }
-        val onnx = File(dir, wrapperName)
-        if (onnx.parentFile?.absolutePath != dir.absolutePath || !onnx.isFile) {
-            return npuError("missing ${File(dir, expectedOnnx).absolutePath}")
-        }
-        val bin = File(dir, contextName)
-        if (bin.parentFile?.absolutePath != dir.absolutePath || !bin.isFile) {
-            return npuError("missing ${File(dir, expectedBin).absolutePath}")
-        }
+        val directOnnx = dir?.let { File(it, wrapperName) }
+            ?.takeIf { it.parentFile?.absolutePath == dir.absolutePath && it.isFile && runCatching { it.inputStream().use { true } }.getOrDefault(false) }
+        val directBin = dir?.let { File(it, contextName) }
+            ?.takeIf { it.parentFile?.absolutePath == dir.absolutePath && it.isFile && runCatching { it.inputStream().use { true } }.getOrDefault(false) }
+        val onnx = directOnnx ?: if (accessor != null && context != null && !modelUri.isNullOrBlank()) {
+            accessor.stageFile(context, modelUri, wrapperName)
+        } else {
+            null
+        } ?: return npuError("missing ${dir?.let { File(it, expectedOnnx).absolutePath } ?: expectedOnnx}")
+        val bin = directBin ?: if (accessor != null && context != null && !modelUri.isNullOrBlank()) {
+            accessor.stageFile(context, modelUri, contextName)
+        } else {
+            null
+        } ?: return npuError("missing ${dir?.let { File(it, expectedBin).absolutePath } ?: expectedBin}")
         val named = contextName.toByteArray(Charsets.ISO_8859_1)
         if (!onnx.readBytes().containsSlice(named)) {
             return npuError("TTS graph ${onnx.name} does not name $contextName")
         }
-        return Choice(NPU, dir, onnx, bin, null)
+        return Choice(NPU, onnx.parentFile ?: dir, onnx, bin, null)
     }
 
     /** Parent directory of a file URI or path, or the canonical storage path of a content URI. */
@@ -179,6 +205,10 @@ internal object Lfm3DepthManifest {
         } catch (_: Exception) {
             return null
         }
+        return parseRead(json, socModel)
+    }
+
+    private fun parseRead(json: JSONObject, socModel: String): Read? {
         if (json.optInt("manifest_version", 0) < 1) return null
         val points = json.optJSONObject("entry_points")
         val wrapperName = points?.optString(entryKey(socModel))?.takeIf { it.isNotBlank() }

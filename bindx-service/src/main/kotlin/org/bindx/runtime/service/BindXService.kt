@@ -343,7 +343,7 @@ class BindXService : Service() {
                         put("fileSha256s", JSONArray(org.bindx.runtime.storage.ModelFileDigest.digestsFor(this@BindXService, m)))
                         put("digestSettled", org.bindx.runtime.storage.ModelFileDigest.isSettled(this@BindXService, m))
                         digestMs += android.os.SystemClock.elapsedRealtime() - stageMs
-                        put("ttsRules", org.bindx.runtime.storage.Lfm3DepthManifest.ttsRules(m.fileUriString))
+                        put("ttsRules", org.bindx.runtime.storage.Lfm3DepthManifest.ttsRules(m.fileUriString, app))
                         put("pairedProjectorUriString", m.pairedProjectorUriString.orEmpty())
                         put("pairedDraftModelUriString", m.pairedDraftModelUriString.orEmpty())
                         stageMs = android.os.SystemClock.elapsedRealtime()
@@ -677,7 +677,7 @@ class BindXService : Service() {
             0L
         }
         val weightHeader = if (!isCloud && supportsContextControl) {
-            org.bindx.runtime.storage.ModelWeightHeader.read(model.fileUriString)
+            org.bindx.runtime.storage.ModelWeightHeader.read(model.fileUriString, this)
         } else {
             null
         }

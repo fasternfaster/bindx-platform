@@ -390,7 +390,7 @@ fun ModelTuningSheet(
     }
     val socModel = remember { HardwareAssetMatrix.getSocModel() }
     val ttsDefault = remember(model.fileUriString, socModel) {
-        Lfm3DepthManifest.peek(model.fileUriString, socModel)
+        Lfm3DepthManifest.peek(model.fileUriString, socModel, context)
     }
     val savedTts = remember(model.modelId) { ModelTuningPrefs.ttsBackendOverride(prefs, model.modelId) }
     var selectedTts by remember(model.modelId) {
@@ -880,7 +880,7 @@ fun ModelTuningSheet(
                                     )
                                 } else if (!isTextToImage && !isTts) {
                                     val weightHeader = remember(model.fileUriString) {
-                                        ModelWeightHeader.read(model.fileUriString)
+                                        ModelWeightHeader.read(model.fileUriString, context)
                                     }
                                     val contextSliderMax = if (linearContext) {
                                         val weights = weightHeader.weightBytes.takeIf { it > 0L } ?: model.sizeBytes

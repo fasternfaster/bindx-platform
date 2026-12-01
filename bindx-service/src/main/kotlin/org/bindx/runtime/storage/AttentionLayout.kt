@@ -138,7 +138,7 @@ internal data class ModelWeightHeader(
     companion object {
         val EMPTY = ModelWeightHeader(null, 0L, 0)
 
-        fun read(fileUri: String): ModelWeightHeader {
+        fun read(fileUri: String, context: android.content.Context? = null): ModelWeightHeader {
             if (fileUri.isBlank()) return EMPTY
             val file = resolveFile(fileUri)
             if (file != null && file.isFile && file.name.endsWith(".gguf", ignoreCase = true)) {
@@ -160,20 +160,65 @@ internal data class ModelWeightHeader(
                 file == null -> null
                 file.isDirectory -> file
                 else -> file.parentFile
-            } ?: return EMPTY
-            val manifest = File(dir, ManifestPackGrouper.MANIFEST_FILE)
-            if (!manifest.isFile) return EMPTY
-            val json = try {
-                JSONObject(manifest.readText())
-            } catch (_: Exception) {
-                return EMPTY
             }
+            val fileHeader = dir?.let { d ->
+                ManifestPackGrouper.readManifestJson(d)?.let { json ->
+                    AttentionLayout.fromManifest(json)?.let { layout ->
+                        val weightName = json.optJSONObject("entry_points")?.optString("weights").orEmpty()
+                        val weight = weightName.takeIf { it.isNotBlank() }?.let { File(d, it) }?.takeIf { it.isFile }
+                        ModelWeightHeader(
+                            layout = layout,
+                            weightBytes = weight?.length() ?: 0L,
+                            declaredContext = layout.declaredContext,
+                        )
+                    }
+                }
+            }
+            if (fileHeader != null) return fileHeader
+            if (context != null && fileUri.startsWith("content://", ignoreCase = true)) {
+                return readFromSaf(context, fileUri)
+            }
+            return EMPTY
+        }
+
+        private fun readFromSaf(context: android.content.Context, fileUri: String): ModelWeightHeader {
+            val uri = runCatching { android.net.Uri.parse(fileUri) }.getOrNull() ?: return EMPTY
+            val decoded = runCatching { URLDecoder.decode(fileUri, "UTF-8") }.getOrDefault(fileUri)
+            val leaf = decoded.substringAfterLast('/').substringAfterLast(':')
+            if (leaf.endsWith(".gguf", ignoreCase = true)) {
+                val info = runCatching {
+                    context.contentResolver.openInputStream(uri)?.buffered()?.use { stream ->
+                        WeightFileInspector.inspectGgufInfo(stream, leaf)
+                    }
+                }.getOrNull()
+                val layout = info?.let { AttentionLayout.fromGguf(it) }
+                if (layout != null || (info?.contextLength ?: 0) > 0) {
+                    val sizeBytes = runCatching {
+                        context.contentResolver.query(
+                            uri,
+                            arrayOf(android.provider.OpenableColumns.SIZE),
+                            null,
+                            null,
+                            null,
+                        )?.use { c ->
+                            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
+                        } ?: 0L
+                    }.getOrDefault(0L)
+                    return ModelWeightHeader(
+                        layout = layout,
+                        weightBytes = sizeBytes,
+                        declaredContext = layout?.declaredContext?.takeIf { it > 0 } ?: info?.contextLength ?: 0,
+                    )
+                }
+            }
+            val accessor = SafPackAccessor.fromUri(context, uri)
+            val json = ManifestPackGrouper.readManifestJson(accessor) ?: return EMPTY
             val layout = AttentionLayout.fromManifest(json) ?: return EMPTY
             val weightName = json.optJSONObject("entry_points")?.optString("weights").orEmpty()
-            val weight = weightName.takeIf { it.isNotBlank() }?.let { File(dir, it) }?.takeIf { it.isFile }
+            val weightBytes = weightName.takeIf { it.isNotBlank() }?.let { accessor.fileSize(it) } ?: 0L
             return ModelWeightHeader(
                 layout = layout,
-                weightBytes = weight?.length() ?: 0L,
+                weightBytes = weightBytes,
                 declaredContext = layout.declaredContext,
             )
         }

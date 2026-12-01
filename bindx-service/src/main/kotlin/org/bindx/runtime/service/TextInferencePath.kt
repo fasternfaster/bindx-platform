@@ -231,6 +231,7 @@ internal class TextInferencePath(
             model = selectedModel,
             prefs = prefs,
             skipOverride = request.silent && request.audioMemories.isNotEmpty(),
+            context = context,
         )
         val effectiveReq = resolvedPrompt.request
 
@@ -901,6 +902,7 @@ internal class TextInferencePath(
             model = selectedModel,
             prefs = prefs,
             skipOverride = skipSystemOverride,
+            context = context,
         )
         val effectiveReq = resolvedPrompt.request
         val askedText = request.textParams

@@ -120,9 +120,11 @@ class SherpaSttEngine : StreamingSttEngine {
     ): Boolean {
         if (ctx != 0L && loadedKey == key) return true
         val accessor = SafPackAccessor.fromUri(context, packUri)
-        accessor.resolveReadableFile(ManifestPackGrouper.MANIFEST_FILE)?.parentFile?.let { readableDir ->
-            return loadFromDir(readableDir.absolutePath, numThreads, provider, key)
-        }
+        accessor.resolveReadableFile(ManifestPackGrouper.MANIFEST_FILE)?.parentFile
+            ?.takeIf { ManifestPackGrouper.isSherpaPack(it) }
+            ?.let { readableDir ->
+                return loadFromDir(readableDir.absolutePath, numThreads, provider, key)
+            }
 
         val manifestText = accessor.readText(ManifestPackGrouper.MANIFEST_FILE) ?: run {
             Log.e(TAG, "loadFromUri refused: missing ${ManifestPackGrouper.MANIFEST_FILE} at $packUri")

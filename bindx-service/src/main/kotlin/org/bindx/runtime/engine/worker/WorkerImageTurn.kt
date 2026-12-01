@@ -72,9 +72,11 @@ internal class WorkerImageTurn(
             // including a catalog row whose URI was cut off at `/document`.
             val packDir = DiffusionPackPath.resolve(spec.modelUri, spec.modelId, spec.displayName)
             val pack = packDir?.let { File(it) }?.takeIf { it.isDirectory }
+            val isSafQnn = spec.modelUri.isNotBlank() && DiffusionPackPath.isDiffusionPack(context, spec.modelUri)
+            val isSafInpaint = spec.modelUri.isNotBlank() && DiffusionPackPath.isInpaintPack(context, spec.modelUri)
             val openedOk = resolvedPath != null &&
                 (resolvedPath.startsWith("/proc/self/fd/") || File(resolvedPath).canRead())
-            if (pack == null && !openedOk) {
+            if (pack == null && !openedOk && !isSafQnn && !isSafInpaint) {
                 fail(writer, events, BindXError.ERROR_NOT_FOUND, "Could not open image model '${spec.displayName}'.")
                 writer = null
                 return
@@ -96,10 +98,12 @@ internal class WorkerImageTurn(
             val inpaintDir = when {
                 pack != null && DiffusionPackPath.isInpaintPack(pack) -> pack
                 resolvedPath != null -> File(resolvedPath).takeIf { DiffusionPackPath.isInpaintPack(it) }
+                isSafInpaint -> org.bindx.runtime.storage.ManifestPackGrouper.stageInpaintPack(context, Uri.parse(spec.modelUri))
                 else -> null
             }
             val isQnn = inpaintDir == null && (
-                (pack != null && DiffusionPackPath.isDiffusionPack(pack)) ||
+                isSafQnn ||
+                    (pack != null && DiffusionPackPath.isDiffusionPack(pack)) ||
                     (resolvedPath != null && DiffusionPackPath.isDiffusionPack(File(resolvedPath).let { if (it.isDirectory) it else it.parentFile ?: it }))
                 )
             val strength = request.imageParams?.strength?.takeIf { it > 0f }?.coerceAtMost(1f) ?: 1f
@@ -160,7 +164,10 @@ internal class WorkerImageTurn(
                 // and is described by canonical bindx.json.
                 val modelDir = pack?.takeIf { DiffusionPackPath.isDiffusionPack(it) }?.path
                     ?: DiffusionPackPath.directory(spec.modelUri)
-                val readableDir = modelDir?.takeIf { File(it).isDirectory && File(it).canRead() }
+                val readableDir = modelDir?.takeIf { dir ->
+                    val f = File(dir)
+                    f.isDirectory && DiffusionPackPath.isDiffusionPack(f)
+                }
                 val modelUri = runCatching { Uri.parse(spec.modelUri) }.getOrNull()
                 if (readableDir == null && (modelUri == null || spec.modelUri.isBlank())) {
                     fail(
