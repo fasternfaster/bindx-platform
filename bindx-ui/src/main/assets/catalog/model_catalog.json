@@ -10,12 +10,12 @@
       "description": "Ultra-lightweight text LLM, streaming Sherpa-ONNX speech-to-text, and Phonon TTS running smoothly on any phone.",
       "model_ids": [
         "smollm2-360m-instruct",
-        "sherpa-onnx-streaming-zipformer-en-20m-2023-02-17-mobile",
+        "sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06",
         "phonon-31m-en"
       ],
       "highlights": [
         "Compact Footprint: Under 500 MB total download",
-        "Real-Time Streaming STT: Sherpa-ONNX Zipformer 20M",
+        "Real-Time Streaming STT: Sherpa Zipformer Kroko (mixed-case + punctuation)",
         "Natural Speech: Phonon 31M flow-matching TTS"
       ]
     },
@@ -124,51 +124,6 @@
       },
       "stt_mode": "batch",
       "sha256": "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f"
-    },
-    {
-      "id": "piper-en-us-lessac",
-      "name": "Piper Voice en_US (TTS)",
-      "modality": "TTS",
-      "tier": "NANO",
-      "size_text": "35 MB",
-      "description": "Natural sounding on-device neural voice. Reads responses out loud with zero internet connection.",
-      "download_url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx",
-      "hf_repo": "rhasspy/piper-voices",
-      "package": {
-        "files": [
-          {
-            "path": "en_US-lessac-medium.onnx",
-            "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx",
-            "size_bytes": 63201294
-          },
-          {
-            "path": "en_US-lessac-medium.onnx.json",
-            "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json",
-            "size_bytes": 4882
-          }
-        ],
-        "manifest": {
-          "manifest_version": 1,
-          "id": "piper-en-us-lessac",
-          "display_name": "Piper Voice en_US (TTS)",
-          "modality": "TTS",
-          "tier": "NANO",
-          "engine": "PIPER",
-          "entry_points": {
-            "model": "en_US-lessac-medium.onnx",
-            "config": "en_US-lessac-medium.onnx.json"
-          },
-          "hardware_target": "CPU_NEON"
-        }
-      },
-      "benchmarks": {
-        "SM8750": {
-          "latency_ms": 45.0,
-          "device": "Galaxy S25",
-          "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
-        }
-      },
-      "sha256": "5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f"
     },
     {
       "id": "smollm2-360m-instruct",
@@ -1317,6 +1272,45 @@
       },
       "benchmarks": {},
       "sha256": "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2"
+    },
+    {
+      "id": "piper-en-us-sam",
+      "name": "Piper Voice Sam (en_US)",
+      "modality": "TTS",
+      "tier": "NANO",
+      "size_text": "62 MB",
+      "description": "Natural and clear en_US male voice for Piper neural speech synthesis running offline on ONNX.",
+      "download_url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/sam/medium/en_US-sam-medium.onnx",
+      "hf_repo": "rhasspy/piper-voices",
+      "package": {
+        "files": [
+          {
+            "path": "en_US-sam-medium.onnx",
+            "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/sam/medium/en_US-sam-medium.onnx",
+            "size_bytes": 62950044
+          },
+          {
+            "path": "en_US-sam-medium.onnx.json",
+            "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/sam/medium/en_US-sam-medium.onnx.json",
+            "size_bytes": 5040
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "piper-en-us-sam",
+          "display_name": "Piper Voice Sam (en_US)",
+          "modality": "TTS",
+          "tier": "NANO",
+          "engine": "PIPER",
+          "entry_points": {
+            "model": "en_US-sam-medium.onnx",
+            "config": "en_US-sam-medium.onnx.json"
+          },
+          "hardware_target": "CPU_NEON"
+        }
+      },
+      "benchmarks": {},
+      "sha256": "56417b3b4afe8ec6bb4cabf06e17d67261fdd5bf334592abcfc80052fba11163"
     },
     {
       "id": "sdxs_512_dreamshaper",

@@ -332,7 +332,7 @@ class ModelCatalogConfigTest {
         assertEquals(set1.description, set1.cardSummary)
         assertEquals(3, set1.models.size)
         assertTrue(set1.models.any { it.id == "phonon-31m-en" })
-        assertTrue(set1.models.any { it.id == "sherpa-onnx-streaming-zipformer-en-20m-2023-02-17-mobile" })
+        assertTrue(set1.models.any { it.id == "sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06" })
         assertTrue(set1.highlights.isNotEmpty())
 
         val set2 = c.curatedSets.first { it.id == "curated_2" }
@@ -440,7 +440,7 @@ class ModelCatalogConfigTest {
         }
 
         val upgradedPiperIds = listOf(
-            "piper-en-us-lessac",
+            "piper-en-us-sam",
             "en_US-amy-medium",
             "piper-en-us-joe",
         )
