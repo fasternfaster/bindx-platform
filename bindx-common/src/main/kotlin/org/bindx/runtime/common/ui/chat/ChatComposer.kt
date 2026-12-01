@@ -218,7 +218,7 @@ fun ChatComposer(
     mic: ComposerMic? = null,
     accent: Color = Color(0xFF1E88E5),
     accentContent: Color = Color.White,
-    maxLines: Int = 5,
+    maxLines: Int = 8,
     leading: (@Composable () -> Unit)? = null,
 ) {
     val sendable = state.canSend(field.text)
@@ -306,65 +306,90 @@ fun ChatComposer(
                 .onSizeChanged { pillWidthPx = it.width },
         ) {
             val entry = rememberMultiLineEntry(maxLines = maxLines)
-            Row(
-                modifier = Modifier
-                    .padding(
-                        start = if (!stacked && !hasLeading) 12.dp else 8.dp,
-                        end = 8.dp,
-                        top = if (stacked) 8.dp else 0.dp,
-                        bottom = if (stacked) 8.dp else 0.dp,
-                    )
-                    .fillMaxWidth(),
-                verticalAlignment = if (stacked) Alignment.Top else Alignment.CenterVertically,
-            ) {
-                if (!stacked) {
-                    leading?.invoke()
-                }
-                TextField(
-                    value = field,
-                    onValueChange = onFieldChange,
-                    placeholder = { Text(state.placeholder, fontSize = 14.sp, color = Color(0xFF757575)) },
+            val fieldColors = TextFieldDefaults.colors(
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                disabledContainerColor = Color.Transparent,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                disabledIndicatorColor = Color.Transparent,
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+            )
+            if (stacked) {
+                Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .widthIn(min = 0.dp)
-                        .padding(horizontal = 4.dp)
-                        .then(entry.modifier),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        disabledContainerColor = Color.Transparent,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent,
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                    ),
-                    maxLines = entry.fieldMaxLines,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, keyboardType = KeyboardType.Text),
-                    keyboardActions = KeyboardActions(onSend = { if (sendable) onSend() }),
-                )
-                // Fixed-size trailing slots so mic and send never overlap; no 48 dp minimum in a tight pill.
-                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                    if (stacked) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .fillMaxWidth(),
+                ) {
+                    TextField(
+                        value = field,
+                        onValueChange = onFieldChange,
+                        placeholder = { Text(state.placeholder, fontSize = 14.sp, color = Color(0xFF757575)) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp)
+                            .then(entry.modifier),
+                        colors = fieldColors,
+                        maxLines = entry.fieldMaxLines,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, keyboardType = KeyboardType.Text),
+                        keyboardActions = KeyboardActions(onSend = { if (sendable) onSend() }),
+                    )
+                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                        Row(
                             modifier = Modifier
-                                .align(Alignment.Bottom)
-                                .padding(start = 4.dp),
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            leading?.invoke()
-                            if (mic != null) ComposerMicButton(mic, state)
-                            ComposerActionButtons(
-                                state = state,
-                                sendable = sendable,
-                                onSend = onSend,
-                                onStop = onStop,
-                                accent = accent,
-                                accentContent = accentContent,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                leading?.invoke()
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (mic != null) ComposerMicButton(mic, state)
+                                ComposerActionButtons(
+                                    state = state,
+                                    sendable = sendable,
+                                    onSend = onSend,
+                                    onStop = onStop,
+                                    accent = accent,
+                                    accentContent = accentContent,
+                                )
+                            }
                         }
-                    } else {
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .padding(
+                            start = if (!hasLeading) 12.dp else 8.dp,
+                            end = 8.dp,
+                        )
+                        .fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    leading?.invoke()
+                    TextField(
+                        value = field,
+                        onValueChange = onFieldChange,
+                        placeholder = { Text(state.placeholder, fontSize = 14.sp, color = Color(0xFF757575)) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .widthIn(min = 0.dp)
+                            .padding(horizontal = 4.dp)
+                            .then(entry.modifier),
+                        colors = fieldColors,
+                        maxLines = entry.fieldMaxLines,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, keyboardType = KeyboardType.Text),
+                        keyboardActions = KeyboardActions(onSend = { if (sendable) onSend() }),
+                    )
+                    // Fixed-size trailing slots so mic and send never overlap; no 48 dp minimum in a tight pill.
+                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -496,7 +521,7 @@ fun ChatComposer(
     mic: ComposerMic? = null,
     accent: Color = Color(0xFF1E88E5),
     accentContent: Color = Color.White,
-    maxLines: Int = 5,
+    maxLines: Int = 8,
     leading: (@Composable () -> Unit)? = null,
 ) {
     var field by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
