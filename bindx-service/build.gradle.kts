@@ -132,6 +132,7 @@ android {
             pickFirsts += "**/libQnn*.so"
             pickFirsts += "**/libc++_shared.so"
             pickFirsts += "**/libonnxruntime.so"
+            pickFirsts += "**/liblitertlm_jni.so"
         }
     }
 }

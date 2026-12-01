@@ -84,7 +84,6 @@ class LiteRtLlmEngine(
     private var activeBackendName: String = "NPU"
     private var activeConfig: EngineConfig? = null
     private var ownedFd: Int = -1
-    private var activeFdLink: File? = null
 
     /** Live session occupancy. The worker relays this on Lane 1. */
     var contextBeat: ((Int) -> Unit)? = null
@@ -133,7 +132,7 @@ class LiteRtLlmEngine(
         activeConfig = params
 
         val modelPath = resolveModelPath(fd, params)
-        if (modelPath.isNullOrBlank() || !isReadableFile(File(modelPath))) {
+        if (modelPath.isNullOrBlank() || (!modelPath.startsWith("fd:") && !isReadableFile(File(modelPath)))) {
             val err = "LiteRtLlmEngine: Model file not accessible at path: $modelPath (fd=$fd, uri=${params.modelUri})"
             Log.e(TAG, err)
             throw InferenceException(err)
@@ -1165,8 +1164,6 @@ class LiteRtLlmEngine(
                 runCatching { android.os.ParcelFileDescriptor.adoptFd(ownedFd).close() }
                 ownedFd = -1
             }
-            activeFdLink?.let { link -> runCatching { link.delete() } }
-            activeFdLink = null
         }
     }
 
@@ -1259,56 +1256,46 @@ class LiteRtLlmEngine(
             }
         }
 
-        // SAF FD symlink fallback (preserving .litertlm / .tflite extension for LiteRT-LM)
+        // Zero-copy SAF FD fallback: patched liblitertlm_jni.so accepts "fd:<n>:<name>" via ScopedFile.
         if (fd >= 0) {
-            val procPath = "/proc/self/fd/$fd"
             val rawName = params.modelUri?.let { UriUtils.decodeUri(it).substringAfterLast('/') }.orEmpty()
             val safeName = rawName.substringAfterLast(':').replace(Regex("[^A-Za-z0-9._-]"), "_")
                 .takeIf { it.endsWith(".litertlm") || it.endsWith(".tflite") }
                 ?: "model_$fd.litertlm"
-            val linkDir = File(context.cacheDir, "litert_fd").apply { mkdirs() }
-            val linkFile = File(linkDir, safeName)
-            runCatching {
-                linkFile.delete()
-                android.system.Os.symlink(procPath, linkFile.absolutePath)
-            }
-            if (isReadableFile(linkFile)) {
-                activeFdLink = linkFile
-                return linkFile.absolutePath
-            }
-            if (isReadableFile(File(procPath))) {
-                return procPath
-            }
+            return "fd:$fd:$safeName"
         }
 
         return null
     }
 
-    /** True when the `.litertlm` header lists an audio encoder section (`tf_lite_audio_encoder_hw`). */
-    private fun hasAudioEncoder(modelPath: String): Boolean {
+    private fun readHeaderString(
+        modelPath: String,
+        maxBytes: Int = 65536,
+    ): String? {
         return try {
-            val file = File(modelPath)
-            if (!file.exists()) return false
-            val buffer = ByteArray(65536)
-            val read = file.inputStream().use { it.read(buffer) }
-            if (read <= 0) return false
-            String(buffer, 0, read, Charsets.ISO_8859_1).lowercase().contains("tf_lite_audio_encoder")
+            val buffer = ByteArray(maxBytes)
+            val read = if (modelPath.startsWith("fd:")) {
+                val rawFd = modelPath.removePrefix("fd:").substringBefore(':').toIntOrNull() ?: return null
+                if (rawFd < 0) return null
+                android.os.ParcelFileDescriptor.fromFd(rawFd).use { pfd ->
+                    runCatching { android.system.Os.lseek(pfd.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET) }
+                    java.io.FileInputStream(pfd.fileDescriptor).read(buffer)
+                }
+            } else {
+                val file = File(modelPath)
+                if (!file.exists()) return null
+                file.inputStream().use { it.read(buffer) }
+            }
+            if (read <= 0) null else String(buffer, 0, read, Charsets.ISO_8859_1).lowercase()
         } catch (_: Throwable) {
-            false
+            null
         }
     }
 
-    private fun hasTfLiteAux(modelPath: String): Boolean {
-        return try {
-            val file = File(modelPath)
-            if (!file.exists()) return false
-            val buffer = ByteArray(65536)
-            val read = file.inputStream().use { it.read(buffer) }
-            if (read <= 0) return false
-            val headerStr = String(buffer, 0, read, Charsets.ISO_8859_1).lowercase()
-            headerStr.contains("tf_lite_aux")
-        } catch (_: Throwable) {
-            false
-        }
-    }
+    /** True when the `.litertlm` header lists an audio encoder section (`tf_lite_audio_encoder_hw`). */
+    private fun hasAudioEncoder(modelPath: String): Boolean =
+        readHeaderString(modelPath)?.contains("tf_lite_audio_encoder") == true
+
+    private fun hasTfLiteAux(modelPath: String): Boolean =
+        readHeaderString(modelPath)?.contains("tf_lite_aux") == true
 }

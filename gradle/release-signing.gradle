@@ -18,12 +18,15 @@ if (!storeFilePath || !storePasswordVal || !keyAliasVal || !keyPasswordVal) {
     }
 }
 
+keyPasswordVal = keyPasswordVal ?: storePasswordVal
+
 if (storeFilePath && storePasswordVal && keyAliasVal && keyPasswordVal) {
     def resolvedFile = new File(storeFilePath)
     if (!resolvedFile.isAbsolute()) {
         resolvedFile = rootProject.file("keystore/${storeFilePath}")
     }
     if (resolvedFile.exists()) {
+        logger.lifecycle("[${project.path}] Release signing: ${resolvedFile.name} (alias=${keyAliasVal})")
         android {
             signingConfigs {
                 release {
@@ -39,5 +42,9 @@ if (storeFilePath && storePasswordVal && keyAliasVal && keyPasswordVal) {
                 }
             }
         }
+    } else {
+        logger.warn("[${project.path}] Release keystore not found at ${resolvedFile}; falling back to debug signing.")
     }
+} else if (gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }) {
+    logger.warn("[${project.path}] Release signing credentials incomplete; falling back to debug signing.")
 }
