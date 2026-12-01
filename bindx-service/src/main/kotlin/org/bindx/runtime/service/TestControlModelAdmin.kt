@@ -193,13 +193,16 @@ internal object TestControlModelAdmin {
     fun runGrantApp(context: Context, app: BindXApplication, intent: Intent, scope: CoroutineScope) {
         val pkg = intent.getStringExtra(TestControlReceiver.EXTRA_PACKAGE_NAME) ?: "org.bindx.chat"
         val modalities = intent.getStringExtra("modalities") ?: "TEXT_LLM,TTS"
+        val resolvedName = intent.getStringExtra("app_name") ?: runCatching {
+            app.packageManager.getApplicationLabel(app.packageManager.getApplicationInfo(pkg, 0)).toString()
+        }.getOrElse { pkg }
         scope.launch {
             val cert = app.appAuthenticator.getCertSha256(app.packageManager, pkg)
             app.database.authorizedAppDao().insertOrUpdate(
                 AuthorizedApp(
                     packageName = pkg,
                     certHash = cert,
-                    appName = "Sample Spoke Chat",
+                    appName = resolvedName,
                     allowedModalities = modalities,
                     expiresAt = 0L,
                 ),
