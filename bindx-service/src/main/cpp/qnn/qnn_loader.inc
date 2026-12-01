@@ -1,8 +1,9 @@
 // Part of qnn_engine.cpp. #included there so the engine stays one translation unit.
 // Not compiled on its own.
 
-    bool loadBinaryAndRetrieveGraph(
-        const std::string& path,
+    bool loadBinaryFromFd(
+        int fd,
+        const std::string& label,
         const std::vector<std::string>& candidateGraphNames,
         void*& outMappedBuf,
         size_t& outMappedSize,
@@ -12,23 +13,20 @@
         std::vector<Qnn_Tensor_t>& outInputs,
         std::vector<Qnn_Tensor_t>& outOutputs
     ) {
-        int fd = open(path.c_str(), O_RDONLY);
         if (fd < 0) {
-            __android_log_print(ANDROID_LOG_ERROR, TAG, "Failed to open model binary: %s (errno: %d)", path.c_str(), errno);
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "Invalid fd=%d for %s", fd, label.c_str());
             return false;
         }
         struct stat st;
         if (fstat(fd, &st) != 0 || st.st_size <= 0) {
-            __android_log_print(ANDROID_LOG_ERROR, TAG, "Failed to fstat model binary: %s", path.c_str());
-            close(fd);
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "Failed to fstat model binary: %s", label.c_str());
             return false;
         }
         size_t fileSize = static_cast<size_t>(st.st_size);
         void* mapped = mmap(nullptr, fileSize, PROT_READ, MAP_SHARED, fd, 0);
-        close(fd);
 
         if (mapped == MAP_FAILED || mapped == nullptr) {
-            __android_log_print(ANDROID_LOG_ERROR, TAG, "mmap failed on %s (errno: %d)", path.c_str(), errno);
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "mmap failed on %s (errno: %d)", label.c_str(), errno);
             return false;
         }
 
@@ -44,7 +42,7 @@
                 nullptr
             );
             if (err != QNN_SUCCESS || context == nullptr) {
-                __android_log_print(ANDROID_LOG_ERROR, TAG, "QnnContext_createFromBinary failed for %s (err: %llu)", path.c_str(), (unsigned long long)err);
+                __android_log_print(ANDROID_LOG_ERROR, TAG, "QnnContext_createFromBinary failed for %s (err: %llu)", label.c_str(), (unsigned long long)err);
                 munmap(mapped, fileSize);
                 return false;
             }
@@ -57,7 +55,7 @@
         QnnSystemContext_Handle_t sysCtx = nullptr;
         if (!qnnSysCreateFn_ || !qnnSysGetMetadataFn_ ||
             qnnSysCreateFn_(&sysCtx) != QNN_SUCCESS || !sysCtx) {
-            __android_log_print(ANDROID_LOG_ERROR, TAG, "Unable to create QNN system context for %s", path.c_str());
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "Unable to create QNN system context for %s", label.c_str());
             if (sysCtx && qnnSysFreeFn_) qnnSysFreeFn_(sysCtx);
             if (qnnContextFreeFn_) qnnContextFreeFn_(context, nullptr);
             munmap(mapped, fileSize);
@@ -68,12 +66,14 @@
         Qnn_ErrorHandle_t metadataErr = qnnSysGetMetadataFn_(sysCtx, mapped, fileSize, &binaryInfo);
         if (metadataErr != QNN_SUCCESS || !binaryInfo) {
             __android_log_print(ANDROID_LOG_ERROR, TAG, "Unable to read QNN graph metadata for %s (err: %llu)",
-                                path.c_str(), (unsigned long long)metadataErr);
+                                label.c_str(), (unsigned long long)metadataErr);
             if (qnnSysFreeFn_) qnnSysFreeFn_(sysCtx);
             if (qnnContextFreeFn_) qnnContextFreeFn_(context, nullptr);
             munmap(mapped, fileSize);
             return false;
         }
+
+        const std::string& path = label;
 
         uint32_t numGraphs = 0;
         QnnSystemContext_GraphInfo_t* graphs = nullptr;
@@ -196,6 +196,38 @@
         outGraph = graph;
         outSysCtx = sysCtx;
         return true;
+    }
+
+    bool loadBinaryAndRetrieveGraph(
+        const std::string& path,
+        const std::vector<std::string>& candidateGraphNames,
+        void*& outMappedBuf,
+        size_t& outMappedSize,
+        QnnContext_Handle_t& outContext,
+        Qnn_GraphHandle_t& outGraph,
+        QnnSystemContext_Handle_t& outSysCtx,
+        std::vector<Qnn_Tensor_t>& outInputs,
+        std::vector<Qnn_Tensor_t>& outOutputs
+    ) {
+        int fd = open(path.c_str(), O_RDONLY);
+        if (fd < 0) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "Failed to open model binary: %s (errno: %d)", path.c_str(), errno);
+            return false;
+        }
+        bool ok = loadBinaryFromFd(
+            fd,
+            path,
+            candidateGraphNames,
+            outMappedBuf,
+            outMappedSize,
+            outContext,
+            outGraph,
+            outSysCtx,
+            outInputs,
+            outOutputs
+        );
+        close(fd);
+        return ok;
     }
 
     bool resolveQnnSymbols() {

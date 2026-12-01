@@ -3,10 +3,13 @@ package org.bindx.runtime.engine
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
+import android.net.Uri
 import android.system.Os
 import android.util.Log
 import java.io.File
 import java.nio.ByteBuffer
+import org.bindx.runtime.storage.SafPackAccessor
+import org.json.JSONObject
 
 class QnnEngine(
     private val context: Context? = null,
@@ -234,6 +237,73 @@ class QnnEngine(
         }
     }
 
+    fun loadDiffusionModelFromUri(
+        packUri: Uri,
+        callerContext: Context,
+    ): Boolean {
+        val accessor = SafPackAccessor.fromUri(callerContext, packUri)
+        accessor.resolveReadableFile("bindx.json")?.parentFile?.let { readableDir ->
+            return loadDiffusionModel(readableDir.absolutePath)
+        }
+        val key = packUri.toString()
+        if (isDiffusionResident() && diffusionDir == key) {
+            Log.i(TAG, "diffusion already warm; skip reload uri=$key")
+            return true
+        }
+        if (!isAvailable()) {
+            mockLoaded = true
+            diffusionDir = key
+            return true
+        }
+        val metadataJson = accessor.readText("bindx.json")
+            ?: npuFault("Missing bindx.json in $key")
+        val entryPoints = runCatching { JSONObject(metadataJson).optJSONObject("entry_points") }.getOrNull()
+            ?: npuFault("bindx.json has no entry_points in $key")
+
+        var teName: String? = null
+        var unetName: String? = null
+        var vaeName: String? = null
+        val keys = entryPoints.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = entryPoints.optString(k)
+            if (!v.endsWith(".bin") || v.contains('/') || v.contains('\\')) continue
+            val lk = k.lowercase(java.util.Locale.US)
+            val lv = v.lowercase(java.util.Locale.US)
+            when {
+                lk == "text_encoder" || lv.contains("text_encoder") -> if (teName == null) teName = v
+                lk == "unet" || lv.contains("unet") -> if (unetName == null) unetName = v
+                lk == "vae" || (lv.contains("vae") && !lv.contains("encoder")) -> if (vaeName == null) vaeName = v
+            }
+        }
+        if (teName == null || unetName == null || vaeName == null) {
+            npuFault("bindx.json entry_points must name text_encoder, unet and vae .bin")
+        }
+
+        val tePfd = accessor.openFileDescriptor(teName)
+            ?: npuFault("Could not open QNN stage $teName from $key")
+        return tePfd.use { te ->
+            val unetPfd = accessor.openFileDescriptor(unetName)
+                ?: npuFault("Could not open QNN stage $unetName from $key")
+            unetPfd.use { unet ->
+                val vaePfd = accessor.openFileDescriptor(vaeName)
+                    ?: npuFault("Could not open QNN stage $vaeName from $key")
+                vaePfd.use { vae ->
+                    try {
+                        val ok = loadDiffusionModelFdsNative(key, metadataJson, te.fd, unet.fd, vae.fd)
+                        if (!ok) npuFault("Hexagon NPU diffusion initialize failed")
+                        diffusionDir = key
+                        true
+                    } catch (t: HardwareDelegateFault) {
+                        throw t
+                    } catch (t: Throwable) {
+                        npuFault("Hexagon NPU diffusion initialize failed", t)
+                    }
+                }
+            }
+        }
+    }
+
     fun generateImage(
         prompt: String,
         steps: Int = 15,
@@ -362,6 +432,14 @@ class QnnEngine(
     ): Boolean
 
     private external fun loadDiffusionModelNative(dirPath: String): Boolean
+
+    private external fun loadDiffusionModelFdsNative(
+        label: String,
+        metadataJson: String,
+        teFd: Int,
+        unetFd: Int,
+        vaeFd: Int,
+    ): Boolean
 
     private external fun generateImageNative(
         prompt: String,

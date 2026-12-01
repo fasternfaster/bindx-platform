@@ -87,8 +87,69 @@
             return false;
         }
 
+        return finalizeDiffusionLoadLocked(dir, metadataJson);
+    }
+
+    bool loadDiffusionModelFromFds(
+        const std::string& label,
+        const std::string& metadataJson,
+        int teFd,
+        int unetFd,
+        int vaeFd
+    ) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        unloadDiffusionModelLocked();
+
+        if (!resolveQnnSymbols()) {
+            __android_log_print(ANDROID_LOG_WARN, TAG, "QNN HTP symbols could not be resolved for diffusion model.");
+            return false;
+        }
+
+        std::vector<std::string> teCandidateGraphs = {
+            "stable_diffusion_v1_5_text_encoder", "text_encoder", "textEncoder", "model"
+        };
+        if (!loadBinaryFromFd(teFd, label + "/text_encoder", teCandidateGraphs,
+                              diffusion_.textEncoderBuf, diffusion_.textEncoderSize,
+                              diffusion_.textEncoderContext, diffusion_.textEncoderGraph,
+                              diffusion_.textEncoderSysCtx,
+                              diffusion_.textEncoderInputs, diffusion_.textEncoderOutputs)) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "Failed loading QNN text_encoder from fd=%d", teFd);
+            unloadDiffusionModelLocked();
+            return false;
+        }
+
+        std::vector<std::string> unetCandidateGraphs = {
+            "stable_diffusion_v1_5_unet", "unet", "model"
+        };
+        if (!loadBinaryFromFd(unetFd, label + "/unet", unetCandidateGraphs,
+                              diffusion_.unetBuf, diffusion_.unetSize,
+                              diffusion_.unetContext, diffusion_.unetGraph,
+                              diffusion_.unetSysCtx,
+                              diffusion_.unetInputs, diffusion_.unetOutputs)) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "Failed loading QNN unet from fd=%d", unetFd);
+            unloadDiffusionModelLocked();
+            return false;
+        }
+
+        std::vector<std::string> vaeCandidateGraphs = {
+            "stable_diffusion_v1_5_vae", "vae", "vae_decoder", "model"
+        };
+        if (!loadBinaryFromFd(vaeFd, label + "/vae", vaeCandidateGraphs,
+                              diffusion_.vaeBuf, diffusion_.vaeSize,
+                              diffusion_.vaeContext, diffusion_.vaeGraph,
+                              diffusion_.vaeSysCtx,
+                              diffusion_.vaeInputs, diffusion_.vaeOutputs)) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "Failed loading QNN vae from fd=%d", vaeFd);
+            unloadDiffusionModelLocked();
+            return false;
+        }
+
+        return finalizeDiffusionLoadLocked(label, metadataJson);
+    }
+
+    bool finalizeDiffusionLoadLocked(const std::string& modelDirLabel, const std::string& metadataJson) {
         diffusion_.isLoaded = true;
-        diffusion_.modelDir = dir;
+        diffusion_.modelDir = modelDirLabel;
         diffusion_.isNchw = false;
 
         std::vector<uint32_t> vaeOutDims;

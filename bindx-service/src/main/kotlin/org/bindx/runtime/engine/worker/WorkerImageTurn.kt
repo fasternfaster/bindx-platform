@@ -160,7 +160,9 @@ internal class WorkerImageTurn(
                 // and is described by canonical bindx.json.
                 val modelDir = pack?.takeIf { DiffusionPackPath.isDiffusionPack(it) }?.path
                     ?: DiffusionPackPath.directory(spec.modelUri)
-                if (modelDir == null || !File(modelDir).isDirectory) {
+                val readableDir = modelDir?.takeIf { File(it).isDirectory && File(it).canRead() }
+                val modelUri = runCatching { Uri.parse(spec.modelUri) }.getOrNull()
+                if (readableDir == null && (modelUri == null || spec.modelUri.isBlank())) {
                     fail(
                         writer,
                         events,
@@ -170,7 +172,7 @@ internal class WorkerImageTurn(
                     writer = null
                     return
                 }
-                Log.i(tag, "diffusion dir=$modelDir")
+                Log.i(tag, "diffusion dir=${readableDir ?: spec.modelUri}")
                 val engine = qnn()
                 val alreadyWarm = try {
                     engine.isDiffusionResident()
@@ -183,7 +185,11 @@ internal class WorkerImageTurn(
                 }
                 val loadStartedAt = System.currentTimeMillis()
                 val loaded = try {
-                    engine.loadDiffusionModel(modelDir)
+                    if (readableDir != null) {
+                        engine.loadDiffusionModel(readableDir)
+                    } else {
+                        engine.loadDiffusionModelFromUri(modelUri!!, context)
+                    }
                 } catch (e: HardwareDelegateFault) {
                     throw e
                 } catch (e: Exception) {
@@ -192,7 +198,7 @@ internal class WorkerImageTurn(
                 }
                 if (loaded && !alreadyWarm) imageLoadDurationMs = System.currentTimeMillis() - loadStartedAt
                 if (!loaded) {
-                    fail(writer, events, BindXError.ERROR_INTERNAL, "Failed initializing QNN Stable Diffusion context for $modelDir")
+                    fail(writer, events, BindXError.ERROR_INTERNAL, "Failed initializing QNN Stable Diffusion context for ${readableDir ?: spec.modelUri}")
                     writer = null
                     return
                 }

@@ -406,6 +406,28 @@ Java_org_bindx_runtime_engine_QnnEngine_loadDiffusionModelNative(
     return g_qnnBackend.loadDiffusionModelFromDir(dir) ? JNI_TRUE : JNI_FALSE;
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_bindx_runtime_engine_QnnEngine_loadDiffusionModelFdsNative(
+    JNIEnv* env,
+    jobject /* this */,
+    jstring jlabel,
+    jstring jmetadata_json,
+    jint te_fd,
+    jint unet_fd,
+    jint vae_fd
+) {
+    if (jlabel == nullptr || jmetadata_json == nullptr) return JNI_FALSE;
+    const char* label_cstr = env->GetStringUTFChars(jlabel, nullptr);
+    std::string label = label_cstr ? label_cstr : "";
+    if (label_cstr) env->ReleaseStringUTFChars(jlabel, label_cstr);
+
+    const char* meta_cstr = env->GetStringUTFChars(jmetadata_json, nullptr);
+    std::string metadata = meta_cstr ? meta_cstr : "";
+    if (meta_cstr) env->ReleaseStringUTFChars(jmetadata_json, meta_cstr);
+
+    return g_qnnBackend.loadDiffusionModelFromFds(label, metadata, te_fd, unet_fd, vae_fd) ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_org_bindx_runtime_engine_QnnEngine_generateImageNative(
     JNIEnv* env,
