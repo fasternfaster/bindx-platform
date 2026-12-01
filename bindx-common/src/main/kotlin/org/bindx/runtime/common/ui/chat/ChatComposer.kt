@@ -37,16 +37,15 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
@@ -318,81 +317,36 @@ fun ChatComposer(
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White,
             )
-            val currentField by rememberUpdatedState(field)
-            val currentOnFieldChange by rememberUpdatedState(onFieldChange)
-            val currentPlaceholder by rememberUpdatedState(state.placeholder)
-            val currentSendable by rememberUpdatedState(sendable)
-            val currentOnSend by rememberUpdatedState(onSend)
-            val currentEntry by rememberUpdatedState(entry)
-            val composerField = remember {
-                movableContentOf<Modifier> { fieldModifier ->
-                    TextField(
-                        value = currentField,
-                        onValueChange = currentOnFieldChange,
-                        placeholder = { Text(currentPlaceholder, fontSize = 14.sp, color = Color(0xFF757575)) },
-                        modifier = fieldModifier
-                            .padding(horizontal = 4.dp)
-                            .then(currentEntry.modifier),
-                        colors = fieldColors,
-                        maxLines = currentEntry.fieldMaxLines,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, keyboardType = KeyboardType.Text),
-                        keyboardActions = KeyboardActions(onSend = { if (currentSendable) currentOnSend() }),
+            Layout(
+                modifier = Modifier
+                    .padding(
+                        start = if (!stacked && !hasLeading) 12.dp else 8.dp,
+                        end = 8.dp,
+                        top = if (stacked) 6.dp else 0.dp,
+                        bottom = if (stacked) 6.dp else 0.dp,
                     )
-                }
-            }
-            if (stacked) {
-                Column(
-                    modifier = Modifier
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                        .fillMaxWidth(),
-                ) {
-                    composerField(Modifier.fillMaxWidth())
-                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 2.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                leading?.invoke()
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                if (mic != null) ComposerMicButton(mic, state)
-                                ComposerActionButtons(
-                                    state = state,
-                                    sendable = sendable,
-                                    onSend = onSend,
-                                    onStop = onStop,
-                                    accent = accent,
-                                    accentContent = accentContent,
-                                )
-                            }
-                        }
+                    .fillMaxWidth(),
+                content = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        leading?.invoke()
                     }
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .padding(
-                            start = if (!hasLeading) 12.dp else 8.dp,
-                            end = 8.dp,
-                        )
-                        .fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    leading?.invoke()
-                    composerField(Modifier.weight(1f).widthIn(min = 0.dp))
+                    TextField(
+                        value = field,
+                        onValueChange = onFieldChange,
+                        placeholder = { Text(state.placeholder, fontSize = 14.sp, color = Color(0xFF757575)) },
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp)
+                            .then(entry.modifier),
+                        colors = fieldColors,
+                        maxLines = entry.fieldMaxLines,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, keyboardType = KeyboardType.Text),
+                        keyboardActions = KeyboardActions(onSend = { if (sendable) onSend() }),
+                    )
                     // Fixed-size trailing slots so mic and send never overlap; no 48 dp minimum in a tight pill.
                     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(start = 4.dp),
                         ) {
                             if (mic != null) ComposerMicButton(mic, state)
                             ComposerActionButtons(
@@ -404,6 +358,43 @@ fun ChatComposer(
                                 accentContent = accentContent,
                             )
                         }
+                    }
+                },
+            ) { measurables, constraints ->
+                val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                val leadingPlaceable = measurables[0].measure(loose)
+                val trailingPlaceable = measurables[2].measure(loose)
+                val gapPx = 4.dp.roundToPx()
+                val rowGapPx = 2.dp.roundToPx()
+                if (stacked) {
+                    val fieldPlaceable = measurables[1].measure(
+                        constraints.copy(minWidth = constraints.maxWidth, maxWidth = constraints.maxWidth, minHeight = 0),
+                    )
+                    val controlsHeight = maxOf(leadingPlaceable.height, trailingPlaceable.height)
+                    val totalHeight = fieldPlaceable.height + rowGapPx + controlsHeight
+                    layout(constraints.maxWidth, totalHeight) {
+                        fieldPlaceable.placeRelative(0, 0)
+                        val controlsTop = fieldPlaceable.height + rowGapPx
+                        leadingPlaceable.placeRelative(0, controlsTop + (controlsHeight - leadingPlaceable.height) / 2)
+                        trailingPlaceable.placeRelative(
+                            constraints.maxWidth - trailingPlaceable.width,
+                            controlsTop + (controlsHeight - trailingPlaceable.height) / 2,
+                        )
+                    }
+                } else {
+                    val trailingGap = if (trailingPlaceable.width > 0) gapPx else 0
+                    val fieldWidth = (constraints.maxWidth - leadingPlaceable.width - trailingPlaceable.width - trailingGap).coerceAtLeast(0)
+                    val fieldPlaceable = measurables[1].measure(
+                        constraints.copy(minWidth = fieldWidth, maxWidth = fieldWidth, minHeight = 0),
+                    )
+                    val totalHeight = maxOf(leadingPlaceable.height, fieldPlaceable.height, trailingPlaceable.height)
+                    layout(constraints.maxWidth, totalHeight) {
+                        leadingPlaceable.placeRelative(0, (totalHeight - leadingPlaceable.height) / 2)
+                        fieldPlaceable.placeRelative(leadingPlaceable.width, (totalHeight - fieldPlaceable.height) / 2)
+                        trailingPlaceable.placeRelative(
+                            constraints.maxWidth - trailingPlaceable.width,
+                            (totalHeight - trailingPlaceable.height) / 2,
+                        )
                     }
                 }
             }
