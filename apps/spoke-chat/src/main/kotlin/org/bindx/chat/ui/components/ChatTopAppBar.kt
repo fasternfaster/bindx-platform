@@ -1,6 +1,5 @@
 package org.bindx.chat.ui.components
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -228,7 +227,6 @@ fun ChatTopAppBar(
         },
         actions = {
             Row(
-                modifier = Modifier.animateContentSize(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // SPOKE-07.1: parking strip RIGHT of model picker, LEFT of context speedometer.
