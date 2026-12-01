@@ -423,7 +423,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_registerMmprojNative(
     } else if (fd >= 0) {
         int dup_fd = dup(fd);
         if (dup_fd >= 0) {
-            fname = std::string("/proc/self/fd/") + std::to_string(dup_fd);
+            fname = std::string("fd:") + std::to_string(dup_fd);
             kept_fd = dup_fd;
         } else {
             __android_log_print(ANDROID_LOG_ERROR, TAG, "mmproj dup(fd=%d) failed: %s", fd, strerror(errno));
