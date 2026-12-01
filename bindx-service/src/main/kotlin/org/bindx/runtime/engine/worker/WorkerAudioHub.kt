@@ -1,5 +1,6 @@
 package org.bindx.runtime.engine.worker
 
+import android.net.Uri
 import android.os.SharedMemory
 import android.util.Log
 import java.io.File
@@ -15,6 +16,7 @@ import org.bindx.core.BindXError
 import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
+import org.bindx.runtime.engine.SherpaSttEngine
 import org.bindx.runtime.engine.StreamingSttEngine
 import org.bindx.runtime.internal.IInferenceWorkerCallback
 import org.bindx.runtime.storage.LiveSpeechIn
@@ -160,7 +162,14 @@ internal class WorkerAudioHub(
         onEngine: (StreamingSttEngine) -> Unit,
     ) {
         val dir = resolveDir(request.preferredModelId)
-        if (dir == null) {
+        val safUri = if (dir == null) {
+            listOfNotNull(request.preferredModelId, favoriteModelId())
+                .firstOrNull { it.startsWith("content://") }
+                ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        } else {
+            null
+        }
+        if (dir == null && safUri == null) {
             callback.onError(
                 BindXError.ERROR_NOT_FOUND,
                 "No valid streaming STT model found or model failed to load.",
@@ -168,9 +177,15 @@ internal class WorkerAudioHub(
             return
         }
         status(callback, InferenceStatus.LOADING_WEIGHTS, request, System.currentTimeMillis() - session.startedMs)
-        val engine = engines(dir)
+        val engine = engines(dir ?: File(""))
         onEngine(engine)
-        val loaded = engine.load(dir.absolutePath)
+        val loaded = if (dir != null) {
+            engine.load(dir.absolutePath)
+        } else if (engine is SherpaSttEngine && safUri != null) {
+            engine.loadFromUri(safUri, context)
+        } else {
+            false
+        }
         if (!loaded) {
             callback.onError(
                 BindXError.ERROR_NOT_FOUND,
@@ -182,7 +197,7 @@ internal class WorkerAudioHub(
         engine.reset()
         // WARMING_UP fans out as IAudioStreamCallback.onReady — clients must wait before pushing PCM.
         status(callback, InferenceStatus.WARMING_UP, request, System.currentTimeMillis() - session.startedMs)
-        Log.i(tag, "TEST_AUDIO_STREAM_READY: requestId=${request.requestId} modelDir=${dir.absolutePath}")
+        Log.i(tag, "TEST_AUDIO_STREAM_READY: requestId=${request.requestId} modelDir=${dir?.absolutePath ?: safUri.toString()}")
         var bytes = 0L
         var lastPartial = ""
         var sawPartial = false
@@ -233,7 +248,9 @@ internal class WorkerAudioHub(
         val completionTokens = (transcript.length / 4).coerceAtLeast(1)
         val barge = request.systemPrompt?.contains("barge_confirm", ignoreCase = true) == true ||
             request.sessionId?.contains("barge_confirm", ignoreCase = true) == true
-        val modelTag = dir.name.takeIf { it.isNotBlank() } ?: "streaming"
+        val modelTag = dir?.name?.takeIf { it.isNotBlank() }
+            ?: safUri?.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: "streaming"
         val route = if (barge) {
             "${engine.routeName} · $modelTag [barge-confirm]"
         } else {

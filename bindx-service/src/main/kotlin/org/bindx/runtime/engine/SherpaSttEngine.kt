@@ -1,8 +1,12 @@
 package org.bindx.runtime.engine
 
+import android.content.Context
+import android.net.Uri
 import android.util.Log
 import java.io.File
 import org.bindx.runtime.storage.ManifestPackGrouper
+import org.bindx.runtime.storage.SafPackAccessor
+import org.json.JSONObject
 
 /**
  * JNI wrapper around Sherpa-ONNX streaming STT (libbindx_stt / libsherpa-onnx-c-api).
@@ -106,6 +110,68 @@ class SherpaSttEngine : StreamingSttEngine {
         return true
     }
 
+    @Synchronized
+    fun loadFromUri(
+        packUri: Uri,
+        context: Context,
+        numThreads: Int = 2,
+        provider: String = "cpu",
+        key: String = packUri.toString(),
+    ): Boolean {
+        if (ctx != 0L && loadedKey == key) return true
+        val accessor = SafPackAccessor.fromUri(context, packUri)
+        accessor.resolveReadableFile(ManifestPackGrouper.MANIFEST_FILE)?.parentFile?.let { readableDir ->
+            return loadFromDir(readableDir.absolutePath, numThreads, provider, key)
+        }
+
+        val manifestText = accessor.readText(ManifestPackGrouper.MANIFEST_FILE) ?: run {
+            Log.e(TAG, "loadFromUri refused: missing ${ManifestPackGrouper.MANIFEST_FILE} at $packUri")
+            return false
+        }
+        val json = runCatching { JSONObject(manifestText) }.getOrNull() ?: return false
+        if (!json.optString("engine").equals(ManifestPackGrouper.ENGINE_SHERPA, ignoreCase = true)) {
+            Log.e(TAG, "loadFromUri refused: engine is not SHERPA at $packUri")
+            return false
+        }
+        val points = json.optJSONObject("entry_points") ?: return false
+        val encRel = points.optString("encoder").takeIf { it.isNotBlank() } ?: return false
+        val decRel = points.optString("decoder").takeIf { it.isNotBlank() } ?: return false
+        val joinRel = points.optString("joiner").takeIf { it.isNotBlank() } ?: return false
+        val tokRel = points.optString("tokens").takeIf { it.isNotBlank() } ?: return false
+
+        val tokensBytes = accessor.openInputStream(tokRel)?.use { it.readBytes() } ?: run {
+            Log.e(TAG, "loadFromUri refused: cannot read tokens $tokRel from $packUri")
+            return false
+        }
+
+        val encPfd = accessor.openFileDescriptor(encRel) ?: return false
+        return encPfd.use { enc ->
+            val decPfd = accessor.openFileDescriptor(decRel) ?: return false
+            decPfd.use { dec ->
+                val joinPfd = accessor.openFileDescriptor(joinRel) ?: return false
+                joinPfd.use { join ->
+                    unloadLocked()
+                    ctx = try {
+                        nativeInitFromFds(enc.fd, dec.fd, join.fd, tokensBytes, numThreads, provider)
+                    } catch (e: UnsatisfiedLinkError) {
+                        Log.e(TAG, "nativeInitFromFds UnsatisfiedLinkError: ${e.message}")
+                        0L
+                    } catch (e: Exception) {
+                        Log.e(TAG, "nativeInitFromFds failed: ${e.message}", e)
+                        0L
+                    }
+                    loadedKey = if (ctx != 0L) key else null
+                    if (ctx == 0L) {
+                        Log.e(TAG, "loadFromUri failed for $packUri")
+                        return false
+                    }
+                    Log.i(TAG, "SherpaSttEngine loaded via RAM memfd (key=$key)")
+                    true
+                }
+            }
+        }
+    }
+
     /**
      * Feeds 16 kHz 16-bit mono PCM float samples (-1.0f .. 1.0f) into the streaming recognizer.
      * Returns processing latency in milliseconds, or -1 on error.
@@ -207,6 +273,15 @@ class SherpaSttEngine : StreamingSttEngine {
         decoder: String,
         joiner: String,
         tokens: String,
+        numThreads: Int,
+        provider: String,
+    ): Long
+
+    private external fun nativeInitFromFds(
+        encFd: Int,
+        decFd: Int,
+        joinFd: Int,
+        tokensBytes: ByteArray,
         numThreads: Int,
         provider: String,
     ): Long

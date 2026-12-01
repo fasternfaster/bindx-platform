@@ -1,8 +1,14 @@
 #include <jni.h>
 #include <android/log.h>
+#include <cerrno>
 #include <chrono>
-#include <string>
 #include <cstring>
+#include <fcntl.h>
+#include <linux/memfd.h>
+#include <string>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include <vector>
 #include "c-api.h"
 
 #define TAG "BindXSherpaStt"
@@ -100,6 +106,127 @@ Java_org_bindx_runtime_engine_SherpaSttEngine_nativeInit(
     std::string prov = jstringToStdString(env, jprovider);
 
     return initInternal(enc, dec, join, tok, num_threads, prov);
+}
+
+static int copyFdToMemfd(int srcFd, const char* name) {
+    if (srcFd < 0) return -1;
+    int mfd = static_cast<int>(syscall(__NR_memfd_create, name, MFD_CLOEXEC));
+    if (mfd < 0) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "memfd_create(%s) failed: %s", name, strerror(errno));
+        return -1;
+    }
+    if (lseek(srcFd, 0, SEEK_SET) < 0) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "lseek(%s, srcFd=%d) failed: %s", name, srcFd, strerror(errno));
+        close(mfd);
+        return -1;
+    }
+    std::vector<char> buf(256 * 1024);
+    while (true) {
+        ssize_t n = read(srcFd, buf.data(), buf.size());
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "read(%s, srcFd=%d) failed: %s", name, srcFd, strerror(errno));
+            close(mfd);
+            return -1;
+        }
+        if (n == 0) break;
+        ssize_t off = 0;
+        while (off < n) {
+            ssize_t w = write(mfd, buf.data() + off, static_cast<size_t>(n - off));
+            if (w < 0) {
+                if (errno == EINTR) continue;
+                __android_log_print(ANDROID_LOG_ERROR, TAG, "write(%s, mfd=%d) failed: %s", name, mfd, strerror(errno));
+                close(mfd);
+                return -1;
+            }
+            off += w;
+        }
+    }
+    if (lseek(mfd, 0, SEEK_SET) < 0) {
+        close(mfd);
+        return -1;
+    }
+    return mfd;
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_org_bindx_runtime_engine_SherpaSttEngine_nativeInitFromFds(
+    JNIEnv* env,
+    jobject /* this */,
+    jint enc_fd,
+    jint dec_fd,
+    jint join_fd,
+    jbyteArray jtokens_bytes,
+    jint num_threads,
+    jstring jprovider
+) {
+    if (!jtokens_bytes) return 0;
+    int enc_mfd = copyFdToMemfd(enc_fd, "sherpa_enc.onnx");
+    int dec_mfd = copyFdToMemfd(dec_fd, "sherpa_dec.onnx");
+    int join_mfd = copyFdToMemfd(join_fd, "sherpa_join.onnx");
+    if (enc_mfd < 0 || dec_mfd < 0 || join_mfd < 0) {
+        if (enc_mfd >= 0) close(enc_mfd);
+        if (dec_mfd >= 0) close(dec_mfd);
+        if (join_mfd >= 0) close(join_mfd);
+        return 0;
+    }
+
+    std::string encPath = "/proc/self/fd/" + std::to_string(enc_mfd);
+    std::string decPath = "/proc/self/fd/" + std::to_string(dec_mfd);
+    std::string joinPath = "/proc/self/fd/" + std::to_string(join_mfd);
+    std::string prov = jstringToStdString(env, jprovider);
+
+    const jsize tokensLen = env->GetArrayLength(jtokens_bytes);
+    jbyte* tokensData = env->GetByteArrayElements(jtokens_bytes, nullptr);
+    if (!tokensData || tokensLen <= 0) {
+        if (tokensData) env->ReleaseByteArrayElements(jtokens_bytes, tokensData, JNI_ABORT);
+        close(enc_mfd);
+        close(dec_mfd);
+        close(join_mfd);
+        return 0;
+    }
+
+    SherpaOnnxOnlineRecognizerConfig config;
+    std::memset(&config, 0, sizeof(config));
+    config.feat_config.sample_rate = 16000;
+    config.feat_config.feature_dim = 80;
+    config.model_config.transducer.encoder = encPath.c_str();
+    config.model_config.transducer.decoder = decPath.c_str();
+    config.model_config.transducer.joiner = joinPath.c_str();
+    config.model_config.tokens = "";
+    config.model_config.tokens_buf = reinterpret_cast<const char*>(tokensData);
+    config.model_config.tokens_buf_size = static_cast<int32_t>(tokensLen);
+    config.model_config.num_threads = num_threads > 0 ? num_threads : 2;
+    config.model_config.provider = prov.empty() ? "cpu" : prov.c_str();
+    config.model_config.model_type = nullptr;
+    config.decoding_method = "greedy_search";
+    config.enable_endpoint = 1;
+    config.rule1_min_trailing_silence = 2.4f;
+    config.rule2_min_trailing_silence = 1.2f;
+    config.rule3_min_utterance_length = 30.0f;
+
+    const SherpaOnnxOnlineRecognizer* recognizer = SherpaOnnxCreateOnlineRecognizer(&config);
+
+    env->ReleaseByteArrayElements(jtokens_bytes, tokensData, JNI_ABORT);
+    close(enc_mfd);
+    close(dec_mfd);
+    close(join_mfd);
+
+    if (!recognizer) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "SherpaOnnxCreateOnlineRecognizer(memfd) returned null");
+        return 0;
+    }
+
+    const SherpaOnnxOnlineStream* stream = SherpaOnnxCreateOnlineStream(recognizer);
+    if (!stream) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "SherpaOnnxCreateOnlineStream(memfd) returned null");
+        SherpaOnnxDestroyOnlineRecognizer(recognizer);
+        return 0;
+    }
+
+    auto* ctx = new SherpaSttContext{recognizer, stream};
+    __android_log_print(ANDROID_LOG_INFO, TAG, "SherpaSttEngine initialized via RAM memfd (ctx=%p)", ctx);
+    return reinterpret_cast<jlong>(ctx);
 }
 
 extern "C" JNIEXPORT jlong JNICALL

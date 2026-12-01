@@ -85,24 +85,34 @@ internal class WorkerBatchSttTurn(
             var generationMs = 0L
 
             if (isSherpa) {
-                val dir = resolvedSherpaDir
-                if (dir == null) {
+                val dir = resolvedSherpaDir?.takeIf { it.isDirectory && it.canRead() }
+                val safUri = if (dir == null && spec.modelUri.isNotBlank()) {
+                    runCatching { Uri.parse(spec.modelUri) }.getOrNull()
+                } else {
+                    null
+                }
+                if (dir == null && safUri == null) {
                     fail(writer, events, BindXError.ERROR_NOT_FOUND, "No valid Sherpa-ONNX STT model directory found for ${spec.modelId}.")
                     writer = null
                     return
                 }
-                cold = !sherpa().isResident() || residentSherpaDir != dir.absolutePath
+                val sherpaKey = dir?.absolutePath ?: safUri.toString()
+                cold = !sherpa().isResident() || residentSherpaDir != sherpaKey
                 if (cold) {
                     emit(events, InferenceStatus.LOADING_WEIGHTS, spec, spec.swapFrom, spec.swapTo, started)
                     val loadStart = System.currentTimeMillis()
-                    val loaded = sherpa().loadFromDir(dir.absolutePath, numThreads = spec.nThreads.coerceAtLeast(1))
+                    val loaded = if (dir != null) {
+                        sherpa().loadFromDir(dir.absolutePath, numThreads = spec.nThreads.coerceAtLeast(1))
+                    } else {
+                        sherpa().loadFromUri(safUri!!, context, numThreads = spec.nThreads.coerceAtLeast(1))
+                    }
                     loadDurationMs = System.currentTimeMillis() - loadStart
                     if (!loaded) {
-                        fail(writer, events, BindXError.ERROR_INTERNAL, "Failed to load Sherpa-ONNX model ${spec.modelId} from ${dir.absolutePath}.")
+                        fail(writer, events, BindXError.ERROR_INTERNAL, "Failed to load Sherpa-ONNX model ${spec.modelId} from $sherpaKey.")
                         writer = null
                         return
                     }
-                    residentSherpaDir = dir.absolutePath
+                    residentSherpaDir = sherpaKey
                     emit(events, InferenceStatus.WARMING_UP, spec, "", "", started)
                 }
                 sherpa().reset()
