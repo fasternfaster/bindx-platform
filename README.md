@@ -11,6 +11,13 @@
 
 ---
 
+### Join the Google Play Closed Beta
+
+1. **Join the tester group:** [bindx-testers on Google Groups](https://groups.google.com/g/bindx-testers) *(required to unlock Play Store beta access)*.
+2. **Opt in & install on Google Play:** [BindX](https://play.google.com/apps/testing/org.bindx.runtime) · [BindX Manager](https://play.google.com/apps/testing/org.bindx.manager) · [Spoke Chat](https://play.google.com/apps/testing/org.bindx.chat)
+
+---
+
 ### What, Why and How?
 BindX delivers local, privacy-first neural inference to Android applications by architecturally decoupling computation from network access. The local inference daemon (`org.bindx.runtime`) runs completely without `android.permission.INTERNET`, ensuring that raw prompts, microphone audio, camera frames, and vector embeddings cannot physically leave the device at the Linux kernel level. High-throughput streaming is achieved via a dedicated 4-lane Binder IPC architecture utilizing POSIX pipes and shared memory.
 
