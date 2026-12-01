@@ -10,7 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
@@ -33,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.core.Modality
 import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import org.bindx.runtime.common.ui.AppIconImage
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.privacy.ConsentPrefs
@@ -378,7 +378,8 @@ fun ConsentDialogCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = detailsMaxHeight)
-                    .verticalScroll(scroll),
+                    .verticalScrollWithIndicator(scroll)
+                    .padding(end = 6.dp),
             ) {
                 Text(
                     text = "Requested capabilities",
