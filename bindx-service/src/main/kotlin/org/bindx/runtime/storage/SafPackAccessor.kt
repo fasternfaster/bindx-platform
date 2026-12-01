@@ -60,11 +60,13 @@ class SafPackAccessor private constructor(
             }
 
             val canon = ModelFolderUris.getCanonicalPath(rawUri)
+            var canonDir: File? = null
             if (canon.isNotBlank()) {
                 for (prefix in listOf("/sdcard", "/storage/emulated/0")) {
                     val candidate = File("$prefix/$canon").let { if (it.isDirectory) it else it.parentFile }
                     if (candidate != null && candidate.isDirectory && candidate.canRead()) {
-                        return SafPackAccessor(context, candidate, null, null)
+                        canonDir = candidate
+                        break
                     }
                 }
             }
@@ -77,10 +79,10 @@ class SafPackAccessor private constructor(
                 } else {
                     rawDocId
                 }
-                return SafPackAccessor(context, null, packUri, baseDocId)
+                return SafPackAccessor(context, canonDir, packUri, baseDocId)
             }
 
-            return SafPackAccessor(context, null, null, null)
+            return SafPackAccessor(context, canonDir, null, null)
         }
 
         private fun isDocumentFile(
@@ -123,13 +125,17 @@ class SafPackAccessor private constructor(
         return target.takeIf { it.exists() && it.canRead() }
     }
 
-    fun resolveUri(relPath: String): Uri? {
-        val clean = normalizeRelPath(relPath) ?: return null
-        resolveReadableFile(clean)?.let { return Uri.fromFile(it) }
+    private fun resolveSafUri(clean: String): Uri? {
         val tree = treeUri ?: return null
         val base = baseDocId ?: return null
         val docId = if (clean.isEmpty()) base else "$base/$clean"
         return DocumentsContract.buildDocumentUriUsingTree(tree, docId)
+    }
+
+    fun resolveUri(relPath: String): Uri? {
+        val clean = normalizeRelPath(relPath) ?: return null
+        resolveReadableFile(clean)?.let { return Uri.fromFile(it) }
+        return resolveSafUri(clean)
     }
 
     fun exists(relPath: String): Boolean {
@@ -138,22 +144,26 @@ class SafPackAccessor private constructor(
     }
 
     fun openInputStream(relPath: String): InputStream? {
-        resolveReadableFile(relPath)?.let { file ->
-            if (file.isFile) return runCatching { file.inputStream() }.getOrNull()
+        val clean = normalizeRelPath(relPath) ?: return null
+        resolveReadableFile(clean)?.let { file ->
+            if (file.isFile) {
+                runCatching { return file.inputStream() }
+            }
         }
-        val uri = resolveUri(relPath) ?: return null
+        val uri = resolveSafUri(clean) ?: return null
         return runCatching { context?.contentResolver?.openInputStream(uri) }.getOrNull()
     }
 
     fun openFileDescriptor(relPath: String): ParcelFileDescriptor? {
-        resolveReadableFile(relPath)?.let { file ->
+        val clean = normalizeRelPath(relPath) ?: return null
+        resolveReadableFile(clean)?.let { file ->
             if (file.isFile) {
-                return runCatching {
-                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                }.getOrNull()
+                runCatching {
+                    return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                }
             }
         }
-        val uri = resolveUri(relPath) ?: return null
+        val uri = resolveSafUri(clean) ?: return null
         return runCatching { context?.contentResolver?.openFileDescriptor(uri, "r") }.getOrNull()
     }
 
@@ -164,13 +174,17 @@ class SafPackAccessor private constructor(
         val clean = normalizeRelPath(relDir) ?: return emptyList()
         if (dirFile != null) {
             val target = if (clean.isEmpty()) dirFile else File(dirFile, clean)
-            if (!target.exists() || !target.isDirectory || !target.canRead()) return emptyList()
-            return target.listFiles().orEmpty()
-                .filter { it.isFile }
-                .map { f ->
-                    val rp = if (clean.isEmpty()) f.name else "$clean/${f.name}"
-                    Entry(name = f.name, relPath = rp)
-                }
+            if (target.exists() && target.isDirectory && target.canRead()) {
+                val entries = target.listFiles().orEmpty()
+                    .filter { it.isFile }
+                    .map { f ->
+                        val rp = if (clean.isEmpty()) f.name else "$clean/${f.name}"
+                        Entry(name = f.name, relPath = rp)
+                    }
+                if (entries.isNotEmpty() || treeUri == null) return entries
+            } else if (treeUri == null) {
+                return emptyList()
+            }
         }
 
         val tree = treeUri ?: return emptyList()

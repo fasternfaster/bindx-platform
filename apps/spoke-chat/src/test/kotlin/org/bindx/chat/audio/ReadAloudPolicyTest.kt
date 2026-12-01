@@ -1,6 +1,7 @@
 package org.bindx.chat.audio
 
 import org.bindx.chat.audio.ReadAloudPolicy.Route
+import org.bindx.chat.engine.SpeechInCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,5 +49,26 @@ class ReadAloudPolicyTest {
         val m = ReadAloudPolicy.message("LFM3-Omni-2B-Q4_K_M", "speech-out needs that model loaded")
         assertEquals("Read aloud with LFM3-Omni-2B-Q4_K_M failed: speech-out needs that model loaded", m)
         assertTrue(ReadAloudPolicy.message(null, null).endsWith("unknown error"))
+    }
+
+    @Test
+    fun nullVoiceDoesNotMatchExplicitPlatformSelection() {
+        val nullVoice: String? = null
+        assertEquals(
+            Route.HUB,
+            ReadAloudPolicy.route(
+                nullVoice,
+                isPlatformVoice = nullVoice == SpeechInCatalog.PLATFORM_TTS_ID,
+                hasOnDeviceTts = true,
+            ),
+        )
+        assertEquals(
+            Route.PLATFORM,
+            ReadAloudPolicy.route(
+                SpeechInCatalog.PLATFORM_TTS_ID,
+                isPlatformVoice = SpeechInCatalog.PLATFORM_TTS_ID == SpeechInCatalog.PLATFORM_TTS_ID,
+                hasOnDeviceTts = true,
+            ),
+        )
     }
 }

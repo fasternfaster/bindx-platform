@@ -745,7 +745,6 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
         inp.prompt = prompt.c_str();
         inp.prompt_len = prompt.size();
         inp.lang = lang.empty() ? nullptr : lang.c_str();
-        inp.voice = voice.empty() ? nullptr : voice.c_str();
         inp.seed = gen_seed;
         inp.out_type = MTMD_HELPER_GEN_AUDIO_OUTTYPE_WAV;
         inp.stream = true;

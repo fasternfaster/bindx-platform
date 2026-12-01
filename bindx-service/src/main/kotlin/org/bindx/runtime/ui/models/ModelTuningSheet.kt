@@ -817,7 +817,7 @@ fun ModelTuningSheet(
                                 }
                                 if (isTts) {
                                     val availableVoices = remember(model.modelId) {
-                                        val discovered = org.bindx.runtime.storage.ManifestPackGrouper.getOrResolveVoices(model.modelId, model.fileUriString)
+                                        val discovered = org.bindx.runtime.storage.ManifestPackGrouper.getOrResolveVoices(model.modelId, model.fileUriString, context)
                                         val rawVoices = discovered.ifEmpty {
                                             if (org.bindx.runtime.service.SpeechOutGate.speaksThroughLlama(model)) {
                                                 org.bindx.runtime.engine.worker.Lfm3Voice.PICKER_LABELS

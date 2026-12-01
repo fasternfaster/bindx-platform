@@ -68,7 +68,7 @@ internal fun TtsPlayback.beginUtterance(
     }
     Log.i(TAG, "utterance start: client=$client, hasOnDeviceTts=$hasOnDeviceTts, voice=$preferredVoice, gen=$myGeneration")
 
-    val isPlatform = SpeechInCatalog.isPlatformTts(preferredVoice)
+    val isPlatform = preferredVoice == SpeechInCatalog.PLATFORM_TTS_ID
     val route = ReadAloudPolicy.route(preferredVoice, isPlatform, hasOnDeviceTts)
     if (route == ReadAloudPolicy.Route.FAIL) {
         chunkInbox = null

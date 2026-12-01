@@ -370,7 +370,7 @@ class HubConnectionCoordinator(
                     val speakers = availableModels.filter { ConversationEngine.canSpeak(it) && !SpeechInCatalog.isPlatformRow(it) }
                     val dedicated = speakers.filter { it.modality == Modality.TTS }
                     when {
-                        SpeechInCatalog.isPlatformTts(preferredTtsVoice) -> Unit
+                        preferredTtsVoice == SpeechInCatalog.PLATFORM_TTS_ID -> Unit
 
                         speakers.any { it.id.equals(preferredTtsVoice, ignoreCase = true) } -> {
                             preferredTtsVoice = speakers.first { it.id.equals(preferredTtsVoice, ignoreCase = true) }.id
@@ -382,6 +382,10 @@ class HubConnectionCoordinator(
                             preferredTtsVoice = favoriteTts?.id
                                 ?: dedicated.find { it.id.contains("ryan", ignoreCase = true) }?.id
                                 ?: dedicated.first().id
+                        }
+
+                        speakers.isNotEmpty() -> {
+                            preferredTtsVoice = speakers.first().id
                         }
 
                         else -> preferredTtsVoice = SpeechInCatalog.PLATFORM_TTS_ID

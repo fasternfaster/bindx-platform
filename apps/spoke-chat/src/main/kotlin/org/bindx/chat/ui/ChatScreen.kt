@@ -704,10 +704,14 @@ fun ChatScreen(
                             textModel = viewModel.selectedTextModel,
                             visionModel = viewModel.selectedVisionModel,
                             sttModel = viewModel.selectedSttModel,
-                            ttsModel = models.find { voice ->
-                                val id = viewModel.preferredTtsVoice
-                                id != null && (voice.id.equals(id, ignoreCase = true) || voice.name.equals(id, ignoreCase = true))
-                            } ?: models.find { ConversationEngine.canSpeak(it) && !SpeechInCatalog.isPlatformRow(it) },
+                            ttsModel = if (viewModel.preferredTtsVoice == SpeechInCatalog.PLATFORM_TTS_ID) {
+                                SpeechInCatalog.platformTtsOption()
+                            } else {
+                                models.find { voice ->
+                                    val id = viewModel.preferredTtsVoice
+                                    id != null && (voice.id.equals(id, ignoreCase = true) || voice.name.equals(id, ignoreCase = true))
+                                } ?: models.find { ConversationEngine.canSpeak(it) && !SpeechInCatalog.isPlatformRow(it) }
+                            },
                             imageModel = viewModel.selectedImageGenModel,
                             visionLinked = viewModel.visionLinked,
                             sttLinked = viewModel.sttLinked,

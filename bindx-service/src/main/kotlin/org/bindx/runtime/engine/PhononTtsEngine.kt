@@ -201,7 +201,7 @@ class PhononTtsEngine(
      * Lists available voice prompts for a Phonon model.
      */
     fun listAvailableVoices(modelDirUri: Uri?, modelId: String): List<String> {
-        val resolved = org.bindx.runtime.storage.ManifestPackGrouper.getOrResolveVoices(modelId, modelDirUri?.toString())
+        val resolved = org.bindx.runtime.storage.ManifestPackGrouper.getOrResolveVoices(modelId, modelDirUri?.toString(), context)
         if (resolved.isNotEmpty()) return resolved
         return try {
             val config = getOrLoadManifest(modelDirUri, modelId)

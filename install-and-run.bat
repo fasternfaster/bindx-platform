@@ -7,14 +7,7 @@ set "ADB=%ANDROID_HOME%\platform-tools\adb.exe"
 set "EMULATOR=%ANDROID_HOME%\emulator\emulator.exe"
 set "PATH=%JAVA_HOME%\bin;%ANDROID_HOME%\platform-tools;%PATH%"
 
-set "APK_HUB=bindx-service\build\outputs\apk\debug\bindx-service-debug.apk"
-set "APK_MANAGER=bindx-ui\build\outputs\apk\debug\bindx-ui-debug.apk"
-set "APK_CHAT=apps\spoke-chat\build\outputs\apk\debug\spoke-chat-debug.apk"
-set "APK_NOTES=apps\smart-notes\build\outputs\apk\debug\smart-notes-debug.apk"
-set "APK_SAMPLE_CHAT=..\bindx-open\sample-chat\build\outputs\apk\debug\sample-chat-debug.apk"
-set "APK_SAMPLE_TTS=..\bindx-open\sample-tts\build\outputs\apk\debug\sample-tts-debug.apk"
-set "APK_SAMPLE_STT=..\bindx-open\sample-stt\build\outputs\apk\debug\sample-stt-debug.apk"
-set "APK_SAMPLE_IMAGE=..\bindx-open\sample-image\build\outputs\apk\debug\sample-image-debug.apk"
+call :set_variant debug
 
 set "PKG_HUB=org.bindx.runtime"
 set "PKG_MANAGER=org.bindx.manager"
@@ -40,10 +33,12 @@ echo       BINDX PLATFORM: TEST PROFILES ^& MISSING COMPONENT RUNNER
 echo ======================================================================
 if defined TARGET_DEVICE echo  ACTIVE TARGET DEVICE: [!TARGET_DEVICE!] [!TARGET_DESC!]
 if not defined TARGET_DEVICE echo  ACTIVE TARGET DEVICE: [None Selected / Default Emulator]
+echo  ACTIVE BUILD VARIANT: [!BUILD_VARIANT_UPPER!]
 if "!MOCK_LISTENER_RUNNING!"=="1" echo  MOCK PLAY STORE LISTENER: [RUNNING]
 if not "!MOCK_LISTENER_RUNNING!"=="1" echo  MOCK PLAY STORE LISTENER: [STOPPED]
 echo.
 echo  [0] Switch / Connect Target Device (Physical USB / Wi-Fi / Emulator)
+echo  [V] Switch Build Variant (Debug / Release)
 echo ======================================================================
 echo.
 echo --- TEST PROFILES (Simulate Missing Components) ---
@@ -75,17 +70,19 @@ echo  [12] Launch BindX Manager
 echo.
 echo --- UTILITIES ---
 echo  [13] Run Smoke Unit Tests
-echo  [14] Rebuild All APKs
+echo  [14] Rebuild All APKs [!BUILD_VARIANT_UPPER!]
 echo  [15] Push Local Models to Target Device (GGUF LLM / Piper TTS / Whisper STT)
 echo  [16] Download ^& Push Mobile Starter Pack (1-Click curl + adb)
 echo  [17] Reset App Authorizations (Test Spoke Consent Sheet Flow)
 echo  [18] Restart / Unfreeze Emulator (Kill Stale Processes ^& Fresh Boot)
 echo  [22] Start / Stop Mock Play Store Listener (Auto-install APKs on Install tap)
 echo  [23] Install All 4 Sample Apps (bindx-open: Chat / TTS / STT / Image)
-echo  [24] Rebuild Sample Apps (bindx-open)
+echo  [24] Rebuild Sample Apps (bindx-open) [!BUILD_VARIANT_UPPER!]
 echo  [19] Exit
 echo.
-set /p choice="Select an option (0-24): "
+set /p choice="Select an option (0-24, V): "
+
+if /i "%choice%"=="v" goto toggle_variant
 
 if "%choice%"=="0" goto select_device
 if "%choice%"=="1" goto profile_a
@@ -112,6 +109,38 @@ if "%choice%"=="21" goto restore_all_ecosystem
 if "%choice%"=="22" goto toggle_mock_listener
 if "%choice%"=="23" goto install_samples
 if "%choice%"=="24" goto rebuild_samples
+goto menu
+
+:: ======================================================================
+:: BUILD VARIANT SELECTION (DEBUG / RELEASE)
+:: ======================================================================
+
+:set_variant
+if /i "%~1"=="release" (
+    set "BUILD_VARIANT=release"
+    set "BUILD_VARIANT_CAP=Release"
+    set "BUILD_VARIANT_UPPER=RELEASE"
+) else (
+    set "BUILD_VARIANT=debug"
+    set "BUILD_VARIANT_CAP=Debug"
+    set "BUILD_VARIANT_UPPER=DEBUG"
+)
+set "APK_HUB=bindx-service\build\outputs\apk\%BUILD_VARIANT%\bindx-service-%BUILD_VARIANT%.apk"
+set "APK_MANAGER=bindx-ui\build\outputs\apk\%BUILD_VARIANT%\bindx-ui-%BUILD_VARIANT%.apk"
+set "APK_CHAT=apps\spoke-chat\build\outputs\apk\%BUILD_VARIANT%\spoke-chat-%BUILD_VARIANT%.apk"
+set "APK_NOTES=apps\smart-notes\build\outputs\apk\%BUILD_VARIANT%\smart-notes-%BUILD_VARIANT%.apk"
+set "APK_SAMPLE_CHAT=..\bindx-open\sample-chat\build\outputs\apk\%BUILD_VARIANT%\sample-chat-%BUILD_VARIANT%.apk"
+set "APK_SAMPLE_TTS=..\bindx-open\sample-tts\build\outputs\apk\%BUILD_VARIANT%\sample-tts-%BUILD_VARIANT%.apk"
+set "APK_SAMPLE_STT=..\bindx-open\sample-stt\build\outputs\apk\%BUILD_VARIANT%\sample-stt-%BUILD_VARIANT%.apk"
+set "APK_SAMPLE_IMAGE=..\bindx-open\sample-image\build\outputs\apk\%BUILD_VARIANT%\sample-image-%BUILD_VARIANT%.apk"
+exit /b 0
+
+:toggle_variant
+if /i "%BUILD_VARIANT%"=="debug" (
+    call :set_variant release
+) else (
+    call :set_variant debug
+)
 goto menu
 
 :: ======================================================================
@@ -461,7 +490,7 @@ call :check_device
 if errorlevel 1 goto menu
 echo.
 echo ======================================================================
-echo Setting up PROFILE A: Spoke App ONLY (Missing Hub ^& Manager)
+echo Setting up PROFILE A: Spoke App ONLY (Missing Hub ^& Manager) [!BUILD_VARIANT_UPPER!]
 echo ======================================================================
 echo Uninstalling Hub, Manager, and Notes to simulate fresh device...
 "%ADB%" uninstall %PKG_HUB% >nul 2>&1
@@ -482,7 +511,7 @@ call :check_device
 if errorlevel 1 goto menu
 echo.
 echo ======================================================================
-echo Setting up PROFILE B: Spoke App + BindX ONLY (Missing Manager)
+echo Setting up PROFILE B: Spoke App + BindX ONLY (Missing Manager) [!BUILD_VARIANT_UPPER!]
 echo ======================================================================
 echo Uninstalling BindX Manager to simulate missing cloud bridge...
 "%ADB%" uninstall %PKG_MANAGER% >nul 2>&1
@@ -506,7 +535,7 @@ call :check_device
 if errorlevel 1 goto menu
 echo.
 echo ======================================================================
-echo Setting up PROFILE C: BindX + BindX Manager ONLY (No Spoke Apps)
+echo Setting up PROFILE C: BindX + BindX Manager ONLY (No Spoke Apps) [!BUILD_VARIANT_UPPER!]
 echo ======================================================================
 echo Uninstalling Spoke Apps...
 "%ADB%" uninstall %PKG_CHAT% >nul 2>&1
@@ -528,7 +557,7 @@ call :check_device
 if errorlevel 1 goto menu
 echo.
 echo ======================================================================
-echo Setting up PROFILE D: Full Ecosystem (All 4 Apps)
+echo Setting up PROFILE D: Full Ecosystem (All 4 Apps) [!BUILD_VARIANT_UPPER!]
 echo ======================================================================
 echo 1/4 Installing BindX Daemon...
 "%ADB%" install -r -d "%APK_HUB%"
@@ -553,7 +582,7 @@ goto menu
 call :check_device
 if errorlevel 1 goto menu
 echo.
-echo Which app do you want to install?
+echo Which app do you want to install? [!BUILD_VARIANT_UPPER!]
 echo  [1] BindX Daemon (org.bindx.runtime)
 echo  [2] BindX Manager (org.bindx.manager)
 echo  [3] Spoke Chat Demo (org.bindx.chat)
@@ -593,7 +622,7 @@ call :check_device
 if errorlevel 1 goto menu
 :install_samples_inner
 echo.
-echo Installing all 4 bindx-open sample apps...
+echo Installing all 4 bindx-open sample apps [!BUILD_VARIANT_UPPER!]...
 call :install_apk_if_exists "%APK_SAMPLE_CHAT%" "Sample Chat"
 call :install_apk_if_exists "%APK_SAMPLE_TTS%" "Sample TTS"
 call :install_apk_if_exists "%APK_SAMPLE_STT%" "Sample STT"
@@ -703,13 +732,17 @@ pause
 goto menu
 
 :rebuild
-call run-gradle.bat assembleDebug
+echo.
+echo Building all APKs [!BUILD_VARIANT_UPPER!]...
+call run-gradle.bat assemble!BUILD_VARIANT_CAP!
 pause
 goto menu
 
 :rebuild_samples
+echo.
+echo Building bindx-open sample APKs [!BUILD_VARIANT_UPPER!]...
 pushd ..\bindx-open
-call gradlew.bat :sample-chat:assembleDebug :sample-tts:assembleDebug :sample-stt:assembleDebug :sample-image:assembleDebug
+call gradlew.bat :sample-chat:assemble!BUILD_VARIANT_CAP! :sample-tts:assemble!BUILD_VARIANT_CAP! :sample-stt:assemble!BUILD_VARIANT_CAP! :sample-image:assemble!BUILD_VARIANT_CAP!
 popd
 pause
 goto menu

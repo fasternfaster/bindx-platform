@@ -43,4 +43,22 @@ class SafPackAccessorTest {
         assertFalse(accessor.exists("../secret.txt"))
         assertTrue(accessor.listFiles("..").isEmpty())
     }
+
+    @Test
+    fun `voiceNamesFromAccessor respects manifest voices_dir and ignores dotfiles`() {
+        val packDir = tempFolder.newFolder("phonon-custom-voices")
+        File(packDir, "bindx.json").writeText("""{"manifest_version":1,"voices_dir":"custom_voices"}""")
+        val voicesDir = File(packDir, "custom_voices").apply { mkdirs() }
+        File(voicesDir, "alba.safetensors").writeText("weights")
+        File(voicesDir, "marius.bin").writeText("weights")
+        File(voicesDir, ".hidden.safetensors").writeText("ignore")
+        File(voicesDir, "readme.txt").writeText("ignore")
+
+        val accessor = SafPackAccessor.forDirectory(null, packDir)
+        val voices = ManifestPackGrouper.voiceNamesFromAccessor(accessor)
+
+        assertTrue(voices.any { it.contains("Alba", ignoreCase = true) })
+        assertTrue(voices.any { it.contains("Marius", ignoreCase = true) })
+        assertEquals(2, voices.size)
+    }
 }

@@ -72,13 +72,40 @@ internal object ManifestPackGrouper {
 
     val discoveredVoicesByModelId = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
 
-    fun getOrResolveVoices(modelId: String, fileUriString: String?): List<String> {
+    fun getOrResolveVoices(
+        modelId: String,
+        fileUriString: String?,
+        context: android.content.Context? = null,
+    ): List<String> {
         val fresh = voiceDirectory(fileUriString)?.let { voiceNamesIn(it) }.orEmpty()
         if (fresh.isNotEmpty()) {
             discoveredVoicesByModelId[modelId] = fresh
             return fresh
         }
+        if (context != null && !fileUriString.isNullOrBlank()) {
+            val safVoices = runCatching {
+                voiceNamesFromAccessor(SafPackAccessor.fromUri(context, android.net.Uri.parse(fileUriString)))
+            }.getOrDefault(emptyList())
+            if (safVoices.isNotEmpty()) {
+                discoveredVoicesByModelId[modelId] = safVoices
+                return safVoices
+            }
+        }
         return discoveredVoicesByModelId[modelId].orEmpty()
+    }
+
+    internal fun voiceNamesFromAccessor(accessor: SafPackAccessor): List<String> {
+        val voicesSubdir = runCatching {
+            accessor.readText(MANIFEST_FILE)?.let { JSONObject(it).optString("voices_dir").takeIf { d -> d.isNotBlank() } }
+        }.getOrNull() ?: "voices"
+        val found = accessor.listFiles(voicesSubdir)
+            .filter { entry ->
+                (entry.name.endsWith(".safetensors", ignoreCase = true) || entry.name.endsWith(".bin", ignoreCase = true)) &&
+                    !entry.name.startsWith(".")
+            }
+            .map { it.name.substringBeforeLast('.') }
+        if (found.isEmpty()) return emptyList()
+        return org.bindx.runtime.common.ui.VoiceNames.normalizeAndGroup(found)
     }
 
     /** Reads and validates `bindx.json` (`manifest_version >= 1`) in [dir], or returns null. */

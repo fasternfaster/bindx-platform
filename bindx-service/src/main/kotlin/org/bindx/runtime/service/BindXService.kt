@@ -359,7 +359,7 @@ class BindXService : Service() {
                         }
                         if (m.modality == Modality.TTS || m.modalitiesCsv.split(',', ';', '|').any { it.trim().equals(Modality.TTS, ignoreCase = true) }) {
                             stageMs = android.os.SystemClock.elapsedRealtime()
-                            val discovered = org.bindx.runtime.storage.ManifestPackGrouper.getOrResolveVoices(m.modelId, m.fileUriString)
+                            val discovered = org.bindx.runtime.storage.ManifestPackGrouper.getOrResolveVoices(m.modelId, m.fileUriString, app)
                             val voices = discovered.ifEmpty {
                                 if (org.bindx.runtime.service.SpeechOutGate.speaksThroughLlama(m)) {
                                     org.bindx.runtime.engine.worker.Lfm3Voice.PICKER_LABELS
