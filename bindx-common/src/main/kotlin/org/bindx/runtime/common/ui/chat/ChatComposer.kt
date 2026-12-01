@@ -37,8 +37,10 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -316,25 +318,35 @@ fun ChatComposer(
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White,
             )
+            val currentField by rememberUpdatedState(field)
+            val currentOnFieldChange by rememberUpdatedState(onFieldChange)
+            val currentPlaceholder by rememberUpdatedState(state.placeholder)
+            val currentSendable by rememberUpdatedState(sendable)
+            val currentOnSend by rememberUpdatedState(onSend)
+            val currentEntry by rememberUpdatedState(entry)
+            val composerField = remember {
+                movableContentOf<Modifier> { fieldModifier ->
+                    TextField(
+                        value = currentField,
+                        onValueChange = currentOnFieldChange,
+                        placeholder = { Text(currentPlaceholder, fontSize = 14.sp, color = Color(0xFF757575)) },
+                        modifier = fieldModifier
+                            .padding(horizontal = 4.dp)
+                            .then(currentEntry.modifier),
+                        colors = fieldColors,
+                        maxLines = currentEntry.fieldMaxLines,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, keyboardType = KeyboardType.Text),
+                        keyboardActions = KeyboardActions(onSend = { if (currentSendable) currentOnSend() }),
+                    )
+                }
+            }
             if (stacked) {
                 Column(
                     modifier = Modifier
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                         .fillMaxWidth(),
                 ) {
-                    TextField(
-                        value = field,
-                        onValueChange = onFieldChange,
-                        placeholder = { Text(state.placeholder, fontSize = 14.sp, color = Color(0xFF757575)) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp)
-                            .then(entry.modifier),
-                        colors = fieldColors,
-                        maxLines = entry.fieldMaxLines,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, keyboardType = KeyboardType.Text),
-                        keyboardActions = KeyboardActions(onSend = { if (sendable) onSend() }),
-                    )
+                    composerField(Modifier.fillMaxWidth())
                     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
                         Row(
                             modifier = Modifier
@@ -374,20 +386,7 @@ fun ChatComposer(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     leading?.invoke()
-                    TextField(
-                        value = field,
-                        onValueChange = onFieldChange,
-                        placeholder = { Text(state.placeholder, fontSize = 14.sp, color = Color(0xFF757575)) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .widthIn(min = 0.dp)
-                            .padding(horizontal = 4.dp)
-                            .then(entry.modifier),
-                        colors = fieldColors,
-                        maxLines = entry.fieldMaxLines,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, keyboardType = KeyboardType.Text),
-                        keyboardActions = KeyboardActions(onSend = { if (sendable) onSend() }),
-                    )
+                    composerField(Modifier.weight(1f).widthIn(min = 0.dp))
                     // Fixed-size trailing slots so mic and send never overlap; no 48 dp minimum in a tight pill.
                     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
                         Row(
