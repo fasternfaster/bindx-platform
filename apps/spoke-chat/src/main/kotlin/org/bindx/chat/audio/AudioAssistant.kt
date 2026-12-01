@@ -568,6 +568,9 @@ class AudioAssistant(
             override fun onResult(text: String) {
                 onSpeechResult(text)
             }
+            override fun onRms(db: Float) {
+                onRmsChanged?.invoke(db)
+            }
         },
     )
     companion object {

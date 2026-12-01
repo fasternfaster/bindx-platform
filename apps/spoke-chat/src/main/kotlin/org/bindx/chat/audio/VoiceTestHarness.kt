@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.bindx.audio.duplex.decodeWavPcm16Mono
+import org.bindx.audio.duplex.pcmRms
 import org.bindx.audio.duplex.resamplePcm16Mono
 import org.bindx.audio.duplex.shortsToLeBytes
 import org.bindx.client.BindXClient
@@ -41,6 +42,7 @@ internal class VoiceTestHarness(
         fun stopListening()
         fun onPartial(text: String)
         fun onResult(text: String)
+        fun onRms(db: Float)
     }
 
     private val TAG = "SpokeAudioAssistant"
@@ -83,6 +85,8 @@ internal class VoiceTestHarness(
                     val chunk = pcm16.copyOfRange(offset, offset + n)
                     val bytesOut = shortsToLeBytes(chunk)
                     if (channel != null) {
+                        val rms = pcmRms(chunk, n)
+                        host.onRms(((rms / 1200.0).toFloat() * 8f).coerceIn(0f, 10f) - 2f)
                         if (!channel.trySend(bytesOut).isSuccess) {
                             Log.w(TAG, "TEST_STREAM_FIXTURE: channel full/closed at frame=$frames")
                             break
@@ -92,7 +96,7 @@ internal class VoiceTestHarness(
                     }
                     frames++
                     offset += n
-                    delay(20L)
+                    delay(50L)
                 }
                 // Close channel so Sherpa finalizes after fixture.
                 try {
