@@ -155,6 +155,12 @@ class AudioAssistant(
             tts.onPlaybackStateChanged = value
         }
 
+    var onPlaybackSpeedChanged: ((speed: Float, isAutoSpeakCapped: Boolean) -> Unit)?
+        get() = tts.onPlaybackSpeedChanged
+        set(value) {
+            tts.onPlaybackSpeedChanged = value
+        }
+
     var onPlaybackCancelled: (() -> Unit)?
         get() = tts.onPlaybackCancelled
         set(value) {
@@ -163,6 +169,8 @@ class AudioAssistant(
     val playbackState: TtsPlaybackState get() = tts.playbackState
 
     fun speak(text: String, preferredVoice: String? = null, onDone: (() -> Unit)? = null) = tts.speak(text, preferredVoice, onDone)
+
+    fun setLivePlaybackSpeed(speed: Float) = tts.setLivePlaybackSpeed(speed)
 
     fun beginStreamingSpeak(preferredVoice: String? = null, onDone: (() -> Unit)? = null) = tts.beginStreamingSpeak(preferredVoice, onDone)
 

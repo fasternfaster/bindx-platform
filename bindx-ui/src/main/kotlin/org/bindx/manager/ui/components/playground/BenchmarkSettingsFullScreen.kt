@@ -295,6 +295,7 @@ fun BenchmarkSettingsFullScreen(
                             options = ttsNorm.sharedOptions(),
                             onOptionsChanged = { ttsNorm = BenchmarkTtsNorm.fromShared(it) },
                             showVoice = false,
+                            showSpeed = false,
                             isPhononModel = false,
                         )
                     }

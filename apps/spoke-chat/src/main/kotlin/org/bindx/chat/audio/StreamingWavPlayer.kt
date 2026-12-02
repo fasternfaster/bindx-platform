@@ -3,6 +3,7 @@ package org.bindx.chat.audio
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.PlaybackParams
 import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
@@ -25,6 +26,7 @@ import org.bindx.runtime.common.audio.Pcm16OddTail
  */
 internal class StreamingWavPlayer(
     private val scope: CoroutineScope,
+    initialSpeed: Float = 1.0f,
     private val onStarted: () -> Boolean,
 ) {
     private val incoming = Channel<ByteArray>(Channel.UNLIMITED)
@@ -35,6 +37,8 @@ internal class StreamingWavPlayer(
     private var bufferBytes: Int = 0
     private val framesWritten = AtomicInteger(0)
     private val framesAccepted = AtomicInteger(0)
+
+    @Volatile private var playbackSpeed: Float = if (initialSpeed.isFinite()) initialSpeed.coerceIn(0.5f, 2.0f) else 1.0f
 
     @Volatile var started: Boolean = false
         private set
@@ -51,6 +55,10 @@ internal class StreamingWavPlayer(
             val opened = openTrack(rate) ?: return false
             track = opened
             sampleRate = rate
+            try {
+                opened.playbackParams = PlaybackParams().setSpeed(playbackSpeed).setPitch(1.0f)
+            } catch (_: Exception) {
+            }
             started = true
             val accept = try {
                 onStarted()
@@ -82,6 +90,16 @@ internal class StreamingWavPlayer(
         return true
     }
 
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = if (speed.isFinite()) speed.coerceIn(0.5f, 2.0f) else 1.0f
+        playbackSpeed = clamped
+        val current = track ?: return
+        try {
+            current.playbackParams = PlaybackParams().setSpeed(clamped).setPitch(1.0f)
+        } catch (_: Exception) {
+        }
+    }
+
     /**
      * Milliseconds of PCM accepted but not yet played, including samples still waiting to be written.
      * 0 before the track is open.
@@ -96,7 +114,7 @@ internal class StreamingWavPlayer(
             0L
         }
         val queued = (accepted - head).coerceAtLeast(0L)
-        return (queued * 1000L / rate).toInt()
+        return (queued * 1000L / rate / playbackSpeed.toDouble()).toInt()
     }
 
     fun pause() {
@@ -130,7 +148,7 @@ internal class StreamingWavPlayer(
         val need = framesWritten.get()
         if (rate <= 0 || need <= 0) return
         // The writer has finished, so the unplayed tail fits in the track buffer.
-        val bufferMs = bufferBytes.coerceAtLeast(1) * 1000L / (rate * 2)
+        val bufferMs = (bufferBytes.coerceAtLeast(1) * 1000L / (rate * 2) / playbackSpeed.toDouble()).toLong()
         val speakerMs = 400L
         val deadline = SystemClock.elapsedRealtime() + bufferMs + speakerMs
         while (currentCoroutineContext().isActive && !released) {

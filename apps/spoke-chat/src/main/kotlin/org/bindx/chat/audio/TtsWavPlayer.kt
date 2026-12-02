@@ -90,6 +90,7 @@ internal suspend fun TtsPlayback.playWavViaVoipTrack(file: File, generation: Lon
             notifyPlayback(TtsPlaybackState.PLAYING)
             host.onTtsPlaybackStarted()
             Log.i(TAG, "Playing neural TTS via VoIP AudioTrack (${pcm.size} bytes PCM)")
+            session.setPlaybackSpeed(activePlaybackSpeed)
             val written = session.writePcm16(pcm)
             if (written <= 0) {
                 Log.w(TAG, "AudioTrack write failed ($written)")
@@ -163,6 +164,10 @@ internal suspend fun TtsPlayback.playWavAndAwait(file: File, onDone: (() -> Unit
             host.requestTtsAudioFocus()
             player.prepare()
             host.applyBargeInDuck(player)
+            try {
+                player.playbackParams = android.media.PlaybackParams().setSpeed(activePlaybackSpeed).setPitch(1.0f)
+            } catch (_: Exception) {
+            }
             player.start()
             isTtsPlaying = true
             isTtsPaused = false
@@ -203,6 +208,10 @@ internal fun TtsPlayback.startMediaPlayer(file: File, onDone: (() -> Unit)?, gen
         }
         prepare()
         host.applyBargeInDuck(this)
+        try {
+            playbackParams = android.media.PlaybackParams().setSpeed(activePlaybackSpeed).setPitch(1.0f)
+        } catch (_: Exception) {
+        }
         start()
     }
     isTtsPlaying = true

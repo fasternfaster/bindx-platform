@@ -269,7 +269,7 @@ fun TtsPlaygroundHarness(
             var firstTokenTime = 0L
             var firstAudioAt = 0L
             val accumulatedAudio = StringBuilder()
-            val player = StreamingWavPlayer()
+            val player = StreamingWavPlayer(initialSpeed = ttsOptions.speed)
             liveWav = player
             val streamDecoder = StreamingBase64Decoder()
 

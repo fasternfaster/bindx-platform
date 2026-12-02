@@ -197,6 +197,16 @@ class VoipSessionManager(
         }
     }
 
+    /** 0.5f..2.0f pitch-preserving playback speed on the VoIP AudioTrack. */
+    fun setPlaybackSpeed(speed: Float) {
+        val track = audioTrack ?: return
+        val clamped = if (speed.isFinite()) speed.coerceIn(0.5f, 2.0f) else 1.0f
+        try {
+            track.playbackParams = android.media.PlaybackParams().setSpeed(clamped).setPitch(1.0f)
+        } catch (_: Exception) {
+        }
+    }
+
     /** Write 16-bit mono PCM at [SAMPLE_RATE]. Blocks until written or session closed. */
     fun writePcm16(
         pcm: ByteArray,

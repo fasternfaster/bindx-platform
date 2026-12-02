@@ -61,6 +61,26 @@ internal class TtsPlayback(
     companion object {
         internal const val INTER_SENTENCE_PAUSE_MS = 300L
 
+        /** Cap Auto-Speak streaming speed at 1.0x to prevent audio buffer underflow. */
+        internal fun autoSpeakEffectiveSpeed(userSpeed: Float): Float =
+            minOf(TtsRuleOptions.clampSpeed(userSpeed), TtsRuleOptions.DEFAULT_SPEED)
+
+        internal fun utteranceCacheFileName(
+            cleanText: String,
+            preferredVoice: String?,
+            options: TtsRuleOptions?,
+        ): String {
+            val rawKey = "${preferredVoice.orEmpty()}|${options?.preset.orEmpty()}|${options?.voicePrompt.orEmpty()}|$cleanText"
+            val hash = try {
+                val md = java.security.MessageDigest.getInstance("MD5")
+                val digest = md.digest(rawKey.toByteArray(Charsets.UTF_8))
+                digest.joinToString("") { "%02x".format(it) }
+            } catch (_: Exception) {
+                rawKey.hashCode().toString()
+            }
+            return "utt_$hash.wav"
+        }
+
         internal fun shouldApplyInterSentencePause(voice: String?): Boolean {
             if (voice == null) return true
             return !voice.contains("phonon", ignoreCase = true)
@@ -99,10 +119,17 @@ internal class TtsPlayback(
 
     var onPlaybackStateChanged: ((TtsPlaybackState) -> Unit)? = null
 
+    /** Fired when active playback speed or its Auto-Speak 1x cap changes. */
+    var onPlaybackSpeedChanged: ((speed: Float, isAutoSpeakCapped: Boolean) -> Unit)? = null
+
     /** Fired from [stopSpeaking], not from a chunk finishing or from [beginUtterance]. */
     var onPlaybackCancelled: (() -> Unit)? = null
     var playbackState: TtsPlaybackState = TtsPlaybackState.IDLE
         private set
+    var activePlaybackSpeed: Float = TtsRuleOptions.DEFAULT_SPEED
+        internal set
+    var isAutoSpeakSpeedCapped: Boolean = false
+        internal set
     internal var isTtsPlaying: Boolean = false
     internal var mediaPlayer: MediaPlayer? = null
     internal val platformSpeaking: Boolean
@@ -163,15 +190,7 @@ internal class TtsPlayback(
         options: TtsRuleOptions?,
     ): File {
         val cacheDir = File(context.cacheDir, "tts_utterance_cache").apply { mkdirs() }
-        val rawKey = "${preferredVoice.orEmpty()}|${options?.preset.orEmpty()}|${options?.voicePrompt.orEmpty()}|$cleanText"
-        val hash = try {
-            val md = java.security.MessageDigest.getInstance("MD5")
-            val digest = md.digest(rawKey.toByteArray(Charsets.UTF_8))
-            digest.joinToString("") { "%02x".format(it) }
-        } catch (_: Exception) {
-            rawKey.hashCode().toString()
-        }
-        return File(cacheDir, "utt_$hash.wav")
+        return File(cacheDir, utteranceCacheFileName(cleanText, preferredVoice, options))
     }
 
     internal fun pruneUtteranceCacheIfNeeded() {
@@ -215,11 +234,57 @@ internal class TtsPlayback(
         }
     }
 
+    internal fun notifyPlaybackSpeed(speed: Float, capped: Boolean) {
+        activePlaybackSpeed = speed
+        isAutoSpeakSpeedCapped = capped
+        val cb = onPlaybackSpeedChanged
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            cb?.invoke(speed, capped)
+        } else {
+            host.postToMain { cb?.invoke(speed, capped) }
+        }
+    }
+
+    internal fun restoreUserPlaybackSpeed() {
+        val saved = lastPreferredVoice?.let {
+            runCatching { TtsOptionsPrefs.load(context, it).speed }.getOrNull()
+        } ?: TtsRuleOptions.DEFAULT_SPEED
+        notifyPlaybackSpeed(TtsRuleOptions.clampSpeed(saved), false)
+    }
+
+    /** Adjusts playback speed in-place on the active player without restarting the utterance. */
+    fun setLivePlaybackSpeed(speed: Float) {
+        val clamped = TtsRuleOptions.clampSpeed(speed)
+        val effective = if (isAutoSpeakSpeedCapped) autoSpeakEffectiveSpeed(clamped) else clamped
+        notifyPlaybackSpeed(effective, isAutoSpeakSpeedCapped && clamped > TtsRuleOptions.DEFAULT_SPEED)
+        synchronized(host.lock) {
+            liveWav?.setPlaybackSpeed(effective)
+            val player = mediaPlayer
+            if (player != null && !isTtsPaused) {
+                try {
+                    player.playbackParams = android.media.PlaybackParams().setSpeed(effective).setPitch(1.0f)
+                } catch (_: Exception) {
+                }
+            }
+            if (host.isContinuousMode) {
+                try {
+                    host.ensureVoipSession()?.setPlaybackSpeed(effective)
+                } catch (_: Exception) {
+                }
+            }
+            try {
+                textToSpeech?.setSpeechRate(effective)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     internal fun finishPlayback(onDone: (() -> Unit)?) {
         host.stopBargeInMonitor()
         isTtsPlaying = false
         isTtsPaused = false
         host.abandonTtsAudioFocus()
+        restoreUserPlaybackSpeed()
         notifyPlayback(TtsPlaybackState.IDLE)
         onDone?.invoke()
     }
@@ -259,6 +324,9 @@ internal class TtsPlayback(
             return
         }
 
+        val userSpeed = TtsRuleOptions.clampSpeed(ttsOptions?.speed ?: TtsRuleOptions.DEFAULT_SPEED)
+        notifyPlaybackSpeed(userSpeed, false)
+
         val cacheFile = getUtteranceCacheFile(cleanText, preferredVoice, ttsOptions)
         if (cacheFile.exists() && cacheFile.length() > 44) {
             Log.i(TAG, "Utterance cache hit (${cacheFile.length()} bytes): ${cacheFile.name} for voice=$preferredVoice")
@@ -294,7 +362,7 @@ internal class TtsPlayback(
         val subsequentLimit = if (isPhonon) 130 else 180
         val rawChunks = SpeechTextSanitizer.splitSentencesAndScripts(cleanText).ifEmpty { listOf(cleanText) }
         val chunks = groupChunksForSynthesis(rawChunks, firstLimit, subsequentLimit)
-        beginUtterance(preferredVoice, onDone, seedText = cleanText, cleanUtteranceText = cleanText, ttsOptions = ttsOptions)
+        beginUtterance(preferredVoice, onDone, seedText = cleanText, cleanUtteranceText = cleanText, ttsOptions = ttsOptions, effectiveSpeed = userSpeed)
         val inbox = chunkInbox
         if (inbox == null) {
             // Platform TTS path already started in beginUtterance
@@ -322,7 +390,13 @@ internal class TtsPlayback(
      * prefetch queue; [finishSpeakQueue] closes it so [onDone] runs after the last WAV.
      */
     fun beginStreamingSpeak(preferredVoice: String? = null, onDone: (() -> Unit)? = null) {
-        beginUtterance(preferredVoice, onDone, seedText = null)
+        val userSpeed = preferredVoice?.let {
+            runCatching { TtsOptionsPrefs.load(context, it).speed }.getOrNull()
+        } ?: TtsRuleOptions.DEFAULT_SPEED
+        val clampedUser = TtsRuleOptions.clampSpeed(userSpeed)
+        val effectiveSpeed = autoSpeakEffectiveSpeed(clampedUser)
+        notifyPlaybackSpeed(effectiveSpeed, clampedUser > TtsRuleOptions.DEFAULT_SPEED)
+        beginUtterance(preferredVoice, onDone, seedText = null, effectiveSpeed = effectiveSpeed)
     }
 
     fun enqueueSpeakChunk(text: String) {
@@ -362,7 +436,7 @@ internal class TtsPlayback(
             if (player == null) {
                 livePcmAccumulator.reset()
                 livePcmSampleRate = sampleRate
-                player = StreamingWavPlayer(scope) {
+                player = StreamingWavPlayer(scope, initialSpeed = activePlaybackSpeed) {
                     host.requestTtsAudioFocus()
                     isTtsPlaying = true
                     isTtsPaused = false
@@ -493,6 +567,7 @@ internal class TtsPlayback(
         host.stopBargeInMonitor()
         synchronized(host.lock) { stopSpeakingLocked() }
         host.abandonTtsAudioFocus()
+        restoreUserPlaybackSpeed()
         notifyPlayback(TtsPlaybackState.IDLE)
         onPlaybackCancelled?.invoke()
     }
@@ -564,6 +639,10 @@ internal class TtsPlayback(
                 try {
                     host.requestTtsAudioFocus()
                     host.applyBargeInDuck(player)
+                    try {
+                        player.playbackParams = android.media.PlaybackParams().setSpeed(activePlaybackSpeed).setPitch(1.0f)
+                    } catch (_: Exception) {
+                    }
                     player.start()
                     isTtsPlaying = true
                     isTtsPaused = false

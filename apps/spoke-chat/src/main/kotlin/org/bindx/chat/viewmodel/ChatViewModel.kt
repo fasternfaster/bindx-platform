@@ -8,6 +8,7 @@ import android.net.Uri
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -709,6 +710,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val ttsPlaybackState get() = voiceCoordinator.ttsPlaybackState
     var ttsPlayingNodeId: String? by mutableStateOf<String?>(null)
         private set
+    var savedTtsSpeed: Float by mutableFloatStateOf(TtsRuleOptions.DEFAULT_SPEED)
+        private set
+    val activeTtsSpeed: Float
+        get() = if (ttsPlaybackState != TtsPlaybackState.IDLE) voiceCoordinator.activePlaybackSpeed else savedTtsSpeed
+    val isAutoSpeakSpeedCapped: Boolean get() = voiceCoordinator.isAutoSpeakSpeedCapped
     val hasLocalTts: Boolean
         get() = hubCoordinator.availableModels.any {
             ConversationEngine.canSpeak(it) && !SpeechInCatalog.isPlatformRow(it)
@@ -1745,7 +1751,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun setTtsVoice(voiceId: String?) {
         hubCoordinator.setTtsVoice(voiceId, prefs)
+        refreshSavedTtsSpeed()
         scheduleModelPreload(force = true)
+    }
+
+    fun refreshSavedTtsSpeed() {
+        val voiceId = preferredTtsVoice ?: SpeechInCatalog.PLATFORM_TTS_ID
+        val loaded = runCatching { TtsOptionsPrefs.load(getApplication(), voiceId).speed }.getOrNull()
+        savedTtsSpeed = TtsRuleOptions.clampSpeed(loaded ?: TtsRuleOptions.DEFAULT_SPEED)
+    }
+
+    fun updateTtsSpeed(speed: Float) {
+        val clamped = TtsRuleOptions.quantizeSpeed(speed)
+        val voiceId = preferredTtsVoice ?: SpeechInCatalog.PLATFORM_TTS_ID
+        val current = TtsOptionsPrefs.load(getApplication(), voiceId)
+        TtsOptionsPrefs.save(getApplication(), voiceId, current.copy(speed = clamped))
+        savedTtsSpeed = clamped
+        voiceCoordinator.setLivePlaybackSpeed(clamped)
     }
     fun speak(text: String, voice: String? = null, onDone: (() -> Unit)? = null) = voicePlaybackCoordinator.speak(text, voice, onDone)
     fun toggleSpeakMessage(nodeId: String, text: String) {

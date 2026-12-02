@@ -81,6 +81,12 @@ class VoiceCoordinator(private val context: Context) {
     var ttsPlaybackState by mutableStateOf(TtsPlaybackState.IDLE)
         private set
 
+    var activePlaybackSpeed by mutableFloatStateOf(org.bindx.runtime.common.ui.TtsRuleOptions.DEFAULT_SPEED)
+        private set
+
+    var isAutoSpeakSpeedCapped by mutableStateOf(false)
+        private set
+
     /** Current Spoke Chat conversation id for Hub audit linkage (TEXT_LLM + TTS). */
     private var sessionIdProvider: (() -> String?)? = null
 
@@ -172,6 +178,10 @@ class VoiceCoordinator(private val context: Context) {
         )
         audioAssistant?.sentenceHoldChars = sentenceHoldCharsProvider
         audioAssistant?.onReadAloudFailed = { message -> onReadAloudFailed?.invoke(message) }
+        audioAssistant?.onPlaybackSpeedChanged = { speed, capped ->
+            activePlaybackSpeed = speed
+            isAutoSpeakSpeedCapped = capped
+        }
         audioAssistant?.onPlaybackStateChanged = { state ->
             val previous = ttsPlaybackState
             ttsPlaybackState = state
@@ -415,6 +425,11 @@ class VoiceCoordinator(private val context: Context) {
     /** Immediately halt active TTS playback and cancel pending audio chunks (VOICE-04.1). */
     fun stopPlayback() {
         audioAssistant?.stopPlayback()
+    }
+
+    /** Adjusts playback speed in-place on the active player without restarting playback. */
+    fun setLivePlaybackSpeed(speed: Float) {
+        audioAssistant?.setLivePlaybackSpeed(speed)
     }
 
     fun stopVoiceMode() {

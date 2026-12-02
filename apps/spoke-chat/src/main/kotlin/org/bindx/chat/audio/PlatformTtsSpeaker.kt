@@ -57,6 +57,9 @@ internal suspend fun TtsPlayback.speakChunkWithPlatformTtsAndAwait(text: String,
             } catch (_: Exception) {}
         }
         host.requestTtsAudioFocus()
+        try {
+            tts.setSpeechRate(activePlaybackSpeed)
+        } catch (_: Exception) {}
         val res = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
         if (res != TextToSpeech.SUCCESS && cont.isActive) {
             cont.resume(Unit)
@@ -120,5 +123,8 @@ internal fun TtsPlayback.speakWithPlatformTts(cleanText: String, onDone: (() -> 
     })
 
     host.requestTtsAudioFocus()
+    try {
+        textToSpeech?.setSpeechRate(activePlaybackSpeed)
+    } catch (_: Exception) {}
     textToSpeech?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
 }

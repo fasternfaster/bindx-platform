@@ -42,6 +42,7 @@ internal fun TtsPlayback.beginUtterance(
     seedText: String?,
     cleanUtteranceText: String? = null,
     ttsOptions: TtsRuleOptions? = null,
+    effectiveSpeed: Float = TtsRuleOptions.DEFAULT_SPEED,
 ) {
     lastSpeakText = seedText
     lastPreferredVoice = preferredVoice
@@ -92,7 +93,7 @@ internal fun TtsPlayback.beginUtterance(
     flushPendingSpeakChunks()
     ttsJob = scope.launch {
         try {
-            consumeChunksAndPlay(inbox, client, preferredVoice, onDone, myGeneration, cleanUtteranceText, ttsOptions)
+            consumeChunksAndPlay(inbox, client, preferredVoice, onDone, myGeneration, cleanUtteranceText, ttsOptions, effectiveSpeed)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -130,6 +131,7 @@ internal suspend fun TtsPlayback.consumeChunksAndPlay(
     myGeneration: Long,
     cleanUtteranceText: String? = null,
     ttsOptions: TtsRuleOptions? = null,
+    effectiveSpeed: Float = TtsRuleOptions.DEFAULT_SPEED,
 ) {
     val playQueue = Channel<PlaybackItem>(capacity = 2)
     val pcmAccumulator = ByteArrayOutputStream()
@@ -139,7 +141,7 @@ internal suspend fun TtsPlayback.consumeChunksAndPlay(
     val live: StreamingWavPlayer? = if (host.isContinuousMode) {
         null
     } else {
-        StreamingWavPlayer(scope) {
+        StreamingWavPlayer(scope, initialSpeed = effectiveSpeed) {
             if (myGeneration != ttsGeneration) return@StreamingWavPlayer false
             host.requestTtsAudioFocus()
             isTtsPlaying = true
@@ -183,7 +185,7 @@ internal suspend fun TtsPlayback.consumeChunksAndPlay(
                 val isSupported = SpeechTextSanitizer.isPiperSupported(chunk)
                 val payload = if (isSupported) {
                     try {
-                        synthNeuralChunk(client, chunk, preferredVoice, myGeneration, live)
+                        synthNeuralChunk(client, chunk, preferredVoice, myGeneration, live, effectiveSpeed)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -338,6 +340,7 @@ internal suspend fun TtsPlayback.synthNeuralChunk(
     preferredVoice: String?,
     myGeneration: Long,
     live: StreamingWavPlayer?,
+    effectiveSpeed: Float = TtsRuleOptions.DEFAULT_SPEED,
 ): SynthChunk? {
     if (client == null) return null
     val audioBuffer = StringBuilder()

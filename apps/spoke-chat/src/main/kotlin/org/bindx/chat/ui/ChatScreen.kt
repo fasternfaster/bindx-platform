@@ -55,6 +55,7 @@ import org.bindx.chat.viewmodel.ChatViewModel
 import org.bindx.client.BindXClient
 import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.TtsOptionsDialog
+import org.bindx.runtime.common.ui.TtsRuleOptions
 import org.bindx.runtime.common.ui.html.FullscreenHtmlPreviewHostState
 import org.bindx.runtime.common.ui.html.FullscreenHtmlPreviewViewer
 import org.bindx.runtime.common.ui.html.LocalFullscreenHtmlPreviewHost
@@ -114,6 +115,11 @@ fun ChatScreen(
     var explainerSlot by remember { mutableStateOf<ResidentModalitySlot?>(null) }
     var showImageTuningSheet by remember { mutableStateOf(false) }
     var editingText by remember { mutableStateOf("") }
+    var speedModalTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    LaunchedEffect(viewModel.preferredTtsVoice) {
+        viewModel.refreshSavedTtsSpeed()
+    }
 
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -626,6 +632,10 @@ fun ChatScreen(
                                                     },
                                                     ttsPlaybackState = viewModel.ttsPlaybackState,
                                                     ttsPlayingNodeId = viewModel.ttsPlayingNodeId,
+                                                    activeTtsSpeed = viewModel.activeTtsSpeed,
+                                                    onOpenSpeedModal = { nodeId, text ->
+                                                        speedModalTarget = nodeId to text
+                                                    },
                                                     onRetry = { aiNodeId ->
                                                         viewModel.retryResponse(aiNodeId)
                                                     },
@@ -882,8 +892,21 @@ fun ChatScreen(
                         supportsMixedAudio = isMixedCapable,
                         onDismiss = {
                             ttsOptionsModel = null
+                            viewModel.refreshSavedTtsSpeed()
                             viewModel.scheduleModelPreload(force = true)
                         },
+                    )
+                }
+
+                val activeSpeedTarget = speedModalTarget
+                if (activeSpeedTarget != null) {
+                    PlaybackSpeedModal(
+                        initialSpeed = viewModel.savedTtsSpeed,
+                        isAutoSpeakCapped = viewModel.isAutoSpeakSpeedCapped,
+                        onSpeedChanged = { newSpeed ->
+                            viewModel.updateTtsSpeed(newSpeed)
+                        },
+                        onDismiss = { speedModalTarget = null },
                     )
                 }
 
@@ -1236,3 +1259,110 @@ fun ChatScreen(
 }
 
 private fun isTranscriptGesture(source: NestedScrollSource): Boolean = source == NestedScrollSource.UserInput || source == NestedScrollSource.SideEffect
+
+@Composable
+private fun PlaybackSpeedModal(
+    initialSpeed: Float,
+    isAutoSpeakCapped: Boolean,
+    onSpeedChanged: (Float) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var speed by remember(initialSpeed) {
+        mutableFloatStateOf(TtsRuleOptions.clampSpeed(initialSpeed))
+    }
+    val accentGreen = Color(0xFF4DD0A7)
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFF181818),
+            border = BorderStroke(1.dp, Color(0xFF333333)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp),
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Playback Speed",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                    )
+                    Text(
+                        text = TtsRuleOptions.formatSpeedLabel(speed),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accentGreen,
+                    )
+                }
+
+                if (isAutoSpeakCapped) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Auto-Speak streams at 1x to prevent audio underflow. Your chosen speed applies on replay.",
+                        fontSize = 11.sp,
+                        color = Color(0xFF9E9E9E),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Slider(
+                    value = speed,
+                    onValueChange = { raw ->
+                        val quantized = TtsRuleOptions.quantizeSpeed(raw)
+                        speed = quantized
+                        onSpeedChanged(quantized)
+                    },
+                    valueRange = TtsRuleOptions.MIN_SPEED..TtsRuleOptions.MAX_SPEED,
+                    steps = 29,
+                    colors = SliderDefaults.colors(
+                        thumbColor = accentGreen,
+                        activeTrackColor = accentGreen,
+                        inactiveTrackColor = Color(0xFF333333),
+                        activeTickColor = Color.Transparent,
+                        inactiveTickColor = Color.Transparent,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("0.5x", fontSize = 11.sp, color = Color(0xFF777777))
+                    Text("1x", fontSize = 11.sp, color = Color(0xFF777777))
+                    Text("2x", fontSize = 11.sp, color = Color(0xFF777777))
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = {
+                            speed = TtsRuleOptions.DEFAULT_SPEED
+                            onSpeedChanged(TtsRuleOptions.DEFAULT_SPEED)
+                        },
+                    ) {
+                        Text("Reset 1x", color = Color(0xFF9E9E9E))
+                    }
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(containerColor = accentGreen),
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text("Done", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}

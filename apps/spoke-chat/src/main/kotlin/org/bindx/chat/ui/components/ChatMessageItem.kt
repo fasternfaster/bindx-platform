@@ -76,6 +76,8 @@ fun ChatMessageItem(
     expandThinking: Boolean = false,
     ttsPlaybackState: TtsPlaybackState = TtsPlaybackState.IDLE,
     ttsPlayingNodeId: String? = null,
+    activeTtsSpeed: Float = 1.0f,
+    onOpenSpeedModal: ((String, String) -> Unit)? = null,
     extraToolTitles: Map<String, String> = emptyMap(),
     onMermaidError: (nodeId: String, error: String) -> Unit = { _, _ -> },
     searchFocus: SearchHitFocus? = null,
@@ -925,6 +927,24 @@ fun ChatMessageItem(
                                     }
                                 }
                                 val playbackActive = isThisPlayback && ttsPlaybackState != TtsPlaybackState.IDLE
+                                if (playbackActive) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = speakTint.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, speakTint.copy(alpha = 0.45f)),
+                                        modifier = Modifier
+                                            .padding(horizontal = 2.dp)
+                                            .clickable { onOpenSpeedModal?.invoke(node.id, speakableText) },
+                                    ) {
+                                        Text(
+                                            text = org.bindx.runtime.common.ui.TtsRuleOptions.formatSpeedLabel(activeTtsSpeed),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = speakTint,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
                                 if (speakRestartVisible(showLiveSpeak, playbackActive)) {
                                     IconButton(
                                         onClick = { onSpeakRestart(node.id, speakableText) },
