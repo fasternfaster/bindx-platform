@@ -13,6 +13,7 @@
 // (a 12-row, 960 ms window on both LFM3 packs) - and why the first partial cannot exist before ~1 s of speech.
 
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
@@ -251,7 +252,7 @@ bool live_asr_build_turn_parts(std::vector<llama_token>& prefix_out, std::vector
 
 // Append a sampled token to the transcript. Specials never reach the composer: the stream uses them for its
 // own punctuation (<|text_end|> closes a chunk) and an end-of-generation token ends the utterance.
-void live_asr_append(llama_token id, std::string& utf8) {
+void live_asr_append(llama_token id, std::string& utf8, bool* need_phrase_space = nullptr) {
     if (id == LLAMA_TOKEN_NULL || llama_vocab_is_eog(g_active.vocab, id)) {
         return;
     }
@@ -273,6 +274,15 @@ void live_asr_append(llama_token id, std::string& utf8) {
     }
     if (!ready.empty()) {
         std::lock_guard<std::mutex> lk(g_live.m);
+        if (need_phrase_space != nullptr && *need_phrase_space) {
+            if (!g_live.text.empty() && !std::isspace((unsigned char) g_live.text.back()) &&
+                !std::isspace((unsigned char) ready.front()) &&
+                ready.front() != '.' && ready.front() != ',' && ready.front() != '?' &&
+                ready.front() != '!' && ready.front() != ':' && ready.front() != ';') {
+                g_live.text.push_back(' ');
+            }
+            *need_phrase_space = false;
+        }
         g_live.text.append(ready);
     }
 }
@@ -315,7 +325,10 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
     size_t n_embd = 0;
     bool chat_turn_mode = false;
     bool decoded_any_audio = false;
-    int speech_ms = 0;
+    int phrase_speech_ms = 0;
+    int phrase_silence_ms = 0;
+    bool phrase_flushing = false;
+    bool has_committed_phrase = false;
     std::vector<llama_token> turn_prefix;
     std::vector<llama_token> turn_suffix;
     const char* init_error = nullptr;
@@ -402,8 +415,12 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
                 sum_sq += (double) s * (double) s;
             }
             const double rms = std::sqrt(sum_sq / (double) pcm.size());
+            const int chunk_ms = (int) (pcm.size() * 1000 / 16000);
             if (rms >= 0.015) { // ~500 / 32768 (matches HUB_STT_SPEECH_RMS)
-                speech_ms += (int) (pcm.size() * 1000 / 16000);
+                phrase_speech_ms += chunk_ms;
+                phrase_silence_ms = 0;
+            } else if (phrase_speech_ms >= 250) {
+                phrase_silence_ms += chunk_ms;
             }
         }
 
@@ -414,9 +431,18 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
             std::shared_lock<std::shared_mutex> mtmd_lock(g_mtmd_mutex);
             if (!pcm.empty() && mtmd_audio_stream_push(stream.get(), pcm.data(), pcm.size()) != 0) {
                 push_error = "audio stream rejected the PCM";
-            } else if (ending && !flushed) {
-                mtmd_audio_stream_flush(stream.get(), /* end */ true);
-                flushed = true;
+            }
+            if (push_error == nullptr) {
+                if (ending && !flushed) {
+                    if (!phrase_flushing) {
+                        mtmd_audio_stream_flush(stream.get(), /* end */ true);
+                    }
+                    flushed = true;
+                } else if (chat_turn_mode && !flushed && !phrase_flushing &&
+                           phrase_speech_ms >= 250 && phrase_silence_ms >= 600) {
+                    mtmd_audio_stream_flush(stream.get(), /* end */ true);
+                    phrase_flushing = true;
+                }
             }
         }
         if (push_error != nullptr) {
@@ -536,7 +562,7 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
                 g_live_window_waiting.store(queued, std::memory_order_release);
                 break; // needs more audio
             }
-            if (chat_turn_mode && decoded_any_audio && speech_ms >= 120) {
+            if (chat_turn_mode && decoded_any_audio && phrase_speech_ms >= 120) {
                 llama_token tok = LLAMA_TOKEN_NULL;
                 bool decode_ok = false;
                 {
@@ -550,6 +576,8 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
                     failed = true;
                     break;
                 }
+                bool need_space = has_committed_phrase;
+                bool emitted_any = false;
                 for (int gen = 0; gen < 256; gen++) {
                     bool cancelled_gen = false;
                     {
@@ -559,7 +587,11 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
                     if (cancelled_gen || tok == LLAMA_TOKEN_NULL || llama_vocab_is_eog(g_active.vocab, tok)) {
                         break;
                     }
-                    live_asr_append(tok, utf8);
+                    const size_t before_len = utf8.size();
+                    live_asr_append(tok, utf8, &need_space);
+                    if (!need_space || utf8.size() > before_len) {
+                        emitted_any = true;
+                    }
                     llama_token next_tok = LLAMA_TOKEN_NULL;
                     bool step_ok = false;
                     {
@@ -573,11 +605,77 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
                     }
                     tok = next_tok;
                 }
+                if (!utf8.empty()) {
+                    std::lock_guard<std::mutex> text_lk(g_live.m);
+                    if (need_space && !g_live.text.empty() && !std::isspace((unsigned char) g_live.text.back()) &&
+                        !std::isspace((unsigned char) utf8.front())) {
+                        g_live.text.push_back(' ');
+                    }
+                    g_live.text.append(utf8);
+                    utf8.clear();
+                    emitted_any = true;
+                }
+                if (emitted_any) {
+                    has_committed_phrase = true;
+                }
             } else if (chat_turn_mode && decoded_any_audio) {
-                __android_log_print(ANDROID_LOG_INFO, TAG, "LIVE_ASR_SILENT_SKIP speech_ms=%d", speech_ms);
+                __android_log_print(ANDROID_LOG_INFO, TAG, "LIVE_ASR_SILENT_SKIP speech_ms=%d", phrase_speech_ms);
             }
-            eos = true; // -1: end of stream
-            stop = true;
+            if (chat_turn_mode && phrase_flushing && !flushed) {
+                bool cancel_now = false;
+                bool finish_now = false;
+                {
+                    std::lock_guard<std::mutex> lk(g_live.m);
+                    cancel_now = g_live.cancel;
+                    finish_now = g_live.finish;
+                }
+                if (cancel_now) {
+                    break;
+                }
+                if (finish_now) {
+                    flushed = true;
+                    eos = true;
+                    stop = true;
+                } else {
+                    const char* reset_err = nullptr;
+                    {
+                        std::shared_lock<std::shared_mutex> weights_lock(g_weights_mutex);
+                        std::lock_guard<std::mutex> live_lock(g_live_mutex);
+                        std::shared_lock<std::shared_mutex> mtmd_lock(g_mtmd_mutex);
+                        ScopedGpuComputeLock gpu_init(LockRole::LiveAsrInit, /*high_priority=*/true);
+                        if (g_live_ctx == nullptr || g_active.mtmd == nullptr) {
+                            reset_err = "live context unavailable for phrase reset";
+                        } else {
+                            if (llama_memory_t mem = llama_get_memory(g_live_ctx)) {
+                                llama_memory_clear(mem, false);
+                            }
+                            mtmd_audio_stream_params params = mtmd_audio_stream_params_default();
+                            params.prompt = nullptr;
+                            params.n_prompt = 0;
+                            stream.reset(mtmd_audio_stream_init(g_active.mtmd, params));
+                            if (!stream) {
+                                reset_err = "mtmd_audio_stream_init failed on phrase reset";
+                            } else if (!turn_prefix.empty() && !live_asr_decode_tokens(turn_prefix, nullptr)) {
+                                reset_err = "failed to prefill chat-turn prefix on phrase reset";
+                            }
+                        }
+                    }
+                    if (reset_err != nullptr) {
+                        live_asr_fail(reset_err);
+                        failed = true;
+                        break;
+                    }
+                    phrase_speech_ms = 0;
+                    phrase_silence_ms = 0;
+                    decoded_any_audio = false;
+                    phrase_flushing = false;
+                    __android_log_print(ANDROID_LOG_INFO, TAG, "LIVE_ASR_PHRASE_RESET");
+                    stop = true;
+                }
+            } else {
+                eos = true; // -1: end of stream
+                stop = true;
+            }
         }
         if (failed || (flushed && eos)) {
             break;
