@@ -83,7 +83,7 @@ internal class TtsPlayback(
 
         internal fun shouldApplyInterSentencePause(voice: String?): Boolean {
             if (voice == null) return true
-            return !voice.contains("phonon", ignoreCase = true)
+            return !voice.contains("phonon", ignoreCase = true) && !Lfm3Voices.isLfm3(voice)
         }
 
         internal fun groupChunksForSynthesis(
@@ -174,6 +174,8 @@ internal class TtsPlayback(
 
     /** lastSpeakText is already the key speak() looks up, so finish must not sanitize it again. */
     private var liveCacheKeyReady = false
+    @Volatile internal var streamingCacheText: String? = null
+    @Volatile internal var streamingCacheOptions: TtsRuleOptions? = null
     internal var lastOnDone: (() -> Unit)? = null
     internal var lastWavFile: File? = null
 
@@ -259,19 +261,6 @@ internal class TtsPlayback(
         notifyPlaybackSpeed(effective, isAutoSpeakSpeedCapped && clamped > TtsRuleOptions.DEFAULT_SPEED)
         synchronized(host.lock) {
             liveWav?.setPlaybackSpeed(effective)
-            val player = mediaPlayer
-            if (player != null && !isTtsPaused) {
-                try {
-                    player.playbackParams = android.media.PlaybackParams().setSpeed(effective).setPitch(1.0f)
-                } catch (_: Exception) {
-                }
-            }
-            if (host.isContinuousMode) {
-                try {
-                    host.ensureVoipSession()?.setPlaybackSpeed(effective)
-                } catch (_: Exception) {
-                }
-            }
             try {
                 textToSpeech?.setSpeechRate(effective)
             } catch (_: Exception) {
@@ -346,7 +335,47 @@ internal class TtsPlayback(
                 try {
                     lastWavFile = cacheFile
                     if (myGeneration != ttsGeneration) return@launch
-                    playWavAndAwait(cacheFile, onDone, myGeneration)
+                    val decoded = if (!host.isContinuousMode) {
+                        VoipSessionManager.decodeWavPcm16Mono(cacheFile.readBytes())
+                    } else {
+                        null
+                    }
+                    if (decoded != null) {
+                        val (pcm, rate) = decoded
+                        val player = StreamingWavPlayer(scope, initialSpeed = userSpeed) {
+                            if (myGeneration != ttsGeneration) return@StreamingWavPlayer false
+                            host.requestTtsAudioFocus()
+                            isTtsPlaying = true
+                            isTtsPaused = false
+                            notifyPlayback(TtsPlaybackState.PLAYING)
+                            host.onTtsPlaybackStarted()
+                            true
+                        }.also { liveWav = it }
+                        var completed = false
+                        try {
+                            val sliceSize = 3840
+                            var off = 0
+                            while (off < pcm.size && myGeneration == ttsGeneration) {
+                                val end = minOf(off + sliceSize, pcm.size)
+                                player.pushPcm(rate, pcm.copyOfRange(off, end))
+                                off = end
+                            }
+                            if (myGeneration == ttsGeneration) {
+                                player.awaitDrained()
+                                completed = true
+                            }
+                        } finally {
+                            if (!completed) {
+                                player.release()
+                                if (liveWav === player) liveWav = null
+                            }
+                        }
+                        if (myGeneration == ttsGeneration) {
+                            finishPlayback(onDone)
+                        }
+                    } else {
+                        playWavAndAwait(cacheFile, onDone, myGeneration)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -460,15 +489,19 @@ internal class TtsPlayback(
      * No-op unless a live player is open and the chunk inbox is not (mixed audio, not Piper).
      */
     fun prepareLiveCache(displayText: String, preferredVoice: String?) {
-        if (liveWav == null || chunkInbox != null || displayText.isBlank()) return
+        if ((liveWav == null && chunkInbox == null) || displayText.isBlank()) return
         val options = preferredVoice?.let { TtsOptionsPrefs.load(context, it) }
         if (options?.acronyms == true) SpeechWords.ensure(context)
         val collapsed = SpeechTextSanitizer.sanitizeForSpeech(displayText)
         val key = SpeechTextSanitizer.sanitizeForSpeech(collapsed, options)
         if (key.isBlank()) return
-        lastSpeakText = key
-        lastPreferredVoice = preferredVoice
-        liveCacheKeyReady = true
+        streamingCacheText = key
+        streamingCacheOptions = options
+        if (chunkInbox == null) {
+            lastSpeakText = key
+            lastPreferredVoice = preferredVoice
+            liveCacheKeyReady = true
+        }
     }
 
     fun finishSpeakQueue() {
@@ -639,10 +672,6 @@ internal class TtsPlayback(
                 try {
                     host.requestTtsAudioFocus()
                     host.applyBargeInDuck(player)
-                    try {
-                        player.playbackParams = android.media.PlaybackParams().setSpeed(activePlaybackSpeed).setPitch(1.0f)
-                    } catch (_: Exception) {
-                    }
                     player.start()
                     isTtsPlaying = true
                     isTtsPaused = false
@@ -684,6 +713,8 @@ internal class TtsPlayback(
         liveWav = null
         live?.release()
         livePcmAccumulator.reset()
+        streamingCacheText = null
+        streamingCacheOptions = null
         try {
             chunkInbox?.close()
         } catch (_: Exception) {}

@@ -148,6 +148,7 @@ fun AiContentReportOverflowButton(
     modifier: Modifier = Modifier,
     buttonSize: Dp = 28.dp,
     iconSize: Dp = 16.dp,
+    extraItems: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     var showDialog by remember { mutableStateOf(false) }
@@ -168,6 +169,7 @@ fun AiContentReportOverflowButton(
             expanded = menuExpanded,
             onDismissRequest = { menuExpanded = false },
         ) {
+            extraItems?.invoke { menuExpanded = false }
             DropdownMenuItem(
                 text = { Text("Report content") },
                 leadingIcon = {

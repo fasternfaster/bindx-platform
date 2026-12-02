@@ -301,11 +301,13 @@ internal suspend fun TtsPlayback.consumeChunksAndPlay(
             synthProducerJob = null
         }
     }
-    if (myGeneration == ttsGeneration && !anyFallback && pcmAccumulator.size() > 0 && !cleanUtteranceText.isNullOrBlank()) {
+    val cacheText = cleanUtteranceText?.takeIf { it.isNotBlank() } ?: streamingCacheText
+    val cacheOpts = ttsOptions ?: streamingCacheOptions
+    if (myGeneration == ttsGeneration && !anyFallback && pcmAccumulator.size() > 0 && !cacheText.isNullOrBlank()) {
         try {
             val fullPcm = pcmAccumulator.toByteArray()
             val fullWav = wrapWav(fullPcm, detectedSampleRate)
-            val targetFile = getUtteranceCacheFile(cleanUtteranceText, preferredVoice, ttsOptions)
+            val targetFile = getUtteranceCacheFile(cacheText, preferredVoice, cacheOpts)
             val tmpFile = File.createTempFile("utt_save_", ".tmp", context.cacheDir)
             tmpFile.writeBytes(fullWav)
             if (tmpFile.renameTo(targetFile)) {

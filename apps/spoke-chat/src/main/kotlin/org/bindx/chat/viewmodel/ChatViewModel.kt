@@ -1758,7 +1758,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshSavedTtsSpeed() {
         val voiceId = preferredTtsVoice ?: SpeechInCatalog.PLATFORM_TTS_ID
         val loaded = runCatching { TtsOptionsPrefs.load(getApplication(), voiceId).speed }.getOrNull()
-        savedTtsSpeed = TtsRuleOptions.clampSpeed(loaded ?: TtsRuleOptions.DEFAULT_SPEED)
+        val clamped = TtsRuleOptions.clampSpeed(loaded ?: TtsRuleOptions.DEFAULT_SPEED)
+        savedTtsSpeed = clamped
+        voiceCoordinator.setLivePlaybackSpeed(clamped)
     }
 
     fun updateTtsSpeed(speed: Float) {

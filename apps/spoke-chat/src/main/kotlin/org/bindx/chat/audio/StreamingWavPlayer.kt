@@ -3,7 +3,6 @@ package org.bindx.chat.audio
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
-import android.media.PlaybackParams
 import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
@@ -16,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.bindx.audio.duplex.SonicTimeStretcher
 import org.bindx.runtime.common.audio.Pcm16OddTail
 
 /**
@@ -38,7 +38,8 @@ internal class StreamingWavPlayer(
     private val framesWritten = AtomicInteger(0)
     private val framesAccepted = AtomicInteger(0)
 
-    @Volatile private var playbackSpeed: Float = if (initialSpeed.isFinite()) initialSpeed.coerceIn(0.5f, 2.0f) else 1.0f
+    @Volatile private var playbackSpeed: Float = SonicTimeStretcher.clampSpeed(initialSpeed)
+    @Volatile private var sonic: SonicTimeStretcher? = null
 
     @Volatile var started: Boolean = false
         private set
@@ -55,10 +56,6 @@ internal class StreamingWavPlayer(
             val opened = openTrack(rate) ?: return false
             track = opened
             sampleRate = rate
-            try {
-                opened.playbackParams = PlaybackParams().setSpeed(playbackSpeed).setPitch(1.0f)
-            } catch (_: Exception) {
-            }
             started = true
             val accept = try {
                 onStarted()
@@ -71,8 +68,32 @@ internal class StreamingWavPlayer(
             }
             writer = scope.launch(Dispatchers.IO) {
                 try {
-                    for (block in incoming) writeAll(opened, block)
+                    for (block in incoming) {
+                        val currentSpeed = playbackSpeed
+                        val stretcher = sonic ?: if (!SonicTimeStretcher.isBypassed(currentSpeed)) {
+                            SonicTimeStretcher(rate, 1, currentSpeed).also { sonic = it }
+                        } else {
+                            null
+                        }
+                        val out = if (stretcher != null) {
+                            stretcher.setSpeed(currentSpeed)
+                            stretcher.writePcm16(block)
+                        } else {
+                            block
+                        }
+                        if (out.isNotEmpty()) writeAll(opened, out)
+                    }
+                    val tail = sonic?.flushPcm16()
+                    if (tail != null && tail.isNotEmpty()) {
+                        writeAll(opened, tail)
+                    }
                 } catch (_: Exception) {
+                } finally {
+                    try {
+                        sonic?.close()
+                    } catch (_: Exception) {
+                    }
+                    sonic = null
                 }
             }
             if (!paused) {
@@ -91,13 +112,9 @@ internal class StreamingWavPlayer(
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        val clamped = if (speed.isFinite()) speed.coerceIn(0.5f, 2.0f) else 1.0f
+        val clamped = SonicTimeStretcher.clampSpeed(speed)
         playbackSpeed = clamped
-        val current = track ?: return
-        try {
-            current.playbackParams = PlaybackParams().setSpeed(clamped).setPitch(1.0f)
-        } catch (_: Exception) {
-        }
+        sonic?.setSpeed(clamped)
     }
 
     /**
@@ -107,14 +124,17 @@ internal class StreamingWavPlayer(
     fun queuedAudioMs(): Int {
         val rate = sampleRate
         if (!started || rate <= 0) return 0
-        val accepted = framesAccepted.get()
         val head = try {
             track?.playbackHeadPosition?.toLong()?.and(0xffffffffL) ?: 0L
         } catch (_: Exception) {
             0L
         }
-        val queued = (accepted - head).coerceAtLeast(0L)
-        return (queued * 1000L / rate / playbackSpeed.toDouble()).toInt()
+        val queued = if (sonic != null) {
+            (framesWritten.get() - head).coerceAtLeast(0L)
+        } else {
+            (framesAccepted.get() - head).coerceAtLeast(0L)
+        }
+        return (queued * 1000L / rate).toInt()
     }
 
     fun pause() {
@@ -148,7 +168,7 @@ internal class StreamingWavPlayer(
         val need = framesWritten.get()
         if (rate <= 0 || need <= 0) return
         // The writer has finished, so the unplayed tail fits in the track buffer.
-        val bufferMs = (bufferBytes.coerceAtLeast(1) * 1000L / (rate * 2) / playbackSpeed.toDouble()).toLong()
+        val bufferMs = bufferBytes.coerceAtLeast(1) * 1000L / (rate * 2)
         val speakerMs = 400L
         val deadline = SystemClock.elapsedRealtime() + bufferMs + speakerMs
         while (currentCoroutineContext().isActive && !released) {
@@ -180,6 +200,11 @@ internal class StreamingWavPlayer(
         val current = track
         track = null
         started = false
+        try {
+            sonic?.close()
+        } catch (_: Exception) {
+        }
+        sonic = null
         try {
             current?.pause()
             current?.flush()

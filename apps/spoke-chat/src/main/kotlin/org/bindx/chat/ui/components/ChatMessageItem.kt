@@ -845,6 +845,22 @@ fun ChatMessageItem(
                 val showFinishedActions = !isAnchor && !node.isGenerating && node.text.isNotBlank()
                 val showLiveSpeak = liveReplySpeakVisible(isAnchor, node.isGenerating, node.text) && hasSpeakableText
                 if (showFinishedActions || showLiveSpeak) {
+                    val copyResponse = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        val clip = ClipData.newPlainText("AI Response", node.text)
+                        clipboard.setPrimaryClip(clip)
+                        Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+                    }
+                    val isThisPlayback = ttsPlayingNodeId == node.id
+                    val isPlayingThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.PLAYING
+                    val isPausedThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.PAUSED
+                    val isLoadingThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.LOADING
+                    val playbackActive = isThisPlayback && ttsPlaybackState != TtsPlaybackState.IDLE
+                    val speakTint = if (playbackActive) {
+                        Color(0xFF29B6F6)
+                    } else {
+                        backdropSubtleColor(backdropActive, Color(0xFF9E9E9E), Color(0xFFE0E0E0))
+                    }
                     DisableSelection {
                         Row(
                             modifier = Modifier.padding(top = 4.dp),
@@ -853,12 +869,7 @@ fun ChatMessageItem(
                         ) {
                             if (showFinishedActions) {
                                 IconButton(
-                                    onClick = {
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        val clip = ClipData.newPlainText("AI Response", node.text)
-                                        clipboard.setPrimaryClip(clip)
-                                        Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
-                                    },
+                                    onClick = copyResponse,
                                     modifier = Modifier.size(28.dp),
                                 ) {
                                     Icon(
@@ -873,15 +884,6 @@ fun ChatMessageItem(
                             }
 
                             if (hasSpeakableText) {
-                                val isThisPlayback = ttsPlayingNodeId == node.id
-                                val isPlayingThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.PLAYING
-                                val isPausedThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.PAUSED
-                                val isLoadingThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.LOADING
-                                val speakTint = if (isThisPlayback && ttsPlaybackState != TtsPlaybackState.IDLE) {
-                                    Color(0xFF29B6F6)
-                                } else {
-                                    backdropSubtleColor(backdropActive, Color(0xFF9E9E9E), Color(0xFFE0E0E0))
-                                }
                                 Box(
                                     modifier = Modifier
                                         .size(28.dp)
@@ -926,22 +928,20 @@ fun ChatMessageItem(
                                         )
                                     }
                                 }
-                                val playbackActive = isThisPlayback && ttsPlaybackState != TtsPlaybackState.IDLE
                                 if (playbackActive) {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = speakTint.copy(alpha = 0.14f),
-                                        border = BorderStroke(1.dp, speakTint.copy(alpha = 0.45f)),
+                                    Box(
                                         modifier = Modifier
-                                            .padding(horizontal = 2.dp)
-                                            .clickable { onOpenSpeedModal?.invoke(node.id, speakableText) },
+                                            .height(28.dp)
+                                            .clickable { onOpenSpeedModal?.invoke(node.id, speakableText) }
+                                            .padding(horizontal = 4.dp),
+                                        contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
                                             text = org.bindx.runtime.common.ui.TtsRuleOptions.formatSpeedLabel(activeTtsSpeed),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
                                             color = speakTint,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            modifier = Modifier.backdropIconShadow(backdropActive),
                                         )
                                     }
                                 }
@@ -1000,6 +1000,77 @@ fun ChatMessageItem(
                                     iconTint = backdropSubtleColor(backdropActive, Color(0xFF9E9E9E), Color(0xFFE0E0E0)),
                                     buttonSize = 28.dp,
                                     iconSize = 16.dp,
+                                    extraItems = { dismiss ->
+                                        DropdownMenuItem(
+                                            text = { Text("Copy") },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            },
+                                            onClick = {
+                                                dismiss()
+                                                copyResponse()
+                                            },
+                                        )
+                                        if (hasSpeakableText) {
+                                            val speakLabel = when {
+                                                isPlayingThis -> "Pause playback"
+                                                isPausedThis -> "Resume playback"
+                                                else -> "Read aloud"
+                                            }
+                                            val speakIcon = when {
+                                                isPlayingThis -> Icons.Default.Pause
+                                                isPausedThis -> Icons.Default.PlayArrow
+                                                else -> Icons.AutoMirrored.Filled.VolumeUp
+                                            }
+                                            DropdownMenuItem(
+                                                text = { Text(speakLabel) },
+                                                leadingIcon = {
+                                                    Icon(speakIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                },
+                                                onClick = {
+                                                    dismiss()
+                                                    onSpeakToggle(node.id, speakableText)
+                                                },
+                                            )
+                                            if (speakRestartVisible(showLiveSpeak, playbackActive)) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Restart playback") },
+                                                    leadingIcon = {
+                                                        Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    },
+                                                    onClick = {
+                                                        dismiss()
+                                                        onSpeakRestart(node.id, speakableText)
+                                                    },
+                                                )
+                                            }
+                                            if (playbackActive) {
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text("Playback speed (${org.bindx.runtime.common.ui.TtsRuleOptions.formatSpeedLabel(activeTtsSpeed)})")
+                                                    },
+                                                    leadingIcon = {
+                                                        Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    },
+                                                    onClick = {
+                                                        dismiss()
+                                                        onOpenSpeedModal?.invoke(node.id, speakableText)
+                                                    },
+                                                )
+                                            }
+                                        }
+                                        DropdownMenuItem(
+                                            text = { Text("Retry") },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            },
+                                            onClick = {
+                                                dismiss()
+                                                onRetry(node.id)
+                                            },
+                                        )
+                                        HorizontalDivider()
+                                    },
                                 )
                             }
                         }

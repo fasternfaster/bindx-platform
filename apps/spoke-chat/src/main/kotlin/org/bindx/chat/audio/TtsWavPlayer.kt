@@ -8,6 +8,7 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import org.bindx.audio.duplex.SonicTimeStretcher
 import org.bindx.audio.duplex.VoipSessionManager
 import org.bindx.audio.duplex.concreteWavSizes
 
@@ -89,9 +90,16 @@ internal suspend fun TtsPlayback.playWavViaVoipTrack(file: File, generation: Lon
             isTtsPaused = false
             notifyPlayback(TtsPlaybackState.PLAYING)
             host.onTtsPlaybackStarted()
-            Log.i(TAG, "Playing neural TTS via VoIP AudioTrack (${pcm.size} bytes PCM)")
-            session.setPlaybackSpeed(activePlaybackSpeed)
-            val written = session.writePcm16(pcm)
+            val speed = activePlaybackSpeed
+            val outputPcm = if (SonicTimeStretcher.isBypassed(speed)) {
+                pcm
+            } else {
+                SonicTimeStretcher(VoipSessionManager.SAMPLE_RATE, 1, speed).use { sonic ->
+                    sonic.writePcm16(pcm) + sonic.flushPcm16()
+                }
+            }
+            Log.i(TAG, "Playing neural TTS via VoIP AudioTrack (${outputPcm.size} bytes PCM, speed=$speed)")
+            val written = session.writePcm16(outputPcm)
             if (written <= 0) {
                 Log.w(TAG, "AudioTrack write failed ($written)")
                 return@withContext false
@@ -164,10 +172,6 @@ internal suspend fun TtsPlayback.playWavAndAwait(file: File, onDone: (() -> Unit
             host.requestTtsAudioFocus()
             player.prepare()
             host.applyBargeInDuck(player)
-            try {
-                player.playbackParams = android.media.PlaybackParams().setSpeed(activePlaybackSpeed).setPitch(1.0f)
-            } catch (_: Exception) {
-            }
             player.start()
             isTtsPlaying = true
             isTtsPaused = false
@@ -208,10 +212,6 @@ internal fun TtsPlayback.startMediaPlayer(file: File, onDone: (() -> Unit)?, gen
         }
         prepare()
         host.applyBargeInDuck(this)
-        try {
-            playbackParams = android.media.PlaybackParams().setSpeed(activePlaybackSpeed).setPitch(1.0f)
-        } catch (_: Exception) {
-        }
         start()
     }
     isTtsPlaying = true
