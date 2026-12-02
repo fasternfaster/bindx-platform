@@ -27,6 +27,7 @@ import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
 import org.bindx.runtime.engine.CompositeInferenceEngine
 import org.bindx.runtime.engine.EpContextUNetResidency
+import org.bindx.runtime.engine.LiteRtLiveSttEngine
 import org.bindx.runtime.engine.LlamaLiveSttEngine
 import org.bindx.runtime.engine.OnnxEngine
 import org.bindx.runtime.engine.PhononTtsEngine
@@ -112,8 +113,12 @@ class InferenceWorkerService : Service() {
             if (LiveSpeechIn.isLive(dir)) LlamaLiveSttEngine(sharedEngines().llamaEngine) else sherpa()
         },
         safEngines = { uri ->
-            val accessor = org.bindx.runtime.storage.SafPackAccessor.fromUri(applicationContext, uri)
-            if (LiveSpeechIn.isLive(accessor)) LlamaLiveSttEngine(sharedEngines().llamaEngine) else sherpa()
+            if (LiveSpeechIn.isLiteRtAudio(applicationContext, uri)) {
+                LiteRtLiveSttEngine(sharedEngines().liteRtLlmEngine, applicationContext)
+            } else {
+                val accessor = org.bindx.runtime.storage.SafPackAccessor.fromUri(applicationContext, uri)
+                if (LiveSpeechIn.isLive(accessor)) LlamaLiveSttEngine(sharedEngines().llamaEngine) else sherpa()
+            }
         },
     ).also { audioHub = it }
 

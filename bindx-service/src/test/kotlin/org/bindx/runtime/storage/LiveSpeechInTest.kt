@@ -175,4 +175,12 @@ class LiveSpeechInTest {
         )
         assertFalse(LiveSpeechIn.isLive(dir))
     }
+
+    @Test
+    fun liteRtAudioEncoderHeaderDetection() {
+        val withAudio = "LITERTLM...tf_lite_audio_encoder_hw...tf_lite_vision...".toByteArray(Charsets.ISO_8859_1)
+        val withoutAudio = "LITERTLM...tf_lite_vision_adapter...tf_lite_aux...".toByteArray(Charsets.ISO_8859_1)
+        assertTrue(LiveSpeechIn.hasLiteRtAudioEncoder(withAudio.inputStream()))
+        assertFalse(LiveSpeechIn.hasLiteRtAudioEncoder(withoutAudio.inputStream()))
+    }
 }

@@ -45,6 +45,7 @@ internal class HubStreamingStt(
         fun destroyWarmedSpeechRecognizer()
         fun ensureVoipSession(): VoipSessionManager?
         fun voipSession(): VoipSessionManager?
+        fun releaseVoipSession()
         fun hubSttAvailable(): Boolean
         fun startBatchListening()
         fun startPlatformListening()
@@ -362,7 +363,11 @@ internal class HubStreamingStt(
                             } else {
                                 withContext(Dispatchers.Main) {
                                     host.onHubStatusUpdate(0, null)
-                                    host.onError("No speech recognized.")
+                                    if (continuousCapture) {
+                                        host.onSpeechResult("")
+                                    } else {
+                                        host.onError("No speech recognized.")
+                                    }
                                 }
                             }
                         }
@@ -395,6 +400,9 @@ internal class HubStreamingStt(
                 try {
                     opened.close()
                 } catch (_: Exception) {}
+                if (continuousCapture) {
+                    runCatching { host.releaseVoipSession() }
+                }
                 VoiceCapture.event("stt_stop")
                 VoiceCapture.endTurn(context, "stream_closed")
                 Log.i(TAG, "TEST_SPEECH_RECOGNIZER_INVOCATIONS: 0")
@@ -413,6 +421,9 @@ internal class HubStreamingStt(
         try {
             host.voipSession()?.onPcmCaptured = null
         } catch (_: Exception) {}
+        if (!host.autoEndpointOnSilence()) {
+            runCatching { host.releaseVoipSession() }
+        }
     }
 
     private companion object {

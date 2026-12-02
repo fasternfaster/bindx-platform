@@ -16,6 +16,7 @@ import org.bindx.core.BindXError
 import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
+import org.bindx.runtime.engine.LiteRtLiveSttEngine
 import org.bindx.runtime.engine.LlamaLiveSttEngine
 import org.bindx.runtime.engine.SherpaSttEngine
 import org.bindx.runtime.engine.StreamingSttEngine
@@ -166,8 +167,20 @@ internal class WorkerAudioHub(
         val dir = resolveDir(request.preferredModelId)
         val safUri = if (dir == null) {
             listOfNotNull(request.preferredModelId, favoriteModelId())
-                .firstOrNull { it.startsWith("content://") }
-                ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                .firstOrNull {
+                    it.startsWith("content://", ignoreCase = true) ||
+                        it.startsWith("file://", ignoreCase = true) ||
+                        it.endsWith(".litertlm", ignoreCase = true)
+                }
+                ?.let { raw ->
+                    runCatching {
+                        if (raw.startsWith("content://", ignoreCase = true) || raw.startsWith("file://", ignoreCase = true)) {
+                            Uri.parse(raw)
+                        } else {
+                            Uri.fromFile(File(raw))
+                        }
+                    }.getOrNull()
+                }
         } else {
             null
         }
@@ -185,6 +198,7 @@ internal class WorkerAudioHub(
             dir != null -> engine.load(dir.absolutePath)
             engine is SherpaSttEngine && safUri != null -> engine.loadFromUri(safUri, context)
             engine is LlamaLiveSttEngine && safUri != null -> engine.loadFromUri(safUri, context)
+            engine is LiteRtLiveSttEngine && safUri != null -> engine.loadFromUri(safUri, context)
             else -> false
         }
         if (!loaded) {

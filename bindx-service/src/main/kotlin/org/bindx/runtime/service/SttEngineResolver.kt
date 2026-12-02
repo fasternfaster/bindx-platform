@@ -20,6 +20,12 @@ internal enum class SttEngineType(val sttMode: String) {
      * weights stay resident and recognition runs in its own key-value slot, as speech-out does.
      */
     LLAMA_LIVE("streaming"),
+
+    /**
+     * A `.litertlm` bundle whose header declares an audio encoder (`tf_lite_audio_encoder`),
+     * running pause-triggered phrase-flush transcription on Lane 4.
+     */
+    LITERT_LIVE("streaming"),
 }
 
 internal object SttEngineResolver {
@@ -138,6 +144,15 @@ internal object SttEngineResolver {
         // 2. Canonical bindx.json check at resolved path or parent directory
         val rawPath = LiveSpeechIn.decodeUriToPath(model.fileUriString)
             ?: model.fileUriString.removePrefix("file://")
+        if (cleanUri.contains(".litertlm") || leaf.endsWith(".litertlm")) {
+            if (context != null && model.fileUriString.startsWith("content://", ignoreCase = true)) {
+                if (LiveSpeechIn.isLiteRtAudio(context, android.net.Uri.parse(model.fileUriString))) {
+                    return SttEngineType.LITERT_LIVE
+                }
+            } else if (rawPath.isNotBlank() && LiveSpeechIn.isLiteRtAudio(File(rawPath))) {
+                return SttEngineType.LITERT_LIVE
+            }
+        }
         if (rawPath.isNotBlank()) {
             val file = File(rawPath)
             if (file.isDirectory) {

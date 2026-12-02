@@ -377,13 +377,18 @@ class LiteRtLlmEngine(
      * closed after the call. If LiteRT will not open it next to the chat's, the call fails: the chat conversation
      * is never closed to make room (that would be TEST_STT_THROWAWAY_EVICTS_CHAT, which this does not do).
      */
-    fun transcribe(prompt: String, audio: List<AudioClip>, callback: TokenListener): Boolean {
+    fun transcribe(
+        prompt: String,
+        audio: List<AudioClip>,
+        callback: TokenListener,
+        system: String? = null,
+    ): Boolean {
         require(audio.isNotEmpty()) { "transcribe needs at least one audio clip" }
         if (!hearsAudio) {
             throw InferenceException("This LiteRT model has no audio encoder, so it cannot hear the attached audio.")
         }
         val engine = activeEngine ?: throw InferenceException("LiteRtLlmEngine is not ready: activeEngine is null.")
-        val config = (activeConfig ?: EngineConfig()).copy(maxThoughtTokens = 0)
+        val config = (activeConfig ?: EngineConfig()).copy(maxThoughtTokens = 0, temperature = 0f)
         val wavs = audio.map { it.toWav() }
         val chatOpen = activeConversation != null
         Log.i(
@@ -392,7 +397,7 @@ class LiteRtLlmEngine(
                 "chatConversationOpen=$chatOpen parked=${parkedConversations.size}",
         )
         val throwaway = try {
-            createConversationWithConfig(engine, config, null)
+            createConversationWithConfig(engine, config, system, topKOverride = 1)
         } catch (t: Throwable) {
             Log.e(
                 TAG,

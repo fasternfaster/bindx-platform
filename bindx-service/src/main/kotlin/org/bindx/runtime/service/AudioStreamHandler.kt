@@ -457,7 +457,10 @@ class AudioStreamHandler(
             } catch (_: Exception) {
                 null
             }
-            if (matched != null && matched.fileUriString.startsWith("content://", ignoreCase = true)) {
+            if (matched != null &&
+                (matched.fileUriString.startsWith("content://", ignoreCase = true) ||
+                    matched.fileUriString.endsWith(".litertlm", ignoreCase = true))
+            ) {
                 return request.copy(preferredModelId = matched.fileUriString)
             }
             return request

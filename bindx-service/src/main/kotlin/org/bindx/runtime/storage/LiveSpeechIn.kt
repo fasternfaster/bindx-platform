@@ -173,4 +173,38 @@ internal object LiveSpeechIn {
             ?: return false
         return isStreamingProjector(info, proj)
     }
+
+    /** True when a `.litertlm` stream's first 64 KB header declares an audio encoder (`tf_lite_audio_encoder`). */
+    fun hasLiteRtAudioEncoder(stream: java.io.InputStream): Boolean {
+        val buf = ByteArray(65536)
+        val read = runCatching { stream.read(buf) }.getOrDefault(-1)
+        if (read <= 0) return false
+        return String(buf, 0, read, Charsets.ISO_8859_1).contains("tf_lite_audio_encoder", ignoreCase = true)
+    }
+
+    fun isLiteRtAudio(file: File): Boolean {
+        if (!file.isFile || !file.name.endsWith(".litertlm", ignoreCase = true)) return false
+        return runCatching { file.inputStream().use { hasLiteRtAudioEncoder(it) } }.getOrDefault(false)
+    }
+
+    fun isLiteRtAudio(context: android.content.Context, uri: android.net.Uri): Boolean {
+        val uriStr = uri.toString()
+        val decoded = decodeUriToPath(uriStr)
+        if (!uriStr.contains(".litertlm", ignoreCase = true) &&
+            decoded?.endsWith(".litertlm", ignoreCase = true) != true
+        ) {
+            return false
+        }
+        if (uri.scheme == "file") {
+            val f = File(uri.path ?: return false)
+            return isLiteRtAudio(f)
+        }
+        if (decoded != null) {
+            val f = File(decoded)
+            if (f.isFile && f.canRead()) return isLiteRtAudio(f)
+        }
+        return runCatching {
+            context.contentResolver.openInputStream(uri)?.use { hasLiteRtAudioEncoder(it) } == true
+        }.getOrDefault(false)
+    }
 }

@@ -363,6 +363,7 @@ class AudioAssistant(
         }
         override fun ensureVoipSession(): VoipSessionManager? = this@AudioAssistant.ensureVoipSession()
         override fun voipSession(): VoipSessionManager? = voip.current
+        override fun releaseVoipSession() = this@AudioAssistant.releaseVoipSession()
         override fun hubSttAvailable(): Boolean = this@AudioAssistant.hubSttAvailable()
         override fun startBatchListening() {
             this@AudioAssistant.hubBatch.start()

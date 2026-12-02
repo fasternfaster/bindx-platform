@@ -190,7 +190,7 @@ internal fun WorkerTextTurn.generateTranscription(
     )
     if (llama == null) {
         val lite = liteRt ?: throw IllegalStateException("No engine can hear the ${SpeechInTurn.clipNoun(audio.size)}.")
-        return lite.transcribe(prompt, audio, listener)
+        return lite.transcribe(prompt, audio, listener, system = SpeechInTurn.VERBATIM_SYSTEM_PROMPT)
     }
     val kv = object : SpeechInTurn.ThrowawayKv {
         override fun save(): ByteArray? = llama.captureState()?.also {

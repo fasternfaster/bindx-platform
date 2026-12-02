@@ -60,13 +60,13 @@ internal class SttInferencePath(
         val isSherpa = engineType == SttEngineType.SHERPA
         val route = when (engineType) {
             SttEngineType.SHERPA -> "$modelName (Sherpa-ONNX)"
-            SttEngineType.LLAMA_LIVE -> "$modelName (live speech-in)"
+            SttEngineType.LLAMA_LIVE, SttEngineType.LITERT_LIVE -> "$modelName (live speech-in)"
             else -> "$modelName (whisper.cpp)"
         }
         // Everything below is a batch route: it decodes one WAV out of the request prompt. A live pack
         // recognises on the streaming lane instead, so arriving here means a caller that meant the lane - say
         // so rather than run whisper on a GGUF and report whatever comes back (SPEC STT-05.1).
-        if (engineType == SttEngineType.LLAMA_LIVE) {
+        if (engineType == SttEngineType.LLAMA_LIVE || engineType == SttEngineType.LITERT_LIVE) {
             closeQuietly(tokenWriteEnd)
             callback.onError(
                 BindXError.ERROR_BAD_REQUEST,
