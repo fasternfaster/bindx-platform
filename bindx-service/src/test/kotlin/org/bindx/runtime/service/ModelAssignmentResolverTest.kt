@@ -19,10 +19,12 @@ class ModelAssignmentResolverTest {
         contextWindow: Int = 8192,
         sizeBytes: Long = 2_000_000_000L,
         modality: String = Modality.TEXT_LLM,
+        modalitiesCsv: String = "",
     ) = LocalModelEntity(
         modelId = id,
         displayName = id,
         modality = modality,
+        modalitiesCsv = modalitiesCsv,
         tier = tier,
         contextWindow = contextWindow,
         fileUriString = "file:///models/$id.gguf",
@@ -102,5 +104,58 @@ class ModelAssignmentResolverTest {
         assertNull(result.entity)
         assertNull(result.assigned)
         assertNotNull(result.error)
+    }
+
+    @Test
+    fun `multimodal MEDIUM model satisfies SMALL VISION constraint and unconfirmed VISION tag does not`() {
+        val unconfirmed = model(
+            id = "unconfirmed-vlm",
+            tier = ModelTier.MEDIUM,
+            modality = Modality.TEXT_LLM,
+            modalitiesCsv = "TEXT_LLM,VISION?",
+        )
+        val confirmed = model(
+            id = "gemma-4-E2B-it",
+            tier = ModelTier.MEDIUM,
+            modality = Modality.TEXT_LLM,
+            modalitiesCsv = "TEXT_LLM,VISION,STT",
+        )
+        val constraint = ModelConstraint(
+            modality = Modality.VISION,
+            minTier = ModelTier.SMALL,
+            allowFallback = false,
+        )
+
+        val unconfirmedResult = ModelAssignmentResolver.resolve(listOf(unconfirmed), constraint)
+        assertNull(unconfirmedResult.entity)
+        assertNotNull(unconfirmedResult.error)
+
+        val confirmedResult = ModelAssignmentResolver.resolve(listOf(unconfirmed, confirmed), constraint)
+        assertNull(confirmedResult.error)
+        assertEquals("gemma-4-E2B-it", confirmedResult.assigned?.modelId)
+    }
+
+    @Test
+    fun `bare MULTIMODAL tag matches both TEXT_LLM and VISION`() {
+        val bare = model(
+            id = "legacy-multimodal",
+            tier = ModelTier.MEDIUM,
+            modality = "MULTIMODAL",
+            modalitiesCsv = "",
+        )
+
+        val textResult = ModelAssignmentResolver.resolve(
+            listOf(bare),
+            ModelConstraint(modality = Modality.TEXT_LLM, allowFallback = false),
+        )
+        assertNull(textResult.error)
+        assertEquals("legacy-multimodal", textResult.assigned?.modelId)
+
+        val visionResult = ModelAssignmentResolver.resolve(
+            listOf(bare),
+            ModelConstraint(modality = Modality.VISION, allowFallback = false),
+        )
+        assertNull(visionResult.error)
+        assertEquals("legacy-multimodal", visionResult.assigned?.modelId)
     }
 }

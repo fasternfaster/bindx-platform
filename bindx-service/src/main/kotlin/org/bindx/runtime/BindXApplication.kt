@@ -207,6 +207,12 @@ class BindXApplication : Application() {
                     commitIndexedModels(discovered)
                     if (stamp != null) persistFolderStamp(stamp)
                 }
+                runCatching {
+                    org.bindx.runtime.service.RecipeWishlistManager.reconcileWithIndexedModels(
+                        dao = database.recipeWishlistDao(),
+                        indexedModels = dao.getAllIndexedModels(),
+                    )
+                }
             }
             if (cloudRefreshInFlight.compareAndSet(false, true)) {
                 appScope.launch {

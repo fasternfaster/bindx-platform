@@ -39,6 +39,7 @@ import kotlinx.coroutines.withContext
 import org.bindx.client.BindXClient
 import org.bindx.core.Modality
 import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import org.bindx.runtime.common.ui.AppIconImage
 import org.bindx.runtime.data.db.AuthorizedApp
@@ -46,6 +47,7 @@ import org.bindx.runtime.data.db.RecipeWishlistEntity
 import org.bindx.runtime.data.db.WishlistStatus
 import org.bindx.runtime.privacy.ConsentPrefs
 import org.bindx.runtime.service.ConsentNotificationManager
+import org.bindx.runtime.service.ModelAssignmentResolver
 import org.bindx.runtime.service.RecipeWishlistManager
 import org.bindx.runtime.ui.components.ModalityChip
 
@@ -149,15 +151,19 @@ class ConsentActivity : ComponentActivity() {
         modalities: List<String>,
     ): Map<String, ModalityInventoryStatus> {
         val db = BindXApplication.instance.database
+        val isUsableModel: (org.bindx.runtime.data.db.LocalModelEntity) -> Boolean = { m ->
+            Modality.isUsable(m.modality) ||
+                ModalityTags.of(m.modality, m.modalitiesCsv).any { tag -> Modality.isUsable(tag) }
+        }
         val all = try {
             // Prefer freshly synced catalog when possible.
             BindXApplication.instance.syncIndexedModels()
-                .filter { it.isAvailable && Modality.isUsable(it.modality) }
+                .filter { it.isAvailable && isUsableModel(it) }
         } catch (_: Exception) {
-            db.localModelDao().getAllModels().filter { Modality.isUsable(it.modality) }
+            db.localModelDao().getAllModels().filter(isUsableModel)
         }
         return modalities.associateWith { mod ->
-            val matches = all.filter { modelMatchesModality(it.modality, mod) }
+            val matches = all.filter { ModelAssignmentResolver.matchesModality(it, mod) }
             val best = matches.maxByOrNull { it.sizeBytes } ?: matches.firstOrNull()
             if (best != null) {
                 ModalityInventoryStatus(
@@ -171,14 +177,6 @@ class ConsentActivity : ComponentActivity() {
                 )
             }
         }
-    }
-
-    private fun modelMatchesModality(modelModality: String, requested: String): Boolean {
-        val m = modelModality.trim().uppercase()
-        val r = requested.trim().uppercase()
-        if (m == r) return true
-        if ((r == "TEXT_LLM" || r == "TEXT") && (m == "TEXT_LLM" || m == "TEXT")) return true
-        return false
     }
 
     private fun persistGrant(
@@ -464,12 +462,29 @@ fun ConsentDialogCard(
                                         color = if (ready) Color(0xFFA5D6A7) else Color(0xFFFFE0B2),
                                     )
                                 }
-                                Icon(
-                                    imageVector = if (ready) Icons.Default.CheckCircle else Icons.Default.Download,
-                                    contentDescription = null,
-                                    tint = if (ready) Color(0xFF00E676) else Color(0xFFFFB74D),
-                                    modifier = Modifier.size(22.dp),
-                                )
+                                if (status != null) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (ready) Color(0xFF1B382B) else Color(0xFF2E2416),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (ready) {
+                                                Color(0xFF00E676).copy(alpha = 0.45f)
+                                            } else {
+                                                Color(0xFFFFB74D).copy(alpha = 0.45f)
+                                            },
+                                        ),
+                                    ) {
+                                        Text(
+                                            text = if (ready) "Installed" else "Missing",
+                                            color = if (ready) Color(0xFFA5D6A7) else Color(0xFFFFE0B2),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

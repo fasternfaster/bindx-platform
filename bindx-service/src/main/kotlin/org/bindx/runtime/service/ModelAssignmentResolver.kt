@@ -5,6 +5,7 @@ import org.bindx.core.ModelAssigned
 import org.bindx.core.ModelConstraint
 import org.bindx.core.ModelMatch
 import org.bindx.core.ModelTier
+import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.data.db.LocalModelEntity
 
 /**
@@ -62,13 +63,36 @@ object ModelAssignmentResolver {
 
     internal fun matchesModality(model: LocalModelEntity, requestedModality: String): Boolean {
         val target = requestedModality.trim().uppercase()
-        val isTextRequest = target == Modality.TEXT_LLM || target == "TEXT"
-        val csvTags = model.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }.filter { it.isNotEmpty() }
-        val hasTextCapability = model.modality.contains("TEXT", ignoreCase = true) ||
-            csvTags.any { it == Modality.TEXT_LLM || it == "TEXT" }
-        return model.modality.equals(target, ignoreCase = true) ||
-            (isTextRequest && hasTextCapability) ||
-            csvTags.contains(target)
+        if (target.isEmpty()) return false
+        val canonicalTarget = ModalityTags.canonical(target) ?: target
+        val isTextRequest = canonicalTarget == Modality.TEXT_LLM
+
+        val primaryStatus = ModalityTags.statusOf(model.modality)
+        if (primaryStatus == ModalityTags.ModalityStatus.CONFIRMED &&
+            (model.modality.equals(target, ignoreCase = true) || ModalityTags.canonical(model.modality) == canonicalTarget)
+        ) {
+            return true
+        }
+
+        val csvTags = model.modalitiesCsv.split(',', ';', '|').map { it.trim() }.filter { it.isNotEmpty() }
+        val allTokens = (listOf(model.modality.trim()) + csvTags).filter { it.isNotEmpty() }
+        if (allTokens.isNotEmpty() && allTokens.all { it.equals("MULTIMODAL", ignoreCase = true) }) {
+            return canonicalTarget == Modality.TEXT_LLM || canonicalTarget == Modality.VISION
+        }
+
+        val statuses = ModalityTags.statuses(model.modality, model.modalitiesCsv)
+        if (statuses[canonicalTarget] == ModalityTags.ModalityStatus.CONFIRMED) {
+            return true
+        }
+
+        if (isTextRequest && statuses[Modality.TEXT_LLM] == ModalityTags.ModalityStatus.CONFIRMED) {
+            return true
+        }
+
+        return csvTags.any {
+            ModalityTags.statusOf(it) == ModalityTags.ModalityStatus.CONFIRMED &&
+                it.uppercase() == target
+        }
     }
 
     private fun matchesFilter(

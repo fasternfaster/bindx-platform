@@ -22,12 +22,14 @@ class RecipeWishlistManagerTest {
     private fun model(
         id: String,
         modality: String = Modality.TEXT_LLM,
+        modalitiesCsv: String = "",
         tier: String = ModelTier.MEDIUM,
         family: String = "gemma4",
     ) = LocalModelEntity(
         modelId = id,
         displayName = id,
         modality = modality,
+        modalitiesCsv = modalitiesCsv,
         tier = tier,
         contextWindow = 8192,
         fileUriString = "file:///models/$id.gguf",
@@ -235,5 +237,34 @@ class RecipeWishlistManagerTest {
         org.junit.Assert.assertEquals(1, groups.length())
         val tested = groups.getJSONObject(0).getJSONArray("testedModelIds")
         org.junit.Assert.assertEquals(2, tested.length())
+    }
+
+    @Test
+    fun `reconcileWithIndexedModels deletes UNMET SMALL VISION row when MEDIUM multimodal model is indexed`() = runTest {
+        val dao = mockk<RecipeWishlistDao>(relaxed = true)
+        coEvery { dao.getAll() } returns listOf(
+            RecipeWishlistEntity(
+                packageName = "org.bindx.manager",
+                callingAppName = "BindX Manager",
+                groupId = "consent_vision",
+                requiredModality = Modality.VISION,
+                minTier = ModelTier.SMALL,
+                status = WishlistStatus.UNMET,
+            ),
+        )
+
+        RecipeWishlistManager.reconcileWithIndexedModels(
+            dao = dao,
+            indexedModels = listOf(
+                model(
+                    id = "gemma-4-E2B-it",
+                    modality = Modality.TEXT_LLM,
+                    modalitiesCsv = "TEXT_LLM,VISION",
+                    tier = ModelTier.MEDIUM,
+                ),
+            ),
+        )
+
+        coVerify(exactly = 1) { dao.delete("org.bindx.manager", "consent_vision") }
     }
 }
