@@ -13,6 +13,7 @@
 // (a 12-row, 960 ms window on both LFM3 packs) - and why the first partial cannot exist before ~1 s of speech.
 
 #include <atomic>
+#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <string>
@@ -57,7 +58,7 @@ llama_token g_live_sampled = LLAMA_TOKEN_NULL;
 // g_speech_ctx is not reusable either: it clears per sentence, which would cut an utterance in half. Sized for
 // one restart of the stream (12 rows per 960 ms, a 15 s window) plus the opening prompt rows, not for the chat
 // window. Kept between sessions and cleared, as g_speech_ctx is; freed in unload_locked with the weights.
-constexpr int k_live_asr_n_ctx = 1024;
+constexpr int k_live_asr_n_ctx = 2048;
 
 // About 4 s of 16 kHz audio may sit undecoded. Past that the session is not catching up and the ring
 // behind it has overrun anyway; the failure is reported rather than absorbed (SPEC STT-05.1).
@@ -155,15 +156,97 @@ bool live_asr_decode_rows(const float* rows, int32_t n_rows, size_t n_embd, llam
     for (int32_t i = 0; i < n_rows; i++) {
         llama_embd embd{ rows + (size_t) i * n_embd, 1, n_embd };
         llama_pos pos = next + i;
-        if (batch.add_embd(embd, &pos, 0, i == n_rows - 1) < 0) {
+        const bool want_logits = (out != nullptr && i == n_rows - 1);
+        if (batch.add_embd(embd, &pos, 0, want_logits) < 0) {
             return false;
         }
     }
     if (llama_process(g_live_ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
         return false;
     }
-    *out = llama_sampler_sample(g_live_sampler, g_live_ctx, batch.size() - 1);
+    if (out != nullptr) {
+        *out = llama_sampler_sample(g_live_sampler, g_live_ctx, batch.size() - 1);
+    }
     return true;
+}
+
+bool live_asr_decode_tokens(const std::vector<llama_token>& tokens, llama_token* out) {
+    if (tokens.empty()) {
+        return true;
+    }
+    llama_memory_t mem = llama_get_memory(g_live_ctx);
+    llama_pos next = mem ? llama_memory_seq_pos_max(mem, 0) : -1;
+    next = next < 0 ? 0 : next + 1;
+
+    common_batch batch(g_live_ctx);
+    for (size_t i = 0; i < tokens.size(); i++) {
+        const bool want_logits = (out != nullptr && i + 1 == tokens.size());
+        batch.add(tokens[i], next + (llama_pos) i, 0, want_logits);
+    }
+    if (llama_process(g_live_ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
+        return false;
+    }
+    if (out != nullptr) {
+        *out = llama_sampler_sample(g_live_sampler, g_live_ctx, batch.size() - 1);
+    }
+    return true;
+}
+
+bool live_asr_build_turn_parts(std::vector<llama_token>& prefix_out, std::vector<llama_token>& suffix_out) {
+    prefix_out.clear();
+    suffix_out.clear();
+    if (g_active.templates == nullptr || g_active.vocab == nullptr) {
+        return false;
+    }
+    const char* marker_c = mtmd_default_marker();
+    const std::string marker = marker_c ? std::string(marker_c) : std::string("<__media__>");
+    std::string rendered;
+    try {
+        common_chat_templates_inputs inputs;
+        common_chat_msg msg;
+        msg.role = "user";
+        msg.content = marker + "\nTranscribe the audio verbatim.";
+        inputs.messages.push_back(std::move(msg));
+        inputs.add_generation_prompt = true;
+        inputs.use_jinja = true;
+        inputs.enable_thinking = false;
+        inputs.reasoning_format = COMMON_REASONING_FORMAT_AUTO;
+        inputs.now = std::chrono::system_clock::now();
+        rendered = common_chat_templates_apply(g_active.templates.get(), inputs).prompt.str();
+    } catch (const std::exception& e) {
+        __android_log_print(ANDROID_LOG_WARN, TAG, "LIVE_ASR_TURN_PARTS template failed: %s", e.what());
+        return false;
+    }
+    const size_t pos = rendered.find(marker);
+    if (pos == std::string::npos) {
+        return false;
+    }
+    const std::string prefix_str = rendered.substr(0, pos);
+    const std::string suffix_str = rendered.substr(pos + marker.size());
+
+    if (!prefix_str.empty()) {
+        prefix_out.resize(prefix_str.size() + 32);
+        const int32_t np = llama_tokenize(g_active.vocab, prefix_str.c_str(), (int32_t) prefix_str.size(),
+                                          prefix_out.data(), (int32_t) prefix_out.size(),
+                                          /* add_special */ true, /* parse_special */ true);
+        if (np > 0) {
+            prefix_out.resize((size_t) np);
+        } else {
+            prefix_out.clear();
+        }
+    }
+    if (!suffix_str.empty()) {
+        suffix_out.resize(suffix_str.size() + 32);
+        const int32_t ns = llama_tokenize(g_active.vocab, suffix_str.c_str(), (int32_t) suffix_str.size(),
+                                          suffix_out.data(), (int32_t) suffix_out.size(),
+                                          /* add_special */ false, /* parse_special */ true);
+        if (ns > 0) {
+            suffix_out.resize((size_t) ns);
+        } else {
+            suffix_out.clear();
+        }
+    }
+    return !suffix_out.empty();
 }
 
 // Append a sampled token to the transcript. Specials never reach the composer: the stream uses them for its
@@ -230,6 +313,11 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
 
     mtmd::audio_stream_ptr stream;
     size_t n_embd = 0;
+    bool chat_turn_mode = false;
+    bool decoded_any_audio = false;
+    int speech_ms = 0;
+    std::vector<llama_token> turn_prefix;
+    std::vector<llama_token> turn_suffix;
     const char* init_error = nullptr;
     {
         // Shared weights lock + live context lock + shared mtmd lock; high-priority GPU gate only when on GPU.
@@ -250,12 +338,32 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
             params.n_prompt = open_prompt.size();
             stream.reset(mtmd_audio_stream_init(g_active.mtmd, params));
             if (!stream) {
+                // Chat-turn streaming-prefill encoders (e.g. gemma4a) require n_prompt == 0 and take a chat turn.
+                params.prompt = nullptr;
+                params.n_prompt = 0;
+                stream.reset(mtmd_audio_stream_init(g_active.mtmd, params));
+                if (stream) {
+                    chat_turn_mode = true;
+                }
+            }
+            if (!stream) {
                 init_error = "mtmd_audio_stream_init failed";
             } else if (g_active.model == nullptr) {
                 init_error = "no model is loaded on this slot";
             } else {
                 n_embd = (size_t) llama_model_n_embd_inp(g_active.model);
                 g_live_sampler = llama_sampler_init_greedy();
+                if (chat_turn_mode) {
+                    if (!live_asr_build_turn_parts(turn_prefix, turn_suffix)) {
+                        init_error = "failed to build chat-turn ASR prompt";
+                    } else if (!turn_prefix.empty() && !live_asr_decode_tokens(turn_prefix, nullptr)) {
+                        init_error = "failed to prefill chat-turn ASR prefix";
+                    } else {
+                        __android_log_print(ANDROID_LOG_INFO, TAG,
+                                            "LIVE_ASR_MODE chat_turn=1 prefix_toks=%zu suffix_toks=%zu",
+                                            turn_prefix.size(), turn_suffix.size());
+                    }
+                }
             }
         }
     }
@@ -286,6 +394,17 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
                 g_live.has_pending_pcm_ts = false;
             }
             ending = g_live.finish;
+        }
+
+        if (!pcm.empty()) {
+            double sum_sq = 0.0;
+            for (float s : pcm) {
+                sum_sq += (double) s * (double) s;
+            }
+            const double rms = std::sqrt(sum_sq / (double) pcm.size());
+            if (rms >= 0.015) { // ~500 / 32768 (matches HUB_STT_SPEECH_RMS)
+                speech_ms += (int) (pcm.size() * 1000 / 16000);
+            }
         }
 
         const char* push_error = nullptr;
@@ -342,7 +461,7 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
                 } else {
                     arrival_to_compute_ms = lock_wait_ms;
                 }
-                n_rows = mtmd_audio_stream_step(stream.get(), g_live_sampled);
+                n_rows = mtmd_audio_stream_step(stream.get(), chat_turn_mode ? LLAMA_TOKEN_NULL : g_live_sampled);
                 if (n_rows > 0 && mtmd_audio_stream_is_seq_start(stream.get())) {
                     // The stream's own restart (about 15 s of audio, 30 s of conversation). Legal here because
                     // this context has one tenant.
@@ -350,13 +469,21 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
                     if (mem) {
                         llama_memory_seq_rm(mem, 0, 0, -1);
                     }
+                    if (chat_turn_mode && !turn_prefix.empty() && !live_asr_decode_tokens(turn_prefix, nullptr)) {
+                        step_error = "prefix decode failed";
+                    }
                 }
-                if (n_rows > 0) {
+                if (step_error == nullptr && n_rows > 0) {
+                    llama_token* out_ptr = chat_turn_mode ? nullptr : &sampled;
                     if (!live_asr_decode_rows(mtmd_audio_stream_get_output_embd(stream.get()), n_rows, n_embd,
-                                              &sampled)) {
+                                              out_ptr)) {
                         step_error = "row decode failed";
                     } else {
-                        g_live_sampled = sampled;
+                        if (chat_turn_mode) {
+                            decoded_any_audio = true;
+                        } else {
+                            g_live_sampled = sampled;
+                        }
                         decode_ms = ms_since(t_compute_start);
                     }
                 } else if (n_rows == -2) {
@@ -385,13 +512,15 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
                 failed = true;
                 break;
             }
-            if (n_rows > 0 && sampled != LLAMA_TOKEN_NULL) {
+            if (n_rows > 0 && !chat_turn_mode && sampled != LLAMA_TOKEN_NULL) {
                 live_asr_append(sampled, utf8);
-                std::lock_guard<std::mutex> lk(g_live.m);
-                g_live.n_chunks++;
             }
             if (n_rows > 0) {
-                if (llama_vocab_is_eog(g_active.vocab, sampled)) {
+                {
+                    std::lock_guard<std::mutex> lk(g_live.m);
+                    g_live.n_chunks++;
+                }
+                if (!chat_turn_mode && llama_vocab_is_eog(g_active.vocab, sampled)) {
                     eos = true;
                 }
                 continue;
@@ -406,6 +535,46 @@ void live_asr_worker(std::vector<llama_token> open_prompt) {
                 }
                 g_live_window_waiting.store(queued, std::memory_order_release);
                 break; // needs more audio
+            }
+            if (chat_turn_mode && decoded_any_audio && speech_ms >= 120) {
+                llama_token tok = LLAMA_TOKEN_NULL;
+                bool decode_ok = false;
+                {
+                    std::shared_lock<std::shared_mutex> weights_lock(g_weights_mutex);
+                    std::lock_guard<std::mutex> live_lock(g_live_mutex);
+                    ScopedGpuComputeLock gpu_turn(LockRole::LiveAsrStep, /*high_priority=*/true);
+                    decode_ok = live_asr_decode_tokens(turn_suffix, &tok);
+                }
+                if (!decode_ok) {
+                    live_asr_fail("chat-turn suffix decode failed");
+                    failed = true;
+                    break;
+                }
+                for (int gen = 0; gen < 256; gen++) {
+                    bool cancelled_gen = false;
+                    {
+                        std::lock_guard<std::mutex> lk(g_live.m);
+                        cancelled_gen = g_live.cancel;
+                    }
+                    if (cancelled_gen || tok == LLAMA_TOKEN_NULL || llama_vocab_is_eog(g_active.vocab, tok)) {
+                        break;
+                    }
+                    live_asr_append(tok, utf8);
+                    llama_token next_tok = LLAMA_TOKEN_NULL;
+                    bool step_ok = false;
+                    {
+                        std::shared_lock<std::shared_mutex> weights_lock(g_weights_mutex);
+                        std::lock_guard<std::mutex> live_lock(g_live_mutex);
+                        ScopedGpuComputeLock gpu_tok(LockRole::LiveAsrStep, /*high_priority=*/true);
+                        step_ok = live_asr_decode_tokens({ tok }, &next_tok);
+                    }
+                    if (!step_ok) {
+                        break;
+                    }
+                    tok = next_tok;
+                }
+            } else if (chat_turn_mode && decoded_any_audio) {
+                __android_log_print(ANDROID_LOG_INFO, TAG, "LIVE_ASR_SILENT_SKIP speech_ms=%d", speech_ms);
             }
             eos = true; // -1: end of stream
             stop = true;

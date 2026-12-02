@@ -117,4 +117,62 @@ class LiveSpeechInTest {
         assertEquals("LFM3-Audio-2B-Q4_K_M.gguf", LiveSpeechIn.weightsFile(dir)?.name)
         assertEquals("mmproj-LFM3-Audio-2B-F16.gguf", LiveSpeechIn.projectorFile(dir)?.name)
     }
+
+    @Test
+    fun gemma4aProjectorIsLiveRegardlessOfModelName() {
+        val dir = folder(
+            "gemma4a",
+            gguf(s("general.architecture", "gemma4")),
+            gguf(
+                s("general.architecture", "clip"),
+                s("clip.projector_type", "gemma4a"),
+                b("clip.has_audio_encoder", true),
+            ),
+        )
+        assertTrue(LiveSpeechIn.isLive(dir))
+    }
+
+    @Test
+    fun mixedVisionAndAudioProjectorUsesAudioProjectorType() {
+        val dir = folder(
+            "gemma4va",
+            gguf(s("general.architecture", "gemma4")),
+            gguf(
+                s("general.architecture", "clip"),
+                s("clip.projector_type", "gemma4v"),
+                s("clip.audio.projector_type", "gemma4a"),
+                b("clip.has_vision_encoder", true),
+                b("clip.has_audio_encoder", true),
+            ),
+        )
+        assertTrue(LiveSpeechIn.isLive(dir))
+    }
+
+    @Test
+    fun lfm3aProjectorIsLiveRegardlessOfWeightsArch() {
+        val dir = folder(
+            "lfm3a",
+            gguf(s("general.architecture", "custom_arch")),
+            gguf(
+                s("general.architecture", "clip"),
+                s("clip.projector_type", "lfm3a"),
+                b("clip.has_audio_encoder", true),
+            ),
+        )
+        assertTrue(LiveSpeechIn.isLive(dir))
+    }
+
+    @Test
+    fun nonStreamingAudioProjectorTypeIsNotLive() {
+        val dir = folder(
+            "qwen2a",
+            gguf(s("general.architecture", "qwen2")),
+            gguf(
+                s("general.architecture", "clip"),
+                s("clip.projector_type", "qwen2a"),
+                b("clip.has_audio_encoder", true),
+            ),
+        )
+        assertFalse(LiveSpeechIn.isLive(dir))
+    }
 }

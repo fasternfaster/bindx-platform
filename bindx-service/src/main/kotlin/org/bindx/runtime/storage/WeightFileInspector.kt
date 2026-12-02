@@ -169,6 +169,8 @@ internal object WeightFileInspector {
         val visionImageMinPixels: Long? = null,
         /** `clip.vision.image_max_pixels`. Null when absent. */
         val visionImageMaxPixels: Long? = null,
+        /** `clip.audio.projector_type` for mixed vision+audio mmproj files (e.g. `gemma4a`). */
+        val audioProjectorType: String? = null,
     ) {
         /** Modality capability: tags declaring video comprehension or any-to-any omni processing. */
         val seesVideo: Boolean
@@ -449,6 +451,7 @@ internal object WeightFileInspector {
 
         var architecture: String? = null
         var projectorType: String? = null
+        var audioProjectorType: String? = null
         var embeddingLength: Int? = null
         var projectionDim: Int? = null
         var hasAudioEncoder: Boolean? = null
@@ -492,6 +495,10 @@ internal object WeightFileInspector {
 
                 key == "clip.projector_type" && type == GGUF_TYPE_STRING -> {
                     projectorType = reader.readString() ?: return null
+                }
+
+                key == "clip.audio.projector_type" && type == GGUF_TYPE_STRING -> {
+                    audioProjectorType = reader.readString() ?: return null
                 }
 
                 key == "clip.has_audio_encoder" && type == GGUF_TYPE_BOOL -> {
@@ -663,6 +670,7 @@ internal object WeightFileInspector {
             modality = ModelModalityClassifier.modalityFromArchitecture(architecture),
             architecture = architecture,
             projectorType = projectorType,
+            audioProjectorType = audioProjectorType,
             embeddingLength = embeddingLength,
             projectionDim = projectionDim,
             hasAudioEncoder = hasAudioEncoder,

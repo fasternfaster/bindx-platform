@@ -239,6 +239,7 @@ internal class HubBatchStt(
         val buf = ShortArray((bufBytes / 2).coerceAtLeast(320))
         var heardSpeech = host.captureHasPcm()
         var signaledSpeech = heardSpeech
+        var speechMs = 0
         var silenceMs = 0
         var consecutiveErrors = 0
         val started = System.currentTimeMillis()
@@ -266,11 +267,14 @@ internal class HubBatchStt(
                 val frameMs = n * 1000 / BARGE_IN_SAMPLE_RATE
                 val elapsed = System.currentTimeMillis() - started
                 if (rms >= HUB_STT_SPEECH_RMS) {
-                    heardSpeech = true
+                    speechMs += frameMs
                     silenceMs = 0
-                    if (!signaledSpeech) {
-                        signaledSpeech = true
-                        host.postToMain { host.onSpeechPartial("…") }
+                    if (speechMs >= 120) {
+                        heardSpeech = true
+                        if (!signaledSpeech) {
+                            signaledSpeech = true
+                            host.postToMain { host.onSpeechPartial("…") }
+                        }
                     }
                 } else if (!continuous && heardSpeech) {
                     silenceMs += frameMs

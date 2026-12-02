@@ -5,12 +5,36 @@ import java.io.File
 /**
  * Does this model folder recognise speech while it arrives (SPEC STT-05.2)?
  *
- * The answer is the encoder, not the chat template: every LFM3 variant that hears carries the same causal
- * audio encoder, and LFM3-Omni ships no named `asr` template yet streams correctly on a 334-second fixture
- * (Sprint 32, host probe). A pack that hears without that encoder - a Gemma 4 `gemma4a` projector - stays
- * the silent whole-clip turn, and a folder whose headers cannot be read is not live.
+ * Determined by the projector GGUF's `clip.has_audio_encoder` + `clip.projector_type` metadata
+ * (matching upstream `llama.cpp` `mtmd_support_audio_stream`), never by model names.
  */
 internal object LiveSpeechIn {
+
+    /**
+     * Projector types supported by `mtmd_support_audio_stream` in upstream `llama.cpp`
+     * (`tools/mtmd/mtmd-impl.h` / `mtmd.cpp`).
+     */
+    private val STREAMING_AUDIO_PROJECTOR_TYPES = setOf(
+        "voxtral_rt",
+        "lfm3a",
+        "gemma4a",
+        "higgs_audio",
+        "vibevoice_asr",
+        "moshi",
+    )
+
+    private fun isStreamingProjector(
+        weightsInfo: WeightFileInspector.GgufInfo,
+        projInfo: WeightFileInspector.GgufInfo,
+    ): Boolean {
+        if (projInfo.hasAudioEncoder != true) return false
+        val projType = (projInfo.audioProjectorType ?: projInfo.projectorType)?.trim()?.lowercase()
+        if (!projType.isNullOrEmpty()) {
+            return projType in STREAMING_AUDIO_PROJECTOR_TYPES
+        }
+        // Legacy/synthetic GGUFs that omit clip.projector_type fall back to Lfm3Family header metadata.
+        return Lfm3Family.hearsLive(Lfm3Family.variant(weightsInfo))
+    }
 
     /** Where the model library lives on device; matches the folders the worker and the picker use. */
     private const val EXTERNAL_ROOT = "/sdcard"
@@ -109,9 +133,8 @@ internal object LiveSpeechIn {
         val weights = weightsFile(folder) ?: return false
         val projector = projectorFile(folder) ?: return false
         val info = weights.inputStream().use { WeightFileInspector.inspectGgufInfo(it, weights.name) } ?: return false
-        if (!Lfm3Family.hearsLive(Lfm3Family.variant(info))) return false
         val proj = projector.inputStream().use { WeightFileInspector.inspectGgufInfo(it, projector.name) } ?: return false
-        return proj.hasAudioEncoder == true
+        return isStreamingProjector(info, proj)
     }
 
     /** SAF-compatible [weightsFile] equivalent. */
@@ -145,10 +168,9 @@ internal object LiveSpeechIn {
         val info = accessor.openInputStream(weights.relPath)
             ?.use { WeightFileInspector.inspectGgufInfo(it, weights.name) }
             ?: return false
-        if (!Lfm3Family.hearsLive(Lfm3Family.variant(info))) return false
         val proj = accessor.openInputStream(projector.relPath)
             ?.use { WeightFileInspector.inspectGgufInfo(it, projector.name) }
             ?: return false
-        return proj.hasAudioEncoder == true
+        return isStreamingProjector(info, proj)
     }
 }
