@@ -10,13 +10,15 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,8 +59,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import org.bindx.runtime.common.ui.AppIconImage
 import org.bindx.runtime.common.ui.CommonModalityBadge
 import org.bindx.runtime.common.ui.CommonTierBadge
@@ -189,16 +189,17 @@ fun RecipeWishlistDialog(
     var showLegendDialog by remember { mutableStateOf(false) }
     var activeHelpInfo by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-    Dialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
+    androidx.activity.compose.BackHandler(onBack = onClose)
+    Surface(
+        color = Color(0xFF0E141B),
+        modifier = Modifier.fillMaxSize(),
     ) {
         Scaffold(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
             containerColor = Color(0xFF0E141B),
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 TopAppBar(
                     title = {
@@ -234,9 +235,6 @@ fun RecipeWishlistDialog(
                     Surface(
                         color = Color(0xFF151C24),
                         border = BorderStroke(1.dp, Color(0xFF233040)),
-                        modifier = Modifier
-                            .navigationBarsPadding()
-                            .padding(bottom = 24.dp),
                     ) {
                         Row(
                             modifier = Modifier

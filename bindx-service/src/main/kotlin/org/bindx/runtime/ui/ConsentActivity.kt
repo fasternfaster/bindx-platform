@@ -5,6 +5,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -13,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.*
@@ -30,13 +36,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.bindx.client.BindXClient
 import org.bindx.core.Modality
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 import org.bindx.runtime.common.ui.AppIconImage
 import org.bindx.runtime.data.db.AuthorizedApp
+import org.bindx.runtime.data.db.RecipeWishlistEntity
+import org.bindx.runtime.data.db.WishlistStatus
 import org.bindx.runtime.privacy.ConsentPrefs
 import org.bindx.runtime.service.ConsentNotificationManager
+import org.bindx.runtime.service.RecipeWishlistManager
 import org.bindx.runtime.ui.components.ModalityChip
 
 class ConsentActivity : ComponentActivity() {
@@ -104,18 +114,17 @@ class ConsentActivity : ComponentActivity() {
                             modalities = modalities,
                             modalityStatus = modalityStatus,
                             defaultDurationHours = defaultDuration,
-                            onApprove = { durationHours, openModelsAfter ->
+                            onApprove = { selectedModalities, durationHours, openModelsAfter ->
                                 persistGrant(
                                     packageName = packageName,
                                     certHash = certHash,
                                     appName = appName,
-                                    modalities = modalities,
+                                    modalities = selectedModalities,
                                     durationHours = durationHours,
                                     openModelsAfter = openModelsAfter,
-                                    missingModalities = modalityStatus
-                                        .filter { !it.value.ready }
-                                        .keys
-                                        .toList(),
+                                    missingModalities = selectedModalities.filter {
+                                        modalityStatus[it]?.ready == false
+                                    },
                                 )
                             },
                             onDeny = {
@@ -208,22 +217,68 @@ class ConsentActivity : ComponentActivity() {
             )
             consentManager.dismissConsentNotification(packageName)
 
+            val fulfillPayload = if (openModelsAfter) {
+                val wishlistDao = BindXApplication.instance.database.recipeWishlistDao()
+                val existingWishlist = wishlistDao.getAll()
+                    .filter { it.packageName == packageName && it.status != WishlistStatus.MET }
+                val existingMods = existingWishlist.map { it.requiredModality.trim().uppercase() }.toSet()
+                val now = System.currentTimeMillis()
+                val newlyCreated = missingModalities
+                    .filter { it.trim().uppercase() !in existingMods }
+                    .map { mod ->
+                        RecipeWishlistEntity(
+                            packageName = packageName,
+                            callingAppName = appName,
+                            groupId = "consent_${mod.lowercase()}",
+                            requiredModality = mod,
+                            minTier = "SMALL",
+                            purpose = "Requested by $appName",
+                            status = WishlistStatus.UNMET,
+                            createdAtMs = now,
+                            updatedAtMs = now,
+                        )
+                    }
+                if (newlyCreated.isNotEmpty()) {
+                    wishlistDao.upsertAll(newlyCreated)
+                }
+                val itemsToFulfill = existingWishlist + newlyCreated
+                if (itemsToFulfill.isNotEmpty()) {
+                    RecipeWishlistManager.buildManagerFulfillPayload(itemsToFulfill)
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
+
             withContext(Dispatchers.Main) {
                 if (openModelsAfter) {
                     val targetMod = missingModalities.firstOrNull() ?: modalities.firstOrNull()
-                    val hubIntent = Intent(this@ConsentActivity, MainActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                        if (targetMod != null) putExtra("EXTRA_MODALITY", targetMod)
-                    }
-                    startActivity(hubIntent)
-                    // Prefer BindX Manager when installed; Hub Models tab still opens via EXTRA above.
-                    try {
-                        val mm = packageManager.getLaunchIntentForPackage("org.bindx.manager")
-                        if (mm != null) {
-                            mm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            startActivity(mm)
+                    val managerLaunch = runCatching {
+                        packageManager.getLaunchIntentForPackage(BindXClient.BINDX_MANAGER_PACKAGE)
+                    }.getOrNull()
+                    if (managerLaunch != null && fulfillPayload != null) {
+                        val fulfillIntent = Intent(BindXClient.ACTION_FULFILL_RECIPE).apply {
+                            setPackage(BindXClient.BINDX_MANAGER_PACKAGE)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            putExtra(BindXClient.EXTRA_WISHLIST_PAYLOAD, fulfillPayload)
+                            putExtra(BindXClient.EXTRA_CALLING_APP_NAME, appName)
+                            if (targetMod != null) putExtra("EXTRA_MODALITY", targetMod)
                         }
-                    } catch (_: Exception) {
+                        runCatching { startActivity(fulfillIntent) }
+                            .onFailure {
+                                managerLaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                runCatching { startActivity(managerLaunch) }
+                            }
+                    } else if (managerLaunch != null) {
+                        managerLaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { startActivity(managerLaunch) }
+                    } else {
+                        val hubIntent = Intent(this@ConsentActivity, MainActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                            if (targetMod != null) putExtra("EXTRA_MODALITY", targetMod)
+                        }
+                        startActivity(hubIntent)
                     }
                 }
                 finish()
@@ -244,15 +299,29 @@ fun ConsentDialogCard(
     modalities: List<String>,
     modalityStatus: Map<String, ModalityInventoryStatus>,
     defaultDurationHours: Int = ConsentPrefs.DEFAULT_DURATION_HOURS,
-    onApprove: (durationHours: Int, openModelsAfter: Boolean) -> Unit,
+    onApprove: (selectedModalities: List<String>, durationHours: Int, openModelsAfter: Boolean) -> Unit,
     onDeny: () -> Unit,
 ) {
     var selectedDuration by remember(defaultDurationHours) { mutableIntStateOf(defaultDurationHours) }
-    val anyMissing = modalities.any { modalityStatus[it]?.ready == false }
+    var selectedModalities by remember(modalities) { mutableStateOf(modalities.toSet()) }
+    val orderedSelectedModalities = remember(modalities, selectedModalities) {
+        modalities.filter { it in selectedModalities }
+    }
+    val anyMissing = orderedSelectedModalities.any { modalityStatus[it]?.ready == false }
     val scroll = rememberScrollState()
+    val coroutineScope = rememberCoroutineScope()
     val screenH = LocalConfiguration.current.screenHeightDp
     val maxCardHeight = (screenH * 0.88f).dp
-    val detailsMaxHeight = ((screenH * 0.88f) - 230f).coerceAtLeast(140f).dp
+    val scrollCueTransition = rememberInfiniteTransition(label = "consentScrollPulse")
+    val scrollCueAlpha by scrollCueTransition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 700),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "consentScrollPulseAlpha",
+    )
 
     Card(
         shape = RoundedCornerShape(24.dp),
@@ -316,9 +385,199 @@ fun ConsentDialogCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = Color(0xFF333333))
 
-            // --- Primary actions FIRST (next-next-next / no scroll for OK) ---
+            // --- Scrollable middle container ---
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScrollWithIndicator(scroll)
+                        .padding(top = 10.dp, bottom = 10.dp, end = 8.dp),
+                ) {
+                    Text(
+                        text = "Requested capabilities",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFCCCCCC),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    modalities.forEach { modality ->
+                        val isChecked = modality in selectedModalities
+                        val toggle = {
+                            selectedModalities = if (isChecked) {
+                                selectedModalities - modality
+                            } else {
+                                selectedModalities + modality
+                            }
+                        }
+                        val status = modalityStatus[modality]
+                        val ready = status?.ready == true
+                        val detail = status?.detail
+                            ?: if (status == null) "Checking models…" else "Needs download — add from Models"
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isChecked) Color(0xFF262626) else Color(0xFF1F1F1F),
+                            border = BorderStroke(
+                                1.dp,
+                                when {
+                                    !isChecked -> Color(0xFF333333)
+                                    ready -> Color(0xFF00E676).copy(alpha = 0.35f)
+                                    else -> Color(0xFFFFB74D).copy(alpha = 0.35f)
+                                },
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clickable { toggle() },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .padding(10.dp)
+                                    .fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = isChecked,
+                                    onCheckedChange = { toggle() },
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = Color(0xFF00E676),
+                                        uncheckedColor = Color(0xFF78909C),
+                                        checkmarkColor = Color.Black,
+                                    ),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    ModalityChip(modality = modality)
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = detail,
+                                        fontSize = 12.sp,
+                                        color = if (ready) Color(0xFFA5D6A7) else Color(0xFFFFE0B2),
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (ready) Icons.Default.CheckCircle else Icons.Default.Download,
+                                    contentDescription = null,
+                                    tint = if (ready) Color(0xFF00E676) else Color(0xFFFFB74D),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Text(
+                        text = "Grant Access Duration:",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFCCCCCC),
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Order: Always, 24h, 7d, Session (matches ConsentPrefs.OPTIONS)
+                    val options = ConsentPrefs.OPTIONS.map { hours ->
+                        Triple(hours, ConsentPrefs.labelFor(hours), ConsentPrefs.descriptionFor(hours))
+                    }
+
+                    options.forEach { (duration, title, desc) ->
+                        val isSelected = selectedDuration == duration
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSelected) Color(0xFF1B382B) else Color(0xFF252525),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSelected) Color(0xFF00E676) else Color(0xFF333333),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clickable { selectedDuration = duration },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    .fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                    contentDescription = null,
+                                    tint = if (isSelected) Color(0xFF00E676) else Color(0xFF666666),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = title,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp,
+                                        color = if (isSelected) Color.White else Color(0xFFCCCCCC),
+                                    )
+                                    Text(
+                                        text = desc,
+                                        fontSize = 11.sp,
+                                        color = if (isSelected) Color(0xFFA5D6A7) else Color(0xFF888888),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (scroll.canScrollForward) {
+                        Spacer(modifier = Modifier.height(36.dp))
+                    }
+                }
+
+                if (scroll.canScrollForward) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xEE101720),
+                        border = BorderStroke(1.dp, Color(0xFF4FC3F7).copy(alpha = scrollCueAlpha * 0.7f)),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 6.dp)
+                            .clickable {
+                                coroutineScope.launch {
+                                    scroll.animateScrollTo(scroll.maxValue)
+                                }
+                            },
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Scroll down",
+                                tint = Color(0xFF4FC3F7).copy(alpha = scrollCueAlpha),
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Scroll down for more",
+                                color = Color(0xFF4FC3F7).copy(alpha = scrollCueAlpha),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // --- Pinned bottom action bar ---
+            HorizontalDivider(color = Color(0xFF333333))
+            Spacer(modifier = Modifier.height(12.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -335,8 +594,14 @@ fun ConsentDialogCard(
                     Text("Deny", fontWeight = FontWeight.Bold)
                 }
 
+                val approveText = if (orderedSelectedModalities.size == modalities.size) {
+                    "Approve"
+                } else {
+                    "Approve (${orderedSelectedModalities.size}/${modalities.size})"
+                }
                 Button(
-                    onClick = { onApprove(selectedDuration, false) },
+                    onClick = { onApprove(orderedSelectedModalities, selectedDuration, false) },
+                    enabled = orderedSelectedModalities.isNotEmpty(),
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFF00E676),
@@ -344,14 +609,15 @@ fun ConsentDialogCard(
                     ),
                     shape = RoundedCornerShape(12.dp),
                 ) {
-                    Text("Approve", fontWeight = FontWeight.Bold)
+                    Text(approveText, fontWeight = FontWeight.Bold)
                 }
             }
 
             if (anyMissing) {
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedButton(
-                    onClick = { onApprove(selectedDuration, true) },
+                    onClick = { onApprove(orderedSelectedModalities, selectedDuration, true) },
+                    enabled = orderedSelectedModalities.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = Color(0xFFFFB74D),
@@ -366,128 +632,6 @@ fun ConsentDialogCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Approve & add missing models", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            HorizontalDivider(color = Color(0xFF333333))
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // --- Scrollable details below actions ---
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = detailsMaxHeight)
-                    .verticalScrollWithIndicator(scroll)
-                    .padding(end = 6.dp),
-            ) {
-                Text(
-                    text = "Requested capabilities",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFCCCCCC),
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                modalities.forEach { modality ->
-                    val status = modalityStatus[modality]
-                    val ready = status?.ready == true
-                    val detail = status?.detail
-                        ?: if (status == null) "Checking models…" else "Needs download — add from Models"
-
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFF262626),
-                        border = BorderStroke(
-                            1.dp,
-                            if (ready) Color(0xFF00E676).copy(alpha = 0.35f) else Color(0xFFFFB74D).copy(alpha = 0.35f),
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .padding(12.dp)
-                                .fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                ModalityChip(modality = modality)
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = detail,
-                                    fontSize = 12.sp,
-                                    color = if (ready) Color(0xFFA5D6A7) else Color(0xFFFFE0B2),
-                                )
-                            }
-                            Icon(
-                                imageVector = if (ready) Icons.Default.CheckCircle else Icons.Default.Download,
-                                contentDescription = null,
-                                tint = if (ready) Color(0xFF00E676) else Color(0xFFFFB74D),
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text(
-                    text = "Grant Access Duration:",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFCCCCCC),
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Order: Always, 24h, 7d, Session (matches ConsentPrefs.OPTIONS)
-                val options = ConsentPrefs.OPTIONS.map { hours ->
-                    Triple(hours, ConsentPrefs.labelFor(hours), ConsentPrefs.descriptionFor(hours))
-                }
-
-                options.forEach { (duration, title, desc) ->
-                    val isSelected = selectedDuration == duration
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isSelected) Color(0xFF1B382B) else Color(0xFF252525),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSelected) Color(0xFF00E676) else Color(0xFF333333),
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                            .clickable { selectedDuration = duration },
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
-                                .fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                                contentDescription = null,
-                                tint = if (isSelected) Color(0xFF00E676) else Color(0xFF666666),
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = title,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp,
-                                    color = if (isSelected) Color.White else Color(0xFFCCCCCC),
-                                )
-                                Text(
-                                    text = desc,
-                                    fontSize = 11.sp,
-                                    color = if (isSelected) Color(0xFFA5D6A7) else Color(0xFF888888),
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }

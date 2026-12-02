@@ -113,4 +113,42 @@ internal object LiveSpeechIn {
         val proj = projector.inputStream().use { WeightFileInspector.inspectGgufInfo(it, projector.name) } ?: return false
         return proj.hasAudioEncoder == true
     }
+
+    /** SAF-compatible [weightsFile] equivalent. */
+    fun weightsEntry(accessor: SafPackAccessor): SafPackAccessor.Entry? {
+        ManifestPackGrouper.readManifestJson(accessor)?.optJSONObject("entry_points")?.let { ep ->
+            val rel = ep.optString(Lfm3DepthManifest.ENTRY_WEIGHTS).ifBlank { ep.optString("model") }
+            if (rel.isNotBlank() && accessor.exists(rel)) {
+                return SafPackAccessor.Entry(name = rel.substringAfterLast('/'), relPath = rel)
+            }
+        }
+        return accessor.listFiles()
+            .firstOrNull { it.name.endsWith(".gguf", ignoreCase = true) && !isProjector(it.name) }
+    }
+
+    /** SAF-compatible [projectorFile] equivalent. */
+    fun projectorEntry(accessor: SafPackAccessor): SafPackAccessor.Entry? {
+        ManifestPackGrouper.readManifestJson(accessor)?.optJSONObject("entry_points")?.let { ep ->
+            val rel = ep.optString("mmproj")
+            if (rel.isNotBlank() && accessor.exists(rel)) {
+                return SafPackAccessor.Entry(name = rel.substringAfterLast('/'), relPath = rel)
+            }
+        }
+        return accessor.listFiles()
+            .firstOrNull { it.name.endsWith(".gguf", ignoreCase = true) && isProjector(it.name) }
+    }
+
+    /** SAF-compatible [isLive] equivalent reading GGUF headers through [SafPackAccessor]. */
+    fun isLive(accessor: SafPackAccessor): Boolean {
+        val weights = weightsEntry(accessor) ?: return false
+        val projector = projectorEntry(accessor) ?: return false
+        val info = accessor.openInputStream(weights.relPath)
+            ?.use { WeightFileInspector.inspectGgufInfo(it, weights.name) }
+            ?: return false
+        if (!Lfm3Family.hearsLive(Lfm3Family.variant(info))) return false
+        val proj = accessor.openInputStream(projector.relPath)
+            ?.use { WeightFileInspector.inspectGgufInfo(it, projector.name) }
+            ?: return false
+        return proj.hasAudioEncoder == true
+    }
 }

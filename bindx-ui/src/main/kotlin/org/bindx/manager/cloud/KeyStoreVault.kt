@@ -1,28 +1,13 @@
 package org.bindx.manager.cloud
 
 import android.content.Context
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 class KeyStoreVault(
     context: Context,
 ) {
-    private val masterKey =
-        MasterKey
-            .Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-
-    private val prefs =
-        EncryptedSharedPreferences.create(
-            context,
-            "bindx_vault",
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-        )
+    private val prefs = EncryptedPrefsFactory.createOrRecover(context, "bindx_vault")
 
     fun storeApiKey(
         provider: String,

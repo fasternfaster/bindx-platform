@@ -59,6 +59,39 @@ class LlamaLiveSttEngine(private val llama: LlamaEngine) : StreamingSttEngine {
         return started
     }
 
+    /** Scoped-storage equivalent of [load] for SAF `content://` packs. */
+    fun loadFromUri(uri: android.net.Uri, context: android.content.Context): Boolean {
+        reason = null
+        closedText = null
+        val accessor = org.bindx.runtime.storage.SafPackAccessor.fromUri(context, uri)
+        val weights = LiveSpeechIn.weightsEntry(accessor)
+        val projector = LiveSpeechIn.projectorEntry(accessor)
+        val weightsUri = weights?.let { accessor.resolveUri(it.relPath) }
+        val projectorUri = projector?.let { accessor.resolveUri(it.relPath) }
+        if (weights == null || weightsUri == null || projectorUri == null) {
+            reason = "Pack has no readable weights and projector pair for live speech-in"
+            return false
+        }
+        when (llama.ensureResidentFromSaf(context, weightsUri, weights.name, projectorUri)) {
+            LlamaEngine.ResidentOutcome.RESIDENT, LlamaEngine.ResidentOutcome.LOADED_NOW -> Unit
+
+            LlamaEngine.ResidentOutcome.FAILED -> {
+                reason = llama.lastLoadError ?: "${weights.name} did not load"
+                return false
+            }
+        }
+        started = llama.startLiveAsr(Lfm3Family.LIVE_ASR_PROMPT)
+        if (!started) {
+            reason = llama.liveAsrError().ifBlank {
+                "${weights.name} has no streaming audio encoder on this projector"
+            }
+            Log.e(TAG, "LIVE_ASR_START refused (saf): $reason")
+        } else {
+            Log.i(TAG, "LIVE_ASR_START saf=${weights.name}")
+        }
+        return started
+    }
+
     override fun feedPcm(samples: FloatArray): Long {
         if (started) llama.pushLiveAsr(samples)
         return samples.size.toLong()

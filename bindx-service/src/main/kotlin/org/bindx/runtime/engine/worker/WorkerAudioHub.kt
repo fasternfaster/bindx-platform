@@ -16,6 +16,7 @@ import org.bindx.core.BindXError
 import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
+import org.bindx.runtime.engine.LlamaLiveSttEngine
 import org.bindx.runtime.engine.SherpaSttEngine
 import org.bindx.runtime.engine.StreamingSttEngine
 import org.bindx.runtime.internal.IInferenceWorkerCallback
@@ -34,6 +35,7 @@ internal class WorkerAudioHub(
     private val engines: (java.io.File) -> StreamingSttEngine,
     private val modelRoots: List<File> = defaultModelRoots(context),
     private val favoriteModelId: () -> String? = { null },
+    private val safEngines: (Uri) -> StreamingSttEngine = { engines(File("")) },
 ) {
     private val tag = "InferenceWorker"
 
@@ -177,14 +179,13 @@ internal class WorkerAudioHub(
             return
         }
         status(callback, InferenceStatus.LOADING_WEIGHTS, request, System.currentTimeMillis() - session.startedMs)
-        val engine = engines(dir ?: File(""))
+        val engine = if (dir != null) engines(dir) else safEngines(safUri!!)
         onEngine(engine)
-        val loaded = if (dir != null) {
-            engine.load(dir.absolutePath)
-        } else if (engine is SherpaSttEngine && safUri != null) {
-            engine.loadFromUri(safUri, context)
-        } else {
-            false
+        val loaded = when {
+            dir != null -> engine.load(dir.absolutePath)
+            engine is SherpaSttEngine && safUri != null -> engine.loadFromUri(safUri, context)
+            engine is LlamaLiveSttEngine && safUri != null -> engine.loadFromUri(safUri, context)
+            else -> false
         }
         if (!loaded) {
             callback.onError(

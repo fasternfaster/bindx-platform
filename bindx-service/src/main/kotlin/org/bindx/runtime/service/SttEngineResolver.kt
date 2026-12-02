@@ -110,7 +110,7 @@ internal object SttEngineResolver {
         }
         val prefs = runCatching { context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }.getOrNull()
         val persisted = prefs?.getString(key, null)
-        if (persisted == NONE_SENTINEL) {
+        if (persisted == NONE_SENTINEL && !model.fileUriString.startsWith("content://", ignoreCase = true)) {
             cache[key] = persisted
             return null
         }
@@ -179,6 +179,7 @@ internal object SttEngineResolver {
                         return SttEngineType.WHISPER
                     }
                 }
+                if (LiveSpeechIn.isLive(accessor)) return SttEngineType.LLAMA_LIVE
             } catch (_: Exception) {
             }
         }

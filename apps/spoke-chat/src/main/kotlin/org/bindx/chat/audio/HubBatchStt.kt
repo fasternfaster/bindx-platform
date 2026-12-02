@@ -114,23 +114,26 @@ internal class HubBatchStt(
                 if (host.hubDiscarded || !isActive) return@launch
                 val wav = host.finalizeSttCaptureWav()
                 host.hubRecording = false
-                withContext(Dispatchers.Main) { host.onTranscribing() }
-                val ok = wav != null && wav.size > 44
                 val dur = (System.currentTimeMillis() - host.speechStartTime).coerceAtLeast(1L)
-                Log.i(TAG, "Capture-only done heard=$heard wav=${wav?.size ?: 0}B dur=${dur}ms")
-                if (ok && transcribeWithLinkedModel) {
-                    // Integrated speech-in: the recording goes by itself to the linked text model for a transcript.
-                    transcribeLinked(wav!!, dur)
+                val ok = heard && wav != null && wav.size > 44
+                if (!ok) {
+                    Log.i(TAG, "Capture-only silent/empty (heard=$heard wav=${wav?.size ?: 0}B dur=${dur}ms); skipping transcription")
+                    withContext(Dispatchers.Main) {
+                        host.onSpeechResult("")
+                    }
                     return@launch
                 }
-                submitCaptureOnlyAudit(wav, ok, dur)
+                withContext(Dispatchers.Main) { host.onTranscribing() }
+                Log.i(TAG, "Capture-only done heard=$heard wav=${wav.size}B dur=${dur}ms")
+                if (transcribeWithLinkedModel) {
+                    // Integrated speech-in: the recording goes by itself to the linked text model for a transcript.
+                    transcribeLinked(wav, dur)
+                    return@launch
+                }
+                submitCaptureOnlyAudit(wav, true, dur)
                 withContext(Dispatchers.Main) {
-                    if (ok) {
-                        // Blank transcript: composer keeps typed text; WAV stages via consumeLastCaptureWav.
-                        host.onSpeechResult("")
-                    } else {
-                        host.onError("No speech audio captured.")
-                    }
+                    // Blank transcript: composer keeps typed text; WAV stages via consumeLastCaptureWav.
+                    host.onSpeechResult("")
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -167,10 +170,14 @@ internal class HubBatchStt(
                 if (host.hubDiscarded || !isActive) return@launch
                 val wav = host.finalizeSttCaptureWav()
                 host.hubRecording = false
-                if (wav == null || wav.size <= 44) {
-                    Log.w(TAG, "Hub STT captured empty WAV (heard=$heard continuous=$continuous)")
+                if (!heard || wav == null || wav.size <= 44) {
+                    Log.w(TAG, "Hub STT silent/empty (heard=$heard wav=${wav?.size ?: 0}B continuous=$continuous)")
                     withContext(Dispatchers.Main) {
-                        host.onError("No speech recognized.")
+                        if (continuous) {
+                            host.onSpeechResult("")
+                        } else {
+                            host.onError("No speech recognized.")
+                        }
                     }
                     return@launch
                 }
@@ -293,7 +300,7 @@ internal class HubBatchStt(
                 record.release()
             } catch (_: Exception) {}
         }
-        return heardSpeech || continuous
+        return heardSpeech
     }
 
     suspend fun transcribe(dataUri: String, fromTest: Boolean, partialOnly: Boolean = false) {

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="sharedpref" path="bindx_vault.xml" />
+    <exclude domain="sharedpref" path="bindx_web_api_endpoints.xml" />
+</full-backup-content>

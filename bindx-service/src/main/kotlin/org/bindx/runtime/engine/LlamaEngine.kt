@@ -335,6 +335,46 @@ class LlamaEngine(
         return ResidentOutcome.LOADED_NOW
     }
 
+    /**
+     * Scoped-storage equivalent of [ensureResident] for SAF `content://` packs.
+     */
+    fun ensureResidentFromSaf(
+        context: Context,
+        weightsUri: Uri,
+        weightsName: String,
+        projectorUri: Uri,
+    ): ResidentOutcome {
+        val path = LiveSpeechIn.decodeUriToPath(weightsUri.toString()) ?: weightsUri.toString()
+        if (isResident() && sameWeights(residentWeightsPath, path)) return ResidentOutcome.RESIDENT
+        if (isResident()) {
+            Log.i(TAG, "LIVE_ASR_ADOPT replacing ${residentWeightsPath ?: "an unnamed pack"} with $path")
+        }
+        val pfd = try {
+            context.contentResolver.openFileDescriptor(weightsUri, "r")
+        } catch (e: Exception) {
+            lastLoadError = "could not open $weightsName: ${e.message}"
+            return ResidentOutcome.FAILED
+        }
+        if (pfd == null) {
+            lastLoadError = "could not open $weightsName"
+            return ResidentOutcome.FAILED
+        }
+        val sizeBytes = pfd.statSize.coerceAtLeast(0L)
+        val fd = pfd.detachFd()
+        if (!loadModel(path, fd, sizeBytes, 4096, 4, false)) {
+            lastLoadError = lastLoadError ?: "the dictation pack did not load"
+            return ResidentOutcome.FAILED
+        }
+        val projUriStr = projectorUri.toString()
+        if (!registerProjector(projUriStr)) {
+            lastLoadError = lastLoadError ?: "the paired mmproj did not register"
+            return ResidentOutcome.FAILED
+        }
+        residentProjectorUri = projUriStr
+        Log.i(TAG, "LIVE_ASR_RESIDENT saf=$path")
+        return ResidentOutcome.LOADED_NOW
+    }
+
     fun loadedProjectorUri(): String? = residentProjectorUri
 
     /** True when a paired mmproj is registered. Its vision encoder is built on the first image turn. */

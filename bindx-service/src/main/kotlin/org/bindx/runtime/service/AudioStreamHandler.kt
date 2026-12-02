@@ -444,7 +444,24 @@ class AudioStreamHandler(
     }
 
     private suspend fun resolveStreamingFavoriteRequest(request: InferenceRequest): InferenceRequest {
-        if (!request.preferredModelId.isNullOrBlank()) return request
+        val requested = request.preferredModelId?.trim().orEmpty()
+        if (requested.isNotBlank()) {
+            val isUriOrPath = requested.startsWith("content://", ignoreCase = true) ||
+                requested.startsWith("file://", ignoreCase = true) ||
+                requested.startsWith("/") ||
+                org.bindx.runtime.common.WebApiModelIds.isWebApiUri(requested)
+            if (isUriOrPath) return request
+            val matched = try {
+                app.database.localModelDao().getAllModels()
+                    .firstOrNull { it.modelId == requested && it.isAvailable && !it.isCloud }
+            } catch (_: Exception) {
+                null
+            }
+            if (matched != null && matched.fileUriString.startsWith("content://", ignoreCase = true)) {
+                return request.copy(preferredModelId = matched.fileUriString)
+            }
+            return request
+        }
         val favoriteId = try {
             val prefs = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(context)
             org.bindx.runtime.ui.models.ModalityFavoriteStore.read(prefs)

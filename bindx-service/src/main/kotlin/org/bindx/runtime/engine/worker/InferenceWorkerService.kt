@@ -111,6 +111,10 @@ class InferenceWorkerService : Service() {
             // The pack decides the engine (SPEC STT-05.2); the ring, the queue and the phases do not change.
             if (LiveSpeechIn.isLive(dir)) LlamaLiveSttEngine(sharedEngines().llamaEngine) else sherpa()
         },
+        safEngines = { uri ->
+            val accessor = org.bindx.runtime.storage.SafPackAccessor.fromUri(applicationContext, uri)
+            if (LiveSpeechIn.isLive(accessor)) LlamaLiveSttEngine(sharedEngines().llamaEngine) else sherpa()
+        },
     ).also { audioHub = it }
 
     @Synchronized

@@ -1,8 +1,6 @@
 package org.bindx.manager.cloud
 
 import android.content.Context
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,17 +13,7 @@ class WebApiRepository(
     context: Context,
     private val vault: KeyStoreVault,
 ) {
-    private val masterKey = MasterKey.Builder(context)
-        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-        .build()
-
-    private val prefs = EncryptedSharedPreferences.create(
-        context,
-        "bindx_web_api_endpoints",
-        masterKey,
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-    )
+    private val prefs = EncryptedPrefsFactory.createOrRecover(context, "bindx_web_api_endpoints")
 
     private val _endpoints = MutableStateFlow<List<WebApiEndpoint>>(loadEndpoints())
     val endpoints: StateFlow<List<WebApiEndpoint>> = _endpoints.asStateFlow()

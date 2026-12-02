@@ -521,12 +521,20 @@ fun HubDashboard(
                                         hasAnyModels = models.isNotEmpty(),
                                         isManagerInstalled = isManagerInstalled,
                                         onSelectFolder = { folderPickerLauncher.launch(null) },
-                                        onApproveApp = { pending, selectedCsv ->
+                                        onApproveApp = { pending, selectedCsv, durationHours ->
+                                            val expiresAt = when {
+                                                durationHours == 0 -> System.currentTimeMillis() + (15 * 60 * 1000L)
+                                                durationHours > 0 -> System.currentTimeMillis() + (durationHours * 60 * 60 * 1000L)
+                                                else -> 0L
+                                            }
                                             coroutineScope.launch(Dispatchers.IO) {
-                                                app.database.authorizedAppDao().insertOrUpdate(
+                                                val dao = app.database.authorizedAppDao()
+                                                dao.deleteApp(pending.packageName, pending.certHash)
+                                                dao.insertOrUpdate(
                                                     pending.copy(
                                                         certHash = org.bindx.runtime.security.AppAuthenticator.APPROVED_REFERRER_CERT_HASH,
                                                         allowedModalities = selectedCsv.ifBlank { pending.allowedModalities },
+                                                        expiresAt = expiresAt,
                                                         isBlocked = false,
                                                     ),
                                                 )
@@ -588,7 +596,9 @@ fun HubDashboard(
                             highlightedPackage = highlightedAppPackage,
                             onApproveApp = { pending ->
                                 coroutineScope.launch(Dispatchers.IO) {
-                                    app.database.authorizedAppDao().insertOrUpdate(
+                                    val dao = app.database.authorizedAppDao()
+                                    dao.deleteApp(pending.packageName, pending.certHash)
+                                    dao.insertOrUpdate(
                                         pending.copy(
                                             certHash = org.bindx.runtime.security.AppAuthenticator.APPROVED_REFERRER_CERT_HASH,
                                             isBlocked = false,

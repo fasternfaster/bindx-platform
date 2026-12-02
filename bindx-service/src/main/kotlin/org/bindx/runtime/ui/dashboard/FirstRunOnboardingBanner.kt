@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -53,6 +56,7 @@ import org.bindx.runtime.common.ui.OnboardingStepIndicator
 import org.bindx.runtime.common.ui.modalityExplainer
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.RecipeWishlistEntity
+import org.bindx.runtime.privacy.ConsentPrefs
 
 /**
  * Guided first-run BindX setup banner (AST-04.2, AST-04.3):
@@ -68,7 +72,7 @@ fun FirstRunOnboardingBanner(
     hasAnyModels: Boolean,
     isManagerInstalled: Boolean,
     onSelectFolder: () -> Unit,
-    onApproveApp: (AuthorizedApp, String) -> Unit,
+    onApproveApp: (AuthorizedApp, String, Int) -> Unit,
     onDeclineApp: (AuthorizedApp) -> Unit,
     onGetModelsInManager: () -> Unit,
     onManualGuide: () -> Unit,
@@ -238,6 +242,42 @@ fun FirstRunOnboardingBanner(
                             }
                         }
                     }
+                    val context = LocalContext.current
+                    var selectedDuration by remember(pendingApp.packageName) {
+                        mutableIntStateOf(ConsentPrefs.defaultDurationHours(context))
+                    }
+                    Text(
+                        text = "Grant Access Duration",
+                        color = Color(0xFFB0BEC5),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ConsentPrefs.OPTIONS.forEach { hours ->
+                            val isSelected = selectedDuration == hours
+                            Surface(
+                                color = if (isSelected) Color(0xFF1B382B) else Color(0xFF101720),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isSelected) Color(0xFF01875F) else Color(0xFF233040),
+                                ),
+                                modifier = Modifier.clickable { selectedDuration = hours },
+                            ) {
+                                Text(
+                                    text = ConsentPrefs.labelFor(hours),
+                                    color = if (isSelected) Color.White else Color(0xFFB0BEC5),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -260,7 +300,7 @@ fun FirstRunOnboardingBanner(
                                     .map { it.first }
                                     .filter { it in selectedModalities }
                                     .joinToString(",")
-                                onApproveApp(pendingApp, csv)
+                                onApproveApp(pendingApp, csv, selectedDuration)
                             },
                             enabled = selectedModalities.isNotEmpty() || modalityEntries.isEmpty(),
                             colors = ButtonDefaults.buttonColors(

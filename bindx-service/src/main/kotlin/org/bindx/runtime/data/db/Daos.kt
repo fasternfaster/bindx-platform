@@ -39,6 +39,12 @@ interface AuthorizedAppDao {
     @Query("DELETE FROM authorized_apps WHERE packageName = :packageName")
     suspend fun revokeApp(packageName: String)
 
+    @Query("DELETE FROM authorized_apps WHERE packageName = :packageName AND certHash = :certHash")
+    suspend fun deleteApp(
+        packageName: String,
+        certHash: String,
+    )
+
     @Query("DELETE FROM authorized_apps")
     suspend fun clearAll()
 

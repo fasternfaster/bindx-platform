@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="bindx_vault.xml" />
+        <exclude domain="sharedpref" path="bindx_web_api_endpoints.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="bindx_vault.xml" />
+        <exclude domain="sharedpref" path="bindx_web_api_endpoints.xml" />
+    </device-transfer>
+</data-extraction-rules>
