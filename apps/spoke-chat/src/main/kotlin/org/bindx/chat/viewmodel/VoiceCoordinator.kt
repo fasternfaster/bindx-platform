@@ -87,6 +87,9 @@ class VoiceCoordinator(private val context: Context) {
     var isAutoSpeakSpeedCapped by mutableStateOf(false)
         private set
 
+    var isAutoSpeakStreaming by mutableStateOf(false)
+        private set
+
     /** Current Spoke Chat conversation id for Hub audit linkage (TEXT_LLM + TTS). */
     private var sessionIdProvider: (() -> String?)? = null
 
@@ -178,9 +181,10 @@ class VoiceCoordinator(private val context: Context) {
         )
         audioAssistant?.sentenceHoldChars = sentenceHoldCharsProvider
         audioAssistant?.onReadAloudFailed = { message -> onReadAloudFailed?.invoke(message) }
-        audioAssistant?.onPlaybackSpeedChanged = { speed, capped ->
+        audioAssistant?.onPlaybackSpeedChanged = { speed, capped, streaming ->
             activePlaybackSpeed = speed
             isAutoSpeakSpeedCapped = capped
+            isAutoSpeakStreaming = streaming
         }
         audioAssistant?.onPlaybackStateChanged = { state ->
             val previous = ttsPlaybackState

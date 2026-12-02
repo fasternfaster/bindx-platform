@@ -152,12 +152,35 @@ internal suspend fun TtsPlayback.consumeChunksAndPlay(
             true
         }.also { liveWav = it }
     }
+    val producerDone = java.util.concurrent.atomic.AtomicBoolean(false)
     val paceJob = if (live != null && client != null) {
         scope.launch {
             try {
                 while (isActive && myGeneration == ttsGeneration) {
-                    val queued = live.queuedAudioMs()
-                    client.reportSpeechPace(queued, unsentSpeechChars())
+                    if (live.paused) {
+                        client.reportSpeechPace(-1, -1)
+                    } else {
+                        val queued = live.queuedAudioMs()
+                        client.reportSpeechPace(queued, readyUnsentSpeechChars())
+                        if (live.started) {
+                            val baseSpeed = if (isStreamingGenerationActive) {
+                                TtsPlayback.autoSpeakEffectiveSpeed(userTargetSpeed)
+                            } else {
+                                userTargetSpeed
+                            }
+                            val moreAudioExpected = isStreamingGenerationActive || !producerDone.get()
+                            val currentSpeed = live.currentPlaybackSpeed()
+                            val nextSpeed = SpeechPace.adaptivePlaybackSpeed(
+                                currentSpeed = currentSpeed,
+                                targetSpeed = baseSpeed,
+                                queuedAudioMs = queued,
+                                moreAudioExpected = moreAudioExpected,
+                            )
+                            if (kotlin.math.abs(nextSpeed - currentSpeed) >= 0.005f) {
+                                live.setPlaybackSpeed(nextSpeed)
+                            }
+                        }
+                    }
                     delay(SpeechPace.REPORT_INTERVAL_MS)
                 }
             } catch (e: CancellationException) {
@@ -211,6 +234,7 @@ internal suspend fun TtsPlayback.consumeChunksAndPlay(
         } catch (e: Exception) {
             Log.w(TAG, "TTS producer failed: ${e.message}")
         } finally {
+            producerDone.set(true)
             playQueue.close()
         }
     }

@@ -441,24 +441,6 @@ static bool sentence_piece_boundary(const std::string & text) {
     return false;
 }
 
-static long long pace_now_ms() {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-
-// False leaves [queued] and [unsent] at -1. A stale report is the same as no report.
-static bool pace_fresh(int * queued, int * unsent) {
-    *queued = -1;
-    *unsent = -1;
-    const int q = g_pace_queued_ms.load(std::memory_order_acquire);
-    if (q < 0) return false;
-    const long long at = g_pace_at_ms.load(std::memory_order_acquire);
-    if (pace_now_ms() - at > k_pace_fresh_ms) return false;
-    *queued = q;
-    *unsent = g_pace_unsent.load(std::memory_order_acquire);
-    return true;
-}
-
 // Lazy context on the resident weights. Caller holds shared_lock(g_weights_mutex) and g_speech_mutex.
 static llama_context * ensure_speech_ctx_locked() {
     if (g_speech_ctx != nullptr) return g_speech_ctx;
@@ -491,6 +473,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_setSpeechPendingNative(
     const bool on = (pending == JNI_TRUE);
     g_speech_pending.store(on, std::memory_order_release);
     g_speech_blocked.store(on, std::memory_order_release);
+    g_speech_pace_cv.notify_all();
 }
 
 // Stores the client's playback backlog. Does not take the generation mutex.
@@ -501,6 +484,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_setSpeechPaceNative(
     g_pace_queued_ms.store(queued_ms, std::memory_order_release);
     g_pace_unsent.store(unsent_chars, std::memory_order_release);
     g_pace_at_ms.store(queued_ms < 0 ? 0 : pace_now_ms(), std::memory_order_release);
+    g_speech_pace_cv.notify_all();
 }
 
 // Speaks [text] with the model's "tts" chat template (language, voice female|male) and returns a 16-bit mono
@@ -528,6 +512,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
         ~SpeechPendingOff() {
             g_speech_pending.store(false, std::memory_order_release);
             g_speech_blocked.store(false, std::memory_order_release);
+            g_speech_pace_cv.notify_all();
         }
     } speech_pending_off;
     g_speech_out_error.clear();
@@ -679,7 +664,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
     // ISTFT overlap of the sentence just spoken. Must run before the next set_input, which clears the PCM.
     auto drain = [&]() -> bool {
         {
-            ScopedGpuComputeLock gpu(LockRole::SpeechOut);
+            ScopedGpuComputeLock gpu(LockRole::SpeechOut, speech_out_urgent());
             if (gen.flush() != 0) {
                 g_speech_out_error = "speech-out flush failed";
                 return false;
@@ -750,7 +735,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
         inp.stream = true;
         const auto t_prompt = phase_clock::now();
         {
-            ScopedGpuComputeLock gpu(LockRole::SpeechOut);
+            ScopedGpuComputeLock gpu(LockRole::SpeechOut, speech_out_urgent());
             if (llama_memory_t mem = llama_get_memory(ctx)) llama_memory_clear(mem, true);
             if (gen.set_input(&inp) != 0) { g_speech_out_error = "speech-out input was rejected"; return nullptr; }
             for (;;) {
@@ -770,7 +755,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
             if (gen.next_is_text()) { g_speech_out_error = "the model switched to text during speech-out"; return nullptr; }
             const float* h_next = nullptr;
             {
-                ScopedGpuComputeLock gpu(LockRole::SpeechOut);
+                ScopedGpuComputeLock gpu(LockRole::SpeechOut, speech_out_urgent());
                 if (gen.step_gen(LLAMA_TOKEN_NULL, h_state, &h_next, &stop) != 0) {
                     g_speech_out_error = "speech-out failed at frame " + std::to_string(frames);
                     return nullptr;

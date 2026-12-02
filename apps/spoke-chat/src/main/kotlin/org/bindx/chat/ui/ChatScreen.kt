@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -25,7 +26,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -903,6 +906,7 @@ fun ChatScreen(
                     PlaybackSpeedModal(
                         initialSpeed = viewModel.savedTtsSpeed,
                         isAutoSpeakCapped = viewModel.isAutoSpeakSpeedCapped,
+                        isAutoSpeakStreaming = viewModel.isAutoSpeakStreaming,
                         onSpeedChanged = { newSpeed ->
                             viewModel.updateTtsSpeed(newSpeed)
                         },
@@ -1264,13 +1268,18 @@ private fun isTranscriptGesture(source: NestedScrollSource): Boolean = source ==
 private fun PlaybackSpeedModal(
     initialSpeed: Float,
     isAutoSpeakCapped: Boolean,
+    isAutoSpeakStreaming: Boolean,
     onSpeedChanged: (Float) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var speed by remember(initialSpeed) {
         mutableFloatStateOf(TtsRuleOptions.clampSpeed(initialSpeed))
     }
+    var attemptedAboveCap by remember { mutableStateOf(false) }
+    val capActive = isAutoSpeakStreaming || isAutoSpeakCapped
+    val aboveCap = capActive && speed > TtsRuleOptions.DEFAULT_SPEED
     val accentGreen = Color(0xFF4DD0A7)
+    val capAmber = Color(0xFFF5B041)
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(16.dp),
@@ -1292,51 +1301,118 @@ private fun PlaybackSpeedModal(
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                     )
-                    Text(
-                        text = TtsRuleOptions.formatSpeedLabel(speed),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = accentGreen,
-                    )
-                }
-
-                if (isAutoSpeakCapped) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Auto-Speak streams at 1x to prevent audio underflow. Your chosen speed applies on replay.",
-                        fontSize = 11.sp,
-                        color = Color(0xFF9E9E9E),
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (aboveCap) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = capAmber.copy(alpha = 0.18f),
+                            ) {
+                                Text(
+                                    text = "1x live",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = capAmber,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = TtsRuleOptions.formatSpeedLabel(speed),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (aboveCap) capAmber else accentGreen,
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                Slider(
-                    value = speed,
-                    onValueChange = { raw ->
-                        val quantized = TtsRuleOptions.quantizeSpeed(raw)
-                        speed = quantized
-                        onSpeedChanged(quantized)
-                    },
-                    valueRange = TtsRuleOptions.MIN_SPEED..TtsRuleOptions.MAX_SPEED,
-                    steps = 29,
-                    colors = SliderDefaults.colors(
-                        thumbColor = accentGreen,
-                        activeTrackColor = accentGreen,
-                        inactiveTrackColor = Color(0xFF333333),
-                        activeTickColor = Color.Transparent,
-                        inactiveTickColor = Color.Transparent,
-                    ),
+                Box(
                     modifier = Modifier.fillMaxWidth(),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (capActive) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp)
+                                .height(16.dp),
+                        ) {
+                            val capFraction = (TtsRuleOptions.DEFAULT_SPEED - TtsRuleOptions.MIN_SPEED) /
+                                (TtsRuleOptions.MAX_SPEED - TtsRuleOptions.MIN_SPEED)
+                            val capX = size.width * capFraction
+                            val barHeight = 4.dp.toPx()
+                            val barY = (size.height - barHeight) / 2f
+                            drawRoundRect(
+                                color = capAmber.copy(alpha = 0.22f),
+                                topLeft = Offset(capX, barY),
+                                size = Size(size.width - capX, barHeight),
+                                cornerRadius = CornerRadius(barHeight / 2f, barHeight / 2f),
+                            )
+                            val tickWidth = 2.dp.toPx()
+                            val tickHeight = 14.dp.toPx()
+                            drawRoundRect(
+                                color = capAmber.copy(alpha = 0.85f),
+                                topLeft = Offset(capX - tickWidth / 2f, (size.height - tickHeight) / 2f),
+                                size = Size(tickWidth, tickHeight),
+                                cornerRadius = CornerRadius(tickWidth / 2f, tickWidth / 2f),
+                            )
+                        }
+                    }
+
+                    Slider(
+                        value = speed,
+                        onValueChange = { raw ->
+                            val quantized = TtsRuleOptions.quantizeSpeed(raw)
+                            if (capActive && quantized > TtsRuleOptions.DEFAULT_SPEED) {
+                                attemptedAboveCap = true
+                            }
+                            speed = quantized
+                            onSpeedChanged(quantized)
+                        },
+                        valueRange = TtsRuleOptions.MIN_SPEED..TtsRuleOptions.MAX_SPEED,
+                        steps = 29,
+                        colors = SliderDefaults.colors(
+                            thumbColor = if (aboveCap) capAmber else accentGreen,
+                            activeTrackColor = if (aboveCap) capAmber else accentGreen,
+                            inactiveTrackColor = Color(0xFF333333),
+                            activeTickColor = Color.Transparent,
+                            inactiveTickColor = Color.Transparent,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text("0.5x", fontSize = 11.sp, color = Color(0xFF777777))
-                    Text("1x", fontSize = 11.sp, color = Color(0xFF777777))
+                    Text(
+                        text = if (capActive) "1x (cap)" else "1x",
+                        fontSize = 11.sp,
+                        color = if (capActive) capAmber.copy(alpha = 0.85f) else Color(0xFF777777),
+                    )
                     Text("2x", fontSize = 11.sp, color = Color(0xFF777777))
+                }
+
+                if (aboveCap || (capActive && attemptedAboveCap)) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Applies after generation",
+                        fontSize = 11.sp,
+                        color = Color(0xFFBDBDBD),
+                    )
+                } else if (capActive) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "1x cap while generating",
+                        fontSize = 11.sp,
+                        color = Color(0xFF888888),
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))

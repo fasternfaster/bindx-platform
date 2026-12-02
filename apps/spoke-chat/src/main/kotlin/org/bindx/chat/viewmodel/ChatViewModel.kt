@@ -715,6 +715,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val activeTtsSpeed: Float
         get() = if (ttsPlaybackState != TtsPlaybackState.IDLE) voiceCoordinator.activePlaybackSpeed else savedTtsSpeed
     val isAutoSpeakSpeedCapped: Boolean get() = voiceCoordinator.isAutoSpeakSpeedCapped
+    val isAutoSpeakStreaming: Boolean get() = voiceCoordinator.isAutoSpeakStreaming
     val hasLocalTts: Boolean
         get() = hubCoordinator.availableModels.any {
             ConversationEngine.canSpeak(it) && !SpeechInCatalog.isPlatformRow(it)

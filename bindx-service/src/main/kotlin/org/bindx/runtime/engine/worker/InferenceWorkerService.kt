@@ -93,7 +93,12 @@ class InferenceWorkerService : Service() {
     private fun phonon(): PhononTtsEngine = phononEngine ?: PhononTtsEngine(applicationContext, onnx()).also { phononEngine = it }
 
     @Synchronized
-    private fun tts(): WorkerTtsTurn = ttsTurn ?: WorkerTtsTurn(piper = { piper() }, phonon = { phonon() }, onnx = { onnx() }).also { ttsTurn = it }
+    private fun tts(): WorkerTtsTurn = ttsTurn ?: WorkerTtsTurn(
+        piper = { piper() },
+        phonon = { phonon() },
+        onnx = { onnx() },
+        onSpeechPendingChanged = { pending -> engines?.llamaEngine?.setSpeechPending(pending) },
+    ).also { ttsTurn = it }
 
     @Synchronized
     private fun batch(): WorkerBatchSttTurn = batchStt ?: WorkerBatchSttTurn(applicationContext, whisper = { whisper() }, sherpa = { sherpa() }).also { batchStt = it }

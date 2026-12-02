@@ -119,8 +119,8 @@ internal class TtsPlayback(
 
     var onPlaybackStateChanged: ((TtsPlaybackState) -> Unit)? = null
 
-    /** Fired when active playback speed or its Auto-Speak 1x cap changes. */
-    var onPlaybackSpeedChanged: ((speed: Float, isAutoSpeakCapped: Boolean) -> Unit)? = null
+    /** Fired when active playback speed, its Auto-Speak 1x cap, or live streaming state changes. */
+    var onPlaybackSpeedChanged: ((speed: Float, isAutoSpeakCapped: Boolean, isAutoSpeakStreaming: Boolean) -> Unit)? = null
 
     /** Fired from [stopSpeaking], not from a chunk finishing or from [beginUtterance]. */
     var onPlaybackCancelled: (() -> Unit)? = null
@@ -130,6 +130,10 @@ internal class TtsPlayback(
         internal set
     var isAutoSpeakSpeedCapped: Boolean = false
         internal set
+
+    @Volatile internal var isStreamingGenerationActive: Boolean = false
+
+    @Volatile internal var userTargetSpeed: Float = TtsRuleOptions.DEFAULT_SPEED
     internal var isTtsPlaying: Boolean = false
     internal var mediaPlayer: MediaPlayer? = null
     internal val platformSpeaking: Boolean
@@ -158,6 +162,9 @@ internal class TtsPlayback(
     internal var sentenceHoldChars: () -> Int = { 0 }
 
     internal fun unsentSpeechChars(): Int = unsentChars.get().coerceAtLeast(0) + sentenceHoldChars()
+
+    /** Complete chunks already queued for synthesis, excluding unfinished tokens in the sentence buffer. */
+    internal fun readyUnsentSpeechChars(): Int = unsentChars.get().coerceAtLeast(0)
 
     private fun holdUnsent(text: String) {
         if (text.isNotEmpty()) unsentChars.addAndGet(text.length)
@@ -239,11 +246,12 @@ internal class TtsPlayback(
     internal fun notifyPlaybackSpeed(speed: Float, capped: Boolean) {
         activePlaybackSpeed = speed
         isAutoSpeakSpeedCapped = capped
+        val streaming = isStreamingGenerationActive
         val cb = onPlaybackSpeedChanged
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            cb?.invoke(speed, capped)
+            cb?.invoke(speed, capped, streaming)
         } else {
-            host.postToMain { cb?.invoke(speed, capped) }
+            host.postToMain { cb?.invoke(speed, capped, streaming) }
         }
     }
 
@@ -257,8 +265,10 @@ internal class TtsPlayback(
     /** Adjusts playback speed in-place on the active player without restarting the utterance. */
     fun setLivePlaybackSpeed(speed: Float) {
         val clamped = TtsRuleOptions.clampSpeed(speed)
-        val effective = if (isAutoSpeakSpeedCapped) autoSpeakEffectiveSpeed(clamped) else clamped
-        notifyPlaybackSpeed(effective, isAutoSpeakSpeedCapped && clamped > TtsRuleOptions.DEFAULT_SPEED)
+        userTargetSpeed = clamped
+        val capActive = isStreamingGenerationActive
+        val effective = if (capActive) autoSpeakEffectiveSpeed(clamped) else clamped
+        notifyPlaybackSpeed(effective, capActive && clamped > TtsRuleOptions.DEFAULT_SPEED)
         synchronized(host.lock) {
             liveWav?.setPlaybackSpeed(effective)
             try {
@@ -268,8 +278,26 @@ internal class TtsPlayback(
         }
     }
 
+    internal fun liftAutoSpeakSpeedCapIfNeeded() {
+        if (isStreamingGenerationActive) return
+        val target = userTargetSpeed
+        if (isAutoSpeakSpeedCapped || kotlin.math.abs(activePlaybackSpeed - target) > 0.005f) {
+            notifyPlaybackSpeed(target, false)
+            synchronized(host.lock) {
+                liveWav?.setPlaybackSpeed(target)
+                try {
+                    textToSpeech?.setSpeechRate(target)
+                } catch (_: Exception) {
+                }
+            }
+        } else {
+            notifyPlaybackSpeed(activePlaybackSpeed, false)
+        }
+    }
+
     internal fun finishPlayback(onDone: (() -> Unit)?) {
         host.stopBargeInMonitor()
+        isStreamingGenerationActive = false
         isTtsPlaying = false
         isTtsPaused = false
         host.abandonTtsAudioFocus()
@@ -314,6 +342,8 @@ internal class TtsPlayback(
         }
 
         val userSpeed = TtsRuleOptions.clampSpeed(ttsOptions?.speed ?: TtsRuleOptions.DEFAULT_SPEED)
+        isStreamingGenerationActive = false
+        userTargetSpeed = userSpeed
         notifyPlaybackSpeed(userSpeed, false)
 
         val cacheFile = getUtteranceCacheFile(cleanText, preferredVoice, ttsOptions)
@@ -423,6 +453,8 @@ internal class TtsPlayback(
             runCatching { TtsOptionsPrefs.load(context, it).speed }.getOrNull()
         } ?: TtsRuleOptions.DEFAULT_SPEED
         val clampedUser = TtsRuleOptions.clampSpeed(userSpeed)
+        isStreamingGenerationActive = true
+        userTargetSpeed = clampedUser
         val effectiveSpeed = autoSpeakEffectiveSpeed(clampedUser)
         notifyPlaybackSpeed(effectiveSpeed, clampedUser > TtsRuleOptions.DEFAULT_SPEED)
         beginUtterance(preferredVoice, onDone, seedText = null, effectiveSpeed = effectiveSpeed)
@@ -505,6 +537,8 @@ internal class TtsPlayback(
     }
 
     fun finishSpeakQueue() {
+        isStreamingGenerationActive = false
+        liftAutoSpeakSpeedCapIfNeeded()
         val keyReady = liveCacheKeyReady
         liveCacheKeyReady = false
         val live = liveWav
@@ -597,6 +631,7 @@ internal class TtsPlayback(
 
     /** Cancel playback, drop the cached WAV, and return to idle. */
     fun stopSpeaking() {
+        isStreamingGenerationActive = false
         host.stopBargeInMonitor()
         synchronized(host.lock) { stopSpeakingLocked() }
         host.abandonTtsAudioFocus()
@@ -652,6 +687,9 @@ internal class TtsPlayback(
      * If nothing is paused, speak [lastSpeakText] again from the start.
      */
     fun resumeSpeaking() {
+        if (!isStreamingGenerationActive) {
+            liftAutoSpeakSpeedCapIfNeeded()
+        }
         synchronized(host.lock) {
             val live = liveWav
             if (isTtsPaused && live != null && live.started) {

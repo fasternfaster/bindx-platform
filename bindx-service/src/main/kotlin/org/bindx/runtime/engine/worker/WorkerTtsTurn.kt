@@ -29,6 +29,7 @@ internal class WorkerTtsTurn(
     private val piper: () -> PiperTtsEngine,
     private val phonon: () -> PhononTtsEngine,
     private val onnx: () -> OnnxEngine,
+    private val onSpeechPendingChanged: (Boolean) -> Unit = {},
 ) {
     private val tag = "InferenceWorker"
     private var warmModelId: String? = null
@@ -69,19 +70,16 @@ internal class WorkerTtsTurn(
         } catch (_: Exception) {
             android.os.Process.THREAD_PRIORITY_DEFAULT
         }
-        val targetPriority = if (chunkIndex <= 2) {
-            android.os.Process.THREAD_PRIORITY_URGENT_AUDIO
-        } else {
-            android.os.Process.THREAD_PRIORITY_DEFAULT
-        }
+        val targetPriority = android.os.Process.THREAD_PRIORITY_URGENT_AUDIO
         try {
             android.os.Process.setThreadPriority(targetPriority)
         } catch (_: Exception) {
         }
         Log.i(
             tag,
-            "TTS chunk #$chunkIndex (session=${sessionId.take(8)}) priority=${if (chunkIndex <= 2) "URGENT_AUDIO (-19)" else "DEFAULT (0)"}",
+            "TTS chunk #$chunkIndex (session=${sessionId.take(8)}) priority=URGENT_AUDIO (-19)",
         )
+        var speechPendingSet = false
         try {
             if (outboundTokenPipe == null) {
                 events.onError(BindXError.ERROR_INTERNAL, "Token pipe was not handed to the worker.")
@@ -108,6 +106,8 @@ internal class WorkerTtsTurn(
                 writer = null
                 return
             }
+            onSpeechPendingChanged(true)
+            speechPendingSet = true
             emit(events, InferenceStatus.GENERATING, spec, "", "", started)
 
             val audioDir = File(phonon().context.cacheDir, "tts_audio").apply { mkdirs() }
@@ -232,6 +232,12 @@ internal class WorkerTtsTurn(
             Log.e(tag, "tts turn failed: ${e.message}", e)
             fail(writer, events, BindXError.ERROR_INTERNAL, e.message ?: "TTS worker failed")
         } finally {
+            if (speechPendingSet) {
+                try {
+                    onSpeechPendingChanged(false)
+                } catch (_: Exception) {
+                }
+            }
             try {
                 android.os.Process.setThreadPriority(originalPriority)
             } catch (_: Exception) {

@@ -52,13 +52,15 @@ static llama_context * g_live_ctx = nullptr;
 static constexpr int k_speech_n_ctx = 512;
 static std::atomic<bool> g_text_wants{false};
 static std::atomic<bool> g_speech_pending{false};
-// Spoke reports unplayed WAV and speech text not yet sent (retained for pacing telemetry / JNI parity).
-static constexpr int k_pace_speech_yield_ms = 2000;
-static constexpr int k_pace_text_yield_ms = 800;
+// Spoke reports unplayed WAV and ready speech text not yet sent.
+static constexpr int k_pace_pause_below_ms = 2500;
+static constexpr int k_pace_resume_above_ms = 4000;
 static constexpr long long k_pace_fresh_ms = 500;
 static std::atomic<int> g_pace_queued_ms{-1};
 static std::atomic<int> g_pace_unsent{-1};
 static std::atomic<long long> g_pace_at_ms{0};
+static std::mutex g_speech_pace_mutex;
+static std::condition_variable g_speech_pace_cv;
 static std::atomic<bool> g_speech_blocked{false};
 static std::atomic<bool> g_live_window_waiting{false};
 static std::atomic<bool> g_live_active{false};
@@ -86,6 +88,75 @@ using phase_clock = std::chrono::steady_clock;
 
 static double ms_since(phase_clock::time_point t0) {
     return std::chrono::duration<double, std::milli>(phase_clock::now() - t0).count();
+}
+
+static long long pace_now_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// False leaves [queued] and [unsent] at -1. A stale report is the same as no report.
+static bool pace_fresh(int* queued, int* unsent) {
+    *queued = -1;
+    *unsent = -1;
+    const int q = g_pace_queued_ms.load(std::memory_order_acquire);
+    if (q < 0) return false;
+    const long long at = g_pace_at_ms.load(std::memory_order_acquire);
+    if (pace_now_ms() - at > k_pace_fresh_ms) return false;
+    *queued = q;
+    *unsent = g_pace_unsent.load(std::memory_order_acquire);
+    return true;
+}
+
+static bool should_pause_chat_for_speech(bool currently_paused) {
+    int queued = -1;
+    int unsent = -1;
+    if (!pace_fresh(&queued, &unsent)) return false;
+    const bool tts_has_work = g_speech_pending.load(std::memory_order_acquire) || (unsent > 0);
+    if (!tts_has_work) return false;
+    const int threshold = currently_paused ? k_pace_resume_above_ms : k_pace_pause_below_ms;
+    return queued < threshold;
+}
+
+static bool speech_out_urgent() {
+    int queued = -1;
+    int unsent = -1;
+    return pace_fresh(&queued, &unsent) && queued < k_pace_pause_below_ms;
+}
+
+// Pauses chat decode when playback buffer is low and TTS has work to do, resuming once
+// buffer reaches high-water mark, TTS runs out of ready text, or pace reports stop/go stale.
+// Caller must NOT hold g_gpu_gate.
+static bool pause_chat_for_speech_pace(uint64_t* yield_counter = nullptr) {
+    if (!should_pause_chat_for_speech(false)) return false;
+    if (yield_counter != nullptr) ++(*yield_counter);
+    const auto t0 = phase_clock::now();
+    int q0 = -1, u0 = -1;
+    pace_fresh(&q0, &u0);
+    __android_log_print(
+        ANDROID_LOG_INFO,
+        TAG,
+        "DUAL_STREAM_CHAT_PAUSED reason=speech_pace queued_ms=%d unsent=%d pending=%d",
+        q0,
+        u0,
+        g_speech_pending.load(std::memory_order_acquire) ? 1 : 0);
+    {
+        std::unique_lock<std::mutex> lk(g_speech_pace_mutex);
+        while (should_pause_chat_for_speech(true)) {
+            g_speech_pace_cv.wait_for(lk, std::chrono::milliseconds(100));
+        }
+    }
+    int q1 = -1, u1 = -1;
+    pace_fresh(&q1, &u1);
+    __android_log_print(
+        ANDROID_LOG_INFO,
+        TAG,
+        "DUAL_STREAM_CHAT_RESUMED reason=speech_pace wait_ms=%lld queued_ms=%d unsent=%d pending=%d",
+        static_cast<long long>(std::llround(ms_since(t0))),
+        q1,
+        u1,
+        g_speech_pending.load(std::memory_order_acquire) ? 1 : 0);
+    return true;
 }
 
 // One structured line per phase: `adb logcat -s BindXLlama | grep "PHASE name="` is the whole

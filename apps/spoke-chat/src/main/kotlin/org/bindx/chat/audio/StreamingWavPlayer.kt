@@ -37,6 +37,7 @@ internal class StreamingWavPlayer(
     private var bufferBytes: Int = 0
     private val framesWritten = AtomicInteger(0)
     private val framesAccepted = AtomicInteger(0)
+    private val framesPopped = AtomicInteger(0)
 
     @Volatile private var playbackSpeed: Float = SonicTimeStretcher.clampSpeed(initialSpeed)
     @Volatile private var sonic: SonicTimeStretcher? = null
@@ -81,6 +82,7 @@ internal class StreamingWavPlayer(
                         } else {
                             block
                         }
+                        framesPopped.addAndGet(block.size / 2)
                         if (out.isNotEmpty()) writeAll(opened, out)
                     }
                     val tail = sonic?.flushPcm16()
@@ -111,6 +113,8 @@ internal class StreamingWavPlayer(
         return true
     }
 
+    fun currentPlaybackSpeed(): Float = playbackSpeed
+
     fun setPlaybackSpeed(speed: Float) {
         val clamped = SonicTimeStretcher.clampSpeed(speed)
         playbackSpeed = clamped
@@ -118,8 +122,8 @@ internal class StreamingWavPlayer(
     }
 
     /**
-     * Milliseconds of PCM accepted but not yet played, including samples still waiting to be written.
-     * 0 before the track is open.
+     * Milliseconds of PCM accepted but not yet played, including samples still waiting to be written,
+     * scaled by the active playback speed. 0 before the track is open.
      */
     fun queuedAudioMs(): Int {
         val rate = sampleRate
@@ -129,12 +133,38 @@ internal class StreamingWavPlayer(
         } catch (_: Exception) {
             0L
         }
-        val queued = if (sonic != null) {
-            (framesWritten.get() - head).coerceAtLeast(0L)
-        } else {
-            (framesAccepted.get() - head).coerceAtLeast(0L)
+        return computeQueuedAudioMs(
+            sampleRate = rate,
+            playbackHeadFrames = head,
+            framesAccepted = framesAccepted.get().toLong(),
+            framesPopped = framesPopped.get().toLong(),
+            framesWritten = framesWritten.get().toLong(),
+            playbackSpeed = playbackSpeed,
+            usingSonic = sonic != null,
+        )
+    }
+
+    internal companion object {
+        fun computeQueuedAudioMs(
+            sampleRate: Int,
+            playbackHeadFrames: Long,
+            framesAccepted: Long,
+            framesPopped: Long,
+            framesWritten: Long,
+            playbackSpeed: Float,
+            usingSonic: Boolean,
+        ): Int {
+            if (sampleRate <= 0) return 0
+            val speed = SonicTimeStretcher.clampSpeed(playbackSpeed)
+            val totalOutputFrames = if (usingSonic || !SonicTimeStretcher.isBypassed(speed)) {
+                val inTrack = (framesWritten - playbackHeadFrames).coerceAtLeast(0L)
+                val unstretched = (framesAccepted - framesPopped).coerceAtLeast(0L)
+                inTrack + (unstretched / speed).toLong()
+            } else {
+                (framesAccepted - playbackHeadFrames).coerceAtLeast(0L)
+            }
+            return (totalOutputFrames * 1000L / sampleRate).toInt()
         }
-        return (queued * 1000L / rate).toInt()
     }
 
     fun pause() {

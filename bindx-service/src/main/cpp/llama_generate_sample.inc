@@ -334,6 +334,7 @@
 #include "llama_generate_mtp.inc"
     } else for (int step = 0; step < max_steps; ++step) {
         if (pause_chat_for_live_asr(&dual_yield_count)) t_prev_token = phase_clock::now();
+        if (!mixed_audio_active && pause_chat_for_speech_pace(&dual_yield_count)) t_prev_token = phase_clock::now();
         llama_token new_token_id = LLAMA_TOKEN_NULL;
         const bool sampling_text = !mixed_audio_active || in_thinking || mixed_gen.next_is_text();
 

@@ -155,7 +155,7 @@ class AudioAssistant(
             tts.onPlaybackStateChanged = value
         }
 
-    var onPlaybackSpeedChanged: ((speed: Float, isAutoSpeakCapped: Boolean) -> Unit)?
+    var onPlaybackSpeedChanged: ((speed: Float, isAutoSpeakCapped: Boolean, isAutoSpeakStreaming: Boolean) -> Unit)?
         get() = tts.onPlaybackSpeedChanged
         set(value) {
             tts.onPlaybackSpeedChanged = value
