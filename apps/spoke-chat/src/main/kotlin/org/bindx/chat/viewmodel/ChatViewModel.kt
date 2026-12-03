@@ -947,6 +947,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     // Session delegation
     fun startNewChat() {
         clearSearchFocus()
+        clearPendingNodeScroll()
         leaveChat()
         sessionCoordinator.startNewChat()
         suffixCountJob?.cancel()
@@ -956,6 +957,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun loadSession(sessionId: String) {
         clearSearchFocus()
+        clearPendingNodeScroll()
         if (sessionId != sessionCoordinator.conversationTree.sessionId) leaveChat()
         sessionCoordinator.loadSession(sessionId)
         liveContextTokens = 0
@@ -1021,8 +1023,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         treeViewerTree = null
     }
 
+    data class NodeScrollTarget(val nodeId: String, val nonce: Long)
+
+    var pendingNodeScroll by mutableStateOf<NodeScrollTarget?>(null)
+        private set
+    private var nodeScrollNonce = 0L
+
+    fun consumeNodeScroll(nonce: Long) {
+        if (pendingNodeScroll?.nonce == nonce) {
+            pendingNodeScroll = null
+        }
+    }
+
+    private fun clearPendingNodeScroll() {
+        pendingNodeScroll = null
+    }
+
     fun switchTreeNode(nodeId: String) {
         val tree = treeViewerTree ?: return
+        clearSearchFocus()
+        clearPendingNodeScroll()
         if (tree.sessionId != sessionCoordinator.conversationTree.sessionId) {
             loadSession(tree.sessionId)
         }
@@ -1033,6 +1053,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         liveContextTokens = 0
         requestSuffixCount()
         treeViewerTree = null
+        pendingNodeScroll = NodeScrollTarget(nodeId = nodeId, nonce = ++nodeScrollNonce)
     }
 
     fun renameTreeBranch(nodeId: String, name: String?) {
@@ -1142,6 +1163,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openSearchHit(hit: ConversationSearchHit) {
         clearSearchFocus()
+        clearPendingNodeScroll()
         if (hit.sessionId != sessionCoordinator.conversationTree.sessionId) {
             loadSession(hit.sessionId)
         }
@@ -1173,6 +1195,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openSearchHit(sessionId: String, nodeId: String?) {
         clearSearchFocus()
+        clearPendingNodeScroll()
         if (sessionId != sessionCoordinator.conversationTree.sessionId) {
             loadSession(sessionId)
         }

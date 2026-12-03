@@ -75,6 +75,11 @@ internal fun computeTreeContentWidth(
     computeTreeRowLayout(maxBranchDepth.coerceAtLeast(0), viewportWidthDp, indentStepDp).rightEdgeDp,
 )
 
+internal fun computeNodeTopScrollOffset(nodeTopPx: Int, maxScrollPx: Int): Int {
+    if (maxScrollPx <= 0) return 0
+    return nodeTopPx.coerceIn(0, maxScrollPx)
+}
+
 /**
  * Full-screen conversation tree viewer & branch manager (`SPOKE-01.5`).
  * Opened from the drawer session overflow menu ("View Tree").

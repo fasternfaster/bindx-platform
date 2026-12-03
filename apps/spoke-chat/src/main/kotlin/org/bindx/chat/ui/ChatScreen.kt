@@ -36,6 +36,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -43,7 +45,10 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.tools.AskUser
@@ -72,6 +77,7 @@ import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
 import org.bindx.chat.data.ConversationSearchHit
 import org.bindx.chat.data.ConversationSearchOptions
 import org.bindx.chat.ui.components.ConversationTreeSheet
+import org.bindx.chat.ui.components.computeNodeTopScrollOffset
 import org.bindx.chat.ui.components.ImageSlashHelpDialog
 import org.bindx.chat.ui.components.ImageTuningSheet
 import org.bindx.chat.ui.components.PinnedBranchEntry
@@ -455,15 +461,40 @@ fun ChatScreen(
                         val followingBottom = remember { mutableStateOf(true) }
                         val followMaxPx = remember { intArrayOf(-1) }
                         val activeSearchFocus = viewModel.activeSearchFocus
+                        val pendingNodeScroll = viewModel.pendingNodeScroll
+                        val nodeTopPositions = remember { mutableStateMapOf<String, Int>() }
+                        val effectiveFollow = remember {
+                            derivedStateOf {
+                                followingBottom.value &&
+                                    viewModel.pendingNodeScroll == null &&
+                                    viewModel.activeSearchFocus == null
+                            }
+                        }
                         LaunchedEffect(activeSearchFocus?.nonce) {
                             if (activeSearchFocus != null) {
                                 followingBottom.value = false
                             }
                         }
+                        LaunchedEffect(pendingNodeScroll?.nonce) {
+                            val request = pendingNodeScroll ?: return@LaunchedEffect
+                            followingBottom.value = false
+                            withFrameNanos { }
+                            val target = withTimeoutOrNull(1_000L) {
+                                snapshotFlow { nodeTopPositions[request.nodeId] to scrollState.maxValue }
+                                    .first { (topY, max) -> topY != null && max != Int.MAX_VALUE }
+                            }
+                            if (target != null) {
+                                val (topY, max) = target
+                                scrollState.scrollTo(computeNodeTopScrollOffset(topY!!, max))
+                            }
+                            viewModel.consumeNodeScroll(request.nonce)
+                        }
                         val messageCount = viewModel.displayMessages.size
                         var seenMessageCount by remember { mutableIntStateOf(-1) }
                         LaunchedEffect(messageCount) {
-                            followingBottom.value = if (viewModel.activeSearchFocus != null) {
+                            followingBottom.value = if (
+                                viewModel.activeSearchFocus != null || viewModel.pendingNodeScroll != null
+                            ) {
                                 false
                             } else {
                                 FollowStream.onMessageCount(
@@ -508,7 +539,9 @@ fun ChatScreen(
                             }
                         }
                         LaunchedEffect(followingBottom.value, messageCount) {
-                            if (!followingBottom.value || messageCount == 0) return@LaunchedEffect
+                            if (!followingBottom.value || messageCount == 0 || viewModel.pendingNodeScroll != null) {
+                                return@LaunchedEffect
+                            }
                             snapshotFlow { scrollState.maxValue }.collect { max ->
                                 if (!FollowStream.shouldPin(followingBottom.value, grew = true)) return@collect
                                 if (scrollState.value != max) {
@@ -520,7 +553,11 @@ fun ChatScreen(
                         val imeInsets = WindowInsets.ime
                         val imeBottom = imeInsets.asPaddingValues().calculateBottomPadding()
                         LaunchedEffect(imeBottom) {
-                            if (imeBottom > 0.dp && viewModel.displayMessages.isNotEmpty() && viewModel.activeSearchFocus == null) {
+                            if (imeBottom > 0.dp &&
+                                viewModel.displayMessages.isNotEmpty() &&
+                                viewModel.activeSearchFocus == null &&
+                                viewModel.pendingNodeScroll == null
+                            ) {
                                 followingBottom.value = true
                                 scrollState.animateScrollTo(scrollState.maxValue)
                             }
@@ -585,7 +622,7 @@ fun ChatScreen(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .nestedScroll(streamFollow)
-                                            .pinFollowGrowth(scrollState, followingBottom, followMaxPx)
+                                            .pinFollowGrowth(scrollState, effectiveFollow, followMaxPx)
                                             .verticalScrollWithIndicator(scrollState)
                                             .pointerInput(viewModel.conversationTree.sessionId) {
                                                 awaitEachGesture {
@@ -613,6 +650,9 @@ fun ChatScreen(
                                     ) {
                                         for (msg in viewModel.displayMessages) {
                                             key(msg.node.id) {
+                                                DisposableEffect(msg.node.id) {
+                                                    onDispose { nodeTopPositions.remove(msg.node.id) }
+                                                }
                                                 val isLocalTurn = if (msg.node.isGenerating) {
                                                     !msg.node.isCloudTurn && viewModel.selectedTextModel?.isCloud != true
                                                 } else {
@@ -676,6 +716,12 @@ fun ChatScreen(
                                                     expandThinking = viewModel.expandThinking.isActive(isLocalTurn),
                                                     extraToolTitles = viewModel.extraToolTitles,
                                                     searchFocus = activeSearchFocus?.takeIf { it.nodeId == msg.node.id },
+                                                    modifier = Modifier.onGloballyPositioned { coords ->
+                                                        val topY = coords.positionInParent().y.roundToInt()
+                                                        if (nodeTopPositions[msg.node.id] != topY) {
+                                                            nodeTopPositions[msg.node.id] = topY
+                                                        }
+                                                    },
                                                 )
                                             }
                                         }

@@ -40,4 +40,13 @@ class ConversationTreeLayoutTest {
         assertFalse(shouldOpenTreeOnPinch(1.0f))
         assertFalse(shouldOpenTreeOnPinch(1.25f))
     }
+
+    @Test
+    fun nodeTopScrollOffsetClampsToValidScrollRange() {
+        assertEquals(0, computeNodeTopScrollOffset(nodeTopPx = 420, maxScrollPx = 0))
+        assertEquals(0, computeNodeTopScrollOffset(nodeTopPx = 420, maxScrollPx = -50))
+        assertEquals(0, computeNodeTopScrollOffset(nodeTopPx = -12, maxScrollPx = 1200))
+        assertEquals(350, computeNodeTopScrollOffset(nodeTopPx = 350, maxScrollPx = 1200))
+        assertEquals(1200, computeNodeTopScrollOffset(nodeTopPx = 1800, maxScrollPx = 1200))
+    }
 }
