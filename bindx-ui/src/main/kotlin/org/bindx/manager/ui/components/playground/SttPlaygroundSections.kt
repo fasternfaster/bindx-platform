@@ -458,7 +458,7 @@ internal fun SttPlaygroundState.SttPlaygroundSections(modifier: Modifier) {
                                     Icon(Icons.Default.Info, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        "File submission routes to local STT engine to evaluate transcription accuracy against the audio.",
+                                        "Audio file is fed directly to Android's on-device SpeechRecognizer (API 33+ audio source pipe).",
                                         color = Color(0xFFB0B0B0),
                                         fontSize = 11.sp,
                                     )

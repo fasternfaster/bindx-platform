@@ -2,6 +2,7 @@ package org.bindx.manager.ui.components.playground
 
 import android.net.Uri
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
@@ -17,6 +18,7 @@ import org.bindx.manager.ui.components.PlaygroundTelemetry
 import org.bindx.manager.ui.model.PlaygroundModel
 import org.bindx.runtime.common.audio.AudioDecoder
 import org.bindx.runtime.common.audio.AudioMetadata
+import org.bindx.runtime.common.audio.PlatformFileSpeechRecognizer
 
 // File transcription for SttPlaygroundState (split from SttPlaygroundHarness.kt, Sprint 26).
 
@@ -27,7 +29,8 @@ internal fun SttPlaygroundState.transcribeAudioWav(
     selectedModel: PlaygroundModel = this.selectedModel,
     bindxClient: BindXClient? = this.bindxClient,
 ) {
-    if (bindxClient == null) {
+    val isPlatform = selectedModel.id == BenchmarkSttInputs.PLATFORM_STT_ID
+    if (!isPlatform && bindxClient == null) {
         errorMessage = "BindX daemon service is not connected."
         return
     }
@@ -39,12 +42,60 @@ internal fun SttPlaygroundState.transcribeAudioWav(
     transcriptionJob?.cancel()
     errorMessage = null
     isTranscribing = true
-    statusHint = "Submitting audio to daemon…"
+    statusHint = if (isPlatform) "Transcribing via Android Platform SpeechRecognizer…" else "Submitting audio to daemon…"
     partialToken = ""
     transcriptText = ""
     updateTelemetry(PlaygroundTelemetry(isRunning = true))
 
     transcriptionJob = coroutineScope.launch(Dispatchers.IO) {
+        if (isPlatform) {
+            try {
+                val decoded = AudioDecoder.decodeWav(wavBytes)
+                    ?: throw IllegalStateException("Audio clip is not a readable WAV.")
+                check(decoded.bitsPerSample == 16) {
+                    "Audio clip is ${decoded.bitsPerSample}-bit; Android Platform SpeechRecognizer requires 16-bit PCM."
+                }
+                val result = PlatformFileSpeechRecognizer.transcribe(
+                    context = context,
+                    pcm = decoded.pcmData,
+                    sampleRate = decoded.sampleRate,
+                    channels = decoded.channels,
+                    feed = PlatformFileSpeechRecognizer.Feed.REAL_TIME,
+                )
+                val words = result.text.trim().split("\\s+".toRegex()).count { it.isNotBlank() }.coerceAtLeast(1)
+                val currentRss = getProcessRssMb(context)
+                if (currentRss > sessionPeakRss) sessionPeakRss = currentRss
+                withContext(Dispatchers.Main) {
+                    transcriptText = result.text
+                    partialToken = ""
+                    updateTelemetry(
+                        PlaygroundTelemetry(
+                            ttftMs = result.firstResultMs,
+                            tokPerSec = if (result.recognitionMs > 0) (words * 1000.0) / result.recognitionMs else 0.0,
+                            totalTokens = words,
+                            durationMs = result.recognitionMs,
+                            peakRssMb = sessionPeakRss,
+                            isRunning = false,
+                            speech = SpeechRtf.wallClock(totalMs = result.recognitionMs, audioMs = result.audioMs),
+                        ),
+                    )
+                    statusHint = "Complete"
+                    isTranscribing = false
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    errorMessage = "Platform STT error: ${e.message}"
+                    statusHint = "Failed"
+                    isTranscribing = false
+                    updateTelemetry(PlaygroundTelemetry(isRunning = false))
+                }
+            }
+            return@launch
+        }
+
+        val daemonClient = bindxClient!!
         val t0 = System.currentTimeMillis()
         var firstTokenTime = 0L
         var tokenCount = 0
@@ -64,7 +115,7 @@ internal fun SttPlaygroundState.transcribeAudioWav(
         }
 
         try {
-            bindxClient.streamEvents(request)
+            daemonClient.streamEvents(request)
                 .catch { e ->
                     withContext(Dispatchers.Main) {
                         errorMessage = "STT stream error: ${e.message}"
@@ -162,7 +213,8 @@ internal fun SttPlaygroundState.transcribeAudioWav(
 internal fun SttPlaygroundState.transcribeAllChunks(uri: Uri, meta: AudioMetadata) {
     val selectedModel = selectedModel
     val bindxClient = bindxClient
-    if (bindxClient == null) {
+    val isPlatform = selectedModel.id == BenchmarkSttInputs.PLATFORM_STT_ID
+    if (!isPlatform && bindxClient == null) {
         errorMessage = "BindX daemon service is not connected."
         return
     }
@@ -201,55 +253,80 @@ internal fun SttPlaygroundState.transcribeAllChunks(uri: Uri, meta: AudioMetadat
             }
 
             val chunkWav = chunkAudio.wavBytes
-            val dataUri = AudioDecoder.encodeWavToDataUri(chunkWav)
-            var request = InferenceRequest(
-                requestId = UUID.randomUUID().toString(),
-                prompt = dataUri,
-                modality = Modality.STT,
-                preferredModelId = selectedModel.id,
-                executionMode = ExecutionMode.INTERACTIVE,
-                textParams = TextGenerationParams(maxTokens = 1024),
-            )
-            if (dataUri.length > 64 * 1024) {
-                request = org.bindx.core.TextPipeHelper.createPipedRequest(request)
-            }
-
             val chunkText = StringBuilder()
             val chunkStart = System.currentTimeMillis()
 
-            try {
-                bindxClient.streamEvents(request)
-                    .catch { e ->
-                        withContext(Dispatchers.Main) {
-                            errorMessage = "Error on chunk ${chunkIdx + 1}: ${e.message}"
-                        }
+            if (isPlatform) {
+                try {
+                    val decoded = AudioDecoder.decodeWav(chunkWav)
+                        ?: throw IllegalStateException("Chunk ${chunkIdx + 1} is not a readable WAV.")
+                    check(decoded.bitsPerSample == 16) {
+                        "Chunk ${chunkIdx + 1} is ${decoded.bitsPerSample}-bit; Android Platform SpeechRecognizer requires 16-bit PCM."
                     }
-                    .collect { event ->
-                        when (event) {
-                            is InferenceEvent.Token -> {
-                                chunkText.append(event.text)
-                                withContext(Dispatchers.Main) {
-                                    partialToken = event.text
-                                }
-                            }
-
-                            is InferenceEvent.Complete -> chunkRtfs += SpeechRtf.runtime(
-                                event.stats,
-                                audioMs = endMs - startMs,
-                                totalMs = System.currentTimeMillis() - chunkStart,
-                            )
-
-                            is InferenceEvent.Error -> {
-                                withContext(Dispatchers.Main) {
-                                    errorMessage = "Chunk error: ${event.message}"
-                                }
-                            }
-
-                            else -> Unit
-                        }
+                    val result = PlatformFileSpeechRecognizer.transcribe(
+                        context = context,
+                        pcm = decoded.pcmData,
+                        sampleRate = decoded.sampleRate,
+                        channels = decoded.channels,
+                        feed = PlatformFileSpeechRecognizer.Feed.REAL_TIME,
+                    )
+                    chunkText.append(result.text)
+                    chunkRtfs += SpeechRtf.wallClock(totalMs = result.recognitionMs, audioMs = result.audioMs)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) {
+                        errorMessage = "Error on chunk ${chunkIdx + 1}: ${e.message}"
                     }
-            } catch (e: Exception) {
-                android.util.Log.e("SttPlaygroundHarness", "Chunk $chunkIdx failed: ${e.message}")
+                }
+            } else {
+                val dataUri = AudioDecoder.encodeWavToDataUri(chunkWav)
+                var request = InferenceRequest(
+                    requestId = UUID.randomUUID().toString(),
+                    prompt = dataUri,
+                    modality = Modality.STT,
+                    preferredModelId = selectedModel.id,
+                    executionMode = ExecutionMode.INTERACTIVE,
+                    textParams = TextGenerationParams(maxTokens = 1024),
+                )
+                if (dataUri.length > 64 * 1024) {
+                    request = org.bindx.core.TextPipeHelper.createPipedRequest(request)
+                }
+
+                try {
+                    bindxClient!!.streamEvents(request)
+                        .catch { e ->
+                            withContext(Dispatchers.Main) {
+                                errorMessage = "Error on chunk ${chunkIdx + 1}: ${e.message}"
+                            }
+                        }
+                        .collect { event ->
+                            when (event) {
+                                is InferenceEvent.Token -> {
+                                    chunkText.append(event.text)
+                                    withContext(Dispatchers.Main) {
+                                        partialToken = event.text
+                                    }
+                                }
+
+                                is InferenceEvent.Complete -> chunkRtfs += SpeechRtf.runtime(
+                                    event.stats,
+                                    audioMs = endMs - startMs,
+                                    totalMs = System.currentTimeMillis() - chunkStart,
+                                )
+
+                                is InferenceEvent.Error -> {
+                                    withContext(Dispatchers.Main) {
+                                        errorMessage = "Chunk error: ${event.message}"
+                                    }
+                                }
+
+                                else -> Unit
+                            }
+                        }
+                } catch (e: Exception) {
+                    android.util.Log.e("SttPlaygroundHarness", "Chunk $chunkIdx failed: ${e.message}")
+                }
             }
 
             val trimmed = chunkText.toString().trim()
