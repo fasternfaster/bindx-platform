@@ -1,10 +1,14 @@
 package org.bindx.runtime.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -31,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -64,6 +69,13 @@ class ConsentActivity : ComponentActivity() {
     }
 
     private val consentManager by lazy { ConsentNotificationManager(applicationContext) }
+    private var pendingPostGrantAction: (() -> Unit)? = null
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        pendingPostGrantAction?.invoke()
+        pendingPostGrantAction = null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -250,36 +262,56 @@ class ConsentActivity : ComponentActivity() {
             }
 
             withContext(Dispatchers.Main) {
-                if (openModelsAfter) {
-                    val targetMod = missingModalities.firstOrNull() ?: modalities.firstOrNull()
-                    val managerLaunch = runCatching {
-                        packageManager.getLaunchIntentForPackage(BindXClient.BINDX_MANAGER_PACKAGE)
-                    }.getOrNull()
-                    if (managerLaunch != null && fulfillPayload != null) {
-                        val fulfillIntent = Intent(BindXClient.ACTION_FULFILL_RECIPE).apply {
-                            setPackage(BindXClient.BINDX_MANAGER_PACKAGE)
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            putExtra(BindXClient.EXTRA_WISHLIST_PAYLOAD, fulfillPayload)
-                            putExtra(BindXClient.EXTRA_CALLING_APP_NAME, appName)
-                            if (targetMod != null) putExtra("EXTRA_MODALITY", targetMod)
-                        }
-                        runCatching { startActivity(fulfillIntent) }
-                            .onFailure {
-                                managerLaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                runCatching { startActivity(managerLaunch) }
+                val completeGrant: () -> Unit = {
+                    if (openModelsAfter) {
+                        val targetMod = missingModalities.firstOrNull() ?: modalities.firstOrNull()
+                        val managerLaunch = runCatching {
+                            packageManager.getLaunchIntentForPackage(BindXClient.BINDX_MANAGER_PACKAGE)
+                        }.getOrNull()
+                        if (managerLaunch != null && fulfillPayload != null) {
+                            val fulfillIntent = Intent(BindXClient.ACTION_FULFILL_RECIPE).apply {
+                                setPackage(BindXClient.BINDX_MANAGER_PACKAGE)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                putExtra(BindXClient.EXTRA_WISHLIST_PAYLOAD, fulfillPayload)
+                                putExtra(BindXClient.EXTRA_CALLING_APP_NAME, appName)
+                                if (targetMod != null) putExtra("EXTRA_MODALITY", targetMod)
                             }
-                    } else if (managerLaunch != null) {
-                        managerLaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        runCatching { startActivity(managerLaunch) }
-                    } else {
-                        val hubIntent = Intent(this@ConsentActivity, MainActivity::class.java).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                            if (targetMod != null) putExtra("EXTRA_MODALITY", targetMod)
+                            runCatching { startActivity(fulfillIntent) }
+                                .onFailure {
+                                    managerLaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    runCatching { startActivity(managerLaunch) }
+                                }
+                        } else if (managerLaunch != null) {
+                            managerLaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            runCatching { startActivity(managerLaunch) }
+                        } else {
+                            val hubIntent = Intent(this@ConsentActivity, MainActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                                if (targetMod != null) putExtra("EXTRA_MODALITY", targetMod)
+                            }
+                            startActivity(hubIntent)
                         }
-                        startActivity(hubIntent)
                     }
+                    finish()
                 }
-                finish()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(
+                        this@ConsentActivity,
+                        Manifest.permission.POST_NOTIFICATIONS,
+                    ) != PackageManager.PERMISSION_GRANTED &&
+                    !isFinishing &&
+                    !isDestroyed
+                ) {
+                    pendingPostGrantAction = completeGrant
+                    getSharedPreferences("bindx_prefs", MODE_PRIVATE)
+                        .edit()
+                        .putBoolean("notif_rationale_shown", true)
+                        .putBoolean("notif_permission_requested", true)
+                        .apply()
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    completeGrant()
+                }
             }
         }
     }

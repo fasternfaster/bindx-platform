@@ -9,16 +9,24 @@ import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -69,6 +77,8 @@ fun HubDashboard(
     onDownloadModel: (modelId: String?, modality: String?) -> Unit,
     onInstallManager: () -> Unit,
     onOpenManager: () -> Unit = { onDownloadModel(null, null) },
+    notificationsEnabled: Boolean = true,
+    onEnableNotifications: () -> Unit = {},
 ) {
     val coroutineScope = rememberCoroutineScope()
     val apps by app.database.authorizedAppDao().getAllAppsFlow().collectAsState(initial = emptyList())
@@ -471,13 +481,73 @@ fun HubDashboard(
                     )
                 },
             ) { innerPadding ->
-                HorizontalPager(
-                    state = pagerState,
+                var dismissedNotificationBanner by remember { mutableStateOf(false) }
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding)
-                        .nestedScroll(chrome.connection),
-                ) { page ->
+                        .padding(innerPadding),
+                ) {
+                    if (!notificationsEnabled && !dismissedNotificationBanner) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFF1F242B),
+                            border = BorderStroke(1.dp, Color(0xFF3A4452)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.NotificationsOff,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFFB74D),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Notifications are off",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                    )
+                                    Text(
+                                        text = "AI still works, but active-model status, Unload, and background access alerts are hidden.",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFFB0BEC5),
+                                    )
+                                }
+                                TextButton(onClick = onEnableNotifications) {
+                                    Text(
+                                        text = "Enable",
+                                        color = Color(0xFF00E676),
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                                IconButton(onClick = { dismissedNotificationBanner = true }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Dismiss",
+                                        tint = Color(0xFF78909C),
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .nestedScroll(chrome.connection),
+                    ) { page ->
                     when (tabs[page]) {
                         HubTab.MODELS -> ModelsTabContent(
                             models = models,
@@ -716,6 +786,7 @@ fun HubDashboard(
                             },
                         )
                     }
+                }
                 }
             }
 

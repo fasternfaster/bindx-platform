@@ -97,7 +97,13 @@ class InferencePipeline(
         )
         val canonicalRequest = if (request.sessionId == canonicalSessionId) request else request.copy(sessionId = canonicalSessionId)
 
-        TurnHeartbeat.turnStarted(TurnHeartbeat.CallingApp(appInfo.packageName, appInfo.appName))
+        TurnHeartbeat.turnStarted(
+            TurnHeartbeat.CallingApp(
+                packageName = appInfo.packageName,
+                appName = appInfo.appName,
+                isPreload = request.executionMode == org.bindx.core.ExecutionMode.PRELOAD,
+            ),
+        )
         onInferenceStarted()
 
         if (request.prompt.startsWith("__TEST_PIPE_ECHO__:")) {

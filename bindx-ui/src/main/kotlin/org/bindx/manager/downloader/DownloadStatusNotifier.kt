@@ -42,7 +42,7 @@ object DownloadStatusNotifier {
             cancelLegacy(manager, modelId)
             val notification: Notification =
                 NotificationCompat.Builder(context, ModelDownloadWorker.CHANNEL_ID)
-                    .setContentTitle(name)
+                    .setContentTitle("BindX Manager: $name")
                     .setContentText(text)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                     .setSmallIcon(android.R.drawable.stat_sys_download)

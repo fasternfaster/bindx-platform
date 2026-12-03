@@ -750,11 +750,23 @@ class BindXService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_ELEVATE_FOREGROUND -> {
-                val caller = intent.getStringExtra(EXTRA_APP_NAME)?.let { TurnHeartbeat.CallingApp(packageName, it) }
+                val explicitAppName = intent.getStringExtra(EXTRA_APP_NAME)
+                val caller = explicitAppName?.let { TurnHeartbeat.CallingApp(packageName, it) }
                     ?: lastCaller
                     ?: TurnHeartbeat.CallingApp(packageName, "BindX")
                 TurnHeartbeat.lease.hold()
-                holdForeground(caller, "Preparing your answer…")
+                if (TurnHeartbeat.lease.activeTurns() > 0 || explicitAppName != null) {
+                    holdForeground(caller, activeStatusText(caller))
+                } else {
+                    lastCaller = caller
+                    if (app.lifecycleManager.anyResident() && TurnHeartbeat.lease.keepsWarm()) {
+                        keepWarmIfIdle()
+                    } else {
+                        // Satisfy startForegroundService() contract, then drop immediately.
+                        postInferenceNotification(caller, activeStatusText(caller), keptWarm = false)
+                        dropForeground("elevate arrived after idle")
+                    }
+                }
                 scheduleLeaseCheck()
             }
 
@@ -1163,10 +1175,18 @@ class BindXService : Service() {
         mainHandler.postDelayed(leaseCheck, maxOf(0L, deadline - TurnHeartbeat.now()))
     }
 
+    private fun activeStatusText(caller: TurnHeartbeat.CallingApp): String =
+        if (caller.isPreload) "Loading model…" else "Preparing your answer…"
+
     /** Turn start (caller set) or finish (null), on the main thread. */
     private fun onTurnChanged(caller: TurnHeartbeat.CallingApp?) {
         if (caller != null) {
-            holdForeground(caller, "Preparing your answer…")
+            if (TurnHeartbeat.lease.activeTurns() > 0) {
+                holdForeground(caller, activeStatusText(caller))
+            } else {
+                lastCaller = caller
+                keepWarmIfIdle()
+            }
         } else {
             keepWarmIfIdle()
         }
@@ -1264,7 +1284,6 @@ class BindXService : Service() {
         val builder = NotificationCompat.Builder(this, BindXApplication.INFERENCE_CHANNEL_ID)
             .setContentTitle(look?.first ?: caller.appName)
             .setContentText(status)
-            .setSubText("BindX")
             .setSmallIcon(R.drawable.ic_task_text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

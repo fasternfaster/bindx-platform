@@ -916,7 +916,7 @@ class ModelDownloadWorker(
         val notification: Notification =
             NotificationCompat
                 .Builder(applicationContext, CHANNEL_ID)
-                .setContentTitle(displayName)
+                .setContentTitle("BindX Manager: $displayName")
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setSmallIcon(android.R.drawable.stat_sys_download)

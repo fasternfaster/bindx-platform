@@ -7,7 +7,11 @@ package org.bindx.runtime.service
  */
 object TurnHeartbeat {
     /** The app a turn runs for; its icon and label go on the foreground notification. */
-    data class CallingApp(val packageName: String, val appName: String)
+    data class CallingApp(
+        val packageName: String,
+        val appName: String,
+        val isPreload: Boolean = false,
+    )
 
     fun interface Listener {
         fun onTurnChanged(app: CallingApp?)
