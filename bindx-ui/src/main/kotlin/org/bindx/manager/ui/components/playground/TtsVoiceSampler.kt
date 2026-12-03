@@ -36,6 +36,7 @@ fun TtsVoiceSampler(
     bindxClient: BindXClient?,
     text: String,
     modifier: Modifier = Modifier,
+    playbackSpeed: Float = 1.0f,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -199,13 +200,13 @@ fun TtsVoiceSampler(
                 }
             }
 
-            samples.forEach { s -> key(s.voice) { VoiceSampleCard(s) } }
+            samples.forEach { s -> key(s.voice) { VoiceSampleCard(s, playbackSpeed) } }
         }
     }
 }
 
 @Composable
-private fun VoiceSampleCard(s: VoiceSample) {
+private fun VoiceSampleCard(s: VoiceSample, playbackSpeed: Float = 1.0f) {
     val border = when (s) {
         is VoiceSample.Failed -> Color(0xFFEF4444).copy(alpha = 0.5f)
         is VoiceSample.Done -> Color(0xFF2E2E36)
@@ -233,7 +234,11 @@ private fun VoiceSampleCard(s: VoiceSample) {
                         }
                         Text("${s.speech.totalMs} ms total", color = Color.Gray, fontSize = 10.5.sp)
                     }
-                    PlaygroundAudioPlayerCard(audioFile = File(s.audioPath), decodedWav = null)
+                    PlaygroundAudioPlayerCard(
+                        audioFile = File(s.audioPath),
+                        decodedWav = null,
+                        playbackSpeed = playbackSpeed,
+                    )
                 }
 
                 is VoiceSample.Failed -> Text(s.message, color = Color(0xFFFCA5A5), fontSize = 11.sp)

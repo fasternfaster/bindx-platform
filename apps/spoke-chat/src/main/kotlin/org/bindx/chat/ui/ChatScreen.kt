@@ -57,6 +57,7 @@ import org.bindx.chat.ui.statuschrome.rememberSpokeParkingSlots
 import org.bindx.chat.viewmodel.ChatViewModel
 import org.bindx.client.BindXClient
 import org.bindx.core.Modality
+import org.bindx.runtime.common.ui.PlaybackSpeedScaleLabels
 import org.bindx.runtime.common.ui.TtsOptionsDialog
 import org.bindx.runtime.common.ui.TtsRuleOptions
 import org.bindx.runtime.common.ui.html.FullscreenHtmlPreviewHostState
@@ -1386,18 +1387,12 @@ private fun PlaybackSpeedModal(
                     )
                 }
 
-                Row(
+                PlaybackSpeedScaleLabels(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("0.5x", fontSize = 11.sp, color = Color(0xFF777777))
-                    Text(
-                        text = if (capActive) "1x (cap)" else "1x",
-                        fontSize = 11.sp,
-                        color = if (capActive) capAmber.copy(alpha = 0.85f) else Color(0xFF777777),
-                    )
-                    Text("2x", fontSize = 11.sp, color = Color(0xFF777777))
-                }
+                    fontSize = 11.sp,
+                    defaultLabel = if (capActive) "1x (cap)" else "1x",
+                    defaultColor = if (capActive) capAmber.copy(alpha = 0.85f) else Color(0xFF777777),
+                )
 
                 if (aboveCap || (capActive && attemptedAboveCap)) {
                     Spacer(modifier = Modifier.height(8.dp))

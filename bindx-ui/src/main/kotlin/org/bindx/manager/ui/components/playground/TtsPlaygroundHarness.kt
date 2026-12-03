@@ -242,6 +242,9 @@ fun TtsPlaygroundHarness(
                     }
                 }
             })
+            try {
+                tts.setSpeechRate(ttsOptions.speed)
+            } catch (_: Exception) {}
             textChunks.forEachIndexed { index, chunk ->
                 val chunkUttId = "${utteranceId}_$index"
                 val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
@@ -439,8 +442,15 @@ fun TtsPlaygroundHarness(
         TtsOptionsContent(
             options = ttsOptions,
             onOptionsChanged = { updated ->
+                val speedChanged = updated.speed != ttsOptions.speed
                 ttsOptions = updated
                 TtsOptionsPrefs.save(context, selectedModel.id, updated)
+                if (speedChanged) {
+                    liveWav?.setPlaybackSpeed(updated.speed)
+                    try {
+                        platformTts?.setSpeechRate(updated.speed)
+                    } catch (_: Exception) {}
+                }
             },
             availableVoicePrompts = availableVoices,
             isPhononModel = isPhonon || availableVoices.size > 1,
@@ -664,6 +674,7 @@ fun TtsPlaygroundHarness(
                     autoPlay = replayAutomatically && liveWav == null,
                     livePlaying = liveWav != null,
                     onStopLive = { stopLive() },
+                    playbackSpeed = ttsOptions.speed,
                 )
             }
         }
@@ -673,6 +684,11 @@ fun TtsPlaygroundHarness(
         }
 
         // Voice Sampler: same text, several voices, model kept loaded.
-        TtsVoiceSampler(model = selectedModel, bindxClient = bindxClient, text = textToSend)
+        TtsVoiceSampler(
+            model = selectedModel,
+            bindxClient = bindxClient,
+            text = textToSend,
+            playbackSpeed = ttsOptions.speed,
+        )
     }
 }
