@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -331,13 +332,18 @@ fun ModalityFlowGraphic(tags: List<String>, modifier: Modifier = Modifier) {
         shape = RoundedCornerShape(8.dp),
         color = Color.Transparent,
         border = if (multimodal) BorderStroke(1.dp, MultimodalBadgeColor.copy(alpha = 0.6f)) else null,
-        modifier = modifier.semantics {
-            contentDescription = "Inputs ${flow.inputs.joinToString()} to ${flow.modalities.joinToString()} to outputs ${flow.outputs.joinToString()}"
-        },
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics {
+                contentDescription = "Inputs ${flow.inputs.joinToString()} to ${flow.modalities.joinToString()} to outputs ${flow.outputs.joinToString()}"
+            },
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
         ) {
             FlowColumn(flow.inputs.map { it to Color(0xFF90A4AE) })
             FlowArrow()

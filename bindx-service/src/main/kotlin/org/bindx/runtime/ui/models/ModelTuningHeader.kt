@@ -34,11 +34,11 @@ import org.bindx.client.BindXClient
 import org.bindx.runtime.common.ui.AppIconImage
 import org.bindx.runtime.common.ui.CompactSwitch
 
-/** Model name, path, enable switch, and optional rename/delete actions. */
+/** Model name, optional subtitle, enable switch, and optional rename/delete actions. */
 @Composable
 internal fun ModelTuningHeader(
     displayName: String,
-    filePath: String,
+    subtitle: String = "",
     enabled: Boolean,
     onEnabledChange: (Boolean) -> Unit,
     onRename: (() -> Unit)?,
@@ -63,13 +63,15 @@ internal fun ModelTuningHeader(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = filePath,
-                fontSize = 11.sp,
-                color = Color(0xFF9E9E9E),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    fontSize = 11.sp,
+                    color = Color(0xFF9E9E9E),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 

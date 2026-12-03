@@ -61,11 +61,7 @@ internal fun tuningSectionTitle(section: TuningSheetSection): String = when (sec
     TuningSheetSection.HARDWARE -> "Hardware & Memory"
 }
 
-internal fun tuningSectionExpandedByDefault(section: TuningSheetSection): Boolean = when (section) {
-    TuningSheetSection.CORE -> true
-    TuningSheetSection.SAMPLING -> false
-    TuningSheetSection.HARDWARE -> true
-}
+internal fun tuningSectionExpandedByDefault(section: TuningSheetSection): Boolean = false
 
 @Composable
 internal fun TuningSection(

@@ -39,10 +39,10 @@ class TuningSheetSectionsTest {
     }
 
     @Test
-    fun samplingStartsClosedAndTheOtherSectionsStartOpen() {
-        assertTrue(tuningSectionExpandedByDefault(TuningSheetSection.CORE))
+    fun allSectionsStartCollapsedByDefault() {
+        assertFalse(tuningSectionExpandedByDefault(TuningSheetSection.CORE))
         assertFalse(tuningSectionExpandedByDefault(TuningSheetSection.SAMPLING))
-        assertTrue(tuningSectionExpandedByDefault(TuningSheetSection.HARDWARE))
+        assertFalse(tuningSectionExpandedByDefault(TuningSheetSection.HARDWARE))
     }
 
     @Test

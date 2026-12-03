@@ -408,6 +408,7 @@ fun ModelTuningSheet(
     var hardwareExpanded by remember {
         mutableStateOf(tuningSectionExpandedByDefault(TuningSheetSection.HARDWARE))
     }
+    var metadataExpanded by remember(model.modelId) { mutableStateOf(false) }
     var visionResExpanded by remember { mutableStateOf(false) }
 
     val tuningBudget = remember { readTuningMemoryBudget(app) }
@@ -457,8 +458,31 @@ fun ModelTuningSheet(
         null
     }
 
-    val sidecarNames = remember(model.fileUriString, model.hasSidecar) {
-        if (model.hasSidecar) expectedSidecarFileNames(model.fileUriString) else emptyList()
+    val formatLabel = remember(model.fileUriString, model.modality) {
+        detectModelFormat(model.fileUriString, model.modality)
+    }
+    val missingMeta = remember(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString, isCloud) {
+        if (isCloud) emptyList() else missingRequiredMetadata(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString)
+    }
+    val isSidecarRequired = !isCloud && (unclassified || missingMeta.isNotEmpty())
+    val folderSummary by produceState<org.bindx.runtime.storage.ModelFolderSummary?>(
+        initialValue = null,
+        model.modelId,
+        model.fileUriString,
+        model.pairedProjectorUriString,
+        model.pairedDraftModelUriString,
+        model.hasSidecar,
+        isSidecarRequired,
+        socModel,
+    ) {
+        value = withContext(Dispatchers.IO) {
+            org.bindx.runtime.storage.ModelFolderInspector.inspect(
+                context = app,
+                model = model,
+                isSidecarRequired = isSidecarRequired,
+                socModel = socModel,
+            )
+        }
     }
     val filePath = SafModelLoader.formatDisplayPath(model.fileUriString)
 
@@ -511,11 +535,11 @@ fun ModelTuningSheet(
                     }
                     if (protocol.isNotBlank()) "$provider • $protocol" else provider
                 } else {
-                    filePath
+                    ""
                 }
                 ModelTuningHeader(
                     displayName = model.displayName,
-                    filePath = headerSubtitle,
+                    subtitle = headerSubtitle,
                     enabled = isModelEnabled,
                     onEnabledChange = { checked ->
                         isModelEnabled = checked
@@ -606,6 +630,7 @@ fun ModelTuningSheet(
                         if (dynamicModalities.isNotEmpty()) {
                             org.bindx.runtime.ui.components.ModalityFlowGraphic(
                                 tags = dynamicModalities,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                         val optReport = remember(model.fileUriString, model.hasSidecar, model.modality, selectedAccel) {
@@ -625,10 +650,6 @@ fun ModelTuningSheet(
                                 message = compatibility.userMessage,
                             )
                         }
-                        val missingMeta = remember(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString, isCloud) {
-                            if (isCloud) emptyList() else missingRequiredMetadata(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString)
-                        }
-                        val isSidecarRequired = !isCloud && (unclassified || missingMeta.isNotEmpty())
                         if (!isCloud) {
                             ModelClassificationNotice(
                                 unclassified = unclassified,
@@ -682,14 +703,17 @@ fun ModelTuningSheet(
                             modality = model.modality,
                             modalitiesCsv = model.modalitiesCsv,
                             tier = model.tier,
+                            formatLabel = formatLabel,
+                            family = model.family,
                             sizeBytes = model.sizeBytes,
                             filePath = filePath,
-                            hasSidecar = model.hasSidecar,
-                            sidecarNames = sidecarNames,
                             contextWindow = model.contextWindow,
-                            isSidecarRequired = isSidecarRequired,
+                            folderSummary = folderSummary,
                             isCloud = isCloud,
                             providerName = model.providerName,
+                            apiProtocol = model.apiProtocol,
+                            expanded = metadataExpanded,
+                            onExpandedChange = { metadataExpanded = it },
                         )
                         val sections = tuningSheetSections(
                             textLikeSampling = isTextLikeSampling,
