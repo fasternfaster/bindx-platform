@@ -33,7 +33,7 @@ import org.bindx.runtime.common.ui.formatModelListCount
 import org.bindx.runtime.common.ui.matchesNameQuery
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun WebApiSettingsCard(
     app: ModelManagerApp,
@@ -56,6 +56,8 @@ fun WebApiSettingsCard(
 
     // Loading & Discovery state
     var isLoading by remember { mutableStateOf(false) }
+    var isProbingProps by remember { mutableStateOf(false) }
+    var probeProgressText by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
     var discoveredModels by remember { mutableStateOf<List<DiscoveredApiModel>>(emptyList()) }
@@ -67,6 +69,7 @@ fun WebApiSettingsCard(
     var endpointLivenessMap by remember { mutableStateOf<Map<String, EndpointLiveness>>(emptyMap()) }
     var isRefreshingEndpoints by remember { mutableStateOf(false) }
     var selectedErrorEndpoint by remember { mutableStateOf<Pair<WebApiEndpoint, String>?>(null) }
+    var endpointPendingDelete by remember { mutableStateOf<WebApiEndpoint?>(null) }
 
     LaunchedEffect(endpoints, expanded) {
         if (!expanded || endpoints.isEmpty()) return@LaunchedEffect
@@ -227,7 +230,7 @@ fun WebApiSettingsCard(
                                     }
                                     IconButton(
                                         onClick = {
-                                            app.webApiRepo.removeEndpoint(ep.id)
+                                            endpointPendingDelete = ep
                                         },
                                         modifier = Modifier.size(32.dp),
                                     ) {
@@ -318,8 +321,11 @@ fun WebApiSettingsCard(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Load Models Button
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Load Models & Probe Props Buttons
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Button(
                         onClick = {
                             errorMessage = null
@@ -359,13 +365,73 @@ fun WebApiSettingsCard(
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00B0FF)),
-                        enabled = !isLoading && baseUrl.isNotBlank(),
+                        enabled = !isLoading && !isProbingProps && baseUrl.isNotBlank(),
                     ) {
                         if (isLoading) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(8.dp))
                         }
                         Text("Load models")
+                    }
+
+                    if (selectedProtocol == ApiProtocol.OPENAI_CHAT || selectedProtocol == ApiProtocol.OPENAI_RESPONSES) {
+                        val registeredTargetIds = editingEndpointId?.let { editId ->
+                            registeredModels.filter { it.endpointId == editId }.map { it.modelId }
+                        }.orEmpty()
+                        val targetModelIds = if (registeredTargetIds.isNotEmpty()) {
+                            registeredTargetIds
+                        } else {
+                            discoveredModels.map { it.id }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                errorMessage = null
+                                successMessage = null
+                                isProbingProps = true
+                                probeProgressText = null
+                                val currentEditId = editingEndpointId
+                                scope.launch {
+                                    val res = fetcher.probeModelsProps(
+                                        baseUrl = baseUrl,
+                                        apiKey = apiKey.takeIf { it.isNotBlank() },
+                                        modelIds = targetModelIds,
+                                    ) { done, total, _ ->
+                                        probeProgressText = "Probing ${done + 1}/$total"
+                                    }
+                                    isProbingProps = false
+                                    probeProgressText = null
+                                    if (!res.isLlamaServer) {
+                                        errorMessage = res.error ?: "Endpoint does not expose /props."
+                                    } else {
+                                        if (res.templatesById.isNotEmpty()) {
+                                            discoveredModels = discoveredModels.map { m ->
+                                                val tmpl = res.templatesById[m.id] ?: return@map m
+                                                m.copy(extraMetadata = m.extraMetadata + ("chat_template" to tmpl))
+                                            }
+                                            if (currentEditId != null) {
+                                                var anySaved = false
+                                                res.templatesById.forEach { (id, tmpl) ->
+                                                    if (app.webApiRepo.updateModelExtraMetadata(currentEditId, id, mapOf("chat_template" to tmpl))) {
+                                                        anySaved = true
+                                                    }
+                                                }
+                                                if (anySaved) {
+                                                    app.livenessChecker.notifyCloudModelsChanged()
+                                                }
+                                            }
+                                        }
+                                        successMessage = "Probed ${res.probedCount} models (${res.templatesById.size} templates found)."
+                                    }
+                                }
+                            },
+                            enabled = !isLoading && !isProbingProps && baseUrl.isNotBlank() && targetModelIds.isNotEmpty(),
+                        ) {
+                            if (isProbingProps) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color(0xFF00B0FF), strokeWidth = 2.dp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+                            Text(probeProgressText ?: "Probe props")
+                        }
                     }
 
                     if (editingEndpointId != null) {
@@ -385,12 +451,15 @@ fun WebApiSettingsCard(
                                 successMessage = "Saved endpoint."
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
-                            enabled = !isLoading && baseUrl.isNotBlank(),
+                            enabled = !isLoading && !isProbingProps && baseUrl.isNotBlank(),
                         ) {
                             Text("Save", fontWeight = FontWeight.SemiBold)
                         }
 
-                        OutlinedButton(onClick = { resetForm() }) {
+                        OutlinedButton(
+                            onClick = { resetForm() },
+                            enabled = !isProbingProps,
+                        ) {
                             Text("Cancel")
                         }
                     }
@@ -657,6 +726,45 @@ fun WebApiSettingsCard(
             title = "${ep.name} Disconnected",
             infoText = "Failed to communicate with ${ep.baseUrl}:\n\n$err\n\nPlease verify that your server is running and accessible.",
             onDismiss = { selectedErrorEndpoint = null },
+        )
+    }
+
+    endpointPendingDelete?.let { ep ->
+        val count = registeredModels.count { it.endpointId == ep.id }
+        val modelWord = if (count == 1) "model" else "models"
+        AlertDialog(
+            onDismissRequest = { endpointPendingDelete = null },
+            title = {
+                Text("Delete Endpoint?", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+            },
+            text = {
+                Text(
+                    "Remove \"${ep.name}\" and its $count registered $modelWord? Its saved API key will also be deleted.",
+                    color = Color(0xFFCCCCCC),
+                    fontSize = 13.sp,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        app.webApiRepo.removeEndpoint(ep.id)
+                        app.livenessChecker.notifyCloudModelsChanged()
+                        if (editingEndpointId == ep.id) {
+                            resetForm()
+                        }
+                        endpointPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252), contentColor = Color.White),
+                ) {
+                    Text("Delete", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { endpointPendingDelete = null }) {
+                    Text("Cancel", color = Color(0xFFAAAAAA))
+                }
+            },
+            containerColor = Color(0xFF222222),
         )
     }
 }

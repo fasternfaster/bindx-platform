@@ -181,6 +181,33 @@ internal class TextInferencePath(
             try {
                 app.workerResidency.markWebApi(modelId, modality)
             } catch (_: Exception) {}
+            if (
+                selectedModel.canThink == null &&
+                (selectedModel.apiProtocol.equals("OPENAI_CHAT", ignoreCase = true) ||
+                    selectedModel.apiProtocol.equals("OPENAI_RESPONSES", ignoreCase = true))
+            ) {
+                val bridge = cloudBridge ?: app.cloudGatewayBridge
+                runCatching {
+                    app.appScope.launch(Dispatchers.IO) {
+                        val noopCallback = object : IInferenceCallback.Stub() {
+                            override fun onRoutingDecided(r: String?) {}
+                            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
+                            override fun onPrefill(promptTokens: Int, elapsedMs: Long) {}
+                            override fun onComplete(stats: InferenceStats) {}
+                            override fun onError(errorCode: Int, errorMessage: String?) {}
+                            override fun onConsentRequired(consentIntent: android.content.Intent) {}
+                            override fun onParamsAcknowledged(ack: InferenceAck?) {}
+                            override fun onDiffusionProgress(progress: DiffusionProgress?) {}
+                            override fun onDiffusionPreview(preview: DiffusionPreview?) {}
+                            override fun onImageGenerated(image: GeneratedImage?) {}
+                            override fun onContextTokens(count: Int) {}
+                            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+                            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
+                        }
+                        runCatching { bridge.loadModel(request.requestId, modelId, modality, null, noopCallback)?.close() }
+                    }
+                }
+            }
             val detail = InferenceStatusDetail.encode(
                 modality = modality,
                 modelId = modelId,

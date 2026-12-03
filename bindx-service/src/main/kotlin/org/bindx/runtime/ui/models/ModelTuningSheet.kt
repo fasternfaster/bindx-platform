@@ -103,11 +103,14 @@ fun ModelTuningSheet(
 ) {
     val context = LocalContext.current
     val isCloud = model.isCloud || model.fileUriString.startsWith("webapi://")
-    val canThink by produceState<Boolean?>(initialValue = null, model.modelId, model.fileUriString, isCloud) {
+    val detectedCanThink by produceState<Boolean?>(initialValue = null, model.modelId, model.fileUriString, isCloud) {
         value = withContext(Dispatchers.IO) {
             org.bindx.runtime.storage.localModelCanThink(context, model)
         }
     }
+    var hasProbedCanThink by remember(model.modelId) { mutableStateOf(false) }
+    var probedCanThink by remember(model.modelId) { mutableStateOf<Boolean?>(null) }
+    val canThink: Boolean? = if (hasProbedCanThink) probedCanThink else detectedCanThink
     val detectedCanCallTools by produceState<Boolean?>(initialValue = null, model.modelId, model.fileUriString, isCloud) {
         value = withContext(Dispatchers.IO) {
             org.bindx.runtime.storage.detectedLocalModelCanCallTools(context, model)
@@ -660,6 +663,11 @@ fun ModelTuningSheet(
                                 tts = apiTts,
                                 onTtsChange = { apiTts = it },
                                 app = app,
+                                canThink = canThink,
+                                onCanThinkProbed = {
+                                    hasProbedCanThink = true
+                                    probedCanThink = it
+                                },
                             )
                         } else {
                             ModelModalityField(

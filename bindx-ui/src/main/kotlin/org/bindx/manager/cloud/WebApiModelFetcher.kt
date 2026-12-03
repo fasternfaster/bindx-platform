@@ -23,6 +23,19 @@ class WebApiModelFetcher(
         data class Error(val message: String) : FetchResult()
     }
 
+    data class PropsProbeResult(
+        val isLlamaServer: Boolean,
+        val chatTemplate: String?,
+        val error: String? = null,
+    )
+
+    data class BulkPropsProbeResult(
+        val isLlamaServer: Boolean,
+        val templatesById: Map<String, String>,
+        val probedCount: Int,
+        val error: String? = null,
+    )
+
     suspend fun fetchModels(
         baseUrl: String,
         modelsPath: String,
@@ -71,12 +84,7 @@ class WebApiModelFetcher(
             if (models.isEmpty()) {
                 FetchResult.Error("No chat models discovered at $fullUrl")
             } else {
-                val enriched = if (protocol == ApiProtocol.OPENAI_CHAT || protocol == ApiProtocol.OPENAI_RESPONSES) {
-                    enrichWithLlamaServerProps(cleanBase, apiKey, models)
-                } else {
-                    models
-                }
-                FetchResult.Success(enriched)
+                FetchResult.Success(models)
             }
         } catch (e: SecurityException) {
             FetchResult.Error("Security policy violation: ${e.message}")
@@ -85,61 +93,155 @@ class WebApiModelFetcher(
         }
     }
 
-    /**
-     * Best-effort query to llama-server `/props` (and `/props?model=...` in router mode) to obtain
-     * the authoritative Jinja `chat_template`. Silently no-ops on non-llama-server endpoints.
-     */
-    private fun enrichWithLlamaServerProps(
-        cleanBase: String,
-        apiKey: String?,
-        models: List<DiscoveredApiModel>,
-    ): List<DiscoveredApiModel> {
-        val propsClient = client.newBuilder()
-            .connectTimeout(3, TimeUnit.SECONDS)
-            .readTimeout(3, TimeUnit.SECONDS)
-            .build()
+    private fun looksLikeLlamaServerProps(obj: JSONObject): Boolean =
+        obj.has("chat_template") ||
+            obj.has("role") ||
+            obj.has("build_info") ||
+            obj.has("default_generation_settings")
 
-        fun fetchPropsJson(url: String): JSONObject? = try {
-            val req = Request.Builder().url(url).get().apply {
-                if (!apiKey.isNullOrBlank()) addHeader("Authorization", "Bearer $apiKey")
-            }.build()
-            propsClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val body = resp.body?.string() ?: return null
-                JSONObject(body)
-            }
-        } catch (_: Exception) {
-            null
+    private fun fetchPropsJson(propsClient: OkHttpClient, url: String, apiKey: String?): JSONObject? = try {
+        val req = Request.Builder().url(url).get().apply {
+            if (!apiKey.isNullOrBlank()) addHeader("Authorization", "Bearer $apiKey")
+        }.build()
+        propsClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val body = resp.body?.string() ?: return null
+            JSONObject(body)
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Explicit or lazy query to llama-server `/props` (and `/props?model=...` in router mode)
+     * for a single model to obtain its Jinja `chat_template`.
+     */
+    suspend fun probeModelProps(
+        baseUrl: String,
+        apiKey: String?,
+        modelId: String,
+    ): PropsProbeResult = withContext(Dispatchers.IO) {
+        val validation = EndpointSecurityValidator.validateBaseUrl(baseUrl)
+        if (validation is EndpointSecurityValidator.ValidationResult.Invalid) {
+            return@withContext PropsProbeResult(
+                isLlamaServer = false,
+                chatTemplate = null,
+                error = validation.reason,
+            )
         }
 
-        val propsBase = if (cleanBase.endsWith("/v1")) cleanBase.removeSuffix("/v1") else cleanBase
-        val rootProps = fetchPropsJson("$propsBase/props") ?: return models
+        val propsBase = baseUrl.trim().removeSuffix("/").removeSuffix("/v1")
+        val shortClient = client.newBuilder()
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+
+        val rootProps = fetchPropsJson(shortClient, "$propsBase/props", apiKey)
+        if (rootProps == null || !looksLikeLlamaServerProps(rootProps)) {
+            return@withContext PropsProbeResult(
+                isLlamaServer = false,
+                chatTemplate = null,
+                error = "Endpoint does not expose llama-server /props",
+            )
+        }
+
+        val role = rootProps.optString("role", "")
         val rootTemplate = rootProps.optString("chat_template", "").takeIf { it.isNotBlank() }
         val rootAlias = rootProps.optString("model_alias", "")
 
+        if (role != "router" && rootTemplate != null && (rootAlias.isBlank() || rootAlias == modelId)) {
+            return@withContext PropsProbeResult(isLlamaServer = true, chatTemplate = rootTemplate)
+        }
+
+        val loadClient = client.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+        val encoded = URLEncoder.encode(modelId, "UTF-8")
+        val modelProps = fetchPropsJson(loadClient, "$propsBase/props?model=$encoded", apiKey)
+        val tmpl = modelProps?.optString("chat_template", "")?.takeIf { it.isNotBlank() }
+        PropsProbeResult(
+            isLlamaServer = true,
+            chatTemplate = tmpl,
+            error = if (tmpl == null) "No chat_template returned for $modelId" else null,
+        )
+    }
+
+    /**
+     * Explicit bulk query to llama-server `/props` (and `/props?model=...` in router mode)
+     * across [modelIds]. Never called automatically during model discovery.
+     */
+    suspend fun probeModelsProps(
+        baseUrl: String,
+        apiKey: String?,
+        modelIds: List<String>,
+        onProgress: ((completed: Int, total: Int, currentModelId: String) -> Unit)? = null,
+    ): BulkPropsProbeResult = withContext(Dispatchers.IO) {
+        val validation = EndpointSecurityValidator.validateBaseUrl(baseUrl)
+        if (validation is EndpointSecurityValidator.ValidationResult.Invalid) {
+            return@withContext BulkPropsProbeResult(
+                isLlamaServer = false,
+                templatesById = emptyMap(),
+                probedCount = 0,
+                error = validation.reason,
+            )
+        }
+
+        val propsBase = baseUrl.trim().removeSuffix("/").removeSuffix("/v1")
+        val shortClient = client.newBuilder()
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+
+        val rootProps = fetchPropsJson(shortClient, "$propsBase/props", apiKey)
+        if (rootProps == null || !looksLikeLlamaServerProps(rootProps)) {
+            return@withContext BulkPropsProbeResult(
+                isLlamaServer = false,
+                templatesById = emptyMap(),
+                probedCount = 0,
+                error = "Endpoint does not expose llama-server /props",
+            )
+        }
+
+        val role = rootProps.optString("role", "")
+        val rootTemplate = rootProps.optString("chat_template", "").takeIf { it.isNotBlank() }
+        val rootAlias = rootProps.optString("model_alias", "")
         val templatesById = mutableMapOf<String, String>()
-        if (rootTemplate != null) {
-            if (models.size == 1) {
-                templatesById[models[0].id] = rootTemplate
-            } else if (rootAlias.isNotBlank()) {
-                models.firstOrNull { it.id == rootAlias }?.let { templatesById[it.id] = rootTemplate }
+
+        if (role != "router") {
+            if (rootTemplate != null) {
+                if (modelIds.size == 1) {
+                    templatesById[modelIds[0]] = rootTemplate
+                } else if (rootAlias.isNotBlank()) {
+                    modelIds.firstOrNull { it == rootAlias }?.let { templatesById[it] = rootTemplate }
+                }
+            }
+            return@withContext BulkPropsProbeResult(
+                isLlamaServer = true,
+                templatesById = templatesById,
+                probedCount = modelIds.size,
+            )
+        }
+
+        val loadClient = client.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+
+        modelIds.forEachIndexed { index, id ->
+            onProgress?.invoke(index, modelIds.size, id)
+            val encoded = URLEncoder.encode(id, "UTF-8")
+            val modelProps = fetchPropsJson(loadClient, "$propsBase/props?model=$encoded", apiKey)
+            val tmpl = modelProps?.optString("chat_template", "")?.takeIf { it.isNotBlank() }
+            if (tmpl != null) {
+                templatesById[id] = tmpl
             }
         }
 
-        if (models.size > 1) {
-            for (m in models.take(16)) {
-                if (templatesById.containsKey(m.id)) continue
-                val encoded = URLEncoder.encode(m.id, "UTF-8")
-                val modelProps = fetchPropsJson("$propsBase/props?model=$encoded") ?: continue
-                val tmpl = modelProps.optString("chat_template", "").takeIf { it.isNotBlank() } ?: continue
-                templatesById[m.id] = tmpl
-            }
-        }
-
-        if (templatesById.isEmpty()) return models
-        return models.map { m ->
-            val tmpl = templatesById[m.id] ?: return@map m
-            m.copy(extraMetadata = m.extraMetadata + ("chat_template" to tmpl))
-        }
+        BulkPropsProbeResult(
+            isLlamaServer = true,
+            templatesById = templatesById,
+            probedCount = modelIds.size,
+        )
     }
 }

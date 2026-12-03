@@ -90,10 +90,48 @@ class WebApiRepository(
 
     fun addModelsForEndpoint(endpointId: String, newModels: List<RegisteredApiModel>) {
         val current = _registeredModels.value.toMutableList()
+        val existingTemplates = current
+            .filter { it.endpointId == endpointId }
+            .mapNotNull { m ->
+                m.extraMetadata["chat_template"]?.takeIf { it.isNotBlank() }?.let { m.modelId to it }
+            }
+            .toMap()
         // Remove prior models for this endpoint that are being replaced/refreshed
         current.removeAll { it.endpointId == endpointId && newModels.any { m -> m.modelId == it.modelId } }
-        current.addAll(newModels)
+        val merged = newModels.map { m ->
+            val existingTmpl = existingTemplates[m.modelId]
+            if (m.extraMetadata["chat_template"].isNullOrBlank() && existingTmpl != null) {
+                m.copy(extraMetadata = m.extraMetadata + ("chat_template" to existingTmpl))
+            } else {
+                m
+            }
+        }
+        current.addAll(merged)
         saveRegisteredModels(current)
+    }
+
+    fun updateModelExtraMetadata(
+        endpointId: String,
+        modelId: String,
+        updates: Map<String, String>,
+    ): Boolean {
+        if (updates.isEmpty()) return false
+        var changed = false
+        val next = _registeredModels.value.map { model ->
+            if (model.endpointId == endpointId && model.modelId.equals(modelId, ignoreCase = true)) {
+                val merged = model.extraMetadata + updates
+                if (merged == model.extraMetadata) {
+                    model
+                } else {
+                    changed = true
+                    model.copy(extraMetadata = merged)
+                }
+            } else {
+                model
+            }
+        }
+        if (changed) saveRegisteredModels(next)
+        return changed
     }
 
     fun removeModel(endpointId: String, modelId: String) {

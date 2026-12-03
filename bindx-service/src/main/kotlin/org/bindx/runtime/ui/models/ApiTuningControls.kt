@@ -45,9 +45,11 @@ import androidx.compose.ui.unit.sp
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.bindx.core.AudioMemoryHelper
 import org.bindx.core.DiffusionPreview
 import org.bindx.core.DiffusionProgress
@@ -86,6 +88,8 @@ internal fun ApiCapabilitiesSection(
     tts: Boolean = false,
     onTtsChange: ((Boolean) -> Unit)? = null,
     app: BindXApplication? = null,
+    canThink: Boolean? = null,
+    onCanThinkProbed: ((Boolean?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -145,6 +149,9 @@ internal fun ApiCapabilitiesSection(
         mutableStateOf(ApiModelOverrides.getProbeError(context, model.modelId, "TTS"))
     }
     var isProbingTts by remember { mutableStateOf(false) }
+
+    var isProbingProps by remember(model.modelId) { mutableStateOf(false) }
+    var probePropsError by remember(model.modelId) { mutableStateOf<String?>(null) }
 
     val detectedSourceLabel = when (model.modalitySource) {
         "API_SCHEMA" -> "Tier 1: Upstream API Schema"
@@ -589,10 +596,133 @@ internal fun ApiCapabilitiesSection(
                                 }
                             }
                         }
+
+                        if (
+                            model.apiProtocol.equals("OPENAI_CHAT", ignoreCase = true) ||
+                            model.apiProtocol.equals("OPENAI_RESPONSES", ignoreCase = true)
+                        ) {
+                            val propsStatusText = when (canThink) {
+                                true -> "Thinking supported"
+                                false -> "No thinking"
+                                null -> "Not probed"
+                            }
+                            val propsStatusColor = when (canThink) {
+                                true -> Color(0xFF81C784)
+                                false -> Color(0xFF94A3B8)
+                                null -> Color(0xFFFFB74D)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Server Props (Thinking)", color = Color.White, fontSize = 12.sp)
+                                    Text(propsStatusText, color = propsStatusColor, fontSize = 11.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        if (isProbingProps || app == null) return@OutlinedButton
+                                        isProbingProps = true
+                                        probePropsError = null
+                                        coroutineScope.launch {
+                                            val (ok, err) = probePropsEndpoint(app, model)
+                                            if (ok) {
+                                                app.invalidateModelIndex()
+                                                val updated = app.syncIndexedModels(force = true)
+                                                    .firstOrNull { it.modelId == model.modelId }
+                                                onCanThinkProbed?.invoke(updated?.canThink)
+                                                probePropsError = null
+                                            } else {
+                                                probePropsError = err
+                                            }
+                                            isProbingProps = false
+                                        }
+                                    },
+                                    enabled = !isProbingProps && app != null,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(28.dp),
+                                    border = BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.5f)),
+                                ) {
+                                    if (isProbingProps) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(12.dp),
+                                            color = Color(0xFF80D8FF),
+                                            strokeWidth = 1.5.dp,
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
+                                    Text(
+                                        if (canThink != null) "Re-probe" else "Probe",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF80D8FF),
+                                    )
+                                }
+                            }
+                            if (probePropsError != null) {
+                                Text(
+                                    text = "Probe error: $probePropsError",
+                                    fontSize = 10.sp,
+                                    color = Color(0xFFEF5350),
+                                    modifier = Modifier.padding(start = 4.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+suspend fun probePropsEndpoint(
+    app: BindXApplication?,
+    model: LocalModelEntity,
+): Pair<Boolean, String?> = withContext(Dispatchers.IO) {
+    if (app == null) return@withContext false to "Application unavailable"
+    try {
+        val result = CompletableDeferred<Pair<Boolean, String?>>()
+        val callback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String?) {}
+            override fun onComplete(stats: InferenceStats?) {
+                val reason = stats?.finishReason.orEmpty()
+                if (reason == "PROPS_NO_TEMPLATE") {
+                    result.complete(false to "Server returned no chat_template")
+                } else {
+                    result.complete(true to null)
+                }
+            }
+            override fun onError(code: Int, message: String?) {
+                result.complete(false to (message ?: "Error $code"))
+            }
+            override fun onStatusUpdate(status: Int, detail: String?, elapsed: Long) {}
+            override fun onPrefill(promptTokens: Int, elapsed: Long) {}
+            override fun onConsentRequired(consentIntent: android.content.Intent?) {}
+            override fun onParamsAcknowledged(ack: InferenceAck?) {}
+            override fun onDiffusionProgress(progress: DiffusionProgress?) {}
+            override fun onDiffusionPreview(preview: DiffusionPreview?) {}
+            override fun onImageGenerated(image: GeneratedImage?) {}
+            override fun onContextTokens(count: Int) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
+        }
+
+        val pfd = app.cloudGatewayBridge.loadModel(
+            requestId = "probe-props-" + UUID.randomUUID().toString(),
+            modelId = model.modelId,
+            modality = "PROPS_PROBE",
+            voice = null,
+            callback = callback,
+        )
+        runCatching { pfd?.close() }
+        if (pfd == null) {
+            return@withContext false to "Cloud gateway service unavailable"
+        }
+
+        withTimeoutOrNull(65_000L) { result.await() }
+            ?: (false to "Props probe timed out after 65s")
+    } catch (e: Exception) {
+        false to (e.message ?: "Props probe error")
     }
 }
 

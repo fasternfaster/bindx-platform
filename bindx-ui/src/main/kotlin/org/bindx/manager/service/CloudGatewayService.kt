@@ -31,7 +31,10 @@ import org.bindx.manager.cloud.CloudStreamer
 import org.bindx.manager.cloud.EndpointLiveness
 import org.bindx.manager.cloud.EndpointLivenessChecker
 import org.bindx.manager.cloud.KeyStoreVault
+import org.bindx.manager.cloud.RegisteredApiModel
 import org.bindx.manager.cloud.WebApiAudioStream
+import org.bindx.manager.cloud.WebApiEndpoint
+import org.bindx.manager.cloud.WebApiModelFetcher
 import org.bindx.manager.cloud.WebApiRepository
 import org.bindx.manager.cloud.WebApiTools
 import org.json.JSONArray
@@ -46,8 +49,15 @@ class CloudGatewayService : Service() {
             .build()
     }
 
+    companion object {
+        const val PROPS_PROBE_MODALITY = "PROPS_PROBE"
+    }
+
     private val vault by lazy { KeyStoreVault(this) }
     private val streamer by lazy { CloudStreamer(httpClient, vault) }
+    private val modelFetcher by lazy { WebApiModelFetcher() }
+    private val nonLlamaEndpoints = ConcurrentHashMap<String, Boolean>()
+    private val inFlightPropsProbes = ConcurrentHashMap<String, Boolean>()
     val livenessChecker by lazy {
         val app = applicationContext as? ModelManagerApp
         app?.livenessChecker ?: run {
@@ -83,6 +93,90 @@ class CloudGatewayService : Service() {
             rest.forEach { ep ->
                 launch { runCatching { livenessChecker.getOrCheckLiveness(ep, force = force) } }
             }
+        }
+    }
+
+    private fun resolveModelAndEndpoint(
+        repo: WebApiRepository?,
+        requestedModelId: String,
+    ): Pair<RegisteredApiModel?, WebApiEndpoint?> {
+        val providerModelId = org.bindx.runtime.common.WebApiModelIds.providerModelId(requestedModelId)
+        val endpointHint = org.bindx.runtime.common.WebApiModelIds.endpointId(requestedModelId)
+
+        val registeredModel = repo?.registeredModels?.value?.let { models ->
+            val hinted = if (endpointHint == null) models else models.filter { it.endpointId == endpointHint }
+            hinted.find { it.modelId.equals(providerModelId, ignoreCase = true) }
+                ?: hinted.find { it.displayName.equals(providerModelId, ignoreCase = true) }
+                ?: if (endpointHint != null) {
+                    null
+                } else {
+                    models.find { m ->
+                        m.modelId.equals(providerModelId, ignoreCase = true) ||
+                            m.displayName.equals(providerModelId, ignoreCase = true) ||
+                            providerModelId.contains(m.modelId, ignoreCase = true) ||
+                            m.modelId.contains(providerModelId, ignoreCase = true)
+                    }
+                }
+        }
+
+        val endpoint = registeredModel?.let { m ->
+            repo.endpoints.value.find { it.id == m.endpointId }
+        } ?: repo?.endpoints?.value?.find { ep ->
+            ep.name.equals(requestedModelId, ignoreCase = true) ||
+                ep.id.equals(requestedModelId, ignoreCase = true) ||
+                requestedModelId.startsWith(ep.name, ignoreCase = true)
+        } ?: repo?.endpoints?.value?.firstOrNull()
+
+        return registeredModel to endpoint
+    }
+
+    private suspend fun probeAndPersistModelProps(
+        app: ModelManagerApp,
+        endpoint: WebApiEndpoint,
+        model: RegisteredApiModel,
+        force: Boolean,
+    ): WebApiModelFetcher.PropsProbeResult {
+        if (!force) {
+            if (endpoint.protocol != ApiProtocol.OPENAI_CHAT && endpoint.protocol != ApiProtocol.OPENAI_RESPONSES) {
+                return WebApiModelFetcher.PropsProbeResult(isLlamaServer = false, chatTemplate = null)
+            }
+            val cached = model.extraMetadata["chat_template"]
+            if (!cached.isNullOrBlank()) {
+                return WebApiModelFetcher.PropsProbeResult(isLlamaServer = true, chatTemplate = cached)
+            }
+            if (nonLlamaEndpoints[endpoint.id] == true) {
+                return WebApiModelFetcher.PropsProbeResult(isLlamaServer = false, chatTemplate = null)
+            }
+        }
+
+        val key = "${endpoint.id}|${model.modelId}"
+        if (inFlightPropsProbes.putIfAbsent(key, true) != null) {
+            return WebApiModelFetcher.PropsProbeResult(isLlamaServer = true, chatTemplate = model.extraMetadata["chat_template"])
+        }
+        return try {
+            val res = modelFetcher.probeModelProps(
+                baseUrl = endpoint.baseUrl,
+                apiKey = app.webApiRepo.getEndpointApiKey(endpoint.id),
+                modelId = model.modelId,
+            )
+            if (!res.isLlamaServer) {
+                nonLlamaEndpoints[endpoint.id] = true
+            } else {
+                nonLlamaEndpoints.remove(endpoint.id)
+            }
+            if (!res.chatTemplate.isNullOrBlank()) {
+                val changed = app.webApiRepo.updateModelExtraMetadata(
+                    endpointId = endpoint.id,
+                    modelId = model.modelId,
+                    updates = mapOf("chat_template" to res.chatTemplate),
+                )
+                if (changed) {
+                    app.livenessChecker.notifyCloudModelsChanged()
+                }
+            }
+            res
+        } finally {
+            inFlightPropsProbes.remove(key)
         }
     }
 
@@ -231,32 +325,7 @@ class CloudGatewayService : Service() {
                 val app = applicationContext as? ModelManagerApp
                 val repo = app?.webApiRepo
                 val requestedModelId = request.preferredModelId?.takeIf { it.isNotBlank() } ?: ""
-                val providerModelId = org.bindx.runtime.common.WebApiModelIds.providerModelId(requestedModelId)
-                val endpointHint = org.bindx.runtime.common.WebApiModelIds.endpointId(requestedModelId)
-
-                val registeredModel = repo?.registeredModels?.value?.let { models ->
-                    val hinted = if (endpointHint == null) models else models.filter { it.endpointId == endpointHint }
-                    hinted.find { it.modelId.equals(providerModelId, ignoreCase = true) }
-                        ?: hinted.find { it.displayName.equals(providerModelId, ignoreCase = true) }
-                        ?: if (endpointHint != null) {
-                            null
-                        } else {
-                            models.find { m ->
-                                m.modelId.equals(providerModelId, ignoreCase = true) ||
-                                    m.displayName.equals(providerModelId, ignoreCase = true) ||
-                                    providerModelId.contains(m.modelId, ignoreCase = true) ||
-                                    m.modelId.contains(providerModelId, ignoreCase = true)
-                            }
-                        }
-                }
-
-                val endpoint = registeredModel?.let { m ->
-                    repo.endpoints.value.find { it.id == m.endpointId }
-                } ?: repo?.endpoints?.value?.find { ep ->
-                    ep.name.equals(requestedModelId, ignoreCase = true) ||
-                        ep.id.equals(requestedModelId, ignoreCase = true) ||
-                        requestedModelId.startsWith(ep.name, ignoreCase = true)
-                } ?: repo?.endpoints?.value?.firstOrNull()
+                val (registeredModel, endpoint) = resolveModelAndEndpoint(repo, requestedModelId)
 
                 val routeName = endpoint?.name ?: registeredModel?.author ?: "Cloud Gateway"
                 callback.onRoutingDecided("☁️ $routeName (${registeredModel?.displayName ?: requestedModelId})")
@@ -319,10 +388,42 @@ class CloudGatewayService : Service() {
                 val images = extractFrameImages(request.frameMemories)
                 val audios = extractAudioClips(request.audioMemories)
 
+                val streamCallback = if (
+                    app != null &&
+                    endpoint != null &&
+                    registeredModel != null &&
+                    registeredModel.extraMetadata["chat_template"].isNullOrBlank() &&
+                    (protocol == ApiProtocol.OPENAI_CHAT || protocol == ApiProtocol.OPENAI_RESPONSES)
+                ) {
+                    object : IInferenceCallback.Stub() {
+                        override fun onRoutingDecided(r: String?) = callback.onRoutingDecided(r)
+                        override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) =
+                            callback.onStatusUpdate(statusCode, detailMessage, elapsedMillis)
+                        override fun onPrefill(promptTokens: Int, elapsedMs: Long) = callback.onPrefill(promptTokens, elapsedMs)
+                        override fun onComplete(stats: InferenceStats) {
+                            callback.onComplete(stats)
+                            serviceScope.launch(Dispatchers.IO) {
+                                probeAndPersistModelProps(app, endpoint, registeredModel, force = false)
+                            }
+                        }
+                        override fun onError(errorCode: Int, errorMessage: String?) = callback.onError(errorCode, errorMessage)
+                        override fun onConsentRequired(consentIntent: Intent) = callback.onConsentRequired(consentIntent)
+                        override fun onParamsAcknowledged(ack: org.bindx.core.InferenceAck?) = callback.onParamsAcknowledged(ack)
+                        override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) = callback.onDiffusionProgress(progress)
+                        override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) = callback.onDiffusionPreview(preview)
+                        override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) = callback.onImageGenerated(image)
+                        override fun onContextTokens(count: Int) = callback.onContextTokens(count)
+                        override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) = callback.onAudioChunk(pcm, sampleRate)
+                        override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) = callback.onModelAssigned(assigned)
+                    }
+                } else {
+                    callback
+                }
+
                 streamer.streamInference(
                     prompt = request.prompt,
                     systemPrompt = request.systemPrompt,
-                    callback = callback,
+                    callback = streamCallback,
                     writePipe = writePipe,
                     protocol = protocol,
                     baseUrl = baseUrl,
@@ -370,6 +471,36 @@ class CloudGatewayService : Service() {
                 voice: String?,
                 callback: IInferenceCallback,
             ): ParcelFileDescriptor {
+                val pipe = TokenPipeHelper.createPipe()
+                try {
+                    pipe[1].close()
+                } catch (_: Exception) {}
+
+                val app = applicationContext as? ModelManagerApp
+                if (modality == PROPS_PROBE_MODALITY) {
+                    serviceScope.launch(Dispatchers.IO) {
+                        val (registeredModel, endpoint) = resolveModelAndEndpoint(app?.webApiRepo, modelId)
+                        if (app == null || registeredModel == null || endpoint == null) {
+                            runCatching { callback.onError(BindXError.ERROR_BAD_REQUEST, "Model or endpoint not found") }
+                            return@launch
+                        }
+                        val res = probeAndPersistModelProps(app, endpoint, registeredModel, force = true)
+                        if (!res.isLlamaServer) {
+                            runCatching {
+                                callback.onError(BindXError.ERROR_INTERNAL, res.error ?: "Endpoint does not expose /props")
+                            }
+                        } else {
+                            val reason = if (!res.chatTemplate.isNullOrBlank()) {
+                                "PROPS_TEMPLATE_FOUND"
+                            } else {
+                                "PROPS_NO_TEMPLATE"
+                            }
+                            runCatching { callback.onComplete(InferenceStats(reason, 0, 0, 0)) }
+                        }
+                    }
+                    return pipe[0]
+                }
+
                 val detail = InferenceStatusDetail.encode(
                     modality = modality.ifBlank { "TEXT_LLM" },
                     modelId = modelId,
@@ -380,10 +511,15 @@ class CloudGatewayService : Service() {
                     callback.onStatusUpdate(InferenceStatus.IDLE, detail, 0L)
                     callback.onComplete(InferenceStats("STOP", 0, 0, 0))
                 } catch (_: Exception) {}
-                val pipe = TokenPipeHelper.createPipe()
-                try {
-                    pipe[1].close()
-                } catch (_: Exception) {}
+
+                if (app != null) {
+                    serviceScope.launch(Dispatchers.IO) {
+                        val (registeredModel, endpoint) = resolveModelAndEndpoint(app.webApiRepo, modelId)
+                        if (registeredModel != null && endpoint != null) {
+                            probeAndPersistModelProps(app, endpoint, registeredModel, force = false)
+                        }
+                    }
+                }
                 return pipe[0]
             }
 
