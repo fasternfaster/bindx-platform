@@ -3,6 +3,7 @@ package org.bindx.runtime.storage
 import org.bindx.core.Modality
 import org.bindx.runtime.ui.models.formatBytesCompact
 import org.bindx.runtime.ui.models.formatContextCompact
+import org.bindx.runtime.ui.models.humanizeEngineName
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -260,7 +261,87 @@ class ModelFolderInspectorTest {
     }
 
     @Test
+    fun `phonon default_voice resolves from nested path and is optional when voice pack exists`() {
+        val manifest = JSONObject(
+            """
+            {
+              "manifest_version": 1,
+              "engine": "PHONON_ONNX",
+              "voices_dir": "voices",
+              "entry_points": {
+                "flow_lm": "flow_lm.onnx",
+                "mimi_decoder": "mimi_decoder.onnx",
+                "tokenizer": "tokenizer.json",
+                "default_voice": "voices/default-voice.safetensors"
+              }
+            }
+            """.trimIndent(),
+        )
+        val present = ModelFolderInspector.classifyFolder(
+            modelFileName = null,
+            modelSizeBytes = 250_000_000L,
+            modality = Modality.TTS,
+            hasSidecar = true,
+            isSidecarRequired = false,
+            pairedProjectorFileName = null,
+            pairedProjectorSizeBytes = null,
+            projectorInfo = null,
+            pairedDraftFileName = null,
+            pairedDraftSizeBytes = null,
+            folderDisplayPath = "Internal Storage/LLM Models/phonon",
+            isDedicatedFolder = true,
+            folderFiles = listOf(
+                FolderFileEntry("bindx.json", 400L),
+                FolderFileEntry("flow_lm.onnx", 150_000_000L),
+                FolderFileEntry("mimi_decoder.onnx", 80_000_000L),
+                FolderFileEntry("tokenizer.json", 500_000L),
+                FolderFileEntry("voices/default-voice.safetensors", 256_000L),
+            ),
+            manifestJson = manifest,
+            voiceCount = 8,
+            voicesDirName = "voices",
+            socModel = "SM8750",
+        )
+
+        val defaultVoice = present.assets.firstOrNull { it.roleLabel == "Default Voice" }
+        assertNotNull(defaultVoice)
+        assertEquals(AssetCategory.VOICES, defaultVoice!!.category)
+        assertEquals(AssetLoadStatus.LOADED, defaultVoice.status)
+        assertEquals(listOf(Modality.TTS), defaultVoice.capabilityTags)
+        assertTrue(present.otherFiles.isEmpty())
+
+        val absentWithVoices = ModelFolderInspector.classifyFolder(
+            modelFileName = null,
+            modelSizeBytes = 250_000_000L,
+            modality = Modality.TTS,
+            hasSidecar = true,
+            isSidecarRequired = false,
+            pairedProjectorFileName = null,
+            pairedProjectorSizeBytes = null,
+            projectorInfo = null,
+            pairedDraftFileName = null,
+            pairedDraftSizeBytes = null,
+            folderDisplayPath = "Internal Storage/LLM Models/phonon",
+            isDedicatedFolder = true,
+            folderFiles = listOf(
+                FolderFileEntry("bindx.json", 400L),
+                FolderFileEntry("flow_lm.onnx", 150_000_000L),
+                FolderFileEntry("mimi_decoder.onnx", 80_000_000L),
+                FolderFileEntry("tokenizer.json", 500_000L),
+            ),
+            manifestJson = manifest,
+            voiceCount = 8,
+            voicesDirName = "voices",
+            socModel = "SM8750",
+        )
+        assertTrue(absentWithVoices.assets.none { it.status == AssetLoadStatus.MISSING })
+    }
+
+    @Test
     fun `formatting helpers handle edge cases`() {
+        assertEquals("Phonon ONNX", humanizeEngineName("PHONON_ONNX"))
+        assertEquals("llama.cpp", humanizeEngineName("LLAMA_CPP"))
+
         assertEquals("0 B", formatBytesCompact(0L))
         assertEquals("512 B", formatBytesCompact(512L))
         assertEquals("10 KB", formatBytesCompact(10 * 1024L))

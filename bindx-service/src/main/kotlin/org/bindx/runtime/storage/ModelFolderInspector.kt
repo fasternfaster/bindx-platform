@@ -101,12 +101,26 @@ internal object ModelFolderInspector {
                     ModelFolderUris.extractParentDirName(model.fileUriString) != null
             }
 
-        val folderFiles = accessor.listFiles("").map { entry ->
+        val topLevelFiles = accessor.listFiles("").map { entry ->
             FolderFileEntry(
                 name = entry.name,
                 sizeBytes = accessor.fileSize(entry.relPath),
             )
         }
+        val nestedEntryFiles = buildList {
+            val ep = manifestJson?.optJSONObject("entry_points") ?: return@buildList
+            val seenLower = topLevelFiles.map { it.name.lowercase() }.toMutableSet()
+            val keys = ep.keys()
+            while (keys.hasNext()) {
+                val relTarget = ep.optString(keys.next()).trim()
+                if (!relTarget.contains('/') || relTarget.isBlank()) continue
+                if (!seenLower.add(relTarget.lowercase())) continue
+                if (accessor.exists(relTarget)) {
+                    add(FolderFileEntry(name = relTarget, sizeBytes = accessor.fileSize(relTarget)))
+                }
+            }
+        }
+        val folderFiles = topLevelFiles + nestedEntryFiles
 
         val pairedProjectorFileName = model.pairedProjectorUriString
             ?.takeIf { it.isNotBlank() }
@@ -352,14 +366,45 @@ internal object ModelFolderInspector {
                 val relTarget = entryPoints.optString(key).trim()
                 if (relTarget.isBlank()) continue
                 val leafTarget = relTarget.substringAfterLast('/')
-                val diskEntry = fileByLower[leafTarget.lowercase()]
+                val diskEntry = fileByLower[relTarget.lowercase()] ?: fileByLower[leafTarget.lowercase()]
                 val existsOnDisk = diskEntry != null
+
+                if (key.equals("default_voice", ignoreCase = true)) {
+                    if (existsOnDisk) {
+                        consumed.add(relTarget.lowercase())
+                        consumed.add(leafTarget.lowercase())
+                        assets.add(
+                            ModelAssetItem(
+                                category = AssetCategory.VOICES,
+                                roleLabel = "Default Voice",
+                                fileName = relTarget,
+                                sizeBytes = diskEntry?.sizeBytes,
+                                status = AssetLoadStatus.LOADED,
+                                capabilityTags = listOf(Modality.TTS),
+                            ),
+                        )
+                    } else if (voiceCount == 0) {
+                        assets.add(
+                            ModelAssetItem(
+                                category = AssetCategory.VOICES,
+                                roleLabel = "Default Voice",
+                                fileName = relTarget,
+                                status = AssetLoadStatus.MISSING,
+                                capabilityTags = listOf(Modality.TTS),
+                            ),
+                        )
+                    }
+                    continue
+                }
 
                 val ttsMatch = TTS_SOC_KEY_REGEX.matchEntire(key)
                 if (ttsMatch != null) {
                     val keySoc = ttsMatch.groupValues[1].lowercase()
                     val matchesDevice = deviceSocToken.isNotBlank() && keySoc == deviceSocToken
-                    if (existsOnDisk) consumed.add(leafTarget.lowercase())
+                    if (existsOnDisk) {
+                        consumed.add(relTarget.lowercase())
+                        consumed.add(leafTarget.lowercase())
+                    }
                     val isContextBin = key.endsWith("_context", ignoreCase = true)
                     val role = if (matchesDevice) {
                         if (isContextBin) {
@@ -390,7 +435,10 @@ internal object ModelFolderInspector {
                         ),
                     )
                 } else {
-                    if (existsOnDisk) consumed.add(leafTarget.lowercase())
+                    if (existsOnDisk) {
+                        consumed.add(relTarget.lowercase())
+                        consumed.add(leafTarget.lowercase())
+                    }
                     val isTokenizerEntry = key.equals("tokens", ignoreCase = true) ||
                         leafTarget.equals("tokens.txt", ignoreCase = true) ||
                         leafTarget.startsWith("tokenizer", ignoreCase = true)
@@ -460,7 +508,7 @@ internal object ModelFolderInspector {
             folderFiles
                 .map { it.name }
                 .filter { name ->
-                    !name.startsWith(".") && name.lowercase() !in consumed
+                    !name.startsWith(".") && !name.contains("/") && name.lowercase() !in consumed
                 }
                 .sortedBy { it.lowercase() }
         } else {

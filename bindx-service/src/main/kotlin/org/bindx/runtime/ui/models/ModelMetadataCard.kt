@@ -244,7 +244,7 @@ internal fun ModelMetadataCard(
                             if (!engine.isNullOrBlank()) {
                                 SpecMetricTile(
                                     label = "Engine",
-                                    value = engine,
+                                    value = humanizeEngineName(engine),
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -464,8 +464,6 @@ private fun SpecMetricTile(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -647,6 +645,19 @@ private fun architectureExplainer(family: String): Pair<String, String> {
     return "Architecture: $clean" to
         "The model architecture (family) identifier is parsed directly from the model's weight headers. " +
         "It determines the tensor layout, attention and KV-cache memory math, and which runtime engine backends can load it.$familyNote"
+}
+
+internal fun humanizeEngineName(engine: String): String = when (engine.trim().uppercase()) {
+    "PHONON_ONNX" -> "Phonon ONNX"
+    "LLAMA_CPP" -> "llama.cpp"
+    "SHERPA_ONNX" -> "Sherpa ONNX"
+    "WHISPER_CPP" -> "whisper.cpp"
+    "GENIE_QAIRT", "GENIE" -> "Genie NPU"
+    "EPCONTEXT_INPAINT" -> "EPContext"
+    "STABLE_DIFFUSION_CPP" -> "SD.cpp"
+    "PIPER" -> "Piper"
+    "QNN" -> "QNN"
+    else -> engine
 }
 
 private fun humanizeApiProtocol(apiProtocol: String): String = when (apiProtocol.trim().uppercase()) {
