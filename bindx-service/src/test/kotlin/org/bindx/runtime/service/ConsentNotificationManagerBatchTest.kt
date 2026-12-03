@@ -1,7 +1,10 @@
 package org.bindx.runtime.service
 
+import android.app.NotificationManager
 import android.content.Context
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import org.bindx.core.Modality
 import org.bindx.runtime.security.AppAuthenticator
 import org.junit.Assert.assertEquals
@@ -47,5 +50,25 @@ class ConsentNotificationManagerBatchTest {
         // Clear removes all pending modalities
         manager.clearPendingModalities("com.test.spoke")
         assertTrue(manager.getPendingModalities("com.test.spoke").isEmpty())
+    }
+
+    @Test
+    fun `triggerConsentFlow launches ConsentActivity without posting a notification`() {
+        val pkg = "com.test.consent.dialogonly"
+        manager.clearPendingModalities(pkg)
+        val notificationManager = mockk<NotificationManager>(relaxed = true)
+        every { context.getSystemService(NotificationManager::class.java) } returns notificationManager
+
+        val auth = AppAuthenticator.AuthResult.RequiresConsent(
+            packageName = pkg,
+            certHash = "cert456",
+            appName = "Dialog Only App",
+        )
+
+        manager.triggerConsentFlow(auth, listOf(Modality.TEXT_LLM))
+
+        verify(exactly = 1) { context.startActivity(any()) }
+        verify(exactly = 0) { notificationManager.notify(any(), any()) }
+        manager.clearPendingModalities(pkg)
     }
 }

@@ -49,9 +49,8 @@ Permissions to run inference are granular, modality-specific, and granted dynami
     ```
 *   **Instantaneous Batch Consent Presentation:** The daemon evaluates declared capabilities immediately upon connection. If authorization is required, it displays a single, instantaneous permission bottom sheet covering all declared modalities at once, completely removing artificial sleep or debounce delay timers.
 *   **Dynamic Modality Consent Escalation:** If an application already authorized for an initial set of capabilities requests an unapproved modality post-connect (e.g. initiating dynamic image generation via `TEXT_TO_IMAGE`), the daemon automatically surfaces an incremental runtime consent prompt with Hugging Face task taxonomy badges and merges newly approved permissions into the caller's record.
-*   **Dual-Channel User Prompting:**
-    *   *Interactive Foreground Popup:* BindX launches `ConsentActivity` in the foreground immediately upon bind evaluation.
-    *   *Heads-Up System Notification:* High-priority notification (`IMPORTANCE_HIGH`) displaying the **spoke launcher icon** (large icon) and **friendly app label** first--never leading with raw package names.
+*   **Foreground Consent Dialog Prompting:**
+    *   *Interactive Foreground Popup:* BindX launches `ConsentActivity` in the foreground immediately upon bind evaluation, displaying both the requesting spoke app icon and the BindX icon (`Spoke <-> BindX`) in the header like the onboarding flow (Decision 2026-12-02: dialog-only; no duplicate heads-up consent notification).
 *   **Factual Have / Need Inventory:**
     *   For each requested modality, the consent sheet surfaces BindX's installed-model inventory:
         *   **Ready -- {model display name}** when a matching available model exists.

@@ -4,19 +4,17 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.graphics.drawable.BitmapDrawable
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.delay
 import org.bindx.runtime.BindXApplication
-import org.bindx.runtime.common.ui.drawableToBitmap
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.security.AppAuthenticator
 import org.bindx.runtime.ui.ConsentActivity
 
 /**
- * Coalesces rapid per-modality consent probes into one heads-up + one dialog,
+ * Coalesces rapid per-modality consent probes into one consent dialog,
  * listing every modality the spoke has asked for in the current pending batch.
  */
 class ConsentNotificationManager(private val context: Context) {
@@ -80,8 +78,6 @@ class ConsentNotificationManager(private val context: Context) {
             modalities = allModalities,
         )
 
-        postConsentNotification(auth, consentIntent, allModalities)
-
         val now = System.currentTimeMillis()
         val lastLaunch = lastActivityLaunchMs[auth.packageName] ?: 0L
         if (now - lastLaunch < RELAUNCH_GUARD_MS) {
@@ -114,59 +110,6 @@ class ConsentNotificationManager(private val context: Context) {
             delay(400)
         }
         return null
-    }
-
-    fun postConsentNotification(
-        auth: AppAuthenticator.AuthResult.RequiresConsent,
-        consentIntent: Intent,
-        modalities: List<String> = emptyList(),
-    ) {
-        try {
-            val pendingIntent = PendingIntent.getActivity(
-                context,
-                auth.packageName.hashCode(),
-                consentIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-
-            val mods = modalities.ifEmpty {
-                consentIntent.getStringExtra(ConsentActivity.EXTRA_MODALITIES)
-                    ?.split(",")
-                    ?.map { it.trim() }
-                    ?.filter { it.isNotEmpty() }
-                    ?: listOfNotNull(consentIntent.getStringExtra(ConsentActivity.EXTRA_MODALITY))
-            }
-            val modSummary = if (mods.isEmpty()) {
-                "on-device AI"
-            } else {
-                mods.joinToString(", ") { friendlyModalityLabel(it) }
-            }
-
-            val builder = NotificationCompat.Builder(context, BindXApplication.AUTH_CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_alert)
-                .setContentTitle("${auth.appName} wants BindX access")
-                .setContentText("Requests: $modSummary")
-                .setStyle(
-                    NotificationCompat.BigTextStyle().bigText(
-                        "${auth.appName} is requesting: $modSummary.\n" +
-                            "Tap to review Have/Need status and approve once.",
-                    ),
-                )
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setFullScreenIntent(pendingIntent, true)
-                .setDefaults(NotificationCompat.DEFAULT_ALL)
-                .setAutoCancel(true)
-                .setContentIntent(pendingIntent)
-                .setOnlyAlertOnce(true)
-                .addAction(android.R.drawable.ic_menu_agenda, "Review & Authorize", pendingIntent)
-
-            loadAppBitmap(auth.packageName)?.let { builder.setLargeIcon(it) }
-
-            val manager = context.getSystemService(NotificationManager::class.java)
-            manager.notify(auth.packageName.hashCode(), builder.build())
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to post consent notification: ${e.message}")
-        }
     }
 
     fun dismissConsentNotification(packageName: String) {
@@ -246,17 +189,6 @@ class ConsentNotificationManager(private val context: Context) {
         } catch (e: Exception) {
             Log.w(TAG, "Failed to post low memory notification: ${e.message}")
         }
-    }
-
-    private fun loadAppBitmap(packageName: String): android.graphics.Bitmap? = try {
-        val icon = context.packageManager.getApplicationIcon(packageName)
-        if (icon is BitmapDrawable && icon.bitmap != null) {
-            icon.bitmap
-        } else {
-            drawableToBitmap(icon)
-        }
-    } catch (_: Exception) {
-        null
     }
 
     private fun friendlyModalityLabel(modality: String): String = when (modality.uppercase()) {
