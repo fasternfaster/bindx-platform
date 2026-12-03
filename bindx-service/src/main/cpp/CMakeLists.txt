@@ -157,6 +157,7 @@ target_include_directories(
     bindx_stt
     PRIVATE
     sherpa-onnx/include
+    ${BINDX_ORT_HEADERS_DIR}
 )
 
 target_link_libraries(

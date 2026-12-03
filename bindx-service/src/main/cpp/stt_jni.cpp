@@ -2,16 +2,212 @@
 #include <android/log.h>
 #include <cerrno>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
-#include <fcntl.h>
-#include <linux/memfd.h>
+#include <elf.h>
+#include <link.h>
+#include <mutex>
 #include <string>
-#include <sys/syscall.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
-#include <vector>
 #include "c-api.h"
+#include "onnxruntime_c_api.h"
 
 #define TAG "BindXSherpaStt"
+
+namespace {
+
+const OrtApi* g_real_ort_api = nullptr;
+OrtApi g_wrapped_ort_api{};
+std::once_flag g_ort_api_once;
+std::once_flag g_ort_hook_once;
+bool g_ort_hook_installed = false;
+
+bool parseProcSelfFd(const char* path, int* out_fd) {
+    static constexpr const char kPrefix[] = "/proc/self/fd/";
+    static constexpr size_t kPrefixLen = sizeof(kPrefix) - 1;
+    if (!path || std::strncmp(path, kPrefix, kPrefixLen) != 0) {
+        return false;
+    }
+    const char* num = path + kPrefixLen;
+    if (*num == '\0') return false;
+    errno = 0;
+    char* end = nullptr;
+    long parsed = std::strtol(num, &end, 10);
+    if (errno != 0 || end == num || *end != '\0' || parsed < 0 || parsed > INT_MAX) {
+        return false;
+    }
+    *out_fd = static_cast<int>(parsed);
+    return true;
+}
+
+OrtStatus* ORT_API_CALL bindxCreateSession(
+    const OrtEnv* env,
+    const ORTCHAR_T* model_path,
+    const OrtSessionOptions* options,
+    OrtSession** out
+) NO_EXCEPTION {
+    int fd = -1;
+    if (parseProcSelfFd(model_path, &fd)) {
+        struct stat st{};
+        if (fstat(fd, &st) != 0 || st.st_size <= 0) {
+            std::string msg = std::string("fstat failed for ") + model_path + ": " + std::strerror(errno);
+            return g_real_ort_api->CreateStatus(ORT_NO_SUCHFILE, msg.c_str());
+        }
+        const size_t size = static_cast<size_t>(st.st_size);
+        void* mapped = mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
+        if (mapped == MAP_FAILED) {
+            std::string msg = std::string("mmap failed for ") + model_path + ": " + std::strerror(errno);
+            return g_real_ort_api->CreateStatus(ORT_FAIL, msg.c_str());
+        }
+        OrtStatus* status = g_real_ort_api->CreateSessionFromArray(env, mapped, size, options, out);
+        munmap(mapped, size);
+        return status;
+    }
+    return g_real_ort_api->CreateSession(env, model_path, options, out);
+}
+
+const OrtApi* ORT_API_CALL bindxOrtGetApi(uint32_t version) NO_EXCEPTION {
+    std::call_once(g_ort_api_once, [version]() {
+        const OrtApiBase* real_base = ::OrtGetApiBase();
+        const OrtApi* real_api = real_base ? real_base->GetApi(version) : nullptr;
+        if (real_api) {
+            g_real_ort_api = real_api;
+            std::memcpy(&g_wrapped_ort_api, real_api, sizeof(OrtApi));
+            g_wrapped_ort_api.CreateSession = &bindxCreateSession;
+        }
+    });
+    return g_real_ort_api ? &g_wrapped_ort_api : nullptr;
+}
+
+const char* ORT_API_CALL bindxOrtGetVersionString() NO_EXCEPTION {
+    const OrtApiBase* real_base = ::OrtGetApiBase();
+    return real_base ? real_base->GetVersionString() : "";
+}
+
+const OrtApiBase* ORT_API_CALL bindxOrtGetApiBase() NO_EXCEPTION {
+    static const OrtApiBase kWrappedBase = {
+        &bindxOrtGetApi,
+        &bindxOrtGetVersionString,
+    };
+    return &kWrappedBase;
+}
+
+uintptr_t relocateDynamicAddr(ElfW(Addr) base, ElfW(Addr) val) {
+    return static_cast<uintptr_t>(val < base ? base + val : val);
+}
+
+int hookSherpaPhdrCallback(struct dl_phdr_info* info, size_t /* size */, void* /* data */) {
+    if (!info->dlpi_name || std::strstr(info->dlpi_name, "libsherpa-onnx-c-api.so") == nullptr) {
+        return 0;
+    }
+
+    const ElfW(Dyn)* dyn = nullptr;
+    for (ElfW(Half) i = 0; i < info->dlpi_phnum; ++i) {
+        if (info->dlpi_phdr[i].p_type == PT_DYNAMIC) {
+            dyn = reinterpret_cast<const ElfW(Dyn)*>(info->dlpi_addr + info->dlpi_phdr[i].p_vaddr);
+            break;
+        }
+    }
+    if (!dyn) return 0;
+
+    const ElfW(Sym)* symtab = nullptr;
+    const char* strtab = nullptr;
+    const ElfW(Rela)* jmprel = nullptr;
+    size_t pltrelsz = 0;
+    ElfW(Sword) pltrel_type = 0;
+
+    for (const ElfW(Dyn)* d = dyn; d->d_tag != DT_NULL; ++d) {
+        switch (d->d_tag) {
+            case DT_SYMTAB:
+                symtab = reinterpret_cast<const ElfW(Sym)*>(relocateDynamicAddr(info->dlpi_addr, d->d_un.d_ptr));
+                break;
+            case DT_STRTAB:
+                strtab = reinterpret_cast<const char*>(relocateDynamicAddr(info->dlpi_addr, d->d_un.d_ptr));
+                break;
+            case DT_JMPREL:
+                jmprel = reinterpret_cast<const ElfW(Rela)*>(relocateDynamicAddr(info->dlpi_addr, d->d_un.d_ptr));
+                break;
+            case DT_PLTRELSZ:
+                pltrelsz = static_cast<size_t>(d->d_un.d_val);
+                break;
+            case DT_PLTREL:
+                pltrel_type = static_cast<ElfW(Sword)>(d->d_un.d_val);
+                break;
+            default:
+                break;
+        }
+    }
+
+    if (!symtab || !strtab || !jmprel || pltrelsz == 0 || pltrel_type != DT_RELA) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "Incomplete dynamic info in libsherpa-onnx-c-api.so");
+        return 1;
+    }
+
+    const size_t count = pltrelsz / sizeof(ElfW(Rela));
+    for (size_t i = 0; i < count; ++i) {
+#if defined(__LP64__)
+        const size_t sym_idx = ELF64_R_SYM(jmprel[i].r_info);
+#else
+        const size_t sym_idx = ELF32_R_SYM(jmprel[i].r_info);
+#endif
+        const char* sym_name = strtab + symtab[sym_idx].st_name;
+        if (std::strcmp(sym_name, "OrtGetApiBase") != 0) {
+            continue;
+        }
+
+        void** got_slot = reinterpret_cast<void**>(info->dlpi_addr + jmprel[i].r_offset);
+        const long page_size = sysconf(_SC_PAGESIZE);
+        if (page_size <= 0) return 1;
+        const uintptr_t page_mask = ~(static_cast<uintptr_t>(page_size) - 1);
+        void* page_start = reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(got_slot) & page_mask);
+        if (mprotect(page_start, static_cast<size_t>(page_size), PROT_READ | PROT_WRITE) != 0) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "mprotect(RW) failed on GOT: %s", std::strerror(errno));
+            return 1;
+        }
+        *got_slot = reinterpret_cast<void*>(&bindxOrtGetApiBase);
+        mprotect(page_start, static_cast<size_t>(page_size), PROT_READ);
+        g_ort_hook_installed = true;
+        __android_log_print(ANDROID_LOG_INFO, TAG, "Installed zero-copy SAF OrtGetApiBase hook");
+        return 1;
+    }
+
+    __android_log_print(ANDROID_LOG_ERROR, TAG, "OrtGetApiBase GOT entry not found in libsherpa-onnx-c-api.so");
+    return 1;
+}
+
+void installOrtFdSessionHook() {
+    std::call_once(g_ort_hook_once, []() {
+        dl_iterate_phdr(&hookSherpaPhdrCallback, nullptr);
+    });
+}
+
+bool probeReadableMmapFd(int fd, const char* label) {
+    if (fd < 0) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "Invalid fd=%d for %s", fd, label);
+        return false;
+    }
+    struct stat st{};
+    if (fstat(fd, &st) != 0 || st.st_size <= 0) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "fstat failed for %s (fd=%d): %s", label, fd, std::strerror(errno));
+        return false;
+    }
+    void* probe = mmap(nullptr, 1, PROT_READ, MAP_SHARED, fd, 0);
+    if (probe == MAP_FAILED) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "mmap probe failed for %s (fd=%d): %s", label, fd, std::strerror(errno));
+        return false;
+    }
+    munmap(probe, 1);
+    return true;
+}
+
+} // namespace
+
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* /* vm */, void* /* reserved */) {
+    installOrtFdSessionHook();
+    return JNI_VERSION_1_6;
+}
 
 struct SherpaSttContext {
     const SherpaOnnxOnlineRecognizer* recognizer = nullptr;
@@ -39,6 +235,14 @@ static jlong initInternal(
         __android_log_print(ANDROID_LOG_ERROR, TAG, "initInternal: missing model components: enc=%s dec=%s join=%s tok=%s",
             encoder.c_str(), decoder.c_str(), joiner.c_str(), tokens.c_str());
         return 0;
+    }
+
+    for (const auto* path : {&encoder, &decoder, &joiner, &tokens}) {
+        if (access(path->c_str(), R_OK) != 0) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "initInternal: cannot read %s: %s",
+                path->c_str(), strerror(errno));
+            return 0;
+        }
     }
 
     SherpaOnnxOnlineRecognizerConfig config;
@@ -108,47 +312,6 @@ Java_org_bindx_runtime_engine_SherpaSttEngine_nativeInit(
     return initInternal(enc, dec, join, tok, num_threads, prov);
 }
 
-static int copyFdToMemfd(int srcFd, const char* name) {
-    if (srcFd < 0) return -1;
-    int mfd = static_cast<int>(syscall(__NR_memfd_create, name, MFD_CLOEXEC));
-    if (mfd < 0) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "memfd_create(%s) failed: %s", name, strerror(errno));
-        return -1;
-    }
-    if (lseek(srcFd, 0, SEEK_SET) < 0) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "lseek(%s, srcFd=%d) failed: %s", name, srcFd, strerror(errno));
-        close(mfd);
-        return -1;
-    }
-    std::vector<char> buf(256 * 1024);
-    while (true) {
-        ssize_t n = read(srcFd, buf.data(), buf.size());
-        if (n < 0) {
-            if (errno == EINTR) continue;
-            __android_log_print(ANDROID_LOG_ERROR, TAG, "read(%s, srcFd=%d) failed: %s", name, srcFd, strerror(errno));
-            close(mfd);
-            return -1;
-        }
-        if (n == 0) break;
-        ssize_t off = 0;
-        while (off < n) {
-            ssize_t w = write(mfd, buf.data() + off, static_cast<size_t>(n - off));
-            if (w < 0) {
-                if (errno == EINTR) continue;
-                __android_log_print(ANDROID_LOG_ERROR, TAG, "write(%s, mfd=%d) failed: %s", name, mfd, strerror(errno));
-                close(mfd);
-                return -1;
-            }
-            off += w;
-        }
-    }
-    if (lseek(mfd, 0, SEEK_SET) < 0) {
-        close(mfd);
-        return -1;
-    }
-    return mfd;
-}
-
 extern "C" JNIEXPORT jlong JNICALL
 Java_org_bindx_runtime_engine_SherpaSttEngine_nativeInitFromFds(
     JNIEnv* env,
@@ -160,31 +323,29 @@ Java_org_bindx_runtime_engine_SherpaSttEngine_nativeInitFromFds(
     jint num_threads,
     jstring jprovider
 ) {
-    if (!jtokens_bytes) return 0;
-    int enc_mfd = copyFdToMemfd(enc_fd, "sherpa_enc.onnx");
-    int dec_mfd = copyFdToMemfd(dec_fd, "sherpa_dec.onnx");
-    int join_mfd = copyFdToMemfd(join_fd, "sherpa_join.onnx");
-    if (enc_mfd < 0 || dec_mfd < 0 || join_mfd < 0) {
-        if (enc_mfd >= 0) close(enc_mfd);
-        if (dec_mfd >= 0) close(dec_mfd);
-        if (join_mfd >= 0) close(join_mfd);
+    installOrtFdSessionHook();
+    if (!g_ort_hook_installed) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "nativeInitFromFds aborted: OrtGetApiBase hook not installed");
         return 0;
     }
-
-    std::string encPath = "/proc/self/fd/" + std::to_string(enc_mfd);
-    std::string decPath = "/proc/self/fd/" + std::to_string(dec_mfd);
-    std::string joinPath = "/proc/self/fd/" + std::to_string(join_mfd);
-    std::string prov = jstringToStdString(env, jprovider);
+    if (!jtokens_bytes) return 0;
+    if (!probeReadableMmapFd(enc_fd, "encoder") ||
+        !probeReadableMmapFd(dec_fd, "decoder") ||
+        !probeReadableMmapFd(join_fd, "joiner")) {
+        return 0;
+    }
 
     const jsize tokensLen = env->GetArrayLength(jtokens_bytes);
     jbyte* tokensData = env->GetByteArrayElements(jtokens_bytes, nullptr);
     if (!tokensData || tokensLen <= 0) {
         if (tokensData) env->ReleaseByteArrayElements(jtokens_bytes, tokensData, JNI_ABORT);
-        close(enc_mfd);
-        close(dec_mfd);
-        close(join_mfd);
         return 0;
     }
+
+    std::string encPath = "/proc/self/fd/" + std::to_string(enc_fd);
+    std::string decPath = "/proc/self/fd/" + std::to_string(dec_fd);
+    std::string joinPath = "/proc/self/fd/" + std::to_string(join_fd);
+    std::string prov = jstringToStdString(env, jprovider);
 
     SherpaOnnxOnlineRecognizerConfig config;
     std::memset(&config, 0, sizeof(config));
@@ -206,26 +367,22 @@ Java_org_bindx_runtime_engine_SherpaSttEngine_nativeInitFromFds(
     config.rule3_min_utterance_length = 30.0f;
 
     const SherpaOnnxOnlineRecognizer* recognizer = SherpaOnnxCreateOnlineRecognizer(&config);
-
     env->ReleaseByteArrayElements(jtokens_bytes, tokensData, JNI_ABORT);
-    close(enc_mfd);
-    close(dec_mfd);
-    close(join_mfd);
 
     if (!recognizer) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "SherpaOnnxCreateOnlineRecognizer(memfd) returned null");
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "SherpaOnnxCreateOnlineRecognizer(zero-copy fd) returned null");
         return 0;
     }
 
     const SherpaOnnxOnlineStream* stream = SherpaOnnxCreateOnlineStream(recognizer);
     if (!stream) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "SherpaOnnxCreateOnlineStream(memfd) returned null");
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "SherpaOnnxCreateOnlineStream(zero-copy fd) returned null");
         SherpaOnnxDestroyOnlineRecognizer(recognizer);
         return 0;
     }
 
     auto* ctx = new SherpaSttContext{recognizer, stream};
-    __android_log_print(ANDROID_LOG_INFO, TAG, "SherpaSttEngine initialized via RAM memfd (ctx=%p)", ctx);
+    __android_log_print(ANDROID_LOG_INFO, TAG, "SherpaSttEngine initialized via zero-copy SAF mmap (ctx=%p)", ctx);
     return reinterpret_cast<jlong>(ctx);
 }
 

@@ -15,6 +15,7 @@ plugins {
 // UnsatisfiedLinkError. On arm64 the bridge comes with the QNN AAR itself.
 val ortVersion = libs.versions.onnxruntime.get()
 val ortJniDir = layout.buildDirectory.dir("ort-jni")
+val ortHeadersDir = layout.buildDirectory.dir("ort-headers")
 
 // libbindx_whisper.so is built by CMake into the build directory and packaged from here.
 // It is never written into src/main/jniLibs, which the build reads as a link-time input:
@@ -38,6 +39,19 @@ val extractOnnxRuntime by tasks.registering(Sync::class) {
         }
     }
     into(ortJniDir)
+}
+
+val extractOnnxRuntimeHeaders by tasks.registering(Sync::class) {
+    description = "Extracts ONNX Runtime $ortVersion C API headers from the AAR."
+    val aar = configurations.detachedConfiguration(
+        dependencies.create("com.microsoft.onnxruntime:onnxruntime-android-qnn:$ortVersion@aar"),
+    ).apply { isTransitive = false }
+    from({ zipTree(aar.singleFile) }) {
+        include("headers/**")
+        eachFile { path = path.removePrefix("headers/") }
+        includeEmptyDirs = false
+    }
+    into(ortHeadersDir)
 }
 
 android {
@@ -64,6 +78,7 @@ android {
                 cppFlags += "-std=c++20"
                 arguments += "-DGGML_OPENMP=OFF"
                 arguments += "-DBINDX_ORT_JNI_DIR=${ortJniDir.get().asFile.invariantSeparatorsPath}"
+                arguments += "-DBINDX_ORT_HEADERS_DIR=${ortHeadersDir.get().asFile.invariantSeparatorsPath}"
                 arguments += "-DBINDX_JNILIBS_OUT=${bindxJniLibsOut.get().asFile.invariantSeparatorsPath}"
             }
         }
@@ -137,7 +152,7 @@ android {
     }
 }
 
-tasks.named("preBuild") { dependsOn(extractOnnxRuntime) }
+tasks.named("preBuild") { dependsOn(extractOnnxRuntime, extractOnnxRuntimeHeaders) }
 
 // Whole-variant native library declaration: every .so packaged into an assembled APK
 // (first-party CMake outputs, QAIRT runtime, Sherpa prebuilt, and AAR JNI dependencies)
@@ -236,7 +251,7 @@ val checkNativeLibrarySet by tasks.registering {
 
 tasks.matching { it.name == "assembleDebug" || it.name == "assembleRelease" }.configureEach { finalizedBy(checkNativeLibrarySet) }
 tasks.matching { it.name.startsWith("configureCMake") || it.name.startsWith("buildCMake") || (it.name.startsWith("merge") && it.name.endsWith("JniLibFolders")) }
-    .configureEach { dependsOn(extractOnnxRuntime) }
+    .configureEach { dependsOn(extractOnnxRuntime, extractOnnxRuntimeHeaders) }
 
 // The QNN build of ONNX Runtime replaces the CPU-only artifact that dependencies pull in transitively.
 configurations.configureEach {

@@ -167,7 +167,7 @@ class SherpaSttEngine : StreamingSttEngine {
                         Log.e(TAG, "loadFromUri failed for $packUri")
                         return false
                     }
-                    Log.i(TAG, "SherpaSttEngine loaded via RAM memfd (key=$key)")
+                    Log.i(TAG, "SherpaSttEngine loaded via zero-copy SAF mmap (key=$key)")
                     true
                 }
             }
