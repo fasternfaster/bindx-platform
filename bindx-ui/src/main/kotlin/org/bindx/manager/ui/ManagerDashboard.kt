@@ -1242,7 +1242,6 @@ fun ManagerDashboard(
                                     onSelectFolder = { folderLauncher.launch(null) },
                                 )
                             }
-                            item { TaxonomyLegendCard() }
                             if (debuggable) {
                                 item {
                                     AccessPreviewSetting(

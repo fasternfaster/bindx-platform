@@ -4,24 +4,32 @@ import android.content.ServiceConnection
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.bindx.client.BindXClient
 import org.bindx.core.Modality
+import org.bindx.runtime.common.ui.BINDX_WEBSITE_LABEL
+import org.bindx.runtime.common.ui.OpenSourceLicensesDialog
+import org.bindx.runtime.common.ui.openBindXWebsite
 
 class MainActivity : ComponentActivity() {
 
@@ -61,7 +69,10 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotesScreen(hubClient: BindXClient?) {
+    val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    var showAboutDialog by remember { mutableStateOf(false) }
+    var showLicensesDialog by remember { mutableStateOf(false) }
     var noteContent by remember {
         mutableStateOf(
             """# Team Strategy Sync (CONFIDENTIAL)
@@ -126,6 +137,15 @@ Meeting Notes:
                                 color = Color(0xFF00E676),
                             )
                         }
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showAboutDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = "About BindX",
+                            tint = Color(0xFF80D8FF),
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF1E1E1E)),
@@ -194,6 +214,60 @@ Meeting Notes:
                 shape = RoundedCornerShape(8.dp),
             )
         }
+    }
+
+    if (showAboutDialog) {
+        AlertDialog(
+            onDismissRequest = { showAboutDialog = false },
+            title = {
+                Text("About BindX", fontWeight = FontWeight.Bold, color = Color.White)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .clickable { openBindXWebsite(context) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.OpenInBrowser,
+                            contentDescription = null,
+                            tint = Color(0xFF80D8FF),
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            BINDX_WEBSITE_LABEL,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF80D8FF),
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showAboutDialog = false
+                            showLicensesDialog = true
+                        },
+                        border = BorderStroke(1.dp, Color(0xFF333333)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB0BEC5)),
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text("Open Source Licenses & Attributions", fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAboutDialog = false }) {
+                    Text("Close", color = Color(0xFF00B0FF))
+                }
+            },
+            containerColor = Color(0xFF222222),
+        )
+    }
+
+    if (showLicensesDialog) {
+        OpenSourceLicensesDialog(onDismiss = { showLicensesDialog = false })
     }
 }
 

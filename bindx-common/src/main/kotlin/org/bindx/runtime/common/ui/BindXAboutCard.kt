@@ -1,0 +1,180 @@
+package org.bindx.runtime.common.ui
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+const val BINDX_WEBSITE_URL = "https://www.bindx.dev"
+const val BINDX_WEBSITE_LABEL = "www.bindx.dev"
+
+val BINDX_OPEN_SOURCE_NOTICES: List<Pair<String, String>> =
+    listOf(
+        "BindX platform code" to
+            "BindX's own platform source is licensed under the GNU General Public License, version 3. " +
+            "The full text is the LICENSE file in the bindx-platform repository. " +
+            "Third-party components listed here keep their own licenses.",
+        "BindX Open SDK" to
+            "Apache License 2.0. AIDL contracts and the Kotlin client live in the bindx-open repository.",
+        "Qualcomm AI Engine Direct (QNN)" to
+            "Copyright (c) 2020-2024 Qualcomm Technologies, Inc. All rights reserved.\n\n" +
+            "Qualcomm is a trademark of Qualcomm Incorporated, registered in the United States and other countries. " +
+            "All Qualcomm Incorporated trademarks are used with permission. Other products and brand names may be " +
+            "trademarks or registered trademarks of their respective owners.\n\n" +
+            "The QNN headers and libraries are Qualcomm confidential and proprietary. They are not covered by the GPL. " +
+            "See NOTICE.txt.",
+        "llama.cpp and ggml" to
+            "Copyright (c) 2023-2026 The ggml authors. MIT License.",
+        "whisper.cpp" to
+            "Copyright (c) 2023-2024 The ggml authors. MIT License.",
+        "stable-diffusion.cpp (vendored header)" to
+            "Copyright (c) 2023 leejet. MIT License. Only the generated CLIP merges table ships, at qnn/clip_merges.hpp.",
+        "sherpa-onnx" to
+            "Apache License 2.0. Xiaomi Corporation and the k2-fsa sherpa-onnx authors. " +
+            "The C header is vendored. The upstream LICENSE file is not stored beside it.",
+        "ONNX Runtime" to
+            "Copyright (c) Microsoft Corporation. MIT License. Piper voices run through this runtime. " +
+            "Piper's own code is MIT and is not vendored here.",
+        "LiteRT-LM" to
+            "Apache License 2.0. Google.",
+        "Vulkan-Hpp" to
+            "Copyright 2015-2022 The Khronos Group Inc. Apache License 2.0 or the MIT License.",
+        "AndroidX, Kotlin, OkHttp, and Compose" to
+            "Apache License 2.0.",
+    )
+
+fun openBindXWebsite(context: Context) {
+    runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BINDX_WEBSITE_URL)))
+    }
+}
+
+@Composable
+fun OpenSourceLicensesDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text("Open Source Licenses", fontWeight = FontWeight.Bold, color = Color.White)
+        },
+        text = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 350.dp)
+                    .verticalScrollWithIndicator(rememberScrollState())
+                    .padding(end = 12.dp),
+            ) {
+                Column {
+                    BINDX_OPEN_SOURCE_NOTICES.forEachIndexed { index, (title, body) ->
+                        if (index > 0) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
+                        Text(
+                            title,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF00B0FF),
+                            fontSize = 13.sp,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            body,
+                            fontSize = 11.sp,
+                            color = Color(0xFFCCCCCC),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = Color(0xFF00B0FF))
+            }
+        },
+        containerColor = Color(0xFF222222),
+    )
+}
+
+@Composable
+fun BindXAboutCard(
+    modifier: Modifier = Modifier,
+    containerColor: Color = Color(0xFF1E1E1E),
+    border: BorderStroke? = null,
+) {
+    val context = LocalContext.current
+    var showLicensesDialog by remember { mutableStateOf(false) }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        shape = RoundedCornerShape(12.dp),
+        border = border,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = null,
+                    tint = Color(0xFF80D8FF),
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    "About BindX",
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .clickable { openBindXWebsite(context) }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.OpenInBrowser,
+                    contentDescription = null,
+                    tint = Color(0xFF80D8FF),
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    BINDX_WEBSITE_LABEL,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xFF80D8FF),
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = { showLicensesDialog = true },
+                border = BorderStroke(1.dp, Color(0xFF333333)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB0BEC5)),
+                shape = RoundedCornerShape(8.dp),
+            ) {
+                Text("Open Source Licenses & Attributions", fontSize = 12.sp)
+            }
+        }
+    }
+
+    if (showLicensesDialog) {
+        OpenSourceLicensesDialog(onDismiss = { showLicensesDialog = false })
+    }
+}

@@ -82,6 +82,7 @@ import org.bindx.chat.tools.mcp.McpServerConfig
 import org.bindx.chat.tools.mcp.McpServerState
 import org.bindx.chat.viewmodel.coordinators.PersonaPreset
 import org.bindx.chat.viewmodel.coordinators.PersonaPresets
+import org.bindx.runtime.common.ui.BindXAboutCard
 import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.InfoIconButton
 import org.bindx.runtime.common.ui.rememberMultiLineEntry
@@ -569,6 +570,13 @@ private fun DisplaySettings(
             subtitle = "Prompt for privacy confirmation when audio recording/TTS falls back to device cloud services.",
             checked = warnCloudSpeechFallback,
             onCheckedChange = onWarnCloudSpeechFallbackChange,
+        )
+    }
+    if (!isSearching || matches.about) {
+        Spacer(modifier = Modifier.height(12.dp))
+        BindXAboutCard(
+            containerColor = Color(0xFF1A1F24),
+            border = BorderStroke(1.dp, Color(0xFF2A323A)),
         )
     }
 }

@@ -70,12 +70,13 @@ internal object SettingsSearch {
         val backgroundAnimations: Boolean,
         val compactCodeBlocks: Boolean,
         val warnCloudSpeechFallback: Boolean,
+        val about: Boolean = false,
     ) {
         val any: Boolean
-            get() = showMetrics || backgroundAnimations || compactCodeBlocks || warnCloudSpeechFallback
+            get() = showMetrics || backgroundAnimations || compactCodeBlocks || warnCloudSpeechFallback || about
 
         val count: Int
-            get() = listOf(showMetrics, backgroundAnimations, compactCodeBlocks, warnCloudSpeechFallback).count { it }
+            get() = listOf(showMetrics, backgroundAnimations, compactCodeBlocks, warnCloudSpeechFallback, about).count { it }
     }
 
     data class ChatMatches(
@@ -358,6 +359,14 @@ internal object SettingsSearch {
                 query,
                 "Warn on Cloud Speech Fallback",
                 "Prompt for privacy confirmation when audio recording/TTS falls back to device cloud services.",
+            ),
+            about = sectionMatch || matches(
+                query,
+                "About BindX",
+                "Open Source Licenses & Attributions",
+                "www.bindx.dev",
+                "license",
+                "website",
             ),
         )
     }

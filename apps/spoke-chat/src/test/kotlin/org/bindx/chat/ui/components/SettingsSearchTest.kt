@@ -210,4 +210,15 @@ class SettingsSearchTest {
             assertEquals(0, SettingsSearch.matchSkills(query, skills).count)
         }
     }
+
+    @Test
+    fun aboutCardMatchesOpenSourceAndWebsiteQueries() {
+        val openSource = SettingsSearch.matchDisplay("open source")
+        assertTrue(openSource.about)
+        assertTrue(openSource.any)
+
+        val website = SettingsSearch.matchDisplay("bindx.dev")
+        assertTrue(website.about)
+        assertTrue(website.any)
+    }
 }

@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.common.ui.BindXAboutCard
 import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 import org.bindx.runtime.engine.KeepWarm
@@ -667,6 +668,13 @@ fun SettingsTabContent(
                     DiagnosticRow("Network Access", "None (No INTERNET permission)")
                 }
             }
+        }
+
+        item {
+            BindXAboutCard(
+                containerColor = Color(0xFF1E1E1E),
+                border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
+            )
         }
     }
 }
