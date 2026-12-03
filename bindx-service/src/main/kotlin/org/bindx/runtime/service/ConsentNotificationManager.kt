@@ -29,11 +29,29 @@ class ConsentNotificationManager(private val context: Context) {
         /** Shared across Service + ConsentActivity instances. */
         private val pendingModalities = ConcurrentHashMap<String, MutableSet<String>>()
         private val lastActivityLaunchMs = ConcurrentHashMap<String, Long>()
+        private val sessionModalities = ConcurrentHashMap<String, List<String>>()
 
         fun peekPendingModalities(packageName: String): List<String> = pendingModalities[packageName]?.toList()?.sorted() ?: emptyList()
 
         fun clearPending(packageName: String) {
             pendingModalities.remove(packageName)
+        }
+
+        fun rememberSessionModalities(packageName: String, modalities: List<String>) {
+            val cleaned = modalities
+                .flatMap { it.split(",") }
+                .map { it.trim().uppercase() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+            if (cleaned.isNotEmpty()) {
+                sessionModalities[packageName] = cleaned
+            }
+        }
+
+        fun getSessionModalities(packageName: String): List<String> = sessionModalities[packageName] ?: emptyList()
+
+        fun clearSessionModalities(packageName: String) {
+            sessionModalities.remove(packageName)
         }
     }
 
@@ -51,7 +69,11 @@ class ConsentNotificationManager(private val context: Context) {
             putExtra(ConsentActivity.EXTRA_APP_NAME, appName)
             putExtra(ConsentActivity.EXTRA_MODALITY, primary)
             putExtra(ConsentActivity.EXTRA_MODALITIES, cleaned.joinToString(","))
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP,
+            )
         }
     }
 
@@ -61,14 +83,21 @@ class ConsentNotificationManager(private val context: Context) {
         clearPending(packageName)
     }
 
+    fun rememberSessionModalities(packageName: String, modalities: List<String>) {
+        Companion.rememberSessionModalities(packageName, modalities)
+    }
+
+    fun getSessionModalities(packageName: String): List<String> = Companion.getSessionModalities(packageName)
+
     fun triggerConsentFlow(auth: AppAuthenticator.AuthResult.RequiresConsent, modalities: List<String>) {
         val set = pendingModalities.getOrPut(auth.packageName) {
             ConcurrentHashMap.newKeySet()
         }
+        var addedNew = false
         modalities.flatMap { it.split(",") }
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .forEach { set.add(it) }
+            .forEach { if (set.add(it)) addedNew = true }
 
         val allModalities = set.toList().sorted()
         val consentIntent = createConsentIntent(
@@ -80,7 +109,7 @@ class ConsentNotificationManager(private val context: Context) {
 
         val now = System.currentTimeMillis()
         val lastLaunch = lastActivityLaunchMs[auth.packageName] ?: 0L
-        if (now - lastLaunch < RELAUNCH_GUARD_MS) {
+        if (!addedNew && now - lastLaunch < RELAUNCH_GUARD_MS) {
             Log.d(TAG, "Skipping ConsentActivity relaunch for ${auth.packageName} (guard)")
             return
         }
@@ -118,6 +147,7 @@ class ConsentNotificationManager(private val context: Context) {
             manager.cancel(packageName.hashCode())
         } catch (_: Exception) {
         }
+        lastActivityLaunchMs.remove(packageName)
         clearPendingModalities(packageName)
     }
 

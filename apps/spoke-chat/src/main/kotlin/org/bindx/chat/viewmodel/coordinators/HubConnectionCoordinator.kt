@@ -87,6 +87,7 @@ class HubConnectionCoordinator(
         private set
 
     private var storedPrefs: SharedPreferences? = null
+    private var isConnecting: Boolean = false
 
     fun checkHubInstallationAndConnect(prefs: SharedPreferences) {
         storedPrefs = prefs
@@ -129,7 +130,7 @@ class HubConnectionCoordinator(
                 currentModelName = "No AI Engine"
                 availableModels.clear()
             }
-        } else if (isHubInstalled && hubClient == null) {
+        } else if (isHubInstalled && hubClient == null && !isConnecting) {
             connectToHub()
         } else if (isHubInstalled && hubClient != null) {
             refreshAvailableModels()
@@ -140,6 +141,7 @@ class HubConnectionCoordinator(
         if (!BindXClient.isInstalled(application)) {
             isHubInstalled = false
             isLoadingModels = false
+            isConnecting = false
             hubClient = null
             currentModelName = "No AI Engine"
             availableModels.clear()
@@ -149,6 +151,7 @@ class HubConnectionCoordinator(
         isLoadingModels = true
         // One connection at a time: a new connect replaces the old one and its reconnect budget.
         disposeConnection()
+        isConnecting = true
         val requested = buildSet {
             add(Modality.TEXT_LLM)
             add(Modality.VISION)
@@ -169,6 +172,7 @@ class HubConnectionCoordinator(
                 requestedModalities = requested,
                 onReady = { client: BindXClient ->
                     Log.i("HubConnectionCoordinator", "BindXClient.connect onReady; refreshing models")
+                    isConnecting = false
                     hubClient = client
                     onHubClientReady(client)
                     if (availableModels.isNotEmpty() && !selectedTextModelId.isNullOrBlank()) {
@@ -180,6 +184,7 @@ class HubConnectionCoordinator(
                 // 508 retry). Spoke does not start a second loop; onResume starts a fresh connection.
                 onError = { error: Throwable ->
                     Log.w("HubConnectionCoordinator", "BindXClient.connect onError: ${error.message}")
+                    isConnecting = false
                     hubClient = null
                     isLoadingModels = false
                     currentModelName =
@@ -589,6 +594,7 @@ class HubConnectionCoordinator(
     }
 
     private fun disposeConnection() {
+        isConnecting = false
         val connection = serviceConnection ?: return
         serviceConnection = null
         if (connection is BindXClient.Companion.ReconnectingServiceConnection) {

@@ -72,6 +72,7 @@ class ConsentActivity : ComponentActivity() {
 
     private val consentManager by lazy { ConsentNotificationManager(applicationContext) }
     private var pendingPostGrantAction: (() -> Unit)? = null
+    private val resumeTick = mutableIntStateOf(0)
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) {
@@ -83,6 +84,11 @@ class ConsentActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         renderFromIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumeTick.intValue++
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -110,6 +116,21 @@ class ConsentActivity : ComponentActivity() {
                         mutableStateOf(initialModalities)
                     }
                     var modalityStatus by remember { mutableStateOf<Map<String, ModalityInventoryStatus>>(emptyMap()) }
+
+                    LaunchedEffect(packageName, certHash, initialModalities, resumeTick.intValue) {
+                        val alreadyApproved = withContext(Dispatchers.IO) {
+                            val existing = BindXApplication.instance.database.authorizedAppDao()
+                                .getApp(packageName, certHash)
+                            existing != null &&
+                                !existing.isBlocked &&
+                                !existing.isExpired() &&
+                                initialModalities.all { existing.allowsModality(it) }
+                        }
+                        if (alreadyApproved) {
+                            consentManager.dismissConsentNotification(packageName)
+                            finish()
+                        }
+                    }
 
                     LaunchedEffect(modalities) {
                         modalityStatus = withContext(Dispatchers.IO) {
@@ -336,6 +357,7 @@ fun ConsentDialogCard(
 ) {
     var selectedDuration by remember(defaultDurationHours) { mutableIntStateOf(defaultDurationHours) }
     var selectedModalities by remember(modalities) { mutableStateOf(modalities.toSet()) }
+    var isSubmitting by remember(packageName, modalities) { mutableStateOf(false) }
     val orderedSelectedModalities = remember(modalities, selectedModalities) {
         modalities.filter { it in selectedModalities }
     }
@@ -671,8 +693,13 @@ fun ConsentDialogCard(
                     "Approve (${orderedSelectedModalities.size}/${modalities.size})"
                 }
                 Button(
-                    onClick = { onApprove(orderedSelectedModalities, selectedDuration, false) },
-                    enabled = orderedSelectedModalities.isNotEmpty(),
+                    onClick = {
+                        if (!isSubmitting) {
+                            isSubmitting = true
+                            onApprove(orderedSelectedModalities, selectedDuration, false)
+                        }
+                    },
+                    enabled = orderedSelectedModalities.isNotEmpty() && !isSubmitting,
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFF00E676),
@@ -687,8 +714,13 @@ fun ConsentDialogCard(
             if (anyMissing) {
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedButton(
-                    onClick = { onApprove(orderedSelectedModalities, selectedDuration, true) },
-                    enabled = orderedSelectedModalities.isNotEmpty(),
+                    onClick = {
+                        if (!isSubmitting) {
+                            isSubmitting = true
+                            onApprove(orderedSelectedModalities, selectedDuration, true)
+                        }
+                    },
+                    enabled = orderedSelectedModalities.isNotEmpty() && !isSubmitting,
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = Color(0xFFFFB74D),

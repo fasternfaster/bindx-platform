@@ -20,7 +20,8 @@ class ConsentNotificationManagerBatchTest {
     @Before
     fun setUp() {
         manager = ConsentNotificationManager(context)
-        manager.clearPendingModalities("com.test.spoke")
+        manager.dismissConsentNotification("com.test.spoke")
+        ConsentNotificationManager.clearSessionModalities("com.test.spoke")
     }
 
     @Test
@@ -69,6 +70,49 @@ class ConsentNotificationManagerBatchTest {
 
         verify(exactly = 1) { context.startActivity(any()) }
         verify(exactly = 0) { notificationManager.notify(any(), any()) }
+        manager.dismissConsentNotification(pkg)
+    }
+
+    @Test
+    fun `triggerConsentFlow throttles duplicate modalities but relaunches when a new modality joins`() {
+        val pkg = "com.test.consent.coalesce"
+        manager.dismissConsentNotification(pkg)
+        val auth = AppAuthenticator.AuthResult.RequiresConsent(
+            packageName = pkg,
+            certHash = "cert789",
+            appName = "Coalesce App",
+        )
+
+        manager.triggerConsentFlow(auth, listOf(Modality.TEXT_LLM))
+        // Duplicate trigger for the same modality within guard window should be throttled.
+        manager.triggerConsentFlow(auth, listOf(Modality.TEXT_LLM))
+        verify(exactly = 1) { context.startActivity(any()) }
+
+        // Adding new modalities within the guard window should deliver onNewIntent with the full set.
+        manager.triggerConsentFlow(auth, listOf(Modality.VISION, Modality.TTS))
+        verify(exactly = 2) { context.startActivity(any()) }
+        assertEquals(listOf(Modality.TEXT_LLM, Modality.TTS, Modality.VISION), manager.getPendingModalities(pkg))
+
+        manager.dismissConsentNotification(pkg)
+    }
+
+    @Test
+    fun `rememberSessionModalities survives dismissConsentNotification and clearPendingModalities`() {
+        val pkg = "com.test.consent.session"
+        manager.dismissConsentNotification(pkg)
+        ConsentNotificationManager.clearSessionModalities(pkg)
+
+        manager.rememberSessionModalities(
+            pkg,
+            listOf(Modality.TEXT_LLM, Modality.VISION, Modality.TEXT_TO_IMAGE, Modality.TTS, Modality.STT),
+        )
+        manager.dismissConsentNotification(pkg)
         manager.clearPendingModalities(pkg)
+
+        assertEquals(
+            listOf(Modality.TEXT_LLM, Modality.VISION, Modality.TEXT_TO_IMAGE, Modality.TTS, Modality.STT),
+            manager.getSessionModalities(pkg),
+        )
+        ConsentNotificationManager.clearSessionModalities(pkg)
     }
 }

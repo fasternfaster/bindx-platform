@@ -115,18 +115,21 @@ class BindXService : Service() {
 
         override fun registerSession(requestedModalities: List<String>) {
             val callingUid = Binder.getCallingUid()
+            val cleanedModalities = requestedModalities
+                .filterNot { it.startsWith("priority_endpoint:") }
+                .flatMap { it.split(",") }
+                .map { it.trim().uppercase() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .ifEmpty { listOf(Modality.TEXT_LLM) }
+            val callingPackage = packageManager.getPackagesForUid(callingUid)?.firstOrNull()
+            if (!callingPackage.isNullOrBlank()) {
+                consentManager.rememberSessionModalities(callingPackage, cleanedModalities)
+            }
             app.appScope.launch {
                 runCatching { app.cloudGatewayBridge.getService()?.registerSession(requestedModalities) }
             }
             serviceScope.launch {
-                val cleanedModalities = requestedModalities
-                    .filterNot { it.startsWith("priority_endpoint:") }
-                    .flatMap { it.split(",") }
-                    .map { it.trim().uppercase() }
-                    .filter { it.isNotEmpty() }
-                    .distinct()
-                    .ifEmpty { listOf(Modality.TEXT_LLM) }
-
                 val auth = app.appAuthenticator.authenticateCaller(callingUid)
                 when (auth) {
                     is AppAuthenticator.AuthResult.Approved -> {
@@ -192,8 +195,12 @@ class BindXService : Service() {
                 app.appAuthenticator.authenticateCaller(callingUid)
             }
             if (auth is AppAuthenticator.AuthResult.RequiresConsent) {
-                val consentModality = modality.trim().ifBlank { Modality.TEXT_LLM }
-                consentManager.triggerConsentFlow(auth, listOf(consentModality))
+                val consentModalities = if (modality.isBlank()) {
+                    consentManager.getSessionModalities(auth.packageName).ifEmpty { listOf(Modality.TEXT_LLM) }
+                } else {
+                    listOf(modality.trim())
+                }
+                consentManager.triggerConsentFlow(auth, consentModalities)
                 return "[]"
             } else if (auth is AppAuthenticator.AuthResult.Denied) {
                 return "[]"
@@ -917,10 +924,17 @@ class BindXService : Service() {
             val authResult = app.appAuthenticator.authenticateCaller(callingUid, requiredModality = effectiveRequest.modality)
             when (authResult) {
                 is AppAuthenticator.AuthResult.RequiresConsent -> {
-                    // Escalate dynamically for the requested modality
-                    consentManager.triggerConsentFlow(authResult, listOf(effectiveRequest.modality))
+                    // Escalate dynamically for the requested modality; include remembered session modalities
+                    // when the caller is not yet approved (or expired) so a preload doesn't narrow the prompt.
+                    val existingApp = app.database.authorizedAppDao().getApp(authResult.packageName, authResult.certHash)
+                    val requestedModalities = if (existingApp == null || existingApp.isExpired()) {
+                        (consentManager.getSessionModalities(authResult.packageName) + effectiveRequest.modality).distinct()
+                    } else {
+                        listOf(effectiveRequest.modality)
+                    }
+                    consentManager.triggerConsentFlow(authResult, requestedModalities)
                     val mods = consentManager.getPendingModalities(authResult.packageName)
-                        .ifEmpty { listOf(effectiveRequest.modality) }
+                        .ifEmpty { requestedModalities }
                     val consentIntent = consentManager.createConsentIntent(
                         packageName = authResult.packageName,
                         certHash = authResult.certHash,
