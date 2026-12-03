@@ -134,10 +134,13 @@ internal object SttEngineResolver {
     }
 
     private fun detectUncached(model: LocalModelEntity, context: Context? = null): SttEngineType? {
-        // 1. Standalone Whisper binary weight extensions
+        // 1. Standalone Whisper binary weight extensions or GGML magic header (0x67676d6c / "lmgg")
         val cleanUri = model.fileUriString.lowercase()
         val leaf = cleanUri.substringAfterLast('/').substringAfterLast('\\')
         if (leaf.endsWith(".bin") || leaf.endsWith(".ggml") || leaf.endsWith(".pt")) {
+            return SttEngineType.WHISPER
+        }
+        if (isWhisperGgmlMagic(model, context)) {
             return SttEngineType.WHISPER
         }
 
@@ -203,5 +206,30 @@ internal object SttEngineResolver {
         modelFolder(model, context)?.let { if (LiveSpeechIn.isLive(it)) return SttEngineType.LLAMA_LIVE }
 
         return null
+    }
+
+    private fun isWhisperGgmlMagic(model: LocalModelEntity, context: Context?): Boolean {
+        val header = ByteArray(4)
+        val bytesRead = runCatching {
+            if (context != null && model.fileUriString.startsWith("content://", ignoreCase = true)) {
+                context.contentResolver.openInputStream(android.net.Uri.parse(model.fileUriString))?.use { input ->
+                    input.read(header)
+                } ?: -1
+            } else {
+                val path = LiveSpeechIn.decodeUriToPath(model.fileUriString)
+                    ?: model.fileUriString.removePrefix("file://")
+                val file = File(path)
+                if (file.isFile && file.canRead()) {
+                    file.inputStream().use { input -> input.read(header) }
+                } else {
+                    -1
+                }
+            }
+        }.getOrDefault(-1)
+        return bytesRead == 4 &&
+            header[0] == 0x6c.toByte() &&
+            header[1] == 0x6d.toByte() &&
+            header[2] == 0x67.toByte() &&
+            header[3] == 0x67.toByte()
     }
 }

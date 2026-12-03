@@ -91,9 +91,27 @@ internal fun SttPlaygroundState.SttPlaygroundSections(modifier: Modifier) {
             ) {
                 SttInputMode.entries.forEach { mode ->
                     val isSelected = inputMode == mode
+                    val isDimmedStream = mode == SttInputMode.STREAM && !isStreamingStt
+                    val tabBg = when {
+                        isSelected && isDimmedStream -> Color(0xFF2C3948)
+                        isSelected -> Color(0xFF00E676)
+                        else -> Color.Transparent
+                    }
+                    val iconTint = when {
+                        isDimmedStream && isSelected -> Color(0xFFAAAAAA)
+                        isDimmedStream -> Color(0xFF666666)
+                        isSelected -> Color.Black
+                        else -> Color(0xFFAAAAAA)
+                    }
+                    val textColor = when {
+                        isDimmedStream && isSelected -> Color(0xFFAAAAAA)
+                        isDimmedStream -> Color(0xFF666666)
+                        isSelected -> Color.Black
+                        else -> Color.White
+                    }
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = if (isSelected) Color(0xFF00E676) else Color.Transparent,
+                        color = tabBg,
                         modifier = Modifier
                             .weight(1f)
                             .clickable {
@@ -109,7 +127,7 @@ internal fun SttPlaygroundState.SttPlaygroundSections(modifier: Modifier) {
                             Icon(
                                 imageVector = mode.icon,
                                 contentDescription = null,
-                                tint = if (isSelected) Color.Black else Color(0xFFAAAAAA),
+                                tint = iconTint,
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -117,7 +135,7 @@ internal fun SttPlaygroundState.SttPlaygroundSections(modifier: Modifier) {
                                 text = mode.label,
                                 fontSize = 11.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) Color.Black else Color.White,
+                                color = textColor,
                             )
                         }
                     }
@@ -540,9 +558,12 @@ internal fun SttPlaygroundState.SttPlaygroundSections(modifier: Modifier) {
 
                         Button(
                             onClick = { toggleLiveStreaming() },
+                            enabled = isStreamingStt || isRecording,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (isRecording) Color(0xFFEF4444) else Color(0xFF3B82F6),
                                 contentColor = Color.White,
+                                disabledContainerColor = Color(0xFF2A2A2A),
+                                disabledContentColor = Color(0xFF888888),
                             ),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.fillMaxWidth(),
@@ -554,9 +575,22 @@ internal fun SttPlaygroundState.SttPlaygroundSections(modifier: Modifier) {
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (isRecording) "Stop Streaming" else "Start Live Streaming Mic",
+                                text = when {
+                                    isRecording -> "Stop Streaming"
+                                    !isStreamingStt -> "Live Streaming Unavailable"
+                                    else -> "Start Live Streaming Mic"
+                                },
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
+                            )
+                        }
+
+                        if (!isStreamingStt) {
+                            Text(
+                                text = "This is a Batch STT model and does not support live streaming. Use Snippet Record or Audio File instead.",
+                                color = Color(0xFF9CA3AF),
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
                             )
                         }
                     }

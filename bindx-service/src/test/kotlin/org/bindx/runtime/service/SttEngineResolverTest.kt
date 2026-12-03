@@ -150,4 +150,25 @@ class SttEngineResolverTest {
         writeSherpaManifest(dir)
         assertEquals(SttEngineType.SHERPA, SttEngineResolver.detect(stt("plain", dir.absolutePath)))
     }
+
+    @Test
+    fun ggmlMagicInGgufFileResolvesToWhisperBatch() {
+        val dir = Files.createTempDirectory("whisper-ggml-magic").toFile()
+        try {
+            val whisperFile = File(dir, "whisper-small-stt.gguf").apply {
+                writeBytes(byteArrayOf(0x6c, 0x6d, 0x67, 0x67, 0x00, 0x00, 0x00, 0x00))
+            }
+            val ggufFile = File(dir, "plain-llm.gguf").apply {
+                writeBytes(byteArrayOf(0x47, 0x47, 0x55, 0x46, 0x03, 0x00, 0x00, 0x00))
+            }
+
+            val detectedWhisper = SttEngineResolver.detect(stt("whisper-small-stt", whisperFile.absolutePath))
+            assertEquals(SttEngineType.WHISPER, detectedWhisper)
+            assertEquals("batch", detectedWhisper?.sttMode)
+
+            assertNull(SttEngineResolver.detect(stt("plain-llm", ggufFile.absolutePath)))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

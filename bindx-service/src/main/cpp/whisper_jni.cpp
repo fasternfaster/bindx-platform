@@ -1,6 +1,10 @@
 #include <jni.h>
 #include <unistd.h>
+#include <cerrno>
 #include <cstdio>
+#include <cstring>
+#include <sys/mman.h>
+#include <sys/stat.h>
 #include <android/log.h>
 #include <string>
 #include "whisper.h"
@@ -22,12 +26,7 @@ Java_org_bindx_runtime_engine_WhisperEngine_nativeInit(
             env->ReleaseStringUTFChars(jpath, p);
         }
     }
-    if (path.empty() && fd >= 0) {
-        char proc[64];
-        snprintf(proc, sizeof(proc), "/proc/self/fd/%d", (int)fd);
-        path = proc;
-    }
-    if (path.empty()) {
+    if (path.empty() && fd < 0) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "nativeInit: no path or fd");
         return 0;
     }
@@ -36,11 +35,33 @@ Java_org_bindx_runtime_engine_WhisperEngine_nativeInit(
     cparams.use_gpu = false;
     cparams.flash_attn = false;
 
-    __android_log_print(ANDROID_LOG_INFO, TAG, "whisper_init %s", path.c_str());
-    struct whisper_context* ctx = whisper_init_from_file_with_params(path.c_str(), cparams);
-    if (!ctx) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "whisper_init failed for %s", path.c_str());
-        return 0;
+    struct whisper_context* ctx = nullptr;
+    if (!path.empty()) {
+        __android_log_print(ANDROID_LOG_INFO, TAG, "whisper_init %s", path.c_str());
+        ctx = whisper_init_from_file_with_params(path.c_str(), cparams);
+        if (!ctx) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "whisper_init failed for %s", path.c_str());
+            return 0;
+        }
+    } else {
+        struct stat st{};
+        if (fstat(fd, &st) != 0 || st.st_size <= 0) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "whisper_init fstat failed for fd=%d: %s", fd, strerror(errno));
+            return 0;
+        }
+        const size_t size = static_cast<size_t>(st.st_size);
+        void* mapped = mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
+        if (mapped == MAP_FAILED) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "whisper_init mmap failed for fd=%d: %s", fd, strerror(errno));
+            return 0;
+        }
+        __android_log_print(ANDROID_LOG_INFO, TAG, "whisper_init zero-copy mmap fd=%d size=%zu", fd, size);
+        ctx = whisper_init_from_buffer_with_params(mapped, size, cparams);
+        munmap(mapped, size);
+        if (!ctx) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "whisper_init_from_buffer failed for fd=%d", fd);
+            return 0;
+        }
     }
     return reinterpret_cast<jlong>(ctx);
 }
