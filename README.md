@@ -81,10 +81,10 @@ flowchart TD
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **BindX SDK & Spec** | `:spec`, `:sdk` | `bindx-open` | Public | Apache 2.0 | AIDL contracts, IPC stubs, and Kotlin client library for 3rd-party integration. |
 | **BindX Chat Sample** | `:sample-chat` | `bindx-open` | Public | Apache 2.0 | Minimal reference implementation demonstrating client connection in < 200 lines. |
-| **BindX Service Daemon** | `:bindx-service` | `bindx-platform` | Private | GPL-3 | System daemon, AIDL service, GGUF scheduler, mmap engine, and audit database. |
-| **BindX Manager UI** | `:bindx-ui` | `bindx-platform` | Private | GPL-3 | Model management console, HuggingFace marketplace, background downloader, and cloud bridge. |
-| **Spoke Chat (Flagship)** | `:apps:spoke-chat` | `bindx-platform` | Private | GPL-3 | Flagship consumer app with multi-turn vector memory, conversation branching, and neural TTS. |
-| **Smart Notes** | `:apps:smart-notes` | `bindx-platform` | Private | GPL-3 | Ambient smart note-taking spoke app demonstration. |
+| **BindX Service Daemon** | `:bindx-service` | `bindx-platform` | Public | GPL-3 | System daemon, AIDL service, GGUF scheduler, mmap engine, and audit database. |
+| **BindX Manager UI** | `:bindx-ui` | `bindx-platform` | Public | GPL-3 | Model management console, HuggingFace marketplace, background downloader, and cloud bridge. |
+| **Spoke Chat (Flagship)** | `:apps:spoke-chat` | `bindx-platform` | Public | GPL-3 | Flagship consumer app with multi-turn vector memory, conversation branching, and neural TTS. |
+| **Smart Notes** | `:apps:smart-notes` | `bindx-platform` | Public | GPL-3 | Ambient smart note-taking spoke app demonstration. |
 
 BindX's own platform code is GPL-3. See [LICENSE](LICENSE). Qualcomm QNN and the other third-party components keep their own licenses. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [NOTICE.txt](NOTICE.txt).
 
