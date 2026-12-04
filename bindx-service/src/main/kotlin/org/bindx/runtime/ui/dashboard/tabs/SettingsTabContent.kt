@@ -140,7 +140,7 @@ fun SettingsTabContent(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        "Hub keeps text, routes, and assistant TTS for debugging. Spoke Chat keeps text only and regenerates TTS — it never stores your mic audio.",
+                        "BindX keeps text, routes, and assistant TTS for debugging. Spoke Chat keeps text only and regenerates TTS — it never stores your mic audio.",
                         fontSize = 12.sp,
                         color = Color(0xFFB0BEC5),
                         lineHeight = 16.sp,
@@ -213,7 +213,7 @@ fun SettingsTabContent(
                                 fontWeight = FontWeight.Medium,
                             )
                             Text(
-                                "When off, Hub does not retain mic/STT audio payloads (default).",
+                                "When off, BindX does not retain mic/STT audio payloads (default).",
                                 fontSize = 11.sp,
                                 color = Color(0xFF78909C),
                                 lineHeight = 14.sp,

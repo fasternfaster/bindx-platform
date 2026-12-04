@@ -10,7 +10,7 @@ class BindXAboutCardTest {
     @Test
     fun embeddedLegalDocsHaveExpectedTitlesAndContent() {
         assertEquals("Privacy policy", BINDX_PRIVACY_POLICY.title)
-        assertTrue(BINDX_PRIVACY_POLICY.metadata.contains("29 Nov 2026"))
+        assertTrue(BINDX_PRIVACY_POLICY.metadata.contains("4 Dec 2026"))
         assertTrue(BINDX_PRIVACY_POLICY.sections.isNotEmpty())
         assertFalse(BINDX_PRIVACY_POLICY.sections.any { it.first == "The website" })
 
