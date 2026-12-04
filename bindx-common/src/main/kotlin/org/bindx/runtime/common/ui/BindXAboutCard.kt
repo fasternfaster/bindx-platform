@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material3.*
@@ -131,6 +133,7 @@ fun BindXAboutCard(
     appName: String? = null,
 ) {
     val context = LocalContext.current
+    var expanded by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
     var activeLegalDoc by remember { mutableStateOf<BindXLegalDocument?>(null) }
     val resolvedAppName = remember(context, appName) {
@@ -157,7 +160,12 @@ fun BindXAboutCard(
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Icon(
                     imageVector = Icons.Default.Info,
                     contentDescription = null,
@@ -165,7 +173,7 @@ fun BindXAboutCard(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         "About $resolvedAppName",
                         fontWeight = FontWeight.Medium,
@@ -180,59 +188,54 @@ fun BindXAboutCard(
                         )
                     }
                 }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier
-                    .clickable { openBindXWebsite(context) }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
                 Icon(
-                    imageVector = Icons.Default.OpenInBrowser,
-                    contentDescription = null,
-                    tint = Color(0xFF80D8FF),
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    BINDX_WEBSITE_LABEL,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color(0xFF80D8FF),
+                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (expanded) "Collapse" else "Expand",
+                    tint = Color(0xFF9E9E9E),
+                    modifier = Modifier.size(20.dp),
                 )
             }
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(
-                    "Privacy policy" to BINDX_PRIVACY_POLICY,
-                    "Terms of use" to BINDX_TERMS_OF_USE,
-                    "Disclaimer" to BINDX_DISCLAIMER,
-                ).forEachIndexed { index, (label, doc) ->
-                    if (index > 0) {
-                        Text("·", fontSize = 12.sp, color = Color(0xFF666666))
-                    }
+            if (expanded) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .clickable { openBindXWebsite(context) }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.OpenInBrowser,
+                        contentDescription = null,
+                        tint = Color(0xFF80D8FF),
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        label,
-                        fontSize = 12.sp,
+                        BINDX_WEBSITE_LABEL,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
                         color = Color(0xFF80D8FF),
-                        modifier = Modifier
-                            .clickable { activeLegalDoc = doc }
-                            .padding(vertical = 4.dp),
                     )
                 }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            OutlinedButton(
-                onClick = { showLicensesDialog = true },
-                border = BorderStroke(1.dp, Color(0xFF333333)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB0BEC5)),
-                shape = RoundedCornerShape(8.dp),
-            ) {
-                Text("Open Source Licenses & Attributions", fontSize = 12.sp)
+                Spacer(modifier = Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        "Privacy policy" to { activeLegalDoc = BINDX_PRIVACY_POLICY },
+                        "Terms of use" to { activeLegalDoc = BINDX_TERMS_OF_USE },
+                        "Disclaimer" to { activeLegalDoc = BINDX_DISCLAIMER },
+                        "Open Source Licenses & Attributions" to { showLicensesDialog = true },
+                    ).forEach { (label, onClick) ->
+                        OutlinedButton(
+                            onClick = onClick,
+                            border = BorderStroke(1.dp, Color(0xFF333333)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB0BEC5)),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(label, fontSize = 12.sp)
+                        }
+                    }
+                }
             }
         }
     }

@@ -1,3 +1,5 @@
+// Master legal documents live in bindx-hello/public/{privacy,terms,disclaimer}.html.
+// This file mirrors the app-applicable text with website-only sections and references removed.
 package org.bindx.runtime.common.ui
 
 import androidx.compose.foundation.layout.Box
@@ -28,15 +30,12 @@ data class BindXLegalDocument(
 val BINDX_PRIVACY_POLICY = BindXLegalDocument(
     title = "Privacy policy",
     metadata = "Effective date: 25 Nov 2026 · Last updated: 29 Nov 2026",
-    intro = "This policy covers the website www.bindx.dev and the Android apps BindX, BindX Manager and Spoke Chat (together, \"the apps\"). They are made by Lev Sterkis, an individual developer (\"I\", \"me\"). Questions: support@bindx.dev or a GitHub issue in the relevant repository.",
+    intro = "This policy covers the Android apps BindX, BindX Manager and Spoke Chat (together, \"the apps\"). They are made by Lev Sterkis, an individual developer (\"I\", \"me\"). Questions: support@bindx.dev or a GitHub issue in the relevant repository.",
     sections = listOf(
         "The short version" to
             "• The apps have no accounts, and I don't run a server that receives your prompts, voice, photos or chats.\n" +
             "• Local models run on your phone. What you type, say or show a local model is processed on the device.\n" +
-            "• BindX has no internet permission. It can use web API models only through BindX Manager, and only at endpoints you add. Every web API call is shown and recorded in BindX's local log.\n" +
-            "• This website uses no cookies or advertising trackers. It uses cookie-free Cloudflare Web Analytics for aggregate pageview metrics and does not enable per-request server logs.",
-        "The website" to
-            "The site is a set of static pages hosted on Cloudflare. It sets no cookies, runs no advertising scripts, and loads its fonts from this site, not from a third party. Cloudflare Web Analytics (Real User Monitoring, lite mode via Cloudflare's auto-injected beacon.min.js) is enabled to measure aggregate pageviews and performance without cookies. Per-request logging (Logpush, Instant Logs, Log Explorer, Logpull and Workers Observability logging) is not enabled on the bindx.dev zone or worker. Like any web host, Cloudflare processes technical data such as your IP address and browser details at the edge to deliver pages, protect the site and provide default aggregate traffic and security analytics; see Cloudflare's privacy policy.",
+            "• BindX has no internet permission. It can use web API models only through BindX Manager, and only at endpoints you add. Every web API call is shown and recorded in BindX's local log.",
         "BindX (the runtime)" to
             "• On-device processing. Prompts, audio, images and generated output handled by local models stay on your phone.\n" +
             "• Local log. BindX keeps an on-device inference audit log (Room database plus Hub-owned media folders), controlled per app in BindX Inspector. When capture is enabled for an app, each turn records the app package and name, session/branch ID, capability (modality), route/model used, token counts, duration, applied settings/timings, and the prompt, system prompt and response text, along with references to any retained media (assistant TTS WAVs, attached image frames, generated images and, only if Keep user voice is on, user STT/mic WAVs). By default, general audit rows and retained media are kept for 14 days (configurable in Hub Settings from 0 = forever up to 90 days) and tool-call rows are kept for 1 day (configurable from 0 = forever up to 30 days); expired entries are pruned automatically when BindX starts, and you can view or delete individual turns, sessions or all history in BindX at any time. BindX also keeps a local rolling lifecycle telemetry file (battery_lifecycle.jsonl) of memory, battery, wake-lock and keep-warm events (no prompts or responses), capped at 2 MB (pruning the oldest ~50% of lines on rollover).\n" +
@@ -57,32 +56,32 @@ val BINDX_PRIVACY_POLICY = BindXLegalDocument(
         "Your choices and rights" to
             "Because your data stays on your phone, you control it directly: clear the log or chats in the apps, switch off Web API access per app, or uninstall the apps to delete their local data. Depending on where you live you may have further rights; contact me at support@bindx.dev or a GitHub issue in the relevant repository and I'll help where I can.",
         "Changes" to
-            "If this policy changes, the new version will be posted here with a new date.",
+            "If this policy changes, the updated version will be published with a new date.",
     ),
 )
 
 val BINDX_TERMS_OF_USE = BindXLegalDocument(
     title = "Terms of use",
     metadata = "Effective date: 25 Nov 2026 · Last updated: 25 Nov 2026",
-    intro = "These terms apply to the website www.bindx.dev and the BindX, BindX Manager and Spoke Chat apps, made by Lev Sterkis, an individual developer. By using them you agree to these terms.",
+    intro = "These terms apply to the BindX, BindX Manager and Spoke Chat apps, made by Lev Sterkis, an individual developer. By using them you agree to these terms.",
     sections = listOf(
         "Licenses for the code" to
-            "The source code is published under open-source licenses: bindx-open under Apache-2.0, and bindx-platform under GPL-3.0. Those licenses govern your use of the code. These terms cover the website and the app builds I distribute.",
+            "The source code is published under open-source licenses: bindx-open under Apache-2.0, and bindx-platform under GPL-3.0. Those licenses govern your use of the code. These terms cover the app builds I distribute.",
         "AI models are third-party works" to
             "Models you download or connect to are made by other publishers and come with their own licenses, some of which restrict commercial use. You are responsible for following the license of each model you use.",
         "Web API endpoints" to
             "If you connect a web API endpoint or cloud provider, your use of it is governed by that provider's terms, and any charges are between you and the provider.",
         "Acceptable use" to
-            "Don't use the apps or site to break the law, infringe others' rights, or attack the site or other people's systems.",
+            "Don't use the apps to break the law, infringe others' rights, or attack other people's systems.",
         "No warranty" to
-            "The site and apps are provided \"as is\" and \"as available\", without warranties of any kind, express or implied, including fitness for a particular purpose and non-infringement. AI output can be wrong; see the disclaimer.",
+            "The apps are provided \"as is\" and \"as available\", without warranties of any kind, express or implied, including fitness for a particular purpose and non-infringement. AI output can be wrong; see the disclaimer.",
         "Limitation of liability" to
-            "The site and apps are provided free of charge and strictly \"as is.\" To the fullest extent permitted by applicable law, I am not liable for any direct, indirect, incidental, special, consequential, exemplary or punitive damages, or for any loss of data, profits, revenue, goodwill or device performance or functionality, arising out of or relating to your use of or inability to use the site, the apps, any AI-generated output, or any third-party model, MCP server or web API endpoint — whether based on warranty, contract, tort (including negligence), strict liability or any other legal theory, and even if I have been advised of the possibility of such damages.\n\n" +
-            "Because the site and apps are provided at no cost, my total cumulative liability for all claims arising out of or relating to them will not exceed the amount you paid me for them (zero). Some jurisdictions do not allow the exclusion or limitation of certain warranties or damages, so some of the above limitations may not apply to you; in that case, my liability is limited to the minimum extent permitted by law. Nothing in these terms excludes liability that cannot legally be excluded (such as for fraud or willful misconduct).",
+            "The apps are provided free of charge and strictly \"as is.\" To the fullest extent permitted by applicable law, I am not liable for any direct, indirect, incidental, special, consequential, exemplary or punitive damages, or for any loss of data, profits, revenue, goodwill or device performance or functionality, arising out of or relating to your use of or inability to use the apps, any AI-generated output, or any third-party model, MCP server or web API endpoint — whether based on warranty, contract, tort (including negligence), strict liability or any other legal theory, and even if I have been advised of the possibility of such damages.\n\n" +
+            "Because the apps are provided at no cost, my total cumulative liability for all claims arising out of or relating to them will not exceed the amount you paid me for them (zero). Some jurisdictions do not allow the exclusion or limitation of certain warranties or damages, so some of the above limitations may not apply to you; in that case, my liability is limited to the minimum extent permitted by law. Nothing in these terms excludes liability that cannot legally be excluded (such as for fraud or willful misconduct).",
         "Governing law" to
             "These terms are governed by the laws of the State of Maryland, United States.",
         "Changes and contact" to
-            "I may update these terms; the new version will be posted here with a new date. Questions: support@bindx.dev or a GitHub issue in the relevant repository.",
+            "I may update these terms; the new version will be published with a new date. Questions: support@bindx.dev or a GitHub issue in the relevant repository.",
     ),
 )
 
@@ -91,13 +90,11 @@ val BINDX_DISCLAIMER = BindXLegalDocument(
     metadata = "Effective date: 25 Nov 2026 · Last updated: 25 Nov 2026",
     sections = listOf(
         "No warranty" to
-            "BindX, BindX Manager, Spoke Chat and this website are provided as is, without warranty of any kind. They are pre-release software made by one developer and may contain bugs.",
+            "BindX, BindX Manager and Spoke Chat are provided as is, without warranty of any kind. They are pre-release software made by one developer and may contain bugs.",
         "AI output can be wrong" to
             "Language, speech, vision and image models can produce inaccurate, incomplete, biased or offensive output. Don't rely on it for medical, legal, financial, safety or other important decisions, and check anything that matters.",
         "Device and performance" to
             "Running AI models uses storage, memory, battery and processing power, and can make a phone warm. BindX has been tested on a Galaxy S25 (Qualcomm Snapdragon 8 Elite) so far; results on other phones may differ.",
-        "Cost figures" to
-            "Cloud cost comparisons on this site are illustrative. They use vendors' published list prices on the date shown and stated assumptions; real costs depend on your usage and current prices.",
         "Third-party services and models" to
             "Models, model hosts and web API providers are third parties. I don't control them and am not responsible for their content, availability or terms.",
         "Trademarks" to
