@@ -144,14 +144,3 @@ internal fun ModelClassificationNotice(
         }
     }
 }
-
-@Composable
-internal fun ModelTuningPrivacyNote() {
-    org.bindx.runtime.common.ui.InfoTextLink(
-        label = "100% On-Device Privacy Guaranteed",
-        title = "Zero-Internet Architecture & Privacy",
-        infoText = "BindX operates strictly without internet permissions. All AI model weights, token processing, neural inference, and prompt caching execute 100% locally on your device hardware (NPU/GPU/CPU). No text, audio, image, or telemetry data is ever transmitted externally.",
-        color = Color(0xFF81C784),
-        modifier = Modifier.padding(horizontal = 4.dp),
-    )
-}

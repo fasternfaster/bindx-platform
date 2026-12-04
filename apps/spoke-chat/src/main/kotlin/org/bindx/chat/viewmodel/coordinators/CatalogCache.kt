@@ -18,7 +18,7 @@ import org.json.JSONObject
 object CatalogCache {
     private const val FILE_NAME = "catalog_cache.json"
     internal const val CLOUD_CHECKING_ERROR = "Connectivity check in progress"
-    private const val ON_DEVICE_NOTE = "100% On-Device • Private & Offline"
+    private const val ON_DEVICE_NOTE = "On-Device • Offline"
 
     fun load(context: Context): List<ModelOption> {
         val file = File(context.filesDir, FILE_NAME)

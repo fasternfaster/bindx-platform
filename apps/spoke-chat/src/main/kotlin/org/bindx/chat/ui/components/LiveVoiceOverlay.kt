@@ -246,7 +246,7 @@ fun LiveVoiceOverlay(
                             color = Color(0xFFFFB74D),
                         )
                         Text(
-                            text = if (hasLocalTts && !hasLocalStt) "Voice synthesis is 100% on-device neural. Speech dictation uses Android system. Tap for Settings." else "Voice/TTS may route to Google/Samsung. Tap for Settings.",
+                            text = if (hasLocalTts && !hasLocalStt) "Voice synthesis runs on-device. Speech dictation uses Android system. Tap for Settings." else "Voice/TTS may route to Google/Samsung. Tap for Settings.",
                             fontSize = 10.sp,
                             color = Color(0xFFFFCC80),
                         )

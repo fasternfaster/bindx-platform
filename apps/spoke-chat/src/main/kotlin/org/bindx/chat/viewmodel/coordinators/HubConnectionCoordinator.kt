@@ -241,7 +241,7 @@ class HubConnectionCoordinator(
                                 m.modality == Modality.TEXT_TO_IMAGE -> "Text-to-Image Diffusion • 512x512"
                                 m.modality == Modality.TTS -> "Neural Voice • 22.05 kHz American English"
                                 m.modality == Modality.STT -> SpeechInCatalog.noteForMode(resolvedStt)
-                                else -> if (m.isResident) "Active in RAM • Zero Latency" else "100% On-Device • Private & Offline"
+                                else -> if (m.isResident) "Active in RAM • Ready" else "On-Device • Offline"
                             },
                         sizeBytes = m.sizeBytes,
                         contextWindow = m.contextWindow,

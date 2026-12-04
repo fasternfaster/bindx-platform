@@ -1155,7 +1155,6 @@ fun ModelTuningSheet(
                                 }
                             }
                         }
-                        ModelTuningPrivacyNote()
                     }
 
                     if (canScrollDown) {

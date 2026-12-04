@@ -31,7 +31,7 @@ class CatalogCacheTest {
                 tier = "MEDIUM",
                 sizeText = "2.5 GB",
                 isCloud = false,
-                note = "Active in RAM • Zero Latency",
+                note = "Active in RAM • Ready",
                 sizeBytes = 2_500_000_000L,
                 contextWindow = 8192,
                 format = "LITERT",
@@ -70,7 +70,7 @@ class CatalogCacheTest {
             assertTrue(loadedLocal.isAvailable)
             assertNull(loadedLocal.classificationError)
             assertEquals(0, loadedLocal.loadedContextWindow)
-            assertEquals("100% On-Device • Private & Offline", loadedLocal.note)
+            assertEquals("On-Device • Offline", loadedLocal.note)
             assertEquals(true, loadedLocal.canCallTools)
             assertEquals(true, loadedLocal.canThink)
             assertTrue(loadedLocal.growContext)
