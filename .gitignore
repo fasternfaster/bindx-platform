@@ -50,6 +50,7 @@ bindx-service/src/main/cpp/whisper.cpp/close-issue.yml
 *.jks
 *.keystore
 signing.properties
+play-service-account.json
 .env
 .env.*
 !.env.example

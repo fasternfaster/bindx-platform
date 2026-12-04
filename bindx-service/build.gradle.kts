@@ -63,7 +63,7 @@ android {
         applicationId = "org.bindx.runtime"
         minSdk = 27
         targetSdk = 36
-        versionCode = 2
+        versionCode = 4
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -314,6 +314,7 @@ if (sideloadSigning.exists()) {
     apply(from = sideloadSigning)
 }
 apply(from = rootProject.file("gradle/release-signing.gradle"))
+apply(from = rootProject.file("gradle/play-publishing.gradle"))
 
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>().configureEach {
     compilerOptions {

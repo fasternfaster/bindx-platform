@@ -35,6 +35,7 @@ import org.bindx.chat.ui.statuschrome.SPOKE_RESIDENCY_POLL_MS
 import org.bindx.chat.viewmodel.ChatViewModel
 import org.bindx.client.BindXClient
 import org.bindx.runtime.common.attachment.ImageAttachmentPicker
+import org.bindx.runtime.common.ui.AppUpdateCheckPrompt
 
 class MainActivity : ComponentActivity() {
     private val viewModel: ChatViewModel by viewModels()
@@ -230,6 +231,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
+                AppUpdateCheckPrompt()
                 ChatScreen(
                     viewModel = viewModel,
                     onAttachImageClick = {

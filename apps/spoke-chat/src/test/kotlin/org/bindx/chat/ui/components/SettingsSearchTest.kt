@@ -220,5 +220,11 @@ class SettingsSearchTest {
         val website = SettingsSearch.matchDisplay("bindx.dev")
         assertTrue(website.about)
         assertTrue(website.any)
+
+        for (legal in listOf("About Spoke Chat", "privacy", "terms", "disclaimer")) {
+            val match = SettingsSearch.matchDisplay(legal)
+            assertTrue("Expected '$legal' to match about", match.about)
+            assertTrue("Expected '$legal' to set any", match.any)
+        }
     }
 }

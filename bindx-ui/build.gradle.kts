@@ -13,7 +13,7 @@ android {
         applicationId = "org.bindx.manager"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
+        versionCode = 4
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -104,3 +104,4 @@ if (sideloadSigning.exists()) {
     apply(from = sideloadSigning)
 }
 apply(from = rootProject.file("gradle/release-signing.gradle"))
+apply(from = rootProject.file("gradle/play-publishing.gradle"))

@@ -8,6 +8,7 @@ plugins {
     alias(libs.plugins.sonarqube)
     alias(libs.plugins.spotless)
     alias(libs.plugins.cpd)
+    alias(libs.plugins.play.publisher) apply false
 }
 
 // Scanner reads SONAR_TOKEN from the environment. Do not put the token in this file.

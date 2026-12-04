@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.ContextCompat
 import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.common.ui.AppUpdateCheckPrompt
 import org.bindx.runtime.ui.dashboard.HubDashboard
 
 class MainActivity : ComponentActivity() {
@@ -71,6 +72,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = Color(0xFF121212),
                 ) {
+                    AppUpdateCheckPrompt()
                     HubDashboard(
                         app = app,
                         isManagerInstalled = isManagerInstalledState.value,

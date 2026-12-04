@@ -3,6 +3,7 @@ package org.bindx.runtime.common.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -65,6 +66,18 @@ fun openBindXWebsite(context: Context) {
     }
 }
 
+fun formatBindXVersionLabel(
+    versionName: String?,
+    versionCode: Long?,
+): String? {
+    val cleanName = versionName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return if (versionCode != null && versionCode > 0L) {
+        "Version $cleanName ($versionCode)"
+    } else {
+        "Version $cleanName"
+    }
+}
+
 @Composable
 fun OpenSourceLicensesDialog(onDismiss: () -> Unit) {
     AlertDialog(
@@ -115,9 +128,27 @@ fun BindXAboutCard(
     modifier: Modifier = Modifier,
     containerColor: Color = Color(0xFF1E1E1E),
     border: BorderStroke? = null,
+    appName: String? = null,
 ) {
     val context = LocalContext.current
     var showLicensesDialog by remember { mutableStateOf(false) }
+    var activeLegalDoc by remember { mutableStateOf<BindXLegalDocument?>(null) }
+    val resolvedAppName = remember(context, appName) {
+        appName?.takeIf { it.isNotBlank() }
+            ?: runCatching {
+                context.packageManager.getApplicationLabel(context.applicationInfo).toString()
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: "BindX"
+    }
+    val versionLabel = remember(context) {
+        runCatching {
+            val pkgInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+            formatBindXVersionLabel(
+                versionName = pkgInfo.versionName,
+                versionCode = PackageInfoCompat.getLongVersionCode(pkgInfo),
+            )
+        }.getOrNull()
+    }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = containerColor),
@@ -134,12 +165,21 @@ fun BindXAboutCard(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    "About BindX",
-                    fontWeight = FontWeight.Medium,
-                    color = Color.White,
-                    fontSize = 14.sp,
-                )
+                Column {
+                    Text(
+                        "About $resolvedAppName",
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White,
+                        fontSize = 14.sp,
+                    )
+                    if (versionLabel != null) {
+                        Text(
+                            versionLabel,
+                            color = Color(0xFF9E9E9E),
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
             }
             Spacer(modifier = Modifier.height(10.dp))
             Row(
@@ -162,6 +202,29 @@ fun BindXAboutCard(
                     color = Color(0xFF80D8FF),
                 )
             }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    "Privacy policy" to BINDX_PRIVACY_POLICY,
+                    "Terms of use" to BINDX_TERMS_OF_USE,
+                    "Disclaimer" to BINDX_DISCLAIMER,
+                ).forEachIndexed { index, (label, doc) ->
+                    if (index > 0) {
+                        Text("·", fontSize = 12.sp, color = Color(0xFF666666))
+                    }
+                    Text(
+                        label,
+                        fontSize = 12.sp,
+                        color = Color(0xFF80D8FF),
+                        modifier = Modifier
+                            .clickable { activeLegalDoc = doc }
+                            .padding(vertical = 4.dp),
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(10.dp))
             OutlinedButton(
                 onClick = { showLicensesDialog = true },
@@ -176,5 +239,8 @@ fun BindXAboutCard(
 
     if (showLicensesDialog) {
         OpenSourceLicensesDialog(onDismiss = { showLicensesDialog = false })
+    }
+    activeLegalDoc?.let { doc ->
+        LegalDocumentDialog(document = doc, onDismiss = { activeLegalDoc = null })
     }
 }

@@ -29,6 +29,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.bindx.client.BindXClient
 import org.bindx.manager.ModelManagerApp
+import org.bindx.runtime.common.ui.AppUpdateCheckPrompt
 import org.bindx.manager.downloader.DownloadControl
 import org.bindx.manager.downloader.DownloadStatusNotifier
 import org.bindx.manager.downloader.ModelDownloadWorker
@@ -80,6 +81,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = Color(0xFF121212),
                 ) {
+                    AppUpdateCheckPrompt()
                     val payloadModel = packagePayloadState.value?.let { ModelCatalog.parsePackagePayload(it) }
                     val catalogList = catalogConfig?.models.orEmpty()
                     val effectiveCatalog = if (payloadModel != null && catalogList.none { it.id == payloadModel.id }) {

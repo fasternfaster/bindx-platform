@@ -1,0 +1,20 @@
+// Google Play publishing via Gradle Play Publisher (GPP) from ANDROID_PUBLISHER_CREDENTIALS (CI)
+// or untracked keystore/play-service-account.json (local).
+// Skips plugin application when credentials are absent so contributor builds stay green.
+
+def envCreds = System.getenv('ANDROID_PUBLISHER_CREDENTIALS')
+def hasEnvCreds = envCreds != null && !envCreds.trim().isEmpty()
+def credsFile = rootProject.file('keystore/play-service-account.json')
+
+if (hasEnvCreds || credsFile.exists()) {
+    apply plugin: 'com.github.triplet.play'
+    play {
+        if (!hasEnvCreds) {
+            serviceAccountCredentials.set(credsFile)
+        }
+        track.set('internal')
+        defaultToAppBundles.set(true)
+    }
+} else if (gradle.startParameter.taskNames.any { it.toLowerCase().contains('publish') }) {
+    logger.warn("[${project.path}] Play publishing credentials not found; add keystore/play-service-account.json or set ANDROID_PUBLISHER_CREDENTIALS.")
+}
