@@ -3,7 +3,10 @@ package org.bindx.runtime
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -11,6 +14,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import org.bindx.runtime.cloud.CloudCatalog
+import org.bindx.runtime.cloud.CloudFetchResult
+import org.bindx.runtime.cloud.CloudGatewayBridge
 import org.bindx.runtime.data.db.AppDatabase
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.KeepWarm
@@ -137,13 +143,43 @@ class BindXApplication : Application() {
         return finalized
     }
 
-    val cloudGatewayBridge by lazy { org.bindx.runtime.cloud.CloudGatewayBridge(this) }
+    val cloudGatewayBridge by lazy {
+        CloudGatewayBridge(this).apply {
+            onGatewayDied = {
+                appScope.launch {
+                    if (applyCloudFetchResult(fetchCloudModelsResult())) {
+                        invalidateModelIndex()
+                        notifySpokesCloudModelsChanged()
+                    }
+                }
+            }
+        }
+    }
+
+    internal suspend fun applyCloudFetchResult(result: CloudFetchResult): Boolean {
+        val dao = database.localModelDao()
+        val before = dao.getCloudModels()
+        val beforeKey = CloudCatalog.snapshotKey(before)
+        val next = CloudCatalog.reconcile(before, result)
+        installCloudModels(next)
+        if (CloudCatalog.shouldClearWebApiResidency(workerResidency.webApiModelId.get(), next)) {
+            workerResidency.clearWebApi()
+        }
+        val afterKey = CloudCatalog.snapshotKey(dao.getCloudModels())
+        return beforeKey != afterKey
+    }
+
+    internal suspend fun onCloudGatewayUninstalled() {
+        cloudGatewayBridge.disconnect()
+        val changed = applyCloudFetchResult(CloudFetchResult.GatewayUninstalled)
+        invalidateModelIndex()
+        if (changed) {
+            notifySpokesCloudModelsChanged()
+        }
+    }
 
     suspend fun syncCloudModels(): List<LocalModelEntity> {
-        val cloudModels = cloudGatewayBridge.fetchCloudModels()
-        if (cloudModels.isNotEmpty()) {
-            installCloudModels(cloudModels)
-        }
+        applyCloudFetchResult(cloudGatewayBridge.fetchCloudModelsResult())
         return database.localModelDao().getAllIndexedModels()
     }
 
@@ -154,7 +190,7 @@ class BindXApplication : Application() {
     private suspend fun installCloudModels(cloud: List<LocalModelEntity>) {
         val dao = database.localModelDao()
         val local = dao.getAllIndexedModels().filter { !it.isCloud }
-        val placed = org.bindx.runtime.cloud.CloudCatalog.place(local, cloud)
+        val placed = CloudCatalog.place(local, cloud)
         dao.clearCloudModels()
         if (placed.isNotEmpty()) {
             dao.insertModels(placed)
@@ -174,20 +210,25 @@ class BindXApplication : Application() {
         val now = android.os.SystemClock.elapsedRealtime()
         val dao = database.localModelDao()
         if (!force && now - lastIndexScanAtMs < INDEX_RESCAN_TTL_MS) {
-            val current = dao.getAllIndexedModels()
-            val hasCheckingCloud = current.any {
-                it.isCloud && it.classificationError?.startsWith("Connectivity check", ignoreCase = true) == true
-            }
-            if (hasCheckingCloud && cloudRefreshInFlight.compareAndSet(false, true)) {
-                appScope.launch {
-                    try {
-                        val cloud = cloudGatewayBridge.fetchCloudModels()
-                        if (cloud.isNotEmpty()) {
-                            installCloudModels(cloud)
+            var current = dao.getAllIndexedModels()
+            val hasCloudRows = current.any { it.isCloud || it.fileUriString.startsWith("webapi://") }
+            if (hasCloudRows && !cloudGatewayBridge.isCloudGatewayInstalled()) {
+                onCloudGatewayUninstalled()
+                current = dao.getAllIndexedModels()
+            } else {
+                val hasCheckingCloud = current.any {
+                    it.isCloud && it.classificationError?.startsWith("Connectivity check", ignoreCase = true) == true
+                }
+                if (hasCheckingCloud && cloudRefreshInFlight.compareAndSet(false, true)) {
+                    appScope.launch {
+                        try {
+                            if (applyCloudFetchResult(cloudGatewayBridge.fetchCloudModelsResult())) {
+                                notifySpokesCloudModelsChanged()
+                            }
+                        } catch (_: Exception) {
+                        } finally {
+                            cloudRefreshInFlight.set(false)
                         }
-                    } catch (_: Exception) {
-                    } finally {
-                        cloudRefreshInFlight.set(false)
                     }
                 }
             }
@@ -196,8 +237,13 @@ class BindXApplication : Application() {
         lastIndexScanAtMs = now
         val prefs = getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
         val schema = prefs.getInt(PREFS_CLASSIFICATION_SCHEMA, 0)
-        val indexed = dao.getAllIndexedModels()
+        var indexed = dao.getAllIndexedModels()
         if (!force && indexed.isNotEmpty() && schema >= ModelModalityClassifier.CLASSIFICATION_SCHEMA) {
+            val hasCloudRows = indexed.any { it.isCloud || it.fileUriString.startsWith("webapi://") }
+            if (hasCloudRows && !cloudGatewayBridge.isCloudGatewayInstalled()) {
+                onCloudGatewayUninstalled()
+                indexed = dao.getAllIndexedModels()
+            }
             val savedStamp = readPersistedFolderStamp()
             appScope.launch {
                 val stamp = runCatching { safModelLoader.modelFolderStamp() }.getOrNull()
@@ -217,16 +263,8 @@ class BindXApplication : Application() {
             if (cloudRefreshInFlight.compareAndSet(false, true)) {
                 appScope.launch {
                     try {
-                        val beforeCloud = indexed.filter { it.isCloud }
-                            .map { listOf(it.modelId, it.isAvailable.toString(), it.classificationError.orEmpty(), it.displayName) }
-                        val cloud = cloudGatewayBridge.fetchCloudModels()
-                        if (cloud.isNotEmpty()) {
-                            installCloudModels(cloud)
-                            val afterCloud = dao.getCloudModels()
-                                .map { listOf(it.modelId, it.isAvailable.toString(), it.classificationError.orEmpty(), it.displayName) }
-                            if (beforeCloud != afterCloud) {
-                                notifySpokesCloudModelsChanged()
-                            }
+                        if (applyCloudFetchResult(cloudGatewayBridge.fetchCloudModelsResult())) {
+                            notifySpokesCloudModelsChanged()
                         }
                     } catch (_: Exception) {
                     } finally {
@@ -246,9 +284,8 @@ class BindXApplication : Application() {
         }
         // Fetch external cloud models from CloudGatewayService if registered
         try {
-            val cloud = cloudGatewayBridge.fetchCloudModels()
-            if (cloud.isNotEmpty()) {
-                installCloudModels(cloud)
+            if (applyCloudFetchResult(cloudGatewayBridge.fetchCloudModelsResult())) {
+                notifySpokesCloudModelsChanged()
             }
         } catch (_: Exception) {}
         val finalModels = dao.getAllIndexedModels()
@@ -283,6 +320,22 @@ class BindXApplication : Application() {
 
     internal val appScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
 
+    private val packageRemovedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            if (action != Intent.ACTION_PACKAGE_REMOVED && action != Intent.ACTION_PACKAGE_FULLY_REMOVED) return
+            val pkg = intent.data?.schemeSpecificPart ?: return
+            if (pkg != CloudGatewayBridge.CLOUD_PACKAGE) return
+            if (action == Intent.ACTION_PACKAGE_REMOVED && intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
+                return
+            }
+            android.util.Log.i("BindXApp", "BindX Manager uninstalled ($action); clearing Web API models")
+            appScope.launch {
+                onCloudGatewayUninstalled()
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         instance = this
@@ -291,10 +344,23 @@ class BindXApplication : Application() {
         if (getProcessNameCompat(this).endsWith(":inference_worker")) {
             return
         }
+        val pkgFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_FULLY_REMOVED)
+            addDataScheme("package")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(packageRemovedReceiver, pkgFilter, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(packageRemovedReceiver, pkgFilter)
+        }
         createNotificationChannels()
         BatteryLifecycleTelemetryLogger.getInstance(this).registerBatteryMonitor(this)
         AuditCapture.markSeedStarted()
         appScope.launch {
+            if (!cloudGatewayBridge.isCloudGatewayInstalled()) {
+                onCloudGatewayUninstalled()
+            }
             try {
                 val known = database.authorizedAppDao().packageNames().toSet() +
                     database.inferenceAuditDao().packageNames().toSet()

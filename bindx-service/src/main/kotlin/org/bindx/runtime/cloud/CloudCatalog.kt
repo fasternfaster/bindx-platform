@@ -25,4 +25,29 @@ object CloudCatalog {
             if (id == model.modelId) model else model.copy(modelId = id)
         }
     }
+
+    fun reconcile(
+        existingCloud: List<LocalModelEntity>,
+        result: CloudFetchResult,
+    ): List<LocalModelEntity> = when (result) {
+        is CloudFetchResult.Success -> result.models
+        is CloudFetchResult.GatewayUninstalled -> emptyList()
+        is CloudFetchResult.Unavailable -> existingCloud.map {
+            it.copy(isAvailable = false, classificationError = result.reason)
+        }
+    }
+
+    fun shouldClearWebApiResidency(
+        activeWebApiModelId: String?,
+        nextCloudModels: List<LocalModelEntity>,
+    ): Boolean {
+        if (activeWebApiModelId.isNullOrBlank()) return false
+        return nextCloudModels.none {
+            it.modelId == activeWebApiModelId && it.isAvailable && it.classificationError == null
+        }
+    }
+
+    fun snapshotKey(models: List<LocalModelEntity>): List<List<String>> = models.map {
+        listOf(it.modelId, it.isAvailable.toString(), it.classificationError.orEmpty(), it.displayName)
+    }
 }

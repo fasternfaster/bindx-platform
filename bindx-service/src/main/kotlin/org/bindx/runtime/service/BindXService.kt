@@ -518,8 +518,15 @@ class BindXService : Service() {
                 val ok = app.cloudGatewayBridge.removeCloudModel(endpointId, remoteId)
                 if (ok) {
                     val dao = app.database.localModelDao()
+                    val canonicalUri = "webapi://$endpointId/$remoteId"
                     dao.deleteModel(modelId)
-                    dao.deleteModel("webapi://$endpointId/$remoteId")
+                    dao.deleteModel(canonicalUri)
+                    val activeWebApi = app.workerResidency.webApiModelId.get()
+                    if (activeWebApi == modelId || activeWebApi == canonicalUri) {
+                        app.workerResidency.clearWebApi()
+                    }
+                    app.invalidateModelIndex()
+                    app.notifySpokesCloudModelsChanged()
                 }
                 ok
             }

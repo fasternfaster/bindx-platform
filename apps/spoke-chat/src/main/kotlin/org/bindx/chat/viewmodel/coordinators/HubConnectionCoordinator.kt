@@ -206,12 +206,13 @@ class HubConnectionCoordinator(
         refreshJob?.cancel()
         refreshJob = scopeProvider().launch(Dispatchers.IO) {
             Log.i("HubConnectionCoordinator", "refreshAvailableModels: fetching catalog")
-            val all = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+            val fetched = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
                 client.getAvailableModels("").distinctBy { it.id }
-            } ?: run {
-                Log.w("HubConnectionCoordinator", "refreshAvailableModels: timed out after 30s")
-                emptyList()
             }
+            if (fetched == null) {
+                Log.w("HubConnectionCoordinator", "refreshAvailableModels: timed out after 30s")
+            }
+            val all = fetched ?: emptyList()
             Log.i("HubConnectionCoordinator", "refreshAvailableModels: fetched ${all.size} models")
             val mapped = ArrayList<ModelOption>(all.size)
             for (m in all) {
@@ -272,6 +273,8 @@ class HubConnectionCoordinator(
             }
             if (mapped.isNotEmpty()) {
                 CatalogCache.save(application, mapped)
+            } else if (fetched != null) {
+                CatalogCache.clear(application)
             }
             withContext(Dispatchers.Main) {
                 applyModelCatalog(mapped, isFromCache = false)
@@ -336,6 +339,7 @@ class HubConnectionCoordinator(
                     currentModelName = selected.name
                     chosenChatModel = selected
                 } else {
+                    selectedTextModelId = null
                     currentModelName = "No Models Installed"
                     chosenChatModel = null
                 }

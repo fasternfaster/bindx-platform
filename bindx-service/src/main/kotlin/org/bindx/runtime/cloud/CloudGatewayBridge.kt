@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.pm.PackageManager
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.SharedMemory
@@ -19,6 +20,12 @@ import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceRequest
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.json.JSONArray
+
+sealed class CloudFetchResult {
+    data class Success(val models: List<LocalModelEntity>) : CloudFetchResult()
+    data object GatewayUninstalled : CloudFetchResult()
+    data class Unavailable(val reason: String) : CloudFetchResult()
+}
 
 /**
  * Connects :bindx-service to :bindx-ui's CloudGatewayService across BIND_CLOUD signature bridge
@@ -40,6 +47,8 @@ open class CloudGatewayBridge(
         fun maxOutputTokensFor(modelId: String): Int = cloudMaxOutputTokens[modelId] ?: 0
     }
 
+    @Volatile var onGatewayDied: (() -> Unit)? = null
+
     private val bindMutex = Mutex()
 
     @Volatile private var boundService: IBindXService? = null
@@ -49,6 +58,26 @@ open class CloudGatewayBridge(
         Log.w(TAG, "CloudGatewayService binder died")
         boundService = null
         activeConnection = null
+        onGatewayDied?.invoke()
+    }
+
+    open fun isCloudGatewayInstalled(): Boolean = try {
+        context.packageManager.getPackageInfo(CLOUD_PACKAGE, 0)
+        true
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    } catch (_: Exception) {
+        false
+    }
+
+    open fun disconnect() {
+        val conn = activeConnection
+        boundService = null
+        activeConnection = null
+        if (conn != null) {
+            runCatching { context.unbindService(conn) }
+        }
+        cloudMaxOutputTokens.clear()
     }
 
     suspend fun getService(): IBindXService? = bindMutex.withLock {
@@ -143,16 +172,35 @@ open class CloudGatewayBridge(
         }
     }
 
-    open suspend fun fetchCloudModels(): List<LocalModelEntity> {
-        val service = getService() ?: return emptyList()
+    open suspend fun fetchCloudModelsResult(): CloudFetchResult {
+        if (!isCloudGatewayInstalled()) {
+            disconnect()
+            return CloudFetchResult.GatewayUninstalled
+        }
+        val service = getService()
+            ?: return if (!isCloudGatewayInstalled()) {
+                disconnect()
+                CloudFetchResult.GatewayUninstalled
+            } else {
+                CloudFetchResult.Unavailable("BindX Manager gateway unavailable")
+            }
         return try {
             val json = service.getAvailableModelsJson("")
-            org.bindx.runtime.ui.models.ApiModelOverrides.apply(context, parseCloudModels(json))
+            val models = org.bindx.runtime.ui.models.ApiModelOverrides.apply(context, parseCloudModels(json))
+            CloudFetchResult.Success(models)
         } catch (e: Exception) {
             Log.w(TAG, "Failed to getAvailableModelsJson from CloudGatewayService", e)
-            emptyList()
+            if (!isCloudGatewayInstalled()) {
+                disconnect()
+                CloudFetchResult.GatewayUninstalled
+            } else {
+                CloudFetchResult.Unavailable("BindX Manager gateway unavailable")
+            }
         }
     }
+
+    open suspend fun fetchCloudModels(): List<LocalModelEntity> =
+        (fetchCloudModelsResult() as? CloudFetchResult.Success)?.models ?: emptyList()
 
     open suspend fun removeCloudModel(endpointId: String, modelId: String): Boolean {
         val service = getService() ?: return false
@@ -268,6 +316,7 @@ open class CloudGatewayBridge(
                     resumed = true
                     cont.resume(null)
                 }
+                onGatewayDied?.invoke()
             }
 
             override fun onNullBinding(name: ComponentName?) {

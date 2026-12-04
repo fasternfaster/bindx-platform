@@ -748,7 +748,7 @@ fun WebApiSettingsCard(
                 Button(
                     onClick = {
                         app.webApiRepo.removeEndpoint(ep.id)
-                        app.livenessChecker.notifyCloudModelsChanged()
+                        app.livenessChecker.invalidate(ep.id)
                         if (editingEndpointId == ep.id) {
                             resetForm()
                         }

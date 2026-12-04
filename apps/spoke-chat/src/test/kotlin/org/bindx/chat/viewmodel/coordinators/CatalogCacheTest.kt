@@ -99,4 +99,27 @@ class CatalogCacheTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun clearRemovesPersistedCatalogCache() {
+        val tempDir = Files.createTempDirectory("catalog_cache_clear").toFile()
+        try {
+            val context = contextWithFilesDir(tempDir)
+            val model = ModelOption(
+                id = "webapi://openai/gpt-4o",
+                name = "GPT-4o",
+                modality = Modality.TEXT_LLM,
+                tier = "HIGH",
+                sizeText = "",
+                isCloud = true,
+            )
+            CatalogCache.save(context, listOf(model))
+            assertEquals(1, CatalogCache.load(context).size)
+
+            CatalogCache.clear(context)
+            assertTrue(CatalogCache.load(context).isEmpty())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }

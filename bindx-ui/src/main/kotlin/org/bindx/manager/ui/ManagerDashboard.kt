@@ -1286,6 +1286,7 @@ fun ManagerDashboard(
                         },
                         onRemove = {
                             app.webApiRepo.removeModel(openApiDetails.endpointId, openApiDetails.modelId)
+                            app.livenessChecker.notifyCloudModelsChanged()
                         },
                         modifier = Modifier.fillMaxSize(),
                     )

@@ -301,6 +301,11 @@ fun HubDashboard(
                                     app.cloudGatewayBridge.removeCloudModel(endpointId, remoteId)
                                 }
                                 app.database.localModelDao().deleteModel(toRemove.modelId)
+                                if (app.workerResidency.webApiModelId.get() == toRemove.modelId) {
+                                    app.workerResidency.clearWebApi()
+                                }
+                                app.invalidateModelIndex()
+                                app.notifySpokesCloudModelsChanged()
                             } else {
                                 ModelStorageDeleter.deleteModel(
                                     context = app,

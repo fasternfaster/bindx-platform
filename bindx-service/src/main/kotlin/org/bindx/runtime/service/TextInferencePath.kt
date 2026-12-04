@@ -431,6 +431,12 @@ internal class TextInferencePath(
 
         if (readPipe == null) {
             callback.onError(BindXError.ERROR_INTERNAL, "Cloud gateway service unavailable.")
+            app.appScope.launch(Dispatchers.IO) {
+                if (app.applyCloudFetchResult(bridge.fetchCloudModelsResult())) {
+                    app.invalidateModelIndex()
+                    app.notifySpokesCloudModelsChanged()
+                }
+            }
             org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
             org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
             return

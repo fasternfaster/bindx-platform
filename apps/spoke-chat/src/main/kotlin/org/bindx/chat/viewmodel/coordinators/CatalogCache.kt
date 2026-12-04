@@ -32,6 +32,13 @@ object CatalogCache {
         }
     }
 
+    fun clear(context: Context) {
+        try {
+            File(context.filesDir, FILE_NAME).delete()
+        } catch (_: Exception) {
+        }
+    }
+
     fun save(context: Context, models: List<ModelOption>) {
         if (models.isEmpty()) return
         try {
