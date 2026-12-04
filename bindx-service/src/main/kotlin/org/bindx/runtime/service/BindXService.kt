@@ -812,6 +812,7 @@ class BindXService : Service() {
     override fun onBind(intent: Intent?): IBinder {
         val count = activeBindingsCount.incrementAndGet()
         Log.d(TAG, "onBind: active bindings=$count")
+        HubUpdateNotifier.checkIfDue(applicationContext)
         return binder
     }
 

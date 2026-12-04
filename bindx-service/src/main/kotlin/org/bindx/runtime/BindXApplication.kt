@@ -42,6 +42,7 @@ class BindXApplication : Application() {
         private const val INDEX_RESCAN_TTL_MS = 60_000L
         const val INFERENCE_CHANNEL_ID = "bindx_inference_channel"
         const val AUTH_CHANNEL_ID = "bindx_auth_channel"
+        const val UPDATE_CHANNEL_ID = "bindx_updates"
         const val PREFS_CLASSIFICATION_SCHEMA = "model_classification_schema"
         const val PREFS_INDEXED_FOLDER_STAMP = "indexed_folder_stamp"
         lateinit var instance: BindXApplication
@@ -418,9 +419,20 @@ class BindXApplication : Application() {
                     setShowBadge(true)
                 }
 
+            val updateChannel =
+                NotificationChannel(
+                    UPDATE_CHANNEL_ID,
+                    "App Updates",
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply {
+                    description = "Notifies when a BindX update is available on Google Play"
+                    setShowBadge(true)
+                }
+
             val manager = getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(inferenceChannel)
             manager.createNotificationChannel(authChannel)
+            manager.createNotificationChannel(updateChannel)
         }
     }
 }

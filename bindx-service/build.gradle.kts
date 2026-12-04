@@ -63,7 +63,7 @@ android {
         applicationId = "org.bindx.runtime"
         minSdk = 27
         targetSdk = 36
-        versionCode = 4
+        versionCode = 5
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -285,8 +285,9 @@ dependencies {
     implementation(libs.androidx.documentfile)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
-    // Play Install Referrer (local Binder IPC only; zero INTERNET permission per SEC-01)
+    // Play Install Referrer & In-App Updates (local Binder IPC only; zero INTERNET permission per SEC-01)
     implementation("com.android.installreferrer:installreferrer:2.2")
+    implementation(libs.play.app.update.ktx)
 
     // ONNX Runtime Android Engine, QNN build (CPU plus the QNN execution provider for EPContext graphs).
     // The QNN libraries come from jniLibs (QAIRT 2.52.1), not the AAR's qnn-runtime dependency.

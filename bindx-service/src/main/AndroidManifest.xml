@@ -119,6 +119,10 @@
             android:process=":inference_worker"
             android:exported="false" />
 
+        <receiver
+            android:name=".service.UpdateNotificationDismissReceiver"
+            android:exported="false" />
+
         <!-- Test & Automation Control Receiver (Restricted to ADB Shell / Root) -->
         <receiver
             android:name=".service.TestControlReceiver"

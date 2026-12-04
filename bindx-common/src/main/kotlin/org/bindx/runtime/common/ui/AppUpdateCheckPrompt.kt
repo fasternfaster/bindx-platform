@@ -28,16 +28,25 @@ import com.google.android.play.core.install.model.InstallStatus
 import com.google.android.play.core.install.model.UpdateAvailability
 
 private const val TAG = "AppUpdateCheckPrompt"
-private const val PREFS_NAME = "bindx_app_update_prefs"
-private const val KEY_DISMISSED_AT_MS = "dismissed_at_ms"
 
 object AppUpdateReminderPolicy {
+    const val PREFS_NAME = "bindx_app_update_prefs"
+    const val KEY_DISMISSED_AT_MS = "dismissed_at_ms"
+    const val KEY_LAST_BG_CHECK_AT_MS = "last_bg_check_at_ms"
     const val SNOOZE_DURATION_MS = 24L * 60L * 60L * 1000L
+    const val BACKGROUND_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
 
     fun shouldPrompt(
         nowMs: Long,
         dismissedAtMs: Long,
     ): Boolean = dismissedAtMs <= 0L || (nowMs - dismissedAtMs) >= SNOOZE_DURATION_MS
+
+    fun shouldRunBackgroundCheck(
+        nowMs: Long,
+        lastCheckAtMs: Long,
+        dismissedAtMs: Long,
+    ): Boolean = shouldPrompt(nowMs, dismissedAtMs) &&
+        (lastCheckAtMs <= 0L || (nowMs - lastCheckAtMs) >= BACKGROUND_CHECK_INTERVAL_MS)
 }
 
 private fun openPlayStoreListing(context: Context) {
@@ -55,7 +64,7 @@ private fun openPlayStoreListing(context: Context) {
  * Shows an update prompt if an update is available and the user has not dismissed it within 24 hours.
  */
 @Composable
-fun AppUpdateCheckPrompt() {
+fun AppUpdateCheckPrompt(ignoreSnooze: Boolean = false) {
     val context = LocalContext.current
     val appName = remember(context) {
         runCatching {
@@ -63,7 +72,7 @@ fun AppUpdateCheckPrompt() {
         }.getOrNull()?.takeIf { it.isNotBlank() } ?: "BindX"
     }
     val prefs = remember(context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        context.getSharedPreferences(AppUpdateReminderPolicy.PREFS_NAME, Context.MODE_PRIVATE)
     }
     val appUpdateManager = remember(context) { AppUpdateManagerFactory.create(context) }
     val updateLauncher = rememberLauncherForActivityResult(
@@ -92,8 +101,8 @@ fun AppUpdateCheckPrompt() {
                     if (info.installStatus() == InstallStatus.DOWNLOADED) {
                         showRestartPrompt = true
                     } else if (info.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE) {
-                        val dismissedAt = prefs.getLong(KEY_DISMISSED_AT_MS, 0L)
-                        if (AppUpdateReminderPolicy.shouldPrompt(System.currentTimeMillis(), dismissedAt)) {
+                        val dismissedAt = prefs.getLong(AppUpdateReminderPolicy.KEY_DISMISSED_AT_MS, 0L)
+                        if (ignoreSnooze || AppUpdateReminderPolicy.shouldPrompt(System.currentTimeMillis(), dismissedAt)) {
                             pendingUpdateInfo = info
                         }
                     }
@@ -109,7 +118,7 @@ fun AppUpdateCheckPrompt() {
     val info = pendingUpdateInfo
     if (info != null) {
         val dismiss = {
-            prefs.edit().putLong(KEY_DISMISSED_AT_MS, System.currentTimeMillis()).apply()
+            prefs.edit().putLong(AppUpdateReminderPolicy.KEY_DISMISSED_AT_MS, System.currentTimeMillis()).apply()
             pendingUpdateInfo = null
         }
         AlertDialog(

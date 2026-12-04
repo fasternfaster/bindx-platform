@@ -31,3 +31,9 @@ Release builds (`assembleRelease` / `bundleRelease`) read signing credentials fr
   - `./gradlew :bindx-service:publishReleaseBundle`
   - Or `./gradlew publishReleaseBundle` to build and publish all three.
 - **Overrides:** Pass `--track=<track>` (e.g., `alpha`, `beta`, `production`) or `--release-status=draft` (needed if an app is still in `(unreviewed)` draft state on Play Console).
+
+## In-App Update Checks & About Card
+
+- **Startup update prompt (`AppUpdateCheckPrompt` in `:bindx-common`):** On launch, `:bindx-service`, `:bindx-ui`, and `:apps:spoke-chat` query Google Play over local Binder IPC (zero `INTERNET` permission) via `play-app-update-ktx`. When a newer Play release is available, the app shows an update prompt using the Flexible In-App Update flow (falling back to the Play Store listing) with a **24-hour** dismissal snooze.
+- **Background hub update check (`HubUpdateNotifier` in `:bindx-service`):** Because `BindX` (`org.bindx.runtime`) usually runs headless, `BindXService.onBind` triggers a rate-limited Play update check at most once every **6 hours** (respecting the 24-hour dismissal snooze). When an update is available, it posts a dismissible notification on the `App Updates` channel that opens `BindX` directly into the update prompt—requiring no AIDL or spoke-app changes.
+- **About & legal docs (`BindXAboutCard` / `BindXLegalDocs` in `:bindx-common`):** Each app's settings card displays `"About <app name>"`, the installed `versionName (versionCode)`, and offline in-app dialogs for Privacy policy, Terms of use, Disclaimer, and Open Source Licenses.

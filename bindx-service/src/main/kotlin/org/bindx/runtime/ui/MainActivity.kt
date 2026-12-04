@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
     private var isManagerInstalledState = mutableStateOf(false)
     private var notificationsEnabledState = mutableStateOf(true)
     private var showNotificationRationaleState = mutableStateOf(false)
+    private var triggerUpdateFromNotifState = mutableStateOf(false)
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -57,6 +58,8 @@ class MainActivity : ComponentActivity() {
         }
         isManagerInstalledState.value = isAppInstalled("org.bindx.manager")
         requestedModalityState.value = intent?.getStringExtra("EXTRA_MODALITY")
+        triggerUpdateFromNotifState.value =
+            intent?.getBooleanExtra(org.bindx.runtime.service.HubUpdateNotifier.EXTRA_TRIGGER_UPDATE, false) == true
         readTuneRequest(intent)
 
         val app = application as BindXApplication
@@ -72,7 +75,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = Color(0xFF121212),
                 ) {
-                    AppUpdateCheckPrompt()
+                    AppUpdateCheckPrompt(ignoreSnooze = triggerUpdateFromNotifState.value)
                     HubDashboard(
                         app = app,
                         isManagerInstalled = isManagerInstalledState.value,
@@ -163,6 +166,9 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         requestedModalityState.value = intent.getStringExtra("EXTRA_MODALITY")
+        if (intent.getBooleanExtra(org.bindx.runtime.service.HubUpdateNotifier.EXTRA_TRIGGER_UPDATE, false)) {
+            triggerUpdateFromNotifState.value = true
+        }
         readTuneRequest(intent)
         val app = application as BindXApplication
         org.bindx.runtime.service.InstallReferrerSeeder.seedFromDebugReferrer(
