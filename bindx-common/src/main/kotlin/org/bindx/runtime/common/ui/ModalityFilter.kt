@@ -386,8 +386,14 @@ fun matchesOriginCycle(cycle: ModelOriginCycle, isWebApi: Boolean, connected: Bo
     ModelOriginCycle.API_UP -> isWebApi && connected
 }
 
-/** The origin button is shown only when the list contains a Web API row. */
-fun showsOriginCycleButton(webApiFlags: Iterable<Boolean>): Boolean = webApiFlags.any { it }
+/**
+ * The origin button is shown when the list contains a Web API row or when the origin cycle is
+ * currently narrowed (so the user can always cycle back to the default if Web API rows disappear).
+ */
+fun showsOriginCycleButton(
+    webApiFlags: Iterable<Boolean>,
+    originNarrowed: Boolean = false,
+): Boolean = originNarrowed || webApiFlags.any { it }
 
 /** Blank query matches every row. Otherwise [haystack] must contain the trimmed query, ignoring case. */
 fun matchesNameQuery(haystack: String, query: String): Boolean {
@@ -908,7 +914,8 @@ fun ModalityFilterBar(
             query = state.nameQuery,
             onQueryChange = { state.nameQuery = it },
         )
-        val showOrigin = showsOriginCycleButton(keyedModels.map { it.isWebApi })
+        val effectiveOriginNarrowed = originNarrowed || state.isOriginNarrowed()
+        val showOrigin = showsOriginCycleButton(keyedModels.map { it.isWebApi }, effectiveOriginNarrowed)
         if (modelCount >= minModels || showOrigin) {
             FilterSortRow(
                 state = state,
@@ -918,7 +925,7 @@ fun ModalityFilterBar(
                 keyedModels = keyedModels,
                 totalCount = modelCount,
                 shownCount = shownCount,
-                originNarrowed = originNarrowed,
+                originNarrowed = effectiveOriginNarrowed,
                 showOrigin = showOrigin,
             )
         }

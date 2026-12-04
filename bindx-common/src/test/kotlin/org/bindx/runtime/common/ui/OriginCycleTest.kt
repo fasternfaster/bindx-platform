@@ -73,6 +73,24 @@ class OriginCycleTest {
     }
 
     @Test
+    fun buttonStaysVisibleWhenOriginNarrowedWithoutWebApiRows() {
+        assertTrue(showsOriginCycleButton(listOf(false, false), originNarrowed = true))
+        assertTrue(showsOriginCycleButton(emptyList(), originNarrowed = true))
+
+        val localOnlyFlags = listOf(false, false)
+        val state = ModalityListState(origin = ModelOriginCycle.API)
+        assertTrue(showsOriginCycleButton(localOnlyFlags, state.isOriginNarrowed()))
+
+        state.cycleOrigin()
+        assertEquals(ModelOriginCycle.API_UP, state.origin)
+        assertTrue(showsOriginCycleButton(localOnlyFlags, state.isOriginNarrowed()))
+
+        state.cycleOrigin()
+        assertEquals(ModelOriginCycle.ALL, state.origin)
+        assertFalse(showsOriginCycleButton(localOnlyFlags, state.isOriginNarrowed()))
+    }
+
+    @Test
     fun resetClearsChipsAndLeavesCycleAndName() {
         val state = ModalityListState()
         state.nameQuery = "qwen"
