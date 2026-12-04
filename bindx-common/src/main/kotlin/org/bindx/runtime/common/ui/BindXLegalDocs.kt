@@ -2,15 +2,20 @@
 // This file mirrors the app-applicable text with website-only sections and references removed.
 package org.bindx.runtime.common.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -19,6 +24,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 data class BindXLegalDocument(
     val title: String,
@@ -107,57 +114,76 @@ fun LegalDocumentDialog(
     document: BindXLegalDocument,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text(document.title, fontWeight = FontWeight.Bold, color = Color.White)
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(document.metadata, fontSize = 11.sp, color = Color(0xFF9E9E9E))
-            }
-        },
-        text = {
-            Box(
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.86f),
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFF1E1E1E),
+        ) {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 380.dp)
-                    .verticalScrollWithIndicator(rememberScrollState())
-                    .padding(end = 12.dp),
+                    .fillMaxSize()
+                    .padding(20.dp),
             ) {
-                Column {
-                    if (document.intro != null) {
-                        Text(
-                            document.intro,
-                            fontSize = 12.sp,
-                            color = Color(0xFFCCCCCC),
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                    }
-                    document.sections.forEachIndexed { index, (heading, body) ->
-                        if (index > 0) {
-                            Spacer(modifier = Modifier.height(12.dp))
+                Text(document.title, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 18.sp)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(document.metadata, fontSize = 12.sp, color = Color(0xFF9E9E9E))
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = Color(0xFF333333))
+                Spacer(modifier = Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScrollWithIndicator(rememberScrollState())
+                        .padding(end = 12.dp),
+                ) {
+                    Column {
+                        if (document.intro != null) {
+                            Text(
+                                document.intro,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                color = Color(0xFFCCCCCC),
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
                         }
-                        Text(
-                            heading,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF00B0FF),
-                            fontSize = 13.sp,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            body,
-                            fontSize = 12.sp,
-                            color = Color(0xFFCCCCCC),
-                        )
+                        document.sections.forEachIndexed { index, (heading, body) ->
+                            if (index > 0) {
+                                Spacer(modifier = Modifier.height(14.dp))
+                            }
+                            Text(
+                                heading,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF00B0FF),
+                                fontSize = 14.sp,
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                body,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                color = Color(0xFFCCCCCC),
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = Color(0xFF333333))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Close", color = Color(0xFF00B0FF))
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = Color(0xFF00B0FF))
-            }
-        },
-        containerColor = Color(0xFF222222),
-    )
+        }
+    }
 }

@@ -105,5 +105,18 @@
             </intent-filter>
         </service>
 
+        <receiver
+            android:name=".service.ManagerUpdateCheckReceiver"
+            android:exported="true"
+            android:permission="org.bindx.manager.permission.BIND_CLOUD">
+            <intent-filter>
+                <action android:name="org.bindx.manager.action.CHECK_UPDATE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".service.ManagerUpdateDismissReceiver"
+            android:exported="false" />
+
     </application>
 </manifest>

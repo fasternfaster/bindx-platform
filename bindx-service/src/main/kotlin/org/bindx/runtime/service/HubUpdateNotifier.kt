@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -28,9 +29,15 @@ object HubUpdateNotifier {
     private const val TAG = "HubUpdateNotifier"
     const val EXTRA_TRIGGER_UPDATE = "org.bindx.runtime.EXTRA_TRIGGER_UPDATE"
     private const val UPDATE_NOTIFICATION_ID = 1004
+    private const val KEY_LAST_MANAGER_PING_AT_MS = "last_manager_ping_at_ms"
+    private const val MANAGER_PACKAGE = "org.bindx.manager"
+    private const val MANAGER_UPDATE_RECEIVER = "org.bindx.manager.service.ManagerUpdateCheckReceiver"
+    private const val ACTION_MANAGER_CHECK_UPDATE = "org.bindx.manager.action.CHECK_UPDATE"
+    private const val PERMISSION_BIND_CLOUD = "org.bindx.manager.permission.BIND_CLOUD"
 
     fun checkIfDue(context: Context) {
         val appContext = context.applicationContext
+        triggerManagerUpdateCheckIfDue(appContext)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 appContext,
@@ -111,6 +118,27 @@ object HubUpdateNotifier {
 
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.notify(UPDATE_NOTIFICATION_ID, notification)
+    }
+
+    private fun triggerManagerUpdateCheckIfDue(appContext: Context) {
+        val prefs = appContext.getSharedPreferences(
+            AppUpdateReminderPolicy.PREFS_NAME,
+            Context.MODE_PRIVATE,
+        )
+        val nowMs = System.currentTimeMillis()
+        val lastPingAtMs = prefs.getLong(KEY_LAST_MANAGER_PING_AT_MS, 0L)
+        if (lastPingAtMs > 0L && (nowMs - lastPingAtMs) < AppUpdateReminderPolicy.BACKGROUND_CHECK_INTERVAL_MS) {
+            return
+        }
+        prefs.edit().putLong(KEY_LAST_MANAGER_PING_AT_MS, nowMs).apply()
+        runCatching {
+            val intent = Intent(ACTION_MANAGER_CHECK_UPDATE).apply {
+                component = ComponentName(MANAGER_PACKAGE, MANAGER_UPDATE_RECEIVER)
+            }
+            appContext.sendBroadcast(intent, PERMISSION_BIND_CLOUD)
+        }.onFailure { e ->
+            Log.d(TAG, "Manager update check broadcast skipped: ${e.message}")
+        }
     }
 }
 

@@ -23,6 +23,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 const val BINDX_WEBSITE_URL = "https://www.bindx.dev"
 const val BINDX_WEBSITE_LABEL = "www.bindx.dev"
@@ -82,47 +84,67 @@ fun formatBindXVersionLabel(
 
 @Composable
 fun OpenSourceLicensesDialog(onDismiss: () -> Unit) {
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text("Open Source Licenses", fontWeight = FontWeight.Bold, color = Color.White)
-        },
-        text = {
-            Box(
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.86f),
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFF1E1E1E),
+        ) {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 350.dp)
-                    .verticalScrollWithIndicator(rememberScrollState())
-                    .padding(end = 12.dp),
+                    .fillMaxSize()
+                    .padding(20.dp),
             ) {
-                Column {
-                    BINDX_OPEN_SOURCE_NOTICES.forEachIndexed { index, (title, body) ->
-                        if (index > 0) {
-                            Spacer(modifier = Modifier.height(12.dp))
+                Text("Open Source Licenses", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 18.sp)
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = Color(0xFF333333))
+                Spacer(modifier = Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScrollWithIndicator(rememberScrollState())
+                        .padding(end = 12.dp),
+                ) {
+                    Column {
+                        BINDX_OPEN_SOURCE_NOTICES.forEachIndexed { index, (title, body) ->
+                            if (index > 0) {
+                                Spacer(modifier = Modifier.height(14.dp))
+                            }
+                            Text(
+                                title,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF00B0FF),
+                                fontSize = 14.sp,
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                body,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                color = Color(0xFFCCCCCC),
+                            )
                         }
-                        Text(
-                            title,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF00B0FF),
-                            fontSize = 13.sp,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            body,
-                            fontSize = 11.sp,
-                            color = Color(0xFFCCCCCC),
-                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = Color(0xFF333333))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Close", color = Color(0xFF00B0FF))
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = Color(0xFF00B0FF))
-            }
-        },
-        containerColor = Color(0xFF222222),
-    )
+        }
+    }
 }
 
 @Composable

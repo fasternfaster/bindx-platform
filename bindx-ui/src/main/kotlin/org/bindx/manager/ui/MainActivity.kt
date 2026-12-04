@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
     private val openModelIdState = mutableStateOf<String?>(null)
     private val openModelShaState = mutableStateOf<String?>(null)
     private val openModelFileState = mutableStateOf<String?>(null)
+    private val triggerUpdateFromNotifState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -74,6 +75,8 @@ class MainActivity : ComponentActivity() {
         handleOAuthRedirect(intent)
         extractIntent(intent, catalogConfig)
         readOpenModel(intent)
+        triggerUpdateFromNotifState.value =
+            intent?.getBooleanExtra(org.bindx.manager.service.ManagerUpdateNotifier.EXTRA_TRIGGER_UPDATE, false) == true
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -81,7 +84,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = Color(0xFF121212),
                 ) {
-                    AppUpdateCheckPrompt()
+                    AppUpdateCheckPrompt(ignoreSnooze = triggerUpdateFromNotifState.value)
                     val payloadModel = packagePayloadState.value?.let { ModelCatalog.parsePackagePayload(it) }
                     val catalogList = catalogConfig?.models.orEmpty()
                     val effectiveCatalog = if (payloadModel != null && catalogList.none { it.id == payloadModel.id }) {
@@ -147,6 +150,8 @@ class MainActivity : ComponentActivity() {
         handleOAuthRedirect(intent)
         extractIntent(intent, catalogConfig)
         readOpenModel(intent)
+        triggerUpdateFromNotifState.value =
+            intent?.getBooleanExtra(org.bindx.manager.service.ManagerUpdateNotifier.EXTRA_TRIGGER_UPDATE, false) == true
     }
 
     private fun readOpenModel(intent: Intent?) {
