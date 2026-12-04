@@ -34,13 +34,18 @@ internal object ApiOnlyToolsPrompt {
         }
         val masterIsApi = SpokeTools.masterMode(settings) == ApiScopeToggle.API
         val webGateIsApi = SpokeTools.webAccessMode(settings) == ApiScopeToggle.API
+        val workspaceGateIsApi = SpokeTools.workspaceAccessMode(settings) == ApiScopeToggle.API
+        val codeGateIsApi = SpokeTools.codeAccessMode(settings) == ApiScopeToggle.API
 
         val builtInNames = LinkedHashSet<String>()
         for (tool in SpokeTools.CATALOG) {
             if (!tool.inSettings || tool.documentReader) continue
             if (!SpokeTools.enabled(settings, tool.id)) continue
+            val isCodeTool = tool.id == SpokeToolId.RUN_JAVASCRIPT || tool.id == SpokeToolId.RUN_PYTHON
             val toolScopedApi = masterIsApi ||
                 (tool.leavesPhone && webGateIsApi) ||
+                (tool.needsWorkspace && workspaceGateIsApi) ||
+                (isCodeTool && codeGateIsApi) ||
                 SpokeTools.savedMode(settings, tool.id) == ApiScopeToggle.API
             if (toolScopedApi) {
                 builtInNames.add(builtInNameForPrompt(tool.id, tool.functionName))

@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -50,6 +53,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -147,6 +151,7 @@ internal fun EffectiveStateBadge(state: EffectiveToolState) {
  * The row has no subtitle. The info icon holds what the tool does, and how this model receives it.
  * An amber mark appears when the loaded model does not get the full schema.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ToolsSettingsSection(
     settings: SpokeToolSettings,
@@ -177,6 +182,8 @@ internal fun ToolsSettingsSection(
     onToggleMcpToolMode: (String, String, ApiScopeToggle) -> Unit = { s, t, m -> onToggleMcpTool(s, t, m.isEnabled()) },
     onToggleAllMcpToolsMode: (String, ApiScopeToggle) -> Unit = { s, m -> onToggleAllMcpTools(s, m.isEnabled()) },
     searchQuery: String = "",
+    highlightChooseWorkspace: Boolean = false,
+    onClearWorkspaceHighlight: () -> Unit = {},
 ) {
     var infoTitle by remember { mutableStateOf<String?>(null) }
     var infoBody by remember { mutableStateOf("") }
@@ -198,11 +205,21 @@ internal fun ToolsSettingsSection(
     var visionExpanded by rememberSaveable { mutableStateOf(false) }
     var workspaceExpanded by rememberSaveable { mutableStateOf(false) }
     var webAccessExpanded by rememberSaveable { mutableStateOf(false) }
+    var codeExpanded by rememberSaveable { mutableStateOf(false) }
     var searchGeneralExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     var searchMemoryExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     var searchVisionExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     var searchWorkspaceExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     var searchWebAccessExpanded by remember(trimmedQuery) { mutableStateOf(true) }
+    var searchCodeExpanded by remember(trimmedQuery) { mutableStateOf(true) }
+    val workspaceBringIntoViewRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(highlightChooseWorkspace) {
+        if (highlightChooseWorkspace) {
+            workspaceExpanded = true
+            withFrameNanos { }
+            workspaceBringIntoViewRequester.bringIntoView()
+        }
+    }
     var editingFacts by remember { mutableStateOf(false) }
     var pendingWebAccessMode by remember { mutableStateOf<ApiScopeToggle?>(null) }
     var factRows by remember { mutableStateOf<List<FactEditorRow>>(emptyList()) }
@@ -224,6 +241,7 @@ internal fun ToolsSettingsSection(
     val visionTools = remember { SettingsSearch.visionTools() }
     val workspaceTools = remember { SettingsSearch.workspaceTools() }
     val webTools = remember { SettingsSearch.webTools() }
+    val codeTools = remember { SettingsSearch.codeTools() }
     val matches = remember(trimmedQuery, settings, mcpServers, mcpStates) {
         SettingsSearch.matchTools(trimmedQuery, settings, mcpServers, mcpStates)
     }
@@ -249,16 +267,26 @@ internal fun ToolsSettingsSection(
         editingFacts = true
     }
 
-    val allExpanded = generalExpanded && memoryExpanded && visionExpanded && workspaceExpanded && webAccessExpanded
+    val allExpanded = generalExpanded && memoryExpanded && visionExpanded && workspaceExpanded && webAccessExpanded && codeExpanded
 
     var showEffective by rememberSaveable { mutableStateOf(false) }
     val effectiveActive = showEffective && modelLoaded
     val effectiveLocalModel: Boolean? = if (effectiveActive) localModel else null
     val masterEffective = !effectiveActive || (toolsSupported && SpokeTools.isMasterActive(settings, localModel))
+    val workspaceAccessEffective = if (effectiveActive) {
+        masterEffective && SpokeTools.isWorkspaceAccessActive(settings, localModel)
+    } else {
+        settings.workspaceAccess
+    }
     val webAccessEffective = if (effectiveActive) {
         masterEffective && SpokeTools.isWebAccessActive(settings, localModel)
     } else {
         settings.webAccess
+    }
+    val codeAccessEffective = if (effectiveActive) {
+        masterEffective && SpokeTools.isCodeAccessActive(settings, localModel)
+    } else {
+        settings.codeAccess
     }
 
     val totalToolsCost = remember(settings, mcpServers, mcpStates, effectiveLocalModel, toolsSupported) {
@@ -440,6 +468,7 @@ internal fun ToolsSettingsSection(
                         visionExpanded = next
                         workspaceExpanded = next
                         webAccessExpanded = next
+                        codeExpanded = next
                     },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                 ) {
@@ -686,7 +715,17 @@ internal fun ToolsSettingsSection(
             } else {
                 workspaceTools.count { SpokeTools.saved(settings, it.id) }
             }
-            val workspaceSummary = if (settings.workspaceUri.isBlank()) {
+            val workspaceSummary = if (effectiveActive) {
+                when {
+                    !masterEffective -> "Off"
+                    SpokeTools.workspaceAccessMode(settings) == ApiScopeToggle.API && localModel -> "API only"
+                    !workspaceAccessEffective -> "Off"
+                    settings.workspaceUri.isBlank() -> "No folder"
+                    else -> "$workspaceOnCount/${workspaceTools.size} on"
+                }
+            } else if (!settings.workspaceAccess) {
+                "Off"
+            } else if (settings.workspaceUri.isBlank()) {
                 "No folder"
             } else {
                 "$workspaceOnCount/${workspaceTools.size} on"
@@ -719,11 +758,30 @@ internal fun ToolsSettingsSection(
             ) {
                 if (showWorkspaceFolder) {
                     WorkspaceRow(
+                        mode = SpokeTools.workspaceAccessMode(settings),
+                        showThreeState = hasWebApiEndpoints,
+                        enabled = toolsSupported,
+                        effectiveState = if (effectiveActive) {
+                            resolveEffectiveToolState(
+                                mode = SpokeTools.workspaceAccessMode(settings),
+                                localModel = localModel,
+                                gateActive = masterEffective,
+                                toolsSupported = toolsSupported,
+                            )
+                        } else {
+                            null
+                        },
                         path = workspaceFolderPath(settings),
                         chosen = settings.workspaceUri.isNotBlank(),
-                        onChoose = onChooseWorkspace,
+                        highlightChoose = highlightChooseWorkspace,
+                        onModeChange = { onSettingsChange(SpokeTools.withWorkspaceAccessMode(settings, it)) },
+                        onChoose = {
+                            onClearWorkspaceHighlight()
+                            onChooseWorkspace()
+                        },
                         onClear = if (settings.workspaceUri.isBlank()) null else onClearWorkspace,
                         onInfo = { showInfo("Workspace", SpokeTools.WORKSPACE_INFO, null) },
+                        modifier = Modifier.bringIntoViewRequester(workspaceBringIntoViewRequester),
                     )
                 }
                 shownWorkspaceTools.forEach { tool ->
@@ -731,7 +789,7 @@ internal fun ToolsSettingsSection(
                         tool = tool,
                         mode = SpokeTools.savedMode(settings, tool.id),
                         showThreeState = hasWebApiEndpoints,
-                        enabled = toolsSupported && settings.workspaceUri.isNotBlank(),
+                        enabled = toolsSupported && settings.workspaceAccess && settings.workspaceUri.isNotBlank(),
                         indent = showWorkspaceFolder,
                         settings = settings,
                         toolsSupported = toolsSupported,
@@ -743,7 +801,7 @@ internal fun ToolsSettingsSection(
                         documentsInChat = documentsInChat,
                         searchCaption = if (isSearching) SettingsSearch.toolSearchCaption(tool) else null,
                         effectiveActive = effectiveActive,
-                        effectiveGateActive = masterEffective && settings.workspaceUri.isNotBlank(),
+                        effectiveGateActive = workspaceAccessEffective && settings.workspaceUri.isNotBlank(),
                         onModeChange = { onSettingsChange(SpokeTools.withMode(settings, tool.id, it)) },
                         onShowInfo = showInfo,
                     )
@@ -842,6 +900,96 @@ internal fun ToolsSettingsSection(
                         searchCaption = if (isSearching) SettingsSearch.toolSearchCaption(tool) else null,
                         effectiveActive = effectiveActive,
                         effectiveGateActive = webAccessEffective,
+                        onModeChange = { onSettingsChange(SpokeTools.withMode(settings, tool.id, it)) },
+                        onShowInfo = showInfo,
+                    )
+                }
+            }
+        }
+
+        val shownCodeTools = if (isSearching) matches.codeTools else codeTools
+        val showCodeAccessGate = !isSearching || matches.codeAccessGate
+        if (!isSearching || matches.codeAny) {
+            val codeOnCount = if (effectiveActive) {
+                codeTools.count { masterEffective && SpokeTools.enabledForModel(settings, it.id, localModel) }
+            } else {
+                codeTools.count { SpokeTools.saved(settings, it.id) }
+            }
+            val codeSummary = if (effectiveActive) {
+                when {
+                    !masterEffective -> "Off"
+                    SpokeTools.codeAccessMode(settings) == ApiScopeToggle.API && localModel -> "API only"
+                    !codeAccessEffective -> "Off"
+                    else -> "$codeOnCount/${codeTools.size} on"
+                }
+            } else if (!settings.codeAccess) {
+                "Off"
+            } else {
+                "$codeOnCount/${codeTools.size} on"
+            }
+            val codeCost = remember(settings, codeTools, effectiveLocalModel, toolsSupported) {
+                if (effectiveActive && !toolsSupported) {
+                    CostEstimate.ZERO
+                } else {
+                    ToolTokenEstimator.sectionEnabledCost(
+                        settings,
+                        codeTools,
+                        requireCodeAccess = true,
+                        localModel = effectiveLocalModel,
+                    )
+                }
+            }
+            CollapsibleSettingsSection(
+                title = "Code",
+                expanded = if (isSearching) searchCodeExpanded else codeExpanded,
+                onToggle = {
+                    if (isSearching) {
+                        searchCodeExpanded = !searchCodeExpanded
+                    } else {
+                        codeExpanded = !codeExpanded
+                    }
+                },
+                summary = codeSummary,
+                costSummary = ToolTokenEstimator.formatSectionCost(codeCost),
+                onInfo = { showInfo("Code tools", ToolTokenEstimator.CODE_SECTION_INFO, null) },
+            ) {
+                if (showCodeAccessGate) {
+                    CodeAccessRow(
+                        mode = SpokeTools.codeAccessMode(settings),
+                        showThreeState = hasWebApiEndpoints,
+                        enabled = toolsSupported,
+                        effectiveState = if (effectiveActive) {
+                            resolveEffectiveToolState(
+                                mode = SpokeTools.codeAccessMode(settings),
+                                localModel = localModel,
+                                gateActive = masterEffective,
+                                toolsSupported = toolsSupported,
+                            )
+                        } else {
+                            null
+                        },
+                        onModeChange = { onSettingsChange(SpokeTools.withCodeAccessMode(settings, it)) },
+                        onInfo = { showInfo("Code", SpokeTools.CODE_ACCESS_INFO, null) },
+                    )
+                }
+                shownCodeTools.forEach { tool ->
+                    CatalogToolRow(
+                        tool = tool,
+                        mode = SpokeTools.savedMode(settings, tool.id),
+                        showThreeState = hasWebApiEndpoints,
+                        enabled = toolsSupported && settings.codeAccess,
+                        indent = showCodeAccessGate,
+                        settings = settings,
+                        toolsSupported = toolsSupported,
+                        modelLoaded = modelLoaded,
+                        contextTokens = contextTokens,
+                        localModel = localModel,
+                        factsInPrompt = factsInPrompt,
+                        pictures = pictures,
+                        documentsInChat = documentsInChat,
+                        searchCaption = if (isSearching) SettingsSearch.toolSearchCaption(tool) else null,
+                        effectiveActive = effectiveActive,
+                        effectiveGateActive = codeAccessEffective,
                         onModeChange = { onSettingsChange(SpokeTools.withMode(settings, tool.id, it)) },
                         onShowInfo = showInfo,
                     )
@@ -1135,37 +1283,110 @@ private fun workspaceFolderPath(settings: SpokeToolSettings): String {
 
 @Composable
 private fun WorkspaceRow(
+    mode: ApiScopeToggle,
+    showThreeState: Boolean,
+    enabled: Boolean,
+    effectiveState: EffectiveToolState? = null,
     path: String,
     chosen: Boolean,
+    highlightChoose: Boolean = false,
+    onModeChange: (ApiScopeToggle) -> Unit,
     onChoose: () -> Unit,
     onClear: (() -> Unit)?,
     onInfo: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             InfoLabel("Workspace", "About the workspace", onInfo)
             Spacer(modifier = Modifier.weight(1f))
+            if (effectiveState != null) {
+                EffectiveStateBadge(effectiveState)
+            } else {
+                ApiScopeSwitch(
+                    value = mode,
+                    onValueChange = onModeChange,
+                    showThreeState = showThreeState,
+                    enabled = enabled,
+                )
+            }
         }
         Text(
             text = path.ifBlank { "No folder" }.replace("/", "/\u200b"),
-            color = Color(0xFFB0BEC5),
+            color = if (mode.isEnabled() && !chosen) Color(0xFFFFB74D) else Color(0xFFB0BEC5),
             fontSize = 13.sp,
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(
-                onClick = onChoose,
-                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
-            ) {
-                Text(if (chosen) "Change folder" else "Choose folder", color = Color(0xFF64B5F6))
+        if (mode.isEnabled() && !chosen) {
+            Text(
+                text = "No folder selected — choose a folder to use workspace tools.",
+                color = Color(0xFFFFB74D),
+                fontSize = 11.sp,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(top = 4.dp),
+        ) {
+            if (highlightChoose && !chosen) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF332612),
+                    border = BorderStroke(1.5.dp, Color(0xFFFFB74D)),
+                    modifier = Modifier.clickable(onClick = onChoose),
+                ) {
+                    Text(
+                        text = "Choose folder",
+                        color = Color(0xFFFFB74D),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            } else {
+                TextButton(
+                    onClick = onChoose,
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
+                ) {
+                    Text(if (chosen) "Change folder" else "Choose folder", color = Color(0xFF64B5F6))
+                }
             }
             if (onClear != null) {
                 TextButton(onClick = onClear) {
                     Text("Clear", color = Color(0xFF9E9E9E))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CodeAccessRow(
+    mode: ApiScopeToggle,
+    showThreeState: Boolean,
+    enabled: Boolean,
+    effectiveState: EffectiveToolState? = null,
+    onModeChange: (ApiScopeToggle) -> Unit,
+    onInfo: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        InfoLabel("Code", "About code tools", onInfo)
+        Spacer(modifier = Modifier.weight(1f))
+        if (effectiveState != null) {
+            EffectiveStateBadge(effectiveState)
+        } else {
+            ApiScopeSwitch(
+                value = mode,
+                onValueChange = onModeChange,
+                showThreeState = showThreeState,
+                enabled = enabled,
+            )
         }
     }
 }

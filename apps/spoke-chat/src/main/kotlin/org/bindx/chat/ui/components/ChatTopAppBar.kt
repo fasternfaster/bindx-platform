@@ -42,6 +42,8 @@ fun ChatTopAppBar(
     toolSettings: SpokeToolSettings? = null,
     onToolSettingsChange: ((SpokeToolSettings) -> Unit)? = null,
     onToolboxDismiss: () -> Unit = {},
+    onRequestWebAccessExplainer: (() -> Unit)? = null,
+    onWorkspaceFolderWarningClick: (() -> Unit)? = null,
     onModelPillClick: () -> Unit,
     onCompressContext: () -> Unit,
     onNewChatClick: () -> Unit,
@@ -67,7 +69,7 @@ fun ChatTopAppBar(
                 horizontalArrangement = Arrangement.Center,
             ) {
                 Box {
-                    val armed = toolSettings?.let { SpokeTools.anyCategoryOn(it) } == true
+                    val armed = toolSettings?.master == true
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         IconButton(
                             onClick = onToolboxClick,
@@ -103,6 +105,8 @@ fun ChatTopAppBar(
                             onSettingsChange = change,
                             onDismiss = onToolboxDismiss,
                             warning = toolsWarning,
+                            onRequestWebAccessExplainer = onRequestWebAccessExplainer,
+                            onWorkspaceFolderWarningClick = onWorkspaceFolderWarningClick,
                         )
                     }
                 }

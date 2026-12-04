@@ -200,7 +200,9 @@ class SpokeToolsTest {
     fun toolboxCategoriesFollowTheirToolSwitches() {
         val armed = SpokeToolSettings(
             master = true,
+            workspaceAccess = true,
             webAccess = true,
+            codeAccess = true,
             webSearch = true,
             openPage = true,
             webRequest = true,
@@ -291,33 +293,44 @@ class SpokeToolsTest {
         assertTrue(names(every, pictures).contains("web_search"))
         val none = SpokeTools.withAllCategories(every, false)
         assertFalse(none.categoryWorkspace || none.categoryWeb || none.categoryCode)
-        assertFalse(none.runPython || none.webSearch || none.readFile)
+        assertFalse(none.workspaceAccess || none.webAccess || none.codeAccess)
+        assertTrue(none.runPython && none.webSearch && none.readFile)
         assertTrue(none.calculator)
         assertFalse(names(none, pictures).contains("read_file"))
+        assertFalse(names(none, pictures).contains("web_search"))
+        assertFalse(names(none, pictures).contains("run_python"))
     }
 
     @Test
-    fun aSettingsSwitchAndItsToolboxCategoryAreTheSameChoice() {
-        val off = SpokeToolSettings(master = true)
-        val python = SpokeTools.normalize(SpokeTools.withEnabled(off, SpokeToolId.RUN_PYTHON, true))
-        assertTrue(python.runPython)
-        assertTrue(python.categoryCode)
-        assertFalse(python.runJavascript)
-        assertTrue(SpokeTools.categoryOn(python, ToolboxCategory.CODE))
-        val both = SpokeTools.withCategory(python, ToolboxCategory.CODE, true)
-        assertTrue(both.runJavascript && both.runPython && both.categoryCode)
-        val javascript = SpokeTools.normalize(SpokeTools.withEnabled(both, SpokeToolId.RUN_PYTHON, false))
-        assertTrue(javascript.runJavascript && javascript.categoryCode)
-        assertFalse(javascript.runPython)
-        val cleared = SpokeTools.withCategory(both, ToolboxCategory.CODE, false)
-        assertFalse(cleared.runJavascript || cleared.runPython || cleared.categoryCode)
-        val stale = SpokeToolSettings(master = true, runPython = true, categoryCode = false)
-        assertTrue(SpokeTools.categoryOn(stale, ToolboxCategory.CODE))
-        val web = SpokeTools.withCategory(off, ToolboxCategory.WEB, true)
-        assertTrue(web.webSearch && web.openPage && web.webRequest && web.categoryWeb)
-        assertFalse(web.webAccess)
-        val folder = SpokeTools.withCategory(off, ToolboxCategory.WORKSPACE, true)
-        assertTrue(folder.listFolder && folder.readFile && folder.editFile && folder.categoryWorkspace)
+    fun masterCategoryGatesSyncWithoutOverwritingIndividualSwitches() {
+        val off = SpokeToolSettings(master = true, runPython = true, webSearch = true, readFile = true, workspaceUri = "content://tree")
+        assertFalse(SpokeTools.categoryOn(off, ToolboxCategory.CODE))
+        assertFalse(SpokeTools.categoryOn(off, ToolboxCategory.WEB))
+        assertFalse(SpokeTools.categoryOn(off, ToolboxCategory.WORKSPACE))
+        assertFalse(names(off).contains("run_python"))
+        assertFalse(names(off).contains("web_search"))
+        assertFalse(names(off).contains("read_file"))
+
+        val codeOn = SpokeTools.withCategory(off, ToolboxCategory.CODE, true)
+        assertTrue(codeOn.codeAccess && codeOn.categoryCode)
+        assertTrue(SpokeTools.categoryOn(codeOn, ToolboxCategory.CODE))
+        assertTrue(codeOn.runPython && !codeOn.runJavascript)
+
+        val codeOff = SpokeTools.withCategory(codeOn, ToolboxCategory.CODE, false)
+        assertFalse(codeOff.codeAccess || codeOff.categoryCode)
+        assertTrue(codeOff.runPython)
+
+        val webOn = SpokeTools.withCategory(off, ToolboxCategory.WEB, true)
+        assertTrue(webOn.webAccess && webOn.categoryWeb)
+        assertTrue(webOn.webSearch && !webOn.openPage)
+
+        val folderOn = SpokeTools.withCategory(off, ToolboxCategory.WORKSPACE, true)
+        assertTrue(folderOn.workspaceAccess && folderOn.categoryWorkspace)
+        assertTrue(folderOn.readFile && !folderOn.listFolder)
+
+        val folderNoUri = folderOn.copy(workspaceUri = "")
+        assertTrue(folderNoUri.workspaceAccess)
+        assertFalse(names(folderNoUri).contains("read_file"))
     }
 
     @Test
@@ -336,7 +349,8 @@ class SpokeToolsTest {
         assertFalse(names(openOnly.copy(openPage = false)).contains("search_page"))
         assertFalse(names(openOnly.copy(openPage = false)).contains("read_page"))
         val webOff = SpokeTools.withCategory(openOnly, ToolboxCategory.WEB, false)
-        assertFalse(webOff.openPage)
+        assertFalse(webOff.webAccess)
+        assertTrue(webOff.openPage)
         assertFalse(names(webOff).contains("search_page"))
         assertFalse(names(webOff).contains("read_page"))
         assertFalse(SpokeTools.SEARCH_PAGE.inSettings)
@@ -529,7 +543,7 @@ class ClockLineTest {
 
         // 2. Python set to API lets Calculator stay on local while offering Python on Web API
         val pythonApi = SpokeTools.withMode(
-            SpokeToolSettings(master = true),
+            SpokeToolSettings(master = true, codeAccess = true),
             SpokeToolId.RUN_PYTHON,
             ApiScopeToggle.API,
         )

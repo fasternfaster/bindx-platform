@@ -35,14 +35,17 @@ internal object ToolTokenEstimator {
 
     const val GENERAL_SECTION_INFO =
         "Built-in device utilities (clock, calculator, ask the user, clipboard, location, documents, " +
-            "picture helpers, and code execution). Only enabled rows add their schema tokens to the prompt."
+            "and picture helpers). Only enabled rows add their schema tokens to the prompt."
 
     const val MEMORY_SECTION_INFO =
         "Long-term saved facts and conversation search tools. Short saved facts can already be " +
             "included directly in the system prompt."
 
     const val WORKSPACE_SECTION_INFO =
-        "Read and edit files inside a folder you pick. Disabled until a workspace folder is selected."
+        "Read and edit files inside a folder you pick. Requires Workspace to be on and a folder selected."
+
+    const val CODE_SECTION_INFO =
+        "JavaScript and Python sandboxes with no network. Requires Code to be on."
 
     const val WEB_SECTION_INFO =
         "Web search, page reading, visual page browsing, and HTTP requests. Requires Web access to be on."
@@ -139,16 +142,28 @@ internal object ToolTokenEstimator {
         includeDocuments: Boolean = false,
         requireWorkspace: Boolean = false,
         requireWebAccess: Boolean = false,
+        requireCodeAccess: Boolean = false,
         localModel: Boolean? = null,
     ): CostEstimate {
         if (localModel != null && !SpokeTools.isMasterActive(settings, localModel)) return CostEstimate.ZERO
-        if (requireWorkspace && settings.workspaceUri.isBlank()) return CostEstimate.ZERO
+        val workspaceActive = if (localModel != null) {
+            SpokeTools.isWorkspaceAccessActive(settings, localModel)
+        } else {
+            settings.workspaceAccess
+        }
+        if (requireWorkspace && (!workspaceActive || settings.workspaceUri.isBlank())) return CostEstimate.ZERO
         val webActive = if (localModel != null) {
             SpokeTools.isWebAccessActive(settings, localModel)
         } else {
             settings.webAccess
         }
         if (requireWebAccess && !webActive) return CostEstimate.ZERO
+        val codeActive = if (localModel != null) {
+            SpokeTools.isCodeAccessActive(settings, localModel)
+        } else {
+            settings.codeAccess
+        }
+        if (requireCodeAccess && !codeActive) return CostEstimate.ZERO
         var totalChars = 0
         for (tool in sectionTools) {
             val active = if (localModel != null) {

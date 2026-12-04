@@ -185,4 +185,34 @@ class EndpointToggleTest {
         assertFalse(prefs.getBoolean("k1", true))
         assertFalse(prefs.getBoolean("k2", true))
     }
+
+    @Test
+    fun spokeToolsReadMigratesLegacyWorkspaceAndCodeAccessGates() {
+        val fresh = FakeSharedPreferences()
+        val freshRead = SpokeTools.read(fresh)
+        assertFalse(freshRead.workspaceAccess)
+        assertFalse(freshRead.codeAccess)
+
+        val legacy = FakeSharedPreferences()
+        legacy.edit()
+            .putBoolean(SpokeTools.KEY_READ_FILE, true)
+            .putBoolean(SpokeTools.KEY_RUN_PYTHON, true)
+            .apply()
+        val migrated = SpokeTools.read(legacy)
+        assertTrue(migrated.workspaceAccess)
+        assertTrue(migrated.codeAccess)
+        assertTrue(migrated.readFile)
+        assertTrue(migrated.runPython)
+
+        val explicitOff = SpokeTools.withCodeAccessMode(
+            SpokeTools.withWorkspaceAccessMode(migrated, ApiScopeToggle.OFF),
+            ApiScopeToggle.OFF,
+        )
+        SpokeTools.write(legacy, explicitOff)
+        val reloaded = SpokeTools.read(legacy)
+        assertFalse(reloaded.workspaceAccess)
+        assertFalse(reloaded.codeAccess)
+        assertTrue(reloaded.readFile)
+        assertTrue(reloaded.runPython)
+    }
 }

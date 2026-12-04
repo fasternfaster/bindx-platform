@@ -26,7 +26,7 @@ class ContextMarkTest {
 
     @Test
     fun aSmallLocalContextOmitsPythonAndKeepsTheSwitch() {
-        val settings = SpokeToolSettings(master = true, runPython = true, categoryCode = true)
+        val settings = SpokeToolSettings(master = true, codeAccess = true, runPython = true, categoryCode = true)
         val omitted = mark(SpokeTools.RUN_PYTHON, settings, contextTokens = SpokeTools.SMALL_CONTEXT)
         assertEquals(SchemaDelivery.OMITTED, omitted)
         assertTrue(SpokeTools.showsContextMark(omitted!!))
@@ -45,7 +45,7 @@ class ContextMarkTest {
 
     @Test
     fun javascriptAndCalculatorFollowTheCodeDiet() {
-        val settings = SpokeToolSettings(master = true, runJavascript = true, runPython = true, categoryCode = true)
+        val settings = SpokeToolSettings(master = true, codeAccess = true, runJavascript = true, runPython = true, categoryCode = true)
         assertEquals(SchemaDelivery.OMITTED, mark(SpokeTools.RUN_JAVASCRIPT, settings, contextTokens = 32_768))
         assertEquals(
             "An on-device model is offered one code tool. Python is turned on, so JavaScript is left out. Turn Python off to offer JavaScript.",
@@ -102,7 +102,7 @@ class ContextMarkTest {
             SpokeTools.contextMark(delivery),
         )
         assertTrue(settings.clock)
-        val withheld = SpokeToolSettings(master = true, runPython = true, categoryCode = true)
+        val withheld = SpokeToolSettings(master = true, codeAccess = true, runPython = true, categoryCode = true)
         assertEquals(
             SchemaDelivery.OMITTED,
             SpokeTools.contextDelivery(
@@ -120,11 +120,12 @@ class ContextMarkTest {
 
     @Test
     fun gatesThatAreNotContextStayUnmarked() {
-        val staleCategory = SpokeToolSettings(master = true, runPython = true, categoryCode = false)
+        val staleCategory = SpokeToolSettings(master = true, codeAccess = true, runPython = true, categoryCode = false)
         assertEquals(
             SchemaDelivery.OMITTED,
             mark(SpokeTools.RUN_PYTHON, staleCategory, contextTokens = SpokeTools.SMALL_CONTEXT),
         )
+        assertNull(mark(SpokeTools.RUN_PYTHON, SpokeToolSettings(master = true, codeAccess = false, runPython = true)))
         assertNull(mark(SpokeTools.CALCULATOR, SpokeToolSettings(master = true, calculator = false)))
         assertNull(mark(SpokeTools.CLOCK, SpokeToolSettings()))
         assertNull(
@@ -157,7 +158,7 @@ class ContextMarkTest {
                 modelLoaded = true,
             ),
         )
-        val folder = SpokeToolSettings(master = true, readFile = true, categoryWorkspace = true)
+        val folder = SpokeToolSettings(master = true, workspaceAccess = true, readFile = true, categoryWorkspace = true)
         assertNull(mark(SpokeTools.READ_FILE, folder))
         assertEquals(
             SchemaDelivery.FULL,

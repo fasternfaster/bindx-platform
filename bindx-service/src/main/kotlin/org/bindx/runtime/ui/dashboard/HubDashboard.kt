@@ -931,6 +931,17 @@ fun HubDashboard(
                             runCatching { context.startActivity(intent) }
                         }
                     },
+                    onDismissAll = { toDismiss ->
+                        if (toDismiss.size >= scopedItems.size) {
+                            showWishlistDialog = false
+                        }
+                        coroutineScope.launch(Dispatchers.IO) {
+                            org.bindx.runtime.service.RecipeWishlistManager.dismissAll(
+                                dao = app.database.recipeWishlistDao(),
+                                items = toDismiss,
+                            )
+                        }
+                    },
                     onClose = { showWishlistDialog = false },
                 )
             }

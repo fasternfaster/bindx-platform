@@ -81,6 +81,8 @@ data class SpokeToolSettings(
     val location: Boolean = false,
     val documents: Boolean = false,
     val webAccess: Boolean = false,
+    val workspaceAccess: Boolean = false,
+    val codeAccess: Boolean = false,
     val webAccessExplained: Boolean = false,
     val webSearch: Boolean = false,
     val openPage: Boolean = false,
@@ -184,6 +186,8 @@ internal object SpokeTools {
     const val KEY_LOCATION = "tools_location"
     const val KEY_DOCUMENTS = "tools_documents"
     const val KEY_WEB_ACCESS = "tools_web_access"
+    const val KEY_WORKSPACE_ACCESS = "tools_workspace_access"
+    const val KEY_CODE_ACCESS = "tools_code_access"
     const val KEY_WEB_ACCESS_EXPLAINED = "tools_web_access_explained"
     const val KEY_WEB_SEARCH = "tools_web_search"
     const val KEY_OPEN_PAGE = "tools_open_page"
@@ -227,6 +231,9 @@ internal object SpokeTools {
 
     const val WORKSPACE_INFO =
         "A folder you pick. The model sees paths inside that folder only. List folder, Read file, and Search in files do not change files. Write file and Edit file ask before a change. Allowing a file for this chat skips later asks for that path until you switch chats. A call stays on the phone."
+
+    const val CODE_ACCESS_INFO =
+        "Lets JavaScript and Python run in an isolated sandbox with no network. This switch is the gate. Both tools stay off until you turn them on."
 
     const val TEMPLATE_REASON = "This model's chat template does not include tool calls."
     const val FORMAT_REASON = "Tool calls are not available for this model format."
@@ -772,14 +779,20 @@ internal object SpokeTools {
     fun toolsIn(category: ToolboxCategory): List<SpokeTool> =
         CATALOG.filter { toolboxCategory(it.id) == category }
 
-    /** A category is on when one of its tools is on. The badge and the settings switches are one choice. */
-    fun categoryOn(settings: SpokeToolSettings, category: ToolboxCategory): Boolean =
-        toolsIn(category).any { saved(settings, it.id) }
+    /** A category is on when its master gate is on. The badge and the settings master switch are one choice. */
+    fun categoryOn(settings: SpokeToolSettings, category: ToolboxCategory): Boolean = when (category) {
+        ToolboxCategory.WORKSPACE -> settings.workspaceAccess
+        ToolboxCategory.WEB -> settings.webAccess
+        ToolboxCategory.CODE -> settings.codeAccess
+    }
 
-    /** Turning a category on turns its tools on. Turning it off turns those tools off. */
+    /** Turning a category on/off toggles its master gate without overwriting individual tool switches. */
     fun withCategory(settings: SpokeToolSettings, category: ToolboxCategory, on: Boolean): SpokeToolSettings {
-        val switched = toolsIn(category).fold(settings) { acc, tool ->
-            withEnabled(acc, tool.id, on)
+        val mode = ApiScopeToggle.fromBoolean(on)
+        val switched = when (category) {
+            ToolboxCategory.WORKSPACE -> withWorkspaceAccessMode(settings, mode)
+            ToolboxCategory.WEB -> withWebAccessMode(settings, mode)
+            ToolboxCategory.CODE -> withCodeAccessMode(settings, mode)
         }
         return syncCategories(switched)
     }
@@ -881,6 +894,32 @@ internal object SpokeTools {
     fun isWebAccessActive(settings: SpokeToolSettings, localModel: Boolean): Boolean =
         webAccessMode(settings).isActive(localModel)
 
+    fun workspaceAccessMode(settings: SpokeToolSettings): ApiScopeToggle =
+        modeForFlag(settings.workspaceAccess, KEY_WORKSPACE_ACCESS, settings.apiOnlyKeys)
+
+    fun withWorkspaceAccessMode(settings: SpokeToolSettings, mode: ApiScopeToggle): SpokeToolSettings =
+        settings.copy(
+            workspaceAccess = mode.isEnabled(),
+            categoryWorkspace = mode.isEnabled(),
+            apiOnlyKeys = updatedApiKeys(settings.apiOnlyKeys, KEY_WORKSPACE_ACCESS, mode),
+        )
+
+    fun isWorkspaceAccessActive(settings: SpokeToolSettings, localModel: Boolean): Boolean =
+        workspaceAccessMode(settings).isActive(localModel)
+
+    fun codeAccessMode(settings: SpokeToolSettings): ApiScopeToggle =
+        modeForFlag(settings.codeAccess, KEY_CODE_ACCESS, settings.apiOnlyKeys)
+
+    fun withCodeAccessMode(settings: SpokeToolSettings, mode: ApiScopeToggle): SpokeToolSettings =
+        settings.copy(
+            codeAccess = mode.isEnabled(),
+            categoryCode = mode.isEnabled(),
+            apiOnlyKeys = updatedApiKeys(settings.apiOnlyKeys, KEY_CODE_ACCESS, mode),
+        )
+
+    fun isCodeAccessActive(settings: SpokeToolSettings, localModel: Boolean): Boolean =
+        codeAccessMode(settings).isActive(localModel)
+
     fun documentsMode(settings: SpokeToolSettings): ApiScopeToggle =
         modeForFlag(settings.documents, KEY_DOCUMENTS, settings.apiOnlyKeys)
 
@@ -923,7 +962,10 @@ internal object SpokeTools {
             SpokeToolId.SEARCH_FILES,
             SpokeToolId.WRITE_FILE,
             SpokeToolId.EDIT_FILE,
-            -> settings.workspaceUri.isNotBlank()
+            -> isWorkspaceAccessActive(settings, localModel) && settings.workspaceUri.isNotBlank()
+            SpokeToolId.RUN_JAVASCRIPT,
+            SpokeToolId.RUN_PYTHON,
+            -> isCodeAccessActive(settings, localModel)
             else -> true
         }
     }
@@ -948,7 +990,7 @@ internal object SpokeTools {
     }
 
     private val TOGGLE_KEYS: List<String> by lazy {
-        (listOf(KEY_MASTER, KEY_DOCUMENTS, KEY_WEB_ACCESS) + CATALOG.map { prefKey(it.id) }).distinct()
+        (listOf(KEY_MASTER, KEY_DOCUMENTS, KEY_WEB_ACCESS, KEY_WORKSPACE_ACCESS, KEY_CODE_ACCESS) + CATALOG.map { prefKey(it.id) }).distinct()
     }
 
     private fun flagForKey(settings: SpokeToolSettings, key: String): Boolean = when (key) {
@@ -966,6 +1008,8 @@ internal object SpokeTools {
         KEY_LOCATION -> settings.location
         KEY_DOCUMENTS -> settings.documents
         KEY_WEB_ACCESS -> settings.webAccess
+        KEY_WORKSPACE_ACCESS -> settings.workspaceAccess
+        KEY_CODE_ACCESS -> settings.codeAccess
         KEY_WEB_SEARCH -> settings.webSearch
         KEY_OPEN_PAGE -> settings.openPage
         KEY_VIEW_PAGE -> settings.viewPage
@@ -1172,6 +1216,9 @@ internal object SpokeTools {
             tool.id == SpokeToolId.TYPE_PAGE
         return masterMode(settings) == ApiScopeToggle.API ||
             (isWebTool && webAccessMode(settings) == ApiScopeToggle.API) ||
+            (tool.needsWorkspace && workspaceAccessMode(settings) == ApiScopeToggle.API) ||
+            ((tool.id == SpokeToolId.RUN_JAVASCRIPT || tool.id == SpokeToolId.RUN_PYTHON) &&
+                codeAccessMode(settings) == ApiScopeToggle.API) ||
             savedMode(settings, tool.id) == ApiScopeToggle.API
     }
 
@@ -1283,13 +1330,13 @@ internal object SpokeTools {
         SpokeToolId.ZOOM_POINT -> settings.zoomPoint
         SpokeToolId.ZOOM_TILE -> settings.zoomTile
         SpokeToolId.PAN_IMAGE -> settings.zoomImage || settings.zoomPoint || settings.zoomTile
-        SpokeToolId.RUN_JAVASCRIPT -> settings.runJavascript
-        SpokeToolId.RUN_PYTHON -> settings.runPython
-        SpokeToolId.LIST_FOLDER -> settings.workspaceUri.isNotBlank() && settings.listFolder
-        SpokeToolId.READ_FILE -> settings.workspaceUri.isNotBlank() && settings.readFile
-        SpokeToolId.SEARCH_FILES -> settings.workspaceUri.isNotBlank() && settings.searchFiles
-        SpokeToolId.WRITE_FILE -> settings.workspaceUri.isNotBlank() && settings.writeFile
-        SpokeToolId.EDIT_FILE -> settings.workspaceUri.isNotBlank() && settings.editFile
+        SpokeToolId.RUN_JAVASCRIPT -> settings.codeAccess && settings.runJavascript
+        SpokeToolId.RUN_PYTHON -> settings.codeAccess && settings.runPython
+        SpokeToolId.LIST_FOLDER -> settings.workspaceAccess && settings.workspaceUri.isNotBlank() && settings.listFolder
+        SpokeToolId.READ_FILE -> settings.workspaceAccess && settings.workspaceUri.isNotBlank() && settings.readFile
+        SpokeToolId.SEARCH_FILES -> settings.workspaceAccess && settings.workspaceUri.isNotBlank() && settings.searchFiles
+        SpokeToolId.WRITE_FILE -> settings.workspaceAccess && settings.workspaceUri.isNotBlank() && settings.writeFile
+        SpokeToolId.EDIT_FILE -> settings.workspaceAccess && settings.workspaceUri.isNotBlank() && settings.editFile
     }
 
     fun leavesPhone(functionName: String): Boolean =
@@ -1350,6 +1397,27 @@ internal object SpokeTools {
             if (mode == ApiScopeToggle.API) apiOnly.add(key)
         }
         fun on(key: String): Boolean = modes[key]?.isEnabled() ?: defaultOn(key)
+        val listFolder = on(KEY_LIST_FOLDER)
+        val readFile = on(KEY_READ_FILE)
+        val searchFiles = on(KEY_SEARCH_FILES)
+        val writeFile = on(KEY_WRITE_FILE)
+        val editFile = on(KEY_EDIT_FILE)
+        val runJavascript = on(KEY_RUN_JAVASCRIPT)
+        val runPython = on(KEY_RUN_PYTHON)
+        val hasWorkspaceAccessKey = prefs.contains(KEY_WORKSPACE_ACCESS) ||
+            prefs.contains(EndpointTogglePrefs.modeKey(KEY_WORKSPACE_ACCESS))
+        val workspaceAccess = if (hasWorkspaceAccessKey) {
+            on(KEY_WORKSPACE_ACCESS)
+        } else {
+            listFolder || readFile || searchFiles || writeFile || editFile
+        }
+        val hasCodeAccessKey = prefs.contains(KEY_CODE_ACCESS) ||
+            prefs.contains(EndpointTogglePrefs.modeKey(KEY_CODE_ACCESS))
+        val codeAccess = if (hasCodeAccessKey) {
+            on(KEY_CODE_ACCESS)
+        } else {
+            runJavascript || runPython
+        }
         return normalize(
             SpokeToolSettings(
                 master = on(KEY_MASTER),
@@ -1367,6 +1435,8 @@ internal object SpokeTools {
                 location = on(KEY_LOCATION),
                 documents = on(KEY_DOCUMENTS),
                 webAccess = on(KEY_WEB_ACCESS),
+                workspaceAccess = workspaceAccess,
+                codeAccess = codeAccess,
                 webAccessExplained = prefs.getBoolean(KEY_WEB_ACCESS_EXPLAINED, false),
                 webSearch = on(KEY_WEB_SEARCH),
                 openPage = on(KEY_OPEN_PAGE),
@@ -1379,13 +1449,13 @@ internal object SpokeTools {
                 zoomTile = on(KEY_ZOOM_TILE),
                 workspaceUri = prefs.getString(KEY_WORKSPACE_URI, "").orEmpty(),
                 workspaceName = prefs.getString(KEY_WORKSPACE_NAME, "").orEmpty(),
-                listFolder = on(KEY_LIST_FOLDER),
-                readFile = on(KEY_READ_FILE),
-                searchFiles = on(KEY_SEARCH_FILES),
-                writeFile = on(KEY_WRITE_FILE),
-                editFile = on(KEY_EDIT_FILE),
-                runJavascript = on(KEY_RUN_JAVASCRIPT),
-                runPython = on(KEY_RUN_PYTHON),
+                listFolder = listFolder,
+                readFile = readFile,
+                searchFiles = searchFiles,
+                writeFile = writeFile,
+                editFile = editFile,
+                runJavascript = runJavascript,
+                runPython = runPython,
                 categoryWorkspace = prefs.getBoolean(KEY_CATEGORY_WORKSPACE, false),
                 categoryWeb = prefs.getBoolean(KEY_CATEGORY_WEB, false),
                 categoryCode = prefs.getBoolean(KEY_CATEGORY_CODE, false),

@@ -486,6 +486,7 @@ class WorkspaceToolsTest {
     fun workspaceToolsAreOfferedOnlyWithAFolderAndTheirSwitches() {
         val switches = SpokeToolSettings(
             master = true,
+            workspaceAccess = true,
             listFolder = true,
             readFile = true,
             searchFiles = true,

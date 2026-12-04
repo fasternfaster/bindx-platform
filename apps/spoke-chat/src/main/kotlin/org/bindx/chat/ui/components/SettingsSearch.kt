@@ -65,6 +65,11 @@ internal object SettingsSearch {
         SpokeToolId.GENERATE_IMAGE,
     )
 
+    val CODE_TOOL_IDS = setOf(
+        SpokeToolId.RUN_JAVASCRIPT,
+        SpokeToolId.RUN_PYTHON,
+    )
+
     data class DisplayMatches(
         val showMetrics: Boolean,
         val backgroundAnimations: Boolean,
@@ -129,6 +134,8 @@ internal object SettingsSearch {
         val workspaceTools: List<SpokeTool>,
         val webAccessGate: Boolean,
         val webTools: List<SpokeTool>,
+        val codeAccessGate: Boolean = false,
+        val codeTools: List<SpokeTool> = emptyList(),
         val mcpSectionHeaderMatched: Boolean,
         val mcpServers: List<McpServerMatch>,
         val allMcpServersEmpty: Boolean,
@@ -148,8 +155,11 @@ internal object SettingsSearch {
         val webAny: Boolean
             get() = webAccessGate || webTools.isNotEmpty()
 
+        val codeAny: Boolean
+            get() = codeAccessGate || codeTools.isNotEmpty()
+
         val hasBuiltInMatches: Boolean
-            get() = master || maxRounds || generalAny || memoryAny || visionAny || workspaceAny || webAny
+            get() = master || maxRounds || generalAny || memoryAny || visionAny || workspaceAny || webAny || codeAny
 
         val showMcpSection: Boolean
             get() = mcpServers.isNotEmpty() || (mcpSectionHeaderMatched && allMcpServersEmpty)
@@ -168,6 +178,8 @@ internal object SettingsSearch {
                 workspaceTools.size +
                 (if (webAccessGate) 1 else 0) +
                 webTools.size +
+                (if (codeAccessGate) 1 else 0) +
+                codeTools.size +
                 mcpServers.sumOf { match -> if (match.tools.isNotEmpty()) match.tools.size else 1 } +
                 (if (mcpServers.isEmpty() && mcpSectionHeaderMatched && allMcpServersEmpty) 1 else 0)
     }
@@ -225,7 +237,8 @@ internal object SettingsSearch {
             !it.documentReader &&
             it.inSettings &&
             it.id !in MEMORY_TOOL_IDS &&
-            it.id !in VISION_TOOL_IDS
+            it.id !in VISION_TOOL_IDS &&
+            it.id !in CODE_TOOL_IDS
     }
 
     fun memoryTools(): List<SpokeTool> = SpokeTools.CATALOG.filter { it.id in MEMORY_TOOL_IDS }
@@ -235,6 +248,8 @@ internal object SettingsSearch {
     fun workspaceTools(): List<SpokeTool> = SpokeTools.CATALOG.filter { it.needsWorkspace }
 
     fun webTools(): List<SpokeTool> = SpokeTools.CATALOG.filter { it.leavesPhone }
+
+    fun codeTools(): List<SpokeTool> = SpokeTools.CATALOG.filter { it.id in CODE_TOOL_IDS }
 
     private fun bundledFollowers(id: SpokeToolId): List<SpokeTool> = when (id) {
         SpokeToolId.OPEN_PAGE -> listOf(SpokeTools.SEARCH_PAGE, SpokeTools.READ_PAGE)
@@ -451,12 +466,14 @@ internal object SettingsSearch {
         val visionCatalog = visionTools()
         val workspaceCatalog = workspaceTools()
         val webCatalog = webTools()
+        val codeCatalog = codeTools()
 
         val generalSection = matches(query, "General")
         val memorySection = matches(query, "Memory")
         val visionSection = matches(query, "Vision")
         val workspaceSection = matches(query, "Workspace")
         val webSection = matches(query, "Web Access")
+        val codeSection = matches(query, "Code", "Code sandbox")
         val workspacePath = SafWorkspace.folderPath(settings.workspaceUri).ifBlank { settings.workspaceName }
 
         return ToolsMatches(
@@ -495,6 +512,12 @@ internal object SettingsSearch {
                 webCatalog
             } else {
                 webCatalog.filter { matchesBuiltInTool(query, it) }
+            },
+            codeAccessGate = codeSection || matches(query, "Code", SpokeTools.CODE_ACCESS_INFO),
+            codeTools = if (codeSection) {
+                codeCatalog
+            } else {
+                codeCatalog.filter { matchesBuiltInTool(query, it) }
             },
             mcpSectionHeaderMatched = matchesMcpSectionHeader(query),
             mcpServers = filterMcpServers(query, mcpServers, mcpStates),

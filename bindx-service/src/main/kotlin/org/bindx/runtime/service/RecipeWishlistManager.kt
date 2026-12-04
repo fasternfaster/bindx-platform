@@ -288,4 +288,18 @@ object RecipeWishlistManager {
 
     fun testedModelIdsOf(item: RecipeWishlistEntity): List<String> =
         item.testedModelIdsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+    suspend fun dismissAll(
+        dao: RecipeWishlistDao,
+        items: List<RecipeWishlistEntity>,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        for (item in items) {
+            if (item.packageName == USER_WISHLIST_PACKAGE) {
+                dao.delete(item.packageName, item.groupId)
+            } else {
+                dao.updateStatus(item.packageName, item.groupId, WishlistStatus.DISMISSED, nowMs)
+            }
+        }
+    }
 }

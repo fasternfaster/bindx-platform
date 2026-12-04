@@ -21,7 +21,7 @@ class CodeSandboxTest {
         assertFalse(SpokeTools.RUN_JAVASCRIPT.needsWorkspace)
         assertFalse(SpokeTools.RUN_PYTHON.needsWorkspace)
         val offered = SpokeTools.offered(
-            SpokeToolSettings(master = true, runJavascript = true, runPython = true, categoryCode = true),
+            SpokeToolSettings(master = true, codeAccess = true, runJavascript = true, runPython = true, categoryCode = true),
             templateSupportsTools = true,
         ).map { it.functionName }
         assertEquals(
@@ -34,7 +34,7 @@ class CodeSandboxTest {
 
     @Test
     fun aLocalModelOffersOneCodeTool() {
-        val both = SpokeToolSettings(master = true, runJavascript = true, runPython = true, categoryCode = true)
+        val both = SpokeToolSettings(master = true, codeAccess = true, runJavascript = true, runPython = true, categoryCode = true)
         val wide = names(both, contextTokens = 32_768)
         assertEquals(listOf("clock", "search_chat", "run_python"), wide)
         val javascript = names(both.copy(runPython = false), contextTokens = 32_768)

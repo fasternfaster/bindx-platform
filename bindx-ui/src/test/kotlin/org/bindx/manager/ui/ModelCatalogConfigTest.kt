@@ -369,6 +369,7 @@ class ModelCatalogConfigTest {
             }
         }
         assertTrue(c.models.none { it.id == "bk-sdm-tiny-lcm-qnn-sm8750" })
+        assertTrue(c.models.none { it.id.contains("Bonsai", ignoreCase = true) && it.id.contains("9B", ignoreCase = true) })
 
         // Model-level curatedSets tags
         val smol = c.models.first { it.id == "smollm2-360m-instruct" }

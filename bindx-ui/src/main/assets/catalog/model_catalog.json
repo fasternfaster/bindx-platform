@@ -624,24 +624,6 @@
       "sha256": "c2893fa6f951daee8b7263d5f49b455e57989ef56417a22125b03566dc560650"
     },
     {
-      "id": "Ternary-Bonsai-2-9B-PTQ1_0",
-      "name": "Ternary Bonsai 2 9B (PTQ1_0)",
-      "modality": "TEXT_LLM",
-      "tier": "MEDIUM",
-      "size_text": "2.2 GB",
-      "description": "High-capacity 9B parameter ternary model delivering flagship conversational intelligence at a fraction of standard 4-bit memory bandwidth.",
-      "download_url": "https://huggingface.co/prism-ml/Ternary-Bonsai-2-9B-gguf/resolve/main/Ternary-Bonsai-2-9B-PTQ1_0.gguf",
-      "hf_repo": "prism-ml/Ternary-Bonsai-2-9B-gguf",
-      "benchmarks": {
-        "SM8750": {
-          "tokens_per_sec": 3.5,
-          "device": "Galaxy S25 (SM8750 CPU/KleidiAI)",
-          "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
-        }
-      },
-      "sha256": "3561df7ac7d26a71ffa991ac2db740b10841c3a350aa2676ccd3ff5d428b4e8b"
-    },
-    {
       "id": "LFM3-1.7B-QAD-Q4_0",
       "name": "Liquid AI LFM3 1.7B",
       "modality": "TEXT_LLM",

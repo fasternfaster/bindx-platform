@@ -91,7 +91,12 @@ class SettingsSearchTest {
         assertEquals(listOf(SpokeToolId.WEB_SEARCH), duck.webTools.map { it.id })
 
         val micropython = SettingsSearch.matchTools("micropython", SpokeToolSettings(), emptyList(), emptyMap())
-        assertEquals(listOf(SpokeToolId.RUN_PYTHON), micropython.generalTools.map { it.id })
+        assertEquals(listOf(SpokeToolId.RUN_PYTHON), micropython.codeTools.map { it.id })
+        assertTrue(micropython.generalTools.isEmpty())
+
+        val codeGate = SettingsSearch.matchTools("code", SpokeToolSettings(), emptyList(), emptyMap())
+        assertTrue(codeGate.codeAccessGate)
+        assertEquals(listOf(SpokeToolId.RUN_JAVASCRIPT, SpokeToolId.RUN_PYTHON), codeGate.codeTools.map { it.id })
 
         val pdf = SettingsSearch.matchTools("pdf", SpokeToolSettings(), emptyList(), emptyMap())
         assertTrue(pdf.documents)

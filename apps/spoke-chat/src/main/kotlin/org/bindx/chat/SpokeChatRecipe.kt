@@ -26,7 +26,7 @@ object SpokeChatRecipe {
             AiRecipeGroup(
                 groupId = "voice_tts",
                 requiredModality = Modality.TTS,
-                testedModelIds = listOf("phonon-31m-en", "piper-en_US-lessac-medium"),
+                testedModelIds = listOf("phonon-31m-en", "piper-en-us-sam"),
                 purpose = "Spoken assistant replies",
             ),
         ),

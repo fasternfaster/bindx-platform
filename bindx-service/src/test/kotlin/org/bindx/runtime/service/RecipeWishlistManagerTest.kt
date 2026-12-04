@@ -267,4 +267,38 @@ class RecipeWishlistManagerTest {
 
         coVerify(exactly = 1) { dao.delete("org.bindx.manager", "consent_vision") }
     }
+
+    @Test
+    fun `dismissAll marks app recipe rows DISMISSED and deletes user wishlist rows`() = runTest {
+        val dao = mockk<RecipeWishlistDao>(relaxed = true)
+        val items = listOf(
+            RecipeWishlistEntity(
+                packageName = "org.bindx.chat",
+                callingAppName = "Spoke Chat",
+                groupId = "voice_tts",
+                requiredModality = Modality.TTS,
+                status = WishlistStatus.UNMET,
+            ),
+            RecipeWishlistEntity(
+                packageName = "org.bindx.chat",
+                callingAppName = "Spoke Chat",
+                groupId = "chat",
+                requiredModality = Modality.TEXT_LLM,
+                status = WishlistStatus.MET,
+            ),
+            RecipeWishlistEntity(
+                packageName = RecipeWishlistManager.USER_WISHLIST_PACKAGE,
+                callingAppName = RecipeWishlistManager.USER_WISHLIST_NAME,
+                groupId = "user:TTS:piper-en-us-sam",
+                requiredModality = Modality.TTS,
+                status = WishlistStatus.WISHLISTED,
+            ),
+        )
+
+        RecipeWishlistManager.dismissAll(dao = dao, items = items, nowMs = 12345L)
+
+        coVerify(exactly = 1) { dao.updateStatus("org.bindx.chat", "voice_tts", WishlistStatus.DISMISSED, 12345L) }
+        coVerify(exactly = 1) { dao.updateStatus("org.bindx.chat", "chat", WishlistStatus.DISMISSED, 12345L) }
+        coVerify(exactly = 1) { dao.delete(RecipeWishlistManager.USER_WISHLIST_PACKAGE, "user:TTS:piper-en-us-sam") }
+    }
 }

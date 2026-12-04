@@ -160,6 +160,9 @@ internal fun ChatSettingsSheet(
     onToggleAllMcpTools: (String, Boolean) -> Unit = { _, _ -> },
     onToggleMcpToolMode: (String, String, ApiScopeToggle) -> Unit = { s, t, m -> onToggleMcpTool(s, t, m.isEnabled()) },
     onToggleAllMcpToolsMode: (String, ApiScopeToggle) -> Unit = { s, m -> onToggleAllMcpTools(s, m.isEnabled()) },
+    initialTab: Int = 0,
+    highlightChooseWorkspace: Boolean = false,
+    onClearWorkspaceHighlight: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     var searchOpen by rememberSaveable { mutableStateOf(false) }
@@ -182,7 +185,7 @@ internal fun ChatSettingsSheet(
             }
         },
     )
-    var tab by rememberSaveable { mutableStateOf(0) }
+    var tab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
     val scroll = rememberScrollState()
     LaunchedEffect(tab, trimmedSearch) { scroll.scrollTo(0) }
     val toolsBadgeCount = ToolTokenEstimator.countEnabledTools(toolSettings, mcpServers, mcpStates)
@@ -444,6 +447,8 @@ internal fun ChatSettingsSheet(
                             onToggleMcpToolMode = onToggleMcpToolMode,
                             onToggleAllMcpToolsMode = onToggleAllMcpToolsMode,
                             searchQuery = trimmedSearch,
+                            highlightChooseWorkspace = highlightChooseWorkspace,
+                            onClearWorkspaceHighlight = onClearWorkspaceHighlight,
                         )
                     }
                     if (showSkills) {

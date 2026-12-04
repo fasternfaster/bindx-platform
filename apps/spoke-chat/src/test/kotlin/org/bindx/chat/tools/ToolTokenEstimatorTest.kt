@@ -52,7 +52,7 @@ class ToolTokenEstimatorTest {
         )
 
         val workspaceTools = listOf(SpokeTools.LIST_FOLDER)
-        val noFolder = settingsOn.copy(listFolder = true, workspaceUri = "")
+        val noFolder = settingsOn.copy(workspaceAccess = true, listFolder = true, workspaceUri = "")
         assertEquals(
             CostEstimate.ZERO,
             ToolTokenEstimator.sectionEnabledCost(noFolder, workspaceTools, requireWorkspace = true),
@@ -154,6 +154,7 @@ class ToolTokenEstimatorTest {
         val activeSettings = SpokeToolSettings(
             master = true,
             documents = true,
+            workspaceAccess = true,
             listFolder = true,
             workspaceUri = "",
             webAccess = false,

@@ -14,6 +14,8 @@ internal object ToolCallGate {
     private data class BuiltInMatch(
         val settingKey: String?,
         val leavesPhone: Boolean,
+        val needsWorkspace: Boolean,
+        val isCodeTool: Boolean,
         val enabledInSettings: Boolean,
         val apiScoped: Boolean,
     )
@@ -35,16 +37,22 @@ internal object ToolCallGate {
 
         val masterIsApi = SpokeTools.masterMode(settings) == ApiScopeToggle.API
         val webGateIsApi = SpokeTools.webAccessMode(settings) == ApiScopeToggle.API
+        val workspaceGateIsApi = SpokeTools.workspaceAccessMode(settings) == ApiScopeToggle.API
+        val codeGateIsApi = SpokeTools.codeAccessMode(settings) == ApiScopeToggle.API
 
-        val builtIn = matchBuiltIn(callName, settings, masterIsApi, webGateIsApi)
+        val builtIn = matchBuiltIn(callName, settings, masterIsApi, webGateIsApi, workspaceGateIsApi, codeGateIsApi)
         if (localModel && settings.master) {
             if (builtIn != null && builtIn.enabledInSettings && builtIn.apiScoped) {
                 return apiOnlyBuiltInRejection(
                     callName = callName,
                     settingKey = builtIn.settingKey,
                     leavesPhone = builtIn.leavesPhone,
+                    needsWorkspace = builtIn.needsWorkspace,
+                    isCodeTool = builtIn.isCodeTool,
                     masterIsApi = masterIsApi,
                     webGateIsApi = webGateIsApi,
+                    workspaceGateIsApi = workspaceGateIsApi,
+                    codeGateIsApi = codeGateIsApi,
                     settingsSkillOffered = offeredTools.any { it.functionName == SpokeSkills.SETTINGS_FUNCTION_NAME },
                 )
             }
@@ -88,14 +96,24 @@ internal object ToolCallGate {
         callName: String,
         settingKey: String?,
         leavesPhone: Boolean,
+        needsWorkspace: Boolean,
+        isCodeTool: Boolean,
         masterIsApi: Boolean,
         webGateIsApi: Boolean,
+        workspaceGateIsApi: Boolean,
+        codeGateIsApi: Boolean,
         settingsSkillOffered: Boolean,
     ): ToolRun {
         if (settingsSkillOffered && settingKey != null) {
             val extraGates = buildString {
                 if (leavesPhone && webGateIsApi) {
                     append("; also set setting=\"web_access\" to \"on\"")
+                }
+                if (needsWorkspace && workspaceGateIsApi) {
+                    append("; also set setting=\"workspace_access\" to \"on\"")
+                }
+                if (isCodeTool && codeGateIsApi) {
+                    append("; also set setting=\"code_access\" to \"on\"")
                 }
                 if (masterIsApi) {
                     append("; also set setting=\"tools_master\" to \"on\"")
@@ -117,11 +135,15 @@ internal object ToolCallGate {
         settings: SpokeToolSettings,
         masterIsApi: Boolean,
         webGateIsApi: Boolean,
+        workspaceGateIsApi: Boolean,
+        codeGateIsApi: Boolean,
     ): BuiltInMatch? {
         if (callName == "documents") {
             return BuiltInMatch(
                 settingKey = "documents",
                 leavesPhone = false,
+                needsWorkspace = false,
+                isCodeTool = false,
                 enabledInSettings = settings.documents,
                 apiScoped = masterIsApi || SpokeTools.documentsMode(settings) == ApiScopeToggle.API,
             )
@@ -137,6 +159,8 @@ internal object ToolCallGate {
             return BuiltInMatch(
                 settingKey = "documents",
                 leavesPhone = false,
+                needsWorkspace = false,
+                isCodeTool = false,
                 enabledInSettings = settings.documents,
                 apiScoped = masterIsApi || SpokeTools.documentsMode(settings) == ApiScopeToggle.API,
             )
@@ -163,14 +187,19 @@ internal object ToolCallGate {
             tool.id == SpokeToolId.SCROLL_PAGE ||
             tool.id == SpokeToolId.CLICK_PAGE ||
             tool.id == SpokeToolId.TYPE_PAGE
+        val isCodeTool = tool.id == SpokeToolId.RUN_JAVASCRIPT || tool.id == SpokeToolId.RUN_PYTHON
 
         val apiScoped = masterIsApi ||
             (leavesWebGate && webGateIsApi) ||
+            (tool.needsWorkspace && workspaceGateIsApi) ||
+            (isCodeTool && codeGateIsApi) ||
             SpokeTools.savedMode(settings, tool.id) == ApiScopeToggle.API
 
         return BuiltInMatch(
             settingKey = settingKey,
             leavesPhone = leavesWebGate,
+            needsWorkspace = tool.needsWorkspace,
+            isCodeTool = isCodeTool,
             enabledInSettings = SpokeTools.enabled(settings, tool.id),
             apiScoped = apiScoped,
         )

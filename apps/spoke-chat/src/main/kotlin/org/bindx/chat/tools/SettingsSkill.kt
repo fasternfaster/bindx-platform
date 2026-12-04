@@ -43,8 +43,10 @@ internal data class SpokeSettingsSnapshot(
     val location: Boolean = false,
     val generateImage: Boolean = false,
     val askPicture: Boolean = false,
+    val codeAccess: Boolean = false,
     val runJavascript: Boolean = false,
     val runPython: Boolean = false,
+    val workspaceAccess: Boolean = false,
     val workspaceFolder: String = "",
     val listFolder: Boolean = false,
     val readFile: Boolean = false,
@@ -347,8 +349,14 @@ internal object SettingsSkill {
         toolSwitchDescriptor(SETTING_LOCATION, SpokeToolId.GET_LOCATION) { it.location },
         toolSwitchDescriptor("generate_image", SpokeToolId.GENERATE_IMAGE) { it.generateImage },
         toolSwitchDescriptor("ask_picture", SpokeToolId.ASK_PICTURE) { it.askPicture },
+        toolsScopeDescriptor("code_access", SpokeTools.KEY_CODE_ACCESS, { it.codeAccess }) { s, mode ->
+            SpokeTools.withCodeAccessMode(s, mode)
+        },
         toolSwitchDescriptor("run_javascript", SpokeToolId.RUN_JAVASCRIPT) { it.runJavascript },
         toolSwitchDescriptor("run_python", SpokeToolId.RUN_PYTHON) { it.runPython },
+        toolsScopeDescriptor("workspace_access", SpokeTools.KEY_WORKSPACE_ACCESS, { it.workspaceAccess }) { s, mode ->
+            SpokeTools.withWorkspaceAccessMode(s, mode)
+        },
         SettingDescriptor(
             key = SETTING_WORKSPACE_FOLDER,
             kind = ValueKind.WORKSPACE,
@@ -412,8 +420,10 @@ internal object SettingsSkill {
             location = tools.location,
             generateImage = tools.generateImage,
             askPicture = tools.askPicture,
+            codeAccess = tools.codeAccess,
             runJavascript = tools.runJavascript,
             runPython = tools.runPython,
+            workspaceAccess = tools.workspaceAccess,
             workspaceFolder = workspaceLabel(tools),
             listFolder = tools.listFolder,
             readFile = tools.readFile,

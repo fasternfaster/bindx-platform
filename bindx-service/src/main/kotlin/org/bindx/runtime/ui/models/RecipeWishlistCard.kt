@@ -184,9 +184,11 @@ fun RecipeWishlistDialog(
     onDismissItem: (RecipeWishlistEntity, String) -> Unit,
     onSearchModelInManager: (RecipeWishlistEntity, String) -> Unit,
     onOpenInManager: (List<RecipeWishlistEntity>) -> Unit,
+    onDismissAll: (List<RecipeWishlistEntity>) -> Unit = {},
     onClose: () -> Unit,
 ) {
     var showLegendDialog by remember { mutableStateOf(false) }
+    var pendingDismissAll by remember { mutableStateOf<Pair<String, List<RecipeWishlistEntity>>?>(null) }
     var activeHelpInfo by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     androidx.activity.compose.BackHandler(onBack = onClose)
@@ -208,6 +210,8 @@ fun RecipeWishlistDialog(
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF151C24)),
@@ -363,6 +367,17 @@ fun RecipeWishlistDialog(
                                                 text = "$unmetGroupCount missing • $metGroupCount met",
                                                 color = Color(0xFF90A4AE),
                                                 fontSize = 12.sp,
+                                            )
+                                        }
+                                        TextButton(
+                                            onClick = { pendingDismissAll = appName to appItems },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        ) {
+                                            Text(
+                                                text = "Dismiss all",
+                                                color = Color(0xFFEF9A9A),
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
                                             )
                                         }
                                     }
@@ -609,6 +624,44 @@ fun RecipeWishlistDialog(
             confirmButton = {
                 TextButton(onClick = { showLegendDialog = false }) {
                     Text("Got It", color = Color(0xFF4FC3F7), fontWeight = FontWeight.Bold)
+                }
+            },
+        )
+    }
+
+    pendingDismissAll?.let { (targetAppName, targetItems) ->
+        AlertDialog(
+            onDismissRequest = { pendingDismissAll = null },
+            containerColor = Color(0xFF151E29),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFCFD8DC),
+            title = {
+                Text(
+                    text = "Dismiss all for $targetAppName?",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                )
+            },
+            text = {
+                Text(
+                    text = "This will dismiss all ${targetItems.size} requirement group${if (targetItems.size == 1) "" else "s"} for $targetAppName.",
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDismissAll = null
+                        onDismissAll(targetItems)
+                    },
+                ) {
+                    Text("Dismiss All", color = Color(0xFFEF9A9A), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDismissAll = null }) {
+                    Text("Cancel", color = Color(0xFF90A4AE))
                 }
             },
         )

@@ -51,9 +51,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
+import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.AskUser
 import org.bindx.chat.tools.ComposerDuringAsk
 import org.bindx.chat.tools.PictureTools
+import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.ui.components.*
 import org.bindx.chat.ui.components.mermaid.FullscreenMermaidHostState
 import org.bindx.chat.ui.components.mermaid.FullscreenMermaidViewer
@@ -105,6 +107,7 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     var showToolboxBadges by remember { mutableStateOf(false) }
+    var showToolboxWebExplainer by remember { mutableStateOf(false) }
 
     // Never open drawer automatically on orientation change (e.g. rotating phone to landscape)
     LaunchedEffect(configuration.orientation) {
@@ -335,6 +338,14 @@ fun ChatScreen(
                             toolSettings = viewModel.toolSettings,
                             onToolSettingsChange = { viewModel.updateToolSettings(it) },
                             onToolboxDismiss = { showToolboxBadges = false },
+                            onRequestWebAccessExplainer = {
+                                showToolboxBadges = false
+                                showToolboxWebExplainer = true
+                            },
+                            onWorkspaceFolderWarningClick = {
+                                showToolboxBadges = false
+                                viewModel.openWorkspaceFolderSettings()
+                            },
                             onModelPillClick = {
                                 keyboardController?.hide()
                                 focusManager.clearFocus()
@@ -1169,7 +1180,23 @@ fun ChatScreen(
                         onToggleAllMcpToolsMode = { serverId, mode ->
                             viewModel.toggleAllMcpToolsMode(serverId, mode)
                         },
-                        onDismiss = { viewModel.showSettingsSheet = false },
+                        initialTab = viewModel.settingsInitialTab,
+                        highlightChooseWorkspace = viewModel.highlightChooseWorkspace,
+                        onClearWorkspaceHighlight = { viewModel.clearWorkspaceHighlight() },
+                        onDismiss = { viewModel.closeSettings() },
+                    )
+                }
+
+                if (showToolboxWebExplainer) {
+                    WebAccessExplainerDialog(
+                        onEnable = {
+                            showToolboxWebExplainer = false
+                            viewModel.updateToolSettings(
+                                SpokeTools.withWebAccessMode(viewModel.toolSettings, ApiScopeToggle.ON)
+                                    .copy(webAccessExplained = true),
+                            )
+                        },
+                        onDismiss = { showToolboxWebExplainer = false },
                     )
                 }
 

@@ -524,6 +524,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     // Settings - explicit types
     var showSettingsSheet: Boolean by mutableStateOf(false)
+    var settingsInitialTab: Int by mutableStateOf(0)
+    var highlightChooseWorkspace: Boolean by mutableStateOf(false)
     var showMetrics: Boolean by mutableStateOf(false)
     var backgroundAnimations: Boolean by mutableStateOf(true)
     var compactCodeBlocks: Boolean by mutableStateOf(true)
@@ -2107,6 +2109,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 workspaceName = displayName,
             ),
         )
+        highlightChooseWorkspace = false
         resolveWorkspacePick(displayName)
     }
 
@@ -2304,6 +2307,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         skillsMasterMode = SpokeSkills.readMasterMode(prefs)
         syncMcpSnapshot()
         showSettingsSheet = true
+    }
+
+    fun openWorkspaceFolderSettings() {
+        settingsInitialTab = 2
+        highlightChooseWorkspace = true
+        openSettings()
+    }
+
+    fun clearWorkspaceHighlight() {
+        highlightChooseWorkspace = false
+    }
+
+    fun closeSettings() {
+        showSettingsSheet = false
+        settingsInitialTab = 0
+        highlightChooseWorkspace = false
     }
 
     private fun refreshFactsInPrompt() {

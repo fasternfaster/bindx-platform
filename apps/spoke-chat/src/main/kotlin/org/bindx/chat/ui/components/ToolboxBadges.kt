@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.HomeRepairService
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,13 +36,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolboxCategory
 
 /**
- * One line of badges under the toolbox icon. Tools turns Workspace, Web, and Code
- * on or off together. Each of those toggles its own category.
+ * One line of badges under the toolbox icon. Tools syncs with the master Tools toggle,
+ * and Workspace, Web, and Code sync with their respective master switches in Settings > Tools.
  */
 @Composable
 fun ToolboxBadgePopup(
@@ -49,6 +51,8 @@ fun ToolboxBadgePopup(
     onSettingsChange: (SpokeToolSettings) -> Unit,
     onDismiss: () -> Unit,
     warning: String? = null,
+    onRequestWebAccessExplainer: (() -> Unit)? = null,
+    onWorkspaceFolderWarningClick: (() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     Popup(
@@ -66,13 +70,47 @@ fun ToolboxBadgePopup(
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
             }
+            if (settings.workspaceAccess && settings.workspaceUri.isBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF332612),
+                    border = BorderStroke(1.dp, Color(0xFFFFB74D)),
+                    modifier = Modifier
+                        .padding(bottom = 6.dp)
+                        .clickable(enabled = onWorkspaceFolderWarningClick != null) {
+                            onWorkspaceFolderWarningClick?.invoke()
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Warning,
+                            contentDescription = null,
+                            tint = Color(0xFFFFB74D),
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "No workspace folder selected — tap to choose",
+                            color = Color(0xFFFFB74D),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val allOn = SpokeTools.allCategoriesOn(settings)
+                val masterOn = settings.master
                 ToolboxBadge(
                     icon = Icons.Filled.HomeRepairService,
                     label = "Tools",
-                    on = allOn,
-                    onClick = { onSettingsChange(SpokeTools.withAllCategories(settings, !allOn)) },
+                    on = masterOn,
+                    onClick = {
+                        val nextMode = if (masterOn) ApiScopeToggle.OFF else ApiScopeToggle.ON
+                        onSettingsChange(SpokeTools.withMasterMode(settings, nextMode))
+                    },
                 )
                 ToolboxCategory.entries.forEach { category ->
                     val icon = when (category) {
@@ -85,7 +123,20 @@ fun ToolboxBadgePopup(
                         icon = icon,
                         label = category.title,
                         on = on,
-                        onClick = { onSettingsChange(SpokeTools.withCategory(settings, category, !on)) },
+                        onClick = {
+                            if (category == ToolboxCategory.WEB && !on && !settings.webAccessExplained) {
+                                if (onRequestWebAccessExplainer != null) {
+                                    onRequestWebAccessExplainer()
+                                } else {
+                                    onSettingsChange(
+                                        SpokeTools.withWebAccessMode(settings, ApiScopeToggle.ON)
+                                            .copy(webAccessExplained = true),
+                                    )
+                                }
+                            } else {
+                                onSettingsChange(SpokeTools.withCategory(settings, category, !on))
+                            }
+                        },
                     )
                 }
             }
