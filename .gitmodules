@@ -1,4 +1,4 @@
 [submodule "bindx-service/src/main/cpp/llama.cpp"]
 	path = bindx-service/src/main/cpp/llama.cpp
 	url = https://github.com/fasternfaster/llama.cpp.git
-	branch = bindx/lfm3
+	branch = bindx/v1.1.0
