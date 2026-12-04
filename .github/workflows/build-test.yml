@@ -5,6 +5,7 @@ on:
     branches: [ master, main ]
   pull_request:
     branches: [ master, main ]
+  workflow_dispatch:
 
 jobs:
   # Cheap gate, no NDK and no Gradle: a pin that no declared remote serves, or a :spec method
@@ -39,18 +40,18 @@ jobs:
           BINDX_OPEN_TOKEN: ${{ secrets.BINDX_OPEN_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -z "${BINDX_OPEN_TOKEN}" ]; then
-            echo "Missing Actions secret BINDX_OPEN_TOKEN. It needs read access to fasternfaster/bindx-open."
-            exit 1
-          fi
           PIN=$(tr -d '[:space:]' < bindx-open.rev)
           if [ -z "${PIN}" ]; then
             echo "bindx-open.rev is empty."
             exit 1
           fi
           git init "${GITHUB_WORKSPACE}/../bindx-open"
-          git -C "${GITHUB_WORKSPACE}/../bindx-open" remote add origin \
-            "https://x-access-token:${BINDX_OPEN_TOKEN}@github.com/fasternfaster/bindx-open.git"
+          if [ -n "${BINDX_OPEN_TOKEN}" ]; then
+            REMOTE_URL="https://x-access-token:${BINDX_OPEN_TOKEN}@github.com/fasternfaster/bindx-open.git"
+          else
+            REMOTE_URL="https://github.com/fasternfaster/bindx-open.git"
+          fi
+          git -C "${GITHUB_WORKSPACE}/../bindx-open" remote add origin "${REMOTE_URL}"
           git -C "${GITHUB_WORKSPACE}/../bindx-open" fetch --depth 1 origin "${PIN}"
           git -C "${GITHUB_WORKSPACE}/../bindx-open" checkout FETCH_HEAD
 
@@ -64,12 +65,8 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
 
-      - name: Setup Android SDK & NDK
+      - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Install NDK
-        run: |
-          sdkmanager --install "ndk;26.1.10909125" "cmake;3.22.1"
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
@@ -83,10 +80,10 @@ jobs:
           :apps:spoke-chat:testDebugUnitTest
           --stacktrace
 
-      - name: Assemble Debug (bindx-service + spoke-chat)
+      # :bindx-service:assembleDebug requires the licensed QAIRT SDK and is gated by apk-gate in native-prerequisites.yml.
+      - name: Assemble Debug (spoke-chat)
         run: >
           ./gradlew
-          :bindx-service:assembleDebug
           :apps:spoke-chat:assembleDebug
           --stacktrace
 
@@ -95,5 +92,4 @@ jobs:
         with:
           name: debug-apks
           path: |
-            bindx-service/build/outputs/apk/debug/*.apk
             apps/spoke-chat/build/outputs/apk/debug/*.apk

@@ -23,12 +23,13 @@ jobs:
           BINDX_OPEN_TOKEN: ${{ secrets.BINDX_OPEN_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -z "${BINDX_OPEN_TOKEN}" ]; then
-            echo "Missing Actions secret BINDX_OPEN_TOKEN. It needs read access to fasternfaster/bindx-open."
-            exit 1
+          if [ -n "${BINDX_OPEN_TOKEN}" ]; then
+            REMOTE_URL="https://x-access-token:${BINDX_OPEN_TOKEN}@github.com/fasternfaster/bindx-open.git"
+          else
+            REMOTE_URL="https://github.com/fasternfaster/bindx-open.git"
           fi
           git clone --depth 1 --branch master \
-            "https://x-access-token:${BINDX_OPEN_TOKEN}@github.com/fasternfaster/bindx-open.git" \
+            "${REMOTE_URL}" \
             "${GITHUB_WORKSPACE}/../bindx-open"
 
       - name: Set up JDK 17
