@@ -12,15 +12,142 @@ class TranscriptProgressTest {
     @Test
     fun theLiveHeaderIsTheLatestFinishedSentence() {
         assertEquals(
-            "Gamma follows.",
+            "Beta starts now.",
             liveThinkingLead("Alpha sentence.\n\nBeta starts now. Gamma follows."),
         )
-        assertEquals("Then stop.", liveThinkingLead("Use 3.14 as pi. Then stop."))
-        assertEquals("Yes.", liveThinkingLead("Is this right? Yes."))
+        assertEquals("Use 3.14 as pi.", liveThinkingLead("Use 3.14 as pi. Then stop."))
+        assertEquals("Is this right?", liveThinkingLead("Is this right? Yes."))
         assertEquals("First.", liveThinkingLead("First.\n\nStill writing the point"))
-        assertEquals("**Search the web**", liveThinkingLead("**Search the web**\nI will look up headlines"))
+        assertEquals("Search the web", liveThinkingLead("**Search the web**\nI will look up headlines"))
         assertEquals("", liveThinkingLead("Still writing the point"))
         assertEquals("", liveThinkingLead("  "))
+    }
+
+    @Test
+    fun indentedOutlineSubBulletsAreIgnored() {
+        val outline = """
+            **Analyze the request**
+              - Check user intent
+                * Nested detail
+            ${"\t"}- Tabbed sub-bullet
+             - Single-space sub-bullet
+        """.trimIndent()
+        assertEquals("Analyze the request", liveThinkingLead(outline))
+
+        val numberedOutline = "1. **Analyze the request**\n   - Sub 1\n   - Sub 2\n2. **Draft reply**\n"
+        assertEquals("Draft reply", liveThinkingLead(numberedOutline))
+
+        val progressLines = workingProgressLines(
+            rounds = emptyList(),
+            liveThinking = numberedOutline,
+            thinkingMs = 0L,
+            stillThinking = true,
+            liveToolName = null,
+            liveToolArguments = null,
+            livePreface = null,
+            includeThinking = true,
+        )
+        assertEquals(
+            listOf(
+                "Analyze the request",
+                "Draft reply",
+            ),
+            progressLines,
+        )
+
+        assertEquals("Okay, let's check.", liveThinkingLead(" Okay, let's check.\nStill thinking"))
+    }
+
+    @Test
+    fun lfmAndGemmaOutlinesSurfaceOnlyBoldLeadsAndParagraphOpeners() {
+        val lfmThink = """
+            We need to generate 3 creative concepts for an on-device AI app. The user asks for ideas (phones, laptops, etc.) without cloud.
+
+            Let me brainstorm:
+
+            1. **Personalized Learning Companion**: An app that uses on-device AI. It adapts to each child.
+
+            **1. MindMeld – Adaptive Learning Tutor**
+            - On-device AI app for kids/adults.
+            - Uses a compact local LLM (e.g., 1.5B parameter model) for lessons.
+            - Features: offline progress tracking.
+
+            **2. PulseAI – Privacy-First Health Coach**
+            - Runs on-device models to process wearable data.
+        """.trimIndent()
+
+        assertEquals(
+            listOf(
+                "We need to generate 3 creative concepts for an on-device AI app.",
+                "Let me brainstorm:",
+                "Personalized Learning Companion",
+                "1. MindMeld – Adaptive Learning Tutor",
+                "2. PulseAI – Privacy-First Health Coach",
+            ),
+            thinkingBeats(lfmThink, includeOpenTail = false),
+        )
+
+        val gemmaThink = """
+            **Step 1: Understand the goal**
+            * Identify user constraints
+              * No network access
+            **Step 2: Pick architecture**
+            * Use local runtime
+        """.trimIndent()
+
+        assertEquals(
+            listOf(
+                "Step 1: Understand the goal",
+                "Step 2: Pick architecture",
+            ),
+            thinkingBeats(gemmaThink, includeOpenTail = false),
+        )
+    }
+
+    @Test
+    fun plainProseMarkdownHeadingsAndUnclosedBoldBehaveCleanly() {
+        val plainProse = """
+            First paragraph opens here. Second sentence is skipped. Third too.
+
+            Second paragraph starts now. More detail follows.
+        """.trimIndent()
+        assertEquals(
+            listOf(
+                "First paragraph opens here.",
+                "Second paragraph starts now.",
+            ),
+            thinkingBeats(plainProse, includeOpenTail = false),
+        )
+
+        val headings = "### Step 1: Plan\nDetails here.\n\n## Step 2: Execute\nMore details."
+        assertEquals(
+            listOf("Step 1: Plan", "Step 2: Execute"),
+            thinkingBeats(headings, includeOpenTail = false),
+        )
+
+        assertEquals("", liveThinkingLead("**Still typing"))
+    }
+
+    @Test
+    fun partialSentencesStayOffHeaderWhileStreaming() {
+        val streamingPrefixes = listOf(
+            "We need to generate",
+            "1.",
+            "Use 3.",
+            "Consider (e.",
+            "Let me brainstorm:",
+            "### Step 1",
+            "**Analyzing",
+        )
+        for (prefix in streamingPrefixes) {
+            assertEquals("", liveThinkingLead(prefix))
+            assertEquals("Thinking", thinkingHeader(prefix, stillThinking = true, durationMs = 0L))
+        }
+
+        assertEquals("We need to generate 3 ideas.", liveThinkingLead("We need to generate 3 ideas."))
+        assertEquals("Let me brainstorm:", liveThinkingLead("Let me brainstorm:\n"))
+        assertEquals("Step 1", liveThinkingLead("### Step 1\n"))
+        assertEquals("Analyzing", liveThinkingLead("**Analyzing**"))
     }
 
     @Test
@@ -140,7 +267,6 @@ class TranscriptProgressTest {
                 "Listing files in: notes",
                 "Opening web page: https://example.com/a",
                 "Alpha starts.",
-                "Beta is done.",
             ),
             lines,
         )

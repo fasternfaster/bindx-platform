@@ -5,12 +5,150 @@ import org.bindx.chat.tools.ToolRoundText
 import org.bindx.runtime.common.stats.TurnPhases
 
 /**
- * Latest sentence that has already finished. A sentence ends at `?`, `!`, or `.`
- * (a decimal point stays), or when the model moves to the next line. The line
- * still being written is left out.
+ * Latest top-level thinking beat that has already finished (bold heading/lead,
+ * Markdown heading, or first sentence of a new paragraph). The line still being
+ * written is left out.
  */
 internal fun liveThinkingLead(thinking: String): String =
-    completedSentences(thinking, includeOpenTail = false).lastOrNull().orEmpty()
+    thinkingBeats(thinking, includeOpenTail = false).lastOrNull().orEmpty()
+
+private val ABBREVIATIONS = setOf(
+    "etc", "eg", "ie", "vs", "dr", "mr", "mrs", "ms", "prof",
+    "sr", "jr", "inc", "ltd", "fig", "no", "vol", "approx", "al",
+)
+
+private fun isIndentedOutlineLine(line: String, lineIndex: Int): Boolean {
+    if (line.isEmpty()) return false
+    if (line[0] == '\t') return true
+    if (line[0] != ' ') return false
+    if (lineIndex > 0) return true
+    if (line.length >= 2 && (line[1] == ' ' || line[1] == '\t')) return true
+    val afterSpace = line.drop(1)
+    return afterSpace.startsWith("-") ||
+        afterSpace.startsWith("*") ||
+        afterSpace.startsWith("+") ||
+        afterSpace.startsWith("•")
+}
+
+private fun cleanBeatText(text: String): String =
+    text.replace("**", "").replace("__", "").replace(Regex("\\s+"), " ").trim()
+
+private fun isSentenceStop(line: String, index: Int, buf: StringBuilder, lineFinished: Boolean): Boolean {
+    val c = line[index]
+    if (c == '?' || c == '!') return true
+    if (c != '.') return false
+    val prev = line.getOrNull(index - 1)
+    val next = line.getOrNull(index + 1)
+    if (prev != null && prev.isDigit() && next != null && next.isDigit()) return false
+    if (prev == '.' || next == '.') return false
+    if (next != null && !next.isWhitespace() && next !in charArrayOf('"', '\'', ')', ']')) return false
+    val beforeDot = buf.substring(0, buf.length - 1).trim()
+    if (beforeDot.isNotEmpty() && beforeDot.all { it.isDigit() } && next == ' ') return false
+    var wordStart = buf.length - 1
+    while (wordStart > 0 && buf[wordStart - 1].isLetter()) wordStart--
+    val word = buf.substring(wordStart, buf.length - 1).lowercase()
+    if (next == null && !lineFinished && (prev?.isDigit() == true || word.length == 1)) return false
+    if (word in ABBREVIATIONS) return false
+    if (word.length == 1 && wordStart > 0 && buf[wordStart - 1] == '.') return false
+    return true
+}
+
+private fun stripTopLevelListPrefix(trimmed: String): String {
+    for (prefix in listOf("- ", "* ", "+ ", "• ")) {
+        if (trimmed.startsWith(prefix)) return trimmed.drop(prefix.length).trimStart()
+    }
+    var i = 0
+    while (i < trimmed.length && trimmed[i].isDigit()) i++
+    if (i > 0 && i + 1 < trimmed.length && (trimmed[i] == '.' || trimmed[i] == ')') && trimmed[i + 1] == ' ') {
+        return trimmed.drop(i + 2).trimStart()
+    }
+    return trimmed
+}
+
+private fun extractLeadingBold(line: String): String? {
+    val body = stripTopLevelListPrefix(line.trimStart())
+    if (!body.startsWith("**")) return null
+    val closeIdx = body.indexOf("**", startIndex = 2)
+    if (closeIdx <= 2) return null
+    return cleanBeatText(body.substring(2, closeIdx)).ifEmpty { null }
+}
+
+private fun isMarkdownHeading(trimmed: String): Boolean {
+    if (!trimmed.startsWith("#")) return false
+    var count = 0
+    while (count < trimmed.length && trimmed[count] == '#') count++
+    return count in 1..6 && trimmed.getOrNull(count) == ' '
+}
+
+private fun isNonBoldBulletLine(trimmed: String): Boolean =
+    trimmed.startsWith("- ") ||
+        trimmed.startsWith("* ") ||
+        trimmed.startsWith("+ ") ||
+        trimmed.startsWith("• ")
+
+private fun firstFinishedSentence(line: String, lineFinished: Boolean): String {
+    val buf = StringBuilder()
+    for (i in line.indices) {
+        buf.append(line[i])
+        if (isSentenceStop(line, i, buf, lineFinished)) {
+            val cleaned = cleanBeatText(buf.toString())
+            if (cleaned.isNotEmpty()) return cleaned
+            buf.clear()
+        }
+    }
+    return if (lineFinished) cleanBeatText(buf.toString()) else ""
+}
+
+/**
+ * High-level beats from model thinking across diverse formats (LFM, Gemma, etc.):
+ * Markdown `#` headings, leading `**bold**` leads, or the opening finished sentence
+ * of each new paragraph. Continuation sentences, indented sub-bullets, and non-bold
+ * detail bullets are skipped.
+ */
+internal fun thinkingBeats(text: String, includeOpenTail: Boolean): List<String> {
+    val normalized = text.replace("\r\n", "\n").replace('\r', '\n')
+    if (normalized.isBlank()) return emptyList()
+    val out = ArrayList<String>()
+    val lines = normalized.split('\n')
+    var atParagraphStart = true
+    for (lineIndex in lines.indices) {
+        val line = lines[lineIndex]
+        if (line.isBlank()) {
+            atParagraphStart = true
+            continue
+        }
+        if (isIndentedOutlineLine(line, lineIndex)) {
+            atParagraphStart = false
+            continue
+        }
+        val lineFinished = lineIndex < lines.lastIndex || includeOpenTail
+        val trimmed = line.trimStart()
+        if (isMarkdownHeading(trimmed)) {
+            if (lineFinished) {
+                val heading = cleanBeatText(trimmed.dropWhile { it == '#' })
+                if (heading.isNotEmpty()) out += heading
+            }
+            atParagraphStart = false
+            continue
+        }
+        val boldLead = extractLeadingBold(line)
+        if (boldLead != null) {
+            out += boldLead
+            atParagraphStart = false
+            continue
+        }
+        if (isNonBoldBulletLine(trimmed)) {
+            atParagraphStart = false
+            continue
+        }
+        if (atParagraphStart) {
+            val opener = firstFinishedSentence(line, lineFinished)
+            if (opener.isNotEmpty()) out += opener
+        }
+        atParagraphStart = false
+    }
+    return out
+}
 
 /**
  * Finished sentences, in order. [includeOpenTail] keeps a trailing fragment that
@@ -26,28 +164,26 @@ internal fun completedSentences(text: String, includeOpenTail: Boolean): List<St
         buf.clear()
         if (sentence.isNotEmpty()) out += sentence
     }
-    var i = 0
-    while (i < normalized.length) {
-        val c = normalized[i]
-        if (c == '\n') {
-            emit()
-            i++
+    val lines = normalized.split('\n')
+    for (lineIndex in lines.indices) {
+        val line = lines[lineIndex]
+        if (isIndentedOutlineLine(line, lineIndex)) {
+            buf.clear()
             continue
         }
-        buf.append(c)
-        val stop = when (c) {
-            '?', '!' -> true
-            '.' -> {
-                val prev = normalized.getOrNull(i - 1)
-                val next = normalized.getOrNull(i + 1)
-                !(prev != null && prev.isDigit() && next != null && next.isDigit())
-            }
-            else -> false
+        val lineFinished = lineIndex < lines.lastIndex || includeOpenTail
+        var i = 0
+        while (i < line.length) {
+            buf.append(line[i])
+            if (isSentenceStop(line, i, buf, lineFinished)) emit()
+            i++
         }
-        if (stop) emit()
-        i++
+        if (lineFinished) {
+            emit()
+        } else {
+            buf.clear()
+        }
     }
-    if (includeOpenTail) emit()
     return out
 }
 
@@ -121,7 +257,8 @@ internal fun progressEntries(
             pinned = true,
         )
     } else if (includeThinking && !liveThinking.isNullOrBlank()) {
-        lines += settledLines(liveThinking, includeOpenTail = !stillThinking)
+        lines += thinkingBeats(liveThinking, includeOpenTail = !stillThinking)
+            .map { ProgressLine(it, pinned = false) }
     }
     return lines
 }
