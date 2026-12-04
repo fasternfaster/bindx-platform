@@ -44,10 +44,10 @@ if (openPinFile.isFile && openDir.isDirectory) {
 
 includeBuild("../bindx-open") {
     dependencySubstitution {
-        substitute(module("org.bindx:spec")).using(project(":spec"))
-        substitute(module("org.bindx:client")).using(project(":sdk"))
-        substitute(module("org.bindx:client-ui")).using(project(":sdk-ui"))
-        substitute(module("org.bindx:client-vad")).using(project(":sdk-vad"))
+        substitute(module("dev.bindx:spec")).using(project(":spec"))
+        substitute(module("dev.bindx:client")).using(project(":sdk"))
+        substitute(module("dev.bindx:client-ui")).using(project(":sdk-ui"))
+        substitute(module("dev.bindx:client-vad")).using(project(":sdk-vad"))
     }
 }
 

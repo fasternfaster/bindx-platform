@@ -95,10 +95,10 @@ kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 androidx-room-testing = { group = "androidx.room", name = "room-testing", version.ref = "room" }
 
 # BindX Open SDK & Spec
-bindx-spec = { group = "org.bindx", name = "spec", version = "1.0.0-SNAPSHOT" }
-bindx-client = { group = "org.bindx", name = "client", version = "1.0.0-SNAPSHOT" }
-bindx-client-ui = { group = "org.bindx", name = "client-ui", version = "1.0.0-SNAPSHOT" }
-bindx-client-vad = { group = "org.bindx", name = "client-vad", version = "1.0.0-SNAPSHOT" }
+bindx-spec = { group = "dev.bindx", name = "spec", version = "1.0.0" }
+bindx-client = { group = "dev.bindx", name = "client", version = "1.0.0" }
+bindx-client-ui = { group = "dev.bindx", name = "client-ui", version = "1.0.0" }
+bindx-client-vad = { group = "dev.bindx", name = "client-vad", version = "1.0.0" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
