@@ -6,8 +6,8 @@
 [![16KB Page Aligned](https://img.shields.io/badge/Android_15-16KB_Aligned-blueviolet.svg)](docs/DEVICE_DEPLOY.md)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0+-7C4DFF.svg)](https://kotlinlang.org)
 
-> **"Your Phone. Your AI. Zero Cloud."**  
-> *True on-device intelligence. Never leaves your pocket.*  
+> **"One AI model, shared by every Android app — local by default."**  
+> *`org.bindx.runtime` has zero `INTERNET` permission. Optional web APIs route only through BindX Manager.*  
 > Website & Developer Guide: **[www.bindx.dev](https://www.bindx.dev/)** · Client SDK: **[`bindx-open`](https://github.com/fasternfaster/bindx-open)**
 
 ---
