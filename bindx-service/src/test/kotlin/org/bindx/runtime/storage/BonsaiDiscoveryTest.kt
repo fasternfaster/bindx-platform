@@ -1,7 +1,11 @@
 package org.bindx.runtime.storage
 
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import org.bindx.core.Modality
 import org.bindx.core.ModelTier
 import org.junit.Assert.assertEquals
@@ -38,11 +42,33 @@ class BonsaiDiscoveryTest {
         assertEquals(Modality.TEXT_LLM, info.modality)
     }
 
+    private fun syntheticBonsaiGgufHeader(): ByteArray {
+        val out = ByteArrayOutputStream()
+        fun u32(v: Long) = out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v.toInt()).array())
+        fun u64(v: Long) = out.write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(v).array())
+        fun str(s: String) {
+            val bytes = s.toByteArray(Charsets.UTF_8)
+            u64(bytes.size.toLong())
+            out.write(bytes)
+        }
+        u32(0x46554747L) // GGUF
+        u32(3L) // version
+        u64(0L) // tensor count
+        u64(2L) // kv count
+        str("general.architecture")
+        u32(8L) // GGUF_TYPE_STRING
+        str("qwen35")
+        str("qwen35.embedding_length")
+        u32(4L) // GGUF_TYPE_UINT32
+        u32(2048L)
+        return out.toByteArray()
+    }
+
     @Test
     fun `assemble Bonsai 2 Q2_0 with zero sidecar produces valid LocalModelEntity`() {
         val modelFile = resolveModelFile()
         val streamProvider: () -> java.io.InputStream? = {
-            if (modelFile.exists()) FileInputStream(modelFile) else null
+            if (modelFile.exists()) FileInputStream(modelFile) else ByteArrayInputStream(syntheticBonsaiGgufHeader())
         }
 
         val scanned = ScannedFile(

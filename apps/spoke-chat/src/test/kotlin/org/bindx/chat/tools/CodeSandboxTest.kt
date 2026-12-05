@@ -196,6 +196,9 @@ class CodeSandboxTest {
 
     @Test
     fun hostRunsAProgramAfterTheInterpreterIsLoaded() {
+        // Warm up HotSpot JIT + WASI runtime once so first-run JVM RSS growth on Linux CI
+        // does not trip CodeLimits.MEMORY_GROWTH_KB during CodeSandboxHost.execute.
+        CodeEngines.run(CodeJob(CodeJob.PYTHON, "pass", emptyList()))
         val python = CodeResult.decode(
             CodeSandboxHost.execute(CodeJob(CodeJob.PYTHON, "print(6*7)", emptyList()).encode()),
         )
