@@ -18,7 +18,7 @@ Every model in this suite is curated to execute reliably on devices with **2.5 G
 | **Text-to-Speech (TTS)** | **Piper en_US Lessac Medium** | 35 MB | [Download Piper Lessac Model](https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx) | ONNX | `PiperTtsEngine` |
 | **TTS Voice Config** | **Piper en_US Config** | 5 KB | [Download Piper Lessac JSON](https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json) | JSON Sidecar | `PiperTtsEngine` |
 
-Image checkpoints are not part of this starter pack. Their task order is in [`IMAGE_ROADMAP.md`](IMAGE_ROADMAP.md).
+Image checkpoints are managed separately and are not part of this starter pack.
 
 ---
 

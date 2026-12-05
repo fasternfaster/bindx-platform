@@ -6,12 +6,12 @@ BindX enables zero-cloud on-device neural inference across Android applications 
 *   **Runtime Daemon (`org.bindx.runtime` / `:bindx-service`):** Contains zero network permissions (`android.permission.INTERNET` omitted)[cite: [2](#cite-2), [3](#cite-3)]. Executes native inference (`llama.cpp`, Sherpa-ONNX, Piper, QNN, LiteRT). Image diffusion executes on Hexagon NPU via QNN (`IMG-01`)[cite: [1](#cite-1), [2](#cite-2), [7](#cite-7), [10](#cite-10)].
 *   **Manager UI (`org.bindx.manager` / `:bindx-ui`):** Possesses internet access to download weights from Hugging Face and manage cloud fallback credentials[cite: [2](#cite-2), [10](#cite-10)]. Communicates with the daemon exclusively via signature-level AIDL[cite: [2](#cite-2), [3](#cite-3)].
 *   **Action Harness (`org.bindx.harness` / `:ai-action-harness`):** Quarantines elevated capabilities (`BIND_ACCESSIBILITY_SERVICE`, `SYSTEM_ALERT_WINDOW`, `PROJECT_MEDIA`) to insulate core apps from store policy friction[cite: [2](#cite-2), [10](#cite-10)].
-*   **Spoke Applications (`org.bindx:client`):** Third-party client apps connecting via standard IPC AIDL[cite: [2](#cite-2)].
+*   **Spoke Applications (`dev.bindx:client`):** Third-party client apps connecting via standard IPC AIDL[cite: [2](#cite-2)].
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
 │                          Third-Party Spoke Apps                        │
-│                   (Dependency: org.bindx:client:1.0.0)                 │
+│                   (Dependency: dev.bindx:client:1.0.0)                 │
 └───────────────────────────────────┬────────────────────────────────────┘
 │ 1. AIDL (High-Speed Binder IPC)
 ▼

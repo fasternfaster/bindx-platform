@@ -2,12 +2,13 @@
 
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Zero Network Permission](https://img.shields.io/badge/Network_Access-ZERO_PERMISSIONS-00E676.svg)](docs/spec/SPEC_SEC.md)
-[![Platform](https://img.shields.io/badge/Platform-Android_8.0+_(API_26+)-00B0FF.svg)](https://developer.android.com)
+[![Platform](https://img.shields.io/badge/Platform-Android_8.1+_(API_27+)-00B0FF.svg)](https://developer.android.com)
 [![16KB Page Aligned](https://img.shields.io/badge/Android_15-16KB_Aligned-blueviolet.svg)](docs/DEVICE_DEPLOY.md)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0+-7C4DFF.svg)](https://kotlinlang.org)
 
 > **"Your Phone. Your AI. Zero Cloud."**  
-> *True on-device intelligence. Never leaves your pocket.*
+> *True on-device intelligence. Never leaves your pocket.*  
+> Website & Developer Guide: **[www.bindx.dev](https://www.bindx.dev/)** · Client SDK: **[`bindx-open`](https://github.com/fasternfaster/bindx-open)**
 
 ---
 
@@ -24,54 +25,17 @@ BindX delivers local, privacy-first neural inference to Android applications by 
 ---
 
 ### High-Level Architecture Diagram
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                          Third-Party Spoke Apps                        │
-│                   (Dependency: org.bindx:client:1.0.0)                 │
-└───────────────────────────────────┬────────────────────────────────────┘
-                                    │ 1. AIDL (High-Speed Binder IPC)
-                                    ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                        App 1: BindX Service (Daemon)                   │
-│                      Package: org.bindx.runtime                        │
-│                    Manifest: ZERO INTERNET PERMISSION                  │
-│                                                                        │
-│ • Local Gatekeeper & App Consent Engine                                │
-│ • Modality Kill-Switches (Text, Audio, Vision, Tool)                   │
-│ • Storage Access Framework (SAF) Folder Parser                         │
-│ • Native Execution Engine (llama.cpp / whisper.cpp via mmap)           │
-│ • OOM & Idle Cache Lifecycle Manager (Additive RAM Formula)            │
-└──────────────┬──────────────────────────────────────────┬──────────────┘
-               │ 2. Protected Signature AIDL Bridge       │ 3. Secure Action IPC
-               ▼                                          ▼
-┌──────────────────────────────┐        ┌─────────────────────────────────┐
-│ App 2: BindX Manager (UI)    │        │ App 3: Agentic Action Harness   │
-│ Package: org.bindx.manager   │        │ Package: org.bindx.harness      │
-│ Manifest: HAS INTERNET       │        │ Manifest: ACCESSIBILITY / ADB   │
-│                              │        │                                 │
-│ • Model Catalog & Downloader │        │ • Floating Overlay Pill (Alert) │
-│ • Keystore API Vault         │        │ • Accessibility Tree Parser     │
-│ • Cloud Inference Fallback   │        │ • MediaProjection Screenshot    │
-│ • SAF Storage Writer         │        │ • ADB / Shizuku Touch/Key Inject│
-└──────────────────────────────┘        └─────────────────────────────────┘
-```
-
-> **Alt-Text:**  
-> A three-app modular topology on Android. Third-party spoke applications communicate across Binder IPC to App 1 (`org.bindx.runtime`), the system daemon lacking internet permissions[cite: [2](#cite-2)]. App 1 performs local inference across native runtimes and coordinates with App 2 (`org.bindx.manager`) via signature-only AIDL for network model downloads[cite: [2](#cite-2), [3](#cite-3)]. App 1 coordinates with App 3 (`org.bindx.harness`) for privileged OS automation (Accessibility and MediaProjection)[cite: [2](#cite-2)].
 
 ```mermaid
 flowchart TD
-    spoke["<b>Third-Party Spoke Apps</b><br/>(Dependency: org.bindx:client:1.0.0)"]
+    spoke["<b>Third-Party Spoke Apps &amp; Spoke Chat</b><br/>(Dependency: dev.bindx:client:1.0.0 / org.bindx.chat)"]
 
-    service["<b>App 1: BindX Service (Daemon)</b><br/>Package: org.bindx.runtime<br/>Manifest: ZERO INTERNET PERMISSION<br/><br/>• Local Gatekeeper & App Consent Engine<br/>• Modality Kill-Switches (Text, Audio, Vision, Tool)<br/>• Storage Access Framework (SAF) Folder Parser<br/>• Native Execution Engine (llama.cpp / whisper.cpp via mmap)<br/>• OOM & Idle Cache Lifecycle Manager (Additive RAM Formula)"]
+    service["<b>BindX Service (Daemon)</b><br/>Package: org.bindx.runtime<br/>Manifest: ZERO INTERNET PERMISSION<br/><br/>• Local Gatekeeper &amp; App Consent Engine<br/>• Modality Kill-Switches (Text, Audio, Vision, Tool)<br/>• Storage Access Framework (SAF) Folder Parser<br/>• Native Engines (llama.cpp, Sherpa-ONNX, Piper, LiteRT, QNN)<br/>• OOM &amp; Idle Cache Lifecycle Manager (Additive RAM Formula)"]
 
-    manager["<b>App 2: BindX Manager (UI)</b><br/>Package: org.bindx.manager<br/>Manifest: HAS INTERNET<br/><br/>• Model Catalog & Downloader<br/>• Keystore API Vault<br/>• Cloud Inference Fallback<br/>• SAF Storage Writer"]
+    manager["<b>BindX Manager (UI)</b><br/>Package: org.bindx.manager<br/>Manifest: HAS INTERNET<br/><br/>• Model Catalog &amp; Hugging Face Downloader<br/>• Keystore API Vault<br/>• Optional Cloud / Web API Bridge<br/>• SAF Storage Writer"]
 
-    harness["<b>App 3: Agentic Action Harness</b><br/>Package: org.bindx.harness<br/>Manifest: ACCESSIBILITY / ADB<br/><br/>• Floating Overlay Pill (Alert)<br/>• Accessibility Tree Parser<br/>• MediaProjection Screenshot<br/>• ADB / Shizuku Touch/Key Inject"]
-
-    spoke -->|"1. AIDL (High-Speed Binder IPC)"| service
+    spoke -->|"1. AIDL (4-Lane Binder IPC)"| service
     service -->|"2. Protected Signature AIDL Bridge"| manager
-    service -->|"3. Secure Action IPC"| harness
 ```
 ---
 
@@ -107,28 +71,36 @@ BindX's own platform code is GPL-3. See [LICENSE](LICENSE). Qualcomm QNN and the
 
 ### Quickstart: Building and Installing
 
-```bash
-# 1. Compile test suite and debug targets
-./gradlew testDebugUnitTest
-./gradlew assembleDebug
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for full prerequisites (including fetching `libsherpa-onnx-c-api.so` via `scripts/fetch_native_prerequisites.py` and placing licensed Qualcomm QAIRT headers/libraries for `:bindx-service`).
 
-# 2. Sideload to connected physical target or emulator
+```bash
+# 1. Clone both repositories into the same parent directory and initialize submodules
+git clone https://github.com/fasternfaster/bindx-platform.git
+git clone https://github.com/fasternfaster/bindx-open.git
+cd bindx-platform
+git -C ../bindx-open checkout $(cat bindx-open.rev)
+git submodule update --init --recursive
+
+# 2. Run JVM unit tests and assemble debug APKs
+./gradlew :bindx-service:testDebugUnitTest :apps:spoke-chat:testDebugUnitTest
+./gradlew :apps:spoke-chat:assembleDebug :bindx-ui:assembleDebug
+
+# 3. (Requires QAIRT SDK prerequisites) Build the daemon APK and sideload all three
+./gradlew :bindx-service:assembleDebug
 adb install -r bindx-service/build/outputs/apk/debug/bindx-service-debug.apk
+adb install -r bindx-ui/build/outputs/apk/debug/bindx-ui-debug.apk
 adb install -r apps/spoke-chat/build/outputs/apk/debug/spoke-chat-debug.apk
 ```
 ---
 
-## Document Citations & Reference Traceability
+## Reference Documentation
 
-| Citation Key | Source Document | Primary Subject & Scope |
-| :--- | :--- | :--- |
-| <a id="cite-1" name="cite-1"></a>**`[1]`** | [`IN_PROGRESS.md`](IN_PROGRESS.md) | Active Sprint Status & Live Voice STT Architecture Pivot |
-| <a id="cite-2" name="cite-2"></a>**`[2]`** | [`docs/spec/SPEC_MAIN.md`](docs/spec/SPEC_MAIN.md) | Master Architecture, System Topology & 4-Lane IPC Strategy |
-| <a id="cite-3" name="cite-3"></a>**`[3]`** | [`docs/spec/SPEC_SEC.md`](docs/spec/SPEC_SEC.md) | Zero-Internet Daemon Boundary & Security Isolation |
-| <a id="cite-4" name="cite-4"></a>**`[4]`** | [`docs/TESTING.md`](docs/TESTING.md) | Automated Test Matrix & Verification Strategy |
-| <a id="cite-5" name="cite-5"></a>**`[5]`** | [`docs/SPRINTS.md`](docs/SPRINTS.md) | Master Sprint Index & Epic Backlogs |
-| <a id="cite-6" name="cite-6"></a>**`[6]`** | [`docs/DEVICE_DEPLOY.md`](docs/DEVICE_DEPLOY.md) | Physical Hardware Deployment, 16KB ELF Alignment & Keystore Signing |
-| <a id="cite-7" name="cite-7"></a>**`[7]`** | [`docs/MODEL_GUIDE.md`](docs/MODEL_GUIDE.md) | Mobile Model Starter Suite Acquisition & Sidecar Metadata |
-| <a id="cite-8" name="cite-8"></a>**`[8]`** | [`docs/spec/SPEC_ENG.md#req-eng-07`](docs/spec/SPEC_ENG.md#req-eng-07) | Additive Memory Residency & Streaming TTS Budget |
-| <a id="cite-9" name="cite-9"></a>**`[9]`** | [`docs/DEVICE_DEPLOY.md#5-github-releases--distribution-workflows`](docs/DEVICE_DEPLOY.md#5-github-releases--distribution-workflows) | GitHub Releases Workflows & Release Distribution |
-| <a id="cite-10" name="cite-10"></a>**`[10]`** | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Engineering Backlog & Phased Milestone History |
+| Source Document | Primary Subject & Scope |
+| :--- | :--- |
+| [`docs/spec/SPEC_MAIN.md`](docs/spec/SPEC_MAIN.md) | Master Architecture, System Topology & 4-Lane IPC Strategy |
+| [`docs/spec/SPEC_SEC.md`](docs/spec/SPEC_SEC.md) | Zero-Internet Daemon Boundary & Security Isolation |
+| [`docs/TESTING.md`](docs/TESTING.md) | Automated Test Matrix & Verification Strategy |
+| [`docs/DEVICE_DEPLOY.md`](docs/DEVICE_DEPLOY.md) | Physical Hardware Deployment, 16KB ELF Alignment & Keystore Signing |
+| [`docs/MODEL_GUIDE.md`](docs/MODEL_GUIDE.md) | Mobile Model Starter Suite Acquisition & Sidecar Metadata |
+| [`docs/spec/SPEC_ENG.md#req-eng-07`](docs/spec/SPEC_ENG.md#req-eng-07) | Additive Memory Residency & Streaming TTS Budget |
+| [`docs/releases.md`](docs/releases.md) | Release Signing, Play Publishing & In-App Updates |

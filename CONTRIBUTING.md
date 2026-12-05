@@ -7,7 +7,7 @@ Thank you for your interest in contributing to the on-device AI ecosystem!
 1. **Prerequisites:**
    - Android Studio Ladybug (2024.2+) or higher
    - JDK 17
-   - Android SDK API 35 + NDK 26.1+
+   - Android SDK API 36 + NDK 26.1+
    - CMake 3.22.1+
    - Windows only, once: `git config --global core.longpaths true`. Without it the `llama.cpp` checkout silently skips four long `tools/ui` paths at `MAX_PATH` (260) and the submodule then reports those files as deleted.
 
@@ -26,7 +26,7 @@ Thank you for your interest in contributing to the on-device AI ecosystem!
 
    | Submodule | Fork | Branch | Based on |
    | :--- | :--- | :--- | :--- |
-   | `bindx-service/src/main/cpp/llama.cpp` | `fasternfaster/llama.cpp` | `bindx/lfm3` | upstream `b11962` |
+   | `bindx-service/src/main/cpp/llama.cpp` | `fasternfaster/llama.cpp` | `bindx/v1.1.0` | upstream `b11962` |
 
    The llama.cpp base is a floor: the LFM3-Audio / LFM3-Omni speech and vision path needs `b11960` (`v0.8.0`) or newer, so do not rebase that pin below it. Some of the first-party deltas over upstream are mirrored as `.patch` files in `bindx-service/src/main/cpp/patches/`; the fork branch is the authoritative record and the patches are a convenience. `docs/spec/SPEC_INFRA.md` ([`INFRA-04`](docs/spec/SPEC_INFRA.md#req-infra-04)) records every native pin and where it comes from.
 

@@ -117,6 +117,8 @@ def generate_bundled_markdown(base_dir, output_path, sync=True):
         ('docs/TESTING.md', 'Verification Matrix, ADB Broadcast Commands & SM8750 Benchmarks'),
         ('docs/DEVICE_DEPLOY.md', 'Device Deployment, 16KB ELF Alignment, Keystore Signing & Troubleshooting'),
         ('docs/MODEL_GUIDE.md', 'Model Starter Pack Acquisition, 1-Click HuggingFace Links & Formats'),
+        ('docs/releases.md', 'Release Signing, Google Play Publishing & In-App Updates'),
+        ('CONTRIBUTING.md', 'Contributing Guide, Build Prerequisites & CLA'),
         ('docs/ROADMAP.md', 'Phased Engineering Roadmap, Priority Tiers & Backlog Phases 1–11'),
         ('docs/IMAGE_ROADMAP.md', 'Image runtime choice, model roster, memory staging, and phased proof'),
         ('docs/SPRINTS.md', 'Master Sprint Index, Roadmaps & Milestone Execution Schedule'),

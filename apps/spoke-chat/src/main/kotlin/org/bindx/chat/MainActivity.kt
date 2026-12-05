@@ -196,27 +196,29 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        if (intent?.getBooleanExtra("EXTRA_DEBUG_MOCK_STORE", false) == true) {
-            BindXClient.mockPlayStorePackage = "org.bindx.mockstore"
-        }
-
-        // Register test broadcast receiver
-        val filter =
-            IntentFilter().apply {
-                addAction("org.bindx.chat.TEST_VOICE_TURN")
-                addAction("org.bindx.chat.TEST_HUB_STT")
-                addAction("org.bindx.chat.TEST_PLATFORM_STT_FALLBACK")
-                addAction("org.bindx.chat.TEST_STREAM_FIXTURE")
-                addAction("org.bindx.chat.TEST_SPEECH_IN_FIXTURE")
-                addAction("org.bindx.chat.TEST_VOICE_CAPTURE")
-                addAction("org.bindx.chat.TEST_TTS_SPEAK")
-                addAction("org.bindx.chat.TEST_VISION_TURN")
+        if (BuildConfig.DEBUG) {
+            if (intent?.getBooleanExtra("EXTRA_DEBUG_MOCK_STORE", false) == true) {
+                BindXClient.mockPlayStorePackage = "org.bindx.mockstore"
             }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.registerReceiver(this, testVoiceReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(testVoiceReceiver, filter)
+
+            // Register test broadcast receiver
+            val filter =
+                IntentFilter().apply {
+                    addAction("org.bindx.chat.TEST_VOICE_TURN")
+                    addAction("org.bindx.chat.TEST_HUB_STT")
+                    addAction("org.bindx.chat.TEST_PLATFORM_STT_FALLBACK")
+                    addAction("org.bindx.chat.TEST_STREAM_FIXTURE")
+                    addAction("org.bindx.chat.TEST_SPEECH_IN_FIXTURE")
+                    addAction("org.bindx.chat.TEST_VOICE_CAPTURE")
+                    addAction("org.bindx.chat.TEST_TTS_SPEAK")
+                    addAction("org.bindx.chat.TEST_VISION_TURN")
+                }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.registerReceiver(this, testVoiceReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(testVoiceReceiver, filter)
+            }
         }
 
         // Parking strip: Hub worker residency while Spoke is on screen (unloads happen between turns).
@@ -378,9 +380,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        try {
-            unregisterReceiver(testVoiceReceiver)
-        } catch (_: Exception) {
+        if (BuildConfig.DEBUG) {
+            try {
+                unregisterReceiver(testVoiceReceiver)
+            } catch (_: Exception) {
+            }
         }
     }
 }

@@ -144,7 +144,7 @@ jobs:
 
             Models are **not** bundled — see [docs/releases.md](../blob/master/docs/releases.md).
 
-            Maven Central SDK publish is **manual** (Actions → Publish Client SDK to Maven Central) and is not run automatically.
+            Client SDK artifacts (`dev.bindx:spec`, `dev.bindx:client`, `dev.bindx:client-ui`) are published to Maven Central from `fasternfaster/bindx-open`.
           files: |
             release-apks/bindx-service-daemon-${{ steps.ver.outputs.version }}-release.apk
             release-apks/spoke-chat-${{ steps.ver.outputs.version }}-release.apk

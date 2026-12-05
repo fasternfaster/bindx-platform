@@ -22,7 +22,7 @@
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="Spoke Chat"
@@ -50,24 +50,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-            <receiver
-            android:name=".audio.AecEchoIsolationReceiver"
-            android:exported="true"
-            android:enabled="true">
-            <intent-filter>
-                <action android:name="org.bindx.chat.TEST_AEC_ECHO_ISOLATION" />
-            </intent-filter>
-        </receiver>
-
-        <receiver
-            android:name=".audio.VadBargeInReceiver"
-            android:exported="true"
-            android:enabled="true">
-            <intent-filter>
-                <action android:name="org.bindx.chat.TEST_VAD_BARGE_IN" />
-            </intent-filter>
-        </receiver>
 
         <service
             android:name=".sandbox.CodeSandboxService"
