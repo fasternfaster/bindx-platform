@@ -1,5 +1,6 @@
 package org.bindx.chat.tools
 
+import android.content.SharedPreferences
 import java.math.BigDecimal
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -391,6 +392,66 @@ class SpokeToolsTest {
         val fromSearch = SpokeTools.withEnabled(SpokeToolSettings(master = true), SpokeToolId.SEARCH_PAGE, true)
         assertTrue(fromSearch.openPage)
         assertTrue(SpokeTools.enabled(fromSearch.copy(webAccess = true), SpokeToolId.READ_PAGE))
+    }
+
+    @Test
+    fun webSearchOptionsPersistAndRedactHeaders() {
+        val prefs = LocalTestPrefs()
+        val saved = SpokeToolSettings(
+            master = true,
+            webAccess = true,
+            webSearch = true,
+            webSearchEngine = WebSearchEngine.CUSTOM,
+            webSearchMaxResults = 99,
+            webSearchCustomUrl = "https://searx.example/search?q={query}",
+            webSearchCustomHeaders = mapOf("Authorization" to "Bearer top-secret", "X-Key" to "12345"),
+        )
+        assertFalse(saved.toString().contains("top-secret"))
+        assertFalse(saved.webSearchConfig().toString().contains("top-secret"))
+
+        SpokeTools.write(prefs, saved)
+        val loaded = SpokeTools.read(prefs)
+        assertEquals(WebSearchEngine.CUSTOM, loaded.webSearchEngine)
+        assertEquals(WebTools.MAX_RESULTS_SETTING, loaded.webSearchMaxResults)
+        assertEquals("https://searx.example/search?q={query}", loaded.webSearchCustomUrl)
+        assertEquals(
+            mapOf("Authorization" to "Bearer top-secret", "X-Key" to "12345"),
+            loaded.webSearchCustomHeaders,
+        )
+    }
+
+    private class LocalTestPrefs : SharedPreferences {
+        private val map = mutableMapOf<String, Any?>()
+        override fun getAll(): MutableMap<String, *> = map
+        override fun getString(key: String?, defValue: String?): String? = (map[key] as? String) ?: defValue
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? = defValues
+        override fun getInt(key: String?, defValue: Int): Int = (map[key] as? Int) ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long = (map[key] as? Long) ?: defValue
+        override fun getFloat(key: String?, defValue: Float): Float = (map[key] as? Float) ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean = (map[key] as? Boolean) ?: defValue
+        override fun contains(key: String?): Boolean = map.containsKey(key)
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+        override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+            private val pending = mutableMapOf<String, Any?>()
+            override fun putString(key: String?, value: String?) = apply { if (key != null) pending[key] = value }
+            override fun putStringSet(key: String?, values: MutableSet<String>?) = apply { if (key != null) pending[key] = values }
+            override fun putInt(key: String?, value: Int) = apply { if (key != null) pending[key] = value }
+            override fun putLong(key: String?, value: Long) = apply { if (key != null) pending[key] = value }
+            override fun putFloat(key: String?, value: Float) = apply { if (key != null) pending[key] = value }
+            override fun putBoolean(key: String?, value: Boolean) = apply { if (key != null) pending[key] = value }
+            override fun remove(key: String?) = apply { if (key != null) pending[key] = null }
+            override fun clear() = apply { map.clear() }
+            override fun commit(): Boolean {
+                apply()
+                return true
+            }
+            override fun apply() {
+                for ((k, v) in pending) {
+                    if (v == null) map.remove(k) else map[k] = v
+                }
+            }
+        }
     }
 
     private fun names(settings: SpokeToolSettings, pictures: PictureAvailability = PictureAvailability()): List<String> =

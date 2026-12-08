@@ -271,6 +271,15 @@ internal object SettingsSearch {
             fields.add(item.touches)
             fields.add(item.compactSignature)
         }
+        if (tool.id == SpokeToolId.WEB_SEARCH) {
+            fields.add("Search engine")
+            fields.add("DuckDuckGo")
+            fields.add("Wikipedia")
+            fields.add("SearXNG")
+            fields.add("Custom search")
+            fields.add("Results per search")
+            fields.add("Custom headers")
+        }
         return matches(query, *fields.toTypedArray())
     }
 

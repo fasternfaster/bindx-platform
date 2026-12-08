@@ -229,6 +229,37 @@ class ThinkingWarningGuardTest {
         assertFalse(ThinkingWarningGuard.hasModelEverThought(readOnly, "qwen-3"))
     }
 
+    @Test
+    fun warningDismissedSuppressesBranchWarning() {
+        val tree = ConversationTree()
+        val (_, ai1) = appendTurn(tree, null, "Explain how quantum entanglement works", thinkingExpected = true)
+        val (_, ai2) = appendTurn(tree, ai1.id, "Now compare it with classical correlation", thinkingExpected = true)
+
+        assertFalse(
+            ThinkingWarningGuard.shouldWarnOnBranch(
+                tree = tree,
+                aiNode = ai2,
+                currentPrompt = "Now compare it with classical correlation",
+                currentHasAttachments = false,
+                turnThinkingExpected = true,
+                warningDismissed = true,
+            ),
+        )
+    }
+
+    @Test
+    fun dismissWarningPersistsPerModel() {
+        val prefs = InMemoryPrefs()
+        assertFalse(ThinkingWarningGuard.isWarningDismissed(prefs, "model-a"))
+        assertFalse(ThinkingWarningGuard.isWarningDismissed(prefs, "model-b"))
+        assertFalse(ThinkingWarningGuard.isWarningDismissed(prefs, ""))
+        assertFalse(ThinkingWarningGuard.isWarningDismissed(prefs, null))
+
+        ThinkingWarningGuard.dismissWarningForModel(prefs, "model-a")
+        assertTrue(ThinkingWarningGuard.isWarningDismissed(prefs, "model-a"))
+        assertFalse(ThinkingWarningGuard.isWarningDismissed(prefs, "model-b"))
+    }
+
     private fun appendTurn(
         tree: ConversationTree,
         parentAiId: String?,

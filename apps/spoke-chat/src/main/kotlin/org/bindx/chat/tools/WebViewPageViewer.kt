@@ -39,6 +39,7 @@ internal data class PageViewResult(
     val error: Boolean = false,
     val finalUrl: String = "",
     val debugImageUri: String = "",
+    val challengeUrl: String = "",
 )
 
 internal data class PageViewText(
@@ -520,6 +521,7 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
                     imageUri = uri,
                     error = false,
                     finalUrl = meta.url,
+                    challengeUrl = if (meta.isChallenge) meta.url else "",
                 ),
             )
         }
@@ -590,6 +592,7 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
         val scrollY: Int,
         val pageHeight: Int,
         val viewportHeight: Int,
+        val isChallenge: Boolean = false,
     ) {
         val canScrollUp: Boolean get() = scrollY > 0
         val canScrollDown: Boolean get() = viewportHeight > 0 && (scrollY + viewportHeight) < pageHeight - 4
@@ -603,7 +606,9 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
         val scrollY = obj?.optInt("scrollY", 0)?.coerceAtLeast(0) ?: 0
         val pageHeight = obj?.optInt("pageHeight", VIEWPORT_HEIGHT)?.coerceAtLeast(0) ?: VIEWPORT_HEIGHT
         val viewportHeight = obj?.optInt("viewportHeight", VIEWPORT_HEIGHT)?.takeIf { it > 0 } ?: VIEWPORT_HEIGHT
-        return PageMetrics(url, title, scrollY, pageHeight, viewportHeight)
+        val html = obj?.optString("html").orEmpty()
+        val challenge = html.isNotBlank() && PageText.isChallengeHtml(html)
+        return PageMetrics(url, title, scrollY, pageHeight, viewportHeight, challenge)
     }
 
     private fun decodeJsString(raw: String?): String {
@@ -679,6 +684,7 @@ internal class WebViewPageViewer(private val context: Context) : PageViewer {
                 "var h=Math.max(d?d.scrollHeight:0,b?b.scrollHeight:0);" +
                 "return JSON.stringify({title:document.title||'',url:location.href||''," +
                 "scrollY:Math.round(window.scrollY||window.pageYOffset||0)," +
-                "pageHeight:Math.round(h),viewportHeight:Math.round(window.innerHeight||0)});})();"
+                "pageHeight:Math.round(h),viewportHeight:Math.round(window.innerHeight||0)," +
+                "html:d?d.outerHTML.slice(0,24000):''});})();"
     }
 }

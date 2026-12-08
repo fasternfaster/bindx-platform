@@ -1,6 +1,7 @@
 package org.bindx.chat.tools
 
 import android.content.SharedPreferences
+import org.json.JSONObject
 
 /** One built-in tool the model may call. */
 internal enum class SpokeToolId {
@@ -106,7 +107,23 @@ data class SpokeToolSettings(
     val categoryWeb: Boolean = false,
     val categoryCode: Boolean = false,
     val apiOnlyKeys: Set<String> = emptySet(),
-)
+    val webSearchEngine: WebSearchEngine = WebSearchEngine.DUCKDUCKGO,
+    val webSearchMaxResults: Int = WebTools.DEFAULT_RESULTS,
+    val webSearchCustomUrl: String = "",
+    val webSearchCustomHeaders: Map<String, String> = emptyMap(),
+) {
+    fun webSearchConfig(): WebSearchConfig = WebSearchConfig(
+        engine = webSearchEngine,
+        maxResults = WebTools.clampResults(webSearchMaxResults),
+        customUrl = webSearchCustomUrl,
+        customHeaders = webSearchCustomHeaders,
+    )
+
+    override fun toString(): String {
+        val redactedHeaders = webSearchCustomHeaders.keys.associateWith { "***" }
+        return "SpokeToolSettings(master=$master, maxRounds=$maxRounds, webAccess=$webAccess, webSearch=$webSearch, webSearchEngine=$webSearchEngine, webSearchMaxResults=$webSearchMaxResults, webSearchCustomUrl=$webSearchCustomUrl, webSearchCustomHeaders=$redactedHeaders)"
+    }
+}
 
 /**
  * Whether this turn may offer the picture tools. The saved switches stay as they are.
@@ -210,6 +227,10 @@ internal object SpokeTools {
     const val KEY_CATEGORY_WORKSPACE = "tools_category_workspace"
     const val KEY_CATEGORY_WEB = "tools_category_web"
     const val KEY_CATEGORY_CODE = "tools_category_code"
+    const val KEY_WEB_SEARCH_ENGINE = "tools_web_search_engine"
+    const val KEY_WEB_SEARCH_MAX_RESULTS = "tools_web_search_max_results"
+    const val KEY_WEB_SEARCH_CUSTOM_URL = "tools_web_search_custom_url"
+    const val KEY_WEB_SEARCH_CUSTOM_HEADERS = "tools_web_search_custom_headers_json"
 
     const val DEFAULT_MAX_ROUNDS = 8
     const val UNLIMITED_ROUNDS = 0
@@ -415,12 +436,12 @@ internal object SpokeTools {
         id = SpokeToolId.WEB_SEARCH,
         title = "Web search",
         functionName = "web_search",
-        userDescription = "Searches the web and returns up to five short results. Each result is a title, an address, and a snippet. To read one page, use Open page. The search goes to DuckDuckGo and needs no API key.",
-        modelDescription = "Searches the web. Returns up to five results, each a title, address, and snippet. Call open_page to read one page.",
-        compactSignature = "web_search(query)",
-        touches = "Sends the query to DuckDuckGo. Changes nothing on the phone.",
+        userDescription = "Searches the web and returns titles, addresses, and snippets. Choose the search engine and result count in Web Access settings. To read one page, use Open page.",
+        modelDescription = "Searches the web and returns titles, addresses, and snippets. Pass offset to fetch more results for the same query. Call open_page to read one page.",
+        compactSignature = "web_search(query, offset, count)",
+        touches = "Sends the query to the configured search engine. Changes nothing on the phone.",
         leavesPhone = true,
-        parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"What to look up on the web."}},"required":["query"]}""",
+        parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"What to look up on the web."},"offset":{"type":"integer","description":"0-based index of the first result to return. Omit or pass 0 for the first batch. Pass the next offset from a previous search to fetch more results."},"count":{"type":"integer","description":"Optional number of results to return in this batch."}},"required":["query"]}""",
         defaultEnabled = false,
     )
 
@@ -816,7 +837,12 @@ internal object SpokeTools {
         ToolboxCategory.entries.fold(settings) { acc, category -> withCategory(acc, category, on) }
 
     fun normalize(settings: SpokeToolSettings): SpokeToolSettings {
-        val cleaned = cleanApiOnlyKeys(settings.copy(maxRounds = clampRounds(settings.maxRounds)))
+        val cleaned = cleanApiOnlyKeys(
+            settings.copy(
+                maxRounds = clampRounds(settings.maxRounds),
+                webSearchMaxResults = WebTools.clampResults(settings.webSearchMaxResults),
+            ),
+        )
         return syncCategories(cleaned)
     }
 
@@ -1460,6 +1486,12 @@ internal object SpokeTools {
                 categoryWeb = prefs.getBoolean(KEY_CATEGORY_WEB, false),
                 categoryCode = prefs.getBoolean(KEY_CATEGORY_CODE, false),
                 apiOnlyKeys = apiOnly,
+                webSearchEngine = WebSearchEngine.fromId(prefs.getString(KEY_WEB_SEARCH_ENGINE, null)),
+                webSearchMaxResults = WebTools.clampResults(
+                    prefs.getInt(KEY_WEB_SEARCH_MAX_RESULTS, WebTools.DEFAULT_RESULTS),
+                ),
+                webSearchCustomUrl = prefs.getString(KEY_WEB_SEARCH_CUSTOM_URL, "").orEmpty(),
+                webSearchCustomHeaders = readSearchHeaders(prefs.getString(KEY_WEB_SEARCH_CUSTOM_HEADERS, null)),
             ),
         )
     }
@@ -1474,10 +1506,42 @@ internal object SpokeTools {
             .putBoolean(KEY_CATEGORY_WORKSPACE, next.categoryWorkspace)
             .putBoolean(KEY_CATEGORY_WEB, next.categoryWeb)
             .putBoolean(KEY_CATEGORY_CODE, next.categoryCode)
+            .putString(KEY_WEB_SEARCH_ENGINE, next.webSearchEngine.id)
+            .putInt(KEY_WEB_SEARCH_MAX_RESULTS, next.webSearchMaxResults)
+            .putString(KEY_WEB_SEARCH_CUSTOM_URL, next.webSearchCustomUrl)
+        val encodedHeaders = encodeSearchHeaders(next.webSearchCustomHeaders)
+        if (encodedHeaders.isEmpty()) {
+            editor.remove(KEY_WEB_SEARCH_CUSTOM_HEADERS)
+        } else {
+            editor.putString(KEY_WEB_SEARCH_CUSTOM_HEADERS, encodedHeaders)
+        }
         for (key in TOGGLE_KEYS) {
             val mode = modeForFlag(flagForKey(next, key), key, next.apiOnlyKeys)
             EndpointTogglePrefs.writeApiScope(editor, key, mode)
         }
         editor.apply()
+    }
+
+    private fun readSearchHeaders(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyMap()
+        val map = LinkedHashMap<String, String>(obj.length())
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next().trim()
+            if (key.isEmpty()) continue
+            map[key] = obj.optString(key)
+        }
+        return map
+    }
+
+    private fun encodeSearchHeaders(headers: Map<String, String>): String {
+        if (headers.isEmpty()) return ""
+        val obj = JSONObject()
+        headers.forEach { (k, v) ->
+            val key = k.trim()
+            if (key.isNotEmpty()) obj.put(key, v)
+        }
+        return if (obj.length() == 0) "" else obj.toString()
     }
 }

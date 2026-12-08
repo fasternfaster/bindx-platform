@@ -26,6 +26,8 @@ internal data class ToolRun(
     val attachImageToModel: Boolean = false,
     val memoryUndo: String = "",
     val debugImageUri: String = "",
+    val challengeUrl: String = "",
+    val challengeReason: String = "",
 ) {
     fun effectiveImageUris(): List<String> =
         imageUris.ifEmpty { listOfNotNull(imageUri.takeIf { it.isNotBlank() }) }
@@ -66,6 +68,8 @@ internal data class ToolTurnContext(
     val location: LocationPort = LocationPort.NONE,
     val pageViewer: PageViewer? = null,
     val visionZoom: VisionZoomSession? = null,
+    val webSearchConfig: WebSearchConfig = WebSearchConfig(),
+    val webSearchCache: WebSearchCache? = null,
 )
 
 /**
@@ -153,7 +157,14 @@ internal object SpokeToolRunner {
             SpokeTools.FORGET.functionName -> withFacts(context) { facts ->
                 ForgetTool.forget(arguments, facts)
             }
-            SpokeTools.WEB_SEARCH.functionName -> WebTools.search(arguments, context.web, context.cancelled, budget)
+            SpokeTools.WEB_SEARCH.functionName -> WebTools.search(
+                arguments,
+                context.web,
+                context.cancelled,
+                budget,
+                context.webSearchConfig,
+                context.webSearchCache,
+            )
             SpokeTools.OPEN_PAGE.functionName -> WebTools.openPage(
                 arguments,
                 context.web,
@@ -282,12 +293,14 @@ internal object SpokeToolRunner {
         return ToolRun(header + "\n" + span.text, error = false)
     }
 
-    private fun pageViewToolRun(res: PageViewResult): ToolRun = ToolRun(
+    internal fun pageViewToolRun(res: PageViewResult): ToolRun = ToolRun(
         text = res.text,
         error = res.error,
         imageUri = res.imageUri,
         attachImageToModel = !res.error && res.imageUri.isNotBlank(),
         debugImageUri = res.debugImageUri,
+        challengeUrl = res.challengeUrl,
+        challengeReason = if (res.challengeUrl.isNotBlank()) "This site showed a CAPTCHA or bot check." else "",
     )
 
     private fun doubleField(arguments: String, key: String): Double? {
@@ -358,6 +371,14 @@ internal object SpokeToolRunner {
         val raw = stringField(arguments, *keys)?.trim() ?: return ParsedInt.Absent
         val value = raw.toIntOrNull() ?: return ParsedInt.Bad
         if (value < 1) return ParsedInt.Bad
+        return ParsedInt.Ok(value)
+    }
+
+    /** The first present non-negative integer (>= 0). Later keys are aliases. A present bad value is not skipped. */
+    fun nonNegativeInt(arguments: String, vararg keys: String): ParsedInt {
+        val raw = stringField(arguments, *keys)?.trim() ?: return ParsedInt.Absent
+        val value = raw.toIntOrNull() ?: return ParsedInt.Bad
+        if (value < 0) return ParsedInt.Bad
         return ParsedInt.Ok(value)
     }
 
@@ -502,9 +523,11 @@ internal object ToolRoundText {
             val accuracy = LocationTool.accuracyOf(arguments)
             if (accuracy.isEmpty()) "location" else accuracy
         }
-        SpokeTools.WEB_SEARCH.functionName -> oneLine(
-            SpokeToolRunner.stringField(arguments, "query").orEmpty().ifBlank { arguments },
-        )
+        SpokeTools.WEB_SEARCH.functionName -> {
+            val query = SpokeToolRunner.stringField(arguments, "query").orEmpty().ifBlank { arguments }
+            val offset = (SpokeToolRunner.nonNegativeInt(arguments, "offset") as? ParsedInt.Ok)?.value ?: 0
+            oneLine(if (offset > 0) "$query (from #${offset + 1})" else query)
+        }
         SpokeTools.OPEN_PAGE.functionName,
         SpokeTools.SEARCH_PAGE.functionName,
         SpokeTools.READ_PAGE.functionName,
@@ -563,7 +586,17 @@ internal object ToolRoundText {
             oneLine("Copying to the clipboard: ${target(ClipboardTool.textOf(arguments), arguments)}")
         SpokeTools.GET_LOCATION.functionName ->
             if (LocationTool.accuracyOf(arguments) == "fine") "Reading precise location" else "Reading coarse location"
-        SpokeTools.WEB_SEARCH.functionName -> oneLine("Searching the web: ${target(SpokeToolRunner.stringField(arguments, "query"), arguments)}")
+        SpokeTools.WEB_SEARCH.functionName -> {
+            val query = target(SpokeToolRunner.stringField(arguments, "query"), arguments)
+            val offset = (SpokeToolRunner.nonNegativeInt(arguments, "offset") as? ParsedInt.Ok)?.value ?: 0
+            oneLine(
+                if (offset > 0) {
+                    "Searching the web (from #${offset + 1}): $query"
+                } else {
+                    "Searching the web: $query"
+                },
+            )
+        }
         SpokeTools.OPEN_PAGE.functionName -> oneLine("Opening web page: ${target(SpokeToolRunner.stringField(arguments, "url"), arguments)}")
         SpokeTools.SEARCH_PAGE.functionName -> searchPageLine(arguments)
         SpokeTools.READ_PAGE.functionName -> oneLine("Reading the page: ${target(SpokeToolRunner.stringField(arguments, "url"), arguments)}")

@@ -972,6 +972,7 @@ internal class InferenceStream(
                         currentHasAttachments = hasTurnAttachments,
                         turnThinkingExpected = turnThinkingExpected,
                         modelHasEverThought = ThinkingWarningGuard.hasModelEverThought(spokeChatPrefs, chosenModel?.id),
+                        warningDismissed = ThinkingWarningGuard.isWarningDismissed(spokeChatPrefs, chosenModel?.id),
                     )
                 }
 

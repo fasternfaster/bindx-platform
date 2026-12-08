@@ -76,6 +76,8 @@ import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolSupport
 import org.bindx.chat.tools.ToolTokenEstimator
+import org.bindx.chat.tools.WebChallengePrompt
+import org.bindx.chat.tools.WebChallengeResult
 import org.bindx.chat.tools.mcp.McpManager
 import org.bindx.chat.tools.mcp.McpServerConfig
 import org.bindx.chat.tools.mcp.McpServerState
@@ -584,6 +586,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val toolCallInFlight: Boolean
         get() = pendingApproval != null ||
             pendingAsk != null ||
+            pendingWebChallenge != null ||
             pendingWebAccessExplainer ||
             locationPermissionDecision != null ||
             workspacePickDecision != null ||
@@ -637,6 +640,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     internal var pendingAsk: AskUserPrompt? by mutableStateOf(null)
         private set
     private var askDecision: CompletableDeferred<String?>? = null
+        private set
+    internal var pendingWebChallenge: WebChallengePrompt? by mutableStateOf(null)
+        private set
+    private var webChallengeDecision: CompletableDeferred<WebChallengeResult>? = null
         private set
     var pendingWebAccessExplainer: Boolean by mutableStateOf(false)
         private set
@@ -761,6 +768,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         inferenceCoordinator.confirmAction = { prompt -> awaitApproval(prompt) }
         inferenceCoordinator.askUser = { prompt -> awaitAskUser(prompt) }
         inferenceCoordinator.onAskSettled = { pendingAsk = null }
+        inferenceCoordinator.challengeTakeover = { prompt -> awaitWebChallenge(prompt) }
         inferenceCoordinator.settingsPort = settingsPort
         inferenceCoordinator.mcpManager = mcpManager
         voiceCoordinator.bindSelectedTtsVoice { hubCoordinator.preferredTtsVoice }
@@ -2242,8 +2250,63 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         sessionCoordinator.saveCurrentSession()
     }
 
+    fun dismissThinkingWarning(nodeId: String) {
+        val node = sessionCoordinator.conversationTree.nodes[nodeId] ?: return
+        if (!node.thinkingExpectedButEmpty) return
+        node.thinkingExpectedButEmpty = false
+        sessionCoordinator.refreshDisplayMessages()
+    }
+
+    fun suppressThinkingWarningForModel(nodeId: String, modelId: String?) {
+        if (!modelId.isNullOrBlank()) {
+            ThinkingWarningGuard.dismissWarningForModel(prefs, modelId)
+        }
+        var changed = false
+        sessionCoordinator.conversationTree.nodes[nodeId]?.let { node ->
+            if (node.thinkingExpectedButEmpty) {
+                node.thinkingExpectedButEmpty = false
+                changed = true
+            }
+        }
+        for (node in sessionCoordinator.conversationTree.nodes.values) {
+            if (node.thinkingExpectedButEmpty) {
+                node.thinkingExpectedButEmpty = false
+                changed = true
+            }
+        }
+        if (changed) {
+            sessionCoordinator.refreshDisplayMessages()
+        }
+    }
+
     fun chooseAsk(label: String) {
         askDecision?.complete(label)
+    }
+
+    fun completeWebChallenge(finalUrl: String, html: String) {
+        webChallengeDecision?.complete(WebChallengeResult.Completed(finalUrl = finalUrl, html = html))
+    }
+
+    fun cancelWebChallenge() {
+        webChallengeDecision?.complete(WebChallengeResult.Cancelled)
+    }
+
+    internal suspend fun awaitWebChallenge(prompt: WebChallengePrompt): WebChallengeResult {
+        val gate = CompletableDeferred<WebChallengeResult>()
+        withContext(Dispatchers.Main) {
+            webChallengeDecision = gate
+            pendingWebChallenge = prompt
+        }
+        return try {
+            gate.await()
+        } finally {
+            withContext(NonCancellable + Dispatchers.Main) {
+                if (webChallengeDecision === gate) {
+                    webChallengeDecision = null
+                    pendingWebChallenge = null
+                }
+            }
+        }
     }
 
     internal suspend fun awaitAskUser(prompt: AskUserPrompt): String? {

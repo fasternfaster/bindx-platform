@@ -16,11 +16,25 @@ internal object ThinkingWarningGuard {
     const val REQUIRED_CONSECUTIVE_TURNS = 2
 
     private const val EVER_THOUGHT_PREFIX = "model_ever_thought_"
+    private const val WARNING_DISMISSED_PREFIX = "model_thinking_warning_dismissed_"
     private val WHITESPACE = Regex("\\s+")
 
     fun hasModelEverThought(prefs: SharedPreferences, modelId: String?): Boolean {
         if (modelId.isNullOrBlank()) return false
         return prefs.getBoolean("$EVER_THOUGHT_PREFIX$modelId", false)
+    }
+
+    fun isWarningDismissed(prefs: SharedPreferences, modelId: String?): Boolean {
+        if (modelId.isNullOrBlank()) return false
+        return prefs.getBoolean("$WARNING_DISMISSED_PREFIX$modelId", false)
+    }
+
+    fun dismissWarningForModel(prefs: SharedPreferences, modelId: String?) {
+        if (modelId.isNullOrBlank()) return
+        val key = "$WARNING_DISMISSED_PREFIX$modelId"
+        if (!prefs.getBoolean(key, false)) {
+            runCatching { prefs.edit().putBoolean(key, true).apply() }
+        }
     }
 
     fun markModelHasThought(prefs: SharedPreferences, modelId: String?) {
@@ -61,8 +75,9 @@ internal object ThinkingWarningGuard {
         currentHasAttachments: Boolean,
         turnThinkingExpected: Boolean,
         modelHasEverThought: Boolean = false,
+        warningDismissed: Boolean = false,
     ): Boolean {
-        if (modelHasEverThought || !turnThinkingExpected || hasThinking(aiNode)) return false
+        if (modelHasEverThought || warningDismissed || !turnThinkingExpected || hasThinking(aiNode)) return false
         if (!isNonTrivialPrompt(
                 prompt = currentPrompt,
                 hasAttachments = currentHasAttachments,

@@ -9,6 +9,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -49,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -61,6 +64,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,6 +83,9 @@ import org.bindx.chat.tools.SpokeToolId
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolTokenEstimator
+import org.bindx.chat.tools.WebAddress
+import org.bindx.chat.tools.WebSearchEngine
+import org.bindx.chat.tools.WebTools
 import org.bindx.chat.tools.mcp.McpServerConfig
 import org.bindx.chat.tools.mcp.McpServerState
 import org.bindx.runtime.common.ui.CompactSwitch
@@ -222,6 +230,7 @@ internal fun ToolsSettingsSection(
     }
     var editingFacts by remember { mutableStateOf(false) }
     var pendingWebAccessMode by remember { mutableStateOf<ApiScopeToggle?>(null) }
+    var editingCustomSearch by remember { mutableStateOf(false) }
     var factRows by remember { mutableStateOf<List<FactEditorRow>>(emptyList()) }
     var nextFactId by remember { mutableStateOf(0L) }
     var factsError by remember { mutableStateOf<String?>(null) }
@@ -903,6 +912,22 @@ internal fun ToolsSettingsSection(
                         onModeChange = { onSettingsChange(SpokeTools.withMode(settings, tool.id, it)) },
                         onShowInfo = showInfo,
                     )
+                    if (tool.id == SpokeToolId.WEB_SEARCH) {
+                        WebSearchOptionsBlock(
+                            settings = settings,
+                            indent = showWebAccessGate,
+                            enabled = toolsSupported && settings.webAccess && settings.webSearch,
+                            onSelectEngine = { engine ->
+                                onSettingsChange(settings.copy(webSearchEngine = engine))
+                            },
+                            onResultsChange = { nextCount ->
+                                onSettingsChange(
+                                    settings.copy(webSearchMaxResults = WebTools.clampResults(nextCount)),
+                                )
+                            },
+                            onConfigureCustom = { editingCustomSearch = true },
+                        )
+                    }
                 }
             }
         }
@@ -1031,6 +1056,24 @@ internal fun ToolsSettingsSection(
                 )
             },
             onDismiss = { pendingWebAccessMode = null },
+        )
+    }
+
+    if (editingCustomSearch) {
+        CustomSearchEngineDialog(
+            initialUrl = settings.webSearchCustomUrl,
+            initialHeaders = settings.webSearchCustomHeaders,
+            onDismiss = { editingCustomSearch = false },
+            onSave = { url, headers ->
+                onSettingsChange(
+                    settings.copy(
+                        webSearchEngine = WebSearchEngine.CUSTOM,
+                        webSearchCustomUrl = url,
+                        webSearchCustomHeaders = headers,
+                    ),
+                )
+                editingCustomSearch = false
+            },
         )
     }
 
@@ -1885,6 +1928,369 @@ internal fun WebAccessExplainerDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text("Not now", color = Color(0xFF9E9E9E))
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WebSearchOptionsBlock(
+    settings: SpokeToolSettings,
+    indent: Boolean,
+    enabled: Boolean,
+    onSelectEngine: (WebSearchEngine) -> Unit,
+    onResultsChange: (Int) -> Unit,
+    onConfigureCustom: () -> Unit,
+) {
+    val startPad = if (indent) 14.dp else 0.dp
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = startPad, top = 4.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "Search engine",
+                color = if (enabled) Color(0xFFB0BEC5) else Color(0xFF757575),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                WebSearchEngine.entries.forEach { engine ->
+                    val selected = settings.webSearchEngine == engine
+                    Surface(
+                        onClick = { onSelectEngine(engine) },
+                        enabled = enabled,
+                        shape = RoundedCornerShape(14.dp),
+                        color = when {
+                            !enabled -> Color(0xFF1A1D22)
+                            selected -> Color(0xFF1E3A5F)
+                            else -> Color(0xFF1F2329)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                !enabled -> Color(0xFF282C34)
+                                selected -> Color(0xFF64B5F6)
+                                else -> Color(0xFF343A44)
+                            },
+                        ),
+                    ) {
+                        Text(
+                            text = engine.label,
+                            color = when {
+                                !enabled -> Color(0xFF6E7681)
+                                selected -> Color(0xFF90CAF9)
+                                else -> Color(0xFFCFD8DC)
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Results per search",
+                color = if (enabled) Color(0xFFB0BEC5) else Color(0xFF757575),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            val count = WebTools.clampResults(settings.webSearchMaxResults)
+            Surface(
+                onClick = { onResultsChange(count - 1) },
+                enabled = enabled && count > WebTools.MIN_RESULTS,
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFF1F2329),
+                border = BorderStroke(1.dp, Color(0xFF343A44)),
+            ) {
+                Text(
+                    text = "−",
+                    color = if (enabled && count > WebTools.MIN_RESULTS) Color.White else Color(0xFF616161),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                )
+            }
+            Text(
+                text = count.toString(),
+                color = if (enabled) Color.White else Color(0xFF757575),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+            Surface(
+                onClick = { onResultsChange(count + 1) },
+                enabled = enabled && count < WebTools.MAX_RESULTS_SETTING,
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFF1F2329),
+                border = BorderStroke(1.dp, Color(0xFF343A44)),
+            ) {
+                Text(
+                    text = "+",
+                    color = if (enabled && count < WebTools.MAX_RESULTS_SETTING) Color.White else Color(0xFF616161),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                )
+            }
+        }
+
+        if (settings.webSearchEngine == WebSearchEngine.CUSTOM) {
+            Surface(
+                color = Color(0xFF16191E),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, Color(0xFF2B3038)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = settings.webSearchCustomUrl.ifBlank { "No custom search URL configured" },
+                            color = if (settings.webSearchCustomUrl.isBlank()) Color(0xFFFFB74D) else Color(0xFFE0E0E0),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val headerCount = settings.webSearchCustomHeaders.size
+                        if (headerCount > 0) {
+                            Text(
+                                text = if (headerCount == 1) "1 custom header" else "$headerCount custom headers",
+                                color = Color(0xFF90A4AE),
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = onConfigureCustom,
+                        enabled = enabled,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) {
+                        Text(
+                            text = "Configure",
+                            color = if (enabled) Color(0xFF64B5F6) else Color(0xFF616161),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomSearchEngineDialog(
+    initialUrl: String,
+    initialHeaders: Map<String, String>,
+    onDismiss: () -> Unit,
+    onSave: (url: String, headers: Map<String, String>) -> Unit,
+) {
+    var url by remember { mutableStateOf(initialUrl) }
+    val headerRows = remember {
+        mutableStateListOf<Pair<String, String>>().apply {
+            initialHeaders.forEach { (k, v) -> add(k to v) }
+        }
+    }
+    var revealValues by remember { mutableStateOf(false) }
+    var submitError by remember { mutableStateOf<String?>(null) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
+        focusedBorderColor = Color(0xFF64B5F6),
+        unfocusedBorderColor = Color(0xFF3A404B),
+        cursorColor = Color(0xFF64B5F6),
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF1E2229),
+        title = {
+            Text("Custom search engine", color = Color.White, fontWeight = FontWeight.Medium)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = {
+                        url = it
+                        submitError = null
+                    },
+                    label = { Text("Search URL template", color = Color(0xFF90A4AE)) },
+                    placeholder = { Text("https://searx.example/search?q={query}&format=json", color = Color.Gray) },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = "Supports {query}, {count}, {offset}, and {page} placeholders. If {query} is omitted, ?q=... is appended.",
+                    color = Color(0xFF90A4AE),
+                    fontSize = 11.sp,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "HTTP headers",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (headerRows.isNotEmpty()) {
+                            TextButton(onClick = { revealValues = !revealValues }) {
+                                Text(
+                                    text = if (revealValues) "Hide" else "Show",
+                                    color = Color(0xFFB0BEC5),
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = {
+                                headerRows.add("" to "")
+                                submitError = null
+                            },
+                        ) {
+                            Text("+ Add header", color = Color(0xFF64B5F6), fontSize = 12.sp)
+                        }
+                    }
+                }
+                if (headerRows.isEmpty()) {
+                    Text(
+                        text = "Add custom HTTP headers for auth (e.g. Authorization, X-API-Key).",
+                        color = Color.Gray,
+                        fontSize = 12.sp,
+                    )
+                } else {
+                    headerRows.forEachIndexed { index, (headerKey, headerValue) ->
+                        Surface(
+                            color = Color(0xFF14161A),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, Color(0xFF2B3038)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    OutlinedTextField(
+                                        value = headerKey,
+                                        onValueChange = { nextKey ->
+                                            headerRows[index] = nextKey to headerRows[index].second
+                                            submitError = null
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        singleLine = true,
+                                        placeholder = { Text("Header name", color = Color.Gray) },
+                                        colors = fieldColors,
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            headerRows.removeAt(index)
+                                            submitError = null
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = "Remove header",
+                                            tint = Color(0xFFE57373),
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = headerValue,
+                                    onValueChange = { nextVal ->
+                                        headerRows[index] = headerRows[index].first to nextVal
+                                        submitError = null
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    placeholder = { Text("Value", color = Color.Gray) },
+                                    visualTransformation = if (revealValues) {
+                                        VisualTransformation.None
+                                    } else {
+                                        PasswordVisualTransformation()
+                                    },
+                                    colors = fieldColors,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (submitError != null) {
+                    Text(
+                        text = submitError.orEmpty(),
+                        color = Color(0xFFFFB74D),
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val trimmedUrl = url.trim()
+                    val testUrl = trimmedUrl
+                        .replace("{query}", "test")
+                        .replace("{count}", "5")
+                        .replace("{offset}", "0")
+                        .replace("{page}", "1")
+                    val refusal = WebAddress.refusal(testUrl)
+                    if (refusal != null) {
+                        submitError = refusal
+                        return@TextButton
+                    }
+                    val headersMap = LinkedHashMap<String, String>(headerRows.size)
+                    val seenLower = HashSet<String>(headerRows.size)
+                    for ((rawKey, rawVal) in headerRows) {
+                        val key = rawKey.trim()
+                        val value = rawVal.trim()
+                        if (key.isEmpty() && value.isEmpty()) continue
+                        if (key.isEmpty()) {
+                            submitError = "Header name is required."
+                            return@TextButton
+                        }
+                        if (!seenLower.add(key.lowercase())) {
+                            submitError = "Duplicate header name '$key'."
+                            return@TextButton
+                        }
+                        headersMap[key] = value
+                    }
+                    onSave(trimmedUrl, headersMap)
+                },
+            ) {
+                Text("Save", color = Color(0xFF64B5F6), fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = Color(0xFF9E9E9E))
             }
         },
     )

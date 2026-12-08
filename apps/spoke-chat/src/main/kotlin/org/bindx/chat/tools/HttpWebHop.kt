@@ -31,6 +31,7 @@ internal object HttpWebHop : WebHop {
             }
             val status = conn.responseCode
             val location = conn.getHeaderField("Location")
+            val retryAfter = conn.getHeaderField("Retry-After")
             val type = conn.contentType.orEmpty()
             val contentBytes = conn.contentLengthLong
             if (call.method == "HEAD" || status in 300..399) {
@@ -39,10 +40,18 @@ internal object HttpWebHop : WebHop {
                     contentType = type,
                     location = location,
                     contentBytes = contentBytes,
+                    retryAfter = retryAfter,
                 )
             }
             val stream = if (status >= 400) conn.errorStream else conn.inputStream
-            if (stream == null) return WebHopResult(status = status, contentType = type, location = location)
+            if (stream == null) {
+                return WebHopResult(
+                    status = status,
+                    contentType = type,
+                    location = location,
+                    retryAfter = retryAfter,
+                )
+            }
             val charset = charsetOf(type)
             val read = if (call.filterPage) {
                 val filtered = PageBytes.read(stream, call.cancelled, charset)
@@ -54,6 +63,7 @@ internal object HttpWebHop : WebHop {
                     truncated = filtered.truncated,
                     contentBytes = contentBytes,
                     strippedScriptBytes = filtered.strippedScriptBytes,
+                    retryAfter = retryAfter,
                 )
             } else {
                 val capped = readCapped(stream, call.cancelled, WebTools.DOWNLOAD_CAP)
@@ -64,6 +74,7 @@ internal object HttpWebHop : WebHop {
                     location = location,
                     truncated = capped.truncated,
                     contentBytes = contentBytes,
+                    retryAfter = retryAfter,
                 )
             }
             return read

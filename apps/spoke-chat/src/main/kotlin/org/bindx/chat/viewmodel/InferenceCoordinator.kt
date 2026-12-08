@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
+import java.time.ZonedDateTime
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +43,7 @@ import org.bindx.chat.tools.ParsedToolCall
 import org.bindx.chat.tools.PictureTools
 import org.bindx.chat.tools.PrefsSpokeSettingsPort
 import org.bindx.chat.tools.RememberedFacts
+import org.bindx.chat.tools.ResultCaps
 import org.bindx.chat.tools.SafWorkspace
 import org.bindx.chat.tools.SettingsSkill
 import org.bindx.chat.tools.SkillKind
@@ -58,6 +60,10 @@ import org.bindx.chat.tools.ToolRound
 import org.bindx.chat.tools.ToolRun
 import org.bindx.chat.tools.ToolTurnContext
 import org.bindx.chat.tools.TurnSecurityState
+import org.bindx.chat.tools.WebChallengePrompt
+import org.bindx.chat.tools.WebChallengeResult
+import org.bindx.chat.tools.WebSearchCache
+import org.bindx.chat.tools.WebTools
 import org.bindx.chat.tools.WebViewHop
 import org.bindx.chat.tools.WebViewPageViewer
 import org.bindx.chat.tools.WorkspaceEntry
@@ -96,11 +102,16 @@ open class InferenceCoordinator(internal val context: Context) {
     /** Resident session image memory (`VIS-04`) for avoiding redundant frame re-uploads on follow-ups. */
     internal var warmVisionState: WarmVisionState? = null
 
+    private val webSearchCache = WebSearchCache()
+
     /** The chat screen completes this with the chosen label, or null when the user declines. */
     internal var askUser: suspend (AskUserPrompt) -> String? = { null }
 
     /** Clears the ask card after the choice is on the thread. The card stays up until then. */
     internal var onAskSettled: () -> Unit = {}
+
+    /** Pauses the tool loop so the user can solve a CAPTCHA or bot check in an interactive WebView. */
+    internal var challengeTakeover: (suspend (WebChallengePrompt) -> WebChallengeResult)? = null
 
     /** Port for reading and writing Spoke Chat settings via [SkillKind.SETTINGS]. */
     internal var settingsPort: SpokeSettingsPort? = null
@@ -445,7 +456,7 @@ open class InferenceCoordinator(internal val context: Context) {
 
                                 else -> Unit
                             }
-                            val outcome = if (gateRejection != null) {
+                            val initialOutcome = if (gateRejection != null) {
                                 gateRejection
                             } else if (askFollow is AskFollowUp.SameTurn) {
                                 askFollow.run
@@ -585,6 +596,8 @@ open class InferenceCoordinator(internal val context: Context) {
                                                                 location = AndroidLocation(context),
                                                                 pageViewer = pageViewer,
                                                                 visionZoom = stream.visionZoomSession,
+                                                                webSearchConfig = toolSettings.webSearchConfig(),
+                                                                webSearchCache = webSearchCache,
                                                             ),
                                                         )
                                                     }
@@ -601,6 +614,52 @@ open class InferenceCoordinator(internal val context: Context) {
                                     stream.aiNode.liveToolName = null
                                     stream.aiNode.liveToolArguments = null
                                 }
+                            }
+                            val outcome = if (initialOutcome.challengeUrl.isNotBlank() && challengeTakeover != null) {
+                                val takeover = challengeTakeover?.invoke(
+                                    WebChallengePrompt.forUrl(
+                                        url = initialOutcome.challengeUrl,
+                                        reason = initialOutcome.challengeReason.ifBlank {
+                                            "This site showed a CAPTCHA or bot check."
+                                        },
+                                    ),
+                                )
+                                if (takeover is WebChallengeResult.Completed) {
+                                    withContext(Dispatchers.IO) {
+                                        when (decision.call.name) {
+                                            SpokeTools.OPEN_PAGE.functionName -> WebTools.openPageFromHtml(
+                                                requestedUrl = SpokeToolRunner.stringField(decision.call.arguments, "url")
+                                                    .orEmpty()
+                                                    .ifBlank { initialOutcome.challengeUrl },
+                                                finalUrl = takeover.finalUrl,
+                                                html = takeover.html,
+                                                pages = pageCache,
+                                                chatId = conversationTree.sessionId,
+                                                now = ZonedDateTime.now(),
+                                                contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                            )
+                                            SpokeTools.WEB_SEARCH.functionName -> WebTools.searchFromHtml(
+                                                arguments = decision.call.arguments,
+                                                html = takeover.html,
+                                                budget = ResultCaps.forWindow(turn.chosenTextModel?.contextWindow ?: 0),
+                                                config = toolSettings.webSearchConfig(),
+                                                cache = webSearchCache,
+                                            )
+                                            SpokeTools.VIEW_PAGE.functionName -> {
+                                                pageViewer?.view(
+                                                    takeover.finalUrl,
+                                                    refresh = true,
+                                                    cancelled = { !isActive },
+                                                )?.let { SpokeToolRunner.pageViewToolRun(it) } ?: initialOutcome
+                                            }
+                                            else -> initialOutcome
+                                        }
+                                    }
+                                } else {
+                                    initialOutcome
+                                }
+                            } else {
+                                initialOutcome
                             }
                             val durationMs = System.currentTimeMillis() - startedAt
                             val shown = outcome.forModel()

@@ -36,6 +36,7 @@ internal data class WebHopResult(
     val contentBytes: Long = -1L,
     /** `<script>` bytes Open page discarded while reading. Search and Web request stay at 0. */
     val strippedScriptBytes: Int = 0,
+    val retryAfter: String? = null,
 )
 
 internal data class WebFetched(
@@ -49,6 +50,7 @@ internal data class WebFetched(
     val contentBytes: Long = -1L,
     /** `<script>` bytes Open page discarded while reading. */
     val strippedScriptBytes: Int = 0,
+    val retryAfter: String? = null,
 )
 
 /** One hop. Production opens a socket. Tests return a scripted result. */
@@ -159,10 +161,20 @@ internal object WebAddress {
 
 internal object WebExchange {
     const val MAX_REDIRECTS = 5
+    const val MAX_RATE_LIMIT_RETRIES = 2
+    const val INITIAL_BACKOFF_MS = 1_000L
+    const val MAX_RETRY_WAIT_MS = 15_000L
+    private const val SLEEP_SLICE_MS = 100L
 
-    fun execute(call: WebCall, hop: WebHop): WebFetched {
+    fun execute(
+        call: WebCall,
+        hop: WebHop,
+        sleep: (Long, () -> Boolean) -> Unit = ::sleepCancellable,
+        nowMs: () -> Long = System::currentTimeMillis,
+    ): WebFetched {
         var current = call
         var redirects = 0
+        var rateLimitRetries = 0
         while (true) {
             val refusal = WebAddress.refusal(current.url)
             if (refusal != null) return WebFetched(failure = refusal)
@@ -194,6 +206,25 @@ internal object WebExchange {
                 )
                 continue
             }
+            if (result.status == 429 && rateLimitRetries < MAX_RATE_LIMIT_RETRIES) {
+                val retryAfterMs = parseRetryAfterMs(result.retryAfter, nowMs())
+                if (retryAfterMs != null && retryAfterMs > MAX_RETRY_WAIT_MS) {
+                    return WebFetched(
+                        status = result.status,
+                        contentType = result.contentType,
+                        body = result.body,
+                        truncated = result.truncated,
+                        url = current.url,
+                        contentBytes = result.contentBytes,
+                        strippedScriptBytes = result.strippedScriptBytes,
+                        retryAfter = result.retryAfter,
+                    )
+                }
+                val waitMs = retryAfterMs ?: (INITIAL_BACKOFF_MS shl rateLimitRetries).coerceAtMost(MAX_RETRY_WAIT_MS)
+                sleep(waitMs, current.cancelled)
+                rateLimitRetries++
+                continue
+            }
             return WebFetched(
                 status = result.status,
                 contentType = result.contentType,
@@ -202,8 +233,43 @@ internal object WebExchange {
                 url = current.url,
                 contentBytes = result.contentBytes,
                 strippedScriptBytes = result.strippedScriptBytes,
+                retryAfter = result.retryAfter,
             )
         }
+    }
+
+    fun parseRetryAfterMs(header: String?, nowMs: Long = System.currentTimeMillis()): Long? {
+        val trimmed = header?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val seconds = trimmed.toLongOrNull()
+        if (seconds != null) {
+            if (seconds < 0L) return null
+            return seconds.coerceAtMost(Long.MAX_VALUE / 1_000L) * 1_000L
+        }
+        val parsed = runCatching {
+            ZonedDateTime.parse(trimmed, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
+        }.getOrNull() ?: return null
+        return (parsed - nowMs).coerceAtLeast(0L)
+    }
+
+    private fun sleepCancellable(totalMs: Long, cancelled: () -> Boolean) {
+        if (totalMs <= 0L) {
+            if (cancelled()) throw CancellationException()
+            return
+        }
+        var remaining = totalMs
+        while (remaining > 0L) {
+            if (cancelled()) throw CancellationException()
+            val slice = minOf(remaining, SLEEP_SLICE_MS)
+            try {
+                Thread.sleep(slice)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw CancellationException()
+            }
+            remaining -= slice
+        }
+        if (cancelled()) throw CancellationException()
     }
 
     fun safeFailure(error: Exception): String {
@@ -214,6 +280,77 @@ internal object WebExchange {
 }
 
 internal data class SearchHit(val title: String, val snippet: String, val url: String)
+
+enum class WebSearchEngine(val id: String, val label: String) {
+    DUCKDUCKGO("duckduckgo", "DuckDuckGo"),
+    WIKIPEDIA("wikipedia", "Wikipedia"),
+    CUSTOM("custom", "Custom"),
+    ;
+
+    companion object {
+        fun fromId(raw: String?): WebSearchEngine =
+            entries.firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) } ?: DUCKDUCKGO
+    }
+}
+
+data class WebSearchConfig(
+    val engine: WebSearchEngine = WebSearchEngine.DUCKDUCKGO,
+    val maxResults: Int = WebTools.DEFAULT_RESULTS,
+    val customUrl: String = "",
+    val customHeaders: Map<String, String> = emptyMap(),
+) {
+    override fun toString(): String {
+        val redacted = customHeaders.keys.associateWith { "***" }
+        return "WebSearchConfig(engine=$engine, maxResults=$maxResults, customUrl=$customUrl, customHeaders=$redacted)"
+    }
+}
+
+internal class WebSearchCache(
+    private val maxEntries: Int = 20,
+    private val ttlMillis: Long = 10 * 60 * 1000L,
+) {
+    data class Key(
+        val engine: WebSearchEngine,
+        val customUrl: String,
+        val normalizedQuery: String,
+    )
+
+    data class Entry(
+        val hits: List<SearchHit>,
+        val truncated: Boolean,
+        val fetchedAtMs: Long,
+    )
+
+    private val entries = object : LinkedHashMap<Key, Entry>(maxEntries + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Entry>?): Boolean =
+            size > maxEntries
+    }
+
+    @Synchronized
+    fun get(key: Key, nowMs: Long = System.currentTimeMillis()): Entry? {
+        val entry = entries[key] ?: return null
+        if (nowMs - entry.fetchedAtMs > ttlMillis) {
+            entries.remove(key)
+            return null
+        }
+        return entry
+    }
+
+    @Synchronized
+    fun put(
+        key: Key,
+        hits: List<SearchHit>,
+        truncated: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        entries[key] = Entry(hits = hits, truncated = truncated, fetchedAtMs = nowMs)
+    }
+
+    @Synchronized
+    fun clear() {
+        entries.clear()
+    }
+}
 
 internal data class PageMeta(
     val title: String = "",
@@ -419,6 +556,15 @@ internal object PageText {
         root.select(CHROME).remove()
         root.select("script, style, svg, noscript, iframe").remove()
         return root.text().replace(WHITESPACE, " ").trim()
+    }
+
+    fun isChallengeHtml(html: String): Boolean {
+        if (html.isBlank()) return false
+        val lower = html.lowercase()
+        if (lower.contains("unfortunately, bots use duckduckgo too") || lower.contains("anomaly-modal")) {
+            return true
+        }
+        return isChallenge(Jsoup.parse(html))
     }
 
     private fun isChallenge(document: Document): Boolean {
@@ -778,6 +924,8 @@ internal object PageText {
 
 internal object WebTools {
     const val SEARCH_URL = "https://html.duckduckgo.com/html/"
+    const val WIKIPEDIA_API_URL = "https://en.wikipedia.org/w/api.php"
+    const val WIKIPEDIA_USER_AGENT = "BindX-SpokeChat/1.0 (Android; https://bindx.org)"
     const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
     val NAVIGATION_HEADERS = mapOf(
@@ -803,9 +951,14 @@ internal object WebTools {
     const val DOWNLOAD_CAP = 512 * 1024
     const val BODY_CAP = 32_000
     const val MAX_RESULTS = 5
+    const val MIN_RESULTS = 1
+    const val DEFAULT_RESULTS = 5
+    const val MAX_RESULTS_SETTING = 20
     const val SEARCH_HINT =
         "These are short snippets. To read one page, call open_page with {\"url\": \"<URL>\"}."
     const val HTML_HINT = "This response is HTML. To read the page, call open_page."
+
+    fun clampResults(value: Int): Int = value.coerceIn(MIN_RESULTS, MAX_RESULTS_SETTING)
 
     private val FETCHED = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
     private val HEADING = Regex("""^#{1,6}\s+\S""")
@@ -831,24 +984,248 @@ internal object WebTools {
         hop: WebHop,
         cancelled: () -> Boolean,
         budget: ResultCaps.Budget = ResultCaps.forWindow(0),
+        config: WebSearchConfig = WebSearchConfig(),
+        cache: WebSearchCache? = null,
+        nowMs: Long = System.currentTimeMillis(),
     ): ToolRun {
         val query = queryOf(arguments)
         if (query.isEmpty()) return ToolRun("Say what to look for.", error = true)
-        val url = SEARCH_URL + "?q=" + URLEncoder.encode(query, Charsets.UTF_8.name())
+        val offset = when (val parsed = SpokeToolRunner.nonNegativeInt(arguments, "offset")) {
+            ParsedInt.Absent -> 0
+            is ParsedInt.Ok -> parsed.value
+            ParsedInt.Bad -> return ToolRun("offset starts at 0.", error = true)
+        }
+        val requestedCount = when (val parsed = SpokeToolRunner.positiveInt(arguments, "count", "limit")) {
+            ParsedInt.Absent -> clampResults(config.maxResults)
+            is ParsedInt.Ok -> clampResults(parsed.value)
+            ParsedInt.Bad -> return ToolRun("count is a positive number.", error = true)
+        }
+        val effectiveCount = if (budget.webSnippets < MAX_RESULTS) {
+            requestedCount.coerceAtMost(budget.webSnippets.coerceAtLeast(1))
+        } else {
+            requestedCount
+        }
+        if (config.engine == WebSearchEngine.CUSTOM && config.customUrl.isBlank()) {
+            return ToolRun(
+                "Custom search engine URL is not configured in Settings > Tools > Web Access.",
+                error = true,
+            )
+        }
+
+        val supportsServerPagination = config.engine == WebSearchEngine.WIKIPEDIA ||
+            (config.engine == WebSearchEngine.CUSTOM &&
+                (config.customUrl.contains("{offset}") || config.customUrl.contains("{page}")))
+        val cacheKey = WebSearchCache.Key(
+            engine = config.engine,
+            customUrl = if (config.engine == WebSearchEngine.CUSTOM) config.customUrl.trim() else "",
+            normalizedQuery = query.trim().lowercase(),
+        )
+
+        if (!supportsServerPagination) {
+            val cached = cache?.get(cacheKey, nowMs)
+            val entry = if (cached != null) {
+                cached
+            } else {
+                val url = buildSearchUrl(config, query, effectiveCount, offset = 0)
+                val headers = buildSearchHeaders(config)
+                val fetched = WebExchange.execute(
+                    WebCall(method = "GET", url = url, headers = headers, cancelled = cancelled),
+                    hop,
+                )
+                if (fetched.failure != null) return ToolRun(fetched.failure, error = true)
+                if (fetched.status == 202 ||
+                    ((fetched.status == 403 || fetched.status == 429) &&
+                        isHtml(fetched.contentType, fetched.body) &&
+                        PageText.isChallengeHtml(fetched.body))
+                ) {
+                    return ToolRun(
+                        "Search was blocked by a bot check (HTTP ${fetched.status}).",
+                        error = true,
+                        challengeUrl = url,
+                        challengeReason = "The search engine showed a CAPTCHA or bot check.",
+                    )
+                }
+                if (fetched.status !in 200..299) return ToolRun("Search failed (HTTP ${fetched.status}).", error = true)
+                if (isHtml(fetched.contentType, fetched.body) && PageText.isChallengeHtml(fetched.body)) {
+                    return ToolRun(
+                        "Search was blocked by a bot check.",
+                        error = true,
+                        challengeUrl = url,
+                        challengeReason = "The search engine showed a CAPTCHA or bot check.",
+                    )
+                }
+                val parsed = parseEngineResults(config.engine, fetched.contentType, fetched.body, Int.MAX_VALUE)
+                if (parsed.isNotEmpty()) {
+                    cache?.put(cacheKey, parsed, fetched.truncated, nowMs)
+                }
+                WebSearchCache.Entry(parsed, fetched.truncated, nowMs)
+            }
+            if (entry.hits.isEmpty()) {
+                return ToolRun(
+                    if (offset == 0) "No results on the search page." else "No more results for this query.",
+                    error = false,
+                )
+            }
+            val slice = entry.hits.drop(offset).take(effectiveCount)
+            if (slice.isEmpty()) return ToolRun("No more results for this query.", error = false)
+            val hasMore = offset + slice.size < entry.hits.size
+            return ToolRun(
+                present(
+                    format(slice, query, offset, entry.hits.size, hasMore),
+                    entry.truncated,
+                    budget.textChars,
+                ),
+                error = false,
+            )
+        }
+
+        val cached = cache?.get(cacheKey, nowMs)
+        if (offset > 0 && cached != null && offset < cached.hits.size) {
+            val slice = cached.hits.drop(offset).take(effectiveCount)
+            val hasMore = (offset + slice.size < cached.hits.size) || cached.hits.size >= effectiveCount
+            return ToolRun(
+                present(
+                    format(slice, query, offset, totalKnown = null, hasMore = hasMore),
+                    cached.truncated,
+                    budget.textChars,
+                ),
+                error = false,
+            )
+        }
+
+        val url = buildSearchUrl(config, query, effectiveCount, offset)
+        val headers = buildSearchHeaders(config)
         val fetched = WebExchange.execute(
-            WebCall(
-                method = "GET",
-                url = url,
-                headers = NAVIGATION_HEADERS,
-                cancelled = cancelled,
-            ),
+            WebCall(method = "GET", url = url, headers = headers, cancelled = cancelled),
             hop,
         )
         if (fetched.failure != null) return ToolRun(fetched.failure, error = true)
+        if (fetched.status == 202 ||
+            ((fetched.status == 403 || fetched.status == 429) &&
+                isHtml(fetched.contentType, fetched.body) &&
+                PageText.isChallengeHtml(fetched.body))
+        ) {
+            return ToolRun(
+                "Search was blocked by a bot check (HTTP ${fetched.status}).",
+                error = true,
+                challengeUrl = url,
+                challengeReason = "The search engine showed a CAPTCHA or bot check.",
+            )
+        }
         if (fetched.status !in 200..299) return ToolRun("Search failed (HTTP ${fetched.status}).", error = true)
-        val hits = parseResults(fetched.body, budget.webSnippets)
-        if (hits.isEmpty()) return ToolRun("No results on the search page.", error = false)
-        return ToolRun(present(format(hits), fetched.truncated, budget.textChars), error = false)
+        if (isHtml(fetched.contentType, fetched.body) && PageText.isChallengeHtml(fetched.body)) {
+            return ToolRun(
+                "Search was blocked by a bot check.",
+                error = true,
+                challengeUrl = url,
+                challengeReason = "The search engine showed a CAPTCHA or bot check.",
+            )
+        }
+        val allHits = parseEngineResults(config.engine, fetched.contentType, fetched.body, Int.MAX_VALUE)
+        if (offset == 0 && allHits.isNotEmpty()) {
+            cache?.put(cacheKey, allHits, fetched.truncated, nowMs)
+        }
+        val slice = allHits.take(effectiveCount)
+        if (slice.isEmpty()) {
+            return ToolRun(
+                if (offset == 0) "No results on the search page." else "No more results for this query.",
+                error = false,
+            )
+        }
+        val hasMore = allHits.size > slice.size || slice.size >= effectiveCount
+        return ToolRun(
+            present(
+                format(slice, query, offset, totalKnown = null, hasMore = hasMore),
+                fetched.truncated,
+                budget.textChars,
+            ),
+            error = false,
+        )
+    }
+
+    fun searchFromHtml(
+        arguments: String,
+        html: String,
+        budget: ResultCaps.Budget = ResultCaps.forWindow(0),
+        config: WebSearchConfig = WebSearchConfig(),
+        cache: WebSearchCache? = null,
+        nowMs: Long = System.currentTimeMillis(),
+    ): ToolRun {
+        val query = queryOf(arguments)
+        if (query.isEmpty()) return ToolRun("Say what to look for.", error = true)
+        if (PageText.isChallengeHtml(html)) {
+            return ToolRun("The search page still shows a bot check.", error = false)
+        }
+        val offset = when (val parsed = SpokeToolRunner.nonNegativeInt(arguments, "offset")) {
+            ParsedInt.Absent -> 0
+            is ParsedInt.Ok -> parsed.value
+            ParsedInt.Bad -> return ToolRun("offset starts at 0.", error = true)
+        }
+        val requestedCount = when (val parsed = SpokeToolRunner.positiveInt(arguments, "count", "limit")) {
+            ParsedInt.Absent -> clampResults(config.maxResults)
+            is ParsedInt.Ok -> clampResults(parsed.value)
+            ParsedInt.Bad -> return ToolRun("count is a positive number.", error = true)
+        }
+        val effectiveCount = if (budget.webSnippets < MAX_RESULTS) {
+            requestedCount.coerceAtMost(budget.webSnippets.coerceAtLeast(1))
+        } else {
+            requestedCount
+        }
+        val allHits = parseEngineResults(config.engine, "text/html", html, Int.MAX_VALUE)
+        if (allHits.isEmpty()) return ToolRun("No results on the search page.", error = false)
+        val cacheKey = WebSearchCache.Key(
+            engine = config.engine,
+            customUrl = if (config.engine == WebSearchEngine.CUSTOM) config.customUrl.trim() else "",
+            normalizedQuery = query.trim().lowercase(),
+        )
+        cache?.put(cacheKey, allHits, truncated = false, nowMs = nowMs)
+        val slice = allHits.drop(offset).take(effectiveCount)
+        if (slice.isEmpty()) return ToolRun("No more results for this query.", error = false)
+        val hasMore = offset + slice.size < allHits.size
+        return ToolRun(
+            present(
+                format(slice, query, offset, allHits.size, hasMore),
+                truncated = false,
+                cap = budget.textChars,
+            ),
+            error = false,
+        )
+    }
+
+    fun openPageFromHtml(
+        requestedUrl: String,
+        finalUrl: String,
+        html: String,
+        pages: PageCache? = null,
+        chatId: String = "",
+        now: ZonedDateTime = ZonedDateTime.now(),
+        contextTokens: Int = 0,
+    ): ToolRun {
+        val requested = PageCache.normalize(requestedUrl)
+        val normalizedFinal = PageCache.normalize(finalUrl.ifBlank { requestedUrl })
+        val fragment = fragmentOf(requestedUrl)
+        val read = PageText.read(html, normalizedFinal, strippedScriptBytes = 0)
+        val text = when (read.kind) {
+            PageKind.SHELL -> return ToolRun(refusal("requires_js", shellDetail(normalizedFinal), read.meta), error = false)
+            PageKind.CHALLENGE -> {
+                val detail = "The site returned a bot check. Do not open this address again. " + searchHint(normalizedFinal)
+                return ToolRun(refusal("blocked", detail, read.meta), error = false)
+            }
+            PageKind.PAYWALL -> {
+                val detail = "This page is behind a paywall. Do not open this address again. " + searchHint(normalizedFinal)
+                return ToolRun(refusal("paywalled", detail, read.meta), error = false)
+            }
+            PageKind.TEXT -> read.text
+        }
+        if (text.isBlank()) return ToolRun("The page had no readable text.", error = false)
+        val title = titleOf(text)
+        val fetchedAt = now.toInstant().toEpochMilli()
+        val page = if (pages != null && chatId.isNotBlank()) {
+            pages.store(chatId, requested, normalizedFinal, title, text, fetchedAt, cut = false, bytes = -1L)
+        } else {
+            PageCache.Page(normalizedFinal, title, fetchedAt, fetchedAt, cut = false, text = text, bytes = -1L)
+        }
+        return ToolRun(render(page, contextTokens, now, fragment), error = false)
     }
 
     fun openPage(
@@ -1003,6 +1380,201 @@ internal object WebTools {
         return "$blocks\n\n---\n\n$SEARCH_HINT"
     }
 
+    fun format(
+        hits: List<SearchHit>,
+        query: String,
+        offset: Int,
+        totalKnown: Int?,
+        hasMore: Boolean,
+    ): String {
+        val base = format(hits)
+        if (!hasMore) return base
+        val nextOffset = offset + hits.size
+        val range = if (totalKnown != null) {
+            "Showing results ${offset + 1}-$nextOffset of $totalKnown."
+        } else {
+            "Showing results ${offset + 1}-$nextOffset."
+        }
+        return "$base\n$range For more results, call web_search with {\"query\": ${JSONObject.quote(query)}, \"offset\": $nextOffset}."
+    }
+
+    fun buildSearchUrl(
+        config: WebSearchConfig,
+        query: String,
+        count: Int,
+        offset: Int,
+    ): String {
+        val encodedQuery = URLEncoder.encode(query, Charsets.UTF_8.name())
+        val safeCount = count.coerceAtLeast(1)
+        val page = (offset / safeCount) + 1
+        return when (config.engine) {
+            WebSearchEngine.DUCKDUCKGO -> "$SEARCH_URL?q=$encodedQuery"
+            WebSearchEngine.WIKIPEDIA ->
+                "$WIKIPEDIA_API_URL?action=query&list=search&format=json&utf8=1" +
+                    "&srsearch=$encodedQuery&srlimit=$safeCount&sroffset=$offset"
+            WebSearchEngine.CUSTOM -> {
+                val template = config.customUrl.trim()
+                val hasQueryPlaceholder = template.contains("{query}")
+                var resolved = template
+                    .replace("{query}", encodedQuery)
+                    .replace("{count}", safeCount.toString())
+                    .replace("{offset}", offset.toString())
+                    .replace("{page}", page.toString())
+                if (!hasQueryPlaceholder) {
+                    val separator = if (resolved.contains("?")) "&" else "?"
+                    resolved = "$resolved${separator}q=$encodedQuery"
+                }
+                resolved
+            }
+        }
+    }
+
+    fun buildSearchHeaders(config: WebSearchConfig): Map<String, String> {
+        if (config.engine == WebSearchEngine.WIKIPEDIA) {
+            return mapOf(
+                "User-Agent" to WIKIPEDIA_USER_AGENT,
+                "Accept" to "application/json",
+            )
+        }
+        if (config.engine != WebSearchEngine.CUSTOM || config.customHeaders.isEmpty()) {
+            return NAVIGATION_HEADERS
+        }
+        val merged = LinkedHashMap<String, String>(NAVIGATION_HEADERS.size + config.customHeaders.size)
+        val lowerToKey = HashMap<String, String>(NAVIGATION_HEADERS.size + config.customHeaders.size)
+        for ((k, v) in NAVIGATION_HEADERS) {
+            merged[k] = v
+            lowerToKey[k.lowercase()] = k
+        }
+        for ((rawKey, rawVal) in config.customHeaders) {
+            val key = rawKey.trim()
+            if (!HEADER_NAME.matches(key) || key.length > 80) continue
+            if (rawVal.length > 500 || rawVal.contains('\n') || rawVal.contains('\r')) continue
+            val lower = key.lowercase()
+            if (lower in DROPPED_HEADERS) continue
+            lowerToKey.remove(lower)?.let { merged.remove(it) }
+            merged[key] = rawVal
+            lowerToKey[lower] = key
+        }
+        return merged
+    }
+
+    private fun parseEngineResults(
+        engine: WebSearchEngine,
+        contentType: String,
+        body: String,
+        maxResults: Int,
+    ): List<SearchHit> = when (engine) {
+        WebSearchEngine.DUCKDUCKGO -> parseResults(body, maxResults)
+        WebSearchEngine.WIKIPEDIA -> parseWikipediaResults(body, maxResults)
+        WebSearchEngine.CUSTOM -> parseCustomResults(contentType, body, maxResults)
+    }
+
+    fun parseWikipediaResults(json: String, maxResults: Int = MAX_RESULTS): List<SearchHit> {
+        if (json.isBlank()) return emptyList()
+        val array = runCatching { JSONObject(json) }
+            .getOrNull()
+            ?.optJSONObject("query")
+            ?.optJSONArray("search")
+            ?: return emptyList()
+        val hits = ArrayList<SearchHit>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val title = obj.optString("title").replace(Regex("""\s+"""), " ").trim()
+            if (title.isEmpty()) continue
+            val encodedTitle = URLEncoder.encode(title.replace(' ', '_'), Charsets.UTF_8.name())
+                .replace("+", "%20")
+                .replace("%2F", "/")
+            val url = "https://en.wikipedia.org/wiki/$encodedTitle"
+            val snippet = clip(cleanInline(obj.optString("snippet")), SNIPPET_CAP)
+            hits.add(SearchHit(clip(title, 160), snippet, url))
+            if (hits.size >= maxResults) break
+        }
+        return hits
+    }
+
+    fun parseCustomResults(
+        contentType: String,
+        body: String,
+        maxResults: Int = MAX_RESULTS,
+    ): List<SearchHit> {
+        val trimmed = body.trimStart()
+        val looksJson = contentType.contains("json", ignoreCase = true) ||
+            trimmed.startsWith("{") ||
+            trimmed.startsWith("[")
+        if (looksJson) {
+            val jsonHits = parseJsonSearchResults(trimmed, maxResults)
+            if (jsonHits.isNotEmpty() || contentType.contains("json", ignoreCase = true)) {
+                return jsonHits
+            }
+        }
+        val doc = Jsoup.parse(body)
+        val searx = ArrayList<SearchHit>()
+        for (item in doc.select("article.result")) {
+            val anchor = item.selectFirst("h3 a, h4 a, a.url_header, a[href]") ?: continue
+            val url = httpSearchUrl(anchor.attr("href")) ?: continue
+            val title = anchor.text().replace(Regex("""\s+"""), " ").trim()
+            if (title.isEmpty()) continue
+            val snippet = item.selectFirst("p.content, .content, p")?.text()
+                ?.replace(Regex("""\s+"""), " ")?.trim().orEmpty()
+            searx.add(SearchHit(clip(title, 160), clip(snippet, SNIPPET_CAP), url))
+            if (searx.size >= maxResults) return searx
+        }
+        if (searx.isNotEmpty()) return searx
+
+        val ddg = parseResults(body, maxResults)
+        if (ddg.isNotEmpty()) return ddg
+
+        val fallback = ArrayList<SearchHit>()
+        val seen = HashSet<String>()
+        for (anchor in doc.select("a[href]")) {
+            val url = httpSearchUrl(anchor.attr("href")) ?: continue
+            val title = anchor.text().replace(Regex("""\s+"""), " ").trim()
+            if (title.isEmpty() || !seen.add(url)) continue
+            fallback.add(SearchHit(clip(title, 160), "", url))
+            if (fallback.size >= maxResults) break
+        }
+        return fallback
+    }
+
+    private fun parseJsonSearchResults(raw: String, maxResults: Int): List<SearchHit> {
+        val array = if (raw.startsWith("[")) {
+            runCatching { org.json.JSONArray(raw) }.getOrNull()
+        } else {
+            val root = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyList()
+            root.optJSONArray("results")
+                ?: root.optJSONObject("web")?.optJSONArray("results")
+                ?: root.optJSONArray("organic")
+                ?: root.optJSONArray("items")
+        } ?: return emptyList()
+
+        val hits = ArrayList<SearchHit>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val url = listOf("url", "link", "href")
+                .firstNotNullOfOrNull { key -> obj.optString(key).trim().ifEmpty { null } }
+                ?.let { httpSearchUrl(it) }
+                ?: continue
+            val title = listOf("title", "name")
+                .firstNotNullOfOrNull { key -> obj.optString(key).trim().ifEmpty { null } }
+                ?.replace(Regex("""\s+"""), " ")
+                ?: url
+            val snippet = listOf("snippet", "content", "description")
+                .firstNotNullOfOrNull { key -> obj.optString(key).trim().ifEmpty { null } }
+                ?.replace(Regex("""\s+"""), " ")
+                .orEmpty()
+            hits.add(SearchHit(clip(title, 160), clip(snippet, SNIPPET_CAP), url))
+            if (hits.size >= maxResults) break
+        }
+        return hits
+    }
+
+    private fun httpSearchUrl(raw: String): String? {
+        val trimmed = raw.trim()
+        val lower = trimmed.lowercase()
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return null
+        return trimmed
+    }
+
     private fun clip(text: String, cap: Int): String =
         if (text.length <= cap) text else text.take(cap).trimEnd() + "…"
 
@@ -1145,10 +1717,21 @@ internal object WebTools {
         val fetched = second ?: primary
         val finalUrl = PageCache.normalize(fetched.url.ifBlank { requested })
         if (fetched.status == 401 || fetched.status == 403 || fetched.status == 429) {
-            val meta = if (isHtml(fetched.contentType, fetched.body)) PageText.meta(fetched.body, finalUrl) else PageMeta()
+            val htmlPage = isHtml(fetched.contentType, fetched.body)
+            val meta = if (htmlPage) PageText.meta(fetched.body, finalUrl) else PageMeta()
             val detail = "The site refused this page (HTTP ${fetched.status}). Do not open this address again. " +
                 searchHint(finalUrl)
-            return FetchedPage.Stop(ToolRun(refusal("blocked", detail, meta), error = false))
+            val hasChallenge = (fetched.status == 403 || fetched.status == 429) &&
+                htmlPage &&
+                PageText.isChallengeHtml(fetched.body)
+            return FetchedPage.Stop(
+                ToolRun(
+                    refusal("blocked", detail, meta),
+                    error = false,
+                    challengeUrl = if (hasChallenge) finalUrl else "",
+                    challengeReason = if (hasChallenge) "This site showed a CAPTCHA or bot check." else "",
+                ),
+            )
         }
         if (fetched.status !in 200..299) {
             return FetchedPage.Stop(ToolRun("The page failed (HTTP ${fetched.status}).", error = true))
@@ -1168,7 +1751,14 @@ internal object WebTools {
                 PageKind.SHELL -> return FetchedPage.Stop(ToolRun(refusal("requires_js", shellDetail(finalUrl), read.meta), error = false))
                 PageKind.CHALLENGE -> {
                     val detail = "The site returned a bot check. Do not open this address again. " + searchHint(finalUrl)
-                    return FetchedPage.Stop(ToolRun(refusal("blocked", detail, read.meta), error = false))
+                    return FetchedPage.Stop(
+                        ToolRun(
+                            refusal("blocked", detail, read.meta),
+                            error = false,
+                            challengeUrl = finalUrl,
+                            challengeReason = "This site showed a CAPTCHA or bot check.",
+                        ),
+                    )
                 }
                 PageKind.PAYWALL -> {
                     val detail = "This page is behind a paywall. Do not open this address again. " + searchHint(finalUrl)

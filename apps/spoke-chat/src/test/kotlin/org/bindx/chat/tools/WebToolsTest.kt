@@ -1233,6 +1233,263 @@ class WebToolsTest {
         assertTrue(blocked.text.contains("status: blocked"))
     }
 
+    @Test
+    fun searchSupportsConfiguredCountAndCachedPagination() {
+        val html = (1..7).joinToString("\n") { i ->
+            """
+            <a class="result__a" href="https://example.com/$i">Result $i</a>
+            <a class="result__snippet">Snippet $i</a>
+            """.trimIndent()
+        }
+        val hop = ScriptHop { WebHopResult(status = 200, contentType = "text/html", body = html) }
+        val cache = WebSearchCache()
+        val config = WebSearchConfig(engine = WebSearchEngine.DUCKDUCKGO, maxResults = 3)
+
+        val first = WebTools.search("""{"query":"tides"}""", hop, cancelled = { false }, config = config, cache = cache)
+        assertFalse(first.error)
+        assertTrue(first.text.contains("Title: Result 1"))
+        assertTrue(first.text.contains("Title: Result 3"))
+        assertFalse(first.text.contains("Title: Result 4"))
+        assertTrue(first.text.contains("Showing results 1-3 of 7."))
+        assertTrue(first.text.contains("\"offset\": 3"))
+        assertEquals(1, hop.calls.size)
+
+        val second = WebTools.search(
+            """{"query":"tides","offset":3,"count":3}""",
+            hop,
+            cancelled = { false },
+            config = config,
+            cache = cache,
+        )
+        assertFalse(second.error)
+        assertTrue(second.text.contains("Title: Result 4"))
+        assertTrue(second.text.contains("Title: Result 6"))
+        assertTrue(second.text.contains("Showing results 4-6 of 7."))
+        assertTrue(second.text.contains("\"offset\": 6"))
+        assertEquals(1, hop.calls.size)
+
+        val third = WebTools.search(
+            """{"query":"tides","offset":6}""",
+            hop,
+            cancelled = { false },
+            config = config,
+            cache = cache,
+        )
+        assertFalse(third.error)
+        assertTrue(third.text.contains("Title: Result 7"))
+        assertFalse(third.text.contains("For more results"))
+
+        val pastEnd = WebTools.search(
+            """{"query":"tides","offset":7}""",
+            hop,
+            cancelled = { false },
+            config = config,
+            cache = cache,
+        )
+        assertFalse(pastEnd.error)
+        assertEquals("No more results for this query.", pastEnd.text)
+    }
+
+    @Test
+    fun searchSupportsWikipediaApiWithPagination() {
+        val wikiJson = """
+            {
+              "query": {
+                "search": [
+                  {"title": "Kotlin (programming language)", "snippet": "<span class=\"searchmatch\">Kotlin</span> is a cross-platform language."},
+                  {"title": "JetBrains", "snippet": "Creator of <span class=\"searchmatch\">Kotlin</span> &amp; IDEs."}
+                ]
+              }
+            }
+        """.trimIndent()
+        val wikiHop = ScriptHop { WebHopResult(status = 200, contentType = "application/json", body = wikiJson) }
+        val wikiConfig = WebSearchConfig(engine = WebSearchEngine.WIKIPEDIA, maxResults = 2)
+        val res = WebTools.search("""{"query":"kotlin","offset":2}""", wikiHop, cancelled = { false }, config = wikiConfig)
+        assertFalse(res.error)
+        assertTrue(res.text.contains("Title: Kotlin (programming language)"))
+        assertTrue(res.text.contains("URL: https://en.wikipedia.org/wiki/Kotlin_%28programming_language%29"))
+        assertTrue(res.text.contains("Snippet: Kotlin is a cross-platform language."))
+        assertTrue(res.text.contains("Snippet: Creator of Kotlin & IDEs."))
+        assertTrue(res.text.contains("\"offset\": 4"))
+
+        val call = wikiHop.calls.single()
+        assertEquals(
+            "https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&utf8=1&srsearch=kotlin&srlimit=2&sroffset=2",
+            call.url,
+        )
+        assertEquals("application/json", call.headers["Accept"])
+        assertEquals(WebTools.WIKIPEDIA_USER_AGENT, call.headers["User-Agent"])
+    }
+
+    @Test
+    fun searchSupportsCustomEngineHeadersAndJsonResults() {
+        val jsonBody = """
+            {"results":[
+              {"title":"SearX One","url":"https://searx.example/1","content":"SearX snippet"},
+              {"title":"SearX Two","url":"https://searx.example/2","content":"Second snippet"}
+            ]}
+        """.trimIndent()
+        val hop = ScriptHop { WebHopResult(status = 200, contentType = "application/json", body = jsonBody) }
+        val config = WebSearchConfig(
+            engine = WebSearchEngine.CUSTOM,
+            maxResults = 2,
+            customUrl = "https://search.example/search?q={query}&format=json&pageno={page}&count={count}",
+            customHeaders = mapOf("Authorization" to "Bearer secret-token", "X-Custom" to "val"),
+        )
+        val ran = WebTools.search("""{"query":"local llm","offset":2}""", hop, cancelled = { false }, config = config)
+        assertFalse(ran.error)
+        assertTrue(ran.text.contains("Title: SearX One"))
+        assertTrue(ran.text.contains("Snippet: SearX snippet"))
+        val call = hop.calls.single()
+        assertEquals("https://search.example/search?q=local+llm&format=json&pageno=2&count=2", call.url)
+        assertEquals("Bearer secret-token", call.headers["Authorization"])
+        assertEquals("val", call.headers["X-Custom"])
+
+        assertFalse(config.toString().contains("secret-token"))
+
+        val missing = WebTools.search(
+            """{"query":"test"}""",
+            hop,
+            cancelled = { false },
+            config = WebSearchConfig(engine = WebSearchEngine.CUSTOM, customUrl = ""),
+        )
+        assertTrue(missing.error)
+    }
+
+    @Test
+    fun searchRejectsBadOffsetOrCount() {
+        val hop = ScriptHop { WebHopResult(status = 200, contentType = "text/html", body = "") }
+        val negOffset = WebTools.search("""{"query":"test","offset":-1}""", hop, cancelled = { false })
+        assertTrue(negOffset.error)
+        val zeroCount = WebTools.search("""{"query":"test","count":0}""", hop, cancelled = { false })
+        assertTrue(zeroCount.error)
+    }
+
+    @Test
+    fun exchangeRetries429WithExponentialBackoffAndHonorsRetryAfter() {
+        var attempt = 0
+        val sleeps = ArrayList<Long>()
+        val hop = ScriptHop {
+            attempt++
+            if (attempt <= 2) {
+                WebHopResult(status = 429, contentType = "text/plain", body = "slow down")
+            } else {
+                WebHopResult(status = 200, contentType = "text/plain", body = "ok")
+            }
+        }
+        val fetched = WebExchange.execute(
+            WebCall(method = "GET", url = "https://example.com/rate"),
+            hop,
+            sleep = { ms, _ -> sleeps.add(ms) },
+        )
+        assertEquals(200, fetched.status)
+        assertEquals("ok", fetched.body)
+        assertEquals(listOf(1_000L, 2_000L), sleeps)
+
+        val retryAfterSleeps = ArrayList<Long>()
+        var headerAttempt = 0
+        val now = 1_700_000_000_000L
+        val dateHeader = ZonedDateTime.ofInstant(
+            java.time.Instant.ofEpochMilli(now + 4_000L),
+            ZoneId.of("GMT"),
+        ).format(java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+        val headerHop = ScriptHop {
+            headerAttempt++
+            when (headerAttempt) {
+                1 -> WebHopResult(status = 429, retryAfter = "3")
+                2 -> WebHopResult(status = 429, retryAfter = dateHeader)
+                else -> WebHopResult(status = 200, body = "done")
+            }
+        }
+        val withHeader = WebExchange.execute(
+            WebCall(method = "GET", url = "https://example.com/rate2"),
+            headerHop,
+            sleep = { ms, _ -> retryAfterSleeps.add(ms) },
+            nowMs = { now },
+        )
+        assertEquals(200, withHeader.status)
+        assertEquals(listOf(3_000L, 4_000L), retryAfterSleeps)
+
+        val tooLongHop = ScriptHop { WebHopResult(status = 429, retryAfter = "60") }
+        val tooLongSleeps = ArrayList<Long>()
+        val skipped = WebExchange.execute(
+            WebCall(method = "GET", url = "https://example.com/long"),
+            tooLongHop,
+            sleep = { ms, _ -> tooLongSleeps.add(ms) },
+        )
+        assertEquals(429, skipped.status)
+        assertEquals(1, tooLongHop.calls.size)
+        assertTrue(tooLongSleeps.isEmpty())
+
+        val always429 = ScriptHop { WebHopResult(status = 429) }
+        val exhaustedSleeps = ArrayList<Long>()
+        val exhausted = WebExchange.execute(
+            WebCall(method = "GET", url = "https://example.com/exhausted"),
+            always429,
+            sleep = { ms, _ -> exhaustedSleeps.add(ms) },
+        )
+        assertEquals(429, exhausted.status)
+        assertEquals(WebExchange.MAX_RATE_LIMIT_RETRIES + 1, always429.calls.size)
+        assertEquals(listOf(1_000L, 2_000L), exhaustedSleeps)
+    }
+
+    @Test
+    fun exchangeCancelsDuring429Sleep() {
+        var cancelled = false
+        val hop = ScriptHop { WebHopResult(status = 429, retryAfter = "2") }
+        var threw = false
+        try {
+            WebExchange.execute(
+                WebCall(method = "GET", url = "https://example.com/cancel", cancelled = { cancelled }),
+                hop,
+                sleep = { _, isCancelled ->
+                    cancelled = true
+                    if (isCancelled()) throw CancellationException()
+                },
+            )
+        } catch (_: CancellationException) {
+            threw = true
+        }
+        assertTrue(threw)
+    }
+
+    @Test
+    fun challengeDetectionAndTakeoverResumeWorkForOpenPageAndSearch() {
+        val challengeHtml = "<html><head><title>Just a moment...</title></head><body><div class=\"cf-turnstile\"></div></body></html>"
+        val challengeHop = ScriptHop { WebHopResult(status = 200, contentType = "text/html", body = challengeHtml) }
+        val blockedPage = WebTools.openPage("https://example.com/article", challengeHop, cancelled = { false })
+        assertTrue(blockedPage.text.contains("status: blocked"))
+        assertEquals("https://example.com/article", blockedPage.challengeUrl)
+
+        val root = Files.createTempDirectory("spoke-takeover").toFile()
+        val pages = PageCache(root)
+        val solvedHtml = "<html><head><title>Solved</title></head><body><main><h1>Article</h1><p>${"Clean article content. ".repeat(15)}</p></main></body></html>"
+        val resumedPage = WebTools.openPageFromHtml(
+            requestedUrl = "https://example.com/article",
+            finalUrl = "https://example.com/article",
+            html = solvedHtml,
+            pages = pages,
+            chatId = "chat-takeover",
+        )
+        assertFalse(resumedPage.error)
+        assertTrue(resumedPage.text.contains("Clean article content."))
+
+        val ddgBlockedHop = ScriptHop {
+            WebHopResult(status = 202, contentType = "text/html", body = "<html><body>Unfortunately, bots use DuckDuckGo too.</body></html>")
+        }
+        val blockedSearch = WebTools.search("""{"query":"tides"}""", ddgBlockedHop, cancelled = { false })
+        assertTrue(blockedSearch.error)
+        assertTrue(blockedSearch.challengeUrl.startsWith("https://html.duckduckgo.com/html/?q=tides"))
+
+        val solvedSearchHtml = """
+            <a class="result__a" href="https://example.com/tide">Tide Table</a>
+            <a class="result__snippet">High tide at noon.</a>
+        """.trimIndent()
+        val resumedSearch = WebTools.searchFromHtml("""{"query":"tides"}""", solvedSearchHtml)
+        assertFalse(resumedSearch.error)
+        assertTrue(resumedSearch.text.contains("Title: Tide Table"))
+    }
+
     private class ChunkStream(private val data: ByteArray, private val chunk: Int) : InputStream() {
         private var at = 0
         override fun read(): Int = if (at >= data.size) -1 else data[at++].toInt() and 0xFF

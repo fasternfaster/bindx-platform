@@ -57,7 +57,7 @@ import org.bindx.runtime.common.stats.TurnPhases
 import org.bindx.runtime.common.ui.markdown.SearchHighlight
 import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun ChatMessageItem(
     item: DisplayMessage,
@@ -69,6 +69,8 @@ fun ChatMessageItem(
     onRequestModality: (String) -> Unit,
     onAdjustMaxTokens: (() -> Unit)? = null,
     onDisableThinking: (() -> Unit)? = null,
+    onDismissThinkingWarning: (() -> Unit)? = null,
+    onSuppressThinkingWarning: (() -> Unit)? = null,
     onUndoMemory: (String) -> Unit = {},
     memoryUndoTick: Int = 0,
     showMetrics: Boolean = false,
@@ -685,7 +687,7 @@ fun ChatMessageItem(
                     }
 
                     // If the template claimed thinking support and thinking was enabled, yet the model emitted no reasoning,
-                    // surface a hint with a deep link to disable thinking in Hub Model Tuning.
+                    // surface a hint with a deep link to disable thinking in Hub Model Tuning, plus dismiss/suppress actions.
                     if (!node.isGenerating && !node.isError && node.thinkingExpectedButEmpty) {
                         DisableSelection {
                             Column(modifier = Modifier.padding(top = 4.dp, start = 2.dp)) {
@@ -695,17 +697,49 @@ fun ChatMessageItem(
                                     color = Color(0xFFFFB74D),
                                     fontWeight = FontWeight.Medium,
                                 )
-                                if (onDisableThinking != null) {
-                                    TextButton(
-                                        onClick = onDisableThinking,
-                                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                                if (onDisableThinking != null || onDismissThinkingWarning != null || onSuppressThinkingWarning != null) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
-                                        Text(
-                                            text = "Disable in Tuning",
-                                            fontSize = 11.sp,
-                                            color = Color(0xFF80D8FF),
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
+                                        if (onDisableThinking != null) {
+                                            TextButton(
+                                                onClick = onDisableThinking,
+                                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                                            ) {
+                                                Text(
+                                                    text = "Disable in Tuning",
+                                                    fontSize = 11.sp,
+                                                    color = Color(0xFF80D8FF),
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            }
+                                        }
+                                        if (onDismissThinkingWarning != null) {
+                                            TextButton(
+                                                onClick = onDismissThinkingWarning,
+                                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                                            ) {
+                                                Text(
+                                                    text = "Dismiss",
+                                                    fontSize = 11.sp,
+                                                    color = Color(0xFFB0BEC5),
+                                                    fontWeight = FontWeight.Medium,
+                                                )
+                                            }
+                                        }
+                                        if (onSuppressThinkingWarning != null) {
+                                            TextButton(
+                                                onClick = onSuppressThinkingWarning,
+                                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                                            ) {
+                                                Text(
+                                                    text = "Don't warn again",
+                                                    fontSize = 11.sp,
+                                                    color = Color(0xFFB0BEC5),
+                                                    fontWeight = FontWeight.Medium,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

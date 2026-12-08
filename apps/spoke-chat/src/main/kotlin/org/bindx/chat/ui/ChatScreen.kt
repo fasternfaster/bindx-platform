@@ -376,6 +376,8 @@ fun ChatScreen(
                         Column(modifier = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
                             val pendingApproval = viewModel.pendingApproval
                             val pendingAsk = viewModel.pendingAsk
+                            val pendingWebChallenge = viewModel.pendingWebChallenge
+                            var showingChallengeTakeover by remember(pendingWebChallenge) { mutableStateOf(false) }
                             if (pendingApproval != null) {
                                 ToolApprovalCard(
                                     prompt = pendingApproval,
@@ -388,6 +390,25 @@ fun ChatScreen(
                                     prompt = pendingAsk,
                                     onChoose = { viewModel.chooseAsk(it) },
                                 )
+                            } else if (pendingWebChallenge != null) {
+                                WebChallengeCard(
+                                    prompt = pendingWebChallenge,
+                                    onTakeOver = { showingChallengeTakeover = true },
+                                    onSkip = { viewModel.cancelWebChallenge() },
+                                )
+                                if (showingChallengeTakeover) {
+                                    WebChallengeTakeoverDialog(
+                                        prompt = pendingWebChallenge,
+                                        onComplete = { finalUrl, html ->
+                                            showingChallengeTakeover = false
+                                            viewModel.completeWebChallenge(finalUrl, html)
+                                        },
+                                        onCancel = {
+                                            showingChallengeTakeover = false
+                                            viewModel.cancelWebChallenge()
+                                        },
+                                    )
+                                }
                             }
                             val showComposer = viewModel.isHubInstalled &&
                                 (viewModel.isLoadingModels || viewModel.availableModels.isNotEmpty())
@@ -719,6 +740,17 @@ fun ChatScreen(
                                                                 context,
                                                                 model.id,
                                                                 BindXClient.TUNE_FOCUS_THINKING,
+                                                            )
+                                                        }
+                                                    },
+                                                    onDismissThinkingWarning = {
+                                                        viewModel.dismissThinkingWarning(msg.node.id)
+                                                    },
+                                                    onSuppressThinkingWarning = viewModel.selectedTextModel?.let { model ->
+                                                        {
+                                                            viewModel.suppressThinkingWarningForModel(
+                                                                msg.node.id,
+                                                                model.id,
                                                             )
                                                         }
                                                     },
