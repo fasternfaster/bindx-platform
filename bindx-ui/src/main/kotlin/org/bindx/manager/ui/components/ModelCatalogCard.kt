@@ -121,11 +121,27 @@ fun ModelCatalogCard(
     var showQuantDialog by remember { mutableStateOf(false) }
     var showManifest by remember { mutableStateOf(false) }
     var showOptional by remember { mutableStateOf(false) }
+    // Resolve HF Repo identifier for downloads & likes
+    val repoId = remember(model.hfRepo, model.downloadUrl) {
+        if (model.hfRepo.isNotBlank()) {
+            model.hfRepo
+        } else if (model.downloadUrl.contains("huggingface.co/")) {
+            model.downloadUrl.substringAfter("huggingface.co/").substringBefore("/resolve").substringBefore("/blob").trimEnd('/')
+        } else {
+            ""
+        }
+    }
+    val hasDownloadFiles = selectedVariant.downloadUrl.isNotBlank() ||
+        selectedVariant.packageFiles.isNotEmpty() ||
+        model.downloadUrl.isNotBlank() ||
+        model.packageFiles.isNotEmpty()
+    val canSelectManually = !hasDownloadFiles && repoId.isNotBlank()
+    val canDownload = isCompatible && (hasDownloadFiles || canSelectManually)
     fun beginPackageDownload() {
         when {
             model.optionalFiles.isNotEmpty() -> showOptional = true
-            model.confirmDownload -> showManifest = true
-            else -> onDownload(selectedVariant)
+            model.confirmDownload || canSelectManually -> if (repoId.isNotBlank()) showManifest = true
+            hasDownloadFiles -> onDownload(selectedVariant)
         }
     }
     var showRamEstimator by remember { mutableStateOf(false) }
@@ -181,16 +197,7 @@ fun ModelCatalogCard(
         )
     }
 
-    // Resolve HF Repo identifier for downloads & likes
-    val repoId = remember(model.hfRepo, model.downloadUrl) {
-        if (model.hfRepo.isNotBlank()) {
-            model.hfRepo
-        } else if (model.downloadUrl.contains("huggingface.co/")) {
-            model.downloadUrl.substringAfter("huggingface.co/").substringBefore("/resolve").substringBefore("/blob").trimEnd('/')
-        } else {
-            ""
-        }
-    }
+    // HF details & availability state
 
     var hfDetails by remember { mutableStateOf<HuggingFaceRepoDetails?>(null) }
     var isRemoteAvailable by remember { mutableStateOf(true) }
@@ -315,7 +322,9 @@ fun ModelCatalogCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    CommonFormatBadge(formatLabel = formatLabel)
+                    if (formatLabel.isNotBlank()) {
+                        CommonFormatBadge(formatLabel = formatLabel)
+                    }
 
                     if (displaySize.isNotBlank()) {
                         Text(
@@ -551,13 +560,17 @@ fun ModelCatalogCard(
                     } else {
                         IconButton(
                             onClick = { beginPackageDownload() },
-                            enabled = isCompatible,
+                            enabled = canDownload,
                             modifier = Modifier.size(26.dp),
                         ) {
                             Icon(
-                                if (isFolderSelected) Icons.Default.Download else Icons.Default.Folder,
-                                contentDescription = if (isFolderSelected) "Download" else "Set folder",
-                                tint = if (isCompatible) model.taskColor else Color(0xFF757575),
+                                if (isFolderSelected || canSelectManually) Icons.Default.Download else Icons.Default.Folder,
+                                contentDescription = when {
+                                    canSelectManually -> "Select files"
+                                    isFolderSelected -> "Download"
+                                    else -> "Set folder"
+                                },
+                                tint = if (canDownload) model.taskColor else Color(0xFF757575),
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -585,7 +598,7 @@ fun ModelCatalogCard(
         )
     }
 
-    if (showManifest && model.confirmDownload) {
+    if (showManifest && (model.confirmDownload || canSelectManually) && repoId.isNotBlank()) {
         DownloadManifestDialog(
             modelName = model.name,
             repoId = repoId,

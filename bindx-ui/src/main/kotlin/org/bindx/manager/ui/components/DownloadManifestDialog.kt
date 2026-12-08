@@ -55,6 +55,7 @@ fun DownloadManifestDialog(
     var rows by remember(variant.downloadUrl, variant.quant) { mutableStateOf(HubSearch.initialManifest(variant)) }
     var loading by remember(repoId, variant.downloadUrl) { mutableStateOf(repoId.isNotBlank()) }
     var confident by remember(variant.downloadUrl, variant.quant) { mutableStateOf(true) }
+    val manualMode = variant.downloadUrl.isBlank() && variant.packageFiles.isEmpty()
 
     LaunchedEffect(repoId, variant.downloadUrl, variant.quant) {
         if (repoId.isBlank()) {
@@ -158,7 +159,11 @@ fun DownloadManifestDialog(
                     )
                 }
                 Text(
-                    "These are the files for ${variant.quant}. Uncheck a file to leave it out, or check another file from the repository.",
+                    if (manualMode) {
+                        "No model package was detected automatically. Select the files you want to download from this repository."
+                    } else {
+                        "These are the files for ${variant.quant}. Uncheck a file to leave it out, or check another file from the repository."
+                    },
                     color = Color(0xFFB0BEC5),
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
@@ -180,6 +185,14 @@ fun DownloadManifestDialog(
                         .verticalScrollWithIndicator(rememberScrollState())
                         .padding(end = 8.dp),
                 ) {
+                    if (!loading && rows.isEmpty()) {
+                        Text(
+                            "No files found in this repository.",
+                            color = Color(0xFFAAAAAA),
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                    }
                     rows.forEach { row ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),

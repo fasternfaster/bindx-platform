@@ -914,6 +914,87 @@ class HubSearchTest {
         assertFalse(HubSearch.skipFilteredPage(rawCount = 25, fittedCount = 0, skipsUsed = 0, hasNext = false))
     }
 
+    @Test
+    fun repoWithOnlyUnrecognizedFilesIsExcludedWhenCompatibleAndBadgedWhenOff() {
+        val repo = "WaveCut/Inkling-2-Mini-UD-IQ4_XS-NInfer-v3"
+        val sizes = mapOf(
+            "Inkling-2-Mini-UD-IQ4_XS-ninfer-v3.ninfer" to 17_230_821_888L,
+            "Inkling-2-Mini-UD-IQ4_XS-ninfer-v3.ninfer.conversion.json" to 463_218L,
+            "README.md" to 17_691L,
+            "NOTICE" to 2_499L,
+        )
+        val model = CatalogModel(
+            id = "WaveCut-Inkling-2-Mini-UD-IQ4_XS-NInfer-v3",
+            name = "Inkling-2-Mini-UD-IQ4_XS-NInfer-v3",
+            modalityCode = "MULTIMODAL",
+            tier = "",
+            sizeText = "",
+            description = "",
+            hfRepo = repo,
+            variants = emptyList(),
+            confirmDownload = true,
+        )
+        assertNull(HubSearch.retainFitting(model, sizes, soc, twelveGig))
+        val kept = HubSearch.retainClassified(model, sizes, soc, twelveGig, includeExcluded = true) {
+            WeightClass(WeightKind.UNKNOWN)
+        }
+        assertNotNull(kept)
+        assertEquals(HubSearch.FILES_LABEL, kept!!.incompatibleLabel)
+        assertEquals(HubSearch.NO_MODEL_EXCLUSION, kept.incompatibleReason)
+    }
+
+    @Test
+    fun emptyVariantManifestDraftListsAllRepoFilesUncheckedAndAppliesManualPick() {
+        val repo = "WaveCut/Inkling-2-Mini-UD-IQ4_XS-NInfer-v3"
+        val model = CatalogModel(
+            id = "WaveCut-Inkling-2-Mini-UD-IQ4_XS-NInfer-v3",
+            name = "Inkling-2-Mini-UD-IQ4_XS-NInfer-v3",
+            modalityCode = "MULTIMODAL",
+            tier = "",
+            sizeText = "",
+            description = "",
+            hfRepo = repo,
+            variants = emptyList(),
+            confirmDownload = true,
+        )
+        val files = listOf(
+            RepoFile("Inkling-2-Mini-UD-IQ4_XS-ninfer-v3.ninfer", 17_230_821_888L),
+            RepoFile("README.md", 17_691L),
+            RepoFile("NOTICE", 2_499L),
+        )
+        val (rows, confident) = HubSearch.manifestDraft(model.activeVariant, files)
+        assertTrue(confident)
+        assertEquals(3, rows.size)
+        assertTrue(rows.none { it.checked })
+
+        val edited = rows.map { row ->
+            if (row.path.endsWith(".ninfer")) row.copy(checked = true) else row
+        }
+        val applied = HubSearch.applyManifest(model.activeVariant, repo, edited)
+        assertEquals(
+            "https://huggingface.co/$repo/resolve/main/Inkling-2-Mini-UD-IQ4_XS-ninfer-v3.ninfer",
+            applied.downloadUrl,
+        )
+        assertEquals(1, applied.packageFiles.size)
+        assertEquals(17_230_821_888L, applied.sizeBytes)
+        assertTrue(applied.sizeText.isNotBlank())
+    }
+
+    @Test
+    fun detectFormatReturnsBlankWhenNoFilesExist() {
+        val model = CatalogModel(
+            id = "empty",
+            name = "empty",
+            modalityCode = "TEXT_LLM",
+            tier = "",
+            sizeText = "",
+            description = "",
+            downloadUrl = "",
+            packageFiles = emptyList(),
+        )
+        assertEquals("", model.detectFormat())
+    }
+
     /** The header class these filename fixtures stand in for. The bound itself does not read the name. */
     private fun textUnlessSidecar(path: String): WeightKind = if (HubSearch.isSidecarGguf(path)) WeightKind.OTHER else WeightKind.TEXT_MODEL
 

@@ -562,7 +562,13 @@ internal object HubSearch {
         }
         val candidates = ramCandidates(model.hfRepo, sizes, deviceSoc)
         if (candidates.isEmpty()) {
-            return withSelection(model, markRecommended(model.variants, deviceSoc, ramBytes))
+            val selected = withSelection(model, markRecommended(model.variants, deviceSoc, ramBytes))
+            if (selected.variants.isNotEmpty()) return selected
+            if (!includeExcluded) return null
+            return selected.copy(
+                incompatibleLabel = FILES_LABEL,
+                incompatibleReason = NO_MODEL_EXCLUSION,
+            )
         }
         val walk = RamWalk(ramBytes)
         val reads = mutableListOf<Pair<Long, WeightClass>>()

@@ -149,12 +149,39 @@ fun ModelDetailsScreen(
     }
     val missingOptional = model.optionalFiles.any { it.path !in presentOptional }
     val showAddOptional = optionalFolderFound && isInstalled && missingOptional && !downloadActive
+    // Resolve HF Repo identifier
+    val repoId = remember(model.hfRepo, model.downloadUrl) {
+        if (model.hfRepo.isNotBlank()) {
+            model.hfRepo
+        } else if (model.downloadUrl.contains("huggingface.co/")) {
+            model.downloadUrl.substringAfter("huggingface.co/").substringBefore("/resolve").substringBefore("/blob").trimEnd('/')
+        } else {
+            ""
+        }
+    }
+    var treeSizes by remember(repoId) { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    LaunchedEffect(repoId) {
+        treeSizes = if (repoId.isBlank()) emptyMap() else HuggingFaceMarketplace.fetchFileSizes(repoId)
+    }
+    val filesList = remember(selectedVariant, model.packageFiles, treeSizes) {
+        val fromVariant = HubSearch.detailPackageFiles(selectedVariant)
+        val listed = if (selectedVariant.packageFiles.isEmpty() && model.packageFiles.isNotEmpty()) {
+            model.packageFiles
+        } else {
+            fromVariant
+        }
+        HubSearch.withFileSizes(listed, treeSizes).filter { it.isCompatibleWith() }
+    }
+    val hasDownloadFiles = filesList.isNotEmpty() ||
+        selectedVariant.downloadUrl.isNotBlank() ||
+        selectedVariant.packageFiles.isNotEmpty()
+    val canSelectManually = !hasDownloadFiles && repoId.isNotBlank()
     fun beginPackageDownload() {
         addingOptional = false
         when {
             model.optionalFiles.isNotEmpty() -> showOptional = true
-            model.confirmDownload -> showManifest = true
-            else -> onDownload(selectedVariant)
+            model.confirmDownload || canSelectManually -> if (repoId.isNotBlank()) showManifest = true
+            hasDownloadFiles -> onDownload(selectedVariant)
         }
     }
     var showRamEstimator by remember { mutableStateOf(false) }
@@ -211,16 +238,7 @@ fun ModelDetailsScreen(
         )
     }
 
-    // Resolve HF Repo identifier
-    val repoId = remember(model.hfRepo, model.downloadUrl) {
-        if (model.hfRepo.isNotBlank()) {
-            model.hfRepo
-        } else if (model.downloadUrl.contains("huggingface.co/")) {
-            model.downloadUrl.substringAfter("huggingface.co/").substringBefore("/resolve").substringBefore("/blob").trimEnd('/')
-        } else {
-            ""
-        }
-    }
+    // HF details & access state
 
     var hfDetails by remember(repoId) { mutableStateOf<HuggingFaceRepoDetails?>(null) }
     var isLoadingHf by remember { mutableStateOf(false) }
@@ -365,18 +383,26 @@ fun ModelDetailsScreen(
                         } else if (!downloadActive) {
                             Button(
                                 onClick = { beginPackageDownload() },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
+                                enabled = hasDownloadFiles || canSelectManually,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (canSelectManually) Color(0xFFFFB74D) else Color(0xFF00E676),
+                                    contentColor = Color.Black,
+                                ),
                                 shape = RoundedCornerShape(6.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             ) {
                                 Icon(
-                                    if (isFolderSelected) Icons.Default.Download else Icons.Default.Folder,
+                                    if (isFolderSelected || canSelectManually) Icons.Default.Download else Icons.Default.Folder,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    if (isFolderSelected) "Download" else "Set Folder",
+                                    when {
+                                        canSelectManually -> "Select Files"
+                                        isFolderSelected -> "Download"
+                                        else -> "Set Folder"
+                                    },
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
                                     maxLines = 1,
@@ -500,7 +526,9 @@ fun ModelDetailsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            CommonFormatBadge(formatLabel = formatLabel)
+                            if (formatLabel.isNotBlank()) {
+                                CommonFormatBadge(formatLabel = formatLabel)
+                            }
                             if (displaySize.isNotBlank()) {
                                 Text(text = "• $displaySize", fontSize = 11.sp, color = Color(0xFFAAAAAA))
                             }
@@ -692,20 +720,6 @@ fun ModelDetailsScreen(
             }
 
             // Collapsible Download Manifest Section
-            var treeSizes by remember(repoId) { mutableStateOf<Map<String, Long>>(emptyMap()) }
-            LaunchedEffect(repoId) {
-                treeSizes = if (repoId.isBlank()) emptyMap() else HuggingFaceMarketplace.fetchFileSizes(repoId)
-            }
-            val filesList = remember(selectedVariant, model.packageFiles, treeSizes) {
-                val fromVariant = HubSearch.detailPackageFiles(selectedVariant)
-                val listed = if (selectedVariant.packageFiles.isEmpty() && model.packageFiles.isNotEmpty()) {
-                    model.packageFiles
-                } else {
-                    fromVariant
-                }
-                HubSearch.withFileSizes(listed, treeSizes).filter { it.isCompatibleWith() }
-            }
-
             if (filesList.isNotEmpty()) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF202020)),
@@ -762,6 +776,38 @@ fun ModelDetailsScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            } else if (repoId.isNotBlank()) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF202020)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            "Download Package Manifest (0 files)",
+                            color = Color(0xFFFFB74D),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            "No compatible model files were detected automatically. You can pick files manually from the repository.",
+                            color = Color(0xFFB0BEC5),
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                        )
+                        OutlinedButton(
+                            onClick = { showManifest = true },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF80D8FF)),
+                            shape = RoundedCornerShape(6.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text("Select files manually", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -862,7 +908,7 @@ fun ModelDetailsScreen(
         )
     }
 
-    if (showManifest && model.confirmDownload) {
+    if (showManifest && (model.confirmDownload || canSelectManually) && repoId.isNotBlank()) {
         DownloadManifestDialog(
             modelName = model.name,
             repoId = repoId,

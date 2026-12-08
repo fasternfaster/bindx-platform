@@ -181,7 +181,11 @@ data class CatalogModel(
     }
 
     fun detectFormat(): String {
-        val cleanUrl = downloadUrl.lowercase().substringBefore('?').substringBefore('#')
+        val cleanUrl = downloadUrl.ifBlank { packageFiles.firstOrNull()?.downloadUrl.orEmpty() }
+            .lowercase()
+            .substringBefore('?')
+            .substringBefore('#')
+        if (cleanUrl.isBlank()) return ""
         return when {
             cleanUrl.endsWith(".gguf") -> "GGUF"
             cleanUrl.endsWith(".litertlm") || cleanUrl.endsWith(".tflite") -> "LiteRT"
@@ -189,7 +193,7 @@ data class CatalogModel(
             cleanUrl.endsWith(".safetensors") -> "Safetensors"
             cleanUrl.endsWith(".serialized.bin") -> "QNN"
             cleanUrl.endsWith(".bin") -> if (modalityCode.equals("STT", ignoreCase = true)) "GGML" else "BIN"
-            else -> cleanUrl.substringAfterLast('.', "").uppercase().ifBlank { "GGUF" }
+            else -> cleanUrl.substringAfterLast('.', "").uppercase()
         }
     }
 
