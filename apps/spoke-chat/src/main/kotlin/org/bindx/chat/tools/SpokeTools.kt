@@ -8,6 +8,7 @@ internal enum class SpokeToolId {
     CLOCK,
     CALCULATOR,
     SEARCH_CHAT,
+    SEARCH_ALL_CHATS,
     REMEMBER,
     RECALL_ALL,
     RECALL_ITEM,
@@ -16,6 +17,9 @@ internal enum class SpokeToolId {
     READ_CLIPBOARD,
     WRITE_CLIPBOARD,
     GET_LOCATION,
+    SEARCH_CONTACTS,
+    SEARCH_CALENDAR,
+    RECENT_PHOTO_METADATA,
     READ_DOCUMENT,
     SEARCH_DOCUMENT,
     WEB_SEARCH,
@@ -72,6 +76,7 @@ data class SpokeToolSettings(
     val clock: Boolean = true,
     val calculator: Boolean = true,
     val searchChat: Boolean = true,
+    val searchAllChats: Boolean = false,
     val remember: Boolean = false,
     val recallAll: Boolean = false,
     val recallItem: Boolean = false,
@@ -80,6 +85,9 @@ data class SpokeToolSettings(
     val readClipboard: Boolean = false,
     val writeClipboard: Boolean = false,
     val location: Boolean = false,
+    val searchContacts: Boolean = false,
+    val searchCalendar: Boolean = false,
+    val recentPhotoMetadata: Boolean = false,
     val documents: Boolean = false,
     val webAccess: Boolean = false,
     val workspaceAccess: Boolean = false,
@@ -193,6 +201,7 @@ internal object SpokeTools {
     const val KEY_CLOCK = "tools_clock"
     const val KEY_CALCULATOR = "tools_calculator"
     const val KEY_SEARCH_CHAT = "tools_search_chat"
+    const val KEY_SEARCH_ALL_CHATS = "tools_search_all_chats"
     const val KEY_REMEMBER = "tools_remember"
     const val KEY_RECALL_ALL = "tools_recall_all"
     const val KEY_RECALL_ITEM = "tools_recall_item"
@@ -201,6 +210,9 @@ internal object SpokeTools {
     const val KEY_READ_CLIPBOARD = "tools_read_clipboard"
     const val KEY_WRITE_CLIPBOARD = "tools_write_clipboard"
     const val KEY_LOCATION = "tools_location"
+    const val KEY_SEARCH_CONTACTS = "tools_search_contacts"
+    const val KEY_SEARCH_CALENDAR = "tools_search_calendar"
+    const val KEY_RECENT_PHOTO_METADATA = "tools_recent_photo_metadata"
     const val KEY_DOCUMENTS = "tools_documents"
     const val KEY_WEB_ACCESS = "tools_web_access"
     const val KEY_WORKSPACE_ACCESS = "tools_workspace_access"
@@ -296,6 +308,61 @@ internal object SpokeTools {
         leavesPhone = false,
         parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"Words to find in earlier turns of this chat."}},"required":["query"]}""",
         defaultEnabled = true,
+    )
+
+    val SEARCH_ALL_CHATS = SpokeTool(
+        id = SpokeToolId.SEARCH_ALL_CHATS,
+        title = "Search all chats",
+        functionName = "search_all_chats",
+        userDescription = "Searches titles and messages across all saved local conversations on this phone.",
+        modelDescription = "Searches across all saved local conversations by text.",
+        compactSignature = "search_all_chats(query, limit)",
+        touches = "Reads saved local conversation titles and messages on this phone (excluding images and URLs). Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"Words to find across saved chats."},"limit":{"type":"integer","description":"Maximum number of snippets to return (1-15, default 8)."}},"required":["query"]}""",
+        defaultEnabled = false,
+    )
+
+    val SEARCH_CONTACTS = SpokeTool(
+        id = SpokeToolId.SEARCH_CONTACTS,
+        title = "Search contacts",
+        functionName = "search_contacts",
+        userDescription = "Read-only search of local Contacts (names, phone numbers, emails). Asks before every read.",
+        modelDescription = "Read-only search of the user's local contacts by name, phone, or email.",
+        compactSignature = "search_contacts(query, limit)",
+        touches = "Reads Android Contacts on this phone after your confirmation on every call. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"Name, phone number, or email to look up."},"limit":{"type":"integer","description":"Maximum contacts to return (1-20, default 8)."}},"required":["query"]}""",
+        defaultEnabled = false,
+        approval = ApprovalPolicy.ALWAYS_ASK,
+    )
+
+    val SEARCH_CALENDAR = SpokeTool(
+        id = SpokeToolId.SEARCH_CALENDAR,
+        title = "Search calendar",
+        functionName = "search_calendar",
+        userDescription = "Read-only search of local Calendar events. Asks before every read.",
+        modelDescription = "Read-only query of local calendar events within a day range and optional keyword filter.",
+        compactSignature = "search_calendar(query, days_ahead, days_back, limit)",
+        touches = "Reads Android Calendar events on this phone after your confirmation on every call. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"Optional text filter on event title or location."},"days_ahead":{"type":"integer","description":"Days ahead from today to include (1-90, default 7)."},"days_back":{"type":"integer","description":"Days back from today to include (0-90, default 1)."},"limit":{"type":"integer","description":"Maximum events to return (1-25, default 10)."}}}""",
+        defaultEnabled = false,
+        approval = ApprovalPolicy.ALWAYS_ASK,
+    )
+
+    val RECENT_PHOTO_METADATA = SpokeTool(
+        id = SpokeToolId.RECENT_PHOTO_METADATA,
+        title = "Recent photo metadata",
+        functionName = "recent_photo_metadata",
+        userDescription = "Read-only lookup of recent photo metadata (timestamps, dimensions, album). Asks before every read.",
+        modelDescription = "Read-only lookup of recent photo metadata (filename, date taken, dimensions, album). Does not return raw images.",
+        compactSignature = "recent_photo_metadata(limit, album)",
+        touches = "Reads MediaStore image metadata on this phone after your confirmation on every call. Changes nothing.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"limit":{"type":"integer","description":"Maximum recent photos to list (1-25, default 10)."},"album":{"type":"string","description":"Optional album/bucket name filter."}}}""",
+        defaultEnabled = false,
+        approval = ApprovalPolicy.ALWAYS_ASK,
     )
 
     val REMEMBER = SpokeTool(
@@ -741,6 +808,7 @@ internal object SpokeTools {
         CLOCK,
         CALCULATOR,
         SEARCH_CHAT,
+        SEARCH_ALL_CHATS,
         REMEMBER,
         RECALL_ALL,
         RECALL_ITEM,
@@ -749,6 +817,9 @@ internal object SpokeTools {
         READ_CLIPBOARD,
         WRITE_CLIPBOARD,
         GET_LOCATION,
+        SEARCH_CONTACTS,
+        SEARCH_CALENDAR,
+        RECENT_PHOTO_METADATA,
         READ_DOCUMENT,
         SEARCH_DOCUMENT,
         GENERATE_IMAGE,
@@ -858,6 +929,7 @@ internal object SpokeTools {
         SpokeToolId.CLOCK -> KEY_CLOCK
         SpokeToolId.CALCULATOR -> KEY_CALCULATOR
         SpokeToolId.SEARCH_CHAT -> KEY_SEARCH_CHAT
+        SpokeToolId.SEARCH_ALL_CHATS -> KEY_SEARCH_ALL_CHATS
         SpokeToolId.REMEMBER -> KEY_REMEMBER
         SpokeToolId.RECALL_ALL -> KEY_RECALL_ALL
         SpokeToolId.RECALL_ITEM -> KEY_RECALL_ITEM
@@ -866,6 +938,9 @@ internal object SpokeTools {
         SpokeToolId.READ_CLIPBOARD -> KEY_READ_CLIPBOARD
         SpokeToolId.WRITE_CLIPBOARD -> KEY_WRITE_CLIPBOARD
         SpokeToolId.GET_LOCATION -> KEY_LOCATION
+        SpokeToolId.SEARCH_CONTACTS -> KEY_SEARCH_CONTACTS
+        SpokeToolId.SEARCH_CALENDAR -> KEY_SEARCH_CALENDAR
+        SpokeToolId.RECENT_PHOTO_METADATA -> KEY_RECENT_PHOTO_METADATA
         SpokeToolId.READ_DOCUMENT,
         SpokeToolId.SEARCH_DOCUMENT,
         -> KEY_DOCUMENTS
@@ -1024,6 +1099,7 @@ internal object SpokeTools {
         KEY_CLOCK -> settings.clock
         KEY_CALCULATOR -> settings.calculator
         KEY_SEARCH_CHAT -> settings.searchChat
+        KEY_SEARCH_ALL_CHATS -> settings.searchAllChats
         KEY_REMEMBER -> settings.remember
         KEY_RECALL_ALL -> settings.recallAll
         KEY_RECALL_ITEM -> settings.recallItem
@@ -1032,6 +1108,9 @@ internal object SpokeTools {
         KEY_READ_CLIPBOARD -> settings.readClipboard
         KEY_WRITE_CLIPBOARD -> settings.writeClipboard
         KEY_LOCATION -> settings.location
+        KEY_SEARCH_CONTACTS -> settings.searchContacts
+        KEY_SEARCH_CALENDAR -> settings.searchCalendar
+        KEY_RECENT_PHOTO_METADATA -> settings.recentPhotoMetadata
         KEY_DOCUMENTS -> settings.documents
         KEY_WEB_ACCESS -> settings.webAccess
         KEY_WORKSPACE_ACCESS -> settings.workspaceAccess
@@ -1293,6 +1372,7 @@ internal object SpokeTools {
         SpokeToolId.CLOCK -> settings.clock
         SpokeToolId.CALCULATOR -> settings.calculator
         SpokeToolId.SEARCH_CHAT -> settings.searchChat
+        SpokeToolId.SEARCH_ALL_CHATS -> settings.searchAllChats
         SpokeToolId.REMEMBER -> settings.remember
         SpokeToolId.RECALL_ALL -> settings.recallAll
         SpokeToolId.RECALL_ITEM -> settings.recallItem
@@ -1301,6 +1381,9 @@ internal object SpokeTools {
         SpokeToolId.READ_CLIPBOARD -> settings.readClipboard
         SpokeToolId.WRITE_CLIPBOARD -> settings.writeClipboard
         SpokeToolId.GET_LOCATION -> settings.location
+        SpokeToolId.SEARCH_CONTACTS -> settings.searchContacts
+        SpokeToolId.SEARCH_CALENDAR -> settings.searchCalendar
+        SpokeToolId.RECENT_PHOTO_METADATA -> settings.recentPhotoMetadata
         SpokeToolId.READ_DOCUMENT -> settings.documents
         SpokeToolId.SEARCH_DOCUMENT -> settings.documents
         SpokeToolId.WEB_SEARCH -> settings.webSearch
@@ -1331,6 +1414,7 @@ internal object SpokeTools {
         SpokeToolId.CLOCK -> settings.clock
         SpokeToolId.CALCULATOR -> settings.calculator
         SpokeToolId.SEARCH_CHAT -> settings.searchChat
+        SpokeToolId.SEARCH_ALL_CHATS -> settings.searchAllChats
         SpokeToolId.REMEMBER -> settings.remember
         SpokeToolId.RECALL_ALL -> settings.recallAll
         SpokeToolId.RECALL_ITEM -> settings.recallItem
@@ -1339,6 +1423,9 @@ internal object SpokeTools {
         SpokeToolId.READ_CLIPBOARD -> settings.readClipboard
         SpokeToolId.WRITE_CLIPBOARD -> settings.writeClipboard
         SpokeToolId.GET_LOCATION -> settings.location
+        SpokeToolId.SEARCH_CONTACTS -> settings.searchContacts
+        SpokeToolId.SEARCH_CALENDAR -> settings.searchCalendar
+        SpokeToolId.RECENT_PHOTO_METADATA -> settings.recentPhotoMetadata
         SpokeToolId.READ_DOCUMENT -> settings.documents
         SpokeToolId.SEARCH_DOCUMENT -> settings.documents
         SpokeToolId.WEB_SEARCH -> settings.webAccess && settings.webSearch
@@ -1376,6 +1463,7 @@ internal object SpokeTools {
             SpokeToolId.CLOCK -> settings.copy(clock = enabled)
             SpokeToolId.CALCULATOR -> settings.copy(calculator = enabled)
             SpokeToolId.SEARCH_CHAT -> settings.copy(searchChat = enabled)
+            SpokeToolId.SEARCH_ALL_CHATS -> settings.copy(searchAllChats = enabled)
             SpokeToolId.REMEMBER -> settings.copy(remember = enabled)
             SpokeToolId.RECALL_ALL -> settings.copy(recallAll = enabled)
             SpokeToolId.RECALL_ITEM -> settings.copy(recallItem = enabled)
@@ -1384,6 +1472,9 @@ internal object SpokeTools {
             SpokeToolId.READ_CLIPBOARD -> settings.copy(readClipboard = enabled)
             SpokeToolId.WRITE_CLIPBOARD -> settings.copy(writeClipboard = enabled)
             SpokeToolId.GET_LOCATION -> settings.copy(location = enabled)
+            SpokeToolId.SEARCH_CONTACTS -> settings.copy(searchContacts = enabled)
+            SpokeToolId.SEARCH_CALENDAR -> settings.copy(searchCalendar = enabled)
+            SpokeToolId.RECENT_PHOTO_METADATA -> settings.copy(recentPhotoMetadata = enabled)
             SpokeToolId.READ_DOCUMENT -> settings.copy(documents = enabled)
             SpokeToolId.SEARCH_DOCUMENT -> settings.copy(documents = enabled)
             SpokeToolId.WEB_SEARCH -> settings.copy(webSearch = enabled)
@@ -1451,6 +1542,7 @@ internal object SpokeTools {
                 clock = on(KEY_CLOCK),
                 calculator = on(KEY_CALCULATOR),
                 searchChat = on(KEY_SEARCH_CHAT),
+                searchAllChats = on(KEY_SEARCH_ALL_CHATS),
                 remember = on(KEY_REMEMBER),
                 recallAll = on(KEY_RECALL_ALL),
                 recallItem = on(KEY_RECALL_ITEM),
@@ -1459,6 +1551,9 @@ internal object SpokeTools {
                 readClipboard = on(KEY_READ_CLIPBOARD),
                 writeClipboard = on(KEY_WRITE_CLIPBOARD),
                 location = on(KEY_LOCATION),
+                searchContacts = on(KEY_SEARCH_CONTACTS),
+                searchCalendar = on(KEY_SEARCH_CALENDAR),
+                recentPhotoMetadata = on(KEY_RECENT_PHOTO_METADATA),
                 documents = on(KEY_DOCUMENTS),
                 webAccess = on(KEY_WEB_ACCESS),
                 workspaceAccess = workspaceAccess,

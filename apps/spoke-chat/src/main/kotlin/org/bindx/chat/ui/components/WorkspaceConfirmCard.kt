@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -47,12 +48,18 @@ internal fun ToolApprovalCard(
     val title = when (prompt) {
         is ApprovalPrompt.File -> prompt.proposal.title
         is ApprovalPrompt.Network -> prompt.title
+        is ApprovalPrompt.PhoneData -> prompt.title
     }
     val trustLabel = when (prompt) {
         is ApprovalPrompt.File -> "Allow file for this chat"
         is ApprovalPrompt.Network -> "Trust ${prompt.host} for this chat"
+        is ApprovalPrompt.PhoneData -> null
     }
-    val allowLabel = if (prompt is ApprovalPrompt.Network) "Send" else "Approve"
+    val allowLabel = when (prompt) {
+        is ApprovalPrompt.Network -> "Send"
+        is ApprovalPrompt.PhoneData -> "Allow once"
+        is ApprovalPrompt.File -> "Approve"
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -67,6 +74,7 @@ internal fun ToolApprovalCard(
             when (prompt) {
                 is ApprovalPrompt.File -> FileBody(prompt)
                 is ApprovalPrompt.Network -> NetworkBody(prompt)
+                is ApprovalPrompt.PhoneData -> PhoneDataBody(prompt)
             }
             BasicTextField(
                 value = feedback,
@@ -97,8 +105,12 @@ internal fun ToolApprovalCard(
                 TextButton(onClick = { onDeny(feedback) }) {
                     Text("Deny", color = Color(0xFF9E9E9E))
                 }
-                TextButton(onClick = onAllowForChat, modifier = Modifier.weight(1f)) {
-                    Text(trustLabel, color = Color(0xFF90CAF9), fontSize = 13.sp)
+                if (trustLabel != null) {
+                    TextButton(onClick = onAllowForChat, modifier = Modifier.weight(1f)) {
+                        Text(trustLabel, color = Color(0xFF90CAF9), fontSize = 13.sp)
+                    }
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
             TextButton(onClick = onAllow) {
@@ -106,6 +118,12 @@ internal fun ToolApprovalCard(
             }
         }
     }
+}
+
+@Composable
+private fun PhoneDataBody(prompt: ApprovalPrompt.PhoneData) {
+    Text(prompt.summary, color = Color(0xFFECEFF1), fontSize = 13.sp)
+    Text(prompt.detail, color = Color(0xFFB0BEC5), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
 }
 
 @Composable

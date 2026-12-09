@@ -70,6 +70,8 @@ internal data class ToolTurnContext(
     val visionZoom: VisionZoomSession? = null,
     val webSearchConfig: WebSearchConfig = WebSearchConfig(),
     val webSearchCache: WebSearchCache? = null,
+    val allChats: AllChatsSource? = null,
+    val phoneData: PhoneDataProviders? = null,
 )
 
 /**
@@ -145,6 +147,19 @@ internal object SpokeToolRunner {
                 )
             }
             SpokeTools.SEARCH_CHAT.functionName -> ChatSearch.run(context.turns, arguments)
+            SpokeTools.SEARCH_ALL_CHATS.functionName ->
+                AllChatsSearch.run(context.allChats, arguments, budget.textChars)
+            SpokeTools.SEARCH_CONTACTS.functionName ->
+                PhoneDataTools.searchContacts(context.phoneData?.contacts, arguments, budget.textChars)
+            SpokeTools.SEARCH_CALENDAR.functionName ->
+                PhoneDataTools.searchCalendar(
+                    context.phoneData?.calendar,
+                    arguments,
+                    context.now.toInstant().toEpochMilli(),
+                    budget.textChars,
+                )
+            SpokeTools.RECENT_PHOTO_METADATA.functionName ->
+                PhoneDataTools.recentPhotoMetadata(context.phoneData?.photos, arguments, budget.textChars)
             SpokeTools.REMEMBER.functionName -> withFacts(context) { facts ->
                 RememberTool.save(arguments, facts, context.now.toLocalDate().toString())
             }
@@ -302,6 +317,8 @@ internal object SpokeToolRunner {
         challengeUrl = res.challengeUrl,
         challengeReason = if (res.challengeUrl.isNotBlank()) "This site showed a CAPTCHA or bot check." else "",
     )
+
+    internal fun intField(arguments: String, key: String): Int? = doubleField(arguments, key)?.toInt()
 
     private fun doubleField(arguments: String, key: String): Double? {
         val obj = runCatching { JSONObject(arguments) }.getOrNull() ?: return null

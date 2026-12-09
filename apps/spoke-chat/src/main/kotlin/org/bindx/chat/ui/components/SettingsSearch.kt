@@ -51,6 +51,7 @@ internal object SettingsSearch {
 
     val MEMORY_TOOL_IDS = setOf(
         SpokeToolId.SEARCH_CHAT,
+        SpokeToolId.SEARCH_ALL_CHATS,
         SpokeToolId.REMEMBER,
         SpokeToolId.RECALL_ALL,
         SpokeToolId.RECALL_ITEM,

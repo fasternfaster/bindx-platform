@@ -19,12 +19,15 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import org.bindx.chat.data.ChatSessionManager
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
 import org.bindx.chat.engine.TextModelPick
 import org.bindx.chat.sandbox.IsolatedCodeSandbox
+import org.bindx.chat.tools.AndroidAllChatsSource
 import org.bindx.chat.tools.AndroidClipboard
 import org.bindx.chat.tools.AndroidLocation
+import org.bindx.chat.tools.AndroidPhoneDataProviders
 import org.bindx.chat.tools.ApprovalChoice
 import org.bindx.chat.tools.ApprovalPolicy
 import org.bindx.chat.tools.ApprovalPrompt
@@ -598,44 +601,65 @@ open class InferenceCoordinator(internal val context: Context) {
                                                         }
                                                     }
 
-                                                    else -> withContext(Dispatchers.IO) {
-                                                        val skillOutcome = if (matchedSkill != null) {
-                                                            SpokeSkills.runSkill(
-                                                                name = name,
-                                                                arguments = arguments,
-                                                                skills = turnSkills,
-                                                                contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
-                                                                localModel = turnIsLocal,
-                                                            )
+                                                    else -> {
+                                                        val phonePrompt = if (matchedSkill == null) {
+                                                            ToolApproval.phoneDataPrompt(name, arguments)
                                                         } else {
                                                             null
                                                         }
-                                                        skillOutcome ?: SpokeToolRunner.run(
-                                                            name,
-                                                            arguments,
-                                                            ToolTurnContext(
-                                                                turns = ChatSearch.earlierTurns(conversationTree, stream.aiNode.id),
-                                                                facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
-                                                                webFallback = WebViewHop(context),
-                                                                cancelled = { !isActive },
-                                                                workspace = openWorkspace(),
-                                                                sandbox = IsolatedCodeSandbox(context),
-                                                                contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
-                                                                documents = ChatDocuments(
-                                                                    DocumentPrompt.idsIn(conversationTree),
-                                                                    documentStore,
-                                                                    DocumentPrompt.namesByIdIn(conversationTree),
+                                                        val deniedRun = if (phonePrompt != null) {
+                                                            if (!coroutineContext.isActive) throw CancellationException()
+                                                            val choice = confirmAction(phonePrompt)
+                                                            if (!coroutineContext.isActive) throw CancellationException()
+                                                            if (choice is ApprovalChoice.Deny) {
+                                                                ToolRun(ToolApproval.denied(choice.feedback), error = true)
+                                                            } else {
+                                                                null
+                                                            }
+                                                        } else {
+                                                            null
+                                                        }
+                                                        deniedRun ?: withContext(Dispatchers.IO) {
+                                                            val skillOutcome = if (matchedSkill != null) {
+                                                                SpokeSkills.runSkill(
+                                                                    name = name,
+                                                                    arguments = arguments,
+                                                                    skills = turnSkills,
+                                                                    contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                                                    localModel = turnIsLocal,
+                                                                )
+                                                            } else {
+                                                                null
+                                                            }
+                                                            skillOutcome ?: SpokeToolRunner.run(
+                                                                name,
+                                                                arguments,
+                                                                ToolTurnContext(
+                                                                    turns = ChatSearch.earlierTurns(conversationTree, stream.aiNode.id),
+                                                                    facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
+                                                                    webFallback = WebViewHop(context),
+                                                                    cancelled = { !isActive },
+                                                                    workspace = openWorkspace(),
+                                                                    sandbox = IsolatedCodeSandbox(context),
+                                                                    contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                                                    documents = ChatDocuments(
+                                                                        DocumentPrompt.idsIn(conversationTree),
+                                                                        documentStore,
+                                                                        DocumentPrompt.namesByIdIn(conversationTree),
+                                                                    ),
+                                                                    pages = pageCache,
+                                                                    chatId = conversationTree.sessionId,
+                                                                    clipboard = AndroidClipboard(context),
+                                                                    location = AndroidLocation(context),
+                                                                    pageViewer = pageViewer,
+                                                                    visionZoom = stream.visionZoomSession,
+                                                                    webSearchConfig = toolSettings.webSearchConfig(),
+                                                                    webSearchCache = webSearchCache,
+                                                                    allChats = runCatching { AndroidAllChatsSource(ChatSessionManager(context)) }.getOrNull(),
+                                                                    phoneData = runCatching { AndroidPhoneDataProviders.create(context) }.getOrNull(),
                                                                 ),
-                                                                pages = pageCache,
-                                                                chatId = conversationTree.sessionId,
-                                                                clipboard = AndroidClipboard(context),
-                                                                location = AndroidLocation(context),
-                                                                pageViewer = pageViewer,
-                                                                visionZoom = stream.visionZoomSession,
-                                                                webSearchConfig = toolSettings.webSearchConfig(),
-                                                                webSearchCache = webSearchCache,
-                                                            ),
-                                                        )
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }

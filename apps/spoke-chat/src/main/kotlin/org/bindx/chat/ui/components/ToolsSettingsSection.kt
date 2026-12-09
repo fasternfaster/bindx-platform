@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import org.bindx.chat.tools.AndroidPhoneDataProviders
 import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.CostEstimate
 import org.bindx.chat.tools.DynamicTool
@@ -258,6 +259,27 @@ internal fun ToolsSettingsSection(
             grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
         if (!allowed) {
             Toast.makeText(context, "Location permission is not granted", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val contactsPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (!granted) {
+            Toast.makeText(context, "Contacts permission is not granted", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val calendarPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (!granted) {
+            Toast.makeText(context, "Calendar permission is not granted", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val photoMetadataPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (!granted) {
+            Toast.makeText(context, "Photos permission is not granted", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -563,13 +585,22 @@ internal fun ToolsSettingsSection(
                         effectiveGateActive = masterEffective,
                         onModeChange = { mode ->
                             onSettingsChange(SpokeTools.withMode(settings, tool.id, mode))
-                            if (mode.isEnabled() && tool.id == SpokeToolId.GET_LOCATION) {
-                                locationPermission.launch(
-                                    arrayOf(
-                                        Manifest.permission.ACCESS_COARSE_LOCATION,
-                                        Manifest.permission.ACCESS_FINE_LOCATION,
-                                    ),
-                                )
+                            if (mode.isEnabled()) {
+                                when (tool.id) {
+                                    SpokeToolId.GET_LOCATION -> locationPermission.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                        ),
+                                    )
+                                    SpokeToolId.SEARCH_CONTACTS ->
+                                        contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+                                    SpokeToolId.SEARCH_CALENDAR ->
+                                        calendarPermission.launch(Manifest.permission.READ_CALENDAR)
+                                    SpokeToolId.RECENT_PHOTO_METADATA ->
+                                        photoMetadataPermission.launch(AndroidPhoneDataProviders.requiredPhotoPermission())
+                                    else -> Unit
+                                }
                             }
                         },
                         onShowInfo = showInfo,

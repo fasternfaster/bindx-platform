@@ -58,6 +58,13 @@ internal sealed class ApprovalPrompt {
         val bodyPreview: String,
         val highlightQuery: Boolean,
     ) : ApprovalPrompt()
+
+    data class PhoneData(
+        val toolName: String,
+        val title: String,
+        val summary: String,
+        val detail: String,
+    ) : ApprovalPrompt()
 }
 
 internal sealed class ApprovalChoice {
@@ -94,6 +101,43 @@ internal object ToolApproval {
     fun signature(name: String, arguments: String): CallSignature =
         CallSignature(name, canonicalArgs(arguments))
 
+    fun policyFor(name: String): ApprovalPolicy =
+        SpokeTools.byFunction(name)?.approval ?: ApprovalPolicy.AUTO
+
+    fun phoneDataPrompt(name: String, arguments: String): ApprovalPrompt.PhoneData? {
+        val tool = SpokeTools.byFunction(name) ?: return null
+        if (tool.approval != ApprovalPolicy.ALWAYS_ASK) return null
+        val summary = when (tool.id) {
+            SpokeToolId.SEARCH_CONTACTS -> {
+                val query = SpokeToolRunner.stringField(arguments, "query").orEmpty().ifBlank { "(empty query)" }
+                "Query contacts for \"$query\""
+            }
+            SpokeToolId.SEARCH_CALENDAR -> {
+                val query = SpokeToolRunner.stringField(arguments, "query").orEmpty()
+                val daysBack = (SpokeToolRunner.intField(arguments, "days_back") ?: 1).coerceIn(0, 90)
+                val daysAhead = (SpokeToolRunner.intField(arguments, "days_ahead") ?: 7).coerceIn(1, 90)
+                val filter = if (query.isBlank()) "all events" else "events matching \"$query\""
+                "Read $filter (-${daysBack}d to +${daysAhead}d)"
+            }
+            SpokeToolId.RECENT_PHOTO_METADATA -> {
+                val limit = (SpokeToolRunner.intField(arguments, "limit") ?: 10).coerceIn(1, 25)
+                val album = SpokeToolRunner.stringField(arguments, "album").orEmpty()
+                if (album.isBlank()) {
+                    "Read metadata for up to $limit recent photos"
+                } else {
+                    "Read metadata for up to $limit photos in \"$album\""
+                }
+            }
+            else -> return null
+        }
+        return ApprovalPrompt.PhoneData(
+            toolName = name,
+            title = tool.title,
+            summary = summary,
+            detail = "Read-only local query. Confirmation is required on every read.",
+        )
+    }
+
     fun taints(name: String): Boolean = when (if (name == "grep") SpokeToolId.SEARCH_FILES else SpokeTools.byFunction(name)?.id) {
         SpokeToolId.READ_FILE,
         SpokeToolId.SEARCH_FILES,
@@ -101,10 +145,14 @@ internal object ToolApproval {
         SpokeToolId.RECALL_ALL,
         SpokeToolId.RECALL_ITEM,
         SpokeToolId.SEARCH_CHAT,
+        SpokeToolId.SEARCH_ALL_CHATS,
         SpokeToolId.READ_DOCUMENT,
         SpokeToolId.SEARCH_DOCUMENT,
         SpokeToolId.READ_CLIPBOARD,
         SpokeToolId.GET_LOCATION,
+        SpokeToolId.SEARCH_CONTACTS,
+        SpokeToolId.SEARCH_CALENDAR,
+        SpokeToolId.RECENT_PHOTO_METADATA,
         -> true
         else -> false
     }
