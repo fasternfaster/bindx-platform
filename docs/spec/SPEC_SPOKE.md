@@ -632,14 +632,14 @@ Spoke Chat provides a separate built-in tool (`search_all_chats` / "Search all c
 
 ---
 
-## SPOKE-25 Read-Only Phone-Data Tools (Contacts, Calendar, Recent Photo Metadata)
+## SPOKE-25 Read-Only Phone-Data Tools (Contacts, Calendar)
 ###### req-spoke-25
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-25) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Decision 2026-12-08: SMS and Call Log omitted to preserve Play Store compliance. Default off; `ApprovalPolicy.ALWAYS_ASK` on every read.
-**Summary:** Read-Only Phone-Data Tools (Contacts, Calendar, Recent Photo Metadata)
-Spoke Chat provides opt-in, read-only client-side tools for querying local contacts, calendar events, and recent photo metadata with explicit user confirmation on every read.
-*   **Supported Read-Only Tools ([`SPOKE-25`](#req-spoke-25)):** Covers **Contacts** (`READ_CONTACTS`), **Calendar** (`READ_CALENDAR`), and **Recent Photo Metadata** (`READ_MEDIA_IMAGES` / `MediaStore` metadata — timestamps, dimensions, album/display name, optional EXIF summary; no raw bulk photo exfiltration). Decision 2026-12-08: SMS (`READ_SMS`) and Call Log (`READ_CALL_LOG`) are omitted to preserve Google Play Store compliance ([`SPEC_SEC.md`](SPEC_SEC.md#google-play-compliance-safeguards)).
+**Notes:** Decision 2026-12-08: SMS, Call Log, and Recent Photo Metadata (`READ_MEDIA_IMAGES`) omitted to preserve Play Store compliance. Default off; `ApprovalPolicy.ALWAYS_ASK` on every read.
+**Summary:** Read-Only Phone-Data Tools (Contacts, Calendar)
+Spoke Chat provides opt-in, read-only client-side tools for querying local contacts and calendar events with explicit user confirmation on every read.
+*   **Supported Read-Only Tools ([`SPOKE-25`](#req-spoke-25)):** Covers **Contacts** (`READ_CONTACTS`) and **Calendar** (`READ_CALENDAR`). Decision 2026-12-08: SMS (`READ_SMS`), Call Log (`READ_CALL_LOG`), and Recent Photo Metadata (`READ_MEDIA_IMAGES`) are omitted to preserve Google Play Store compliance ([`SPEC_SEC.md`](SPEC_SEC.md#google-play-compliance-safeguards)); images are attached via the system picker or camera only.
 *   **Gating & Per-Read Confirmation:** All tools default **off** in Settings → Tools (supporting [`SPOKE-19.2`](#req-spoke-19-2) `off / on / api`), execute strictly **client-side in Spoke Chat** (never in `:bindx-service`, preserving [`SEC-01`](SPEC_SEC.md#req-sec-01)), and enforce `ApprovalPolicy.ALWAYS_ASK` — showing an explicit per-call approval prompt describing the query before every read. Runtime OS permissions are requested only when the user enables the corresponding tool, never at app launch.
 
 ---

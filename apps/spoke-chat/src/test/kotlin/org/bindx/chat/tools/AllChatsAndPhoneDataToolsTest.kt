@@ -13,7 +13,6 @@ class AllChatsAndPhoneDataToolsTest {
         assertFalse(defaults.searchAllChats)
         assertFalse(defaults.searchContacts)
         assertFalse(defaults.searchCalendar)
-        assertFalse(defaults.recentPhotoMetadata)
 
         val apiMode = SpokeTools.withMode(defaults, SpokeToolId.SEARCH_ALL_CHATS, ApiScopeToggle.API)
         assertTrue(apiMode.searchAllChats)
@@ -91,31 +90,17 @@ class AllChatsAndPhoneDataToolsTest {
         assertFalse(calRun.error)
         assertTrue(calRun.text.contains("Design Sync"))
         assertTrue(calRun.text.contains("Room B"))
-
-        val photos = object : PhotoMetadataProvider {
-            override fun hasPermission() = true
-            override fun queryRecent(limit: Int, album: String) = listOf(
-                PhotoMetadataRecord("IMG_001.jpg", dateTakenMs = 1_700_000_000_000L, width = 4032, height = 3024, album = "Camera", mimeType = "image/jpeg"),
-            )
-        }
-        val photoRun = PhoneDataTools.recentPhotoMetadata(photos, """{"limit":5}""")
-        assertFalse(photoRun.error)
-        assertTrue(photoRun.text.contains("IMG_001.jpg"))
-        assertTrue(photoRun.text.contains("4032x3024"))
-        assertTrue(photoRun.text.contains("Camera"))
     }
 
     @Test
     fun `ToolApproval enforces ALWAYS_ASK and tainting for new tools`() {
         assertEquals(ApprovalPolicy.ALWAYS_ASK, ToolApproval.policyFor("search_contacts"))
         assertEquals(ApprovalPolicy.ALWAYS_ASK, ToolApproval.policyFor("search_calendar"))
-        assertEquals(ApprovalPolicy.ALWAYS_ASK, ToolApproval.policyFor("recent_photo_metadata"))
         assertEquals(ApprovalPolicy.AUTO, ToolApproval.policyFor("search_all_chats"))
 
         assertTrue(ToolApproval.taints("search_all_chats"))
         assertTrue(ToolApproval.taints("search_contacts"))
         assertTrue(ToolApproval.taints("search_calendar"))
-        assertTrue(ToolApproval.taints("recent_photo_metadata"))
 
         val prompt = ToolApproval.phoneDataPrompt("search_contacts", """{"query":"Bob"}""")
         assertNotNull(prompt)

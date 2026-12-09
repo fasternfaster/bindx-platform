@@ -119,15 +119,6 @@ internal object ToolApproval {
                 val filter = if (query.isBlank()) "all events" else "events matching \"$query\""
                 "Read $filter (-${daysBack}d to +${daysAhead}d)"
             }
-            SpokeToolId.RECENT_PHOTO_METADATA -> {
-                val limit = (SpokeToolRunner.intField(arguments, "limit") ?: 10).coerceIn(1, 25)
-                val album = SpokeToolRunner.stringField(arguments, "album").orEmpty()
-                if (album.isBlank()) {
-                    "Read metadata for up to $limit recent photos"
-                } else {
-                    "Read metadata for up to $limit photos in \"$album\""
-                }
-            }
             else -> return null
         }
         return ApprovalPrompt.PhoneData(
@@ -152,7 +143,6 @@ internal object ToolApproval {
         SpokeToolId.GET_LOCATION,
         SpokeToolId.SEARCH_CONTACTS,
         SpokeToolId.SEARCH_CALENDAR,
-        SpokeToolId.RECENT_PHOTO_METADATA,
         -> true
         else -> false
     }

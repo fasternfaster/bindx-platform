@@ -196,7 +196,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   [`SPOKE-22`](SPEC_SPOKE.md#req-spoke-22) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-22): System prompt hygiene keeping saved facts, tool/voice notes, and date context strictly inside the index-0 system prompt.
 *   [`SPOKE-23`](SPEC_SPOKE.md#req-spoke-23) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-23): Auto-dismiss on-screen keyboard (IME) and clear focus on screen/modal transitions across Spoke Chat, BindX Manager, and BindX Runtime/Hub.
 *   [`SPOKE-24`](SPEC_SPOKE.md#req-spoke-24) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-24): Cross-conversation search tool (`search_all_chats`) separate from `search_chat`.
-*   [`SPOKE-25`](SPEC_SPOKE.md#req-spoke-25) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-25): Read-only phone-data tools (Contacts, Calendar, Recent Photo Metadata), default off with per-read confirmation.
+*   [`SPOKE-25`](SPEC_SPOKE.md#req-spoke-25) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-25): Read-only phone-data tools (Contacts, Calendar), default off with per-read confirmation.
 *   [`SPOKE-26`](SPEC_SPOKE.md#req-spoke-26) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-26): Chat backup and restore via SAF `.zip` archive (`Spoke_Chat_Backup_<YYYY-MM-DD>.zip`) in Settings → Chat.
 *   [`SPOKE-27`](SPEC_SPOKE.md#req-spoke-27) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-27): Opt-in background generation (`FINISH_IN_BACKGROUND`) in Settings → Chat with completion and input-required notifications.
 

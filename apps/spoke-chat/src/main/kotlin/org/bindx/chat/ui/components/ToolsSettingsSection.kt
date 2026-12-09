@@ -281,13 +281,6 @@ internal fun ToolsSettingsSection(
             Toast.makeText(context, "Calendar permission is not granted", Toast.LENGTH_SHORT).show()
         }
     }
-    val photoMetadataPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (!granted) {
-            Toast.makeText(context, "Photos permission is not granted", Toast.LENGTH_SHORT).show()
-        }
-    }
 
     val generalTools = remember { SettingsSearch.generalTools() }
     val memoryTools = remember { SettingsSearch.memoryTools() }
@@ -605,8 +598,6 @@ internal fun ToolsSettingsSection(
                                         contactsPermission.launch(Manifest.permission.READ_CONTACTS)
                                     SpokeToolId.SEARCH_CALENDAR ->
                                         calendarPermission.launch(Manifest.permission.READ_CALENDAR)
-                                    SpokeToolId.RECENT_PHOTO_METADATA ->
-                                        photoMetadataPermission.launch(AndroidPhoneDataProviders.requiredPhotoPermission())
                                     else -> Unit
                                 }
                             }

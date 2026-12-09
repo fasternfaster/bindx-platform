@@ -158,8 +158,6 @@ internal object SpokeToolRunner {
                     context.now.toInstant().toEpochMilli(),
                     budget.textChars,
                 )
-            SpokeTools.RECENT_PHOTO_METADATA.functionName ->
-                PhoneDataTools.recentPhotoMetadata(context.phoneData?.photos, arguments, budget.textChars)
             SpokeTools.REMEMBER.functionName -> withFacts(context) { facts ->
                 RememberTool.save(arguments, facts, context.now.toLocalDate().toString())
             }

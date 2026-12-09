@@ -19,7 +19,6 @@ internal enum class SpokeToolId {
     GET_LOCATION,
     SEARCH_CONTACTS,
     SEARCH_CALENDAR,
-    RECENT_PHOTO_METADATA,
     READ_DOCUMENT,
     SEARCH_DOCUMENT,
     WEB_SEARCH,
@@ -87,7 +86,6 @@ data class SpokeToolSettings(
     val location: Boolean = false,
     val searchContacts: Boolean = false,
     val searchCalendar: Boolean = false,
-    val recentPhotoMetadata: Boolean = false,
     val documents: Boolean = false,
     val webAccess: Boolean = false,
     val workspaceAccess: Boolean = false,
@@ -212,7 +210,6 @@ internal object SpokeTools {
     const val KEY_LOCATION = "tools_location"
     const val KEY_SEARCH_CONTACTS = "tools_search_contacts"
     const val KEY_SEARCH_CALENDAR = "tools_search_calendar"
-    const val KEY_RECENT_PHOTO_METADATA = "tools_recent_photo_metadata"
     const val KEY_DOCUMENTS = "tools_documents"
     const val KEY_WEB_ACCESS = "tools_web_access"
     const val KEY_WORKSPACE_ACCESS = "tools_workspace_access"
@@ -347,20 +344,6 @@ internal object SpokeTools {
         touches = "Reads Android Calendar events on this phone after your confirmation on every call. Changes nothing.",
         leavesPhone = false,
         parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"Optional text filter on event title or location."},"days_ahead":{"type":"integer","description":"Days ahead from today to include (1-90, default 7)."},"days_back":{"type":"integer","description":"Days back from today to include (0-90, default 1)."},"limit":{"type":"integer","description":"Maximum events to return (1-25, default 10)."}}}""",
-        defaultEnabled = false,
-        approval = ApprovalPolicy.ALWAYS_ASK,
-    )
-
-    val RECENT_PHOTO_METADATA = SpokeTool(
-        id = SpokeToolId.RECENT_PHOTO_METADATA,
-        title = "Recent photo metadata",
-        functionName = "recent_photo_metadata",
-        userDescription = "Read-only lookup of recent photo metadata (timestamps, dimensions, album). Asks before every read.",
-        modelDescription = "Read-only lookup of recent photo metadata (filename, date taken, dimensions, album). Does not return raw images.",
-        compactSignature = "recent_photo_metadata(limit, album)",
-        touches = "Reads MediaStore image metadata on this phone after your confirmation on every call. Changes nothing.",
-        leavesPhone = false,
-        parametersJson = """{"type":"object","properties":{"limit":{"type":"integer","description":"Maximum recent photos to list (1-25, default 10)."},"album":{"type":"string","description":"Optional album/bucket name filter."}}}""",
         defaultEnabled = false,
         approval = ApprovalPolicy.ALWAYS_ASK,
     )
@@ -819,7 +802,6 @@ internal object SpokeTools {
         GET_LOCATION,
         SEARCH_CONTACTS,
         SEARCH_CALENDAR,
-        RECENT_PHOTO_METADATA,
         READ_DOCUMENT,
         SEARCH_DOCUMENT,
         GENERATE_IMAGE,
@@ -940,7 +922,6 @@ internal object SpokeTools {
         SpokeToolId.GET_LOCATION -> KEY_LOCATION
         SpokeToolId.SEARCH_CONTACTS -> KEY_SEARCH_CONTACTS
         SpokeToolId.SEARCH_CALENDAR -> KEY_SEARCH_CALENDAR
-        SpokeToolId.RECENT_PHOTO_METADATA -> KEY_RECENT_PHOTO_METADATA
         SpokeToolId.READ_DOCUMENT,
         SpokeToolId.SEARCH_DOCUMENT,
         -> KEY_DOCUMENTS
@@ -1110,7 +1091,6 @@ internal object SpokeTools {
         KEY_LOCATION -> settings.location
         KEY_SEARCH_CONTACTS -> settings.searchContacts
         KEY_SEARCH_CALENDAR -> settings.searchCalendar
-        KEY_RECENT_PHOTO_METADATA -> settings.recentPhotoMetadata
         KEY_DOCUMENTS -> settings.documents
         KEY_WEB_ACCESS -> settings.webAccess
         KEY_WORKSPACE_ACCESS -> settings.workspaceAccess
@@ -1383,7 +1363,6 @@ internal object SpokeTools {
         SpokeToolId.GET_LOCATION -> settings.location
         SpokeToolId.SEARCH_CONTACTS -> settings.searchContacts
         SpokeToolId.SEARCH_CALENDAR -> settings.searchCalendar
-        SpokeToolId.RECENT_PHOTO_METADATA -> settings.recentPhotoMetadata
         SpokeToolId.READ_DOCUMENT -> settings.documents
         SpokeToolId.SEARCH_DOCUMENT -> settings.documents
         SpokeToolId.WEB_SEARCH -> settings.webSearch
@@ -1425,7 +1404,6 @@ internal object SpokeTools {
         SpokeToolId.GET_LOCATION -> settings.location
         SpokeToolId.SEARCH_CONTACTS -> settings.searchContacts
         SpokeToolId.SEARCH_CALENDAR -> settings.searchCalendar
-        SpokeToolId.RECENT_PHOTO_METADATA -> settings.recentPhotoMetadata
         SpokeToolId.READ_DOCUMENT -> settings.documents
         SpokeToolId.SEARCH_DOCUMENT -> settings.documents
         SpokeToolId.WEB_SEARCH -> settings.webAccess && settings.webSearch
@@ -1474,7 +1452,6 @@ internal object SpokeTools {
             SpokeToolId.GET_LOCATION -> settings.copy(location = enabled)
             SpokeToolId.SEARCH_CONTACTS -> settings.copy(searchContacts = enabled)
             SpokeToolId.SEARCH_CALENDAR -> settings.copy(searchCalendar = enabled)
-            SpokeToolId.RECENT_PHOTO_METADATA -> settings.copy(recentPhotoMetadata = enabled)
             SpokeToolId.READ_DOCUMENT -> settings.copy(documents = enabled)
             SpokeToolId.SEARCH_DOCUMENT -> settings.copy(documents = enabled)
             SpokeToolId.WEB_SEARCH -> settings.copy(webSearch = enabled)
@@ -1553,7 +1530,6 @@ internal object SpokeTools {
                 location = on(KEY_LOCATION),
                 searchContacts = on(KEY_SEARCH_CONTACTS),
                 searchCalendar = on(KEY_SEARCH_CALENDAR),
-                recentPhotoMetadata = on(KEY_RECENT_PHOTO_METADATA),
                 documents = on(KEY_DOCUMENTS),
                 webAccess = on(KEY_WEB_ACCESS),
                 workspaceAccess = workspaceAccess,
