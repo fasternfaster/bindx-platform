@@ -11,6 +11,7 @@ enum class SearchProviderPreset(
     val requiresBaseUrl: Boolean,
     val defaultBaseUrl: String,
     val apiKeyHint: String,
+    val supportsOffset: Boolean = false,
 ) {
     BRAVE(
         id = "brave",
@@ -21,6 +22,7 @@ enum class SearchProviderPreset(
         requiresBaseUrl = false,
         defaultBaseUrl = "https://api.search.brave.com",
         apiKeyHint = "BSA...",
+        supportsOffset = true,
     ),
     FIRECRAWL(
         id = "firecrawl",
@@ -51,6 +53,7 @@ enum class SearchProviderPreset(
         requiresBaseUrl = true,
         defaultBaseUrl = "",
         apiKeyHint = "Optional",
+        supportsOffset = true,
     ),
     JINA(
         id = "jina",
@@ -91,6 +94,7 @@ enum class SearchProviderPreset(
         requiresBaseUrl = false,
         defaultBaseUrl = "https://google.serper.dev",
         apiKeyHint = "Serper API key",
+        supportsOffset = true,
     ),
     KAGI(
         id = "kagi",

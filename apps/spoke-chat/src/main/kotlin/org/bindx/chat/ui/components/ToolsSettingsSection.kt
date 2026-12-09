@@ -2685,41 +2685,99 @@ private fun PlatformToolsSettingsSection(
                         val savedOpts = options[tool.toolName].orEmpty()
                         tool.options.forEach { opt ->
                             val currentVal = savedOpts[opt.key]?.ifBlank { opt.defaultValue } ?: opt.defaultValue
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = "${opt.label}:",
-                                    color = Color(0xFF9E9E9E),
-                                    fontSize = 11.sp,
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                            if (opt.type.equals("int", ignoreCase = true)) {
+                                val minVal = opt.min ?: 1
+                                val maxVal = (opt.max ?: 20).coerceAtLeast(minVal)
+                                val defaultInt = opt.defaultValue.toIntOrNull() ?: minVal
+                                val count = (currentVal.toIntOrNull() ?: defaultInt).coerceIn(minVal, maxVal)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    opt.choices.forEach { choice ->
-                                        val selected = choice == currentVal
-                                        Surface(
-                                            color = if (selected) Color(0xFF1E3A5F) else Color(0xFF1F2329),
-                                            shape = RoundedCornerShape(12.dp),
-                                            border = BorderStroke(
-                                                1.dp,
-                                                if (selected) Color(0xFF64B5F6) else Color(0xFF3A3A3A),
-                                            ),
-                                            modifier = Modifier.clickable {
-                                                onSetOption(tool.toolName, opt.key, choice)
-                                            },
-                                        ) {
-                                            Text(
-                                                text = choice,
-                                                color = if (selected) Color(0xFF90CAF9) else Color(0xFFB0BEC5),
-                                                fontSize = 11.sp,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                            )
+                                    Text(
+                                        text = opt.label,
+                                        color = Color(0xFFB0BEC5),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Spacer(modifier = Modifier.weight(1f))
+                                    Surface(
+                                        onClick = { onSetOption(tool.toolName, opt.key, (count - 1).toString()) },
+                                        enabled = count > minVal,
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color(0xFF1F2329),
+                                        border = BorderStroke(1.dp, Color(0xFF343A44)),
+                                    ) {
+                                        Text(
+                                            text = "−",
+                                            color = if (count > minVal) Color.White else Color(0xFF616161),
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                        )
+                                    }
+                                    Text(
+                                        text = count.toString(),
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                    )
+                                    Surface(
+                                        onClick = { onSetOption(tool.toolName, opt.key, (count + 1).toString()) },
+                                        enabled = count < maxVal,
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color(0xFF1F2329),
+                                        border = BorderStroke(1.dp, Color(0xFF343A44)),
+                                    ) {
+                                        Text(
+                                            text = "+",
+                                            color = if (count < maxVal) Color.White else Color(0xFF616161),
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                        )
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "${opt.label}:",
+                                        color = Color(0xFF9E9E9E),
+                                        fontSize = 11.sp,
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        opt.choices.forEach { choice ->
+                                            val selected = choice == currentVal
+                                            Surface(
+                                                color = if (selected) Color(0xFF1E3A5F) else Color(0xFF1F2329),
+                                                shape = RoundedCornerShape(12.dp),
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (selected) Color(0xFF64B5F6) else Color(0xFF3A3A3A),
+                                                ),
+                                                modifier = Modifier.clickable {
+                                                    onSetOption(tool.toolName, opt.key, choice)
+                                                },
+                                            ) {
+                                                Text(
+                                                    text = choice,
+                                                    color = if (selected) Color(0xFF90CAF9) else Color(0xFFB0BEC5),
+                                                    fontSize = 11.sp,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }

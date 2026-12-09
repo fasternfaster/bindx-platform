@@ -33,6 +33,64 @@ class SearchProviderAdaptersTest {
         assertEquals("search_provider", fcExtract.getString("source"))
         assertTrue(fcExtract.getBoolean("leavesPhone"))
         assertEquals("format", fcExtract.getJSONArray("options").getJSONObject(0).getString("key"))
+        assertFalse(json.contains("brokered by BindX Manager"))
+
+        val braveSearch = arr.getJSONObject(0)
+        assertTrue(braveSearch.getString("description").contains("Pass offset"))
+        assertTrue(braveSearch.getString("description").contains("open_page"))
+        val braveProps = braveSearch.getJSONObject("parametersSchema").getJSONObject("properties")
+        assertTrue(braveProps.has("offset"))
+        assertTrue(braveProps.has("max_results"))
+        val braveOpt = braveSearch.getJSONArray("options").getJSONObject(0)
+        assertEquals("Results per search", braveOpt.getString("label"))
+        assertEquals("int", braveOpt.getString("type"))
+        assertEquals(1, braveOpt.getInt("min"))
+        assertEquals(20, braveOpt.getInt("max"))
+        assertEquals("5", braveOpt.getString("default"))
+
+        val fcSearch = arr.getJSONObject(1)
+        assertFalse(fcSearch.getString("description").contains("Pass offset"))
+        assertTrue(fcSearch.getString("description").contains("firecrawl_extract or open_page"))
+        assertFalse(fcSearch.getJSONObject("parametersSchema").getJSONObject("properties").has("offset"))
+    }
+
+    @Test
+    fun buildSearchRequest_andFormatSearchResponse_handleOffsetPagination() {
+        val searx = SearchProviderConfig(
+            id = "searxng",
+            preset = SearchProviderPreset.SEARXNG,
+            baseUrl = "http://localhost:8080",
+            enabled = true,
+        )
+        val reqPage2 = SearchProviderAdapters.buildSearchRequest(
+            config = searx,
+            baseUrl = "http://localhost:8080",
+            apiKey = "",
+            customHeaderValue = "",
+            query = "bindx",
+            maxResults = 5,
+            offset = 5,
+        )
+        assertNotNull(reqPage2)
+        assertTrue(reqPage2!!.url.toString().contains("pageno=2"))
+
+        val body = """{"results":[
+            {"title":"Hit 1","url":"https://a.example","content":"Alpha"},
+            {"title":"Hit 2","url":"https://b.example","content":"Beta"},
+            {"title":"Hit 3","url":"https://c.example","content":"Gamma"}
+        ]}"""
+        val formatted = SearchProviderAdapters.formatSearchResponse(
+            preset = SearchProviderPreset.SEARXNG,
+            bodyStr = body,
+            maxResults = 2,
+            offset = 2,
+            query = "bindx",
+        )
+        assertTrue(formatted.contains("3. Hit 1"))
+        assertTrue(formatted.contains("4. Hit 2"))
+        assertFalse(formatted.contains("Hit 3"))
+        assertTrue(formatted.contains("searxng_search"))
+        assertTrue(formatted.contains("\"offset\": 4"))
     }
 
     @Test

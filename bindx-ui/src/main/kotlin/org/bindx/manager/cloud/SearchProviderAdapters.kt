@@ -30,7 +30,13 @@ object SearchProviderAdapters {
                         put("source", "search_provider")
                         put("capability", "web_search")
                         put("title", "${p.label} Search")
-                        put("description", "Search the web using ${p.label} (brokered by BindX Manager).")
+                        val offsetHint = if (p.supportsOffset) " Pass offset to fetch more results for the same query." else ""
+                        val readHint = if (p.supportsExtract) {
+                            "Call ${p.id}_extract or open_page to read one page."
+                        } else {
+                            "Call open_page to read one page."
+                        }
+                        put("description", "Searches the web via ${p.label} and returns titles, addresses, and snippets.$offsetHint $readHint")
                         put("leavesPhone", true)
                         put(
                             "parametersSchema",
@@ -43,14 +49,23 @@ object SearchProviderAdapters {
                                             "query",
                                             JSONObject().apply {
                                                 put("type", "string")
-                                                put("description", "Search query")
+                                                put("description", "What to look up on the web.")
                                             },
                                         )
+                                        if (p.supportsOffset) {
+                                            put(
+                                                "offset",
+                                                JSONObject().apply {
+                                                    put("type", "integer")
+                                                    put("description", "0-based index of the first result to return. Omit or pass 0 for the first batch. Pass the next offset from a previous search to fetch more results.")
+                                                },
+                                            )
+                                        }
                                         put(
                                             "max_results",
                                             JSONObject().apply {
                                                 put("type", "integer")
-                                                put("description", "Maximum number of search results (1-10)")
+                                                put("description", "Optional number of results to return in this batch (1-20).")
                                             },
                                         )
                                     },
@@ -63,9 +78,10 @@ object SearchProviderAdapters {
                             JSONArray().put(
                                 JSONObject().apply {
                                     put("key", "maxResults")
-                                    put("label", "Max results")
-                                    put("type", "enum")
-                                    put("choices", JSONArray(listOf("3", "5", "8", "10")))
+                                    put("label", "Results per search")
+                                    put("type", "int")
+                                    put("min", 1)
+                                    put("max", 20)
                                     put("default", "5")
                                 },
                             ),
@@ -82,7 +98,7 @@ object SearchProviderAdapters {
                         put("source", "search_provider")
                         put("capability", "web_extract")
                         put("title", "${p.label} Extract")
-                        put("description", "Extract readable page content from a URL using ${p.label} (brokered by BindX Manager).")
+                        put("description", "Fetches and extracts readable page content from a URL via ${p.label}.")
                         put("leavesPhone", true)
                         put(
                             "parametersSchema",
@@ -255,6 +271,9 @@ object SearchProviderAdapters {
         val baseErr = validateSearchUrl(baseUrl)
         if (baseErr != null) return errorJson(config.preset.id, baseErr, startedMs)
 
+        var searchQuery = ""
+        var searchMaxResults = 5
+        var searchOffset = 0
         val request = if (isExtract) {
             val targetUrl = args.optString("url", "").trim()
             val urlErr = validateSearchUrl(targetUrl)
@@ -264,9 +283,18 @@ object SearchProviderAdapters {
         } else {
             val query = args.optString("query", "").trim()
             if (query.isEmpty()) return errorJson(config.preset.id, "Query is required.", startedMs)
-            val maxResults = args.optInt("max_results", opts.optString("maxResults", "5").toIntOrNull() ?: 5)
-                .coerceIn(1, 10)
-            buildSearchRequest(config, baseUrl, apiKey, customHeaderValue, query, maxResults)
+            val defaultMax = opts.optString("maxResults", "5").toIntOrNull() ?: 5
+            val requestedMax = when {
+                args.has("max_results") -> args.optInt("max_results", defaultMax)
+                args.has("count") -> args.optInt("count", defaultMax)
+                else -> defaultMax
+            }
+            val maxResults = requestedMax.coerceIn(1, 20)
+            val offset = if (config.preset.supportsOffset) args.optInt("offset", 0).coerceAtLeast(0) else 0
+            searchQuery = query
+            searchMaxResults = maxResults
+            searchOffset = offset
+            buildSearchRequest(config, baseUrl, apiKey, customHeaderValue, query, maxResults, offset)
         } ?: return errorJson(config.preset.id, "${config.preset.label} does not support this operation.", startedMs)
 
         val call = httpClient.newCall(request)
@@ -285,7 +313,13 @@ object SearchProviderAdapters {
                 val formatted = if (isExtract) {
                     formatExtractResponse(config.preset, bodyStr)
                 } else {
-                    formatSearchResponse(config.preset, bodyStr)
+                    formatSearchResponse(
+                        preset = config.preset,
+                        bodyStr = bodyStr,
+                        maxResults = searchMaxResults,
+                        offset = searchOffset,
+                        query = searchQuery,
+                    )
                 }.take(MAX_OUTPUT_CHARS)
                 okJson(config.preset.id, formatted, startedMs)
             }
@@ -296,22 +330,28 @@ object SearchProviderAdapters {
         }
     }
 
-    private fun buildSearchRequest(
+    internal fun buildSearchRequest(
         config: SearchProviderConfig,
         baseUrl: String,
         apiKey: String,
         customHeaderValue: String,
         query: String,
         maxResults: Int,
+        offset: Int = 0,
     ): Request? {
         val encodedQ = URLEncoder.encode(query, "UTF-8")
+        val pageNo = (offset / maxResults.coerceAtLeast(1)) + 1
         return when (config.preset) {
-            SearchProviderPreset.BRAVE -> Request.Builder()
-                .url("$baseUrl/res/v1/web/search?q=$encodedQ&count=$maxResults")
-                .header("Accept", "application/json")
-                .header("X-Subscription-Token", apiKey)
-                .get()
-                .build()
+            SearchProviderPreset.BRAVE -> {
+                val braveOffset = (offset / maxResults.coerceAtLeast(1)).coerceIn(0, 9)
+                val offsetParam = if (braveOffset > 0) "&offset=$braveOffset" else ""
+                Request.Builder()
+                    .url("$baseUrl/res/v1/web/search?q=$encodedQ&count=$maxResults$offsetParam")
+                    .header("Accept", "application/json")
+                    .header("X-Subscription-Token", apiKey)
+                    .get()
+                    .build()
+            }
 
             SearchProviderPreset.FIRECRAWL -> Request.Builder()
                 .url("$baseUrl/v1/search")
@@ -338,8 +378,9 @@ object SearchProviderAdapters {
                 .build()
 
             SearchProviderPreset.SEARXNG -> {
+                val pageParam = if (pageNo > 1) "&pageno=$pageNo" else ""
                 val builder = Request.Builder()
-                    .url("$baseUrl/search?q=$encodedQ&format=json")
+                    .url("$baseUrl/search?q=$encodedQ&format=json$pageParam")
                     .header("Accept", "application/json")
                     .get()
                 if (config.customHeaderName.isNotBlank() && customHeaderValue.isNotBlank()) {
@@ -390,6 +431,7 @@ object SearchProviderAdapters {
                     JSONObject()
                         .put("q", query)
                         .put("num", maxResults)
+                        .apply { if (pageNo > 1) put("page", pageNo) }
                         .toString()
                         .toRequestBody(JSON_MEDIA_TYPE),
                 )
@@ -481,7 +523,13 @@ object SearchProviderAdapters {
         else -> null
     }
 
-    internal fun formatSearchResponse(preset: SearchProviderPreset, bodyStr: String): String {
+    internal fun formatSearchResponse(
+        preset: SearchProviderPreset,
+        bodyStr: String,
+        maxResults: Int = Int.MAX_VALUE,
+        offset: Int = 0,
+        query: String = "",
+    ): String {
         val root = runCatching { JSONObject(bodyStr) }.getOrNull() ?: return bodyStr
         val hits = mutableListOf<Triple<String, String, String>>()
         when (preset) {
@@ -530,13 +578,19 @@ object SearchProviderAdapters {
             }
         }
         if (hits.isEmpty()) return "No results returned by ${preset.label}."
-        return hits.mapIndexed { idx, (title, url, snippet) ->
+        val shown = hits.take(maxResults.coerceAtLeast(1))
+        val body = shown.mapIndexed { idx, (title, url, snippet) ->
             buildString {
-                append("${idx + 1}. ${title.ifBlank { url }}")
+                append("${offset + idx + 1}. ${title.ifBlank { url }}")
                 if (url.isNotBlank()) append("\n   URL: $url")
                 if (snippet.isNotBlank()) append("\n   ${snippet.trim().take(500)}")
             }
         }.joinToString("\n\n")
+        if (preset.supportsOffset && query.isNotBlank() && shown.size >= maxResults) {
+            val nextOffset = offset + shown.size
+            return "$body\n\nFor more results, call ${preset.id}_search with {\"query\": ${JSONObject.quote(query)}, \"offset\": $nextOffset}."
+        }
+        return body
     }
 
     internal fun formatExtractResponse(preset: SearchProviderPreset, bodyStr: String): String {
