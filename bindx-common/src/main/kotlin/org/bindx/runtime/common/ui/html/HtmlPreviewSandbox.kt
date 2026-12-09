@@ -106,7 +106,7 @@ object HtmlPreviewSandbox {
                   <meta charset="utf-8">
                   $viewportMeta
                   $cspMeta
-                  <style>html,body{margin:0;padding:8px;box-sizing:border-box;background:#121417;color:#ECEFF1;font-family:sans-serif;}canvas{max-width:100%;display:block;}</style>
+                  <style>html,body{margin:0;padding:8px;box-sizing:border-box;background:#121417;color:#ECEFF1;font-family:sans-serif;}canvas{max-width:100%;display:block;}svg{max-width:100%;height:auto;display:block;}</style>
                 </head>
                 <body>$rawHtml</body>
                 </html>

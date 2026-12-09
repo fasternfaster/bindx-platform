@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.WrapText
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.Icon
@@ -83,6 +84,8 @@ fun FullscreenCodeViewer(
     val context = LocalContext.current
     val resolvedLang = language.ifBlank { "CODE" }.uppercase()
     val highlighted = remember(code, language) { SyntaxHighlighter.highlight(code, language) }
+    val wrapDefault = LocalWrapCodeBlocks.current
+    var wrapLines by remember(wrapDefault) { mutableStateOf(wrapDefault) }
 
     Box(
         modifier = Modifier
@@ -119,6 +122,16 @@ fun FullscreenCodeViewer(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    IconButton(
+                        onClick = { wrapLines = !wrapLines },
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.WrapText,
+                            contentDescription = if (wrapLines) "Disable line wrap" else "Wrap lines",
+                            tint = if (wrapLines) Color(0xFF80D8FF) else Color(0xFF9E9E9E),
+                        )
+                    }
                     TextButton(
                         onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -161,7 +174,7 @@ fun FullscreenCodeViewer(
                     .weight(1f)
                     .background(Color(0xFF141414))
                     .verticalScrollWithIndicator(rememberScrollState())
-                    .horizontalScroll(rememberScrollState())
+                    .let { if (wrapLines) it else it.horizontalScroll(rememberScrollState()) }
                     .padding(12.dp),
             ) {
                 Text(
@@ -170,6 +183,7 @@ fun FullscreenCodeViewer(
                     fontSize = 12.5.sp,
                     color = Color(0xFFECEFF1),
                     lineHeight = 18.sp,
+                    softWrap = wrapLines,
                 )
             }
         }

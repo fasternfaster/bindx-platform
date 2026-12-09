@@ -8,10 +8,16 @@ sealed class MarkdownBlock {
     data class Paragraph(val text: String) : MarkdownBlock()
     data class Table(val header: List<String>, val rows: List<List<String>>) : MarkdownBlock()
     data class MathBlock(val formula: String) : MarkdownBlock()
+    data class Blockquote(val lines: List<String>, val depth: Int = 1) : MarkdownBlock()
+    data object HorizontalRule : MarkdownBlock()
+    data class TaskItem(val checked: Boolean, val text: String, val indentLevel: Int = 0) : MarkdownBlock()
 }
 
 object MarkdownParser {
     private val tableSeparatorRegex = Regex("""^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$""")
+    private val horizontalRuleRegex = Regex("""^(?:-\s*){3,}$|^(?:\*\s*){3,}$|^(?:_\s*){3,}$""")
+    private val taskItemRegex = Regex("""^[-*•+]\s+\[([ xX])\]\s+(.*)$""")
+    private val numberedListRegex = Regex("""^(\d+\.)\s+(.*)$""")
 
     /** Short placeholder so Compose Text never line-breaks hundreds of KB of Base64 (history ANR). */
     const val COLLAPSED_IMAGE_PLACEHOLDER = "[Generated image]"
@@ -25,9 +31,12 @@ object MarkdownParser {
 
     fun isMermaidLanguage(language: String): Boolean = language.trim().split(Regex("\\s+")).firstOrNull()?.equals("mermaid", ignoreCase = true) == true
 
+    fun isSvgLanguage(language: String): Boolean =
+        language.trim().split(Regex("\\s+")).firstOrNull()?.equals("svg", ignoreCase = true) == true
+
     fun isHtmlLanguage(language: String): Boolean {
         val token = language.trim().split(Regex("\\s+")).firstOrNull()?.lowercase() ?: return false
-        return token == "html" || token == "htm" || token == "html5"
+        return token == "html" || token == "htm" || token == "html5" || token == "svg"
     }
 
     fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
@@ -77,6 +86,30 @@ object MarkdownParser {
                 continue
             }
 
+            // 1a. Inline <svg ...>...</svg> block outside code fences
+            if (trimmed.startsWith("<svg", ignoreCase = true)) {
+                val svgBuilder = StringBuilder()
+                var hasClosing = false
+                while (i < lines.size) {
+                    val svgLine = lines[i]
+                    svgBuilder.append(svgLine).append("\n")
+                    if (svgLine.contains("</svg>", ignoreCase = true)) {
+                        hasClosing = true
+                        i++
+                        break
+                    }
+                    i++
+                }
+                blocks.add(
+                    MarkdownBlock.CodeBlock(
+                        language = "svg",
+                        code = svgBuilder.toString().trimEnd(),
+                        isClosed = hasClosing,
+                    ),
+                )
+                continue
+            }
+
             // 1b. Table: header row, separator row (|:--- |:---), then body rows
             if (trimmed.startsWith("|") && i + 1 < lines.size && lines[i + 1].trim().let { it.contains("-") && tableSeparatorRegex.matches(it) }) {
                 val header = splitTableRow(trimmed)
@@ -100,7 +133,9 @@ object MarkdownParser {
                 val withoutStart = trimmed.removePrefix(startDelim).trim()
                 if (withoutStart.endsWith(endDelim) && withoutStart.length >= endDelim.length) {
                     val formula = withoutStart.removeSuffix(endDelim).trim()
-                    blocks.add(MarkdownBlock.MathBlock(formula))
+                    if (formula.isNotEmpty()) {
+                        blocks.add(MarkdownBlock.MathBlock(formula))
+                    }
                     i++
                     continue
                 } else {
@@ -119,7 +154,10 @@ object MarkdownParser {
                         }
                         i++
                     }
-                    blocks.add(MarkdownBlock.MathBlock(mathBuilder.toString().trim()))
+                    val formula = mathBuilder.toString().trim()
+                    if (formula.isNotEmpty()) {
+                        blocks.add(MarkdownBlock.MathBlock(formula))
+                    }
                     continue
                 }
             }
@@ -142,7 +180,30 @@ object MarkdownParser {
                 continue
             }
 
-            // 2. Headers
+            // 2. Horizontal rules (check before bullets so `* * *` or `- - -` isn't treated as a bullet)
+            if (horizontalRuleRegex.matches(trimmed)) {
+                blocks.add(MarkdownBlock.HorizontalRule)
+                i++
+                continue
+            }
+
+            // 2b. Blockquotes (`>` / `>>`)
+            if (trimmed.startsWith(">")) {
+                var maxDepth = 1
+                val quoteLines = mutableListOf<String>()
+                while (i < lines.size && lines[i].trimStart().startsWith(">")) {
+                    val qTrimmed = lines[i].trimStart()
+                    val depth = qTrimmed.takeWhile { it == '>' }.length.coerceAtLeast(1)
+                    if (depth > maxDepth) maxDepth = depth
+                    val stripped = qTrimmed.drop(depth).removePrefix(" ")
+                    quoteLines.add(sanitizeInlinePayload(stripped))
+                    i++
+                }
+                blocks.add(MarkdownBlock.Blockquote(lines = quoteLines, depth = maxDepth))
+                continue
+            }
+
+            // 2c. Headers
             if (trimmed.startsWith("#")) {
                 val hashCount = trimmed.takeWhile { it == '#' }.length
                 val content = trimmed.substring(hashCount).trim()
@@ -151,24 +212,51 @@ object MarkdownParser {
                 continue
             }
 
-            // 3. Bullet points or numbered lists or sub-bullets
-            val isBullet = trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("• ") || trimmed.startsWith("↳ ")
-            val isNumbered = Regex("""^\d+\.\s+""").containsMatchIn(trimmed)
+            // 3. Task lists (`- [ ]` / `- [x]`), bullet points, or numbered lists (with nested indent)
+            var indentSpaces = 0
+            for (ch in line) {
+                when (ch) {
+                    ' ' -> indentSpaces++
+                    '\t' -> indentSpaces += 2
+                    else -> break
+                }
+            }
+            val indent = indentSpaces / 2
+            val taskMatch = taskItemRegex.find(trimmed)
+            if (taskMatch != null) {
+                val checked = taskMatch.groupValues[1].equals("x", ignoreCase = true)
+                val content = taskMatch.groupValues[2]
+                blocks.add(
+                    MarkdownBlock.TaskItem(
+                        checked = checked,
+                        text = sanitizeInlinePayload(content),
+                        indentLevel = indent,
+                    ),
+                )
+                i++
+                continue
+            }
 
-            if (isBullet || isNumbered) {
-                val indent = (line.length - line.trimStart().length) / 2
+            val isBullet = trimmed.startsWith("- ") || trimmed.startsWith("* ") ||
+                trimmed.startsWith("+ ") || trimmed.startsWith("• ") || trimmed.startsWith("↳ ")
+            val numberedMatch = numberedListRegex.find(trimmed)
+
+            if (isBullet || numberedMatch != null) {
                 val bulletPrefix: String
                 val content: String
-                if (isNumbered) {
-                    val match = Regex("""^(\d+\.)\s+(.*)""").find(trimmed)
-                    bulletPrefix = match?.groupValues?.get(1) ?: "•"
-                    content = match?.groupValues?.get(2) ?: trimmed
+                if (numberedMatch != null) {
+                    bulletPrefix = numberedMatch.groupValues[1]
+                    content = numberedMatch.groupValues[2]
                 } else if (trimmed.startsWith("↳ ")) {
                     bulletPrefix = "↳"
                     content = trimmed.removePrefix("↳ ").trim()
                 } else {
-                    bulletPrefix = "•"
-                    content = trimmed.replace(Regex("""^[-*•]\s+"""), "")
+                    bulletPrefix = when {
+                        indent >= 2 -> "▪"
+                        indent == 1 -> "◦"
+                        else -> "•"
+                    }
+                    content = trimmed.replace(Regex("""^[-*+•]\s+"""), "")
                 }
                 blocks.add(MarkdownBlock.BulletItem(bulletPrefix, sanitizeInlinePayload(content), indentLevel = indent))
                 i++
@@ -345,6 +433,21 @@ object MarkdownParser {
                     prose.add("$$")
                     prose.add(block.formula)
                     prose.add("$$")
+                }
+
+                is MarkdownBlock.Blockquote -> {
+                    val prefix = ">".repeat(block.depth.coerceAtLeast(1))
+                    for (qLine in block.lines) {
+                        prose.add("$prefix $qLine")
+                    }
+                }
+
+                MarkdownBlock.HorizontalRule -> prose.add("---")
+
+                is MarkdownBlock.TaskItem -> {
+                    val mark = if (block.checked) "x" else " "
+                    val pad = "  ".repeat(block.indentLevel.coerceAtLeast(0))
+                    prose.add("$pad- [$mark] ${block.text}")
                 }
             }
         }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.WrapText
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material3.Icon
@@ -25,7 +26,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,9 +54,11 @@ fun MarkdownCodeBlockCard(
     rawCode: String = code.text,
     onOpenFullscreen: (() -> Unit)? = null,
     compactByDefault: Boolean = LocalCompactCodeBlocks.current,
+    wrapByDefault: Boolean = LocalWrapCodeBlocks.current,
 ) {
     val langLabel = if (language.isNotBlank()) language.uppercase() else "CODE"
     val topRequester = remember { BringIntoViewRequester() }
+    var wrapLines by remember(wrapByDefault) { mutableStateOf(wrapByDefault) }
     val cardShape = RoundedCornerShape(10.dp)
     val headerShape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
 
@@ -83,6 +89,17 @@ fun MarkdownCodeBlockCard(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        IconButton(
+                            onClick = { wrapLines = !wrapLines },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.WrapText,
+                                contentDescription = if (wrapLines) "Disable line wrap" else "Wrap lines",
+                                tint = if (wrapLines) Color(0xFF80D8FF) else Color(0xFF9E9E9E),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
                         TextButton(
                             onClick = onCopy,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
@@ -119,6 +136,7 @@ fun MarkdownCodeBlockCard(
             rawCode = rawCode,
             codeColor = codeColor,
             compactByDefault = compactByDefault,
+            wrapLines = wrapLines,
             topBringIntoViewRequester = topRequester,
         )
     }

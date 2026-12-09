@@ -14,6 +14,9 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,11 +25,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,7 +67,17 @@ fun CommonMarkdownRenderer(
 ) {
     val context = LocalContext.current
     val fullscreenCodeHost = LocalFullscreenCodeHost.current
-    val blocks = remember(markdown) { MarkdownParser.parseMarkdownBlocks(markdown) }
+    val platformUriHandler = LocalUriHandler.current
+    var pendingLinkUrl by remember { mutableStateOf<String?>(null) }
+    val confirmingUriHandler = remember(platformUriHandler) {
+        object : UriHandler {
+            override fun openUri(uri: String) {
+                pendingLinkUrl = uri
+            }
+        }
+    }
+    val parserHolder = remember { IncrementalMarkdownStateHolder() }
+    val blocks = remember(markdown) { parserHolder.update(markdown) }
     val activeQuery = highlightQuery?.trim()?.takeIf { it.isNotEmpty() }
     val firstMatchingBlockIndex = remember(blocks, activeQuery) {
         if (activeQuery == null) {
@@ -76,6 +92,7 @@ fun CommonMarkdownRenderer(
         return if (activeQuery != null) SearchHighlight.highlight(tagged, activeQuery) else tagged
     }
 
+    CompositionLocalProvider(LocalUriHandler provides confirmingUriHandler) {
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -171,7 +188,7 @@ fun CommonMarkdownRenderer(
                     Row(
                         modifier = targetModifier
                             .fillMaxWidth()
-                            .padding(start = (block.indentLevel * 12).dp),
+                            .padding(start = (block.indentLevel * 16).dp),
                         verticalAlignment = Alignment.Top,
                     ) {
                         Text(
@@ -205,39 +222,94 @@ fun CommonMarkdownRenderer(
                 }
 
                 is MarkdownBlock.Table -> {
-                    val border = Color(0xFF2C2C2C)
-                    val columns = block.header.size
-                    Column(
+                    MarkdownTableCard(
+                        header = block.header,
+                        rows = block.rows,
+                        baseTextColor = baseTextColor,
+                        fontSize = fontSize,
+                        tagText = ::tag,
+                        onCopyTable = { tableText ->
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clip = ClipData.newPlainText("Markdown Table", tableText)
+                            clipboard?.setPrimaryClip(clip)
+                            Toast.makeText(context, "Table copied to clipboard", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = targetModifier,
+                    )
+                }
+
+                is MarkdownBlock.Blockquote -> {
+                    val indentDp = ((block.depth - 1).coerceAtLeast(0) * 10).dp
+                    Row(
                         modifier = targetModifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, border, RoundedCornerShape(8.dp))
-                            .horizontalScroll(rememberScrollState()),
+                            .padding(start = indentDp)
+                            .height(IntrinsicSize.Min)
+                            .background(Color(0xFF1A222B), RoundedCornerShape(6.dp)),
                     ) {
-                        val allRows = listOf(block.header) + block.rows
-                        allRows.forEachIndexed { rowIndex, cells ->
-                            val isHeader = rowIndex == 0
-                            Row(
-                                modifier = Modifier
-                                    .background(if (isHeader) Color(0xFF1F1F1F) else Color.Transparent)
-                                    .height(IntrinsicSize.Min),
-                            ) {
-                                for (c in 0 until columns) {
-                                    val cell = cells.getOrElse(c) { "" }
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .fillMaxHeight()
+                                .background(
+                                    Color(0xFF80D8FF).copy(alpha = 0.75f),
+                                    RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp),
+                                ),
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            for (qLine in block.lines) {
+                                if (qLine.isNotBlank()) {
                                     Text(
-                                        text = tag(MathSymbolFormatter.parseInlineMarkdownWithMath(cell, baseTextColor)),
-                                        color = if (isHeader) Color(0xFF80D8FF) else baseTextColor,
-                                        fontSize = (fontSize.value - 1f).sp,
-                                        fontWeight = if (isHeader) FontWeight.Bold else FontWeight.Normal,
-                                        modifier = Modifier
-                                            .width(130.dp)
-                                            .fillMaxHeight()
-                                            .border(0.5.dp, border)
-                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        text = tag(MathSymbolFormatter.parseInlineMarkdownWithMath(qLine, baseTextColor)),
+                                        color = baseTextColor.copy(alpha = 0.9f),
+                                        fontSize = fontSize,
+                                        fontStyle = FontStyle.Italic,
+                                        lineHeight = (fontSize.value * 1.45f).sp,
                                     )
                                 }
                             }
                         }
+                    }
+                }
+
+                MarkdownBlock.HorizontalRule -> {
+                    HorizontalDivider(
+                        color = Color(0xFF3A414A),
+                        thickness = 1.dp,
+                        modifier = targetModifier.padding(vertical = 4.dp),
+                    )
+                }
+
+                is MarkdownBlock.TaskItem -> {
+                    Row(
+                        modifier = targetModifier
+                            .fillMaxWidth()
+                            .padding(start = (block.indentLevel * 16).dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Icon(
+                            imageVector = if (block.checked) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                            contentDescription = if (block.checked) "Completed task" else "Incomplete task",
+                            tint = if (block.checked) Color(0xFF81C784) else Color(0xFF90A4AE),
+                            modifier = Modifier
+                                .padding(top = 2.dp, end = 6.dp)
+                                .size(16.dp),
+                        )
+                        val taskColor = if (block.checked) baseTextColor.copy(alpha = 0.65f) else baseTextColor
+                        Text(
+                            text = tag(MathSymbolFormatter.parseInlineMarkdownWithMath(block.text, taskColor)),
+                            color = taskColor,
+                            fontSize = fontSize,
+                            fontStyle = fontStyle,
+                            textDecoration = if (block.checked) TextDecoration.LineThrough else TextDecoration.None,
+                            lineHeight = (fontSize.value * 1.45f).sp,
+                            onTextLayout = { if (isScrollTarget) textLayout = it },
+                        )
                     }
                 }
 
@@ -280,6 +352,60 @@ fun CommonMarkdownRenderer(
             }
         }
     }
+    }
+
+    val linkTarget = pendingLinkUrl
+    if (linkTarget != null) {
+        AlertDialog(
+            onDismissRequest = { pendingLinkUrl = null },
+            title = { Text("Open link?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Verify the full destination URL before opening:")
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xFF161B22),
+                        border = BorderStroke(1.dp, Color(0xFF30363D)),
+                    ) {
+                        Text(
+                            text = linkTarget,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            color = Color(0xFF80D8FF),
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("URL", linkTarget))
+                            Toast.makeText(context, "URL copied", Toast.LENGTH_SHORT).show()
+                            pendingLinkUrl = null
+                        },
+                    ) {
+                        Text("Copy URL")
+                    }
+                    TextButton(onClick = { pendingLinkUrl = null }) {
+                        Text("Cancel")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingLinkUrl = null
+                        runCatching { platformUriHandler.openUri(linkTarget) }
+                    },
+                ) {
+                    Text("Open")
+                }
+            },
+        )
+    }
 }
 
 private fun blockMatchesQuery(block: MarkdownBlock, query: String): Boolean = when (block) {
@@ -292,4 +418,7 @@ private fun blockMatchesQuery(block: MarkdownBlock, query: String): Boolean = wh
             block.rows.any { row -> row.any { it.contains(query, ignoreCase = true) } }
     is MarkdownBlock.ImageBlock -> block.alt.contains(query, ignoreCase = true)
     is MarkdownBlock.MathBlock -> block.formula.contains(query, ignoreCase = true)
+    is MarkdownBlock.Blockquote -> block.lines.any { it.contains(query, ignoreCase = true) }
+    MarkdownBlock.HorizontalRule -> false
+    is MarkdownBlock.TaskItem -> block.text.contains(query, ignoreCase = true)
 }

@@ -57,6 +57,7 @@ const val PINCH_EXPAND_THRESHOLD = 1.15f
 const val PINCH_COLLAPSE_THRESHOLD = 0.85f
 
 val LocalCompactCodeBlocks = compositionLocalOf { false }
+val LocalWrapCodeBlocks = compositionLocalOf { false }
 
 fun countCodeLines(code: String): Int = if (code.isEmpty()) 0 else code.count { it == '\n' } + 1
 
@@ -112,6 +113,7 @@ fun CollapsibleCodeBody(
     rawCode: String,
     codeColor: Color = Color.Unspecified,
     compactByDefault: Boolean = LocalCompactCodeBlocks.current,
+    wrapLines: Boolean = LocalWrapCodeBlocks.current,
     topBringIntoViewRequester: BringIntoViewRequester? = null,
 ) {
     val lineCount = remember(rawCode) { countCodeLines(rawCode) }
@@ -172,13 +174,13 @@ fun CollapsibleCodeBody(
                 .then(pinchModifier)
                 .heightIn(max = COMPACT_CODE_MAX_HEIGHT)
                 .verticalScrollWithIndicator(rememberScrollState())
-                .horizontalScroll(rememberScrollState())
+                .let { if (wrapLines) it else it.horizontalScroll(rememberScrollState()) }
                 .padding(12.dp)
         } else {
             Modifier
                 .fillMaxWidth()
                 .then(pinchModifier)
-                .horizontalScroll(rememberScrollState())
+                .let { if (wrapLines) it else it.horizontalScroll(rememberScrollState()) }
                 .padding(12.dp)
         }
 
@@ -191,6 +193,7 @@ fun CollapsibleCodeBody(
                     fontSize = 12.5.sp,
                     color = codeColor,
                     lineHeight = 18.sp,
+                    softWrap = wrapLines,
                 )
             } else {
                 Column {
@@ -201,6 +204,7 @@ fun CollapsibleCodeBody(
                             fontSize = 12.5.sp,
                             color = codeColor,
                             lineHeight = 18.sp,
+                            softWrap = wrapLines,
                         )
                     }
                 }
