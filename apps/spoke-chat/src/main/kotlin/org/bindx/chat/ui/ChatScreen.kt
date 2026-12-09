@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,6 +53,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.bindx.chat.audio.SpeechTextSanitizer
+import org.bindx.chat.data.InlineQuoteCodec
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.tools.ApiScopeToggle
@@ -67,6 +70,7 @@ import org.bindx.chat.ui.statuschrome.rememberSpokeParkingSlots
 import org.bindx.chat.viewmodel.ChatViewModel
 import org.bindx.client.BindXClient
 import org.bindx.core.Modality
+import org.bindx.runtime.common.ui.DismissKeyboardOnChange
 import org.bindx.runtime.common.ui.PlaybackSpeedScaleLabels
 import org.bindx.runtime.common.ui.TtsOptionsDialog
 import org.bindx.runtime.common.ui.TtsRuleOptions
@@ -172,11 +176,50 @@ fun ChatScreen(
     val conversationalClipboard = remember(currentClipboard) {
         ConversationalClipboardManager(currentClipboard)
     }
+    val interceptingClipboard = remember(conversationalClipboard) {
+        InterceptingClipboardManager(conversationalClipboard)
+    }
+    val selectionToolbar = remember(interceptingClipboard, viewModel) {
+        SpokeSelectionTextToolbar(
+            interceptingClipboard = interceptingClipboard,
+            onQuote = { info ->
+                if (info.text.isNotBlank()) {
+                    viewModel.insertQuoteAtCursor(info.text, info.nodeId)
+                }
+            },
+            onSpeak = { info ->
+                val spoken = SpeechTextSanitizer.sanitizeForSpeech(info.text)
+                if (spoken.isNotBlank()) {
+                    viewModel.speakSelectedPassage(info.nodeId, spoken)
+                }
+            },
+        )
+    }
 
     val fullscreenHost = remember { FullscreenImageHostState() }
     val fullscreenMermaidHost = remember { FullscreenMermaidHostState() }
     val fullscreenHtmlHost = remember { FullscreenHtmlPreviewHostState() }
     val fullscreenCodeHost = remember { FullscreenCodeHostState() }
+
+    DismissKeyboardOnChange(
+        showModelSheet,
+        pickingSlot,
+        viewModel.showSettingsSheet,
+        drawerState.targetValue,
+        viewModel.treeViewerTree != null,
+        showImageTuningSheet,
+        explainerSlot != null,
+        ttsOptionsModel != null,
+        textOptionsModel != null,
+        speedModalTarget != null,
+        viewModel.showVoiceOverlay,
+        viewModel.showContextCapacityDialog,
+        fullscreenHost.request != null,
+        fullscreenMermaidHost.source != null,
+        fullscreenHtmlHost.source != null,
+        fullscreenCodeHost.request != null,
+        viewModel.conversationTree.sessionId,
+    )
 
     LaunchedEffect(viewModel.growNoticeMessage) {
         val notice = viewModel.growNoticeMessage ?: return@LaunchedEffect
@@ -467,6 +510,7 @@ fun ChatScreen(
                                 rmsLevel = viewModel.rmsLevel,
                                 attachments = viewModel.pendingAttachments,
                                 onRemoveAttachment = { id -> viewModel.removePendingAttachment(id) },
+                                pendingQuotes = viewModel.pendingQuotes,
                                 onAttachImageClick = {
                                     if (!viewModel.hasLocalVision) {
                                         viewModel.showMissingCapabilityDialog(
@@ -504,9 +548,13 @@ fun ChatScreen(
                                         ComposerDuringAsk.Ignore -> Unit
 
                                         ComposerDuringAsk.NotAsking -> {
-                                            val prompt = viewModel.composerText.trim()
-                                            if (prompt.isNotBlank() || viewModel.pendingAttachments.isNotEmpty()) {
-                                                if (viewModel.sendMessage(prompt)) {
+                                            val (persistedText, activeQuotes) = InlineQuoteCodec.toPersistedText(
+                                                viewModel.composerField.text,
+                                                viewModel.pendingQuotes,
+                                            )
+                                            val prompt = persistedText.trim()
+                                            if (prompt.isNotBlank() || activeQuotes.isNotEmpty() || viewModel.pendingAttachments.isNotEmpty()) {
+                                                if (viewModel.sendMessage(prompt, quotes = activeQuotes)) {
                                                     viewModel.updateComposerText("")
                                                 }
                                             }
@@ -536,7 +584,11 @@ fun ChatScreen(
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     containerColor = Color.Transparent,
                 ) { innerPadding ->
-                    CompositionLocalProvider(LocalClipboardManager provides conversationalClipboard) {
+                    CompositionLocalProvider(
+                        LocalClipboardManager provides interceptingClipboard,
+                        LocalTextToolbar provides selectionToolbar,
+                    ) {
+                        SpokeSelectionToolbarPopup(selectionToolbar)
                         val scrollState = rememberScrollState()
                         val followingBottom = remember { mutableStateOf(true) }
                         val followMaxPx = remember { intArrayOf(-1) }

@@ -38,6 +38,7 @@ import org.bindx.runtime.common.folder.ModelFolderShare
 import org.bindx.runtime.common.folder.SharedFolderDialog
 import org.bindx.runtime.common.ui.ChromeTab
 import org.bindx.runtime.common.ui.DashboardBrandHeader
+import org.bindx.runtime.common.ui.DismissKeyboardOnChange
 import org.bindx.runtime.common.ui.ScrollAwareTopBar
 import org.bindx.runtime.common.ui.rememberScrollCollapseState
 import org.bindx.runtime.data.db.AuthorizedApp
@@ -203,6 +204,18 @@ fun HubDashboard(
     val tabs = remember { HubTab.entries.toTypedArray() }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val chrome = rememberScrollCollapseState()
+
+    DismissKeyboardOnChange(
+        pagerState.currentPage,
+        showSettings,
+        modelToTune?.modelId,
+        modelToRename?.modelId,
+        modelToDelete?.modelId,
+        selectedAppForPermissions?.packageName,
+        showWishlistDialog,
+        showStarterGuideDialog,
+        showMissingManagerDialog,
+    )
 
     // One-shot: collapse file:// + content:// aliases in prefs on Hub start.
     LaunchedEffect(Unit) {

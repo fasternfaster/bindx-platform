@@ -17,6 +17,8 @@ import org.bindx.chat.audio.StreamingTtsSnapshot
 import org.bindx.chat.audio.VoiceAnswerGate
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ConversationTree
+import org.bindx.chat.data.InlineQuote
+import org.bindx.chat.data.InlineQuoteCodec
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.TextModelPick
 import org.bindx.chat.routing.ModalityIntentRouter
@@ -134,6 +136,7 @@ class InferenceOrchestrator(
         hubClient: BindXClient?,
         isHubInstalled: Boolean,
         branchFromNodeId: String? = null,
+        quotes: List<InlineQuote> = emptyList(),
         onMissingCapability: (String, String) -> Unit,
         onRequireHub: () -> Unit,
         onRequireModels: () -> Unit,
@@ -216,20 +219,26 @@ class InferenceOrchestrator(
                     nodeId = branchFromNodeId,
                     newText = rawPrompt,
                     attachments = attachmentsList,
+                    quotes = quotes,
                 ).also { branched ->
                     conversationTree.recordBranch(branched.id)
                 }
             } else {
                 val lastNode = conversationTree.findLastNode()
                 if (lastNode == null) {
-                    conversationTree.addRootMessage("USER", rawPrompt, attachments = attachmentsList)
+                    conversationTree.addRootMessage("USER", rawPrompt, attachments = attachmentsList, quotes = quotes)
                 } else {
-                    conversationTree.appendChild(lastNode.id, "USER", rawPrompt, attachmentsList)
+                    conversationTree.appendChild(lastNode.id, "USER", rawPrompt, attachmentsList, quotes = quotes)
                 }
             }
 
         if (conversationTree.title == "New Chat" && rawPrompt.isNotBlank()) {
-            conversationTree.title = rawPrompt.take(28)
+            val titleSource = if (quotes.isNotEmpty()) {
+                InlineQuoteCodec.expandForModel(rawPrompt, quotes).replace("> ", "").trim()
+            } else {
+                rawPrompt
+            }
+            conversationTree.title = titleSource.take(28)
         }
 
         val aiNode = conversationTree.appendChild(userNode.id, "AI", "")

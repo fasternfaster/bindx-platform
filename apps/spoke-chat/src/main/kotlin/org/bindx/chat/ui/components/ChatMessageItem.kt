@@ -40,7 +40,9 @@ import kotlinx.coroutines.delay
 import org.bindx.chat.audio.SpeechTextSanitizer
 import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.data.DisplayMessage
+import org.bindx.chat.data.InlineQuoteCodec
 import org.bindx.chat.data.MessageNode
+import org.bindx.chat.data.QuoteTextSegment
 import org.bindx.chat.data.SearchHitFocus
 import org.bindx.chat.data.SearchMatchKind
 import org.bindx.chat.tools.SpokeTools
@@ -241,14 +243,104 @@ fun ChatMessageItem(
                             innerScrolledNonce = searchFocus.nonce
                         }
                     }
-                    Text(
-                        text = renderedUserText,
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                        onTextLayout = { if (isUserHighlighted) userTextLayout = it },
-                        modifier = if (isUserHighlighted) Modifier.bringIntoViewRequester(userTextBringIntoView) else Modifier,
-                    )
+                    if (node.quotes.isEmpty()) {
+                        Text(
+                            text = renderedUserText,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            onTextLayout = { if (isUserHighlighted) userTextLayout = it },
+                            modifier = if (isUserHighlighted) Modifier.bringIntoViewRequester(userTextBringIntoView) else Modifier,
+                        )
+                    } else {
+                        val segments = remember(node.id, node.text, node.quotes) {
+                            InlineQuoteCodec.parseSegments(node.text, node.quotes)
+                        }
+                        val expandedQuotes = remember(node.id) { mutableStateMapOf<String, Boolean>() }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for ((segIndex, seg) in segments.withIndex()) {
+                                when (seg) {
+                                    is QuoteTextSegment.Text -> {
+                                        val cleanSeg = seg.value.trim()
+                                        if (cleanSeg.isNotEmpty()) {
+                                            val taggedSeg = remember(node.id, segIndex, cleanSeg) {
+                                                ConversationalClipboardManager.tagBubbleText(
+                                                    bubbleId = "user_${node.id}",
+                                                    speakerLabel = "User",
+                                                    text = cleanSeg,
+                                                )
+                                            }
+                                            val renderedSeg = remember(taggedSeg, isUserHighlighted, searchFocus?.query) {
+                                                if (isUserHighlighted && searchFocus != null) {
+                                                    SearchHighlight.highlight(taggedSeg, searchFocus.query)
+                                                } else {
+                                                    taggedSeg
+                                                }
+                                            }
+                                            Text(
+                                                text = renderedSeg,
+                                                color = Color.White,
+                                                fontSize = 14.sp,
+                                                lineHeight = 20.sp,
+                                            )
+                                        }
+                                    }
+
+                                    is QuoteTextSegment.Quote -> {
+                                        val isExpanded = expandedQuotes[seg.quote.id] == true
+                                        DisableSelection {
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = Color(0xFF132944),
+                                                border = BorderStroke(1.dp, Color(0xFF2B527E)),
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable { expandedQuotes[seg.quote.id] = !isExpanded },
+                                            ) {
+                                                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.FormatQuote,
+                                                            contentDescription = null,
+                                                            tint = Color(0xFF80D8FF),
+                                                            modifier = Modifier.size(13.dp),
+                                                        )
+                                                        Text(
+                                                            text = seg.quote.preview(28),
+                                                            color = Color(0xFFB3E5FC),
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Medium,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false),
+                                                        )
+                                                        Icon(
+                                                            imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                                            contentDescription = if (isExpanded) "Collapse quote" else "Expand quote",
+                                                            tint = Color(0xFF80D8FF),
+                                                            modifier = Modifier.size(14.dp),
+                                                        )
+                                                    }
+                                                    if (isExpanded) {
+                                                        Text(
+                                                            text = seg.quote.text,
+                                                            color = Color(0xFFE1F5FE),
+                                                            fontSize = 12.sp,
+                                                            lineHeight = 17.sp,
+                                                            modifier = Modifier.padding(top = 4.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -292,6 +384,22 @@ fun ChatMessageItem(
                         onSelectBranch = onSelectBranch,
                         modifier = Modifier.padding(end = 6.dp),
                     )
+
+                    if (ttsPlayingNodeId == node.id && ttsPlaybackState != TtsPlaybackState.IDLE) {
+                        IconButton(
+                            onClick = { onSpeakToggle(node.id, node.text) },
+                            modifier = Modifier.size(24.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Stop,
+                                contentDescription = "Stop speaking selection",
+                                tint = Color(0xFF29B6F6),
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .backdropIconShadow(backdropActive),
+                            )
+                        }
+                    }
 
                     IconButton(
                         onClick = { onEditPrompt(node.id, node.text) },
@@ -598,6 +706,28 @@ fun ChatMessageItem(
                     }
                 }
 
+                val memoryCards = remember(node.toolRounds, memoryUndoTick) {
+                    promotedMemoryWrittenCards(node.toolRounds)
+                }
+                if (memoryCards.isNotEmpty()) {
+                    DisableSelection {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp),
+                        ) {
+                            for (card in memoryCards) {
+                                key("mem_${node.id}_${card.roundId}_$memoryUndoTick") {
+                                    MemoryWrittenCard(
+                                        model = card,
+                                        onUndo = { onUndoMemory(card.roundId) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Main Answer Content
                 if (node.text.isNotBlank()) {
                     val bubbleShape = RoundedCornerShape(
@@ -772,6 +902,44 @@ fun ChatMessageItem(
                         }
                     }
                 }
+                val promotedImages = remember(
+                    node.toolRounds,
+                    collapseWork,
+                    workOpen,
+                    node.text,
+                    node.generatedImageUri,
+                    extraToolTitles,
+                ) {
+                    promotedGeneratedImages(
+                        rounds = node.toolRounds,
+                        collapseWork = collapseWork,
+                        workOpen = workOpen,
+                        answerText = node.text,
+                        nodeGeneratedImageUri = node.generatedImageUri,
+                        extraToolTitles = extraToolTitles,
+                    )
+                }
+                if (promotedImages.isNotEmpty()) {
+                    DisableSelection {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = if (node.text.isNotBlank()) 6.dp else 0.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            for (img in promotedImages) {
+                                key("promoted_img_${node.id}_${img.roundId}_${img.uri}") {
+                                    ImagePreviewCard(
+                                        alt = img.caption,
+                                        url = img.uri,
+                                        latencyMs = node.latencyMs,
+                                        showMetrics = showMetrics,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 val continuationRead = if (showMetrics && node.toolRounds.isNotEmpty()) {
                     TurnPhases.readFinishedLabel(node.promptTokens, node.prefillMs)
                 } else {
@@ -881,9 +1049,15 @@ fun ChatMessageItem(
                 if (showFinishedActions || showLiveSpeak) {
                     val copyResponse = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val clip = ClipData.newPlainText("AI Response", node.text)
+                        val clip = ClipData.newPlainText("AI Response", MarkdownCopyFormatter.toPlainText(node.text))
                         clipboard.setPrimaryClip(clip)
                         Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+                    }
+                    val copyFormattedResponse = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        val clip = ClipData.newPlainText("AI Response (Markdown)", MarkdownCopyFormatter.toFormattedMarkdown(node.text))
+                        clipboard.setPrimaryClip(clip)
+                        Toast.makeText(context, "Copied formatted Markdown", Toast.LENGTH_SHORT).show()
                     }
                     val isThisPlayback = ttsPlayingNodeId == node.id
                     val isPlayingThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.PLAYING
@@ -1043,6 +1217,16 @@ fun ChatMessageItem(
                                             onClick = {
                                                 dismiss()
                                                 copyResponse()
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Copy formatted") },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            },
+                                            onClick = {
+                                                dismiss()
+                                                copyFormattedResponse()
                                             },
                                         )
                                         if (hasSpeakableText) {

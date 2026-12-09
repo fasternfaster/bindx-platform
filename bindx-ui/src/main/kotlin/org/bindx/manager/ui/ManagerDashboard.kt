@@ -77,6 +77,7 @@ import org.bindx.runtime.common.folder.ModelFolderShare
 import org.bindx.runtime.common.folder.SharedFolderDialog
 import org.bindx.runtime.common.ui.ChromeTab
 import org.bindx.runtime.common.ui.DashboardBrandHeader
+import org.bindx.runtime.common.ui.DismissKeyboardOnChange
 import org.bindx.runtime.common.ui.LocalScrollCollapseState
 import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.ModalityTags
@@ -152,6 +153,16 @@ fun ManagerDashboard(
     val detectedSoc = remember { HardwareAssetMatrix.getSocModel() }
 
     var catalogBrowse by remember { mutableStateOf(CatalogBrowse.BINDX) }
+
+    DismissKeyboardOnChange(
+        currentTab,
+        catalogBrowse,
+        openDetailsModel?.id,
+        openApiModelDetails != null,
+        openCuratedSet != null,
+        showLegend,
+        pendingDownload != null,
+    )
     var liveQuery by remember { mutableStateOf(LiveQuery()) }
     var liveDraft by remember { mutableStateOf("") }
     var liveModels by remember { mutableStateOf<List<CatalogModel>>(emptyList()) }

@@ -713,12 +713,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** Composer draft (Gboard-style dictation stages here; Send posts the turn). */
     var composerField by mutableStateOf(TextFieldValue(""))
     val composerText: String get() = composerField.text
+    var pendingQuotes by mutableStateOf<List<org.bindx.chat.data.ComposerQuote>>(emptyList())
+        private set
 
     /** Non-null while editing an earlier user prompt inline in the composer. */
     var editingPromptNodeId by mutableStateOf<String?>(null)
         private set
     private var editSavedDraftField: TextFieldValue? = null
     private var editSavedDraftAttachments: List<AttachmentItem> = emptyList()
+    private var editSavedDraftQuotes: List<org.bindx.chat.data.ComposerQuote> = emptyList()
 
     /** Attach the raw dictation recording to the chat turn (separate from integrated speech-in transcription). */
     var includeDictationAudio by mutableStateOf(prefs.getBoolean("include_dictation_audio", true))
@@ -1733,10 +1736,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             sel.end.coerceIn(0, value.length),
         )
         composerField = TextFieldValue(value, selection = clamped)
+        pendingQuotes = org.bindx.chat.data.InlineQuoteCodec.reconcileQuotes(value, pendingQuotes)
     }
 
     fun updateComposerField(value: TextFieldValue) {
         composerField = value
+        pendingQuotes = org.bindx.chat.data.InlineQuoteCodec.reconcileQuotes(value.text, pendingQuotes)
         // If the user places the cursor or edits text during dictation, update anchor
         if (isDictating && dictationAnchor != null) {
             dictationBaseField = value
@@ -1748,6 +1753,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun insertQuoteAtCursor(quotedText: String, sourceNodeId: String? = null) {
+        val (updatedField, updatedQuotes) = org.bindx.chat.data.InlineQuoteCodec.insertQuote(
+            field = composerField,
+            existing = pendingQuotes,
+            quotedText = quotedText,
+            sourceNodeId = sourceNodeId,
+        )
+        composerField = updatedField
+        pendingQuotes = updatedQuotes
+    }
+
+    fun removePendingQuote(quoteId: String) {
+        val (updatedField, updatedQuotes) = org.bindx.chat.data.InlineQuoteCodec.removeQuote(
+            field = composerField,
+            existing = pendingQuotes,
+            quoteId = quoteId,
+        )
+        composerField = updatedField
+        pendingQuotes = updatedQuotes
+    }
+
     fun beginEditPrompt(nodeId: String) {
         val target = sessionCoordinator.conversationTree.nodes[nodeId] ?: return
         if (isGenerating) stopGeneration()
@@ -1755,6 +1781,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (editingPromptNodeId == null) {
             editSavedDraftField = composerField
             editSavedDraftAttachments = sessionCoordinator.pendingAttachments.toList()
+            editSavedDraftQuotes = pendingQuotes
         } else {
             val savedDocIds = editSavedDraftAttachments.mapNotNull { it.docId }.toSet()
             val abandonedDocIds = sessionCoordinator.pendingAttachments
@@ -1764,7 +1791,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             sessionCoordinator.releaseUnreferencedDocuments(abandonedDocIds)
         }
         editingPromptNodeId = nodeId
-        composerField = TextFieldValue(target.text, selection = TextRange(target.text.length))
+        val (draftText, draftQuotes) = org.bindx.chat.data.InlineQuoteCodec.toComposerDraft(target.text, target.quotes)
+        composerField = TextFieldValue(draftText, selection = TextRange(draftText.length))
+        pendingQuotes = draftQuotes
         sessionCoordinator.pendingAttachments.clear()
         sessionCoordinator.pendingAttachments.addAll(target.attachments)
     }
@@ -1775,11 +1804,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val abandonedDocIds = sessionCoordinator.pendingAttachments.mapNotNull { it.docId }
         val savedAttachments = editSavedDraftAttachments
         composerField = editSavedDraftField ?: TextFieldValue("")
+        pendingQuotes = editSavedDraftQuotes
         sessionCoordinator.pendingAttachments.clear()
         sessionCoordinator.pendingAttachments.addAll(savedAttachments)
         editingPromptNodeId = null
         editSavedDraftField = null
         editSavedDraftAttachments = emptyList()
+        editSavedDraftQuotes = emptyList()
         sessionCoordinator.releaseUnreferencedDocuments(abandonedDocIds)
     }
 
@@ -1790,7 +1821,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         editingPromptNodeId = null
         editSavedDraftField = null
         editSavedDraftAttachments = emptyList()
+        editSavedDraftQuotes = emptyList()
         composerField = TextFieldValue("")
+        pendingQuotes = emptyList()
         sessionCoordinator.releaseUnreferencedDocuments(savedDocIds)
     }
 
@@ -1906,6 +1939,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+    fun speakSelectedPassage(nodeId: String?, sanitizedText: String) {
+        if (sanitizedText.isBlank()) return
+        runSpeakAction {
+            val targetId = nodeId ?: "selection"
+            voicePlaybackCoordinator.restartSpeakMessage(targetId, sanitizedText)
+            ttsPlayingNodeId = targetId
+        }
+    }
+
     fun restartSpeakMessage(nodeId: String, text: String) {
         runSpeakAction {
             if (isGeneratingReply(nodeId)) {
@@ -2515,7 +2557,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         toolsSupported = toolsUnsupportedReason == null
     }
 
-    fun sendMessage(rawPrompt: String): Boolean {
+    fun sendMessage(
+        rawPrompt: String,
+        quotes: List<org.bindx.chat.data.InlineQuote> = emptyList(),
+    ): Boolean {
         if (ImageGenTurn.isSlashCommand(rawPrompt) && ImageGenTurn.parseSlashCommand(rawPrompt).showHelp) {
             showImageSlashHelpDialog = true
             return false
@@ -2538,6 +2583,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             hubClient = hubCoordinator.hubClient,
             isHubInstalled = hubCoordinator.isHubInstalled,
             branchFromNodeId = branchTargetId,
+            quotes = quotes,
             onMissingCapability = { mod: String, reason: String -> showMissingCapabilityDialog(mod, reason) },
             onRequireHub = { connectToHub() },
             onRequireModels = {},
@@ -2548,6 +2594,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             editingPromptNodeId = null
             editSavedDraftField = null
             editSavedDraftAttachments = emptyList()
+            editSavedDraftQuotes = emptyList()
             sessionCoordinator.releaseUnreferencedDocuments(discardedDraftDocs)
         }
         return dispatched

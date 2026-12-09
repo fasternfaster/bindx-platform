@@ -3,6 +3,8 @@ package org.bindx.chat.viewmodel
 import android.content.Context
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ConversationTree
+import org.bindx.chat.data.InlineQuote
+import org.bindx.chat.data.InlineQuoteCodec
 import org.bindx.chat.data.MessageNode
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.routing.ImageGenTurn
@@ -49,6 +51,7 @@ internal object InferenceTurnText {
         val currentAt = currentUser?.timestamp ?: System.currentTimeMillis()
         val chatStartedAt = ancestors.firstOrNull()?.timestamp ?: conversationTree.createdAt
         val currentAttachments = currentUser?.attachments.orEmpty()
+        val currentQuotes = currentUser?.quotes.orEmpty()
 
         val effectiveSystem = if (clockEnabled) {
             ClockTool.appendDateToSystem(customSystemPrompt, currentAt, chatStartedAt)
@@ -69,22 +72,22 @@ internal object InferenceTurnText {
                     sb.append(node.text.trim()).append("\n\n")
                 } else if (node.sender == "USER") {
                     sb.append("User: ").append(
-                        modelUserText(node.text, node.timestamp, clockEnabled, node.attachments, false, documents, contextTokens, pasteConverted),
+                        modelUserText(node.text, node.timestamp, clockEnabled, node.attachments, false, documents, contextTokens, pasteConverted, node.quotes),
                     ).append("\n")
                 } else if (node.sender == "AI") {
                     sb.append(assistantWithToolNotes(node))
                 }
             }
             sb.append("User: ").append(
-                modelUserText(currentPrompt, currentAt, clockEnabled, currentAttachments, true, documents, contextTokens, pasteConverted),
+                modelUserText(currentPrompt, currentAt, clockEnabled, currentAttachments, true, documents, contextTokens, pasteConverted, currentQuotes),
             )
         } else if (contextNodes.isNotEmpty() && contextNodes[0].route == "Context Memory Anchor") {
             sb.append(contextNodes[0].text.trim()).append("\n\n")
             sb.append("User: ").append(
-                modelUserText(currentPrompt, currentAt, clockEnabled, currentAttachments, true, documents, contextTokens, pasteConverted),
+                modelUserText(currentPrompt, currentAt, clockEnabled, currentAttachments, true, documents, contextTokens, pasteConverted, currentQuotes),
             )
         } else {
-            sb.append(modelUserText(currentPrompt, currentAt, clockEnabled, currentAttachments, true, documents, contextTokens, pasteConverted))
+            sb.append(modelUserText(currentPrompt, currentAt, clockEnabled, currentAttachments, true, documents, contextTokens, pasteConverted, currentQuotes))
         }
         val rounds = aiNode?.toolRounds.orEmpty()
         if (rounds.isNotEmpty()) {
@@ -114,12 +117,14 @@ internal object InferenceTurnText {
         documents: DocumentLibrary,
         contextTokens: Int,
         pasteConverted: Boolean = false,
+        quotes: List<InlineQuote> = emptyList(),
     ): String {
         val docs = DocumentPrompt.block(attachments, includeSections, documents, contextTokens, pasteConverted)
+        val expandedText = if (quotes.isNotEmpty()) InlineQuoteCodec.expandForModel(text, quotes) else text
         val body = when {
-            docs.isEmpty() -> text
-            text.isBlank() -> docs
-            else -> docs + "\n\n" + text
+            docs.isEmpty() -> expandedText
+            expandedText.isBlank() -> docs
+            else -> docs + "\n\n" + expandedText
         }
         return userText(body, epochMs, clockEnabled)
     }

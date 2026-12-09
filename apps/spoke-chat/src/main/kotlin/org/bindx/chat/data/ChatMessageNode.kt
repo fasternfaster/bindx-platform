@@ -154,6 +154,8 @@ data class MessageNode(
     var branchName: String? = null,
     /** Whether this branch node is pinned to the history drawer (`SPOKE-01.5`). */
     var pinned: Boolean = false,
+    /** Inline quoted passages attached to this user message (`SPOKE-01.2.3`). */
+    val quotes: List<InlineQuote> = emptyList(),
 ) {
     /** Set while a web tool is running. Saved tool rounds keep the chip after the call. Not persisted. */
     var usedWeb: Boolean = false
@@ -196,6 +198,12 @@ data class MessageNode(
         val attachArr = JSONArray()
         for (a in attachments) attachArr.put(a.toJson())
         put("attachments", attachArr)
+
+        if (quotes.isNotEmpty()) {
+            val quoteArr = JSONArray()
+            for (q in quotes) quoteArr.put(q.toJson())
+            put("quotes", quoteArr)
+        }
     }
 
     companion object {
@@ -246,7 +254,18 @@ data class MessageNode(
                 thinkingMs = obj.optLong("thinkingMs", 0L),
                 branchName = if (obj.isNull("branchName")) null else obj.optString("branchName").ifBlank { null },
                 pinned = obj.optBoolean("pinned", false),
+                quotes = readQuotes(obj),
             )
+        }
+
+        private fun readQuotes(obj: JSONObject): List<InlineQuote> {
+            val arr = obj.optJSONArray("quotes") ?: return emptyList()
+            val quotes = ArrayList<InlineQuote>(arr.length())
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                quotes.add(InlineQuote.fromJson(item))
+            }
+            return quotes
         }
 
         private fun readToolRounds(obj: JSONObject): List<ToolRound> {

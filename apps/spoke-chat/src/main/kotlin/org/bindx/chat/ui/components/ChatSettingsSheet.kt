@@ -85,6 +85,7 @@ import org.bindx.chat.viewmodel.coordinators.PersonaPreset
 import org.bindx.chat.viewmodel.coordinators.PersonaPresets
 import org.bindx.runtime.common.ui.BindXAboutCard
 import org.bindx.runtime.common.ui.CompactSwitch
+import org.bindx.runtime.common.ui.DismissKeyboardOnChange
 import org.bindx.runtime.common.ui.InfoIconButton
 import org.bindx.runtime.common.ui.rememberMultiLineEntry
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
@@ -193,6 +194,7 @@ internal fun ChatSettingsSheet(
         },
     )
     var tab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
+    DismissKeyboardOnChange(tab, searchOpen)
     val scroll = rememberScrollState()
     LaunchedEffect(tab, trimmedSearch) { scroll.scrollTo(0) }
     val toolsBadgeCount = ToolTokenEstimator.countEnabledTools(toolSettings, mcpServers, mcpStates)

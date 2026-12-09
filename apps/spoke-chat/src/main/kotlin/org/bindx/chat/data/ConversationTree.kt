@@ -43,6 +43,7 @@ class ConversationTree(
         text: String,
         thinkingText: String? = null,
         attachments: List<AttachmentItem> = emptyList(),
+        quotes: List<InlineQuote> = emptyList(),
     ): MessageNode {
         val root =
             MessageNode(
@@ -50,6 +51,7 @@ class ConversationTree(
                 text = text,
                 thinkingText = thinkingText,
                 attachments = attachments,
+                quotes = quotes,
             )
         nodes[root.id] = root
         rootIds.add(root.id)
@@ -63,6 +65,7 @@ class ConversationTree(
         text: String,
         attachments: List<AttachmentItem> = emptyList(),
         route: String? = null,
+        quotes: List<InlineQuote> = emptyList(),
     ): MessageNode {
         val parent = nodes[parentId] ?: throw IllegalArgumentException("Parent node not found: $parentId")
         val child =
@@ -72,6 +75,7 @@ class ConversationTree(
                 text = text,
                 attachments = attachments,
                 route = route,
+                quotes = quotes,
             )
         nodes[child.id] = child
         parent.childrenIds.add(child.id)
@@ -86,9 +90,11 @@ class ConversationTree(
         nodeId: String,
         newText: String,
         attachments: List<AttachmentItem>? = null,
+        quotes: List<InlineQuote>? = null,
     ): MessageNode {
         val target = nodes[nodeId] ?: throw IllegalArgumentException("Node not found: $nodeId")
         val effectiveAttachments = attachments ?: target.attachments
+        val effectiveQuotes = quotes ?: target.quotes
         val parentId = target.parentId
 
         if (parentId == null) {
@@ -97,6 +103,7 @@ class ConversationTree(
                     sender = target.sender,
                     text = newText,
                     attachments = effectiveAttachments,
+                    quotes = effectiveQuotes,
                 )
             nodes[newRoot.id] = newRoot
             rootIds.add(newRoot.id)
@@ -111,6 +118,7 @@ class ConversationTree(
                 sender = target.sender,
                 text = newText,
                 attachments = effectiveAttachments,
+                quotes = effectiveQuotes,
             )
         nodes[newBranch.id] = newBranch
         parent.childrenIds.add(newBranch.id)

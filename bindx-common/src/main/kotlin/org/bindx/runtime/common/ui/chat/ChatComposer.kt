@@ -48,10 +48,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -220,6 +222,7 @@ fun ChatComposer(
     accent: Color = Color(0xFF1E88E5),
     accentContent: Color = Color.White,
     maxLines: Int = 8,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
     leading: (@Composable () -> Unit)? = null,
 ) {
     val sendable = state.canSend(field.text)
@@ -279,20 +282,27 @@ fun ChatComposer(
                 hasScrollThumbPadding = hasScrollThumbPadding,
             ).dp.roundToPx()
         }
-        val inlineLineCount = if (field.text.isEmpty() || field.text.contains('\n') || pillWidthPx <= 0) {
+        val displayText = remember(field.text, visualTransformation) {
+            if (visualTransformation == VisualTransformation.None) {
+                field.text
+            } else {
+                visualTransformation.filter(AnnotatedString(field.text)).text.text
+            }
+        }
+        val inlineLineCount = if (displayText.isEmpty() || displayText.contains('\n') || pillWidthPx <= 0) {
             1
         } else {
             val inlineTextWidthPx = (pillWidthPx - inlineChromePx).coerceAtLeast(1)
-            remember(field.text, inlineTextWidthPx, textStyle) {
+            remember(displayText, inlineTextWidthPx, textStyle) {
                 textMeasurer.measure(
-                    text = field.text,
+                    text = displayText,
                     style = textStyle,
                     constraints = Constraints(maxWidth = inlineTextWidthPx),
                 ).lineCount
             }
         }
         val stacked = ComposerLayout.shouldStackControls(
-            text = field.text,
+            text = displayText,
             measuredInlineLineCount = inlineLineCount,
             hasLeading = hasLeading,
             hasMic = hasMic,
@@ -339,6 +349,7 @@ fun ChatComposer(
                             .then(entry.modifier),
                         colors = fieldColors,
                         maxLines = entry.fieldMaxLines,
+                        visualTransformation = visualTransformation,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, keyboardType = KeyboardType.Text),
                         keyboardActions = KeyboardActions(onSend = { if (sendable) onSend() }),
                     )
@@ -512,6 +523,7 @@ fun ChatComposer(
     accent: Color = Color(0xFF1E88E5),
     accentContent: Color = Color.White,
     maxLines: Int = 8,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
     leading: (@Composable () -> Unit)? = null,
 ) {
     var field by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
@@ -530,6 +542,7 @@ fun ChatComposer(
         accent = accent,
         accentContent = accentContent,
         maxLines = maxLines,
+        visualTransformation = visualTransformation,
         leading = leading,
     )
 }

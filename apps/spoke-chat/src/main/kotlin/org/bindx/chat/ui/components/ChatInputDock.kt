@@ -22,6 +22,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.data.AttachmentItem
+import org.bindx.chat.data.ComposerQuote
+import org.bindx.chat.data.InlineQuoteCodec
 import org.bindx.chat.routing.SlashCommandCatalog
 import org.bindx.chat.tools.SpokeSkill
 import org.bindx.core.ImageGenerationParams
@@ -44,6 +46,7 @@ fun ChatInputDock(
     onInputFieldChange: (TextFieldValue) -> Unit,
     attachments: List<AttachmentItem>,
     onRemoveAttachment: (String) -> Unit,
+    pendingQuotes: List<ComposerQuote> = emptyList(),
     onAttachImageClick: () -> Unit,
     onTakePhotoClick: () -> Unit,
     onAttachFileClick: () -> Unit,
@@ -282,6 +285,9 @@ fun ChatInputDock(
         }
 
         // Shared composer (Sprint 22 Task 15): mic in the pill, the STT Playground's graph above it while recording.
+        val quoteVisualTransformation = remember(pendingQuotes) {
+            InlineQuoteCodec.composerVisualTransformation(pendingQuotes)
+        }
         ChatComposer(
             field = inputField,
             onFieldChange = onInputFieldChange,
@@ -290,11 +296,12 @@ fun ChatInputDock(
                 isGenerating = isGenerating,
                 isRecording = isDictating || isListening,
                 isTranscribing = isTranscribing,
-                hasStagedInput = attachments.isNotEmpty(),
+                hasStagedInput = attachments.isNotEmpty() || pendingQuotes.isNotEmpty(),
                 replyInComposer = replyInComposer,
             ),
             onSend = onSendClick,
             onStop = onStopClick,
+            visualTransformation = quoteVisualTransformation,
             mic = ComposerMic(
                 onToggle = onMicClick,
                 rmsLevel = if (sttInitializing) 0f else rmsLevel,
