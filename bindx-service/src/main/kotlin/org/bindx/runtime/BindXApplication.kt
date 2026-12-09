@@ -300,7 +300,7 @@ class BindXApplication : Application() {
     }
 
     internal fun notifySpokesCloudModelsChanged() {
-        listOf("org.bindx.chat", "org.bindx.notes").forEach { pkg ->
+        listOf("org.bindx.chat", "org.bindx.notes", "org.bindx.manager").forEach { pkg ->
             try {
                 sendBroadcast(
                     android.content.Intent("org.bindx.runtime.action.SYNC_CLOUD_MODELS").apply {

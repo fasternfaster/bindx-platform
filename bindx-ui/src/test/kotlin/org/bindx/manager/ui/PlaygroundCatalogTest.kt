@@ -5,10 +5,12 @@ import org.bindx.core.Modality
 import org.bindx.manager.ui.components.playgroundMenuHeightPx
 import org.bindx.manager.ui.model.PlaygroundCatalog
 import org.bindx.manager.ui.model.PlaygroundModel
+import org.bindx.manager.ui.model.findPlaygroundApiModel
 import org.bindx.manager.ui.model.playgroundSelection
 import org.bindx.manager.ui.model.playgroundSurface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PlaygroundCatalogTest {
@@ -67,5 +69,33 @@ class PlaygroundCatalogTest {
     fun menuRunsFromTheButtonToTheNavigationBar() {
         assertEquals(2400 - 300 - 144, playgroundMenuHeightPx(2400, 300, 144))
         assertEquals(0, playgroundMenuHeightPx(300, 300, 48))
+    }
+
+    @Test
+    fun findPlaygroundApiModelMatchesWebApiUriAndDisambiguatesEndpoints() {
+        val epA = PlaygroundModel(
+            id = "webapi://ep-a/LiquidAI/LFM3-1.7B-GGUF",
+            displayName = "LFM3 A",
+            modality = Modality.TEXT_LLM,
+            isCloud = true,
+        )
+        val epB = PlaygroundModel(
+            id = "webapi://ep-b/LiquidAI/LFM3-1.7B-GGUF",
+            displayName = "LFM3 B",
+            modality = Modality.TEXT_LLM,
+            isCloud = true,
+        )
+        val raw = PlaygroundModel(
+            id = "gpt-4o",
+            displayName = "GPT-4o",
+            modality = Modality.TEXT_LLM,
+            isCloud = true,
+        )
+        val models = listOf(epA, epB, raw)
+
+        assertEquals(epB, findPlaygroundApiModel(models, "ep-b", "liquidai/lfm3-1.7b-gguf"))
+        assertEquals(epA, findPlaygroundApiModel(models, "ep-a", "LiquidAI/LFM3-1.7B-GGUF"))
+        assertEquals(raw, findPlaygroundApiModel(models, "ep-other", "gpt-4o"))
+        assertNull(findPlaygroundApiModel(models, "ep-c", "missing-model"))
     }
 }

@@ -447,6 +447,7 @@ fun WebApiSettingsCard(
                                     hasApiKey = apiKey.isNotBlank(),
                                 )
                                 app.webApiRepo.saveEndpoint(endpoint, apiKey.takeIf { it.isNotBlank() })
+                                app.livenessChecker.invalidate(endpointId)
                                 resetForm()
                                 successMessage = "Saved endpoint."
                             },
@@ -632,6 +633,13 @@ fun WebApiSettingsCard(
                             )
                         }
                         app.webApiRepo.addModelsForEndpoint(endpointId, selected)
+                        app.livenessChecker.setCachedLiveness(
+                            endpointId,
+                            EndpointLiveness(
+                                isAccessible = true,
+                                availableModelIds = discoveredModels.map { it.id }.toSet(),
+                            ),
+                        )
                         showModelsModal = false
                         resetForm()
                         onNavigateToApiTab()

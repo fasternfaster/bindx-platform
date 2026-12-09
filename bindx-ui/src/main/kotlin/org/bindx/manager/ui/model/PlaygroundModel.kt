@@ -2,6 +2,7 @@ package org.bindx.manager.ui.model
 
 import org.bindx.client.DiscoveredModel
 import org.bindx.core.Modality
+import org.bindx.runtime.common.WebApiModelIds
 import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.ModelListKeys
 import org.bindx.runtime.common.ui.ToolCallCapability
@@ -137,6 +138,17 @@ internal fun playgroundSelection(current: PlaygroundModel?, models: List<Playgro
     if (current == null) return models.firstOrNull()
     val fresh = models.firstOrNull { it.id == current.id } ?: return models.firstOrNull()
     return if (fresh == current) current else fresh
+}
+
+internal fun findPlaygroundApiModel(
+    models: List<PlaygroundModel>,
+    endpointId: String,
+    modelId: String,
+): PlaygroundModel? = models.firstOrNull { pm ->
+    WebApiModelIds.endpointId(pm.id) == endpointId &&
+        WebApiModelIds.providerModelId(pm.id).equals(modelId, ignoreCase = true)
+} ?: models.firstOrNull { pm ->
+    pm.id.equals(modelId, ignoreCase = true)
 }
 
 object ModalityClassifier {

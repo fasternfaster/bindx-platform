@@ -3,7 +3,10 @@ package org.bindx.manager.ui
 import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -67,6 +70,7 @@ import org.bindx.manager.ui.model.ModelVariant
 import org.bindx.manager.ui.model.OptionalFile
 import org.bindx.manager.ui.model.PlaygroundCatalog
 import org.bindx.manager.ui.model.PlaygroundModel
+import org.bindx.manager.ui.model.findPlaygroundApiModel
 import org.bindx.manager.ui.model.installedFileCard
 import org.bindx.manager.ui.model.playgroundSelection
 import org.bindx.manager.ui.model.playgroundSurface
@@ -291,6 +295,25 @@ fun ManagerDashboard(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (intent?.action == "org.bindx.runtime.action.SYNC_CLOUD_MODELS") {
+                    bindxClient?.let { refreshDaemonModels(it) }
+                }
+            }
+        }
+        val filter = IntentFilter("org.bindx.runtime.action.SYNC_CLOUD_MODELS")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            context.registerReceiver(receiver, filter)
+        }
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
         }
     }
 
@@ -663,8 +686,36 @@ fun ManagerDashboard(
     val playgroundModels = remember(daemonModels) { PlaygroundCatalog.entries(daemonModels) }
 
     var selectedPlaygroundModel by remember { mutableStateOf<PlaygroundModel?>(null) }
-    LaunchedEffect(playgroundModels) {
+    var pendingPlaygroundApiTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    LaunchedEffect(playgroundModels, pendingPlaygroundApiTarget) {
+        val pending = pendingPlaygroundApiTarget
+        if (pending != null) {
+            val match = findPlaygroundApiModel(playgroundModels, pending.first, pending.second)
+            if (match != null) {
+                selectedPlaygroundModel = match
+                pendingPlaygroundApiTarget = null
+                return@LaunchedEffect
+            }
+        }
         selectedPlaygroundModel = playgroundSelection(selectedPlaygroundModel, playgroundModels)
+    }
+
+    LaunchedEffect(currentTab, bindxClient) {
+        if (currentTab == ManagerTab.TEST_WORKSPACE) {
+            bindxClient?.let { refreshDaemonModels(it) }
+        }
+    }
+
+    fun openApiModelInPlayground(endpointId: String, modelId: String) {
+        val match = findPlaygroundApiModel(playgroundModels, endpointId, modelId)
+        if (match != null) {
+            pendingPlaygroundApiTarget = null
+            selectedPlaygroundModel = match
+        } else {
+            pendingPlaygroundApiTarget = endpointId to modelId
+            bindxClient?.let { refreshDaemonModels(it) }
+        }
+        currentTab = ManagerTab.TEST_WORKSPACE
     }
 
     var playgroundTelemetry by remember { mutableStateOf(PlaygroundTelemetry()) }
@@ -1138,12 +1189,7 @@ fun ManagerDashboard(
                             daemonModels = daemonModels,
                             onOpenDetails = { openApiModelDetails = it },
                             onTestInPlayground = { apiModel ->
-                                // Route to Playground tab
-                                val match = playgroundModels.firstOrNull { it.id == apiModel.modelId }
-                                if (match != null) {
-                                    selectedPlaygroundModel = match
-                                }
-                                currentTab = ManagerTab.TEST_WORKSPACE
+                                openApiModelInPlayground(apiModel.endpointId, apiModel.modelId)
                             },
                             onTuneInHub = { apiModel ->
                                 BindXClient.openModelTuning(context, apiModel.modelId)
@@ -1160,7 +1206,10 @@ fun ManagerDashboard(
                             TestWorkspaceSection(
                                 models = playgroundModels,
                                 selectedModel = selectedPlaygroundModel,
-                                onSelectModel = { selectedPlaygroundModel = it },
+                                onSelectModel = {
+                                    pendingPlaygroundApiTarget = null
+                                    selectedPlaygroundModel = it
+                                },
                                 telemetry = playgroundTelemetry,
                                 onNavigateToCatalog = { currentTab = ManagerTab.CATALOG },
                                 onClearContext = {
@@ -1286,11 +1335,7 @@ fun ManagerDashboard(
                         onBack = { openApiModelDetails = null },
                         onTestInPlayground = {
                             openApiModelDetails = null
-                            val match = playgroundModels.firstOrNull { it.id == openApiDetails.modelId }
-                            if (match != null) {
-                                selectedPlaygroundModel = match
-                            }
-                            currentTab = ManagerTab.TEST_WORKSPACE
+                            openApiModelInPlayground(openApiDetails.endpointId, openApiDetails.modelId)
                         },
                         onTuneInHub = {
                             BindXClient.openModelTuning(context, openApiDetails.modelId)
