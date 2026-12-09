@@ -199,35 +199,32 @@ class SpokeSkillsCrudTest {
         assertTrue(SpokeSkills.updateSkill(skills, firstCustom.id, "Name", "Desc", " ").isFailure)
         assertTrue(SpokeSkills.updateSkill(skills, SpokeSkills.GUIDE_SKILL_ID, "Guide", "Desc", "").isFailure)
 
-        // Built-in Guide keeps id, kind, and bindx_guide functionName when renamed.
-        skills = SpokeSkills.updateSkill(
+        // Built-in Guide and Settings cannot be edited.
+        val failedGuide = SpokeSkills.updateSkill(
             skills,
             SpokeSkills.GUIDE_SKILL_ID,
             "My Handbook",
             "Updated handbook",
             "Custom handbook text.",
-        ).getOrThrow()
-        val editedGuide = skills.first { it.id == SpokeSkills.GUIDE_SKILL_ID }
-        assertEquals(SkillKind.GUIDE, editedGuide.kind)
-        assertEquals(SpokeSkills.GUIDE_FUNCTION_NAME, editedGuide.functionName)
-        assertEquals("My Handbook", editedGuide.name)
-        assertEquals("Updated handbook", editedGuide.description)
-        assertEquals("Custom handbook text.", editedGuide.body)
+        )
+        assertTrue(failedGuide.isFailure)
+        assertTrue(failedGuide.exceptionOrNull() is IllegalArgumentException)
+        val unchangedGuide = skills.first { it.id == SpokeSkills.GUIDE_SKILL_ID }
+        assertEquals(SkillKind.GUIDE, unchangedGuide.kind)
+        assertEquals(SpokeSkills.GUIDE_FUNCTION_NAME, unchangedGuide.functionName)
 
-        // Built-in Settings keeps id, kind, spoke_settings functionName, and permits empty body.
-        skills = SpokeSkills.updateSkill(
+        val failedSettings = SpokeSkills.updateSkill(
             skills,
             SpokeSkills.SETTINGS_SKILL_ID,
             "App Controls",
             "Updated settings desc",
             "",
-        ).getOrThrow()
-        val editedSettings = skills.first { it.id == SpokeSkills.SETTINGS_SKILL_ID }
-        assertEquals(SkillKind.SETTINGS, editedSettings.kind)
-        assertEquals(SpokeSkills.SETTINGS_FUNCTION_NAME, editedSettings.functionName)
-        assertEquals("App Controls", editedSettings.name)
-        assertEquals("Updated settings desc", editedSettings.description)
-        assertEquals("", editedSettings.body)
+        )
+        assertTrue(failedSettings.isFailure)
+        assertTrue(failedSettings.exceptionOrNull() is IllegalArgumentException)
+        val unchangedSettings = skills.first { it.id == SpokeSkills.SETTINGS_SKILL_ID }
+        assertEquals(SkillKind.SETTINGS, unchangedSettings.kind)
+        assertEquals(SpokeSkills.SETTINGS_FUNCTION_NAME, unchangedSettings.functionName)
 
         // Editing custom skill body/description without changing name preserves its functionName.
         skills = SpokeSkills.updateSkill(
@@ -278,7 +275,7 @@ class SpokeSkillsCrudTest {
         skills = SpokeSkills.removeSkill(skills, SpokeSkills.GUIDE_SKILL_ID)
         SpokeSkills.write(prefs, skills)
         var reloaded = SpokeSkills.read(prefs)
-        assertFalse(reloaded.any { it.id == SpokeSkills.GUIDE_SKILL_ID })
+        assertTrue(reloaded.any { it.id == SpokeSkills.GUIDE_SKILL_ID })
         assertTrue(reloaded.any { it.id == SpokeSkills.SETTINGS_SKILL_ID })
         assertTrue(reloaded.any { it.id == customId })
 
@@ -286,15 +283,23 @@ class SpokeSkillsCrudTest {
         skills = SpokeSkills.removeSkill(skills, SpokeSkills.IMAGE_PROMPT_SKILL_ID)
         SpokeSkills.write(prefs, skills)
         reloaded = SpokeSkills.read(prefs)
-        assertFalse(reloaded.any { it.id == SpokeSkills.GUIDE_SKILL_ID })
-        assertFalse(reloaded.any { it.id == SpokeSkills.SETTINGS_SKILL_ID })
-        assertFalse(reloaded.any { it.id == SpokeSkills.IMAGE_PROMPT_SKILL_ID })
-        assertEquals(listOf(customId), reloaded.map { it.id })
+        assertTrue(reloaded.any { it.id == SpokeSkills.GUIDE_SKILL_ID })
+        assertTrue(reloaded.any { it.id == SpokeSkills.SETTINGS_SKILL_ID })
+        assertTrue(reloaded.any { it.id == SpokeSkills.IMAGE_PROMPT_SKILL_ID })
+        assertTrue(reloaded.any { it.id == customId })
 
         skills = SpokeSkills.removeSkill(reloaded, customId)
         SpokeSkills.write(prefs, skills)
         reloaded = SpokeSkills.read(prefs)
-        assertTrue(reloaded.isEmpty())
+        assertFalse(reloaded.any { it.id == customId })
+        assertEquals(
+            listOf(
+                SpokeSkills.GUIDE_SKILL_ID,
+                SpokeSkills.SETTINGS_SKILL_ID,
+                SpokeSkills.IMAGE_PROMPT_SKILL_ID,
+            ),
+            reloaded.map { it.id },
+        )
     }
 
     @Test

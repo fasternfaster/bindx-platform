@@ -84,6 +84,7 @@ internal fun McpSettingsSection(
     onToggleAllToolsMode: (String, ApiScopeToggle) -> Unit = { s, m -> onToggleAllTools(s, m.isEnabled()) },
     searchQuery: String = "",
     showTopDivider: Boolean = true,
+    showSectionHeader: Boolean = true,
     effectiveLocalModel: Boolean? = null,
     masterEffective: Boolean = true,
 ) {
@@ -101,37 +102,68 @@ internal fun McpSettingsSection(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (showTopDivider) {
-            HorizontalDivider(color = Color(0xFF2B3038))
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "MCP Servers",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                modifier = Modifier.weight(1f),
-            )
-            if (showAddButton) {
-                TextButton(onClick = { editorState = McpEditorState.Add }) {
-                    Text(
-                        text = "Add server",
-                        color = Color(0xFF64B5F6),
-                        fontWeight = FontWeight.SemiBold,
-                    )
+        if (showSectionHeader) {
+            if (showTopDivider) {
+                HorizontalDivider(color = Color(0xFF2B3038))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "MCP Servers",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                if (showAddButton) {
+                    TextButton(onClick = { editorState = McpEditorState.Add }) {
+                        Text(
+                            text = "Add server",
+                            color = Color(0xFF64B5F6),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
             }
-        }
-        if (!isSearching) {
-            Text(
-                text = "Loopback servers connect locally without Web access. LAN and remote servers require Web access.",
-                color = Color.Gray,
-                fontSize = 12.sp,
-            )
+            if (!isSearching) {
+                Text(
+                    text = "Loopback servers connect locally without Web access. LAN and remote servers require Web access.",
+                    color = Color.Gray,
+                    fontSize = 12.sp,
+                )
+            }
+        } else if (!isSearching || showAddButton) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!isSearching) {
+                    Text(
+                        text = "Loopback servers connect locally without Web access. LAN and remote servers require Web access.",
+                        color = Color.Gray,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+                if (showAddButton) {
+                    TextButton(
+                        onClick = { editorState = McpEditorState.Add },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = "Add server",
+                            color = Color(0xFF64B5F6),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
         }
         if (servers.isEmpty()) {
             Surface(

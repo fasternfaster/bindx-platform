@@ -90,6 +90,8 @@ import org.bindx.chat.tools.ToolTokenEstimator
 import org.bindx.chat.tools.WebAddress
 import org.bindx.chat.tools.WebSearchEngine
 import org.bindx.chat.tools.WebTools
+import org.bindx.chat.tools.mcp.McpAddressPolicy
+import org.bindx.chat.tools.mcp.McpConnectionStatus
 import org.bindx.chat.tools.mcp.McpServerConfig
 import org.bindx.chat.tools.mcp.McpServerState
 import org.bindx.client.PlatformToolDescriptor
@@ -231,12 +233,16 @@ internal fun ToolsSettingsSection(
     var workspaceExpanded by rememberSaveable { mutableStateOf(false) }
     var webAccessExpanded by rememberSaveable { mutableStateOf(false) }
     var codeExpanded by rememberSaveable { mutableStateOf(false) }
+    var mcpExpanded by rememberSaveable { mutableStateOf(false) }
+    var platformToolsExpanded by rememberSaveable { mutableStateOf(false) }
     var searchGeneralExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     var searchMemoryExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     var searchVisionExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     var searchWorkspaceExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     var searchWebAccessExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     var searchCodeExpanded by remember(trimmedQuery) { mutableStateOf(true) }
+    var searchMcpExpanded by remember(trimmedQuery) { mutableStateOf(true) }
+    var searchPlatformToolsExpanded by remember(trimmedQuery) { mutableStateOf(true) }
     val workspaceBringIntoViewRequester = remember { BringIntoViewRequester() }
     LaunchedEffect(highlightChooseWorkspace) {
         if (highlightChooseWorkspace) {
@@ -314,7 +320,7 @@ internal fun ToolsSettingsSection(
         editingFacts = true
     }
 
-    val allExpanded = generalExpanded && memoryExpanded && visionExpanded && workspaceExpanded && webAccessExpanded && codeExpanded
+    val allExpanded = generalExpanded && memoryExpanded && visionExpanded && workspaceExpanded && webAccessExpanded && codeExpanded && mcpExpanded && platformToolsExpanded
 
     var showEffective by rememberSaveable { mutableStateOf(false) }
     val effectiveActive = showEffective && modelLoaded
@@ -516,6 +522,8 @@ internal fun ToolsSettingsSection(
                         workspaceExpanded = next
                         webAccessExpanded = next
                         codeExpanded = next
+                        mcpExpanded = next
+                        platformToolsExpanded = next
                     },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                 ) {
@@ -1085,26 +1093,95 @@ internal fun ToolsSettingsSection(
         }
 
         if (!isSearching || matches.showMcpSection) {
-            McpSettingsSection(
-                servers = mcpServers,
-                states = mcpStates,
-                webAccess = webAccessEffective,
-                toolsSupported = toolsSupported,
-                hasWebApiEndpoints = hasWebApiEndpoints,
-                onAddServer = onAddMcpServer,
-                onUpdateServer = onUpdateMcpServer,
-                onRemoveServer = onRemoveMcpServer,
-                onConnectServer = onConnectMcpServer,
-                onDisconnectServer = onDisconnectMcpServer,
-                onToggleTool = onToggleMcpTool,
-                onToggleAllTools = onToggleAllMcpTools,
-                onToggleToolMode = onToggleMcpToolMode,
-                onToggleAllToolsMode = onToggleAllMcpToolsMode,
-                searchQuery = trimmedQuery,
-                showTopDivider = !isSearching || matches.hasBuiltInMatches,
-                effectiveLocalModel = effectiveLocalModel,
-                masterEffective = masterEffective,
-            )
+            val mcpTotalTools = remember(mcpServers, mcpStates) {
+                mcpServers.sumOf { server ->
+                    val state = mcpStates[server.id]
+                    if (state?.status == McpConnectionStatus.CONNECTED) state.tools.size else 0
+                }
+            }
+            val mcpOnTools = remember(
+                mcpServers,
+                mcpStates,
+                effectiveActive,
+                masterEffective,
+                webAccessEffective,
+                localModel,
+            ) {
+                mcpServers.sumOf { server ->
+                    val state = mcpStates[server.id]
+                    if (state?.status != McpConnectionStatus.CONNECTED) {
+                        0
+                    } else if (effectiveActive) {
+                        if (!masterEffective || !McpAddressPolicy.isAllowedNow(server.url, webAccessEffective)) {
+                            0
+                        } else {
+                            state.tools.count { server.toolMode(it.remoteName).isActive(localModel) }
+                        }
+                    } else {
+                        state.tools.count { it.remoteName in server.enabledTools }
+                    }
+                }
+            }
+            val mcpCost = remember(
+                mcpServers,
+                mcpStates,
+                effectiveActive,
+                toolsSupported,
+                masterEffective,
+                webAccessEffective,
+                effectiveLocalModel,
+            ) {
+                if (effectiveActive && (!toolsSupported || !masterEffective)) {
+                    CostEstimate.ZERO
+                } else {
+                    var totalChars = 0
+                    for (server in mcpServers) {
+                        if (!McpAddressPolicy.isAllowedNow(server.url, webAccessEffective)) continue
+                        val state = mcpStates[server.id] ?: continue
+                        totalChars += ToolTokenEstimator.mcpServerEnabledCost(
+                            server,
+                            state,
+                            effectiveLocalModel,
+                        ).chars
+                    }
+                    CostEstimate.fromChars(totalChars)
+                }
+            }
+            CollapsibleSettingsSection(
+                title = "MCP Servers",
+                expanded = if (isSearching) searchMcpExpanded else mcpExpanded,
+                onToggle = {
+                    if (isSearching) {
+                        searchMcpExpanded = !searchMcpExpanded
+                    } else {
+                        mcpExpanded = !mcpExpanded
+                    }
+                },
+                summary = "$mcpOnTools/$mcpTotalTools on",
+                costSummary = ToolTokenEstimator.formatSectionCost(mcpCost),
+            ) {
+                McpSettingsSection(
+                    servers = mcpServers,
+                    states = mcpStates,
+                    webAccess = webAccessEffective,
+                    toolsSupported = toolsSupported,
+                    hasWebApiEndpoints = hasWebApiEndpoints,
+                    onAddServer = onAddMcpServer,
+                    onUpdateServer = onUpdateMcpServer,
+                    onRemoveServer = onRemoveMcpServer,
+                    onConnectServer = onConnectMcpServer,
+                    onDisconnectServer = onDisconnectMcpServer,
+                    onToggleTool = onToggleMcpTool,
+                    onToggleAllTools = onToggleAllMcpTools,
+                    onToggleToolMode = onToggleMcpToolMode,
+                    onToggleAllToolsMode = onToggleAllMcpToolsMode,
+                    searchQuery = trimmedQuery,
+                    showTopDivider = false,
+                    showSectionHeader = false,
+                    effectiveLocalModel = effectiveLocalModel,
+                    masterEffective = masterEffective,
+                )
+            }
         }
 
         PlatformToolsSettingsSection(
@@ -1117,6 +1194,15 @@ internal fun ToolsSettingsSection(
             hasWebApiEndpoints = hasWebApiEndpoints,
             effectiveActive = effectiveActive,
             localModel = localModel,
+            masterEffective = masterEffective,
+            expanded = if (isSearching) searchPlatformToolsExpanded else platformToolsExpanded,
+            onToggle = {
+                if (isSearching) {
+                    searchPlatformToolsExpanded = !searchPlatformToolsExpanded
+                } else {
+                    platformToolsExpanded = !platformToolsExpanded
+                }
+            },
             searchQuery = trimmedQuery,
             onToggleMode = onTogglePlatformToolMode,
             onSetOption = onSetPlatformToolOption,
@@ -2403,6 +2489,9 @@ private fun PlatformToolsSettingsSection(
     hasWebApiEndpoints: Boolean,
     effectiveActive: Boolean,
     localModel: Boolean,
+    masterEffective: Boolean = true,
+    expanded: Boolean,
+    onToggle: () -> Unit,
     searchQuery: String,
     onToggleMode: (String, ApiScopeToggle) -> Unit,
     onSetOption: (String, String, String) -> Unit,
@@ -2423,29 +2512,79 @@ private fun PlatformToolsSettingsSection(
     }
     if (searchQuery.isNotBlank() && shown.isEmpty()) return
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    val platformOnCount = remember(tools, modes, effectiveActive, masterEffective, webAccess, localModel) {
+        tools.count { tool ->
+            val mode = modes[tool.toolName] ?: ApiScopeToggle.OFF
+            if (effectiveActive) {
+                masterEffective && (!tool.leavesPhone || webAccess) && mode.isActive(localModel)
+            } else {
+                mode.isEnabled()
+            }
+        }
+    }
+    val platformCost = remember(
+        tools,
+        modes,
+        effectiveActive,
+        toolsSupported,
+        masterEffective,
+        webAccess,
+        localModel,
+    ) {
+        if (effectiveActive && (!toolsSupported || !masterEffective)) {
+            CostEstimate.ZERO
+        } else {
+            var totalChars = 0
+            for (tool in tools) {
+                val mode = modes[tool.toolName] ?: ApiScopeToggle.OFF
+                val active = if (effectiveActive) {
+                    (!tool.leavesPhone || webAccess) && mode.isActive(localModel)
+                } else {
+                    (!tool.leavesPhone || webAccess) && mode.isEnabled()
+                }
+                if (active) {
+                    val dyn = DynamicTool(
+                        functionName = tool.toolName,
+                        title = tool.title,
+                        modelDescription = tool.description,
+                        parametersJson = tool.parametersSchemaJson,
+                        leavesPhone = tool.leavesPhone,
+                    )
+                    totalChars += ToolTokenEstimator.offeredToolCost(dyn).chars
+                }
+            }
+            CostEstimate.fromChars(totalChars)
+        }
+    }
+
+    CollapsibleSettingsSection(
+        title = "BindX Manager Tools",
+        expanded = expanded,
+        onToggle = onToggle,
+        summary = "$platformOnCount/${tools.size} on",
+        costSummary = ToolTokenEstimator.formatSectionCost(platformCost),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.End,
         ) {
-            Text(
-                text = "BindX Manager Tools",
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            IconButton(onClick = onRefresh, modifier = Modifier.size(32.dp)) {
+            TextButton(
+                onClick = onRefresh,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+            ) {
                 Icon(
                     imageVector = Icons.Filled.Refresh,
                     contentDescription = "Refresh BindX Manager Tools",
                     tint = Color(0xFF64B5F6),
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "Refresh",
+                    color = Color(0xFF64B5F6),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }

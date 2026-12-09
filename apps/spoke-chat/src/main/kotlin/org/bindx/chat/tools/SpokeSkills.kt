@@ -32,6 +32,9 @@ data class SpokeSkill(
             else -> ApiScopeToggle.ON
         }
 
+    val isBuiltIn: Boolean
+        get() = kind != SkillKind.CUSTOM
+
     fun isActive(localModel: Boolean): Boolean = mode.isActive(localModel)
 }
 
@@ -230,6 +233,9 @@ internal object SpokeSkills {
     ): Result<List<SpokeSkill>> {
         val existing = current.firstOrNull { it.id == id }
             ?: return Result.failure(IllegalArgumentException("Skill not found."))
+        if (existing.isBuiltIn) {
+            return Result.failure(IllegalArgumentException("Built-in skills cannot be edited."))
+        }
         val trimmedName = name.trim()
         val trimmedDescription = description.trim()
         val trimmedBody = body.trim()
@@ -280,9 +286,9 @@ internal object SpokeSkills {
     fun toggleSkill(current: List<SpokeSkill>, id: String, enabled: Boolean): List<SpokeSkill> =
         toggleSkillMode(current, id, ApiScopeToggle.fromBoolean(enabled))
 
-    /** Removes any skill matching [id] (built-in or custom) from [current]. */
+    /** Removes a custom skill matching [id] from [current]. Built-in skills cannot be removed. */
     fun removeSkill(current: List<SpokeSkill>, id: String): List<SpokeSkill> =
-        current.filterNot { it.id == id }
+        current.filterNot { it.id == id && !it.isBuiltIn }
 
     /** Converts one [SpokeSkill] to its [DynamicTool] schema representation. */
     fun toOfferedTool(skill: SpokeSkill): DynamicTool? {

@@ -85,6 +85,15 @@ class GgufMetadataTest {
             ),
         )
         assertEquals(
+            WeightKind.TEXT_MODEL,
+            GgufMetadata.classifyWeight(
+                gguf(2) {
+                    kvString("general.architecture", "aion")
+                    kvString("general.type", "model")
+                },
+            ),
+        )
+        assertEquals(
             WeightKind.OTHER,
             GgufMetadata.classifyWeight(
                 gguf(2) {

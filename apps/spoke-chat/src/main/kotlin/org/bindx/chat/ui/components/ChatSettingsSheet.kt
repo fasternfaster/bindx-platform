@@ -1028,38 +1028,51 @@ private fun ChatBehaviorSettings(
 
     if (!isSearching) {
         HorizontalDivider(color = Color(0xFF2B2B2B))
-        SwitchRow(
-            title = "Finish replies in background",
-            subtitle = "Uses BACKGROUND_BATCH (no wake lock). Notifies when a reply finishes or needs input.",
-            checked = finishInBackground,
-            onCheckedChange = { enabled ->
-                onFinishInBackgroundChange(enabled)
-                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    val granted = ContextCompat.checkSelfPermission(
-                        settingsContext,
-                        Manifest.permission.POST_NOTIFICATIONS,
-                    ) == PackageManager.PERMISSION_GRANTED
-                    if (!granted) {
-                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                }
-            },
-        )
-
-        HorizontalDivider(color = Color(0xFF2B2B2B))
-        var backupFileName by rememberSaveable { mutableStateOf(ChatBackupManager.defaultBackupFileName()) }
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = "Chat Backup & Restore",
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    text = "Finish replies in background",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                )
+                InfoIconButton(
+                    title = "Finish replies in background",
+                    infoText = "Allows replies to continue after leaving the app via BACKGROUND_BATCH (no wake lock or daemon elevation). Raises a notification when a reply finishes or needs your input.",
+                )
+            }
+            CompactSwitch(
+                checked = finishInBackground,
+                onCheckedChange = { enabled ->
+                    onFinishInBackgroundChange(enabled)
+                    if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val granted = ContextCompat.checkSelfPermission(
+                            settingsContext,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (!granted) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                },
             )
+        }
+
+        var backupExpanded by rememberSaveable { mutableStateOf(false) }
+        var backupFileName by rememberSaveable { mutableStateOf(ChatBackupManager.defaultBackupFileName()) }
+        CollapsibleSettingsSection(
+            title = "Chat Backup & Restore",
+            expanded = backupExpanded,
+            onToggle = { backupExpanded = !backupExpanded },
+        ) {
             Text(
                 text = "Export all saved chats, branches, and local attachments to a .zip archive, or restore from one.",
                 color = Color(0xFF9E9E9E),

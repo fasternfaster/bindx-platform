@@ -9,12 +9,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -91,6 +95,7 @@ internal fun SkillsSettingsSection(
     var pendingDelete by remember { mutableStateOf<SpokeSkill?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
     var showSkillsInfo by remember { mutableStateOf(false) }
+    var expandedSkillIds by remember { mutableStateOf(emptySet<String>()) }
     val trimmedQuery = searchQuery.trim()
     val isSearching = trimmedQuery.isNotEmpty()
     val matches = remember(trimmedQuery, skills) {
@@ -344,9 +349,49 @@ internal fun SkillsSettingsSection(
                 }
             }
         } else {
+            val allExpanded = shownSkills.isNotEmpty() && shownSkills.all { it.id in expandedSkillIds }
+            if (!isSearching && shownSkills.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Skills",
+                        color = Color(0xFFB0BEC5),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    TextButton(
+                        onClick = {
+                            expandedSkillIds = if (allExpanded) {
+                                emptySet()
+                            } else {
+                                shownSkills.mapTo(mutableSetOf()) { it.id }
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = if (allExpanded) "Collapse all" else "Expand all",
+                            color = Color(0xFF64B5F6),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
             shownSkills.forEach { skill ->
                 SkillRow(
                     skill = skill,
+                    expanded = skill.id in expandedSkillIds,
+                    onToggleExpand = {
+                        expandedSkillIds = if (skill.id in expandedSkillIds) {
+                            expandedSkillIds - skill.id
+                        } else {
+                            expandedSkillIds + skill.id
+                        }
+                    },
                     showThreeState = hasWebApiEndpoints,
                     onView = { viewingSkill = skill },
                     onModeChange = { mode -> onToggleSkillMode(skill.id, mode) },
@@ -362,9 +407,13 @@ internal fun SkillsSettingsSection(
         SkillMarkdownViewerDialog(
             skill = currentViewing,
             onDismiss = { viewingSkill = null },
-            onEdit = {
-                viewingSkill = null
-                editorState = SkillEditorState.Edit(currentViewing)
+            onEdit = if (currentViewing.isBuiltIn) {
+                null
+            } else {
+                {
+                    viewingSkill = null
+                    editorState = SkillEditorState.Edit(currentViewing)
+                }
             },
         )
     }
@@ -397,19 +446,8 @@ internal fun SkillsSettingsSection(
                         }
                     }
 
-                    editingSkill.kind != SkillKind.CUSTOM -> {
-                        val preferredFileName = if (activeTreeUri != null) {
-                            "${SpokeSkills.normalizeFunctionName(name).ifBlank { "custom_skill" }}.md"
-                        } else {
-                            null
-                        }
-                        onAddSkill(name, description, body, preferredFileName).map { created ->
-                            onToggleSkillMode(editingSkill.id, ApiScopeToggle.OFF)
-                            if (activeTreeUri != null) {
-                                writeSkillToSafFolder(context, activeTreeUri, created)
-                            }
-                        }
-                    }
+                    editingSkill.isBuiltIn ->
+                        Result.failure(IllegalArgumentException("Built-in skills cannot be edited."))
 
                     else -> {
                         val targetFileName = editingSkill.folderFileName ?: if (activeTreeUri != null) {
@@ -503,6 +541,8 @@ internal fun SkillsSettingsSection(
 @Composable
 private fun SkillRow(
     skill: SpokeSkill,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
     showThreeState: Boolean,
     onView: () -> Unit,
     onModeChange: (ApiScopeToggle) -> Unit,
@@ -513,7 +553,7 @@ private fun SkillRow(
         ToolTokenEstimator.formatTokens(ToolTokenEstimator.skillCost(skill).tokens)
     }
     Surface(
-        onClick = onView,
+        onClick = onToggleExpand,
         color = Color(0xFF1B1E23),
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, Color(0xFF2B3038)),
@@ -521,12 +561,19 @@ private fun SkillRow(
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (expanded) "Collapse ${skill.name}" else "Expand ${skill.name}",
+                    tint = Color(0xFF9E9E9E),
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = skill.name,
                     color = Color.White,
@@ -537,74 +584,61 @@ private fun SkillRow(
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                ApiScopeSwitch(
-                    value = skill.mode,
-                    onValueChange = onModeChange,
-                    showThreeState = showThreeState,
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SkillKindChip(skill.kind)
                 Text(
                     text = costText,
                     color = Color(0xFF90CAF9),
                     fontSize = 11.sp,
                     maxLines = 1,
                 )
-                Spacer(modifier = Modifier.weight(1f))
-                IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = "Edit ${skill.name}",
-                        tint = Color(0xFF64B5F6),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                IconButton(onClick = onRemove, modifier = Modifier.size(30.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "Delete ${skill.name}",
-                        tint = Color(0xFF9E9E9E),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-            if (skill.description.isNotBlank()) {
-                Text(
-                    text = skill.description,
-                    color = Color(0xFFB0BEC5),
-                    fontSize = 12.sp,
+                Spacer(modifier = Modifier.width(8.dp))
+                ApiScopeSwitch(
+                    value = skill.mode,
+                    onValueChange = onModeChange,
+                    showThreeState = showThreeState,
                 )
             }
+            if (expanded) {
+                if (skill.description.isNotBlank()) {
+                    Text(
+                        text = skill.description,
+                        color = Color(0xFFB0BEC5),
+                        fontSize = 12.sp,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onView) {
+                        Text(
+                            text = "View details",
+                            color = Color(0xFF64B5F6),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    if (!skill.isBuiltIn) {
+                        IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Edit ${skill.name}",
+                                tint = Color(0xFF64B5F6),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        IconButton(onClick = onRemove, modifier = Modifier.size(30.dp)) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Delete ${skill.name}",
+                                tint = Color(0xFF9E9E9E),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
-    }
-}
-
-@Composable
-private fun SkillKindChip(kind: SkillKind) {
-    val label = when (kind) {
-        SkillKind.GUIDE -> "Guide"
-        SkillKind.SETTINGS -> "Settings"
-        SkillKind.IMAGE_PROMPT -> "Image"
-        SkillKind.CUSTOM -> "Custom"
-    }
-    val tint = if (kind == SkillKind.CUSTOM) Color(0xFFB0BEC5) else Color(0xFF64B5F6)
-    Surface(
-        color = Color(0xFF121212),
-        shape = RoundedCornerShape(6.dp),
-        border = BorderStroke(1.dp, Color(0xFF2F3640)),
-    ) {
-        Text(
-            text = label,
-            color = tint,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-        )
     }
 }
 
@@ -613,18 +647,25 @@ private fun SkillKindChip(kind: SkillKind) {
 private fun SkillMarkdownViewerDialog(
     skill: SpokeSkill,
     onDismiss: () -> Unit,
-    onEdit: () -> Unit,
+    onEdit: (() -> Unit)? = null,
 ) {
     val scrollState = rememberScrollState()
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
         Surface(
             color = Color(0xFF121417),
             modifier = Modifier.fillMaxSize(),
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .systemBarsPadding(),
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -639,16 +680,16 @@ private fun SkillMarkdownViewerDialog(
                         fontSize = 18.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier.weight(1f),
                     )
-                    SkillKindChip(skill.kind)
-                    Spacer(modifier = Modifier.weight(1f))
-                    IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Edit ${skill.name}",
-                            tint = Color(0xFF64B5F6),
-                        )
+                    if (onEdit != null) {
+                        IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Edit ${skill.name}",
+                                tint = Color(0xFF64B5F6),
+                            )
+                        }
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
                         Icon(

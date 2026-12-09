@@ -63,6 +63,30 @@ graph TD
 **Summary:** Full Conversation Scrolled Selection Retention
 *   **Scrolled Selection Retention ([`SPOKE-01.2.2`](#req-spoke-01-2-2)):** Active transcript items remain in composition via scrollable layouts so active selection handles persist without being cleared or dropped when scrolled off-screen. The `ChatInputDock` is anchored via `Scaffold(bottomBar = { ... })` with IME and navigation insets, preventing displacement by scrolling or keyboard appearance.
 
+#### SPOKE-01.2.3 Quote Selected Passage from Assistant Bubble
+###### req-spoke-01-2-3
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-01-2-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Inline Quote action on selected assistant text; inserts compact removable quote token at cursor in composer without pasting raw text.
+**Summary:** Quote Selected Passage from Assistant Bubble
+*   **Quote Selected Passage ([`SPOKE-01.2.3`](#req-spoke-01-2-3)):** Selecting text inside an assistant chat bubble offers a **Quote** action alongside Copy. Tapping **Quote** inserts a compact, removable inline quote token/pill (e.g., truncated `"quote…"` pill) directly at the user's cursor position inside the composer text entry area rather than pasting raw text or stacking a separate bar above the composer. Users can type around or backspace/dismiss inline quote tokens (supporting one or more quotes in a message). On send, the user message bubble renders the compact inline quote pill(s) (collapsible/expandable on tap so it does not flood the transcript), while the full quoted passage text is expanded in the prompt sent to the model.
+
+#### SPOKE-01.2.4 Speak Selected Text Passage
+###### req-spoke-01-2-4
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-01-2-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Selection menu offers a speaker icon to synthesize and speak only the selected passage; uses the existing bubble bottom Stop control.
+**Summary:** Speak Selected Text Passage
+*   **Speak Selected Passage ([`SPOKE-01.2.4`](#req-spoke-01-2-4)):** Selecting text inside a chat bubble offers a **Speak** (speaker icon) action alongside Copy and Quote. Tapping it synthesizes and speaks only the selected passage through the active TTS engine and speech sanitizer, using the existing Stop control at the bottom of that chat bubble to stop playback as usual.
+
+#### SPOKE-01.2.5 Copy Formatted Markdown from Bubble Overflow
+###### req-spoke-01-2-5
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-01-2-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Chat bubble overflow menu adds "Copy formatted" to copy raw Markdown formatting to the clipboard.
+**Summary:** Copy Formatted Markdown from Bubble Overflow
+*   **Copy Formatted ([`SPOKE-01.2.5`](#req-spoke-01-2-5)):** The chat bubble overflow menu offers a **"Copy formatted"** option that preserves Markdown formatting (headings, lists, tables, code fences, links, inline emphasis) on the clipboard, alongside standard plain-text copy.
+
 ### SPOKE-01.3 Drawer Session Actions
 ###### req-spoke-01-3
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
@@ -161,6 +185,14 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 **Summary:** Pure Kotlin Syntax Highlighter (18+ Languages)
 *   **Pure Kotlin Syntax Highlighter ([`SPOKE-02.1`](#req-spoke-02-1)):** High-performance lexer tokenizes 18+ programming languages (Kotlin, Java, Python, TypeScript, JavaScript, C, C++, Rust, Go, SQL, Bash, HTML, XML, CSS, JSON, YAML, Swift, Ruby, PHP) into Compose `AnnotatedString` using the VS Code Dark+ color palette, complete with language badges, 1-tap clipboard copy, horizontal scrolling, fullscreen code viewing, and compact independently-scrollable long code blocks (`> 12` lines) with a bottom Expand/Collapse bar (auto-scrolling to the card top on collapse) and two-finger pinch-to-expand/collapse, controlled by the Display tab **Generated code** (`Compact` / `Full`, default `Compact`) setting.
 
+#### SPOKE-02.1.1 Code Block Line Wrapping Option
+###### req-spoke-02-1-1
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-1-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Optional line wrapping in code blocks so horizontal scrolling is optional.
+**Summary:** Code Block Line Wrapping Option
+*   **Code Block Line Wrapping ([`SPOKE-02.1.1`](#req-spoke-02-1-1)):** Code blocks provide an option to wrap long lines so horizontal scrolling is optional (available as a wrap toggle on code block headers and/or a Display settings default), preserving syntax highlighting, compact/expandable height behavior, and fullscreen code viewing.
+
 ### SPOKE-02.2 Markdown Heading Theming
 ###### req-spoke-02-2
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-2) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
@@ -202,6 +234,22 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 *   **Expand thinking:** The Chat setting opens each thought and leaves it open, including while Default mode shows the short Working row. Off starts each thought closed.
 *   **Working row:** Default mode collapses a tool turn into one faint Working row with the time beside it, and Worked when the turn finishes. While it is running and closed, the last three finished lines sit under it. Each finished sentence is its own line, so the next sentence shifts all three. A sentence still being written is left out. A tool step or a finished thought shows at once. A fast stream holds the lines briefly, then jumps to the newest three. Verbose mode shows each thought and tool step. Each thinking pass in a tool loop is its own disclosure. A later think block does not replace the earlier one. Each pass keeps its own Gen time. The first tool call starts Working from the original send. When the answer finishes, that timer reads Worked and is the wall clock of the whole job.
 
+#### SPOKE-02.12.1 Surface `generate_image` Output with Final Answer
+###### req-spoke-02-12-1
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-12-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Generated images from `generate_image` render inline with the final answer in Default mode instead of staying hidden inside the collapsed Working/Worked disclosure.
+**Summary:** Surface `generate_image` Output with Final Answer
+*   **Surface `generate_image` Output ([`SPOKE-02.12.1`](#req-spoke-02-12-1)):** When Spoke Chat is in Default mode (collapsed Working/Worked row) and the `generate_image` tool ([`IMG-02.3.3`](SPEC_IMAGE.md#req-img-02-3-3)) runs during a tool turn, the generated image is promoted and rendered inline with the assistant's final answer at the end of the turn rather than hidden inside the collapsed Working/Worked disclosure. The tool-call metadata remains inspectable when expanding the Worked disclosure (or in Verbose mode).
+
+#### SPOKE-02.12.2 Memory Written Card
+###### req-spoke-02-12-2
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-12-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Shows a visible "Memory Written" card in the chat turn whenever memory is saved.
+**Summary:** Memory Written Card
+*   **Memory Written Card ([`SPOKE-02.12.2`](#req-spoke-02-12-2)):** Whenever a memory is written during a chat turn (e.g., via the `remember` tool), Spoke Chat renders a visible **"Memory Written"** card in the chat turn (not hidden inside a collapsed Working/Worked disclosure) summarizing the saved memory entry so the user can immediately verify or undo/manage it.
+
 ### SPOKE-02.13 Mermaid Diagrams
 ###### req-spoke-02-13
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-13) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
@@ -209,6 +257,24 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 **Notes:** Shipped 2026-11-19. Bundled Mermaid 12.3.0 renders in an opaque sandboxed iframe with no network fetch, fullscreen pan/zoom, and error+source fallback; also added `\underline{...}` rendering and `sub`/`sup` speech spacing. JVM: `MermaidRenderingTest` 6/0, `MarkdownTextTest` 19/0, `InlineMarkdownLinkTest` 3/0, `SpeechTextSanitizerTest` 48/0, `PiperTtsEngineConfigTest` 7/0. Screens were not opened.
 **Summary:** Render mermaid fences, with pan and zoom
 *   **Mermaid diagrams ([`SPOKE-02.13`](#req-spoke-02-13)):** A fenced block whose info string is `mermaid` renders as a diagram in the chat bubble. The renderer is the Mermaid.js build bundled with the app and implements the diagram types and directives of that build, not a BindX subset. It does not fetch a script. The view is sandboxed the same way as [`SPOKE-02.10`](#req-spoke-02-10): no parent DOM, no cookies, no storage, and no network. Tapping the rendered diagram pans and zooms it. A diagram that fails to parse shows the error and the source. The fence is not replaced with a blank. Other fences stay code blocks.
+
+### SPOKE-02.14 Shared Markdown Formatter: Broader Markdown, Block Math, HTML/SVG & Incremental Streaming Render
+###### req-spoke-02-14
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-14) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Shared `:bindx-common` formatter: blockquotes, rules, task lists, nested lists, link-address confirmation, block math, HTML/SVG, and incremental tail-only streaming re-parse.
+**Summary:** Shared Markdown Formatter (Broader Markdown, Block Math, HTML/SVG & Incremental Streaming)
+*   **Broader Markdown Constructs ([`SPOKE-02.14`](#req-spoke-02-14)):** The shared markdown formatter (`:bindx-common`, used by Spoke Chat and Inspector) supports blockquotes (`>`), horizontal rules (`---` / `***`), task lists (`- [ ]` / `- [x]`), nested lists (ordered and unordered), and tappable links that display the full target URL for user confirmation before opening.
+*   **Block Math & HTML/SVG Rendering:** Block math (`$$...$$`, `\[...\]`, building on [`SPOKE-02.9`](#req-spoke-02-9)) and HTML/SVG blocks (fenced `html` / `svg` and inline `<svg>...</svg>` rendered in the sandboxed preview host of [`SPOKE-02.10`](#req-spoke-02-10)) render reliably without falling back to raw markup.
+*   **Incremental Streaming Render:** During live token streaming, the parser splits finished top-level blocks from the trailing unfinished block and re-parses only from the last unfinished block onward instead of re-parsing the entire message on every token.
+
+#### SPOKE-02.14.1 Interactive Markdown Tables: Copy Icon & Column Sorting
+###### req-spoke-02-14-1
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-14-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Markdown tables show a separate Copy icon and allow sorting by tapping column headers.
+**Summary:** Interactive Markdown Tables (Copy Icon & Column Sorting)
+*   **Table Copy & Column Sorting ([`SPOKE-02.14.1`](#req-spoke-02-14-1)):** Rendered Markdown tables display a dedicated **Copy** icon button to copy the table contents directly. Tapping a column header sorts the table rows by that column (cycling ascending → descending → original order with a visual sort-direction indicator, sorting numerically when column values are numeric and lexicographically otherwise).
 
 ---
 
@@ -541,6 +607,64 @@ The Context Capacity popup dialog ([`ENG-16.3.5`](SPEC_ENG.md#req-eng-16-3-5)) v
 *   **No `\n\n` leak into user turn 1 ([`SPOKE-22`](#req-spoke-22)):** Saved facts (`RememberedFacts`), voice-mode hints (`PromptCoordinator`), API-only tool notes (`ApiOnlyToolsPrompt`), and date context live strictly inside the `system` role. Flat-prompt serialization (`EnginePrompt.join` and `InferenceTurnText.buildFullContextPrompt`) collapses blank lines inside the system block to single newlines so no system text splits past the first `\n\n` delimiter into the first user turn.
 *   **Date in system prompt instead of per-turn user timestamps:** Per-turn `Current time:` stamping is removed from user turns. When **Include time** is enabled, Spoke appends `Current date: YYYY-MM-DD (Weekday), TZ.` to the index-0 system prompt so KV-cache prefixes stay warm across same-day turns while exact time-of-day queries use the `clock` tool.
 *   **Multi-day conversation resume:** When resuming a conversation whose earliest turn was on an earlier local date, the index-0 system prompt states both dates (`This conversation started on YYYY-MM-DD (Weekday). Current date: YYYY-MM-DD (Weekday), TZ.`) instead of injecting a mid-conversation `system` role message, preserving compatibility with strict local chat templates.
+
+---
+
+## SPOKE-23 Auto-Dismiss On-Screen Keyboard on Screen Transitions
+###### req-spoke-23
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-23) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Spoke Chat, BindX Manager, and BindX Runtime/Hub dismiss IME and clear focus when navigation hides the active text input.
+**Summary:** Auto-Dismiss On-Screen Keyboard (IME) on Screen Transitions
+Spoke Chat, BindX Manager (`org.bindx.manager`), and BindX Runtime/Hub (`org.bindx.runtime`) automatically hide the on-screen keyboard (IME) and clear text focus whenever navigation moves the active text input out of view.
+*   **Screen & Modal Transitions ([`SPOKE-23`](#req-spoke-23)):** Applies when switching screens, changing tabs, opening settings, tapping model details, or presenting a modal/sheet that covers or replaces the focused input. Back navigation then operates predictably on the visible screen without leaving a stale IME open.
+
+---
+
+## SPOKE-24 Cross-Conversation Search Tool (`search_all_chats`)
+###### req-spoke-24
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-24) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Separate built-in tool from `search_chat`; default off; searches all local conversations client-side.
+**Summary:** Cross-Conversation Search Tool (`search_all_chats`)
+Spoke Chat provides a separate built-in tool (`search_all_chats` / "Search all chats") distinct from `search_chat` ("Search this chat") so the model can search across all saved local conversations.
+*   **Settings & Hygiene ([`SPOKE-24`](#req-spoke-24)):** Exposed as its own toggle in Settings → Tools (default off; respects [`SPOKE-19.2`](#req-spoke-19-2) three-state `off / on / api` when Web API endpoints are available and [`SPOKE-20.1`](#req-spoke-20-1) token-cost display). Searches stored local conversation titles and messages client-side (never leaves the phone via the tool itself; excludes base64 image payloads and URLs, matching [`SPOKE-01.6`](#req-spoke-01-6) hygiene) and returns bounded session-attributed snippets.
+
+---
+
+## SPOKE-25 Read-Only Phone-Data Tools (Contacts, Calendar, Recent Photo Metadata)
+###### req-spoke-25
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-25) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Decision 2026-12-08: SMS and Call Log omitted to preserve Play Store compliance. Default off; `ApprovalPolicy.ALWAYS_ASK` on every read.
+**Summary:** Read-Only Phone-Data Tools (Contacts, Calendar, Recent Photo Metadata)
+Spoke Chat provides opt-in, read-only client-side tools for querying local contacts, calendar events, and recent photo metadata with explicit user confirmation on every read.
+*   **Supported Read-Only Tools ([`SPOKE-25`](#req-spoke-25)):** Covers **Contacts** (`READ_CONTACTS`), **Calendar** (`READ_CALENDAR`), and **Recent Photo Metadata** (`READ_MEDIA_IMAGES` / `MediaStore` metadata — timestamps, dimensions, album/display name, optional EXIF summary; no raw bulk photo exfiltration). Decision 2026-12-08: SMS (`READ_SMS`) and Call Log (`READ_CALL_LOG`) are omitted to preserve Google Play Store compliance ([`SPEC_SEC.md`](SPEC_SEC.md#google-play-compliance-safeguards)).
+*   **Gating & Per-Read Confirmation:** All tools default **off** in Settings → Tools (supporting [`SPOKE-19.2`](#req-spoke-19-2) `off / on / api`), execute strictly **client-side in Spoke Chat** (never in `:bindx-service`, preserving [`SEC-01`](SPEC_SEC.md#req-sec-01)), and enforce `ApprovalPolicy.ALWAYS_ASK` — showing an explicit per-call approval prompt describing the query before every read. Runtime OS permissions are requested only when the user enables the corresponding tool, never at app launch.
+
+---
+
+## SPOKE-26 Chat Backup & Restore (ZIP)
+###### req-spoke-26
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-26) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Settings → Chat tab SAF ZIP export/import; editable filename defaulting to `Spoke_Chat_Backup_<YYYY-MM-DD>.zip`.
+**Summary:** Chat Backup & Restore (ZIP)
+Spoke Chat settings (Chat tab) provides local ZIP backup and restore for saved conversations.
+*   **Backup ([`SPOKE-26`](#req-spoke-26)):** Located in Settings → **Chat** tab. Exports conversation trees, message nodes, branch structure, titles/pins, and associated local attachments into a standard `.zip` archive via Android SAF (`ACTION_CREATE_DOCUMENT`, no broad storage permissions per [`SPEC_SEC.md`](SPEC_SEC.md#google-play-compliance-safeguards)). Allows the user to edit the filename, defaulting to `Spoke_Chat_Backup_<YYYY-MM-DD>.zip`.
+*   **Restore:** Imports a backup `.zip` via SAF (`ACTION_OPEN_DOCUMENT`), validates archive schema/integrity before mutating local state, and restores conversations cleanly without corrupting existing chats (handling ID collisions or merge/replace explicitly).
+
+---
+
+## SPOKE-27 Background Generation & Completion Notifications
+###### req-spoke-27
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-27) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Decision 2026-12-08: Keeps `RT-01.4`/`RT-02` strict (`FINISH_IN_BACKGROUND` with no wake lock or daemon elevation); notifies on reply finish or user-input wait.
+**Summary:** Background Generation & Completion Notifications
+Spoke Chat settings (Chat tab) includes an opt-in background-generation toggle that lets long-running turns continue via `FINISH_IN_BACKGROUND` ([`RT-01.4`](SPEC_RUNTIME.md#req-rt-01-4)) when the user leaves or swipes away, raising a notification when the reply finishes or needs user input.
+*   **Settings & Strict Lifecycle ([`SPOKE-27`](#req-spoke-27)):** Located in Settings → **Chat** tab, **off by default** (default keeps `STOP_WHEN_BACKGROUNDED` per [`RT-01.4`](SPEC_RUNTIME.md#req-rt-01-4)). Decision 2026-12-08: Keeps [`RT-01.4`](SPEC_RUNTIME.md#req-rt-01-4) and [`RT-02`](SPEC_RUNTIME.md#req-rt-02) strict — when enabled, Spoke Chat sends `FINISH_IN_BACKGROUND` (`BACKGROUND_BATCH`) with **no wake lock and no daemon foreground elevation**; Android's OS app freezer or background limits may pause or stop the turn (in which case the turn surfaces a clear retryable status).
+*   **Completion & Input-Required Notifications:** While the process remains alive in the background, Spoke Chat raises a local Android notification (requesting `POST_NOTIFICATIONS` on API 33+ when the setting is turned on) when the reply finishes or when the turn pauses waiting for user input (e.g., tool approval or `ask_user`), and tapping the notification returns to that conversation.
 
 ---
 
