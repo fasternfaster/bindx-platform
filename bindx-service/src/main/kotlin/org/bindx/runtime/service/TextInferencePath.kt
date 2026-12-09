@@ -630,6 +630,7 @@ internal class TextInferencePath(
                     attachmentUri = attachmentUris.firstOrNull(),
                     parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
                     branchId = CanonicalSessionId.storedBranch(request.branchId),
+                    toolsJson = effectiveReq.toolsJson?.takeIf { it.isNotBlank() },
                 )
                 AuditCapture.commit(app, auditLog, insertAudit)
                 recordAppTokens?.invoke(appInfo.packageName, modality, reported.completionTokens.toLong())
@@ -1808,6 +1809,7 @@ internal class TextInferencePath(
             audioBytes = speechIn?.audio?.bytes ?: speechOut?.bytes,
             parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
             branchId = CanonicalSessionId.storedBranch(request.branchId),
+            toolsJson = request.toolsJson?.takeIf { it.isNotBlank() },
         )
         AuditCapture.commit(app, row, insertAudit)
     }

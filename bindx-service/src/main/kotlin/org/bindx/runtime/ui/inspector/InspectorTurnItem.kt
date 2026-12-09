@@ -53,6 +53,8 @@ fun NormalChatTurnItem(
     sessionId: String? = null,
     sessionHeader: String? = null,
     isSystemPromptSameAsPrevious: Boolean = false,
+    hideToolDefinitions: Boolean = true,
+    isToolDefinitionsSameAsPrevious: Boolean = false,
     showRawTokens: Boolean = false,
     /** When true, metrics/delete/Fmt-Raw live in transcript dock + filters drawer. */
     dockedChrome: Boolean = false,
@@ -64,6 +66,7 @@ fun NormalChatTurnItem(
 
     // 1. Separate System Prompt from User Prompt
     var isSystemExpanded by remember(hideSystemPrompts) { mutableStateOf(!hideSystemPrompts) }
+    var isToolDefsExpanded by remember(hideToolDefinitions) { mutableStateOf(!hideToolDefinitions) }
     var isPreviousContextExpanded by remember { mutableStateOf(false) }
 
     val rawPrompt = log.promptText ?: ""
@@ -132,6 +135,92 @@ fun NormalChatTurnItem(
                             )
                         }
                         Text(taggedSystem, fontSize = 11.sp, color = Color(0xFFCFD8DC))
+                    }
+                }
+            }
+        }
+
+        // A2. Optional Tool Definitions (when offered on this turn and not identical to previous turn)
+        val rawTools = log.toolsJson
+        if (!rawTools.isNullOrBlank() && !isToolDefinitionsSameAsPrevious) {
+            val parsedDefs = remember(rawTools) { parseInspectorToolDefinitions(rawTools) }
+            val headerTitle = if (parsedDefs.isNotEmpty()) {
+                "Tool Definitions (${parsedDefs.size} · ${rawTools.length} chars)"
+            } else {
+                "Tool Definitions (${rawTools.length} chars)"
+            }
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color(0xFF152326),
+                border = BorderStroke(1.dp, Color(0xFF2B464B)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(8.dp)) {
+                    DisableSelection {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { isToolDefsExpanded = !isToolDefsExpanded },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Code, contentDescription = null, tint = Color(0xFF80CBC4), modifier = Modifier.size(13.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(headerTitle, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = Color(0xFF80CBC4))
+                            }
+                            Icon(
+                                if (isToolDefsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (isToolDefsExpanded) "Collapse" else "Expand",
+                                tint = Color(0xFF80CBC4),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    if (isToolDefsExpanded) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        if (isRawMode || parsedDefs.isEmpty()) {
+                            Text(
+                                text = remember(rawTools) { prettyPrintToolsJson(rawTools) },
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = Color(0xFFCFD8DC),
+                            )
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                parsedDefs.forEachIndexed { idx, def ->
+                                    if (idx > 0) {
+                                        HorizontalDivider(color = Color(0xFF23393D))
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = def.compactSignature(),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = Color(0xFF80CBC4),
+                                        )
+                                        if (def.description.isNotBlank()) {
+                                            Text(
+                                                text = def.description,
+                                                fontSize = 11.sp,
+                                                color = Color(0xFFCFD8DC),
+                                            )
+                                        }
+                                        def.params.forEach { param ->
+                                            val reqLabel = if (param.required) ", required" else ""
+                                            val descPart = if (param.description.isNotBlank()) ": ${param.description}" else ""
+                                            Text(
+                                                text = "• ${param.name} (${param.type}$reqLabel)$descPart",
+                                                fontSize = 10.sp,
+                                                color = Color(0xFFB0BEC5),
+                                                modifier = Modifier.padding(start = 8.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -70,6 +70,8 @@ internal fun ConversationInspectorTranscriptPane(
     onShowImagesChange: (Boolean) -> Unit,
     hideToolCalls: Boolean,
     onHideToolCallsChange: (Boolean) -> Unit,
+    hideToolDefinitions: Boolean = true,
+    onHideToolDefinitionsChange: (Boolean) -> Unit = {},
     onBackToSessions: () -> Unit,
 ) {
     val auditActions = LocalInspectorAuditActions.current
@@ -197,6 +199,8 @@ internal fun ConversationInspectorTranscriptPane(
                         onShowImagesChange = onShowImagesChange,
                         hideToolCalls = hideToolCalls,
                         onHideToolCallsChange = onHideToolCallsChange,
+                        hideToolDefinitions = hideToolDefinitions,
+                        onHideToolDefinitionsChange = onHideToolDefinitionsChange,
                     )
                 }
             }
@@ -243,6 +247,9 @@ internal fun ConversationInspectorTranscriptPane(
                                         val isSameSystem = prevTurn != null &&
                                             !turn.log.systemPrompt.isNullOrBlank() &&
                                             turn.log.systemPrompt == prevTurn.log.systemPrompt
+                                        val isSameTools = prevTurn != null &&
+                                            !turn.log.toolsJson.isNullOrBlank() &&
+                                            turn.log.toolsJson == prevTurn.log.toolsJson
                                         Surface(
                                             shape = RoundedCornerShape(10.dp),
                                             color = Color.Transparent,
@@ -266,6 +273,8 @@ internal fun ConversationInspectorTranscriptPane(
                                                 sessionId = session.sessionId,
                                                 sessionHeader = sessionHeaderLabel,
                                                 isSystemPromptSameAsPrevious = isSameSystem,
+                                                hideToolDefinitions = hideToolDefinitions,
+                                                isToolDefinitionsSameAsPrevious = isSameTools,
                                                 showRawTokens = showRawTokens,
                                                 dockedChrome = true,
                                                 hideUserBubble = hidesContinuationUser(

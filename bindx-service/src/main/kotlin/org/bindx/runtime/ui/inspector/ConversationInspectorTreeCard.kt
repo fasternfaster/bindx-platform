@@ -60,6 +60,7 @@ fun ConversationInspectorTreeCard(
     var navState by remember { mutableStateOf<InspectorNav>(InspectorNav.Apps) }
     var hideThinkingTraces by remember { mutableStateOf(false) }
     var hideSystemPrompts by remember { mutableStateOf(false) }
+    var hideToolDefinitions by remember { mutableStateOf(true) }
     var hideVoiceModalities by remember { mutableStateOf(true) } // default: text-first, voice details off
     var hideNonTurnStt by remember { mutableStateOf(false) } // default show barge-confirm / silence rows
     var showRawTokens by remember { mutableStateOf(false) } // default formatting ON (INSP-01.2.6)
@@ -308,6 +309,8 @@ fun ConversationInspectorTreeCard(
                                         onHideThinkingTracesChange = { hideThinkingTraces = it },
                                         hideSystemPrompts = hideSystemPrompts,
                                         onHideSystemPromptsChange = { hideSystemPrompts = it },
+                                        hideToolDefinitions = hideToolDefinitions,
+                                        onHideToolDefinitionsChange = { hideToolDefinitions = it },
                                         hideVoiceModalities = hideVoiceModalities,
                                         onHideVoiceModalitiesChange = { hideVoiceModalities = it },
                                         hideNonTurnStt = hideNonTurnStt,

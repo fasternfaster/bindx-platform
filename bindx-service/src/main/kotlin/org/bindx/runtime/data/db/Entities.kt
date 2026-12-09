@@ -132,6 +132,8 @@ data class InferenceAuditLog(
     val parentSessionId: String? = null,
     /** Client branch token, stored trimmed and not namespaced. Null on a trunk. */
     val branchId: String? = null,
+    /** OpenAI-style JSON array of tool/skill definitions offered to the model for this turn. */
+    val toolsJson: String? = null,
 )
 
 /** Lifecycle status for [RecipeWishlistEntity] rows (AST-04.2). */

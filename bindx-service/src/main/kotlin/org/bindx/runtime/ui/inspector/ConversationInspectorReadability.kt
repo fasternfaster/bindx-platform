@@ -210,6 +210,8 @@ internal fun InspectorFiltersDrawerContent(
     onShowImagesChange: (Boolean) -> Unit,
     hideToolCalls: Boolean,
     onHideToolCallsChange: (Boolean) -> Unit,
+    hideToolDefinitions: Boolean = true,
+    onHideToolDefinitionsChange: (Boolean) -> Unit = {},
 ) {
     // Width follows filter chips; tip hard-wrapped to 2 lines so it does not widen the drawer.
     Column(
@@ -248,6 +250,14 @@ internal fun InspectorFiltersDrawerContent(
             selectedContainer = Color(0xFF1A2430),
             selectedAccent = Color(0xFF4FC3F7),
             onClick = { onHideToolCallsChange(!hideToolCalls) },
+        )
+        InspectorFilterChip(
+            label = "Tool Defs",
+            selected = !hideToolDefinitions,
+            icon = Icons.Default.Code,
+            selectedContainer = Color(0xFF162628),
+            selectedAccent = Color(0xFF80CBC4),
+            onClick = { onHideToolDefinitionsChange(!hideToolDefinitions) },
         )
         InspectorFilterChip(
             label = "Images",
