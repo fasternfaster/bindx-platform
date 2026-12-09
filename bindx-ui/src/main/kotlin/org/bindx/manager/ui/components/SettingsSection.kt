@@ -62,6 +62,8 @@ fun SettingsSection(
             onNavigateToApiTab = onNavigateToApiTab,
         )
 
+        SearchProvidersSettingsCard(app = app)
+
         HuggingFaceAccountCard(app = app)
 
         BindXAboutCard()

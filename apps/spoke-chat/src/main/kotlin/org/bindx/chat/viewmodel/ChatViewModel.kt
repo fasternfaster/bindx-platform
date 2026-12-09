@@ -63,7 +63,9 @@ import org.bindx.chat.tools.EndpointTogglePrefs
 import org.bindx.chat.tools.LocalScopeToggle
 import org.bindx.chat.tools.MemoryUndo
 import org.bindx.chat.tools.PictureTools
+import org.bindx.chat.tools.PlatformToolManager
 import org.bindx.chat.tools.PrefsSpokeSettingsPort
+import org.bindx.client.PlatformToolDescriptor
 import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
 import org.bindx.chat.tools.RememberedFacts
@@ -556,6 +558,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var mcpStates: Map<String, McpServerState> by mutableStateOf(emptyMap())
         private set
 
+    var platformTools: List<PlatformToolDescriptor> by mutableStateOf(emptyList())
+        private set
+    var platformToolModes: Map<String, ApiScopeToggle> by mutableStateOf(emptyMap())
+        private set
+    var platformToolOptions: Map<String, Map<String, String>> by mutableStateOf(emptyMap())
+        private set
+
+    private val platformToolManager: PlatformToolManager by lazy {
+        PlatformToolManager(
+            prefs = prefs,
+            onChange = ::syncPlatformToolSnapshot,
+        )
+    }
+
     private val mcpManager: McpManager by lazy {
         McpManager(
             prefs = prefs,
@@ -568,7 +584,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         get() = skills.associate { it.functionName to it.name }
 
     val extraToolTitles: Map<String, String>
-        get() = skillTitles + McpManager.toolTitles(mcpStates)
+        get() = skillTitles + McpManager.toolTitles(mcpStates) + platformToolManager.toolTitles()
 
     /** Resident GGUF template caps: 1 able, 0 unable, -1 unknown. Does not load weights. */
     var ggufToolResident: Int by mutableStateOf(-1)
@@ -605,6 +621,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 webAccess = webAccessActive,
                 localModel = isLocalModel,
             )
+            val platformOffered = platformToolManager.offeredTools(
+                masterEnabled = masterActive,
+                webAccess = webAccessActive,
+                localModel = isLocalModel,
+            )
             return ToolCallCapability.warning(
                 selectedToolFact(),
                 SpokeTools.anyToolEnabled(
@@ -613,7 +634,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         skills = skills,
                         masterEnabled = masterActive && skillsMasterMode.isActive(isLocalModel),
                         localModel = isLocalModel,
-                    ) + mcpTools,
+                    ) + mcpTools + platformOffered,
                     localModel = isLocalModel,
                 ),
             )
@@ -771,6 +792,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         inferenceCoordinator.challengeTakeover = { prompt -> awaitWebChallenge(prompt) }
         inferenceCoordinator.settingsPort = settingsPort
         inferenceCoordinator.mcpManager = mcpManager
+        inferenceCoordinator.platformToolManager = platformToolManager
         voiceCoordinator.bindSelectedTtsVoice { hubCoordinator.preferredTtsVoice }
         showMetrics = prefs.getBoolean("show_metrics", false)
         backgroundAnimations = prefs.getBoolean("background_animations", true)
@@ -837,6 +859,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun onHubClientReadyInternal(client: BindXClient) {
         syncExposedHubState()
+        refreshPlatformTools()
         // Re-initialize voice coordinator with new client
         voiceCoordinator.initialize(
             hubClientProvider = { hubCoordinator.hubClient },
@@ -1420,7 +1443,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 webAccess = SpokeTools.isWebAccessActive(toolSettings, isLocalModel),
                 localModel = isLocalModel,
             )
-            val extras = (extraSkills + extraMcp).filter { seen.add(it.functionName) }
+            val extraPlatform = platformToolManager.offeredTools(
+                masterEnabled = true,
+                webAccess = SpokeTools.isWebAccessActive(toolSettings, isLocalModel),
+                localModel = isLocalModel,
+            )
+            val extras = (extraSkills + extraMcp + extraPlatform).filter { seen.add(it.functionName) }
             (builtIns + extras).sumOf { ToolTokenEstimator.offeredToolCost(it).chars }
         }
         val withFacts = RememberedFacts(
@@ -2030,6 +2058,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun syncMcpSnapshot() {
         mcpServers = mcpManager.servers()
         mcpStates = mcpManager.states()
+    }
+
+    fun refreshPlatformTools() {
+        viewModelScope.launch {
+            platformToolManager.refresh(hubCoordinator.hubClient)
+        }
+    }
+
+    fun togglePlatformToolMode(toolName: String, mode: ApiScopeToggle) {
+        platformToolManager.toggleToolMode(toolName, mode)
+    }
+
+    fun setPlatformToolOption(toolName: String, key: String, value: String) {
+        platformToolManager.setToolOption(toolName, key, value)
+    }
+
+    private fun syncPlatformToolSnapshot() {
+        platformTools = platformToolManager.tools()
+        platformToolModes = platformToolManager.modes()
+        platformToolOptions = platformToolManager.options()
     }
 
     private fun reconnectSavedMcpServers() {

@@ -153,6 +153,7 @@ internal class InferenceStream(
     private var lastPictures: PictureAvailability = PictureAvailability()
     private var lastSkills: List<SpokeSkill> = emptyList()
     private var lastMcpTools: List<OfferedTool> = emptyList()
+    private var lastPlatformTools: List<OfferedTool> = emptyList()
     private var lastMcpServers: List<McpServerConfig> = emptyList()
     private var lastMcpStates: Map<String, McpServerState> = emptyMap()
 
@@ -215,10 +216,12 @@ internal class InferenceStream(
         mcpTools: List<OfferedTool> = emptyList(),
         mcpServers: List<McpServerConfig> = emptyList(),
         mcpStates: Map<String, McpServerState> = emptyMap(),
+        platformTools: List<OfferedTool> = emptyList(),
     ) {
         lastPictures = pictures
         lastSkills = skills
         lastMcpTools = mcpTools
+        lastPlatformTools = platformTools
         lastMcpServers = mcpServers
         lastMcpStates = mcpStates
         val prefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
@@ -257,7 +260,7 @@ internal class InferenceStream(
                 effectivePictures,
                 factsInPrompt,
                 documentsInChat,
-                extraTools = skillTools + mcpTools,
+                extraTools = skillTools + mcpTools + platformTools,
             )
         }
         apiOnlyToolsNote = if (!isImageGen && nativeFrames.isEmpty() && requestAudio.isEmpty()) {
@@ -280,7 +283,7 @@ internal class InferenceStream(
 
     fun refreshVisionTools(client: BindXClient) {
         if (visionZoomSession == null) return
-        configureTools(client, lastPictures, lastSkills, lastMcpTools, lastMcpServers, lastMcpStates)
+        configureTools(client, lastPictures, lastSkills, lastMcpTools, lastMcpServers, lastMcpStates, lastPlatformTools)
     }
 
     private fun documentStore() = DocumentStore(context.filesDir)

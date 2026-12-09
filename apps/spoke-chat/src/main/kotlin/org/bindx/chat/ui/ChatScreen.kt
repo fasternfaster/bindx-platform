@@ -1212,6 +1212,16 @@ fun ChatScreen(
                         onToggleAllMcpToolsMode = { serverId, mode ->
                             viewModel.toggleAllMcpToolsMode(serverId, mode)
                         },
+                        platformTools = viewModel.platformTools,
+                        platformToolModes = viewModel.platformToolModes,
+                        platformToolOptions = viewModel.platformToolOptions,
+                        onTogglePlatformToolMode = { toolName, mode ->
+                            viewModel.togglePlatformToolMode(toolName, mode)
+                        },
+                        onSetPlatformToolOption = { toolName, key, value ->
+                            viewModel.setPlatformToolOption(toolName, key, value)
+                        },
+                        onRefreshPlatformTools = { viewModel.refreshPlatformTools() },
                         initialTab = viewModel.settingsInitialTab,
                         highlightChooseWorkspace = viewModel.highlightChooseWorkspace,
                         onClearWorkspaceHighlight = { viewModel.clearWorkspaceHighlight() },

@@ -648,6 +648,89 @@ class BindXService : Service() {
                 )
             }
         }
+
+        override fun getAvailablePlatformToolsJson(): String {
+            val callingUid = Binder.getCallingUid()
+            val auth = runBlocking { app.appAuthenticator.authenticateCaller(callingUid) }
+            if (auth !is AppAuthenticator.AuthResult.Approved) {
+                return "[]"
+            }
+            val webApiAllowed = auth.app.allowWebApi
+            val raw = runBlocking(Dispatchers.IO) {
+                app.cloudGatewayBridge.getAvailablePlatformToolsJson()
+            }
+            if (webApiAllowed) return raw
+            return runCatching {
+                val arr = JSONArray(raw)
+                val filtered = JSONArray()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    if (!obj.optBoolean("leavesPhone", true)) {
+                        filtered.put(obj)
+                    }
+                }
+                filtered.toString()
+            }.getOrDefault("[]")
+        }
+
+        override fun executePlatformTool(
+            requestId: String,
+            toolName: String,
+            argumentsJson: String,
+            optionsJson: String,
+        ): ParcelFileDescriptor {
+            val callingUid = Binder.getCallingUid()
+            val auth = runBlocking { app.appAuthenticator.authenticateCaller(callingUid) }
+            if (auth !is AppAuthenticator.AuthResult.Approved) {
+                return inlineJsonPipe(
+                    JSONObject()
+                        .put("ok", false)
+                        .put("provider", toolName)
+                        .put("error", "Caller is not authorized to use BindX platform tools.")
+                        .toString(),
+                )
+            }
+            if (!auth.app.allowWebApi) {
+                return inlineJsonPipe(
+                    JSONObject()
+                        .put("ok", false)
+                        .put("provider", toolName)
+                        .put("error", "Web API access is disabled for this app in BindX Hub.")
+                        .toString(),
+                )
+            }
+            val remotePipe = runBlocking(Dispatchers.IO) {
+                app.cloudGatewayBridge.executePlatformTool(requestId, toolName, argumentsJson, optionsJson)
+            }
+            return remotePipe ?: inlineJsonPipe(
+                JSONObject()
+                    .put("ok", false)
+                    .put("provider", toolName)
+                    .put("error", "BindX Manager is unavailable.")
+                    .toString(),
+            )
+        }
+
+        override fun cancelPlatformTool(requestId: String) {
+            serviceScope.launch(Dispatchers.IO) {
+                app.cloudGatewayBridge.cancelPlatformTool(requestId)
+            }
+        }
+    }
+
+    private fun inlineJsonPipe(json: String): ParcelFileDescriptor {
+        val pipe = ParcelFileDescriptor.createPipe()
+        val readFd = pipe[0]
+        val writeFd = pipe[1]
+        try {
+            ParcelFileDescriptor.AutoCloseOutputStream(writeFd).use { out ->
+                out.write(json.toByteArray(Charsets.UTF_8))
+                out.flush()
+            }
+        } catch (_: Exception) {
+            runCatching { writeFd.close() }
+        }
+        return readFd
     }
 
     private fun buildModelContextTuningJson(model: org.bindx.runtime.data.db.LocalModelEntity): String {

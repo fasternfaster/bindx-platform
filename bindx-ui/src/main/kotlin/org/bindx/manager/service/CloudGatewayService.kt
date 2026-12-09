@@ -32,6 +32,8 @@ import org.bindx.manager.cloud.EndpointLiveness
 import org.bindx.manager.cloud.EndpointLivenessChecker
 import org.bindx.manager.cloud.KeyStoreVault
 import org.bindx.manager.cloud.RegisteredApiModel
+import org.bindx.manager.cloud.SearchProviderAdapters
+import org.bindx.manager.cloud.SearchProviderRepository
 import org.bindx.manager.cloud.WebApiAudioStream
 import org.bindx.manager.cloud.WebApiEndpoint
 import org.bindx.manager.cloud.WebApiModelFetcher
@@ -623,6 +625,60 @@ class CloudGatewayService : Service() {
 
             override fun registerRecipe(recipe: org.bindx.core.AiRecipe): org.bindx.core.RecipeResolution =
                 org.bindx.core.RecipeResolution(emptyList())
+
+            override fun getAvailablePlatformToolsJson(): String {
+                val repo = (applicationContext as? ModelManagerApp)?.searchProviderRepo
+                    ?: SearchProviderRepository(this@CloudGatewayService, vault)
+                return SearchProviderAdapters.buildPlatformToolsJson(
+                    configs = repo.providers.value,
+                    isConfigured = repo::isConfigured,
+                )
+            }
+
+            override fun executePlatformTool(
+                requestId: String,
+                toolName: String,
+                argumentsJson: String,
+                optionsJson: String,
+            ): ParcelFileDescriptor? {
+                val pipe = ParcelFileDescriptor.createPipe()
+                val readFd = pipe[0]
+                val writeFd = pipe[1]
+                val repo = (applicationContext as? ModelManagerApp)?.searchProviderRepo
+                    ?: SearchProviderRepository(this@CloudGatewayService, vault)
+                serviceScope.launch {
+                    val payload = try {
+                        SearchProviderAdapters.executeTool(
+                            toolName = toolName,
+                            argumentsJson = argumentsJson,
+                            optionsJson = optionsJson,
+                            repo = repo,
+                            httpClient = httpClient,
+                            registerCall = { call -> activeCalls[requestId] = call },
+                            unregisterCall = { activeCalls.remove(requestId) },
+                        )
+                    } catch (e: Exception) {
+                        JSONObject()
+                            .put("ok", false)
+                            .put("provider", toolName)
+                            .put("error", e.message ?: "Platform tool execution failed.")
+                            .toString()
+                    }
+                    try {
+                        ParcelFileDescriptor.AutoCloseOutputStream(writeFd).use { out ->
+                            out.write(payload.toByteArray(Charsets.UTF_8))
+                            out.flush()
+                        }
+                    } catch (_: Exception) {
+                        runCatching { writeFd.close() }
+                    }
+                }
+                return readFd
+            }
+
+            override fun cancelPlatformTool(requestId: String) {
+                activeCalls.remove(requestId)?.cancel()
+            }
         }
 
     private fun extractFrameImages(memories: List<SharedMemory>): List<org.bindx.manager.cloud.ImagePayload> {

@@ -41,6 +41,7 @@ import org.bindx.chat.tools.ImagePromptSkill
 import org.bindx.chat.tools.PageCache
 import org.bindx.chat.tools.ParsedToolCall
 import org.bindx.chat.tools.PictureTools
+import org.bindx.chat.tools.PlatformToolManager
 import org.bindx.chat.tools.PrefsSpokeSettingsPort
 import org.bindx.chat.tools.RememberedFacts
 import org.bindx.chat.tools.ResultCaps
@@ -118,6 +119,9 @@ open class InferenceCoordinator(internal val context: Context) {
 
     /** Manager for configured MCP server connections and tools (`SPOKE-17`). */
     internal var mcpManager: McpManager? = null
+
+    /** Manager for platform-brokered tools exposed by BindX Manager (e.g. BYOK search). */
+    internal var platformToolManager: PlatformToolManager? = null
 
     /** The assistant node voice should follow. An ask answer moves this to the next reply. */
     internal var replyNodeId: String? = null
@@ -316,6 +320,11 @@ open class InferenceCoordinator(internal val context: Context) {
                     webAccess = turnWebAccessActive,
                     localModel = turnIsLocal,
                 ).orEmpty()
+                val platformTools = platformToolManager?.offeredTools(
+                    masterEnabled = turnMasterActive,
+                    webAccess = turnWebAccessActive,
+                    localModel = turnIsLocal,
+                ).orEmpty()
                 stream.configureTools(
                     client,
                     PictureTools.availability(availableModels, turn.chosenTextModel, selectedVisionModelId, selectedImageGenModelId),
@@ -323,6 +332,7 @@ open class InferenceCoordinator(internal val context: Context) {
                     mcpTools,
                     mcpManager?.servers().orEmpty(),
                     mcpManager?.states().orEmpty(),
+                    platformTools,
                 )
                 val pageViewer = WebViewPageViewer(context)
                 var retryColdMedia = false
@@ -518,6 +528,11 @@ open class InferenceCoordinator(internal val context: Context) {
                                                 } else {
                                                     null
                                                 }
+                                                val activePlatform = if (matchedSkill == null && activeMcp == null && turnMasterActive) {
+                                                    platformToolManager?.takeIf { it.isPlatformTool(name) }
+                                                } else {
+                                                    null
+                                                }
                                                 when {
                                                     matchedSkill?.kind == SkillKind.IMAGE_PROMPT -> {
                                                         ImagePromptSkill.run(
@@ -559,6 +574,27 @@ open class InferenceCoordinator(internal val context: Context) {
                                                                 stream.aiNode.usedWeb = true
                                                             }
                                                             mcpRun
+                                                        }
+                                                    }
+
+                                                    activePlatform != null -> {
+                                                        val liveSettings = SpokeTools.read(spokePrefs)
+                                                        if (!SpokeTools.isMasterActive(liveSettings, turnIsLocal)) {
+                                                            ToolRun("Tools are turned off.", error = true)
+                                                        } else {
+                                                            val (leavesPhone, platformRun) = activePlatform.callTool(
+                                                                client = client,
+                                                                functionName = name,
+                                                                argumentsJson = arguments,
+                                                                webAccess = SpokeTools.isWebAccessActive(
+                                                                    liveSettings,
+                                                                    turnIsLocal,
+                                                                ),
+                                                            )
+                                                            if (leavesPhone && !stream.aiNode.usedWeb) {
+                                                                stream.aiNode.usedWeb = true
+                                                            }
+                                                            platformRun
                                                         }
                                                     }
 

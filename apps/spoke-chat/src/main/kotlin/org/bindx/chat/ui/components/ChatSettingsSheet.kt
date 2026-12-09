@@ -80,6 +80,7 @@ import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.ToolTokenEstimator
 import org.bindx.chat.tools.mcp.McpServerConfig
 import org.bindx.chat.tools.mcp.McpServerState
+import org.bindx.client.PlatformToolDescriptor
 import org.bindx.chat.viewmodel.coordinators.PersonaPreset
 import org.bindx.chat.viewmodel.coordinators.PersonaPresets
 import org.bindx.runtime.common.ui.BindXAboutCard
@@ -160,6 +161,12 @@ internal fun ChatSettingsSheet(
     onToggleAllMcpTools: (String, Boolean) -> Unit = { _, _ -> },
     onToggleMcpToolMode: (String, String, ApiScopeToggle) -> Unit = { s, t, m -> onToggleMcpTool(s, t, m.isEnabled()) },
     onToggleAllMcpToolsMode: (String, ApiScopeToggle) -> Unit = { s, m -> onToggleAllMcpTools(s, m.isEnabled()) },
+    platformTools: List<PlatformToolDescriptor> = emptyList(),
+    platformToolModes: Map<String, ApiScopeToggle> = emptyMap(),
+    platformToolOptions: Map<String, Map<String, String>> = emptyMap(),
+    onTogglePlatformToolMode: (String, ApiScopeToggle) -> Unit = { _, _ -> },
+    onSetPlatformToolOption: (String, String, String) -> Unit = { _, _, _ -> },
+    onRefreshPlatformTools: () -> Unit = {},
     initialTab: Int = 0,
     highlightChooseWorkspace: Boolean = false,
     onClearWorkspaceHighlight: () -> Unit = {},
@@ -446,6 +453,12 @@ internal fun ChatSettingsSheet(
                             hasWebApiEndpoints = hasWebApiEndpoints,
                             onToggleMcpToolMode = onToggleMcpToolMode,
                             onToggleAllMcpToolsMode = onToggleAllMcpToolsMode,
+                            platformTools = platformTools,
+                            platformToolModes = platformToolModes,
+                            platformToolOptions = platformToolOptions,
+                            onTogglePlatformToolMode = onTogglePlatformToolMode,
+                            onSetPlatformToolOption = onSetPlatformToolOption,
+                            onRefreshPlatformTools = onRefreshPlatformTools,
                             searchQuery = trimmedSearch,
                             highlightChooseWorkspace = highlightChooseWorkspace,
                             onClearWorkspaceHighlight = onClearWorkspaceHighlight,

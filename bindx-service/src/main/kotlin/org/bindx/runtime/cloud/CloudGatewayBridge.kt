@@ -161,6 +161,42 @@ open class CloudGatewayBridge(
         }
     }
 
+    open suspend fun getAvailablePlatformToolsJson(): String {
+        val service = getService() ?: return "[]"
+        return try {
+            service.getAvailablePlatformToolsJson() ?: "[]"
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to getAvailablePlatformToolsJson on CloudGatewayService: ${e.message}")
+            "[]"
+        }
+    }
+
+    open suspend fun executePlatformTool(
+        requestId: String,
+        toolName: String,
+        argumentsJson: String,
+        optionsJson: String,
+    ): ParcelFileDescriptor? {
+        val service = getService() ?: return null
+        return try {
+            service.executePlatformTool(requestId, toolName, argumentsJson, optionsJson)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to executePlatformTool on CloudGatewayService: ${e.message}")
+            null
+        }
+    }
+
+    open suspend fun cancelPlatformTool(requestId: String) {
+        try {
+            val service = boundService ?: getService()
+            if (service != null && service.asBinder().isBinderAlive) {
+                service.cancelPlatformTool(requestId)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to cancelPlatformTool on CloudGatewayService: ${e.message}")
+        }
+    }
+
     open fun cancelInference(requestId: String) {
         try {
             val service = boundService

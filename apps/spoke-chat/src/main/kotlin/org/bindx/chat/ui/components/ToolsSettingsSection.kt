@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -73,7 +74,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.CostEstimate
+import org.bindx.chat.tools.DynamicTool
 import org.bindx.chat.tools.PictureAvailability
+import org.bindx.chat.tools.PlatformToolManager
 import org.bindx.chat.tools.RememberedFact
 import org.bindx.chat.tools.RememberedFactDraft
 import org.bindx.chat.tools.SafWorkspace
@@ -88,6 +91,7 @@ import org.bindx.chat.tools.WebSearchEngine
 import org.bindx.chat.tools.WebTools
 import org.bindx.chat.tools.mcp.McpServerConfig
 import org.bindx.chat.tools.mcp.McpServerState
+import org.bindx.client.PlatformToolDescriptor
 import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 
@@ -189,6 +193,12 @@ internal fun ToolsSettingsSection(
     hasWebApiEndpoints: Boolean = false,
     onToggleMcpToolMode: (String, String, ApiScopeToggle) -> Unit = { s, t, m -> onToggleMcpTool(s, t, m.isEnabled()) },
     onToggleAllMcpToolsMode: (String, ApiScopeToggle) -> Unit = { s, m -> onToggleAllMcpTools(s, m.isEnabled()) },
+    platformTools: List<PlatformToolDescriptor> = emptyList(),
+    platformToolModes: Map<String, ApiScopeToggle> = emptyMap(),
+    platformToolOptions: Map<String, Map<String, String>> = emptyMap(),
+    onTogglePlatformToolMode: (String, ApiScopeToggle) -> Unit = { _, _ -> },
+    onSetPlatformToolOption: (String, String, String) -> Unit = { _, _, _ -> },
+    onRefreshPlatformTools: () -> Unit = {},
     searchQuery: String = "",
     highlightChooseWorkspace: Boolean = false,
     onClearWorkspaceHighlight: () -> Unit = {},
@@ -196,6 +206,12 @@ internal fun ToolsSettingsSection(
     var infoTitle by remember { mutableStateOf<String?>(null) }
     var infoBody by remember { mutableStateOf("") }
     var infoReason by remember { mutableStateOf<String?>(null) }
+    val capabilityOverlaps = remember(settings, platformTools, platformToolModes) {
+        PlatformToolManager.findCapabilityOverlaps(settings, platformTools, platformToolModes)
+    }
+    LaunchedEffect(Unit) {
+        onRefreshPlatformTools()
+    }
     val isUnlimitedRounds = settings.maxRounds <= SpokeTools.UNLIMITED_ROUNDS
     var lastFiniteRounds by remember {
         mutableStateOf(
@@ -892,6 +908,17 @@ internal fun ToolsSettingsSection(
                     )
                 }
                 shownWebTools.forEach { tool ->
+                    val overlapKey = when (tool.id) {
+                        SpokeToolId.WEB_SEARCH -> PlatformToolManager.KEY_BUILTIN_WEB_SEARCH
+                        SpokeToolId.OPEN_PAGE -> PlatformToolManager.KEY_BUILTIN_OPEN_PAGE
+                        else -> null
+                    }
+                    val overlapNames = overlapKey?.let { capabilityOverlaps[it] }.orEmpty()
+                    val overlapText = if (overlapNames.isNotEmpty()) {
+                        "Duplicates functionality with ${overlapNames.joinToString(", ")}. Enabling multiple similar tools can confuse the model and adds extra prompt tokens."
+                    } else {
+                        null
+                    }
                     CatalogToolRow(
                         tool = tool,
                         mode = SpokeTools.savedMode(settings, tool.id),
@@ -909,6 +936,10 @@ internal fun ToolsSettingsSection(
                         searchCaption = if (isSearching) SettingsSearch.toolSearchCaption(tool) else null,
                         effectiveActive = effectiveActive,
                         effectiveGateActive = webAccessEffective,
+                        overlapWarning = overlapText,
+                        onOverlapInfo = overlapText?.let { msg ->
+                            { showInfo("${tool.title} overlap", msg, null) }
+                        },
                         onModeChange = { onSettingsChange(SpokeTools.withMode(settings, tool.id, it)) },
                         onShowInfo = showInfo,
                     )
@@ -1044,6 +1075,23 @@ internal fun ToolsSettingsSection(
                 masterEffective = masterEffective,
             )
         }
+
+        PlatformToolsSettingsSection(
+            tools = platformTools,
+            modes = platformToolModes,
+            options = platformToolOptions,
+            overlaps = capabilityOverlaps,
+            webAccess = webAccessEffective,
+            toolsSupported = toolsSupported,
+            hasWebApiEndpoints = hasWebApiEndpoints,
+            effectiveActive = effectiveActive,
+            localModel = localModel,
+            searchQuery = trimmedQuery,
+            onToggleMode = onTogglePlatformToolMode,
+            onSetOption = onSetPlatformToolOption,
+            onRefresh = onRefreshPlatformTools,
+            onShowInfo = showInfo,
+        )
     }
 
     val pendingWebMode = pendingWebAccessMode
@@ -1161,6 +1209,8 @@ private fun CatalogToolRow(
     searchCaption: String? = null,
     effectiveActive: Boolean = false,
     effectiveGateActive: Boolean = true,
+    overlapWarning: String? = null,
+    onOverlapInfo: (() -> Unit)? = null,
     onModeChange: (ApiScopeToggle) -> Unit,
     onShowInfo: (String, String, String?) -> Unit,
     onEditFacts: (() -> Unit)? = null,
@@ -1195,6 +1245,8 @@ private fun CatalogToolRow(
             null
         },
         onModeChange = onModeChange,
+        overlapWarning = overlapWarning,
+        onOverlapInfo = onOverlapInfo,
         onInfo = {
             onShowInfo(
                 tool.title,
@@ -1575,6 +1627,8 @@ private fun ToolRow(
     contextMark: String? = null,
     searchCaption: String? = null,
     effectiveState: EffectiveToolState? = null,
+    overlapWarning: String? = null,
+    onOverlapInfo: (() -> Unit)? = null,
     onEditFacts: (() -> Unit)? = null,
 ) {
     val costText = remember(tool.id) {
@@ -1597,6 +1651,16 @@ private fun ToolRow(
                         Icon(
                             Icons.Filled.Warning,
                             contentDescription = contextMark,
+                            tint = Color(0xFFFFB74D),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                if (overlapWarning != null && onOverlapInfo != null) {
+                    IconButton(onClick = onOverlapInfo, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            Icons.Filled.Warning,
+                            contentDescription = overlapWarning,
                             tint = Color(0xFFFFB74D),
                             modifier = Modifier.size(18.dp),
                         )
@@ -2294,4 +2358,215 @@ private fun CustomSearchEngineDialog(
             }
         },
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlatformToolsSettingsSection(
+    tools: List<PlatformToolDescriptor>,
+    modes: Map<String, ApiScopeToggle>,
+    options: Map<String, Map<String, String>>,
+    overlaps: Map<String, List<String>>,
+    webAccess: Boolean,
+    toolsSupported: Boolean,
+    hasWebApiEndpoints: Boolean,
+    effectiveActive: Boolean,
+    localModel: Boolean,
+    searchQuery: String,
+    onToggleMode: (String, ApiScopeToggle) -> Unit,
+    onSetOption: (String, String, String) -> Unit,
+    onRefresh: () -> Unit,
+    onShowInfo: (String, String, String?) -> Unit,
+) {
+    val shown = remember(tools, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) {
+            tools
+        } else {
+            tools.filter {
+                it.title.contains(q, ignoreCase = true) ||
+                    it.providerLabel.contains(q, ignoreCase = true) ||
+                    it.description.contains(q, ignoreCase = true)
+            }
+        }
+    }
+    if (searchQuery.isNotBlank() && shown.isEmpty()) return
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "BindX Manager Tools",
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            IconButton(onClick = onRefresh, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.Filled.Refresh,
+                    contentDescription = "Refresh BindX Manager Tools",
+                    tint = Color(0xFF64B5F6),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        if (shown.isEmpty()) {
+            Text(
+                text = "No platform tools exposed. Configure search engine BYO keys in BindX Manager Settings and ensure Web API access is allowed for Spoke Chat in BindX Hub.",
+                color = Color(0xFF9E9E9E),
+                fontSize = 12.sp,
+            )
+        } else {
+            shown.forEach { tool ->
+                val mode = modes[tool.toolName] ?: ApiScopeToggle.OFF
+                val overlapNames = overlaps[PlatformToolManager.platformKey(tool.toolName)].orEmpty()
+                val overlapText = if (overlapNames.isNotEmpty()) {
+                    "Duplicates functionality with ${overlapNames.joinToString(", ")}. Enabling multiple similar tools can confuse the model and adds extra prompt tokens."
+                } else {
+                    null
+                }
+                val costTokens = remember(tool.toolName, tool.parametersSchemaJson, tool.description) {
+                    val dyn = DynamicTool(
+                        functionName = tool.toolName,
+                        title = tool.title,
+                        modelDescription = tool.description,
+                        parametersJson = tool.parametersSchemaJson,
+                        leavesPhone = tool.leavesPhone,
+                    )
+                    ToolTokenEstimator.formatTokens(ToolTokenEstimator.offeredToolCost(dyn).tokens)
+                }
+                val gateAllowed = !tool.leavesPhone || webAccess
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                InfoLabel(
+                                    text = tool.title,
+                                    contentDescription = "About ${tool.title}",
+                                    onInfo = {
+                                        onShowInfo(
+                                            tool.title,
+                                            buildString {
+                                                append(tool.description)
+                                                if (tool.providerLabel.isNotBlank()) {
+                                                    append("\n\nProvider: ${tool.providerLabel}")
+                                                }
+                                                if (tool.capability.isNotBlank()) {
+                                                    append("\nCapability: ${tool.capability}")
+                                                }
+                                            },
+                                            null,
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (overlapText != null) {
+                                    IconButton(
+                                        onClick = { onShowInfo("${tool.title} overlap", overlapText, null) },
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Warning,
+                                            contentDescription = overlapText,
+                                            tint = Color(0xFFFFB74D),
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            text = costTokens,
+                            color = Color(0xFF9E9E9E),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                        )
+                        if (effectiveActive) {
+                            EffectiveStateBadge(
+                                resolveEffectiveToolState(
+                                    mode = mode,
+                                    localModel = localModel,
+                                    gateActive = gateAllowed,
+                                    toolsSupported = toolsSupported,
+                                ),
+                            )
+                        } else {
+                            ApiScopeSwitch(
+                                value = mode,
+                                onValueChange = { onToggleMode(tool.toolName, it) },
+                                showThreeState = hasWebApiEndpoints,
+                                enabled = toolsSupported && gateAllowed,
+                            )
+                        }
+                    }
+
+                    if (tool.options.isNotEmpty() && mode != ApiScopeToggle.OFF) {
+                        val savedOpts = options[tool.toolName].orEmpty()
+                        tool.options.forEach { opt ->
+                            val currentVal = savedOpts[opt.key]?.ifBlank { opt.defaultValue } ?: opt.defaultValue
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "${opt.label}:",
+                                    color = Color(0xFF9E9E9E),
+                                    fontSize = 11.sp,
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    opt.choices.forEach { choice ->
+                                        val selected = choice == currentVal
+                                        Surface(
+                                            color = if (selected) Color(0xFF1E3A5F) else Color(0xFF1F2329),
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (selected) Color(0xFF64B5F6) else Color(0xFF3A3A3A),
+                                            ),
+                                            modifier = Modifier.clickable {
+                                                onSetOption(tool.toolName, opt.key, choice)
+                                            },
+                                        ) {
+                                            Text(
+                                                text = choice,
+                                                color = if (selected) Color(0xFF90CAF9) else Color(0xFFB0BEC5),
+                                                fontSize = 11.sp,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

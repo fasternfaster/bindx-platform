@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.bindx.manager.cloud.EndpointLivenessChecker
 import org.bindx.manager.cloud.KeyStoreVault
+import org.bindx.manager.cloud.SearchProviderRepository
 import org.bindx.manager.cloud.WebApiRepository
 import org.bindx.manager.ui.components.playground.PlaygroundChatMessage
 
@@ -18,6 +19,7 @@ class ModelManagerApp : Application() {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val vault by lazy { KeyStoreVault(this) }
     val webApiRepo by lazy { WebApiRepository(this, vault) }
+    val searchProviderRepo by lazy { SearchProviderRepository(this, vault) }
     val livenessChecker by lazy { EndpointLivenessChecker(webApiRepo, vault, this) }
     val playgroundChatMessages = mutableStateListOf<PlaygroundChatMessage>()
     val playgroundVisionMessages = mutableStateListOf<PlaygroundChatMessage>()
