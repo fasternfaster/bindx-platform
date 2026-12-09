@@ -1183,6 +1183,47 @@ fun ChatScreen(
                         onPreservedStepsChange = { viewModel.updatePreservedSteps(it) },
                         includeTime = viewModel.includeTime,
                         onIncludeTimeChange = { viewModel.updateIncludeTime(it) },
+                        finishInBackground = viewModel.finishInBackground,
+                        onFinishInBackgroundChange = { viewModel.updateFinishInBackground(it) },
+                        onExportBackup = { uri ->
+                            scope.launch {
+                                viewModel.exportChatBackup(uri)
+                                    .onSuccess { res ->
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Exported ${res.sessionCount} chats (${res.attachmentCount} attachments)",
+                                            android.widget.Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
+                                    .onFailure { err ->
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Backup failed: ${err.message ?: "unknown error"}",
+                                            android.widget.Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
+                            }
+                        },
+                        onRestoreBackup = { uri ->
+                            scope.launch {
+                                viewModel.restoreChatBackup(uri)
+                                    .onSuccess { res ->
+                                        val suffix = if (res.renamedCount > 0) " (${res.renamedCount} renamed)" else ""
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Restored ${res.restoredCount} chats$suffix",
+                                            android.widget.Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
+                                    .onFailure { err ->
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Restore failed: ${err.message ?: "invalid archive"}",
+                                            android.widget.Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
+                            }
+                        },
                         visionLocalTokenBudget = viewModel.visionLocalTokenBudget,
                         onVisionLocalTokenBudgetChange = { viewModel.updateVisionLocalTokenBudget(it) },
                         visionCloudMaxEdge = viewModel.visionCloudMaxEdge,

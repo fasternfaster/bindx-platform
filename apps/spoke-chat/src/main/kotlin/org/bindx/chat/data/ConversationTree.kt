@@ -21,7 +21,7 @@ data class TreeNodeRow(
 )
 
 class ConversationTree(
-    val sessionId: String = UUID.randomUUID().toString(),
+    var sessionId: String = UUID.randomUUID().toString(),
     var title: String = "New Chat",
     val createdAt: Long = System.currentTimeMillis(),
 ) {

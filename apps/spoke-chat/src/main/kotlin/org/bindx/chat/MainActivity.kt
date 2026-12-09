@@ -196,6 +196,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        handleNotificationIntent(intent)
         if (BuildConfig.DEBUG) {
             if (intent?.getBooleanExtra("EXTRA_DEBUG_MOCK_STORE", false) == true) {
                 BindXClient.mockPlayStorePackage = "org.bindx.mockstore"
@@ -357,6 +358,20 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, "Camera is not available", Toast.LENGTH_SHORT).show()
             Log.w("SpokeChat", "Camera launch failed: ${e.message}")
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        val sessionId = intent?.getStringExtra(
+            org.bindx.chat.notifications.BackgroundTurnNotifier.EXTRA_OPEN_SESSION_ID,
+        )?.takeIf { it.isNotBlank() } ?: return
+        viewModel.loadSession(sessionId)
+        org.bindx.chat.notifications.BackgroundTurnNotifier.cancelForSession(this, sessionId)
     }
 
     override fun onResume() {

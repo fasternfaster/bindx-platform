@@ -1,6 +1,13 @@
 package org.bindx.chat.ui.components
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -31,15 +38,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -67,8 +77,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import org.bindx.chat.data.ChatBackupManager
 import org.bindx.chat.data.CompactionSplit
 import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.LocalScopeToggle
@@ -108,6 +121,10 @@ internal fun ChatSettingsSheet(
     onPreservedStepsChange: (Int) -> Unit,
     includeTime: Boolean,
     onIncludeTimeChange: (Boolean) -> Unit,
+    finishInBackground: Boolean = false,
+    onFinishInBackgroundChange: (Boolean) -> Unit = {},
+    onExportBackup: (Uri) -> Unit = {},
+    onRestoreBackup: (Uri) -> Unit = {},
     visionLocalTokenBudget: Int = 0,
     onVisionLocalTokenBudgetChange: (Int) -> Unit = {},
     visionCloudMaxEdge: Int = 2048,
@@ -407,6 +424,10 @@ internal fun ChatSettingsSheet(
                             onPreservedStepsChange = onPreservedStepsChange,
                             includeTime = includeTime,
                             onIncludeTimeChange = onIncludeTimeChange,
+                            finishInBackground = finishInBackground,
+                            onFinishInBackgroundChange = onFinishInBackgroundChange,
+                            onExportBackup = onExportBackup,
+                            onRestoreBackup = onRestoreBackup,
                             visionLocalTokenBudget = visionLocalTokenBudget,
                             onVisionLocalTokenBudgetChange = onVisionLocalTokenBudgetChange,
                             visionCloudMaxEdge = visionCloudMaxEdge,
@@ -612,6 +633,10 @@ private fun ChatBehaviorSettings(
     onPreservedStepsChange: (Int) -> Unit,
     includeTime: Boolean,
     onIncludeTimeChange: (Boolean) -> Unit,
+    finishInBackground: Boolean = false,
+    onFinishInBackgroundChange: (Boolean) -> Unit = {},
+    onExportBackup: (Uri) -> Unit = {},
+    onRestoreBackup: (Uri) -> Unit = {},
     visionLocalTokenBudget: Int = 0,
     onVisionLocalTokenBudgetChange: (Int) -> Unit = {},
     visionCloudMaxEdge: Int = 2048,
@@ -973,6 +998,121 @@ private fun ChatBehaviorSettings(
                         onClick = { onVisionCloudMaxEdgeChange(edge) },
                         label = { Text("${edge}px", fontSize = 12.sp) },
                     )
+                }
+            }
+        }
+    }
+
+    val settingsContext = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (!granted) {
+            Toast.makeText(
+                settingsContext,
+                "Notification permission denied; background replies will still run without alerts.",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+    val createBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri != null) onExportBackup(uri)
+    }
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) onRestoreBackup(uri)
+    }
+
+    if (!isSearching) {
+        HorizontalDivider(color = Color(0xFF2B2B2B))
+        SwitchRow(
+            title = "Finish replies in background",
+            subtitle = "Uses BACKGROUND_BATCH (no wake lock). Notifies when a reply finishes or needs input.",
+            checked = finishInBackground,
+            onCheckedChange = { enabled ->
+                onFinishInBackgroundChange(enabled)
+                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val granted = ContextCompat.checkSelfPermission(
+                        settingsContext,
+                        Manifest.permission.POST_NOTIFICATIONS,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (!granted) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+            },
+        )
+
+        HorizontalDivider(color = Color(0xFF2B2B2B))
+        var backupFileName by rememberSaveable { mutableStateOf(ChatBackupManager.defaultBackupFileName()) }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Chat Backup & Restore",
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = "Export all saved chats, branches, and local attachments to a .zip archive, or restore from one.",
+                color = Color(0xFF9E9E9E),
+                fontSize = 12.sp,
+            )
+            OutlinedTextField(
+                value = backupFileName,
+                onValueChange = { backupFileName = it },
+                label = { Text("Backup filename") },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color(0xFF80D8FF),
+                    unfocusedBorderColor = Color(0xFF37474F),
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedLabelColor = Color(0xFF80D8FF),
+                    unfocusedLabelColor = Color(0xFF90A4AE),
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val normalized = ChatBackupManager.normalizeBackupFileName(backupFileName)
+                        backupFileName = normalized
+                        createBackupLauncher.launch(normalized)
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Archive,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Export ZIP", fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = {
+                        restoreBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Unarchive,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Restore ZIP", fontSize = 12.sp)
                 }
             }
         }

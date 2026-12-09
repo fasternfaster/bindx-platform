@@ -83,6 +83,7 @@ internal class InferenceStream(
     val onContextTokens: ((Int) -> Unit)?,
     val onAudioChunk: ((ByteArray, Int) -> Unit)? = null,
     val onCompleteStats: ((InferenceStats) -> Unit)? = null,
+    val executionMode: String = org.bindx.core.ExecutionMode.INTERACTIVE,
 ) {
     /** The assistant node this stream opened on. A later ask answer continues on a new node. */
     private val openedAiNode = turn.aiNode
@@ -450,6 +451,7 @@ internal class InferenceStream(
             // not add the session's stored rows, which also hold discarded and regenerated turns.
             historyInPrompt = true,
             expectWarmMedia = expectWarmMedia,
+            executionMode = executionMode,
         )
         val toolImageRound = if (videoFrames == null) {
             aiNode.toolRounds.lastOrNull()?.takeIf { it.attachImageToModel && it.effectiveImageUris().isNotEmpty() }

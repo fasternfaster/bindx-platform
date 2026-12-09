@@ -539,6 +539,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var visionLocalTokenBudget: Int by mutableStateOf(0)
     var visionCloudMaxEdge: Int by mutableStateOf(2048)
     var includeTime: Boolean by mutableStateOf(true)
+    var finishInBackground: Boolean by mutableStateOf(false)
     var verboseTranscript: LocalScopeToggle by mutableStateOf(LocalScopeToggle.OFF)
     var expandThinking: LocalScopeToggle by mutableStateOf(LocalScopeToggle.OFF)
     var customSystemPrompt: String by mutableStateOf("")
@@ -806,6 +807,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         showMetrics = prefs.getBoolean("show_metrics", false)
         backgroundAnimations = prefs.getBoolean("background_animations", true)
         compactCodeBlocks = prefs.getBoolean("compact_code_blocks", true)
+        finishInBackground = prefs.getBoolean("finish_in_background", false)
+        inferenceCoordinator.finishInBackground = finishInBackground
         autoCompress = prefs.getBoolean("auto_compress", true)
         compactionPrompt = prefs.getString(COMPACTION_PROMPT, "") ?: ""
         val storedSteps = prefs.getInt(PRESERVED_STEPS, 0)
@@ -895,6 +898,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onResume() {
         inForeground = true
+        org.bindx.chat.notifications.BackgroundTurnNotifier.cancelForSession(
+            getApplication(),
+            sessionCoordinator.conversationTree.sessionId,
+        )
         hubCoordinator.onResume()
         syncExposedHubState()
         voiceCoordinator.resumeAfterCapture()
@@ -1352,6 +1359,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             activeInferenceModality = null
             applyStreamParking(null)
             scheduleModelPreload(force = false)
+            if (org.bindx.chat.notifications.shouldNotifyBackgroundEvent(
+                    finishInBackground = finishInBackground,
+                    inForeground = inForeground,
+                    kind = org.bindx.chat.notifications.BackgroundNotificationKind.REPLY_FINISHED,
+                )
+            ) {
+                val tree = sessionCoordinator.conversationTree
+                val lastAi = tree.findLastNode()?.takeIf { it.sender == "AI" }
+                val preview = lastAi?.text?.takeIf { it.isNotBlank() }
+                    ?: if (lastAi?.generatedImageUri != null) "Generated image ready." else "Reply finished."
+                org.bindx.chat.notifications.BackgroundTurnNotifier.notifyReplyFinished(
+                    context = getApplication(),
+                    sessionId = tree.sessionId,
+                    chatTitle = tree.title,
+                    preview = preview,
+                )
+            }
         }
     }
 
@@ -2466,6 +2490,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         withContext(Dispatchers.Main) {
             askDecision = gate
             pendingAsk = prompt
+            if (org.bindx.chat.notifications.shouldNotifyBackgroundEvent(
+                    finishInBackground = finishInBackground,
+                    inForeground = inForeground,
+                    kind = org.bindx.chat.notifications.BackgroundNotificationKind.INPUT_REQUIRED,
+                )
+            ) {
+                val tree = sessionCoordinator.conversationTree
+                org.bindx.chat.notifications.BackgroundTurnNotifier.notifyInputRequired(
+                    context = getApplication(),
+                    sessionId = tree.sessionId,
+                    chatTitle = tree.title,
+                    reason = prompt.question,
+                )
+            }
         }
         return try {
             gate.await()
@@ -2485,6 +2523,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         withContext(Dispatchers.Main) {
             approvalDecision = gate
             pendingApproval = prompt
+            if (org.bindx.chat.notifications.shouldNotifyBackgroundEvent(
+                    finishInBackground = finishInBackground,
+                    inForeground = inForeground,
+                    kind = org.bindx.chat.notifications.BackgroundNotificationKind.INPUT_REQUIRED,
+                )
+            ) {
+                val tree = sessionCoordinator.conversationTree
+                val reason = when (prompt) {
+                    is ApprovalPrompt.File -> prompt.proposal.title
+                    is ApprovalPrompt.Network -> "${prompt.title}: ${prompt.host}"
+                    is ApprovalPrompt.PhoneData -> "${prompt.title}: ${prompt.summary}"
+                }
+                org.bindx.chat.notifications.BackgroundTurnNotifier.notifyInputRequired(
+                    context = getApplication(),
+                    sessionId = tree.sessionId,
+                    chatTitle = tree.title,
+                    reason = reason,
+                )
+            }
         }
         return try {
             gate.await()
@@ -2497,6 +2554,58 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    fun updateFinishInBackground(enabled: Boolean) {
+        finishInBackground = enabled
+        inferenceCoordinator.finishInBackground = enabled
+        prefs.edit().putBoolean("finish_in_background", enabled).apply()
+    }
+
+    suspend fun exportChatBackup(uri: android.net.Uri): Result<org.bindx.chat.data.BackupExportResult> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val app = getApplication<android.app.Application>()
+                val mgr = ChatSessionManager(app)
+                val pairs = mgr.getSessions().mapNotNull { summary ->
+                    val tree = if (summary.id == sessionCoordinator.conversationTree.sessionId) {
+                        sessionCoordinator.conversationTree
+                    } else {
+                        mgr.loadSessionTree(summary.id)
+                    } ?: return@mapNotNull null
+                    summary to tree
+                }
+                val out = app.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Could not open backup destination.")
+                out.use { stream ->
+                    org.bindx.chat.data.ChatBackupManager.exportToStream(pairs, stream)
+                }
+            }
+        }
+
+    suspend fun restoreChatBackup(uri: android.net.Uri): Result<org.bindx.chat.data.BackupRestoreResult> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val app = getApplication<android.app.Application>()
+                val mgr = ChatSessionManager(app)
+                val existingIds = mgr.getSessions().map { it.id }.toSet()
+                val attachmentsDir = File(app.filesDir, "restored_attachments")
+                val input = app.contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("Could not open backup file.")
+                val result = input.use { stream ->
+                    org.bindx.chat.data.ChatBackupManager.importFromStream(
+                        input = stream,
+                        existingSessionIds = existingIds,
+                        attachmentsDir = attachmentsDir,
+                    ) { summary, tree ->
+                        mgr.saveSessionSnapshot(summary.id, summary.title, tree.toJson())
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    sessionCoordinator.refreshSessionsFromStore()
+                }
+                result
+            }
+        }
 
     private fun dropStaleWorkspace(saved: SpokeToolSettings): SpokeToolSettings {
         if (saved.workspaceUri.isBlank()) return saved

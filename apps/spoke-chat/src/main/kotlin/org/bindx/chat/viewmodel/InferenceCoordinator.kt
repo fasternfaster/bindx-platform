@@ -132,6 +132,9 @@ open class InferenceCoordinator(internal val context: Context) {
     /** True while the ask card is up, so ending that turn does not start a model preload. */
     internal var awaitingUser: Boolean by mutableStateOf(false)
 
+    /** Opt-in `FINISH_IN_BACKGROUND` (`BACKGROUND_BATCH`) lifecycle mode (`SPOKE-27`, `RT-01.4`). */
+    internal var finishInBackground: Boolean = false
+
     fun cancelActiveJob() {
         activeJob?.cancel()
         activeJob = null
@@ -314,6 +317,7 @@ open class InferenceCoordinator(internal val context: Context) {
                     onContextTokens = onContextTokens,
                     onAudioChunk = onAudioChunk,
                     onCompleteStats = onCompleteStats,
+                    executionMode = org.bindx.chat.notifications.resolveExecutionMode(finishInBackground),
                 )
                 val turnIsLocal = turn.chosenModel?.isCloud != true
                 val turnMasterActive = SpokeTools.isMasterActive(toolSettings, turnIsLocal)

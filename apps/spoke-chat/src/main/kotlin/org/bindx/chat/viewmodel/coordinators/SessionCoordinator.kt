@@ -92,6 +92,11 @@ class SessionCoordinator(
         refreshDisplayMessages()
     }
 
+    fun refreshSessionsFromStore() {
+        sessionsList.clear()
+        sessionsList.addAll(sessionManager.getSessions())
+    }
+
     fun renameSession(
         sessionId: String,
         newTitle: String,
