@@ -133,29 +133,30 @@ class InferenceOrchestrator(
         conversationTree: ConversationTree,
         hubClient: BindXClient?,
         isHubInstalled: Boolean,
+        branchFromNodeId: String? = null,
         onMissingCapability: (String, String) -> Unit,
         onRequireHub: () -> Unit,
         onRequireModels: () -> Unit,
         onTtsPlayingNodeChanged: (String?) -> Unit,
-    ) {
+    ): Boolean {
         voiceCoordinator.audioAssistant?.stopPlayback()
         liveReplySpeak.nodeId?.let { liveReplySpeak.finish(it) }
         onTtsPlayingNodeChanged(null)
         if (!isHubInstalled) {
             Toast.makeText(context, "BindX daemon is required. Please install BindX.", Toast.LENGTH_LONG).show()
             BindXClient.openInstallPage(context)
-            return
+            return false
         }
         if (hubClient == null) {
             Toast.makeText(context, "Connecting to BindX daemon...", Toast.LENGTH_SHORT).show()
             onRequireHub()
-            return
+            return false
         }
         val models = availableModelsProvider()
         if (models.isEmpty()) {
             Toast.makeText(context, "No models installed in BindX. Opening BindX...", Toast.LENGTH_LONG).show()
             BindXClient.openBindX(context)
-            return
+            return false
         }
 
         val hasImageAttachment = pendingAttachments.any { it.mimeType.startsWith("image/") }
@@ -175,7 +176,7 @@ class InferenceOrchestrator(
         )
         if (decision is RoutingDecision.MissingCapability) {
             onMissingCapability(decision.requiredModality, decision.reason)
-            return
+            return false
         }
         val requestedModality: String? = when {
             hasImageAttachment -> org.bindx.core.Modality.VISION
@@ -209,12 +210,22 @@ class InferenceOrchestrator(
 
         Log.i("ChatViewModel", "TEST_CHAT_USER_MSG: session=${conversationTree.sessionId} text='${rawPrompt.take(80)}'")
 
-        val lastNode = conversationTree.findLastNode()
         val userNode =
-            if (lastNode == null) {
-                conversationTree.addRootMessage("USER", rawPrompt, attachments = attachmentsList)
+            if (branchFromNodeId != null && conversationTree.nodes.containsKey(branchFromNodeId)) {
+                conversationTree.branchMessage(
+                    nodeId = branchFromNodeId,
+                    newText = rawPrompt,
+                    attachments = attachmentsList,
+                ).also { branched ->
+                    conversationTree.recordBranch(branched.id)
+                }
             } else {
-                conversationTree.appendChild(lastNode.id, "USER", rawPrompt, attachmentsList)
+                val lastNode = conversationTree.findLastNode()
+                if (lastNode == null) {
+                    conversationTree.addRootMessage("USER", rawPrompt, attachments = attachmentsList)
+                } else {
+                    conversationTree.appendChild(lastNode.id, "USER", rawPrompt, attachmentsList)
+                }
             }
 
         if (conversationTree.title == "New Chat" && rawPrompt.isNotBlank()) {
@@ -267,6 +278,7 @@ class InferenceOrchestrator(
             autoSpeakAnswer = autoSpeakAnswer,
             autoSpeakThinking = autoSpeakThinking,
         )
+        return true
     }
 
     /** Streams a reply into [aiNodeId] (used by sendMessage, edit-and-branch, and retryResponse). */

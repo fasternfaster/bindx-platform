@@ -2,8 +2,10 @@ package org.bindx.chat.ui
 
 import android.Manifest
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -17,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
@@ -74,10 +77,10 @@ import org.bindx.runtime.common.ui.markdown.FullscreenCodeHostState
 import org.bindx.runtime.common.ui.markdown.FullscreenCodeViewer
 import org.bindx.runtime.common.ui.markdown.LocalCompactCodeBlocks
 import org.bindx.runtime.common.ui.markdown.LocalFullscreenCodeHost
-import org.bindx.runtime.common.ui.rememberMultiLineEntry
 import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
 import org.bindx.chat.data.ConversationSearchHit
 import org.bindx.chat.data.ConversationSearchOptions
+import org.bindx.chat.data.DisplayMessage
 import org.bindx.chat.ui.components.ConversationTreeSheet
 import org.bindx.chat.ui.components.computeNodeTopScrollOffset
 import org.bindx.chat.ui.components.ImageSlashHelpDialog
@@ -86,6 +89,15 @@ import org.bindx.chat.ui.components.PinnedBranchEntry
 import org.bindx.chat.ui.statuschrome.ModalityExplainerDialog
 import org.bindx.chat.ui.statuschrome.ResidentModalitySlot
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
+
+internal fun visibleMessagesForEdit(
+    messages: List<DisplayMessage>,
+    editingNodeId: String?,
+): List<DisplayMessage> {
+    if (editingNodeId == null) return messages
+    val idx = messages.indexOfFirst { it.node.id == editingNodeId }
+    return if (idx >= 0) messages.subList(0, idx) else messages
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,14 +133,15 @@ fun ChatScreen(
     var pickingSlot by remember { mutableStateOf<PipelineSlot?>(null) }
     var ttsOptionsModel by remember { mutableStateOf<ModelOption?>(null) }
     var textOptionsModel by remember { mutableStateOf<ModelOption?>(null) }
-    var showEditDialog by remember { mutableStateOf(false) }
-    var editingNodeId by remember { mutableStateOf<String?>(null) }
     var drawerSearchQuery by remember { mutableStateOf("") }
     var drawerSearchOptions by remember { mutableStateOf(ConversationSearchOptions()) }
     var explainerSlot by remember { mutableStateOf<ResidentModalitySlot?>(null) }
     var showImageTuningSheet by remember { mutableStateOf(false) }
-    var editingText by remember { mutableStateOf("") }
     var speedModalTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    BackHandler(enabled = viewModel.editingPromptNodeId != null) {
+        viewModel.cancelEditPrompt()
+    }
 
     LaunchedEffect(viewModel.preferredTtsVoice) {
         viewModel.refreshSavedTtsSpeed()
@@ -413,6 +426,40 @@ fun ChatScreen(
                             val showComposer = viewModel.isHubInstalled &&
                                 (viewModel.isLoadingModels || viewModel.availableModels.isNotEmpty())
                             if (showComposer) {
+                                AnimatedVisibility(visible = viewModel.editingPromptNodeId != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                                        contentAlignment = Alignment.CenterEnd,
+                                    ) {
+                                        Surface(
+                                            onClick = { viewModel.cancelEditPrompt() },
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = Color(0xFF22252A),
+                                            border = BorderStroke(1.dp, Color(0xFF3A3F47)),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = "Cancel edit",
+                                                    tint = Color(0xFFE0E0E0),
+                                                    modifier = Modifier.size(14.dp),
+                                                )
+                                                Text(
+                                                    text = "Cancel",
+                                                    color = Color(0xFFE0E0E0),
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 ChatInputDock(
                                 inputField = viewModel.composerField,
                                 sttInitializing = viewModel.sttInitializing,
@@ -459,8 +506,9 @@ fun ChatScreen(
                                         ComposerDuringAsk.NotAsking -> {
                                             val prompt = viewModel.composerText.trim()
                                             if (prompt.isNotBlank() || viewModel.pendingAttachments.isNotEmpty()) {
-                                                viewModel.updateComposerText("")
-                                                viewModel.sendMessage(prompt)
+                                                if (viewModel.sendMessage(prompt)) {
+                                                    viewModel.updateComposerText("")
+                                                }
                                             }
                                         }
                                     }
@@ -521,7 +569,11 @@ fun ChatScreen(
                             }
                             viewModel.consumeNodeScroll(request.nonce)
                         }
-                        val messageCount = viewModel.displayMessages.size
+                        val visibleMessages = visibleMessagesForEdit(
+                            messages = viewModel.displayMessages,
+                            editingNodeId = viewModel.editingPromptNodeId,
+                        )
+                        val messageCount = visibleMessages.size
                         var seenMessageCount by remember { mutableIntStateOf(-1) }
                         LaunchedEffect(messageCount) {
                             followingBottom.value = if (
@@ -586,7 +638,7 @@ fun ChatScreen(
                         val imeBottom = imeInsets.asPaddingValues().calculateBottomPadding()
                         LaunchedEffect(imeBottom) {
                             if (imeBottom > 0.dp &&
-                                viewModel.displayMessages.isNotEmpty() &&
+                                visibleMessages.isNotEmpty() &&
                                 viewModel.activeSearchFocus == null &&
                                 viewModel.pendingNodeScroll == null
                             ) {
@@ -633,17 +685,21 @@ fun ChatScreen(
                                     isModelManagerInstalled = isModelManagerInstalled,
                                     onCancel = { dismissedMissingModels = true },
                                 )
-                            } else if (viewModel.displayMessages.isEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize(),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    PersonalizedGreeting(
-                                        greetingText = GreetingHelper.getUserGreeting(context),
-                                        enabled = !viewModel.isGenerating,
-                                        onSuggestionClick = { prompt -> viewModel.sendMessage(prompt) },
-                                    )
+                            } else if (visibleMessages.isEmpty()) {
+                                if (viewModel.editingPromptNodeId != null) {
+                                    Box(modifier = Modifier.fillMaxSize())
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        PersonalizedGreeting(
+                                            greetingText = GreetingHelper.getUserGreeting(context),
+                                            enabled = !viewModel.isGenerating,
+                                            onSuggestionClick = { prompt -> viewModel.sendMessage(prompt) },
+                                        )
+                                    }
                                 }
                             } else {
                                 SelectionContainer(
@@ -680,7 +736,7 @@ fun ChatScreen(
                                             .padding(horizontal = 16.dp, vertical = 12.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        for (msg in viewModel.displayMessages) {
+                                        for (msg in visibleMessages) {
                                             key(msg.node.id) {
                                                 DisposableEffect(msg.node.id) {
                                                     onDispose { nodeTopPositions.remove(msg.node.id) }
@@ -692,10 +748,8 @@ fun ChatScreen(
                                                 }
                                                 ChatMessageItem(
                                                     item = msg,
-                                                    onEditPrompt = { nodeId, text ->
-                                                        editingNodeId = nodeId
-                                                        editingText = text
-                                                        showEditDialog = true
+                                                    onEditPrompt = { nodeId, _ ->
+                                                        viewModel.beginEditPrompt(nodeId)
                                                     },
                                                     onSelectBranch = { parentId, index ->
                                                         viewModel.selectBranch(parentId, index)
@@ -1027,71 +1081,6 @@ fun ChatScreen(
                         },
                         onDismiss = {
                             viewModel.clearVideoPrompt()
-                        },
-                    )
-                }
-
-                // Conversation Branching: Inline Edit Prompt Dialog
-                if (showEditDialog && editingNodeId != null) {
-                    AlertDialog(
-                        onDismissRequest = { showEditDialog = false },
-                        title = { Text("Edit Prompt & Branch", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
-                        text = {
-                            Column {
-                                Text(
-                                    "Editing this prompt will create a new alternative branch in your conversation tree.",
-                                    fontSize = 12.sp,
-                                    color = Color.Gray,
-                                )
-                                val editingTarget = editingNodeId?.let { viewModel.conversationTree.nodes[it] }
-                                val attCount = editingTarget?.attachments?.size ?: 0
-                                if (attCount > 0) {
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = "Attached media ($attCount) will be preserved in this branch.",
-                                        fontSize = 11.sp,
-                                        color = Color(0xFF80D8FF),
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(10.dp))
-                                val entry = rememberMultiLineEntry(
-                                    maxLines = 5,
-                                    shape = OutlinedTextFieldDefaults.shape,
-                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                                )
-                                OutlinedTextField(
-                                    value = editingText,
-                                    onValueChange = { editingText = it },
-                                    modifier = Modifier.fillMaxWidth().then(entry.modifier),
-                                    interactionSource = entry.interactionSource,
-                                    maxLines = entry.fieldMaxLines,
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = Color.Transparent,
-                                        unfocusedBorderColor = Color.Transparent,
-                                    ),
-                                )
-                            }
-                        },
-                        confirmButton = {
-                            Button(
-                                onClick = {
-                                    val targetId = editingNodeId!!
-                                    val newText = editingText.trim()
-                                    showEditDialog = false
-                                    if (newText.isNotBlank()) {
-                                        viewModel.branchAndExecute(targetId, newText)
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3)),
-                            ) {
-                                Text("Send Alternative Branch", fontWeight = FontWeight.Bold)
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { showEditDialog = false }) {
-                                Text("Cancel")
-                            }
                         },
                     )
                 }

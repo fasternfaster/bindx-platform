@@ -714,6 +714,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var composerField by mutableStateOf(TextFieldValue(""))
     val composerText: String get() = composerField.text
 
+    /** Non-null while editing an earlier user prompt inline in the composer. */
+    var editingPromptNodeId by mutableStateOf<String?>(null)
+        private set
+    private var editSavedDraftField: TextFieldValue? = null
+    private var editSavedDraftAttachments: List<AttachmentItem> = emptyList()
+
     /** Attach the raw dictation recording to the chat turn (separate from integrated speech-in transcription). */
     var includeDictationAudio by mutableStateOf(prefs.getBoolean("include_dictation_audio", true))
         private set
@@ -982,6 +988,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         clearSearchFocus()
         clearPendingNodeScroll()
         leaveChat()
+        clearEditPromptForSessionChange()
         sessionCoordinator.startNewChat()
         suffixCountJob?.cancel()
         liveContextTokens = 0
@@ -992,6 +999,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         clearSearchFocus()
         clearPendingNodeScroll()
         if (sessionId != sessionCoordinator.conversationTree.sessionId) leaveChat()
+        if (editingPromptNodeId != null) {
+            if (sessionId != sessionCoordinator.conversationTree.sessionId) {
+                clearEditPromptForSessionChange()
+            } else {
+                cancelEditPrompt()
+            }
+        }
         sessionCoordinator.loadSession(sessionId)
         liveContextTokens = 0
         growNoticeMessage = null
@@ -1030,6 +1044,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun copySessionText(sessionId: String, context: Context) = sessionCoordinator.copySessionText(sessionId)
     fun selectBranch(parentId: String?, branchIndex: Int) {
+        if (editingPromptNodeId != null) cancelEditPrompt()
         sessionCoordinator.selectBranch(parentId, branchIndex)
         InferenceTurnText.syncUserPrefill(sessionCoordinator.conversationTree)
         liveContextTokens = 0
@@ -1076,6 +1091,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val tree = treeViewerTree ?: return
         clearSearchFocus()
         clearPendingNodeScroll()
+        if (editingPromptNodeId != null) cancelEditPrompt()
         if (tree.sessionId != sessionCoordinator.conversationTree.sessionId) {
             loadSession(tree.sessionId)
         }
@@ -1730,6 +1746,52 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 value.selection.end,
             )
         }
+    }
+
+    fun beginEditPrompt(nodeId: String) {
+        val target = sessionCoordinator.conversationTree.nodes[nodeId] ?: return
+        if (isGenerating) stopGeneration()
+        if (isDictating || isTranscribingDictation) cancelDictationTranscription()
+        if (editingPromptNodeId == null) {
+            editSavedDraftField = composerField
+            editSavedDraftAttachments = sessionCoordinator.pendingAttachments.toList()
+        } else {
+            val savedDocIds = editSavedDraftAttachments.mapNotNull { it.docId }.toSet()
+            val abandonedDocIds = sessionCoordinator.pendingAttachments
+                .mapNotNull { it.docId }
+                .filter { it !in savedDocIds }
+            sessionCoordinator.pendingAttachments.clear()
+            sessionCoordinator.releaseUnreferencedDocuments(abandonedDocIds)
+        }
+        editingPromptNodeId = nodeId
+        composerField = TextFieldValue(target.text, selection = TextRange(target.text.length))
+        sessionCoordinator.pendingAttachments.clear()
+        sessionCoordinator.pendingAttachments.addAll(target.attachments)
+    }
+
+    fun cancelEditPrompt() {
+        if (editingPromptNodeId == null) return
+        if (isDictating || isTranscribingDictation) cancelDictationTranscription()
+        val abandonedDocIds = sessionCoordinator.pendingAttachments.mapNotNull { it.docId }
+        val savedAttachments = editSavedDraftAttachments
+        composerField = editSavedDraftField ?: TextFieldValue("")
+        sessionCoordinator.pendingAttachments.clear()
+        sessionCoordinator.pendingAttachments.addAll(savedAttachments)
+        editingPromptNodeId = null
+        editSavedDraftField = null
+        editSavedDraftAttachments = emptyList()
+        sessionCoordinator.releaseUnreferencedDocuments(abandonedDocIds)
+    }
+
+    private fun clearEditPromptForSessionChange() {
+        if (editingPromptNodeId == null) return
+        if (isDictating || isTranscribingDictation) cancelDictationTranscription()
+        val savedDocIds = editSavedDraftAttachments.mapNotNull { it.docId }
+        editingPromptNodeId = null
+        editSavedDraftField = null
+        editSavedDraftAttachments = emptyList()
+        composerField = TextFieldValue("")
+        sessionCoordinator.releaseUnreferencedDocuments(savedDocIds)
     }
 
     fun updateIncludeDictationAudio(enabled: Boolean) {
@@ -2453,10 +2515,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         toolsSupported = toolsUnsupportedReason == null
     }
 
-    fun sendMessage(rawPrompt: String) {
+    fun sendMessage(rawPrompt: String): Boolean {
         if (ImageGenTurn.isSlashCommand(rawPrompt) && ImageGenTurn.parseSlashCommand(rawPrompt).showHelp) {
             showImageSlashHelpDialog = true
-            return
+            return false
         }
         refreshToolsSupported()
         modelPreload.yieldToChat()
@@ -2468,17 +2530,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         sessionCoordinator.pendingAttachments.removeAll {
             org.bindx.chat.audio.SpeechInClips.strippedOnSend(it, includeDictationAudio)
         }
-        inferenceOrchestrator.sendMessage(
+        val branchTargetId = editingPromptNodeId
+        val dispatched = inferenceOrchestrator.sendMessage(
             rawPrompt = rawPrompt,
             pendingAttachments = sessionCoordinator.pendingAttachments,
             conversationTree = sessionCoordinator.conversationTree,
             hubClient = hubCoordinator.hubClient,
             isHubInstalled = hubCoordinator.isHubInstalled,
+            branchFromNodeId = branchTargetId,
             onMissingCapability = { mod: String, reason: String -> showMissingCapabilityDialog(mod, reason) },
             onRequireHub = { connectToHub() },
             onRequireModels = {},
             onTtsPlayingNodeChanged = { id: String? -> ttsPlayingNodeId = id },
         )
+        if (dispatched && branchTargetId != null) {
+            val discardedDraftDocs = editSavedDraftAttachments.mapNotNull { it.docId }
+            editingPromptNodeId = null
+            editSavedDraftField = null
+            editSavedDraftAttachments = emptyList()
+            sessionCoordinator.releaseUnreferencedDocuments(discardedDraftDocs)
+        }
+        return dispatched
     }
 
     /** A closed mermaid block in [aiNodeId] failed to render; ask the model to fix it (max [MermaidRepair.MAX_ATTEMPTS]). */

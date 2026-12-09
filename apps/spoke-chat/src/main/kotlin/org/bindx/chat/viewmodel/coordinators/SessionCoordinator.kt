@@ -50,7 +50,19 @@ class SessionCoordinator(
     fun removePendingAttachment(id: String) {
         val docId = pendingAttachments.find { it.id == id }?.docId
         pendingAttachments.removeAll { it.id == id }
-        if (docId != null) releaseDocuments(listOf(docId))
+        if (docId != null && docId !in DocumentPrompt.idsIn(conversationTree, pendingAttachments)) {
+            releaseDocuments(listOf(docId))
+        }
+    }
+
+    /** Releases cached documents that are no longer referenced by the tree or pending chips. */
+    fun releaseUnreferencedDocuments(docIds: Collection<String>) {
+        if (docIds.isEmpty()) return
+        val referenced = DocumentPrompt.idsIn(conversationTree, pendingAttachments)
+        val unreferenced = docIds.filter { it !in referenced }
+        if (unreferenced.isNotEmpty()) {
+            releaseDocuments(unreferenced)
+        }
     }
 
     fun loadSession(sessionId: String) {
