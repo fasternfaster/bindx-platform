@@ -1072,7 +1072,7 @@ private fun synthesizePackageEntryPoints(paths: List<String>): Triple<String?, S
     // 6. GGUF + optional mmproj / draft
     val ggufs = paths.filter { leaf(it).endsWith(".gguf", true) }
     if (ggufs.isNotEmpty()) {
-        val mtpRegex = Regex("""(?i)(^|[-_.])mtp([-_.]|$)""")
+        val mtpRegex = Regex("""(?i)(^|[-_.])(mtp|dflash2?)([-_.]|$)""")
         val mmproj = ggufs.firstOrNull { leaf(it).contains("mmproj", true) }
         val draft = ggufs.firstOrNull { !leaf(it).contains("mmproj", true) && mtpRegex.containsMatchIn(leaf(it)) }
         val weights = ggufs.firstOrNull { it != mmproj && it != draft } ?: ggufs.first()

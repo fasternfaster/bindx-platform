@@ -278,6 +278,28 @@ class ModelTuningPrefsResolutionTest {
     }
 
     @Test
+    fun dflashDraft_defaultsOffAcrossAllAcceleratorsUnlessExplicitlyEnabled() {
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        every { prefs.contains(any()) } returns false
+        val dflashUri = "file:///models/Nanbeige4.3-3B-dflash2.Q8_0.gguf"
+        val mtpUri = "file:///models/mtp-gemma-4-E2B-it-Q4_0.gguf"
+
+        assertFalse(ModelTuningPrefs.mtpDraftDefault(AccelerationPreference.CPU_ONLY, dflashUri))
+        assertFalse(ModelTuningPrefs.mtpDraftDefault(AccelerationPreference.AUTO, dflashUri))
+        assertFalse(ModelTuningPrefs.mtpDraftDefault(AccelerationPreference.PREFER_GPU, dflashUri))
+        assertFalse(ModelTuningPrefs.resolveMtpDraft(prefs, "nanbeige", AccelerationPreference.CPU_ONLY, dflashUri))
+        assertFalse(ModelTuningPrefs.resolveMtpDraft(prefs, "nanbeige", AccelerationPreference.AUTO, dflashUri))
+
+        assertTrue(ModelTuningPrefs.resolveMtpDraft(prefs, "gemma", AccelerationPreference.CPU_ONLY, mtpUri))
+        assertTrue(ModelTuningPrefs.resolveMtpDraft(prefs, "gemma", AccelerationPreference.AUTO, mtpUri))
+
+        val key = ModelTuningPrefs.mtpDraftKey("nanbeige")
+        every { prefs.contains(key) } returns true
+        every { prefs.getBoolean(key, any()) } returns true
+        assertTrue(ModelTuningPrefs.resolveMtpDraft(prefs, "nanbeige", AccelerationPreference.CPU_ONLY, dflashUri))
+    }
+
+    @Test
     fun cloudMaxTokensPreserves64kWhileLocalClampsTo32k() {
         val prefs = mockk<SharedPreferences>(relaxed = true)
         val cloudId = "webapi://ep/gemini-2.5-flash"

@@ -823,7 +823,7 @@ internal class TextInferencePath(
     ): String? {
         if (format != ModelFormat.GGUF) return null
         val paired = selectedModel.pairedDraftModelUriString?.takeIf { it.isNotBlank() } ?: return null
-        if (ModelTuningPrefs.resolveMtpDraft(prefs, selectedModel.modelId, accelPref)) return paired
+        if (ModelTuningPrefs.resolveMtpDraft(prefs, selectedModel.modelId, accelPref, paired)) return paired
         Log.i(tag, "TEST_ENG_01_6_DRAFT skipped model=${selectedModel.modelId} accel=${accelPref.name}")
         return null
     }

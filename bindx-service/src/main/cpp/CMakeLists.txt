@@ -43,6 +43,7 @@ if(ANDROID_ABI STREQUAL "arm64-v8a")
     # a dlopen shim (opencl/cl_dlopen_shim.cpp). Vulkan stays off (INFRA-10: Adreno 830
     # driver compiler bugs). Hexagon is not built here (see the GGML_HEXAGON note above).
     include(cmake/BindxOpenCL.cmake)
+    include(cmake/BindxHexagon.cmake)
 endif()
 
 if(ANDROID_ABI STREQUAL "x86_64")
@@ -96,9 +97,14 @@ target_link_libraries(
     llama-common
     llama
     ggml
+    $<$<STREQUAL:${ANDROID_ABI},arm64-v8a>:bindx_ggml_hexagon>
     ${log-lib}
     ${dl-lib}
 )
+
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    target_compile_definitions(bindx_llama PRIVATE BINDX_GGML_HEXAGON=1)
+endif()
 
 if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
     target_link_options(bindx_llama PRIVATE -Wl,-z,max-page-size=16384)

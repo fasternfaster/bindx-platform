@@ -139,6 +139,7 @@ android {
             keepDebugSymbols.add("**/libbindx_whisper.so")
             keepDebugSymbols.add("**/libbindx_stt.so")
             keepDebugSymbols.add("**/libQnnHtp*Skel.so")
+            keepDebugSymbols.add("**/libggml-htp-*.so")
             useLegacyPackaging = true
             excludes += "**/libomp.so"
             // Exclude legacy Hexagon HTP skels, keeping V73 (SM8550), V75 (SM8650), V79 (SM8750), V81 (SM8850), and V85 (SM8975)
@@ -165,6 +166,7 @@ val bindxDeclaredNativeLibs = mapOf(
         "libbindx_qnn.so",
         "libbindx_stt.so",
         "libbindx_whisper.so",
+        "libggml-htp-v79.so",
         "libsherpa-onnx-c-api.so",
         "libQnnHtp.so",
         "libQnnHtpPrepare.so",
@@ -182,6 +184,8 @@ val bindxDeclaredNativeLibs = mapOf(
         "libonnxruntime.so",
         "libonnxruntime4j_jni.so",
         "liblitertlm_jni.so",
+        "libLiteRtCompilerPlugin_Qualcomm.so",
+        "libLiteRtDispatch_Qualcomm.so",
         "libandroidx.graphics.path.so",
     ),
     "x86_64" to setOf(

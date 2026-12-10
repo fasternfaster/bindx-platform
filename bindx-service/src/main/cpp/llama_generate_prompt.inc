@@ -149,6 +149,17 @@
                 return JNI_FALSE;
             }
             llama_memory_seq_add(mem, 0, incoming_hi, -1, -span);
+            if (g_active.draft_ctx != nullptr) {
+                llama_memory_t draft_mem = llama_get_memory(g_active.draft_ctx);
+                if (draft_mem != nullptr && draft_mem != mem) {
+                    if (!llama_memory_seq_rm(draft_mem, 0, incoming_lo, incoming_hi) ||
+                        !llama_memory_can_shift(draft_mem)) {
+                        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_RT_04_6_MISS draft shift failed");
+                        return JNI_FALSE;
+                    }
+                    llama_memory_seq_add(draft_mem, 0, incoming_hi, -1, -span);
+                }
+            }
         }
         formatted_prompt = std::move(framed);
         __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_WARM chars=%zu", formatted_prompt.size());

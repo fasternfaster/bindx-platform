@@ -384,11 +384,13 @@ fun ModelTuningSheet(
         mutableStateOf(!prefs.contains(ModelTuningPrefs.mtpDraftKey(model.modelId)))
     }
     var mtpDraft by remember(model.modelId) {
-        mutableStateOf(ModelTuningPrefs.resolveMtpDraft(prefs, model.modelId, selectedAccel))
+        mutableStateOf(
+            ModelTuningPrefs.resolveMtpDraft(prefs, model.modelId, selectedAccel, model.pairedDraftModelUriString),
+        )
     }
     LaunchedEffect(selectedAccel, mtpDraftFollowsAccel) {
         if (mtpDraftFollowsAccel) {
-            mtpDraft = ModelTuningPrefs.mtpDraftDefault(selectedAccel)
+            mtpDraft = ModelTuningPrefs.mtpDraftDefault(selectedAccel, model.pairedDraftModelUriString)
         }
     }
     val socModel = remember { HardwareAssetMatrix.getSocModel() }
@@ -1214,7 +1216,7 @@ fun ModelTuningSheet(
                             threadCount = deviceDefaultThreads.coerceIn(1, maxThreads).toFloat()
                             selectedAccel = clampAccelerationForFormat(AccelerationPreference.AUTO, modelFormat, ggufGpuAvailable)
                             mtpDraftFollowsAccel = true
-                            mtpDraft = ModelTuningPrefs.mtpDraftDefault(selectedAccel)
+                            mtpDraft = ModelTuningPrefs.mtpDraftDefault(selectedAccel, model.pairedDraftModelUriString)
                             if (ttsDefault != null) selectedTts = ""
 
                             if (isTextLikeSampling) {

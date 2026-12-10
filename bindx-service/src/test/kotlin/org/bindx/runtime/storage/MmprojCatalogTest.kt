@@ -77,6 +77,21 @@ class MmprojCatalogTest {
         assertEquals("TEXT_LLM,VISION", base.modalitiesCsv)
     }
 
+    @Test
+    fun `dflash2 co-location - base pairs with dflash2 draft model, dflash2 suppressed`() {
+        val models =
+            ScannedModelAssembler.assemble(
+                listOf(
+                    scanned("Nanbeige4.3-3B-Q4_0.gguf", "file:///models/Nanbeige4.3-3B-Q4_0.gguf"),
+                    scanned("Nanbeige4.3-3B-Dflash2-Q8_0.gguf", "file:///models/Nanbeige4.3-3B-Dflash2-Q8_0.gguf"),
+                ),
+            )
+        assertEquals(1, models.size)
+        val base = models[0]
+        assertEquals("file:///models/Nanbeige4.3-3B-Q4_0.gguf", base.fileUriString)
+        assertEquals("file:///models/Nanbeige4.3-3B-Dflash2-Q8_0.gguf", base.pairedDraftModelUriString)
+    }
+
     // ---------------------------------------------------------------------------
     // Test 4: Generic 1-to-1 folder — fully generic names with no shared tokens.
     // Case A must pair them regardless of low/zero Jaccard score.

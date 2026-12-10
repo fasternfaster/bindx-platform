@@ -39,10 +39,40 @@ Java_org_bindx_runtime_engine_LlamaEngine_setKernelCacheDirNative(
                         dir.c_str(), entries, bytes, counting ? 1 : 0);
 }
 
+#ifdef BINDX_GGML_HEXAGON
+#include "ggml-hexagon.h"
+#endif
+
+static void ensure_hexagon_registered() {
+#ifdef BINDX_GGML_HEXAGON
+    static std::once_flag once;
+    std::call_once(once, []() {
+        ggml_backend_register(ggml_backend_hexagon_reg());
+    });
+#endif
+}
+
+static bool is_hexagon_device(ggml_backend_dev_t dev) {
+    if (dev == nullptr) return false;
+    const char* name = ggml_backend_dev_name(dev);
+    return name != nullptr && strncmp(name, "HTP", 3) == 0;
+}
+
 static ggml_backend_dev_t find_gpu_device() {
     for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
         ggml_backend_dev_t dev = ggml_backend_dev_get(i);
-        if (ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_GPU) {
+        if (ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_GPU && !is_hexagon_device(dev)) {
+            return dev;
+        }
+    }
+    return nullptr;
+}
+
+static ggml_backend_dev_t find_npu_device() {
+    ensure_hexagon_registered();
+    for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
+        ggml_backend_dev_t dev = ggml_backend_dev_get(i);
+        if (ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_GPU && is_hexagon_device(dev)) {
             return dev;
         }
     }
@@ -57,6 +87,18 @@ Java_org_bindx_runtime_engine_LlamaEngine_gpuDeviceNameNative(
     jobject /* this */
 ) {
     ggml_backend_dev_t dev = find_gpu_device();
+    if (dev == nullptr) return nullptr;
+    std::string label = std::string(ggml_backend_dev_name(dev)) + " (" + ggml_backend_dev_description(dev) + ")";
+    return env->NewStringUTF(label.c_str());
+}
+
+// "Name (description)" of the first Hexagon NPU device ggml registered, or null when there is none.
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_npuDeviceNameNative(
+    JNIEnv* env,
+    jobject /* this */
+) {
+    ggml_backend_dev_t dev = find_npu_device();
     if (dev == nullptr) return nullptr;
     std::string label = std::string(ggml_backend_dev_name(dev)) + " (" + ggml_backend_dev_description(dev) + ")";
     return env->NewStringUTF(label.c_str());
@@ -147,7 +189,8 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     jlong file_size,
     jint n_ctx,
     jint n_threads,
-    jboolean use_gpu
+    jboolean use_gpu,
+    jboolean use_npu
 ) {
     live_asr_join_worker();
     ScopedWeightsWriteLock lock(LockRole::Load);
@@ -161,11 +204,19 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
         return JNI_FALSE;
     }
 
-    // GPU is an explicit choice. A GPU request with no GPU device fails the load.
-    ggml_backend_dev_t gpu_dev = nullptr;
-    if (use_gpu == JNI_TRUE) {
-        gpu_dev = find_gpu_device();
-        if (gpu_dev == nullptr) {
+    // Accelerator is an explicit choice. A request with no matching device fails the load.
+    ggml_backend_dev_t accel_dev = nullptr;
+    if (use_npu == JNI_TRUE) {
+        accel_dev = find_npu_device();
+        if (accel_dev == nullptr) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG,
+                                "NPU_OFFLOAD unavailable: Hexagon NPU requested but ggml registered no HTP device.");
+            if (fd >= 0) close(fd);
+            return JNI_FALSE;
+        }
+    } else if (use_gpu == JNI_TRUE) {
+        accel_dev = find_gpu_device();
+        if (accel_dev == nullptr) {
             __android_log_print(ANDROID_LOG_ERROR, TAG,
                                 "GPU_OFFLOAD unavailable: GPU requested but ggml registered no GPU device "
                                 "(vendor libOpenCL.so missing or not an Adreno).");
@@ -174,8 +225,8 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
         }
     }
     // NULL-terminated device list. {nullptr} means CPU only: without it llama.cpp would offload
-    // to any registered GPU device, including for batch ops when the user chose CPU.
-    ggml_backend_dev_t devices[2] = { gpu_dev, nullptr };
+    // to any registered accelerator device, including for batch ops when the user chose CPU.
+    ggml_backend_dev_t devices[2] = { accel_dev, nullptr };
 
     std::string path_str;
     if (jpath != nullptr) {
@@ -199,10 +250,11 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     llama_model_params mparams = llama_model_default_params();
     mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
     mparams.devices = devices;
-    mparams.n_gpu_layers = gpu_dev != nullptr ? -1 : 0; // -1 = every layer
-    if (gpu_dev != nullptr) {
-        __android_log_print(ANDROID_LOG_INFO, TAG, "GPU_OFFLOAD requested device=%s (%s) n_gpu_layers=all",
-                            ggml_backend_dev_name(gpu_dev), ggml_backend_dev_description(gpu_dev));
+    mparams.n_gpu_layers = accel_dev != nullptr ? -1 : 0; // -1 = every layer
+    if (accel_dev != nullptr) {
+        __android_log_print(ANDROID_LOG_INFO, TAG, "%s requested device=%s (%s) n_gpu_layers=all",
+                            use_npu == JNI_TRUE ? "NPU_OFFLOAD" : "GPU_OFFLOAD",
+                            ggml_backend_dev_name(accel_dev), ggml_backend_dev_description(accel_dev));
     } else {
         __android_log_print(ANDROID_LOG_INFO, TAG, "GPU_OFFLOAD off (CPU only)");
     }
@@ -298,7 +350,8 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     g_active.fd = -1;
     g_active.n_threads = threads;
     g_active.n_batch = batch;
-    g_active.use_gpu = gpu_dev != nullptr;
+    g_active.use_gpu = (use_gpu == JNI_TRUE) && (accel_dev != nullptr);
+    g_active.use_npu = (use_npu == JNI_TRUE) && (accel_dev != nullptr);
     g_active.size = file_size > 0 ? static_cast<size_t>(file_size) : static_cast<size_t>(llama_model_size(model));
     ledger_set_context("chat", measure_llama_context(ctx, threads, false), g_active.size);
     try {
@@ -315,7 +368,8 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
         __android_log_print(ANDROID_LOG_WARN, TAG, "Chat template init failed: %s", e.what());
     }
 
-    log_phase("load_total", ms_since(t_load_start), g_active.use_gpu ? "backend=gpu_opencl" : "backend=cpu");
+    log_phase("load_total", ms_since(t_load_start),
+              g_active.use_npu ? "backend=npu_hexagon" : (g_active.use_gpu ? "backend=gpu_opencl" : "backend=cpu"));
     __android_log_print(ANDROID_LOG_INFO, TAG, "Model successfully resident in memory! Size: %zu bytes", g_active.size);
     return JNI_TRUE;
 }
@@ -631,17 +685,17 @@ Java_org_bindx_runtime_engine_LlamaEngine_registerDraftNative(
         return JNI_FALSE;
     }
 
-    if (!model_arch_is(g_active.model, "gemma4")) {
-        char buf[64] = {0};
-        llama_model_meta_val_str(g_active.model, "general.architecture", buf, sizeof(buf));
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP draft refused: architecture='%s' is not gemma4", buf);
-        close_fd();
-        unload_locked();
-        return JNI_FALSE;
-    }
-
     ggml_backend_dev_t gpu_dev = nullptr;
-    if (g_active.use_gpu) {
+    if (g_active.use_npu) {
+        gpu_dev = find_npu_device();
+        if (gpu_dev == nullptr) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG,
+                                "MTP draft refused: text model is on NPU but ggml registered no HTP device");
+            close_fd();
+            unload_locked();
+            return JNI_FALSE;
+        }
+    } else if (g_active.use_gpu) {
         gpu_dev = find_gpu_device();
         if (gpu_dev == nullptr) {
             __android_log_print(ANDROID_LOG_ERROR, TAG,
@@ -705,6 +759,73 @@ Java_org_bindx_runtime_engine_LlamaEngine_registerDraftNative(
     };
 
     if (draft_model == nullptr) return fail("model file did not load");
+
+    const enum llama_dflash_variant dflash_variant = llama_model_dflash_variant(draft_model);
+    if (dflash_variant != LLAMA_DFLASH_VARIANT_NONE) {
+        if (!common_speculative_are_compatible(g_active.model, draft_model)) {
+            return fail("draft vocab is not compatible with the target");
+        }
+        const uint32_t target_layer_ids_n = llama_model_target_layer_ids_n(draft_model);
+        const int32_t* target_layer_ids = llama_model_target_layer_ids(draft_model);
+        const int32_t n_layer_tgt = llama_model_n_layer(g_active.model);
+        if (target_layer_ids_n == 0 || target_layer_ids == nullptr) {
+            return fail("DFlash draft has no target_layer_ids");
+        }
+        for (uint32_t k = 0; k < target_layer_ids_n; ++k) {
+            if (target_layer_ids[k] < 0 || target_layer_ids[k] >= n_layer_tgt) {
+                return fail("DFlash target_layer_ids out of range for target model");
+            }
+        }
+
+        int32_t block_size = 16;
+        char bs_buf[32] = {0};
+        if (llama_model_meta_val_str(draft_model, "dflash.block_size", bs_buf, sizeof(bs_buf)) >= 0) {
+            block_size = std::atoi(bs_buf);
+        }
+        if (block_size < 2) block_size = 2;
+
+        llama_context_params cparams = llama_context_default_params();
+        cparams.n_ctx = llama_n_ctx(g_active.ctx);
+        cparams.n_batch = g_active.n_batch > 0 ? static_cast<uint32_t>(g_active.n_batch) : 512;
+        cparams.n_threads = g_active.n_threads;
+        cparams.n_threads_batch = g_active.n_threads;
+        cparams.ctx_other = g_active.ctx;
+        cparams.n_outputs_max = static_cast<uint32_t>(block_size);
+        cparams.n_outputs_max_per_seq = static_cast<uint32_t>(block_size);
+
+        draft_ctx = llama_init_from_model(draft_model, cparams);
+        if (draft_ctx == nullptr) return fail("DFlash context was not created");
+
+        common_params_speculative spec_params;
+        spec_params.types = { COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH };
+        spec_params.draft.n_max = block_size - 1;
+        spec_params.draft.ctx_tgt = g_active.ctx;
+        spec_params.draft.ctx_dft = draft_ctx;
+        spec_params.draft.n_gpu_layers = gpu_dev != nullptr ? -1 : 0;
+        try {
+            spec = common_speculative_init(spec_params, 1);
+        } catch (const std::exception& e) {
+            return fail(e.what());
+        }
+        if (spec == nullptr) return fail("common_speculative_init returned null");
+
+        g_active.draft_model = draft_model;
+        g_active.draft_ctx = draft_ctx;
+        g_active.spec = spec;
+        const bool shared_kv = llama_get_memory(draft_ctx) == llama_get_memory(g_active.ctx);
+        ledger_set_context("draft", measure_llama_context(draft_ctx, g_active.n_threads, shared_kv), g_active.size);
+        __android_log_print(ANDROID_LOG_INFO, TAG,
+                            "TEST_ENG_01_6_DRAFT dflash_variant=%d block_size=%d n_max=%d gpu=%d",
+                            (int) dflash_variant, block_size, block_size - 1, gpu_dev != nullptr ? 1 : 0);
+        return JNI_TRUE;
+    }
+
+    if (!model_arch_is(g_active.model, "gemma4")) {
+        char buf[64] = {0};
+        llama_model_meta_val_str(g_active.model, "general.architecture", buf, sizeof(buf));
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP draft refused: architecture='%s' is not gemma4", buf);
+        return fail("architecture is not gemma4");
+    }
 
     const int32_t nextn = llama_model_n_layer_nextn(draft_model);
     const int32_t embd_draft = llama_model_n_embd_out(draft_model);

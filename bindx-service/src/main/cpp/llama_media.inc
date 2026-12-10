@@ -512,5 +512,5 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelFromFd(
     jint file_descriptor,
     jlong file_size
 ) {
-    return Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(env, thiz, nullptr, file_descriptor, file_size, 4096, 4, JNI_FALSE);
+    return Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(env, thiz, nullptr, file_descriptor, file_size, 4096, 4, JNI_FALSE, JNI_FALSE);
 }

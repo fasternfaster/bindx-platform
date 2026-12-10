@@ -150,16 +150,22 @@ class LiteRtLlmEngine(
         // so it is never built (and a speech-in turn on it fails in streamWithMedia).
         val hearsAudio = hasAudioEncoder(modelPath)
         val audioBackend: Backend? = if (hearsAudio) Backend.CPU() else null
+        val seesVision = hasVisionEncoder(modelPath)
         if (!canAccel) {
             Log.w(TAG, "Skipping GPU/NPU for this load: MemoryInfo.lowMemory=true.")
         }
-        fun resolveVisionBackend(defaultBackend: Backend): Backend = when (params.visionAccelerationPreference) {
-            AccelerationPreference.CPU_ONLY -> Backend.CPU(if (params.threadCount > 0) params.threadCount else null)
-            AccelerationPreference.PREFER_GPU -> if (canAccel) Backend.GPU() else defaultBackend
-            AccelerationPreference.PREFER_NPU ->
-                if (canAccel && isFlagshipSnapdragon) Backend.NPU(context.applicationInfo.nativeLibraryDir) else defaultBackend
-            AccelerationPreference.AUTO -> defaultBackend
-        }
+        fun resolveVisionBackend(defaultBackend: Backend): Backend? =
+            if (!seesVision) {
+                null
+            } else {
+                when (params.visionAccelerationPreference) {
+                    AccelerationPreference.CPU_ONLY -> Backend.CPU(if (params.threadCount > 0) params.threadCount else null)
+                    AccelerationPreference.PREFER_GPU -> if (canAccel) Backend.GPU() else defaultBackend
+                    AccelerationPreference.PREFER_NPU ->
+                        if (canAccel && isFlagshipSnapdragon) Backend.NPU(context.applicationInfo.nativeLibraryDir) else defaultBackend
+                    AccelerationPreference.AUTO -> defaultBackend
+                }
+            }
 
         /**
          * Attempt one LiteRT backend. On any failure, close the local Engine.
@@ -1300,6 +1306,10 @@ class LiteRtLlmEngine(
     /** True when the `.litertlm` header lists an audio encoder section (`tf_lite_audio_encoder_hw`). */
     private fun hasAudioEncoder(modelPath: String): Boolean =
         readHeaderString(modelPath)?.contains("tf_lite_audio_encoder") == true
+
+    /** True when the `.litertlm` header lists a vision encoder section (`tf_lite_vision_encoder`). */
+    private fun hasVisionEncoder(modelPath: String): Boolean =
+        readHeaderString(modelPath)?.contains("tf_lite_vision_encoder") == true
 
     private fun hasTfLiteAux(modelPath: String): Boolean =
         readHeaderString(modelPath)?.contains("tf_lite_aux") == true

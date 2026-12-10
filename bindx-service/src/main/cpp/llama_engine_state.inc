@@ -18,6 +18,7 @@ struct ModelInstance {
     int n_batch = 0;
     size_t size = 0;
     bool use_gpu = false;
+    bool use_npu = false;
     // Paired Gemma 4 MTP draft. The draft context's ctx_other is the target context, so its KV is the target KV.
     llama_model* draft_model = nullptr;
     llama_context* draft_ctx = nullptr;

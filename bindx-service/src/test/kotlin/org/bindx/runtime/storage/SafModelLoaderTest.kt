@@ -1133,6 +1133,40 @@ class SafModelLoaderTest {
     }
 
     @Test
+    fun `llama pack with only entry_points weights still pairs co-located dflash2 draft`() {
+        val rootDir = createTempDirectory("bindx-llama-dflash2-pack").toFile()
+        try {
+            val packDir = File(rootDir, "prithivMLmods-Nanbeige4.3-3B-GGUF").apply { mkdirs() }
+            File(packDir, "bindx.json").writeText(
+                """
+                {
+                  "manifest_version": 1,
+                  "id": "prithivMLmods-Nanbeige4.3-3B-GGUF",
+                  "engine": "LLAMA_CPP",
+                  "modality": "TEXT_LLM",
+                  "entry_points": {
+                    "weights": "Nanbeige4.3-3B.Q4_0.gguf"
+                  }
+                }
+                """.trimIndent(),
+            )
+            writeMinimalGguf(File(packDir, "Nanbeige4.3-3B.Q4_0.gguf"), "nanbeige")
+            writeMinimalGguf(File(packDir, "Nanbeige4.3-3B-dflash2.Q8_0.gguf"), "dflash")
+
+            val loader = SafModelLoader(mockk<Context>(relaxed = true))
+            val models = loader.scanDirectory(rootDir)
+
+            assertEquals(1, models.size)
+            val m = models[0]
+            assertTrue(m.fileUriString.endsWith("Nanbeige4.3-3B.Q4_0.gguf"))
+            assertTrue(m.pairedDraftModelUriString?.endsWith("Nanbeige4.3-3B-dflash2.Q8_0.gguf") == true)
+            assertTrue(m.isAvailable)
+        } finally {
+            rootDir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `findDuplicateModelGroups ignores content and file aliases for the same file`() {
         val safCopy = org.bindx.runtime.data.db.LocalModelEntity(
             modelId = "gemma-4-E2B-it",

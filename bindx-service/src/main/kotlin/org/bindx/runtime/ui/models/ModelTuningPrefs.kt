@@ -152,22 +152,40 @@ object ModelTuningPrefs {
 
     fun mtpDraftKey(modelId: String) = "mtp_draft_$modelId"
 
-    /** Unset switch: the draft stays off for a GPU load and on for CPU or Auto. */
-    fun mtpDraftDefault(acceleration: org.bindx.runtime.engine.AccelerationPreference): Boolean = acceleration != org.bindx.runtime.engine.AccelerationPreference.PREFER_GPU
+    private val DFLASH_DRAFT_REGEX = Regex("""(?i)(^|[-_.])dflash2?([-_.]|$)""")
+
+    fun isDflashDraft(draftUri: String?): Boolean =
+        !draftUri.isNullOrBlank() && DFLASH_DRAFT_REGEX.containsMatchIn(draftUri)
 
     /**
-     * Whether a paired Gemma 4 MTP draft is loaded with this text model.
-     * A saved switch wins. With no saved value, [mtpDraftDefault] follows the accelerator.
+     * Unset switch: DFlash / DFlash2 drafts default off (too slow on mobile CPU);
+     * Gemma 4 MTP drafts default off for GPU and on for CPU or Auto.
+     */
+    fun mtpDraftDefault(
+        acceleration: org.bindx.runtime.engine.AccelerationPreference,
+        draftUri: String? = null,
+    ): Boolean =
+        if (isDflashDraft(draftUri)) {
+            false
+        } else {
+            acceleration != org.bindx.runtime.engine.AccelerationPreference.PREFER_GPU
+        }
+
+    /**
+     * Whether a paired draft model is loaded with this text model.
+     * A saved switch wins. With no saved value, [mtpDraftDefault] follows the draft family and accelerator.
      */
     fun resolveMtpDraft(
         prefs: SharedPreferences,
         modelId: String?,
         acceleration: org.bindx.runtime.engine.AccelerationPreference,
+        draftUri: String? = null,
     ): Boolean {
+        val def = mtpDraftDefault(acceleration, draftUri)
         if (modelId != null && prefs.contains(mtpDraftKey(modelId))) {
-            return prefs.getBoolean(mtpDraftKey(modelId), mtpDraftDefault(acceleration))
+            return prefs.getBoolean(mtpDraftKey(modelId), def)
         }
-        return mtpDraftDefault(acceleration)
+        return def
     }
 
     fun visionMaxEdgeKey(modelId: String) = "vision_max_edge_$modelId"

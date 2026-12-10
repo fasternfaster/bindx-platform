@@ -38,6 +38,9 @@ class LlamaEngine(
         @JvmStatic
         external fun gpuDeviceNameNative(): String?
 
+        @JvmStatic
+        external fun npuDeviceNameNative(): String?
+
         /**
          * 1 when [defaultTemplate] or [toolUseTemplate] can call tools, 0 when it cannot,
          * -1 when the template cannot be parsed or the native library is absent.
@@ -224,18 +227,8 @@ class LlamaEngine(
         activeConfig = params
         residentProjectorUri = null
         lastLoadError = null
-        val useGpu =
-            when (params.accelerationPreference) {
-                AccelerationPreference.PREFER_GPU -> true
-
-                AccelerationPreference.PREFER_NPU -> {
-                    Log.w(TAG, "GPU_OFFLOAD NPU requested for GGUF model; falling back to CPU.")
-                    false
-                }
-
-                // AUTO and CPU_ONLY run on the CPU. GPU is opt-in until it is benchmarked.
-                else -> false
-            }
+        val useGpu = params.accelerationPreference == AccelerationPreference.PREFER_GPU
+        val useNpu = params.accelerationPreference == AccelerationPreference.PREFER_NPU
         if (useGpu && LlamaGpuSupport.deviceName() == null) {
             lastLoadError = "GPU (Adreno OpenCL) is not available for GGUF on this device. " +
                 "Choose Auto or CPU Only in Model Tuning."
@@ -243,9 +236,10 @@ class LlamaEngine(
             closeFd(fd)
             return false
         }
-        val textOk = loadModel(null, fd, fileSize, params.contextLength, params.threadCount, useGpu)
+        val textOk = loadModel(null, fd, fileSize, params.contextLength, params.threadCount, useGpu, useNpu)
         if (!textOk) {
-            if (useGpu) lastLoadError = "GPU load failed. See logcat tag BindXLlama (GPU_OFFLOAD, ggml_opencl)."
+            if (useNpu) lastLoadError = "Hexagon NPU (HTP) load failed. Choose Auto or CPU Only in Model Tuning."
+            else if (useGpu) lastLoadError = "GPU load failed. See logcat tag BindXLlama (GPU_OFFLOAD, ggml_opencl)."
             return false
         }
         // loadModel(null) cannot name the pack, so a later dictation of the same file looks like a switch
@@ -546,8 +540,9 @@ class LlamaEngine(
         nCtx: Int = 4096,
         nThreads: Int = 4,
         useGpu: Boolean = false,
+        useNpu: Boolean = false,
     ): Boolean = try {
-        val ok = loadModelNative(path, fd, fileSize, nCtx, nThreads, useGpu)
+        val ok = loadModelNative(path, fd, fileSize, nCtx, nThreads, useGpu, useNpu)
         if (ok) {
             residentWeightsPath = path
             weightsEpoch++
@@ -567,7 +562,8 @@ class LlamaEngine(
         nCtx: Int = 4096,
         nThreads: Int = 4,
         useGpu: Boolean = false,
-    ): Boolean = loadModel(null, fd, fileSize, nCtx, nThreads, useGpu)
+        useNpu: Boolean = false,
+    ): Boolean = loadModel(null, fd, fileSize, nCtx, nThreads, useGpu, useNpu)
 
     /**
      * Generate tokens with Edge Gallery–class sampling params.
@@ -693,6 +689,7 @@ class LlamaEngine(
         nCtx: Int,
         nThreads: Int,
         useGpu: Boolean,
+        useNpu: Boolean,
     ): Boolean
 
     fun getChatTemplate(): String? = try {

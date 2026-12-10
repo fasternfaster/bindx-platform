@@ -67,7 +67,7 @@ internal object ScannedModelAssembler {
 
         // MTP (multi-token prediction) draft models: companions for speculative decoding.
         // Excluded from base-model counts and never assigned a projector.
-        val mtpRegex = Regex("""(?i)(^|[-_.])mtp([-_.]|${'$'})""")
+        val mtpRegex = Regex("""(?i)(^|[-_.])(mtp|dflash2?)([-_.]|${'$'})""")
         val mtpUriSet: Set<String> =
             candidateFiles
                 .filter { mtpRegex.containsMatchIn(it.name) }
@@ -505,7 +505,10 @@ internal object ScannedModelAssembler {
                 it.dirKey == file.dirKey && it.name.endsWith(".gguf", ignoreCase = true) && it.uriString !in secondaryShardUris
             }
         val projectors = mmprojFiles.filter { it.dirKey == file.dirKey }
-        val drafts = sameDirGguf.filter { it.uriString in mtpUriSet }
+        val drafts =
+            candidateFiles.filter {
+                it.dirKey == file.dirKey && it.name.endsWith(".gguf", ignoreCase = true) && it.uriString in mtpUriSet
+            }
         if (projectors.isEmpty() && drafts.isEmpty()) return FolderPairing(null, null, null)
         val models = sameDirGguf.filter { it.uriString !in mtpUriSet }
         val folder = file.parentDirName ?: file.dirKey

@@ -24,6 +24,7 @@ android {
 dependencies {
     implementation(project(":bindx-common"))
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1") // Pinned: 0.20.0 ships Java 25 bytecode (major 69) unsupported by AGP 8.x D8
+    implementation("com.google.ai.edge.litert:litert-npu-runtime-qualcomm:2.4.1")
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
