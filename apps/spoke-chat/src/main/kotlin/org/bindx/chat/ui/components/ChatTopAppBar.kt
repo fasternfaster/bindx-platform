@@ -16,7 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,32 +69,20 @@ fun ChatTopAppBar(
             ) {
                 Box {
                     val armed = toolSettings?.master == true
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        IconButton(
-                            onClick = onToolboxClick,
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Icon(
-                                Icons.Default.HomeRepairService,
-                                contentDescription = toolsWarning ?: "Toolbox",
-                                tint = when {
-                                    toolsWarning != null -> Color(0xFFFFB74D)
-                                    toolboxOpen || armed -> Color(0xFF80D8FF)
-                                    else -> Color.White
-                                },
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                        if (toolsWarning != null) {
-                            Text(
-                                text = toolsWarning,
-                                color = Color(0xFFFFB74D),
-                                fontSize = 8.sp,
-                                lineHeight = 9.sp,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.width(104.dp),
-                            )
-                        }
+                    IconButton(
+                        onClick = onToolboxClick,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.HomeRepairService,
+                            contentDescription = toolsWarning ?: "Toolbox",
+                            tint = when {
+                                toolsWarning != null -> Color(0xFFFFB74D)
+                                toolboxOpen || armed -> Color(0xFF80D8FF)
+                                else -> Color.White
+                            },
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                     val settings = toolSettings
                     val change = onToolSettingsChange
