@@ -113,8 +113,10 @@ class InferenceOrchestrator(
         } else {
             null
         }
-        val ttsIsHeavy = if (tts != null && llm != null && !tts.id.equals(llm.id, ignoreCase = true)) {
-            org.bindx.chat.audio.PipelineConcurrencyGovernor.isHeavyLlm(tts)
+        val textIsCloud = llm?.isCloud == true
+        val ttsIsHeavy = if (tts != null && llm != null && !textIsCloud && !tts.id.equals(llm.id, ignoreCase = true)) {
+            org.bindx.chat.audio.PipelineConcurrencyGovernor.isHeavyLlm(llm) &&
+                org.bindx.chat.audio.PipelineConcurrencyGovernor.isHeavyLlm(tts)
         } else {
             false
         }
@@ -122,9 +124,10 @@ class InferenceOrchestrator(
             availMemBytes = mi.availMem,
             totalMemBytes = mi.totalMem,
             lowMemory = mi.lowMemory,
-            loadedLlmSizeBytes = llm?.sizeBytes ?: 0L,
+            loadedLlmSizeBytes = if (textIsCloud) 0L else (llm?.sizeBytes ?: 0L),
             ttsFootprintBytes = tts?.sizeBytes ?: org.bindx.chat.audio.StreamingTtsBudget.PIPER_FOOTPRINT_BYTES,
             ttsIsHeavyLlm = ttsIsHeavy,
+            textIsCloud = textIsCloud,
             override = ttsStreamOverrideReader(prefs),
         )
     }

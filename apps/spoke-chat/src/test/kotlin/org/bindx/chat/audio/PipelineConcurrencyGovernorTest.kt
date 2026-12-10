@@ -3,6 +3,7 @@ package org.bindx.chat.audio
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.core.Modality
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class PipelineConcurrencyGovernorTest {
@@ -14,12 +15,14 @@ class PipelineConcurrencyGovernorTest {
         format: String = "",
         modalitiesCsv: String = modality,
         sizeBytes: Long = 1_000_000_000L,
+        isCloud: Boolean = false,
     ) = ModelOption(
         id = id,
         name = name,
         modality = modality,
         tier = "FULLY_ACCELERATED",
         sizeText = "1 GB",
+        isCloud = isCloud,
         sizeBytes = sizeBytes,
         format = format,
         modalitiesCsv = modalitiesCsv,
@@ -262,5 +265,139 @@ class PipelineConcurrencyGovernorTest {
         assertEquals("Shared Engine Exclusivity", decision.reasonTitle)
         assertEquals(org.bindx.chat.ui.statuschrome.ParkingModality.VISION, decision.firstModality)
         assertEquals(org.bindx.chat.ui.statuschrome.ParkingModality.TEXT, decision.secondModality)
+    }
+
+    @Test
+    fun cloudModelIsNotHeavyLlm() {
+        val cloudText = model(
+            id = "cloud:gpt-4o",
+            name = "GPT-4o",
+            modality = Modality.TEXT_LLM,
+            modalitiesCsv = "TEXT_LLM,MULTIMODAL",
+            isCloud = true,
+        )
+        assertFalse(PipelineConcurrencyGovernor.isHeavyLlm(cloudText))
+    }
+
+    @Test
+    fun cloudTextModelWithLocalHeavyTtsReturnsParallel() {
+        val cloudText = model(
+            id = "cloud:gpt-4o",
+            name = "GPT-4o",
+            modality = Modality.TEXT_LLM,
+            isCloud = true,
+        )
+        val lfm3Tts = model(
+            id = "lfm3-audio-tts",
+            name = "LFM3 Audio 2B",
+            modality = Modality.TEXT_LLM,
+            format = "GGUF",
+            modalitiesCsv = "TEXT_LLM,STT,TTS",
+            sizeBytes = 2_000_000_000L,
+        )
+        val decision = PipelineConcurrencyGovernor.evaluate(
+            textModel = cloudText,
+            ttsModel = lfm3Tts,
+            availMemBytes = 4_000_000_000L,
+            totalMemBytes = 12_000_000_000L,
+        )
+        assertEquals(PipelineExecutionMode.PARALLEL, decision.mode)
+    }
+
+    @Test
+    fun cloudTextModelWithLocalOnnxTtsIgnoresLowMemoryAndTightHeadroom() {
+        val cloudText = model(
+            id = "cloud:claude-sonnet",
+            name = "Claude Sonnet",
+            modality = Modality.TEXT_LLM,
+            isCloud = true,
+        )
+        val piper = model(
+            id = "piper-ryan",
+            name = "Piper Ryan",
+            modality = Modality.TTS,
+            format = "ONNX",
+            sizeBytes = 150_000_000L,
+        )
+        val lowMemDecision = PipelineConcurrencyGovernor.evaluate(
+            textModel = cloudText,
+            ttsModel = piper,
+            availMemBytes = 4_000_000_000L,
+            totalMemBytes = 12_000_000_000L,
+            lowMemory = true,
+        )
+        assertEquals(PipelineExecutionMode.PARALLEL, lowMemDecision.mode)
+
+        val tightHeadroomDecision = PipelineConcurrencyGovernor.evaluate(
+            textModel = cloudText,
+            ttsModel = piper,
+            availMemBytes = 500_000_000L,
+            totalMemBytes = 12_000_000_000L,
+            lowMemory = false,
+        )
+        assertEquals(PipelineExecutionMode.PARALLEL, tightHeadroomDecision.mode)
+    }
+
+    @Test
+    fun localHeavyTextModelWithCloudTtsReturnsParallelUnderTightHeadroom() {
+        val gemma = model(
+            id = "gemma-4-E2B-it",
+            name = "Gemma 4 E2B",
+            modality = Modality.TEXT_LLM,
+            format = "LITERT_BUNDLE",
+        )
+        val cloudTts = model(
+            id = "cloud:tts-1",
+            name = "Cloud TTS",
+            modality = Modality.TTS,
+            isCloud = true,
+            sizeBytes = 0L,
+        )
+        val decision = PipelineConcurrencyGovernor.evaluate(
+            textModel = gemma,
+            ttsModel = cloudTts,
+            availMemBytes = 500_000_000L,
+            totalMemBytes = 12_000_000_000L,
+            lowMemory = true,
+        )
+        assertEquals(PipelineExecutionMode.PARALLEL, decision.mode)
+    }
+
+    @Test
+    fun evaluateSttWithCloudTextModelAndLocalHeavySttReturnsNone() {
+        val cloudText = model(
+            id = "cloud:gpt-4o",
+            name = "GPT-4o",
+            modality = Modality.TEXT_LLM,
+            isCloud = true,
+        )
+        val lfm3Stt = model(
+            id = "lfm3-audio-stt",
+            name = "LFM3 Audio 2B",
+            modality = Modality.TEXT_LLM,
+            format = "GGUF",
+            modalitiesCsv = "TEXT_LLM,STT,TTS",
+        )
+        val decision = PipelineConcurrencyGovernor.evaluateStt(textModel = cloudText, sttModel = lfm3Stt)
+        assertEquals(PipelineExecutionMode.NONE, decision.mode)
+    }
+
+    @Test
+    fun evaluateVisionWithCloudTextModelAndLocalHeavyVisionReturnsNone() {
+        val cloudText = model(
+            id = "cloud:gpt-4o",
+            name = "GPT-4o",
+            modality = Modality.TEXT_LLM,
+            isCloud = true,
+        )
+        val lfm3Vl = model(
+            id = "lfm3-vl",
+            name = "LFM3 VL",
+            modality = Modality.VISION,
+            format = "GGUF",
+            modalitiesCsv = "MULTIMODAL",
+        )
+        val decision = PipelineConcurrencyGovernor.evaluateVision(textModel = cloudText, visionModel = lfm3Vl)
+        assertEquals(PipelineExecutionMode.NONE, decision.mode)
     }
 }

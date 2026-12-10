@@ -30,7 +30,10 @@ object PipelineConcurrencyGovernor {
         return tags.contains(Modality.TEXT_LLM) || tags.contains("MULTIMODAL")
     }
 
-    fun isHeavyLlm(model: ModelOption): Boolean = isHeavyLlm(model.format, model.modality, model.modalitiesCsv)
+    fun isHeavyLlm(model: ModelOption): Boolean {
+        if (model.isCloud) return false
+        return isHeavyLlm(model.format, model.modality, model.modalitiesCsv)
+    }
 
     fun evaluate(
         textModel: ModelOption?,
@@ -53,6 +56,17 @@ object PipelineConcurrencyGovernor {
                 PipelineExecutionMode.INTEGRATED,
                 "Integrated Multimodal Voice",
                 "Speech-out is integrated with ${textModel.name}.",
+            )
+        }
+
+        // Cloud / API models run remotely and never compete for the local LLM engine or device RAM headroom.
+        if (textModel.isCloud || ttsModel.isCloud) {
+            return PipelineConcurrencyDecision(
+                PipelineExecutionMode.PARALLEL,
+                "Parallel Execution",
+                "Speech-out runs concurrently with text generation: completed sentences synthesize while following tokens stream.",
+                firstModality = ParkingModality.TEXT,
+                secondModality = ParkingModality.TTS,
             )
         }
 

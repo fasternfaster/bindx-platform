@@ -10,12 +10,16 @@ class StreamingTtsBudgetTest {
         total: Long = 0L,
         llm: Long = 0L,
         low: Boolean = false,
+        ttsIsHeavyLlm: Boolean = false,
+        textIsCloud: Boolean = false,
         override: String? = null,
     ) = StreamingTtsSnapshot(
         availMemBytes = avail,
         totalMemBytes = total,
         lowMemory = low,
         loadedLlmSizeBytes = llm,
+        ttsIsHeavyLlm = ttsIsHeavyLlm,
+        textIsCloud = textIsCloud,
         override = override,
     )
 
@@ -89,5 +93,34 @@ class StreamingTtsBudgetTest {
         // total = 0L -> targetHeadroom = 600 MB floor. avail = 1000MB -> permissible = 400MB >= 80MB -> OVERLAP
         val d = StreamingTtsBudget.decide(snap(avail = 1000L * 1024 * 1024, total = 0L))
         assertEquals(StreamingTtsMode.OVERLAP, d.mode)
+    }
+
+    @Test
+    fun cloudTextModelAllowsOverlapEvenWithTightHeadroomLowMemoryAndHeavyTts() {
+        val d = StreamingTtsBudget.decide(
+            snap(
+                avail = 100L * 1024 * 1024,
+                total = 12L * 1024 * 1024 * 1024,
+                low = true,
+                ttsIsHeavyLlm = true,
+                textIsCloud = true,
+            ),
+        )
+        assertEquals(StreamingTtsMode.OVERLAP, d.mode)
+        assertTrue(d.reason.contains("textIsCloud=true"))
+    }
+
+    @Test
+    fun explicitOverrideStillWinsOverCloudTextModel() {
+        val d = StreamingTtsBudget.decide(
+            snap(
+                avail = 4L * 1024 * 1024 * 1024,
+                total = 12L * 1024 * 1024 * 1024,
+                textIsCloud = true,
+                override = "serial",
+            ),
+        )
+        assertEquals(StreamingTtsMode.SERIAL, d.mode)
+        assertTrue(d.reason.contains("override=serial"))
     }
 }

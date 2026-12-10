@@ -27,6 +27,7 @@ data class StreamingTtsSnapshot(
     val loadedLlmSizeBytes: Long = 0L,
     val ttsFootprintBytes: Long = 80L * 1024 * 1024,
     val ttsIsHeavyLlm: Boolean = false,
+    val textIsCloud: Boolean = false,
     /** "auto" | "overlap" | "serial" | "degraded" | null */
     val override: String? = null,
 )
@@ -64,6 +65,12 @@ object StreamingTtsBudget {
             "degraded" -> return StreamingTtsDecision(
                 StreamingTtsMode.DEGRADED,
                 "override=degraded",
+            )
+        }
+        if (snap.textIsCloud) {
+            return StreamingTtsDecision(
+                StreamingTtsMode.OVERLAP,
+                "textIsCloud=true: remote text model has no local LLM engine or RAM contention",
             )
         }
         if (snap.ttsIsHeavyLlm) {
