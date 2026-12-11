@@ -14,6 +14,7 @@
         __android_log_print(ANDROID_LOG_ERROR, TAG, "Cannot generate: no active model resident.");
         return JNI_FALSE;
     }
+    g_vulkan_fault_this_call = false;
 
     jclass listenerClass = env->GetObjectClass(jlistener);
     jmethodID onTokenMethod = env->GetMethodID(listenerClass, "onToken", "(Ljava/lang/String;)Z");
@@ -312,9 +313,10 @@
             for (int j = 0; j < chunk_size; ++j) {
                 prefill.add(mtp_prompt[i + j], context_base + i + j, 0, false);
             }
-            {
-                ScopedGpuComputeLock gpu(LockRole::Chat);
-                if (llama_process(g_active.ctx, LLAMA_PROCESS_TYPE_DECODE, prefill.get()) != 0) {
+            if (call_or_gpu_fault("mtp_prefill", [&] {
+                    ScopedGpuComputeLock gpu(LockRole::Chat);
+                    return llama_process(g_active.ctx, LLAMA_PROCESS_TYPE_DECODE, prefill.get());
+                }) != 0) {
                     __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP prefill llama_process failed");
                     return JNI_FALSE;
                 }
@@ -322,25 +324,24 @@
                     __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP prefill common_speculative_process failed");
                     return JNI_FALSE;
                 }
-            }
             call_turn_beat(env, thiz, beatMethod, context_base + i + chunk_size);
         }
         common_speculative_begin(g_active.spec, 0, mtp_prompt);
         mtp_active = true;
         __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_ENG_01_6_MTP prefill held=%d n_past=%d", evaluated, mtp_n_past);
     } else {
-        int n_batch = 512;
+        const int n_batch = g_active.n_batch > 0 ? g_active.n_batch : 512;
         for (int i = 0; i < n_tokens; i += n_batch) {
             pause_chat_for_live_asr();
             int chunk_size = std::min(n_batch, n_tokens - i);
             llama_batch batch = llama_batch_get_one(prompt_tokens.data() + i, chunk_size);
-            {
-                ScopedGpuComputeLock gpu(LockRole::Chat);
-                if (llama_decode(g_active.ctx, batch) != 0) {
+            if (call_or_gpu_fault("prefill", [&] {
+                    ScopedGpuComputeLock gpu(LockRole::Chat);
+                    return llama_decode(g_active.ctx, batch);
+                }) != 0) {
                     __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_decode failed on prompt chunk");
                     return JNI_FALSE;
                 }
-            }
             call_turn_beat(env, thiz, beatMethod, context_base + i + chunk_size);
         }
     }

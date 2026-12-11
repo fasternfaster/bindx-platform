@@ -45,13 +45,13 @@ class BenchmarkAccelerationTest {
     @Test
     fun unsupportedProfilesAreUnselectableUpFront() {
         assertEquals(listOf("AUTO", "GPU", "NPU", "CPU"), BenchmarkAcceleration.PROFILES)
-        assertNotNull(BenchmarkAcceleration.disabledReason(gguf, BenchmarkTask.TEXT, "NPU"))
+        assertNull(BenchmarkAcceleration.disabledReason(gguf, BenchmarkTask.TEXT, "NPU"))
         for (p in listOf("AUTO", "GPU", "CPU")) assertNull(BenchmarkAcceleration.disabledReason(gguf, BenchmarkTask.TEXT, p))
         for (p in BenchmarkAcceleration.PROFILES) assertNull(BenchmarkAcceleration.disabledReason(litert, BenchmarkTask.TEXT, p))
         assertFalse(BenchmarkAcceleration.hasProfiles(onnx, BenchmarkTask.TTS))
         assertFalse(BenchmarkAcceleration.hasProfiles(litert, BenchmarkTask.STT))
         assertEquals("GPU", BenchmarkAcceleration.nextUnused(gguf, BenchmarkTask.TEXT, listOf("AUTO")))
-        assertNull(BenchmarkAcceleration.nextUnused(gguf, BenchmarkTask.TEXT, listOf("AUTO", "GPU", "CPU")))
+        assertEquals("NPU", BenchmarkAcceleration.nextUnused(gguf, BenchmarkTask.TEXT, listOf("AUTO", "GPU", "CPU")))
     }
 
     @Test
@@ -64,7 +64,7 @@ class BenchmarkAccelerationTest {
         assertNull(BenchmarkAcceleration.newCandidate(onnx.copy(acceleration = "CPU"), BenchmarkTask.TTS, "B").acceleration)
         // Unknown or unselectable saved setting: no profile, shown as a dash, never "Hub".
         assertNull(BenchmarkAcceleration.defaultFor(litert, BenchmarkTask.TEXT))
-        assertNull(BenchmarkAcceleration.defaultFor(ggufNpuSaved, BenchmarkTask.TEXT))
+        assertEquals("NPU", BenchmarkAcceleration.defaultFor(ggufNpuSaved, BenchmarkTask.TEXT))
         assertEquals(BenchmarkAcceleration.UNKNOWN_LABEL, BenchmarkAcceleration.label(null))
     }
 

@@ -8,6 +8,7 @@ import java.nio.ByteBuffer
 import org.bindx.runtime.storage.Lfm3DepthManifest
 import org.bindx.runtime.storage.LiveSpeechIn
 import org.bindx.runtime.storage.SafModelLoader
+import org.bindx.runtime.storage.SplitShardUris
 
 class LlamaEngine(
     private val context: Context? = null,
@@ -236,7 +237,16 @@ class LlamaEngine(
             closeFd(fd)
             return false
         }
-        val textOk = loadModel(null, fd, fileSize, params.contextLength, params.threadCount, useGpu, useNpu)
+        val shardFds = try {
+            siblingShardFds(params.modelUri)
+        } catch (e: Exception) {
+            val message = "Could not open split shards: ${e.message}"
+            lastLoadError = message
+            Log.e(TAG, message)
+            closeFd(fd)
+            return false
+        }
+        val textOk = loadModel(null, fd, fileSize, params.contextLength, params.threadCount, useGpu, useNpu, shardFds)
         if (!textOk) {
             if (useNpu) lastLoadError = "Hexagon NPU (HTP) load failed. Choose Auto or CPU Only in Model Tuning."
             else if (useGpu) lastLoadError = "GPU load failed. See logcat tag BindXLlama (GPU_OFFLOAD, ggml_opencl)."
@@ -541,19 +551,33 @@ class LlamaEngine(
         nThreads: Int = 4,
         useGpu: Boolean = false,
         useNpu: Boolean = false,
+        shardFds: IntArray = IntArray(0),
     ): Boolean = try {
-        val ok = loadModelNative(path, fd, fileSize, nCtx, nThreads, useGpu, useNpu)
+        val ok = loadModelNative(path, fd, fileSize, nCtx, nThreads, useGpu, useNpu, shardFds)
         if (ok) {
             residentWeightsPath = path
             weightsEpoch++
         }
         ok
     } catch (_: UnsatisfiedLinkError) {
+        shardFds.forEach { closeFd(it) }
         mockLoaded = true
         mockSize = fileSize
         residentWeightsPath = path
         weightsEpoch++
         true
+    }
+
+    /** Detached FDs for split parts after the primary. Empty when the URI is a single GGUF. */
+    private fun siblingShardFds(modelUri: String?): IntArray {
+        if (modelUri.isNullOrBlank()) return IntArray(0)
+        val uris = SplitShardUris.siblingUris(modelUri)
+        if (uris.isEmpty()) return IntArray(0)
+        val app = context ?: throw IllegalStateException(
+            "Split model needs a context to open ${uris.size} sibling shard(s)",
+        )
+        Log.i(TAG, "Opening ${uris.size} split shard(s) for $modelUri")
+        return SafModelLoader(app).openSiblingShardFds(uris)
     }
 
     fun loadModel(
@@ -690,6 +714,7 @@ class LlamaEngine(
         nThreads: Int,
         useGpu: Boolean,
         useNpu: Boolean,
+        shardFds: IntArray,
     ): Boolean
 
     fun getChatTemplate(): String? = try {
@@ -875,6 +900,15 @@ class LlamaEngine(
     ): Boolean
 
     private external fun hasVisionProjectorNative(): Boolean
+
+    /** True after Vulkan threw during this process. The next GPU load skips that device. */
+    fun vulkanGaveUp(): Boolean = try {
+        vulkanGaveUpNative()
+    } catch (_: UnsatisfiedLinkError) {
+        false
+    }
+
+    private external fun vulkanGaveUpNative(): Boolean
 
     private external fun generateTokens(
         prompt: String,

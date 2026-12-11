@@ -20,6 +20,10 @@ data class PeakResourceInput(
     val hasProjector: Boolean = false,
     /** Cached binaries this combo maps at load (LiteRT OpenCL/NPU program caches, QNN context bins). */
     val cachedBinaryBytes: Long = 0L,
+    /** Bounded GPU MoE expert cache in bytes (> 0 enables partial MoE streaming estimate). */
+    val moeCacheBytes: Long = 0L,
+    /** Non-expert resident weights (attention, router, shared layers, embeddings) when MoE streaming is on. */
+    val residentNonExpertWeightBytes: Long = 0L,
 )
 
 data class PeakEstimate(
@@ -96,8 +100,20 @@ object PeakResourcePredictor {
     }
 
     fun estimate(input: PeakResourceInput): PeakEstimate {
-        val weights = input.weightBytes.takeIf { it > 0 } ?: DEFAULT_TEXT_WEIGHT_BYTES
-        val kv = if (input.hasKvCache && input.nCtx > 0) input.nCtx.toLong() * kvBytesPerToken(weights) else 0L
+        val rawWeights = input.weightBytes.takeIf { it > 0 } ?: DEFAULT_TEXT_WEIGHT_BYTES
+        val moeStreaming = input.moeCacheBytes > 0L
+        val weights = if (moeStreaming) {
+            val nonExpert = if (input.residentNonExpertWeightBytes > 0L) {
+                input.residentNonExpertWeightBytes
+            } else {
+                minOf(rawWeights, 2000L * MIB)
+            }
+            nonExpert + input.moeCacheBytes
+        } else {
+            rawWeights
+        }
+        val rawKv = if (input.hasKvCache && input.nCtx > 0) input.nCtx.toLong() * kvBytesPerToken(weights) else 0L
+        val kv = if (moeStreaming) rawKv / 2L else rawKv
         val workspace = BASE_WORKSPACE_BYTES + (weights * workspaceRatio(input.accelerator)).toLong()
         return PeakEstimate(
             weightBytes = weights,
@@ -253,8 +269,12 @@ fun textLoadAccelerator(format: ModelFormat, preference: AccelerationPreference)
         else -> LoadAccelerator.GPU
     }
 
-    // GGUF runs on the Adreno GPU through llama.cpp OpenCL only when the user chose GPU. Auto stays CPU.
-    ModelFormat.GGUF -> if (preference == AccelerationPreference.PREFER_GPU) LoadAccelerator.GPU else LoadAccelerator.CPU
+    // GGUF: OpenCL only on GPU, Hexagon HTP only on NPU. Auto stays CPU.
+    ModelFormat.GGUF -> when (preference) {
+        AccelerationPreference.PREFER_GPU -> LoadAccelerator.GPU
+        AccelerationPreference.PREFER_NPU -> LoadAccelerator.NPU
+        else -> LoadAccelerator.CPU
+    }
 
     else -> LoadAccelerator.CPU
 }

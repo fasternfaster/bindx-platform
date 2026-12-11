@@ -194,6 +194,7 @@ class ContextBudgetTest {
     fun acceleratorFollowsTheLoadTheModelWouldUse() {
         assertEquals(LoadAccelerator.CPU, contextLoadAccelerator("file:///m/gemma.gguf", AccelerationPreference.AUTO))
         assertEquals(LoadAccelerator.GPU, contextLoadAccelerator("file:///m/gemma.gguf", AccelerationPreference.PREFER_GPU))
+        assertEquals(LoadAccelerator.NPU, contextLoadAccelerator("file:///m/gemma.gguf", AccelerationPreference.PREFER_NPU))
         assertEquals(LoadAccelerator.CPU, contextLoadAccelerator("file:///m/gemma.gguf", AccelerationPreference.CPU_ONLY))
         assertEquals(LoadAccelerator.GPU, contextLoadAccelerator("file:///m/gemma.litertlm", AccelerationPreference.AUTO))
         assertEquals(LoadAccelerator.GPU, contextLoadAccelerator("file:///m/gemma.litertlm", AccelerationPreference.PREFER_GPU))

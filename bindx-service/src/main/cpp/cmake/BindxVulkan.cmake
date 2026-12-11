@@ -41,5 +41,9 @@ set(GGML_VULKAN ON CACHE BOOL "ggml Vulkan (Adreno)" FORCE)
 # already needs for host tools), with the NDK Ninja as its make program.
 find_program(BINDX_HOST_C NAMES gcc clang NO_CMAKE_FIND_ROOT_PATH REQUIRED)
 find_program(BINDX_HOST_CXX NAMES g++ clang++ NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+# configure_file copies these into a cmake script. A Windows path with backslashes is an invalid escape.
+file(TO_CMAKE_PATH "${BINDX_HOST_C}" _bindx_host_c)
+file(TO_CMAKE_PATH "${BINDX_HOST_CXX}" _bindx_host_cxx)
+file(TO_CMAKE_PATH "${CMAKE_MAKE_PROGRAM}" _bindx_host_make)
 configure_file("${CMAKE_CURRENT_LIST_DIR}/BindxVulkanHost.cmake.in" "${CMAKE_BINARY_DIR}/bindx-vulkan-host.cmake" @ONLY)
 set(GGML_VULKAN_SHADERS_GEN_TOOLCHAIN "${CMAKE_BINARY_DIR}/bindx-vulkan-host.cmake" CACHE FILEPATH "host toolchain" FORCE)

@@ -9,10 +9,14 @@ import org.junit.Test
 /** ENG-16.2: format -> allowed accelerators map + clamp. */
 class FormatAccelerationOptionsTest {
     @Test
-    fun `GGUF allows only AUTO and CPU_ONLY`() {
+    fun `GGUF allows AUTO, NPU, and CPU_ONLY`() {
         val allowed = allowedAccelerationPreferences("GGUF")
         assertEquals(
-            setOf(AccelerationPreference.AUTO, AccelerationPreference.CPU_ONLY),
+            setOf(
+                AccelerationPreference.AUTO,
+                AccelerationPreference.PREFER_NPU,
+                AccelerationPreference.CPU_ONLY,
+            ),
             allowed,
         )
         assertEquals(
@@ -45,7 +49,7 @@ class FormatAccelerationOptionsTest {
     @Test
     fun `clamp invalid GGUF preference to AUTO`() {
         assertEquals(
-            AccelerationPreference.AUTO,
+            AccelerationPreference.PREFER_NPU,
             clampAccelerationForFormat(AccelerationPreference.PREFER_NPU, "GGUF"),
         )
         assertEquals(
@@ -77,10 +81,9 @@ class FormatAccelerationOptionsTest {
     @Test
     fun `unavailable reason explains GGUF GPU and NPU`() {
         val gpuReason = unavailableAccelerationReason(AccelerationPreference.PREFER_GPU, "GGUF")
-        val npuReason = unavailableAccelerationReason(AccelerationPreference.PREFER_NPU, "GGUF")
         assertTrue(gpuReason!!.contains("GGUF", ignoreCase = true))
         assertTrue(gpuReason.contains("CPU", ignoreCase = true))
-        assertTrue(npuReason!!.contains("GGUF", ignoreCase = true))
+        assertNull(unavailableAccelerationReason(AccelerationPreference.PREFER_NPU, "GGUF"))
         assertNull(unavailableAccelerationReason(AccelerationPreference.AUTO, "GGUF"))
         assertNull(unavailableAccelerationReason(AccelerationPreference.CPU_ONLY, "GGUF"))
         assertNull(unavailableAccelerationReason(AccelerationPreference.PREFER_NPU, "LiteRT"))
@@ -91,7 +94,11 @@ class FormatAccelerationOptionsTest {
         val format = detectModelFormat("file:///storage/models/bonsai-1.7.gguf")
         assertEquals("GGUF", format)
         assertEquals(
-            setOf(AccelerationPreference.AUTO, AccelerationPreference.CPU_ONLY),
+            setOf(
+                AccelerationPreference.AUTO,
+                AccelerationPreference.PREFER_NPU,
+                AccelerationPreference.CPU_ONLY,
+            ),
             allowedAccelerationPreferences(format),
         )
     }
@@ -102,23 +109,27 @@ class FormatAccelerationOptionsTest {
             setOf(
                 AccelerationPreference.AUTO,
                 AccelerationPreference.PREFER_GPU,
+                AccelerationPreference.PREFER_NPU,
                 AccelerationPreference.CPU_ONLY,
             ),
             allowedAccelerationPreferences("GGUF", ggufGpuAvailable = true),
         )
         assertEquals(
-            setOf(AccelerationPreference.AUTO, AccelerationPreference.CPU_ONLY),
+            setOf(
+                AccelerationPreference.AUTO,
+                AccelerationPreference.PREFER_NPU,
+                AccelerationPreference.CPU_ONLY,
+            ),
             allowedAccelerationPreferences("GGUF", ggufGpuAvailable = false),
         )
         assertNull(unavailableAccelerationReason(AccelerationPreference.PREFER_GPU, "GGUF", ggufGpuAvailable = true))
     }
 
     @Test
-    fun `GGUF never offers NPU and says so`() {
-        val reason = unavailableAccelerationReason(AccelerationPreference.PREFER_NPU, "GGUF", ggufGpuAvailable = true)
-        assertTrue(reason!!.contains("NPU"))
+    fun `GGUF offers NPU`() {
+        assertNull(unavailableAccelerationReason(AccelerationPreference.PREFER_NPU, "GGUF", ggufGpuAvailable = true))
         assertEquals(
-            AccelerationPreference.AUTO,
+            AccelerationPreference.PREFER_NPU,
             clampAccelerationForFormat(AccelerationPreference.PREFER_NPU, "GGUF", ggufGpuAvailable = true),
         )
     }
@@ -150,9 +161,9 @@ class FormatAccelerationOptionsTest {
         // Without format: returns raw stored PREFER_NPU
         assertEquals(AccelerationPreference.PREFER_NPU, ModelTuningPrefs.resolveAccelerationPreference(prefs, "bonsai"))
 
-        // With format GGUF: clamped to AUTO
+        // With format GGUF: Hexagon NPU stays selected.
         assertEquals(
-            AccelerationPreference.AUTO,
+            AccelerationPreference.PREFER_NPU,
             ModelTuningPrefs.resolveAccelerationPreference(prefs, "bonsai", format = "GGUF"),
         )
     }

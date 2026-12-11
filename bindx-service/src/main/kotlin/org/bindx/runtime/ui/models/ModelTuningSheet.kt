@@ -2,6 +2,11 @@ package org.bindx.runtime.ui.models
 
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import kotlin.math.roundToInt
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -435,6 +440,9 @@ fun ModelTuningSheet(
             LiteRtModelCache.unusedCacheSizeBytes(app, model, accelerator)
         }.getOrDefault(0L)
     }
+    var moeStreaming by remember(model.modelId) { mutableStateOf(ModelTuningPrefs.resolveMoeStreaming(prefs, model.modelId, model.fileUriString)) }
+    var moeCacheMib by remember(model.modelId) { mutableIntStateOf(ModelTuningPrefs.resolveMoeCacheMib(prefs, model.modelId)) }
+    val moeCacheBytes = if (moeStreaming && modelFormat == "GGUF") moeCacheMib * 1024L * 1024L else 0L
     val contextBudget = if (linearContext && !isCloud) {
         ContextBudget.assess(
             nCtx = contextSize,
@@ -443,6 +451,7 @@ fun ModelTuningSheet(
             budget = tuningBudget,
             hasProjector = contextHasProjector(model.fileUriString, model.pairedProjectorUriString),
             cachedBinaryBytes = cachedBinaryBytes,
+            moeCacheBytes = moeCacheBytes,
         )
     } else {
         null
@@ -918,6 +927,7 @@ fun ModelTuningSheet(
                                             accelerator = accelerator,
                                             hasProjector = contextHasProjector(model.fileUriString, model.pairedProjectorUriString),
                                             cachedBinaryBytes = cachedBinaryBytes,
+                                            moeCacheBytes = moeCacheBytes,
                                         )
                                     } else {
                                         TEXT_CONTEXT_SLIDER_MAX
@@ -934,6 +944,71 @@ fun ModelTuningSheet(
                                         sliderMax = contextSliderMax,
                                         coResidencyNote = contextBudget?.coResidencyNote,
                                     )
+                                    if (modelFormat == "GGUF") {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                                TuningKnobLabel(
+                                                    title = "MoE expert streaming",
+                                                    valueText = if (moeStreaming) "On" else "Off",
+                                                    help = "Lazy-mmap routed experts & Engram on storage; cache hot experts in GPU RAM (Vulkan).",
+                                                )
+                                            }
+                                            CompactSwitch(
+                                                checked = moeStreaming,
+                                                onCheckedChange = { moeStreaming = it },
+                                            )
+                                        }
+                                        if (moeStreaming) {
+                                            val moeEntry = rememberExactEntry()
+                                            TuningKnobLabel(
+                                                title = "MoE expert cache",
+                                                valueText = "$moeCacheMib MiB",
+                                                help = "Bounded GPU cache for hot MoE experts (512–4096 MiB)",
+                                                onValueClick = {
+                                                    val raw = moeEntry.takeBadgeTap(moeCacheMib.toString())
+                                                    if (raw != null) {
+                                                        parseExactInt(
+                                                            raw,
+                                                            ModelTuningPrefs.MOE_CACHE_MIB_MIN,
+                                                            ModelTuningPrefs.MOE_CACHE_MIB_MAX,
+                                                        )?.let { moeCacheMib = ((it / 256f).roundToInt() * 256).coerceIn(ModelTuningPrefs.MOE_CACHE_MIB_MIN, ModelTuningPrefs.MOE_CACHE_MIB_MAX) }
+                                                    }
+                                                },
+                                            )
+                                            KnobExactField(
+                                                entry = moeEntry,
+                                                current = moeCacheMib.toString(),
+                                                label = "MiB",
+                                                accent = Color(0xFF00B0FF),
+                                                decimal = false,
+                                                onCommit = { raw ->
+                                                    parseExactInt(
+                                                        raw,
+                                                        ModelTuningPrefs.MOE_CACHE_MIB_MIN,
+                                                        ModelTuningPrefs.MOE_CACHE_MIB_MAX,
+                                                    )?.let { moeCacheMib = ((it / 256f).roundToInt() * 256).coerceIn(ModelTuningPrefs.MOE_CACHE_MIB_MIN, ModelTuningPrefs.MOE_CACHE_MIB_MAX) }
+                                                },
+                                            )
+                                            Slider(
+                                                value = moeCacheMib.toFloat(),
+                                                onValueChange = { raw ->
+                                                    val snapped = ((raw / 256f).roundToInt() * 256)
+                                                        .coerceIn(ModelTuningPrefs.MOE_CACHE_MIB_MIN, ModelTuningPrefs.MOE_CACHE_MIB_MAX)
+                                                    moeCacheMib = snapped
+                                                },
+                                                valueRange = ModelTuningPrefs.MOE_CACHE_MIB_MIN.toFloat()..ModelTuningPrefs.MOE_CACHE_MIB_MAX.toFloat(),
+                                                steps = (ModelTuningPrefs.MOE_CACHE_MIB_MAX - ModelTuningPrefs.MOE_CACHE_MIB_MIN) / 256 - 1,
+                                                colors = SliderDefaults.colors(
+                                                    thumbColor = Color(0xFF00B0FF),
+                                                    activeTrackColor = Color(0xFF00B0FF),
+                                                ),
+                                            )
+                                        }
+                                    }
                                     ModelRamFootprintCard(ram)
                                     ModelThreadKnob(
                                         threadCount = threadCount,

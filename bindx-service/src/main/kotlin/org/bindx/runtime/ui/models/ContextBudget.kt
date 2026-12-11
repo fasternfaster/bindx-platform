@@ -106,9 +106,17 @@ internal fun contextKvBytes(nCtx: Int, weightBytes: Long, layout: AttentionLayou
     return nCtx.toLong() * PeakResourcePredictor.kvBytesPerToken(weights)
 }
 
-internal fun contextFootprintBytes(nCtx: Int, weightBytes: Long, layout: AttentionLayout?): Long {
-    val weights = weightBytes.takeIf { it > 0L } ?: PeakResourcePredictor.DEFAULT_TEXT_WEIGHT_BYTES
-    return weights + contextKvBytes(nCtx, weights, layout) + contextScratchBytes(nCtx)
+internal fun contextFootprintBytes(
+    nCtx: Int,
+    weightBytes: Long,
+    layout: AttentionLayout?,
+    moeCacheBytes: Long = 0L,
+): Long {
+    val rawWeights = weightBytes.takeIf { it > 0L } ?: PeakResourcePredictor.DEFAULT_TEXT_WEIGHT_BYTES
+    val weights = if (moeCacheBytes > 0L) minOf(rawWeights, 2000L * 1024L * 1024L) + moeCacheBytes else rawWeights
+    val kv = contextKvBytes(nCtx, weights, layout)
+    val effectiveKv = if (moeCacheBytes > 0L && layout == null) kv / 2L else kv
+    return weights + effectiveKv + contextScratchBytes(nCtx)
 }
 
 internal fun contextSliderCeiling(declaredContext: Int): Int = org.bindx.runtime.common.contextSliderCeiling(declaredContext)
@@ -127,6 +135,7 @@ internal fun maxContextSliderTokens(
     accelerator: LoadAccelerator = LoadAccelerator.CPU,
     hasProjector: Boolean = false,
     cachedBinaryBytes: Long = 0L,
+    moeCacheBytes: Long = 0L,
 ): Int {
     val ceiling = contextSliderCeiling(declaredContext)
     if (totalRamBytes <= 0L) return minOf(TEXT_CONTEXT_SLIDER_MAX, ceiling)
@@ -134,7 +143,7 @@ internal fun maxContextSliderTokens(
     val extraBytes = (if (hasProjector) PeakResourcePredictor.PROJECTOR_BYTES else 0L) +
         cachedBinaryBytes.coerceAtLeast(0L)
     fun fits(n: Int): Boolean {
-        val layoutFootprint = contextFootprintBytes(n, weightBytes, layout) + extraBytes
+        val layoutFootprint = contextFootprintBytes(n, weightBytes, layout, moeCacheBytes) + extraBytes
         if (layoutFootprint > budget) return false
         if (layout == null) {
             val peak = PeakResourcePredictor.estimate(
@@ -145,6 +154,7 @@ internal fun maxContextSliderTokens(
                     hasKvCache = true,
                     hasProjector = hasProjector,
                     cachedBinaryBytes = cachedBinaryBytes,
+                    moeCacheBytes = moeCacheBytes,
                 ),
             )
             if (peak.totalBytes > budget) return false

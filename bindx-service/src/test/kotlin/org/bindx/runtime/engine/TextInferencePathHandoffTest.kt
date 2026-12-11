@@ -7,7 +7,11 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -17,6 +21,7 @@ import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceAck
 import org.bindx.core.InferenceAckReason
 import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceStatus
 import org.bindx.core.TextPipeHelper
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
@@ -626,9 +631,74 @@ class TextInferencePathHandoffTest {
         return prefs
     }
 
+    @Test
+    fun queuedTurnEmitsWorkerAliveWhileTheEngineMutexIsHeld() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val alive = CountDownLatch(1)
+        val audits = mutableListOf<InferenceAuditLog>()
+        val path = path(audits, waitBeatIntervalMs = 40L) { worker ->
+            every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+                val request = invocation.args[0] as InferenceRequest
+                val callback = invocation.args[3] as IInferenceWorkerCallback
+                if (request.requestId == "hold") {
+                    entered.countDown()
+                    assertTrue(release.await(5, TimeUnit.SECONDS))
+                }
+                callback.onExecutionFinished(1, 1, 1L, """{"responseText":"ok","completionTokens":1}""")
+            }
+        }
+        val holderError = AtomicReference<Throwable?>()
+        val waiterError = AtomicReference<Throwable?>()
+        val holder = thread(name = "hold-turn") {
+            try {
+                runBlocking { path.execute(turn("hold"), model(), appInfo(), piped(), 1L, writeEnd()) }
+            } catch (t: Throwable) {
+                holderError.set(t)
+            }
+        }
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val waiter = thread(name = "wait-turn") {
+            try {
+                val client = mockk<IInferenceCallback>(relaxed = true)
+                every { client.onStatusUpdate(any(), any(), any()) } answers {
+                    if (firstArg<Int>() == InferenceStatus.WORKER_ALIVE) alive.countDown()
+                }
+                runBlocking {
+                    path.execute(turn("wait"), model(), appInfo(), piped(client), 1L, writeEnd())
+                }
+            } catch (t: Throwable) {
+                waiterError.set(t)
+            }
+        }
+        assertTrue("queued turn emitted no worker-alive beat", alive.await(2, TimeUnit.SECONDS))
+        release.countDown()
+        holder.join(5_000)
+        waiter.join(5_000)
+        assertNull(holderError.get())
+        assertNull(waiterError.get())
+    }
+
+    private fun turn(id: String) = InferenceRequest(requestId = id, prompt = "hi", modality = "TEXT_LLM")
+
+    private fun writeEnd(): ParcelFileDescriptor {
+        val writeEnd = mockk<ParcelFileDescriptor>(relaxed = true)
+        every { writeEnd.close() } returns Unit
+        return writeEnd
+    }
+
+    private fun piped(client: IInferenceCallback = mockk(relaxed = true)): PipedCallback {
+        val callback = PipedCallback(client, null)
+        callback.status = InferenceStatusNotifier(1L) { code, detail, elapsed ->
+            callback.onStatusUpdate(code, detail, elapsed)
+        }
+        return callback
+    }
+
     private fun path(
         audits: MutableList<InferenceAuditLog>,
         open: (suspend () -> IInferenceWorker)? = null,
+        waitBeatIntervalMs: Long = 10_000L,
         context: android.content.Context = mockk(relaxed = true),
         residentModelId: String? = null,
         residentNCtx: Int? = null,
@@ -659,6 +729,7 @@ class TextInferencePathHandoffTest {
             tuningPrefs = { prefs },
             insertAudit = { audits += it },
             recordAppTokens = { _, _, _ -> },
+            waitBeatIntervalMs = waitBeatIntervalMs,
         )
     }
 

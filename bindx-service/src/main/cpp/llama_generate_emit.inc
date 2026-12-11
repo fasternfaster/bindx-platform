@@ -138,4 +138,8 @@
         static_cast<jlong>(std::llround(prefill_ms)),
         (hit_cap || thought_cut_by_max_tokens) ? 1 : 0,
         media_stats);
+    if (g_vulkan_fault_this_call) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "GPU_FAULT generate aborted; caller reloads without Vulkan");
+        return JNI_FALSE;
+    }
     return JNI_TRUE;

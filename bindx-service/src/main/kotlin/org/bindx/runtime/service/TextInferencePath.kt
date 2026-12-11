@@ -44,6 +44,7 @@ import org.bindx.runtime.engine.ModelFormat
 import org.bindx.runtime.engine.ModelPerfLog
 import org.bindx.runtime.engine.SessionCache
 import org.bindx.runtime.engine.WorkerTurnListener
+import org.bindx.runtime.engine.worker.WorkerAlivePulse
 import org.bindx.runtime.engine.worker.WorkerLoadSpec
 import org.bindx.runtime.internal.IInferenceWorker
 import org.bindx.runtime.internal.IInferenceWorkerCallback
@@ -71,6 +72,7 @@ internal class TextInferencePath(
     private val recordAppTokens: (suspend (String, String, Long) -> Unit)? = null,
     private val replayRows: (suspend (String) -> List<AuditReplayRow>)? = null,
     private val cloudBridge: CloudGatewayBridge? = null,
+    private val waitBeatIntervalMs: Long = WorkerAlivePulse.INTERVAL_MS,
 ) {
     private val tag = "InferencePipeline"
     private val executionMutex = Mutex()
@@ -158,7 +160,7 @@ internal class TextInferencePath(
             runCoupledSpeech(request, selectedModel, appInfo, callback, startTime, tokenWriteEnd)
             return
         }
-        runExclusive {
+        runExclusive(callback, request, selectedModel, startTime) {
             executeInternal(request, selectedModel, appInfo, callback, startTime, tokenWriteEnd)
         }
     }
@@ -713,16 +715,55 @@ internal class TextInferencePath(
         return ran
     }
 
-    /** Text turns take the mutex and hold it. Releasing it wakes a speech turn that was waiting. */
-    private suspend fun runExclusive(block: suspend () -> Unit) {
-        executionMutex.lock()
+    /**
+     * Text turns take the mutex and hold it. Releasing it wakes a speech turn that was waiting.
+     * A cold load holds the mutex for longer than Spoke's 35s silence window. Code 5 on this
+     * turn keeps that window from cancelling a request that is only waiting for the engine.
+     */
+    private suspend fun runExclusive(
+        callback: PipedCallback,
+        request: InferenceRequest,
+        selectedModel: LocalModelEntity?,
+        startTime: Long,
+        block: suspend () -> Unit,
+    ) {
+        val pulse = waitAlivePulse(callback, request, selectedModel, startTime)
+        var held = false
         try {
+            executionMutex.lock()
+            held = true
             awaitNoSpeechOverlap()
+            pulse.close()
             block()
         } finally {
-            executionMutex.unlock()
-            signalSpeechOpening()
+            pulse.close()
+            if (held) {
+                executionMutex.unlock()
+                signalSpeechOpening()
+            }
         }
+    }
+
+    private fun waitAlivePulse(
+        callback: PipedCallback,
+        request: InferenceRequest,
+        selectedModel: LocalModelEntity?,
+        startTime: Long,
+    ): WorkerAlivePulse {
+        val detail = InferenceStatusDetail.encode(
+            modality = request.modality.ifBlank { Modality.TEXT_LLM },
+            modelId = selectedModel?.modelId.orEmpty(),
+            swapFrom = "",
+            swapTo = "",
+        )
+        return WorkerAlivePulse(
+            startedAtMs = startTime,
+            intervalMs = waitBeatIntervalMs,
+            onBeat = { elapsed ->
+                callback.status?.forward(InferenceStatus.WORKER_ALIVE, detail, elapsed)
+                    ?: callback.onStatusUpdate(InferenceStatus.WORKER_ALIVE, detail, elapsed)
+            },
+        ).also { it.start() }
     }
 
     private fun signalSpeechOpening() {
@@ -1040,11 +1081,12 @@ internal class TextInferencePath(
 
             ModelFormat.QNN_SERIALIZED_BIN -> "QNN HTP NPU"
 
-            // LlamaEngine uses the GPU only for PREFER_GPU and fails the load when it cannot (no CPU fallback).
-            ModelFormat.GGUF -> if (accelPref == org.bindx.runtime.engine.AccelerationPreference.PREFER_GPU) {
-                "Qualcomm Adreno GPU (OpenCL)"
-            } else {
-                "CPU"
+            // LlamaEngine uses GPU only for PREFER_GPU and HTP only for PREFER_NPU, and fails the load
+            // when that device is missing. The native load log names the device. This label is the tier.
+            ModelFormat.GGUF -> when (accelPref) {
+                org.bindx.runtime.engine.AccelerationPreference.PREFER_GPU -> "Qualcomm Adreno GPU"
+                org.bindx.runtime.engine.AccelerationPreference.PREFER_NPU -> "Qualcomm Hexagon NPU"
+                else -> "CPU"
             }
 
             else -> "CPU"
@@ -1101,6 +1143,11 @@ internal class TextInferencePath(
         var resourceNote: String? = null
         // The peak plan runs only for a load. A resident model (LiteRT included: the worker keeps the engine and opens a
         // new conversation per turn) must not be planned again, or the plan can evict the very model this turn uses.
+        val moeCacheBytes = if (format == ModelFormat.GGUF && ModelTuningPrefs.resolveMoeStreaming(prefs, modelId, selectedModel.fileUriString)) {
+            ModelTuningPrefs.resolveMoeCacheMib(prefs, modelId).toLong() * 1024L * 1024L
+        } else {
+            0L
+        }
         val peakInput = org.bindx.runtime.engine.PeakResourceInput(
             weightBytes = selectedModel.sizeBytes,
             accelerator = loadAccelerator(format, accelPref),
@@ -1116,6 +1163,7 @@ internal class TextInferencePath(
             } else {
                 0L
             },
+            moeCacheBytes = moeCacheBytes,
         )
         if (!isModelCurrent) {
             val fit = memory.planTextLoad(peakInput, ttsWarm.modelId)

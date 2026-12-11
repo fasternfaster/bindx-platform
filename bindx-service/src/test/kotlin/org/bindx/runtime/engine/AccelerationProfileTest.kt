@@ -20,8 +20,8 @@ class AccelerationProfileTest {
     }
 
     @Test
-    fun ggufRefusesNpuAndGpuWithoutOpenCl() {
-        assertNotNull(AccelerationProfile.problem("NPU", "m", "GGUF", qnnBin = false, ggufGpuAvailable = true))
+    fun ggufAllowsNpuAndRefusesGpuWithoutOpenCl() {
+        assertNull(AccelerationProfile.problem("NPU", "m", "GGUF", qnnBin = false, ggufGpuAvailable = true))
         assertNotNull(AccelerationProfile.problem("GPU", "m", "GGUF", qnnBin = false, ggufGpuAvailable = false))
         assertNull(AccelerationProfile.problem("GPU", "m", "GGUF", qnnBin = false, ggufGpuAvailable = true))
         assertNull(AccelerationProfile.problem("CPU", "m", "GGUF", qnnBin = false, ggufGpuAvailable = false))

@@ -418,11 +418,14 @@ class SafModelLoaderTest {
         val classPrefs = mockk<SharedPreferences>(relaxed = true)
         val disabledPrefs = mockk<SharedPreferences>()
 
+        val hubNames = mockk<SharedPreferences>(relaxed = true)
         every { context.getSharedPreferences("bindx_model_display_names", Context.MODE_PRIVATE) } returns namePrefs
+        every { context.getSharedPreferences("ai_hub_model_display_names", Context.MODE_PRIVATE) } returns hubNames
         every { context.getSharedPreferences(SafModelLoader.PREFS_MODEL_CLASSIFICATIONS, Context.MODE_PRIVATE) } returns classPrefs
         every { context.getSharedPreferences(SafModelLoader.PREFS_DISABLED_MODELS, Context.MODE_PRIVATE) } returns disabledPrefs
 
         every { namePrefs.getString(any(), any()) } returns null
+        every { hubNames.getString(any(), any()) } returns null
         every { classPrefs.getString(any(), any()) } returns null
 
         every { disabledPrefs.contains("disabled-model") } returns true
@@ -457,6 +460,41 @@ class SafModelLoaderTest {
         val output = loader.applyUserOverrides(input)
         assertFalse(output.first { it.modelId == "disabled-model" }.isAvailable)
         assertTrue(output.first { it.modelId == "enabled-model" }.isAvailable)
+    }
+
+    @Test
+    fun `applyUserOverrides keeps a rename stored by the model dialog`() {
+        val context = mockk<Context>()
+        val namePrefs = mockk<SharedPreferences>()
+        val hubNames = mockk<SharedPreferences>()
+        val classPrefs = mockk<SharedPreferences>(relaxed = true)
+        val disabledPrefs = mockk<SharedPreferences>(relaxed = true)
+
+        every { context.getSharedPreferences("bindx_model_display_names", Context.MODE_PRIVATE) } returns namePrefs
+        every { context.getSharedPreferences("ai_hub_model_display_names", Context.MODE_PRIVATE) } returns hubNames
+        every { context.getSharedPreferences(SafModelLoader.PREFS_MODEL_CLASSIFICATIONS, Context.MODE_PRIVATE) } returns classPrefs
+        every { context.getSharedPreferences(SafModelLoader.PREFS_DISABLED_MODELS, Context.MODE_PRIVATE) } returns disabledPrefs
+        every { namePrefs.getString("name_qwen-slice", null) } returns null
+        every { hubNames.getString("name_qwen-slice", null) } returns "Qwen 4"
+        every { classPrefs.getString(any(), any()) } returns null
+        every { disabledPrefs.contains(any()) } returns false
+
+        val loader = SafModelLoader(context)
+        val output = loader.applyUserOverrides(
+            listOf(
+                org.bindx.runtime.data.db.LocalModelEntity(
+                    modelId = "qwen-slice",
+                    displayName = "Qwen4 35B A3B UD IQ2 XS 00001 of 00002",
+                    modality = Modality.TEXT_LLM,
+                    tier = "PLATFORM_NATIVE",
+                    contextWindow = 8192,
+                    fileUriString = "file:///models/shard.gguf",
+                    sizeBytes = 1000L,
+                    isAvailable = true,
+                ),
+            ),
+        )
+        assertEquals("Qwen 4", output.single().displayName)
     }
 
     private fun writeMinimalLiteRtLm(

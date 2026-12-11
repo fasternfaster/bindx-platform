@@ -237,10 +237,12 @@ class SafModelLoader(
 
     fun applyUserOverrides(models: List<LocalModelEntity>): List<LocalModelEntity> {
         val namePrefs = context.getSharedPreferences("bindx_model_display_names", Context.MODE_PRIVATE)
+        val hubNames = context.getSharedPreferences("ai_hub_model_display_names", Context.MODE_PRIVATE)
         val classPrefs = context.getSharedPreferences(PREFS_MODEL_CLASSIFICATIONS, Context.MODE_PRIVATE)
         val disabledPrefs = context.getSharedPreferences(PREFS_DISABLED_MODELS, Context.MODE_PRIVATE)
         return models.map { model ->
-            val customName = namePrefs.getString("name_${model.modelId}", null)
+            val customName = namePrefs.getString("name_${model.modelId}", null)?.takeIf { it.isNotBlank() }
+                ?: hubNames.getString("name_${model.modelId}", null)
             val customMod =
                 classPrefs
                     .getString("modality_${model.modelId}", null)
@@ -429,6 +431,40 @@ class SafModelLoader(
     } catch (e: Exception) {
         android.util.Log.e("SafModelLoader", "Failed to open native FD for URI $fileUri: ${e.message}")
         throw e
+    }
+
+    /**
+     * Detached read-only FDs for [shardUris], in the given order.
+     * A failure closes the FDs already opened. The caller owns the returned FDs.
+     */
+    fun openSiblingShardFds(shardUris: List<String>): IntArray {
+        if (shardUris.isEmpty()) return IntArray(0)
+        val fds = IntArray(shardUris.size)
+        var opened = 0
+        try {
+            for (raw in shardUris) {
+                val uri = Uri.parse(raw)
+                if (uri.scheme == "file" || uri.scheme == null) {
+                    val path = uri.path ?: throw IllegalArgumentException("Split shard URI has no path: $raw")
+                    val file = java.io.File(path)
+                    if (!file.isFile) {
+                        throw IllegalArgumentException("Split shard not found: ${file.absolutePath}")
+                    }
+                }
+                fds[opened] = openNativeFd(uri)
+                android.util.Log.i("SafModelLoader", "Opened split shard fd=${fds[opened]} uri=$raw")
+                opened++
+            }
+            return fds
+        } catch (e: Exception) {
+            for (i in 0 until opened) {
+                try {
+                    android.os.ParcelFileDescriptor.adoptFd(fds[i]).close()
+                } catch (_: Exception) {
+                }
+            }
+            throw e
+        }
     }
 
     private fun fileToUriString(file: java.io.File): String = Uri.fromFile(file)?.toString() ?: file.toURI().toString()

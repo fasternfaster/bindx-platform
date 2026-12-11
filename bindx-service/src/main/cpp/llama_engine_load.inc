@@ -73,20 +73,54 @@ static int moe_cache_mib_prop() {
     return v.empty() ? 0 : std::max(0, atoi(v.c_str()));
 }
 
+// Set when a Vulkan submit or pipeline compile throws. The process stays up and the
+// next GPU load uses the discrete device (OpenCL) instead of the device that faulted.
+static bool g_vulkan_gave_up = false;
+static bool g_vulkan_fault_this_call = false;
+
+template <typename F>
+static int call_or_gpu_fault(const char* where, F&& fn) {
+    try {
+        return fn();
+    } catch (const std::exception& e) {
+        g_vulkan_gave_up = true;
+        g_vulkan_fault_this_call = true;
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "GPU_FAULT where=%s %s", where, e.what());
+        return -1;
+    } catch (...) {
+        g_vulkan_gave_up = true;
+        g_vulkan_fault_this_call = true;
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "GPU_FAULT where=%s unknown", where);
+        return -1;
+    }
+}
+
+// OpenCL registers as GPU. Adreno Vulkan registers as IGPU (integrated). An empty
+// debug.bindx.gpu_backend keeps the first discrete GPU so the default stays OpenCL.
+static bool is_offload_gpu(ggml_backend_dev_t dev) {
+    if (dev == nullptr || is_hexagon_device(dev)) return false;
+    const enum ggml_backend_dev_type type = ggml_backend_dev_type(dev);
+    return type == GGML_BACKEND_DEVICE_TYPE_GPU || type == GGML_BACKEND_DEVICE_TYPE_IGPU;
+}
+
 static ggml_backend_dev_t find_gpu_device() {
     const std::string want = debug_prop("debug.bindx.gpu_backend");
-    ggml_backend_dev_t first = nullptr;
+    ggml_backend_dev_t first_discrete = nullptr;
     for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
         ggml_backend_dev_t dev = ggml_backend_dev_get(i);
-        if (ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_GPU && !is_hexagon_device(dev)) {
-            if (want.empty()) return dev;
-            std::string name = ggml_backend_dev_name(dev);
-            for (auto& ch : name) ch = static_cast<char>(tolower(ch));
-            if (name.find(want) != std::string::npos) return dev;
-            if (first == nullptr) first = dev;
+        if (!is_offload_gpu(dev)) continue;
+        const bool discrete = ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_GPU;
+        if (want.empty()) {
+            if (discrete) return dev;
+            continue;
         }
+        std::string name = ggml_backend_dev_name(dev);
+        for (auto& ch : name) ch = static_cast<char>(tolower(ch));
+        if (g_vulkan_gave_up && name.find("vulkan") != std::string::npos) continue;
+        if (name.find(want) != std::string::npos) return dev;
+        if (discrete && first_discrete == nullptr) first_discrete = dev;
     }
-    return first;
+    return first_discrete;
 }
 
 static ggml_backend_dev_t find_npu_device() {
@@ -100,8 +134,8 @@ static ggml_backend_dev_t find_npu_device() {
     return nullptr;
 }
 
-// "Name (description)" of the first GPU device ggml registered, or null when there is none.
-// On Android this is the Adreno OpenCL device. Cheap: no kernel compile, no context.
+// "Name (description)" of the GPU device find_gpu_device() would offload to, or null when
+// there is none. Cheap: no kernel compile, no context.
 extern "C" JNIEXPORT jstring JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_gpuDeviceNameNative(
     JNIEnv* env,
@@ -111,6 +145,14 @@ Java_org_bindx_runtime_engine_LlamaEngine_gpuDeviceNameNative(
     if (dev == nullptr) return nullptr;
     std::string label = std::string(ggml_backend_dev_name(dev)) + " (" + ggml_backend_dev_description(dev) + ")";
     return env->NewStringUTF(label.c_str());
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_vulkanGaveUpNative(
+    JNIEnv* /* env */,
+    jobject /* this */
+) {
+    return g_vulkan_gave_up ? JNI_TRUE : JNI_FALSE;
 }
 
 // "Name (description)" of the first Hexagon NPU device ggml registered, or null when there is none.
@@ -211,17 +253,38 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     jint n_ctx,
     jint n_threads,
     jboolean use_gpu,
-    jboolean use_npu
+    jboolean use_npu,
+    jintArray shard_fds
 ) {
     live_asr_join_worker();
     ScopedWeightsWriteLock lock(LockRole::Load);
     unload_locked();
 
+    // Extra split shards after the primary. The caller detached every fd; this function closes them.
+    std::vector<int> extra_fds;
+    if (shard_fds != nullptr) {
+        const jsize n_extra = env->GetArrayLength(shard_fds);
+        if (n_extra > 0) {
+            extra_fds.resize(static_cast<size_t>(n_extra));
+            env->GetIntArrayRegion(shard_fds, 0, n_extra, extra_fds.data());
+        }
+    }
+    auto close_inputs = [&]() {
+        if (fd >= 0) {
+            close(fd);
+            fd = -1;
+        }
+        for (int sfd : extra_fds) {
+            if (sfd >= 0) close(sfd);
+        }
+        extra_fds.clear();
+    };
+
     if (!cpu_has_required_isa()) {
         __android_log_print(ANDROID_LOG_ERROR, TAG,
                             "CPU lacks dotprod/i8mm required by this build (hwcap=0x%lx hwcap2=0x%lx)",
                             getauxval(AT_HWCAP), getauxval(AT_HWCAP2));
-        if (fd >= 0) close(fd);
+        close_inputs();
         return JNI_FALSE;
     }
 
@@ -232,7 +295,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
         if (accel_dev == nullptr) {
             __android_log_print(ANDROID_LOG_ERROR, TAG,
                                 "NPU_OFFLOAD unavailable: Hexagon NPU requested but ggml registered no HTP device.");
-            if (fd >= 0) close(fd);
+            close_inputs();
             return JNI_FALSE;
         }
     } else if (use_gpu == JNI_TRUE) {
@@ -241,7 +304,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
             __android_log_print(ANDROID_LOG_ERROR, TAG,
                                 "GPU_OFFLOAD unavailable: GPU requested but ggml registered no GPU device "
                                 "(vendor libOpenCL.so missing or not an Adreno).");
-            if (fd >= 0) close(fd);
+            close_inputs();
             return JNI_FALSE;
         }
     }
@@ -286,6 +349,28 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
         __android_log_print(ANDROID_LOG_INFO, TAG, "MOE_STREAM on: cache=%d MiB, experts+per_layer_token_embd host mmap, lazy=on",
                             moe_cache_mib);
     }
+    // Full40-HMX-Compact on a 12 GB phone. Engram stays CPU mmap. Outer experts
+    // (blk.0-3 and blk.24-39, ~4.0 GiB) stay CPU mmap too: pinning them on HTP
+    // pushed dmabuf to 6.9 GiB and lmkd killed the worker. Moving only blk.0-3
+    // (~0.8 GiB, HTP buffer 5199 MiB) dropped decode from 5.53 to 2.00 tok/s
+    // because the extra pin evicted the CPU expert cache. Mid experts
+    // (blk.4-23) and the dense trunk stay on HTP0 (~4.4 GiB). --no-repack.
+    // Random mmap is set with the split; CPU expert ranges are marked normal
+    // again after load.
+    static const llama_model_tensor_buft_override hmx_overrides[] = {
+        { "per_layer_token_embd", ggml_backend_cpu_buffer_type() },
+        { "blk\\.([0-3]|2[4-9]|3[0-9])\\.ffn_(up|down|gate|gate_up)_(ch|)exps", ggml_backend_cpu_buffer_type() },
+        { nullptr, nullptr },
+    };
+    if (use_npu == JNI_TRUE) {
+        setenv("LLAMA_MMAP_RANDOM", "1", 1);
+        mparams.use_extra_bufts = false;
+        mparams.tensor_buft_overrides = hmx_overrides;
+        __android_log_print(ANDROID_LOG_INFO, TAG,
+                            "HMX_SPLIT engram+outer experts CPU mmap, mid experts HTP, no-repack");
+    } else {
+        setenv("LLAMA_MMAP_RANDOM", "", 1);
+    }
     if (accel_dev != nullptr) {
         __android_log_print(ANDROID_LOG_INFO, TAG, "%s requested device=%s (%s) n_gpu_layers=all",
                             use_npu == JNI_TRUE ? "NPU_OFFLOAD" : "GPU_OFFLOAD",
@@ -300,6 +385,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     mparams.progress_callback_user_data = &load_progress;
 
     llama_model* model = nullptr;
+    size_t opened_shard_count = 0;
 
     // Route 1: Direct file path if readable (app internal data or test runner)
     if (path_readable) {
@@ -307,32 +393,64 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
         model = llama_model_load_from_file(path_str.c_str(), mparams);
     }
 
-    // Route 0 (Direct FD / mmap Ingestion): dup(fd) + fdopen to feed fileno(fp) into llama.cpp mmap
+    // Route 0 (Direct FD / mmap Ingestion): dup + fdopen each shard. The primary is files[0].
+    // fclose after load closes the dup; the mapping stays. Same for every split.
     if (!model && fd >= 0) {
-        int dup_fd = dup(fd);
-        if (dup_fd >= 0) {
+        std::vector<FILE*> opened;
+        auto close_opened = [&]() {
+            for (FILE* fp : opened) {
+                if (fp) std::fclose(fp);
+            }
+            opened.clear();
+        };
+        auto open_dup = [&](int src) -> bool {
+            const int dup_fd = dup(src);
+            if (dup_fd < 0) {
+                __android_log_print(ANDROID_LOG_ERROR, TAG, "dup(fd=%d) failed: %s", src, strerror(errno));
+                return false;
+            }
             FILE* fp = fdopen(dup_fd, "rb");
-            if (fp) {
-                __android_log_print(ANDROID_LOG_INFO, TAG, "Loading llama model via detached FD (orig_fd=%d, dup_fd=%d, size=%lld)",
-                                    fd, dup_fd, static_cast<long long>(file_size));
-                model = llama_model_load_from_file_ptr(fp, mparams);
-                std::fclose(fp); // Closes dup_fd cleanly
-            } else {
+            if (!fp) {
                 __android_log_print(ANDROID_LOG_ERROR, TAG, "fdopen failed on dup_fd=%d: %s", dup_fd, strerror(errno));
                 close(dup_fd);
+                return false;
             }
-        } else {
-            __android_log_print(ANDROID_LOG_ERROR, TAG, "dup(fd=%d) failed: %s", fd, strerror(errno));
+            opened.push_back(fp);
+            opened_shard_count = opened.size();
+            return true;
+        };
+
+        bool opened_ok = open_dup(fd);
+        for (int sfd : extra_fds) {
+            if (!opened_ok) break;
+            if (sfd < 0) {
+                __android_log_print(ANDROID_LOG_ERROR, TAG, "split shard fd is invalid");
+                opened_ok = false;
+                break;
+            }
+            opened_ok = open_dup(sfd);
         }
+        if (opened_ok && !opened.empty()) {
+            if (opened.size() == 1) {
+                __android_log_print(ANDROID_LOG_INFO, TAG, "Loading llama model via detached FD (orig_fd=%d, size=%lld)",
+                                    fd, static_cast<long long>(file_size));
+                model = llama_model_load_from_file_ptr(opened[0], mparams);
+            } else {
+                __android_log_print(ANDROID_LOG_INFO, TAG, "Loading llama model via %zu detached FDs (orig_fd=%d, size=%lld)",
+                                    opened.size(), fd, static_cast<long long>(file_size));
+                model = llama_model_load_from_file_ptrs(opened.data(), opened.size(), mparams);
+            }
+        }
+        close_opened();
     }
 
-    // Deterministically close original detached FD (from ParcelFileDescriptor.detachFd)
-    if (fd >= 0) {
-        close(fd);
-    }
+    // Deterministically close original detached FDs (from ParcelFileDescriptor.detachFd)
+    const int reported_fd = fd;
+    close_inputs();
 
     if (!model) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "Failed to load llama model (path='%s', fd=%d)", path_str.c_str(), fd);
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "Failed to load llama model (path='%s', fd=%d, shards=%zu)",
+                            path_str.c_str(), reported_fd, opened_shard_count);
         return JNI_FALSE;
     }
     const auto t_model_done = phase_clock::now();
@@ -371,6 +489,14 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
         batch = std::min(batch, 256);
         cparams.n_batch = batch;
         cparams.n_ubatch = batch;
+    } else if (use_npu == JNI_TRUE) {
+        // Compact card: -b 128 -ub 128 -fa on -ctk q8_0 -ctv q8_0. HMX flash-attn wants Q8 KV.
+        batch = std::min(batch, 128);
+        cparams.n_batch = batch;
+        cparams.n_ubatch = batch;
+        cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
+        cparams.type_k = GGML_TYPE_Q8_0;
+        cparams.type_v = GGML_TYPE_Q8_0;
     }
     __android_log_print(ANDROID_LOG_INFO, TAG, "Context params: n_ctx=%d n_threads=%d n_batch=%d",
                         ctx_size, threads, batch);
@@ -413,8 +539,13 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
         __android_log_print(ANDROID_LOG_WARN, TAG, "Chat template init failed: %s", e.what());
     }
 
-    log_phase("load_total", ms_since(t_load_start),
-              g_active.use_npu ? "backend=npu_hexagon" : (g_active.use_gpu ? "backend=gpu_opencl" : "backend=cpu"));
+    std::string backend_detail = "backend=cpu";
+    if (g_active.use_npu) {
+        backend_detail = "backend=npu_hexagon";
+    } else if (g_active.use_gpu && accel_dev != nullptr) {
+        backend_detail = std::string("backend=") + ggml_backend_dev_name(accel_dev);
+    }
+    log_phase("load_total", ms_since(t_load_start), backend_detail.c_str());
     __android_log_print(ANDROID_LOG_INFO, TAG, "Model successfully resident in memory! Size: %zu bytes", g_active.size);
     return JNI_TRUE;
 }

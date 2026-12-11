@@ -133,7 +133,7 @@ fun initialContextSelection(
 
 /**
  * Accelerator a text or vision load would use. Matches `TextInferencePath.loadAccelerator`:
- * LiteRT follows the tuning preference, a `.bin` is NPU, GGUF is GPU only on an explicit GPU choice, and everything else is CPU.
+ * LiteRT follows the tuning preference, a `.bin` is NPU, GGUF is GPU on an explicit GPU choice and Hexagon on an explicit NPU choice, and everything else is CPU.
  */
 fun contextLoadAccelerator(
     fileUri: String,
@@ -149,7 +149,8 @@ fun contextLoadAccelerator(
 
         uri.endsWith(".bin") -> LoadAccelerator.NPU
 
-        // GGUF offloads to the Adreno GPU (llama.cpp OpenCL) only on an explicit GPU choice.
+        // GGUF: OpenCL on an explicit GPU choice, Hexagon HTP on an explicit NPU choice.
+        uri.endsWith(".gguf") && preference == AccelerationPreference.PREFER_NPU -> LoadAccelerator.NPU
         preference == AccelerationPreference.PREFER_GPU -> LoadAccelerator.GPU
 
         else -> LoadAccelerator.CPU
@@ -206,6 +207,7 @@ object ContextBudget {
         budget: MemoryBudget,
         hasProjector: Boolean = false,
         cachedBinaryBytes: Long = 0L,
+        moeCacheBytes: Long = 0L,
     ): ContextBudgetAssessment {
         val peak = PeakResourcePredictor.estimate(
             PeakResourceInput(
@@ -215,6 +217,7 @@ object ContextBudget {
                 hasKvCache = true,
                 hasProjector = hasProjector,
                 cachedBinaryBytes = cachedBinaryBytes,
+                moeCacheBytes = moeCacheBytes,
             ),
         )
         val permissible = permissibleBytes(budget)

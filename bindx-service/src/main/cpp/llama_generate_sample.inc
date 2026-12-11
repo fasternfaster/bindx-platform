@@ -392,11 +392,10 @@
             llama_batch single_batch = llama_batch_get_one(&new_token_id, 1);
             n_cur++;
 
-            int decode_res = 0;
-            {
+            const int decode_res = call_or_gpu_fault("decode", [&] {
                 ScopedGpuComputeLock gpu(LockRole::Chat);
-                decode_res = llama_decode(g_active.ctx, single_batch);
-            }
+                return llama_decode(g_active.ctx, single_batch);
+            });
             if (decode_res != 0) {
                 __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_decode failed during step %d", step);
                 if (mixed_audio_active) mixed_kv_unsafe = true;
@@ -525,11 +524,10 @@
                 closure_tokens.resize(n_closure);
                 for (int c = 0; c < n_closure; ++c) {
                     llama_batch close_batch = llama_batch_get_one(&closure_tokens[c], 1);
-                    int close_res = 0;
-                    {
+                    const int close_res = call_or_gpu_fault("think_close", [&] {
                         ScopedGpuComputeLock gpu(LockRole::Chat);
-                        close_res = llama_decode(g_active.ctx, close_batch);
-                    }
+                        return llama_decode(g_active.ctx, close_batch);
+                    });
                     if (close_res == 0) {
                         n_cur++;
                         llama_sampler_accept(smpl, closure_tokens[c]);

@@ -94,6 +94,34 @@ object ModelTuningPrefs {
 
     fun accelKey(modelId: String) = "accel_$modelId"
 
+    const val DEFAULT_MOE_CACHE_MIB = 2048
+    const val MOE_CACHE_MIB_MIN = 512
+    const val MOE_CACHE_MIB_MAX = 4096
+
+    fun moeStreamingKey(modelId: String) = "moe_stream_$modelId"
+    fun moeCacheMibKey(modelId: String) = "moe_cache_mib_$modelId"
+
+    fun isLikelyMoeModel(modelId: String, fileUriString: String = ""): Boolean {
+        val hay = "$modelId $fileUriString".lowercase()
+        return hay.contains("moe") || hay.contains("a3b") || hay.contains("qwen4") ||
+            hay.contains("mixtral") || hay.contains("deepseek")
+    }
+
+    fun resolveMoeStreaming(prefs: SharedPreferences, modelId: String, fileUriString: String = ""): Boolean =
+        if (prefs.contains(moeStreamingKey(modelId))) {
+            prefs.getBoolean(moeStreamingKey(modelId), false)
+        } else {
+            isLikelyMoeModel(modelId, fileUriString)
+        }
+
+    fun resolveMoeCacheMib(prefs: SharedPreferences, modelId: String): Int =
+        prefs.getInt(moeCacheMibKey(modelId), DEFAULT_MOE_CACHE_MIB).coerceIn(MOE_CACHE_MIB_MIN, MOE_CACHE_MIB_MAX)
+
+    fun applyMoeStreaming(editor: SharedPreferences.Editor, modelId: String, enabled: Boolean, cacheMib: Int) {
+        editor.putBoolean(moeStreamingKey(modelId), enabled)
+        editor.putInt(moeCacheMibKey(modelId), cacheMib.coerceIn(MOE_CACHE_MIB_MIN, MOE_CACHE_MIB_MAX))
+    }
+
     fun visionAccelKey(modelId: String) = "vision_accel_$modelId"
 
     /** `npu` or `gguf`. Absent means the model manifest's tts_backend (`npu` when this device's graph is declared). */

@@ -64,9 +64,8 @@ private val ALL_ACCEL_PREFERENCES: Set<AccelerationPreference> =
 
 /**
  * ENG-16.2: accelerators the active format/runtime can actually select.
- * GGUF / llama.cpp: AUTO + CPU_ONLY, plus PREFER_GPU when [ggufGpuAvailable] (an OpenCL GPU
- * device was registered by the native build, see [LlamaGpuSupport]). No NPU: the Hexagon
- * backend is not built into libbindx_llama.
+ * GGUF / llama.cpp: AUTO + CPU_ONLY + PREFER_NPU (Hexagon HTP, compiled into libbindx_llama),
+ * plus PREFER_GPU when [ggufGpuAvailable] (an OpenCL GPU device was registered, see [LlamaGpuSupport]).
  * LiteRT (and other formats) keep the full card set.
  */
 internal fun allowedAccelerationPreferences(
@@ -75,9 +74,18 @@ internal fun allowedAccelerationPreferences(
 ): Set<AccelerationPreference> = when (format.uppercase()) {
     "GGUF" ->
         if (ggufGpuAvailable) {
-            setOf(AccelerationPreference.AUTO, AccelerationPreference.PREFER_GPU, AccelerationPreference.CPU_ONLY)
+            setOf(
+                AccelerationPreference.AUTO,
+                AccelerationPreference.PREFER_GPU,
+                AccelerationPreference.PREFER_NPU,
+                AccelerationPreference.CPU_ONLY,
+            )
         } else {
-            setOf(AccelerationPreference.AUTO, AccelerationPreference.CPU_ONLY)
+            setOf(
+                AccelerationPreference.AUTO,
+                AccelerationPreference.PREFER_NPU,
+                AccelerationPreference.CPU_ONLY,
+            )
         }
 
     else -> ALL_ACCEL_PREFERENCES
@@ -102,11 +110,7 @@ internal fun unavailableAccelerationReason(
     if (preference in allowedAccelerationPreferences(format, ggufGpuAvailable)) return null
     return when (format.uppercase()) {
         "GGUF" ->
-            if (preference == AccelerationPreference.PREFER_NPU) {
-                "Unavailable for GGUF - the Hexagon NPU backend is not built into llama.cpp here."
-            } else {
-                "Unavailable for GGUF - no Adreno OpenCL GPU found on this device (CPU only)."
-            }
+            "Unavailable for GGUF - no Adreno OpenCL GPU found on this device (CPU or Hexagon NPU)."
 
         else -> "Unavailable for this model format."
     }
@@ -124,9 +128,9 @@ internal fun ModelAccelerationCards(
         when (modelFormat.uppercase()) {
             "GGUF" ->
                 if (ggufGpuAvailable) {
-                    "GGUF runs on llama.cpp: CPU, or Adreno GPU via OpenCL (${LlamaGpuSupport.deviceLabel()}). Auto = CPU. No NPU."
+                    "GGUF runs on llama.cpp: CPU, Adreno GPU via OpenCL (${LlamaGpuSupport.deviceLabel()}), or Hexagon HMX. Auto = CPU."
                 } else {
-                    "GGUF runs on CPU via llama.cpp - only Auto and CPU Only are selectable"
+                    "GGUF runs on llama.cpp: CPU or Hexagon HMX. Auto = CPU. No Adreno OpenCL GPU on this device."
                 }
 
             else -> "Choose execution target or let BindX pick the fastest"

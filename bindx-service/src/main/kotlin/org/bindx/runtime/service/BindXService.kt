@@ -1284,6 +1284,15 @@ class BindXService : Service() {
     private fun activeStatusText(caller: TurnHeartbeat.CallingApp): String =
         if (caller.isPreload) "Loading model…" else "Preparing your answer…"
 
+    /** Rename dialog writes this prefs file. The shade uses that name instead of the catalog id. */
+    private fun notificationModelName(modelId: String): String {
+        val renamed = getSharedPreferences("ai_hub_model_display_names", Context.MODE_PRIVATE)
+            .getString("name_$modelId", null)
+            ?.trim()
+            .orEmpty()
+        return renamed.ifEmpty { modelId }
+    }
+
     /** Turn start (caller set) or finish (null), on the main thread. */
     private fun onTurnChanged(caller: TurnHeartbeat.CallingApp?) {
         if (caller != null) {
@@ -1318,7 +1327,8 @@ class BindXService : Service() {
             }
             val lifecycle = app.lifecycleManager
             val textId = if (lifecycle.isModelLoaded.get()) lifecycle.loadedModelId ?: "Model" else null
-            val label = app.workerResidency.keptReadyLabel(textId)
+            val textLabel = textId?.let { notificationModelName(it) }
+            val label = app.workerResidency.keptReadyLabel(textLabel)
             Log.i(TAG, "TEST_KEEP_WARM_NOTIFICATION app=${caller.packageName} model=$label")
             postInferenceNotification(caller, label, keptWarm = true)
         }

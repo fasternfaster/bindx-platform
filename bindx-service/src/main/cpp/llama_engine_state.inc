@@ -702,11 +702,19 @@ static void unload_locked() {
     g_thought_lo = -1;
     g_thought_hi = -1;
     if (g_active.ctx != nullptr) {
-        llama_free(g_active.ctx);
+        try {
+            llama_free(g_active.ctx);
+        } catch (const std::exception& e) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_free after GPU fault: %s", e.what());
+        }
         g_active.ctx = nullptr;
     }
     if (g_active.model != nullptr) {
-        llama_model_free(g_active.model);
+        try {
+            llama_model_free(g_active.model);
+        } catch (const std::exception& e) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_model_free after GPU fault: %s", e.what());
+        }
         g_active.model = nullptr;
     }
     g_active.vocab = nullptr;

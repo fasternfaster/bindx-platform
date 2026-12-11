@@ -72,8 +72,14 @@ fun RenameModelDialog(
             Button(
                 onClick = {
                     val nameToSave = newNameText.trim().ifBlank { model.modelId }
-                    val namePrefs = app.getSharedPreferences("ai_hub_model_display_names", Context.MODE_PRIVATE)
-                    namePrefs.edit().putString("name_${model.modelId}", nameToSave).apply()
+                    // The dialog and the shade read ai_hub_model_display_names. A folder rescan
+                    // rebuilds the catalog from bindx_model_display_names, so both must match.
+                    for (prefsName in listOf("ai_hub_model_display_names", "bindx_model_display_names")) {
+                        app.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+                            .edit()
+                            .putString("name_${model.modelId}", nameToSave)
+                            .apply()
+                    }
                     coroutineScope.launch(Dispatchers.IO) {
                         app.database.localModelDao().updateDisplayName(model.modelId, nameToSave)
                     }

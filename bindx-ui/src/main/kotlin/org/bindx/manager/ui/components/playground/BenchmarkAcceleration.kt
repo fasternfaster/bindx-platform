@@ -55,7 +55,7 @@ object BenchmarkAcceleration {
         if (task != BenchmarkTask.TEXT) return "Profiles apply to text models only"
         return when (model.format.uppercase()) {
             "LITERT" -> null
-            "GGUF" -> if (profile == Acceleration.NPU) "No NPU backend for GGUF" else null
+            "GGUF" -> null
             else -> "No profiles for ${model.format.ifBlank { "this format" }}"
         }
     }

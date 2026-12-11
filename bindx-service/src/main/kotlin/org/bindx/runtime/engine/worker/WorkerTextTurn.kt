@@ -300,10 +300,11 @@ internal class WorkerTextTurn(
             val active = engine.activeEngine
             val activeLlama = active as? LlamaEngine
             val activeLiteRt = active as? LiteRtLlmEngine
-            // Actual backend: LiteRT reports the cascade tier it landed on; llama.cpp uses OpenCL only for PREFER_GPU.
+            // Actual backend: LiteRT reports the cascade tier it landed on. llama.cpp PREFER_GPU
+            // is whichever device find_gpu_device() selected (OpenCL, or Vulkan when that prop is set).
             val actualBackend = when {
                 activeLiteRt != null -> activeLiteRt.getActiveBackendName()
-                activeLlama != null -> if (spec.acceleration == AccelerationPreference.PREFER_GPU.name) "Qualcomm Adreno GPU (OpenCL)" else "CPU"
+                activeLlama != null -> if (spec.acceleration == AccelerationPreference.PREFER_GPU.name) "Qualcomm Adreno GPU" else "CPU"
                 else -> ""
             }
             if (spec.requiredTier.isNotEmpty()) {
@@ -474,7 +475,7 @@ internal class WorkerTextTurn(
                 fail(pipe, events, BindXError.ERROR_BAD_REQUEST, "This model's chat template does not include tool calls.")
                 return
             }
-            val success = try {
+            var success = try {
                 try {
                     generateSession(
                         request,
@@ -500,6 +501,51 @@ internal class WorkerTextTurn(
                 activeLlama?.prefillBeat = null
                 activeLiteRt?.contextBeat = null
                 activeLiteRt?.prefillBeat = null
+            }
+            // Vulkan on this Adreno throws during decode (device lost or a shader that will not
+            // compile). That used to abort the worker. Catching it leaves the process up; reload
+            // once on the next GPU device, which is OpenCL after the fault flag is set.
+            if (!success && !generated && activeLlama?.vulkanGaveUp() == true && !isCancelled()) {
+                Log.e(tag, "VULKAN_FAULT reloading on the next GPU device")
+                residentUri = null
+                try {
+                    engine.unload()
+                } catch (e: Exception) {
+                    Log.w(tag, "unload after Vulkan fault: ${e.message}")
+                }
+                if (!load(engine, spec)) {
+                    val reason = engine.llamaEngine.lastLoadError?.let { " $it" }.orEmpty()
+                    fail(pipe, events, BindXError.ERROR_INTERNAL, "GPU faulted and the reload failed.$reason")
+                    return
+                }
+                residentUri = spec.modelUri
+                residentAccel = spec.acceleration
+                residentVisionAccel = spec.visionAcceleration
+                residentNCtx = spec.nCtx
+                residentWeightsEpoch = engine.llamaEngine.weightsEpoch
+                activeLlama.contextBeat = { count -> events.onContextTokens(count) }
+                activeLlama.prefillBeat = { tokens, ms -> events.onPrefill(tokens, ms) }
+                activeLlama.audioChunkBeat = { pcm, rate -> events.onAudioChunk(pcm, rate) }
+                success = try {
+                    generateSession(
+                        request,
+                        activeLiteRt,
+                        activeLlama,
+                        engine,
+                        prompt,
+                        system,
+                        spec,
+                        images,
+                        mediaKey,
+                        listener,
+                        audio,
+                        structured.messagesJson,
+                        structured.toolsJson,
+                    )
+                } finally {
+                    activeLlama.contextBeat = null
+                    activeLlama.prefillBeat = null
+                }
             }
             if (isCancelled()) {
                 if (SpeechInTurn.isTranscription(request.silent, audio.size)) {
