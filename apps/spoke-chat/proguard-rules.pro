@@ -22,3 +22,8 @@
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn java.lang.System$Logger**
 -dontwarn run.endive.annotations.**
+
+# EvalEx reads @InfixOperator, @PrefixOperator, @PostfixOperator, and @FunctionParameter
+# annotations via reflection when building ExpressionConfiguration.defaultConfiguration().
+-keepattributes *Annotation*
+-keep class com.ezylang.evalex.** { *; }

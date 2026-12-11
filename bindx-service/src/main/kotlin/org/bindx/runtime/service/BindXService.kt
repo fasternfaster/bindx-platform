@@ -256,7 +256,7 @@ class BindXService : Service() {
                                 ?: org.bindx.runtime.ui.models.ModelTuningPrefs.DEFAULT_N_CTX
                             else -> org.bindx.runtime.ui.models.ModelTuningPrefs.modelDefaultNCtx(m.contextWindow, hasSidecar = false)
                         }
-                        put("contextWindow", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx))
+                        put("contextWindow", if (isCloud) catalogCtx else org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx))
                         put("maxImageEdge", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveVisionMaxEdge(tuningPrefs, m.modelId))
                         put("visionMaxEdgeImportant", org.bindx.runtime.ui.models.ModelTuningPrefs.isVisionMaxEdgeImportant(tuningPrefs, m.modelId))
                         val isVisionCandidate = !isCloud && (
@@ -548,7 +548,8 @@ class BindXService : Service() {
                 app.syncIndexedModels().firstOrNull { it.modelId == modelId }
             } ?: return ""
             val isCloud = model.isCloud || model.fileUriString.startsWith("webapi://")
-            val supportsGrow = !isCloud && org.bindx.runtime.ui.models.usesLinearContextSlider(model.modality)
+            if (isCloud) return buildModelContextTuningJson(model)
+            val supportsGrow = org.bindx.runtime.ui.models.usesLinearContextSlider(model.modality)
             val clamped = org.bindx.runtime.ui.models.clampTypedContext(contextTokens)
             val tuningPrefs = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(this@BindXService)
             val editor = tuningPrefs.edit()
@@ -612,7 +613,7 @@ class BindXService : Service() {
                 } else {
                     org.bindx.runtime.ui.models.ModelTuningPrefs.modelDefaultNCtx(m.contextWindow, hasSidecar = false)
                 }
-                org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx)
+                if (isCloud) catalogCtx else org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx)
             }.assigned
         }
 
@@ -643,7 +644,7 @@ class BindXService : Service() {
                         } else {
                             org.bindx.runtime.ui.models.ModelTuningPrefs.modelDefaultNCtx(m.contextWindow, hasSidecar = false)
                         }
-                        org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx)
+                        if (isCloud) catalogCtx else org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx)
                     },
                 )
             }
@@ -737,7 +738,7 @@ class BindXService : Service() {
         val tuningPrefs = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(this)
         val isCloud = model.isCloud || model.fileUriString.startsWith("webapi://")
         val mod = model.modality.ifBlank { Modality.TEXT_LLM }
-        val supportsContextControl = org.bindx.runtime.ui.models.usesLinearContextSlider(mod)
+        val supportsContextControl = !isCloud && org.bindx.runtime.ui.models.usesLinearContextSlider(mod)
         val supportsGrow = !isCloud && supportsContextControl
         val catalogCtx = when {
             isCloud -> model.contextWindow.takeIf { it >= org.bindx.runtime.ui.models.TEXT_CONTEXT_TYPED_MIN }
@@ -748,7 +749,7 @@ class BindXService : Service() {
 
             else -> org.bindx.runtime.ui.models.ModelTuningPrefs.modelDefaultNCtx(model.contextWindow, hasSidecar = false)
         }
-        val savedContextTokens = org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, model.modelId, catalogCtx)
+        val savedContextTokens = if (isCloud) catalogCtx else org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, model.modelId, catalogCtx)
         val isResident = !isCloud && model.modelId == app.lifecycleManager.loadedModelId && app.lifecycleManager.isModelLoaded.get()
         val loadedContextTokens = if (isResident) app.lifecycleManager.loadedNCtx else 0
         val maxAnswerTokens = org.bindx.runtime.ui.models.ModelTuningPrefs.resolveMaxTokens(tuningPrefs, model.modelId, null).value

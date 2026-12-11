@@ -23,6 +23,25 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import org.bindx.runtime.common.ui.CommonLinearContextSlider
 
+/** Read-only context display for Web API models whose context window is server-controlled. */
+@Composable
+internal fun ReadOnlyContextRow(contextSize: Int) {
+    Column {
+        TuningKnobLabel(
+            title = "How much conversation to remember",
+            valueText = "$contextSize tokens",
+            help = "Server-controlled",
+            onValueClick = null,
+        )
+        Text(
+            "Server-controlled",
+            fontSize = 11.sp,
+            color = Color(0xFF9E9E9E),
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
 /** "How much conversation to remember" preset slider. */
 @Composable
 internal fun ModelContextKnob(

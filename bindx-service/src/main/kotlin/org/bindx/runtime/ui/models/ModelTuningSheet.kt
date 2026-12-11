@@ -900,17 +900,8 @@ fun ModelTuningSheet(
                                 onExpandedChange = { hardwareExpanded = it },
                             ) {
                                 if (isCloud) {
-                                    ModelContextKnob(
-                                        contextSize = contextSize,
-                                        onContextSizeChange = { contextSize = it },
-                                        contextSteps = contextSteps,
-                                        linear = linearContext,
-                                        recommendedContext = recommendedContext,
-                                        recommendedSource = "provider",
-                                        budgetWarning = null,
-                                        lmkdNote = null,
-                                        sliderMax = model.contextWindow.coerceIn(2048, cloudContextMax),
-                                        maxBound = cloudContextMax,
+                                    ReadOnlyContextRow(
+                                        contextSize = model.contextWindow.takeIf { it > 0 } ?: ModelTuningPrefs.DEFAULT_N_CTX,
                                     )
                                 } else if (!isTextToImage && !isTts) {
                                     val weightHeader = remember(model.fileUriString) {
@@ -1274,14 +1265,16 @@ fun ModelTuningSheet(
                     Button(
                         onClick = {
                             val editor = prefs.edit()
-                            val lmkd = ModelTuningPrefs.lmkdContext(prefs, model.modelId)
-                            ModelTuningPrefs.applyContextSave(
-                                editor,
-                                model.modelId,
-                                contextSize,
-                                previousLoaded = lmkd?.loaded ?: contextSize,
-                                flagSet = lmkd != null,
-                            )
+                            if (!isCloud) {
+                                val lmkd = ModelTuningPrefs.lmkdContext(prefs, model.modelId)
+                                ModelTuningPrefs.applyContextSave(
+                                    editor,
+                                    model.modelId,
+                                    contextSize,
+                                    previousLoaded = lmkd?.loaded ?: contextSize,
+                                    flagSet = lmkd != null,
+                                )
+                            }
                             if (!isCloud) {
                                 editor
                                     .putInt(ModelTuningPrefs.threadsKey(model.modelId), threadCount.toInt())

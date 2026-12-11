@@ -297,6 +297,15 @@ object ApiModelMetadataParser {
     }
 
     private fun resolveContextWindow(item: JSONObject, lowerId: String): Int {
+        // Loaded llama-server router runtime context takes precedence over trained n_ctx_train
+        val metaNCtx = item.optJSONObject("meta")?.optInt("n_ctx", 0) ?: 0
+        if (metaNCtx > 0) return metaNCtx
+
+        // Unloaded llama-server router configured ctx-size in status.args or status.preset
+        item.optJSONObject("status")?.let { status ->
+            extractStatusCtxSize(status)?.let { return it }
+        }
+
         // Explicit fields
         if (item.has("context_length")) {
             val len = item.optInt("context_length")
@@ -323,5 +332,41 @@ object ApiModelMetadataParser {
             lowerId.startsWith("qwen2.5") -> 32_768
             else -> 8_192 // Honest default
         }
+    }
+
+    private fun extractStatusCtxSize(status: JSONObject): Int? {
+        val args = status.optJSONArray("args")
+        if (args != null) {
+            for (i in 0 until args.length()) {
+                val arg = args.optString(i)
+                when {
+                    arg == "--ctx-size" || arg == "-c" -> {
+                        val next = args.optString(i + 1).trim().toIntOrNull()
+                        if (next != null && next > 0) return next
+                    }
+                    arg.startsWith("--ctx-size=") -> {
+                        val v = arg.substringAfter("--ctx-size=").trim().toIntOrNull()
+                        if (v != null && v > 0) return v
+                    }
+                    arg.startsWith("-c=") -> {
+                        val v = arg.substringAfter("-c=").trim().toIntOrNull()
+                        if (v != null && v > 0) return v
+                    }
+                }
+            }
+        }
+        val preset = status.optString("preset")
+        if (preset.isNotBlank()) {
+            for (line in preset.lineSequence()) {
+                val eq = line.indexOf('=')
+                if (eq <= 0) continue
+                val key = line.substring(0, eq).trim()
+                if (key.equals("ctx-size", ignoreCase = true)) {
+                    val v = line.substring(eq + 1).trim().toIntOrNull()
+                    if (v != null && v > 0) return v
+                }
+            }
+        }
+        return null
     }
 }

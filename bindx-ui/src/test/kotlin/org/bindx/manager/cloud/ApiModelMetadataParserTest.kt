@@ -232,4 +232,57 @@ class ApiModelMetadataParserTest {
         assertTrue(omni.supportedModalities.contains("STT?"))
         assertTrue(omni.supportedModalities.contains("TTS?"))
     }
+
+    @Test
+    fun llamaServerRouterContextPrefersRuntimeAndConfiguredCtxSizeOverTrainedContextLength() = runBlocking {
+        val json = """
+            {
+                "data": [
+                    {
+                        "id": "Qwen4-loaded",
+                        "context_length": 1048576,
+                        "status": {
+                            "value": "loaded",
+                            "args": ["llama-server.exe", "--ctx-size", "65536"]
+                        },
+                        "meta": {
+                            "n_ctx": 65536,
+                            "n_ctx_train": 1048576
+                        }
+                    },
+                    {
+                        "id": "Qwen4-unloaded-args",
+                        "context_length": 1048576,
+                        "status": {
+                            "value": "unloaded",
+                            "args": ["llama-server.exe", "--ctx-size", "65536"]
+                        }
+                    },
+                    {
+                        "id": "Qwen4-unloaded-preset",
+                        "context_length": 1048576,
+                        "status": {
+                            "value": "unloaded",
+                            "args": ["llama-server.exe"],
+                            "preset": "[Qwen4]\nctx-size = 65536\nparallel = 1\n"
+                        }
+                    },
+                    {
+                        "id": "qwen2.5-fallback",
+                        "context_length": 32768,
+                        "status": {
+                            "value": "unloaded",
+                            "args": ["llama-server.exe"]
+                        }
+                    }
+                ]
+            }
+        """.trimIndent()
+
+        val models = ApiModelMetadataParser.parseModelsResponse(json, "llama", ApiProtocol.OPENAI_CHAT)
+        assertEquals(65536, models.first { it.id == "Qwen4-loaded" }.contextWindow)
+        assertEquals(65536, models.first { it.id == "Qwen4-unloaded-args" }.contextWindow)
+        assertEquals(65536, models.first { it.id == "Qwen4-unloaded-preset" }.contextWindow)
+        assertEquals(32768, models.first { it.id == "qwen2.5-fallback" }.contextWindow)
+    }
 }

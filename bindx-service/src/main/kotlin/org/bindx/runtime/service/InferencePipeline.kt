@@ -290,7 +290,7 @@ class InferencePipeline(
                         } else {
                             org.bindx.runtime.ui.models.ModelTuningPrefs.modelDefaultNCtx(m.contextWindow, hasSidecar = false)
                         }
-                        org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx)
+                        if (isCloud) catalogCtx else org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx)
                     }
                 } else {
                     null

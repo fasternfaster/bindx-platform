@@ -140,7 +140,7 @@ class SpokeContextCapacityTest {
             modelId = cloudModel.id,
             displayName = "GPT-4o",
             isCloud = true,
-            supportsContextControl = true,
+            supportsContextControl = false,
             supportsGrow = false,
             savedContextTokens = 65536,
             loadedContextTokens = 0,
@@ -151,7 +151,7 @@ class SpokeContextCapacityTest {
             model = cloudModel,
             tuning = cloudTuning,
         )
-        assertTrue(cloudState.showAdjustControls)
+        assertFalse(cloudState.showAdjustControls)
         assertFalse(cloudState.showRamImpact)
         assertFalse(cloudState.showGrowToggle)
         assertTrue(cloudState.isCloud)

@@ -11,7 +11,7 @@ Spoke Chat (this app) is a private, on-device AI chat client connected to the lo
 
 ### Conversations, Branching, and Context Capacity
 - **Branching:** Edits and regenerations create sibling branches without deleting earlier turns; the inline `< N / M >` switcher moves between alternatives while preserving attachments.
-- **Context Capacity modal:** Tap the top-bar context gauge to view token usage, RAM footprint impact, and the context ceiling slider. Adjust controls start collapsed. On-device text/vision models support **Grow to ceiling**, loading a small 512-step window and reloading upward as the chat grows; Web API models edit only their truncation cap.
+- **Context Capacity modal:** Tap the top-bar context gauge to view token usage, RAM footprint impact, and the context ceiling slider. Adjust controls start collapsed. On-device text/vision models support **Grow to ceiling**, loading a small 512-step window and reloading upward as the chat grows; Web API model context is server-controlled.
 - **Context compaction:** Manual compress or **Auto-Compress Context** summarizes older turns into a collapsible **Context compressed** memory anchor using the configured compaction prompt. **Preserved steps** (0–32, default 0) keeps recent messages verbatim below the anchor while keeping the unanswered user turn.
 
 ### Rich Rendering, Vision, Image Generation, and Voice

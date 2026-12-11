@@ -126,7 +126,7 @@ fun buildContextCapacityDisplayState(
 ): ContextCapacityDisplayState {
     val isCloud = tuning?.isCloud ?: (model?.isCloud == true)
     val modality = tuning?.modality?.ifBlank { null } ?: model?.modality.orEmpty()
-    val supportsContextControl = tuning?.supportsContextControl ?: (model != null && usesLinearContextSlider(modality))
+    val supportsContextControl = !isCloud && (tuning?.supportsContextControl ?: (model != null && usesLinearContextSlider(modality)))
     val displayWindow = effectiveWindow.coerceAtLeast(1)
     val ceiling = (tuning?.savedContextTokens?.takeIf { it > 0 } ?: model?.contextWindow?.takeIf { it > 0 } ?: displayWindow)
     val loaded = if (isCloud) 0 else (tuning?.loadedContextTokens?.takeIf { it > 0 } ?: model?.loadedContextWindow ?: 0)
@@ -305,12 +305,6 @@ fun SpokeContextCapacityDialog(
                         color = Color(0xFF90CAF9),
                         fontSize = 12.sp,
                     )
-                } else if (state.isCloud && state.showAdjustControls) {
-                    Text(
-                        text = "Truncation cap: ${state.ceilingTokens} tokens",
-                        color = Color(0xFF90CAF9),
-                        fontSize = 12.sp,
-                    )
                 }
 
                 val statusDesc = when {
@@ -360,7 +354,33 @@ fun SpokeContextCapacityDialog(
                     }
                 }
 
-                if (state.showAdjustControls) {
+                if (state.isCloud && !state.showAdjustControls) {
+                    HorizontalDivider(color = Color(0xFF333333))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF1E1E1E),
+                        border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                        ) {
+                            Text(
+                                "Adjust context",
+                                color = Color(0xFF757575),
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                            )
+                            Text(
+                                "Server-controlled",
+                                color = Color(0xFF757575),
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                } else if (state.showAdjustControls) {
                     HorizontalDivider(color = Color(0xFF333333))
                     Surface(
                         shape = RoundedCornerShape(10.dp),
