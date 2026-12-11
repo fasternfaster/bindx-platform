@@ -137,6 +137,7 @@ class InferencePipeline(
                 executionMode = canonicalRequest.executionMode,
                 nextModelId = nextModelId,
                 nextIsWebApi = nextIsWebApi,
+                thisTurnCounted = false,
                 clearTtsWarm = { ttsWarm.modelId = null },
             )
         }

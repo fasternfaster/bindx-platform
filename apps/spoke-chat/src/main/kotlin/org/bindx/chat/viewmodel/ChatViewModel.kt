@@ -362,7 +362,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val modelPreload = ModelPreloadRunner(
         scope = { viewModelScope },
         client = { hubCoordinator.hubClient },
-        busy = { isGenerating || inferenceCoordinator.awaitingUser },
+        busy = {
+            isGenerating ||
+                inferenceCoordinator.awaitingUser ||
+                voiceCoordinator.ttsPlaybackState != TtsPlaybackState.IDLE ||
+                voiceCoordinator.isListening ||
+                voiceCoordinator.isTranscribingDictation
+        },
         onStatus = { code, detail ->
             hubParkingPhases = applyVoiceHubStatus(
                 hubParkingPhases,

@@ -38,10 +38,13 @@ internal fun shouldReleaseLocalWorker(
     residentModelId: String?,
     inflightModelId: String?,
     workerUp: Boolean,
+    otherTurnsActive: Boolean = false,
 ): Boolean {
+    if (otherTurnsActive) return false
     if (!workerUp || nextModelId.isBlank() || !isTextModality(modality)) return false
     if (executionMode != ExecutionMode.PRELOAD && !nextIsWebApi) return false
     val held = heldTextModelId(residentModelId, inflightModelId)
+    if (nextIsWebApi && held == null) return false
     return held == null || held != nextModelId
 }
 
@@ -74,6 +77,7 @@ internal suspend fun releaseLocalTextWorkerIfNeeded(
     executionMode: String,
     nextModelId: String,
     nextIsWebApi: Boolean,
+    thisTurnCounted: Boolean = false,
     clearTtsWarm: () -> Unit,
 ) {
     val state = try {
@@ -92,7 +96,13 @@ internal suspend fun releaseLocalTextWorkerIfNeeded(
     } catch (_: Exception) {
         null
     }
-    if (!shouldReleaseLocalWorker(modality, executionMode, nextModelId, nextIsWebApi, resident, inflight, workerHoldsPages(state))) {
+    val others = try {
+        val threshold = if (thisTurnCounted) 1 else 0
+        app.lifecycleManager.activeTurns() > threshold
+    } catch (_: Exception) {
+        false
+    }
+    if (!shouldReleaseLocalWorker(modality, executionMode, nextModelId, nextIsWebApi, resident, inflight, workerHoldsPages(state), others)) {
         return
     }
     releaseLocalTextWorker(app, clearTtsWarm, "before $modality $executionMode $nextModelId")

@@ -221,4 +221,58 @@ class LocalWorkerReleaseTest {
         assertEquals("other", heldTextModelId(null, "other"))
         assertEquals(null, heldTextModelId("  ", ""))
     }
+
+    @Test
+    fun activeTurnProtectsWorkerFromRelease() {
+        assertFalse(
+            shouldReleaseLocalWorker(
+                modality = Modality.TEXT_LLM,
+                executionMode = ExecutionMode.PRELOAD,
+                nextModelId = "web-lfm",
+                nextIsWebApi = true,
+                residentModelId = "gemma",
+                inflightModelId = null,
+                workerUp = true,
+                otherTurnsActive = true,
+            ),
+        )
+        assertFalse(
+            shouldReleaseLocalWorker(
+                modality = Modality.TEXT_LLM,
+                executionMode = ExecutionMode.PRELOAD,
+                nextModelId = "qwen",
+                nextIsWebApi = false,
+                residentModelId = "gemma",
+                inflightModelId = null,
+                workerUp = true,
+                otherTurnsActive = true,
+            ),
+        )
+    }
+
+    @Test
+    fun webApiCallDoesNotReleaseWorkerWhenNoTextModelIsMapped() {
+        assertFalse(
+            shouldReleaseLocalWorker(
+                modality = Modality.TEXT_LLM,
+                executionMode = ExecutionMode.PRELOAD,
+                nextModelId = "web-lfm",
+                nextIsWebApi = true,
+                residentModelId = null,
+                inflightModelId = null,
+                workerUp = true,
+            ),
+        )
+        assertFalse(
+            shouldReleaseLocalWorker(
+                modality = Modality.TEXT_LLM,
+                executionMode = ExecutionMode.INTERACTIVE,
+                nextModelId = "web-lfm",
+                nextIsWebApi = true,
+                residentModelId = null,
+                inflightModelId = null,
+                workerUp = true,
+            ),
+        )
+    }
 }

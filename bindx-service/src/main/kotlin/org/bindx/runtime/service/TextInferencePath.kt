@@ -108,6 +108,7 @@ internal class TextInferencePath(
                 executionMode = request.executionMode,
                 nextModelId = selectedModel!!.modelId,
                 nextIsWebApi = true,
+                thisTurnCounted = true,
                 clearTtsWarm = { ttsWarm.modelId = null },
             )
             executeWebApi(request, selectedModel, appInfo, callback, startTime, tokenWriteEnd)
