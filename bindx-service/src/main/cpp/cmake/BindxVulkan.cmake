@@ -22,7 +22,7 @@ FetchContent_MakeAvailable(bindx_spirv_headers)
 
 # ggml-vulkan calls find_package(SPIRV-Headers CONFIG REQUIRED). The target already exists from
 # the subdirectory above, so point the lookup at an empty package config.
-file(WRITE "${CMAKE_BINARY_DIR}/bindx_spirv_stub/SPIRV-Headers-config.cmake" "")
+file(WRITE "${CMAKE_BINARY_DIR}/bindx_spirv_stub/SPIRV-HeadersConfig.cmake" "")
 set(SPIRV-Headers_DIR "${CMAKE_BINARY_DIR}/bindx_spirv_stub" CACHE PATH "stub" FORCE)
 
 set(_bindx_host_tag "${ANDROID_HOST_TAG}")
@@ -31,7 +31,8 @@ if(NOT _bindx_host_tag)
 endif()
 set(_bindx_ndk_prebuilt "${CMAKE_ANDROID_NDK}/toolchains/llvm/prebuilt/${_bindx_host_tag}")
 set(Vulkan_INCLUDE_DIR "${bindx_vulkan_headers_SOURCE_DIR}/include" CACHE PATH "Vulkan headers" FORCE)
-set(Vulkan_LIBRARY "${_bindx_ndk_prebuilt}/sysroot/usr/lib/aarch64-linux-android/${ANDROID_PLATFORM_LEVEL}/libvulkan.so" CACHE FILEPATH "NDK libvulkan" FORCE)
+# The API 27 stub lacks the Vulkan 1.1 entry points ggml-vulkan links against; they exist on any device that runs this lane.
+set(Vulkan_LIBRARY "${_bindx_ndk_prebuilt}/sysroot/usr/lib/aarch64-linux-android/28/libvulkan.so" CACHE FILEPATH "NDK libvulkan" FORCE)
 find_program(BINDX_GLSLC glslc HINTS "${CMAKE_ANDROID_NDK}/shader-tools/${_bindx_host_tag}" NO_DEFAULT_PATH REQUIRED)
 set(Vulkan_GLSLC_EXECUTABLE "${BINDX_GLSLC}" CACHE FILEPATH "NDK glslc" FORCE)
 set(GGML_VULKAN ON CACHE BOOL "ggml Vulkan (Adreno)" FORCE)
