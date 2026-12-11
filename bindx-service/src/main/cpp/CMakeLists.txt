@@ -44,6 +44,9 @@ if(ANDROID_ABI STREQUAL "arm64-v8a")
     # driver compiler bugs). Hexagon is not built here (see the GGML_HEXAGON note above).
     include(cmake/BindxOpenCL.cmake)
     include(cmake/BindxHexagon.cmake)
+    if(BINDX_VULKAN)
+        include(cmake/BindxVulkan.cmake)
+    endif()
 endif()
 
 if(ANDROID_ABI STREQUAL "x86_64")

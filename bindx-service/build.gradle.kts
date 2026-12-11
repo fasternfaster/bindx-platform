@@ -77,6 +77,7 @@ android {
             cmake {
                 cppFlags += "-std=c++20"
                 arguments += "-DGGML_OPENMP=OFF"
+                if (providers.gradleProperty("bindx.vulkan").orNull == "true") arguments += "-DBINDX_VULKAN=ON"
                 arguments += "-DBINDX_ORT_JNI_DIR=${ortJniDir.get().asFile.invariantSeparatorsPath}"
                 arguments += "-DBINDX_ORT_HEADERS_DIR=${ortHeadersDir.get().asFile.invariantSeparatorsPath}"
                 arguments += "-DBINDX_JNILIBS_OUT=${bindxJniLibsOut.get().asFile.invariantSeparatorsPath}"

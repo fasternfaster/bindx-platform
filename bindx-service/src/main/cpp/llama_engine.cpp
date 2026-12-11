@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <unistd.h>
 #include <sys/auxv.h>
+#include <sys/system_properties.h>
 #include <android/log.h>
 #include <functional>
 #include <mutex>

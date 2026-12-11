@@ -58,14 +58,35 @@ static bool is_hexagon_device(ggml_backend_dev_t dev) {
     return name != nullptr && strncmp(name, "HTP", 3) == 0;
 }
 
+// Experimental MoE streaming lane (branch feature/qwen4-moe-streaming). Read from Android system
+// properties so `adb shell setprop` drives it with no app change; unset means the old behavior.
+//   debug.bindx.gpu_backend   = vulkan | opencl   which GPU device find_gpu_device() prefers
+//   debug.bindx.moe_cache_mib = N > 0             experts stay in host memory, N MiB device cache
+static std::string debug_prop(const char* name) {
+    char value[PROP_VALUE_MAX] = {0};
+    __system_property_get(name, value);
+    return value;
+}
+
+static int moe_cache_mib_prop() {
+    const std::string v = debug_prop("debug.bindx.moe_cache_mib");
+    return v.empty() ? 0 : std::max(0, atoi(v.c_str()));
+}
+
 static ggml_backend_dev_t find_gpu_device() {
+    const std::string want = debug_prop("debug.bindx.gpu_backend");
+    ggml_backend_dev_t first = nullptr;
     for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
         ggml_backend_dev_t dev = ggml_backend_dev_get(i);
         if (ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_GPU && !is_hexagon_device(dev)) {
-            return dev;
+            if (want.empty()) return dev;
+            std::string name = ggml_backend_dev_name(dev);
+            for (auto& ch : name) ch = static_cast<char>(tolower(ch));
+            if (name.find(want) != std::string::npos) return dev;
+            if (first == nullptr) first = dev;
         }
     }
-    return nullptr;
+    return first;
 }
 
 static ggml_backend_dev_t find_npu_device() {
@@ -251,6 +272,20 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
     mparams.devices = devices;
     mparams.n_gpu_layers = accel_dev != nullptr ? -1 : 0; // -1 = every layer
+    // MoE streaming: routed experts and the Engram table stay host-side (mmap, lazy rows); the
+    // MoE cache holds the hot experts on the GPU. Needs a GPU device, else it stays off.
+    const int moe_cache_mib = accel_dev != nullptr && use_npu != JNI_TRUE ? moe_cache_mib_prop() : 0;
+    static const llama_model_tensor_buft_override moe_overrides[] = {
+        { "\\.ffn_(up|down|gate|gate_up)_(ch|)exps", ggml_backend_cpu_buffer_type() },
+        { "per_layer_token_embd", ggml_backend_cpu_buffer_type() },
+        { nullptr, nullptr },
+    };
+    if (moe_cache_mib > 0) {
+        mparams.tensor_buft_overrides = moe_overrides;
+        mparams.lazy_mode = LLAMA_LAZY_MODE_ON;
+        __android_log_print(ANDROID_LOG_INFO, TAG, "MOE_STREAM on: cache=%d MiB, experts+per_layer_token_embd host mmap, lazy=on",
+                            moe_cache_mib);
+    }
     if (accel_dev != nullptr) {
         __android_log_print(ANDROID_LOG_INFO, TAG, "%s requested device=%s (%s) n_gpu_layers=all",
                             use_npu == JNI_TRUE ? "NPU_OFFLOAD" : "GPU_OFFLOAD",
@@ -327,6 +362,16 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     cparams.n_batch = batch;
     cparams.n_threads = threads;
     cparams.n_threads_batch = threads;
+    if (moe_cache_mib > 0) {
+        cparams.moe_cache_size = static_cast<size_t>(moe_cache_mib) * 1024 * 1024;
+        cparams.moe_cache_cpu_share = 0.0f; // misses upload; a CPU share would fault experts through the page cache
+        cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
+        cparams.type_k = GGML_TYPE_Q8_0;
+        cparams.type_v = GGML_TYPE_Q8_0;
+        batch = std::min(batch, 256);
+        cparams.n_batch = batch;
+        cparams.n_ubatch = batch;
+    }
     __android_log_print(ANDROID_LOG_INFO, TAG, "Context params: n_ctx=%d n_threads=%d n_batch=%d",
                         ctx_size, threads, batch);
 
