@@ -82,10 +82,26 @@ fun MessageNode.beginBubbleLoad(nowMs: Long) {
 }
 
 /** Updates the concrete engine phase label on the empty generating bubble (`SPOKE-02.11`). */
-fun MessageNode.updateBubbleStatus(statusCode: Int): Boolean {
-    if (statusCode == org.bindx.core.InferenceStatus.WORKER_ALIVE) return false
-    val next = TurnPhases.phaseStatusLabel(statusCode)
+fun MessageNode.updateBubbleStatus(statusCode: Int, promptRead: String? = null): Boolean {
+    if (statusCode == org.bindx.core.InferenceStatus.WORKER_ALIVE) {
+        return applyCloudPromptRead(promptRead)
+    }
+    val next = TurnPhases.phaseStatusLabel(statusCode, isCloudTurn, promptRead)
     if (bubbleStatusLabel == next) return false
+    bubbleStatusLabel = next
+    return true
+}
+
+/**
+ * A prompt-read count arrives on the liveness beat. That beat must not change phase.
+ * It only fills in `processed/total` while the bubble is still reading the prompt.
+ */
+private fun MessageNode.applyCloudPromptRead(promptRead: String?): Boolean {
+    if (!isCloudTurn || promptRead.isNullOrBlank()) return false
+    val label = bubbleStatusLabel ?: return false
+    if (!label.startsWith(TurnPhases.READING_PROMPT)) return false
+    val next = TurnPhases.readingPromptLabel(promptRead)
+    if (next == TurnPhases.READING_PROMPT || label == next) return false
     bubbleStatusLabel = next
     return true
 }

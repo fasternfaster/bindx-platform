@@ -33,4 +33,20 @@ class MessageNodeBubbleStatusTest {
         node.beginBubbleLoad(1_000L)
         assertNull(node.bubbleStatusLabel)
     }
+
+    @Test
+    fun aWebApiTurnSaysItIsReadingThePrompt() {
+        val node = MessageNode(sender = "AI", text = "", isCloudTurn = true)
+        assertTrue(node.updateBubbleStatus(InferenceStatus.WARMING_UP))
+        assertEquals("Reading prompt...", node.bubbleStatusLabel)
+        assertFalse(node.updateBubbleStatus(InferenceStatus.WORKER_ALIVE))
+        assertEquals("Reading prompt...", node.bubbleStatusLabel)
+        assertTrue(node.updateBubbleStatus(InferenceStatus.WORKER_ALIVE, "120/480"))
+        assertEquals("Reading prompt... 120/480", node.bubbleStatusLabel)
+        assertFalse(node.updateBubbleStatus(InferenceStatus.WORKER_ALIVE, "120/480"))
+        assertTrue(node.updateBubbleStatus(InferenceStatus.GENERATING))
+        assertNull(node.bubbleStatusLabel)
+        assertFalse(node.updateBubbleStatus(InferenceStatus.WORKER_ALIVE, "200/480"))
+        assertNull(node.bubbleStatusLabel)
+    }
 }

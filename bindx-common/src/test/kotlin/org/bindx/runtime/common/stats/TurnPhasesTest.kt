@@ -88,6 +88,11 @@ class TurnPhasesTest {
         assertEquals("Loading model weights...", TurnPhases.phaseStatusLabel(InferenceStatus.LOADING_WEIGHTS))
         assertEquals("Compiling shaders...", TurnPhases.phaseStatusLabel(InferenceStatus.COMPILING_SHADERS))
         assertEquals("Warming up engine...", TurnPhases.phaseStatusLabel(InferenceStatus.WARMING_UP))
+        assertEquals("Reading prompt...", TurnPhases.phaseStatusLabel(InferenceStatus.WARMING_UP, cloudTurn = true))
+        assertEquals(
+            "Reading prompt... 120/480",
+            TurnPhases.phaseStatusLabel(InferenceStatus.WARMING_UP, cloudTurn = true, promptRead = "120/480"),
+        )
         assertNull(TurnPhases.phaseStatusLabel(InferenceStatus.GENERATING))
         assertNull(TurnPhases.phaseStatusLabel(InferenceStatus.IDLE))
         assertNull(TurnPhases.phaseStatusLabel(InferenceStatus.WORKER_ALIVE))

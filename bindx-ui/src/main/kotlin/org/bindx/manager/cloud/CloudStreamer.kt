@@ -32,6 +32,27 @@ data class AudioPayload(
     val base64Data: String,
 )
 
+/**
+ * llama.cpp reports prompt-read progress only when the request asks for it.
+ * Official OpenAI rejects that field. Ask when this endpoint is already known to be llama.cpp,
+ * or when it is a machine on the local network.
+ */
+internal fun wantsPromptProgress(protocol: ApiProtocol, baseUrl: String, chatTemplate: String?): Boolean {
+    if (protocol != ApiProtocol.OPENAI_CHAT) return false
+    if (!chatTemplate.isNullOrBlank()) return true
+    val host = runCatching { java.net.URI(baseUrl).host }.getOrNull()?.lowercase(Locale.US) ?: return false
+    if (host == "localhost" || host == "127.0.0.1" || host == "::1") return true
+    if (host.endsWith(".local") || host.endsWith(".ts.net")) return true
+    val parts = host.split('.')
+    if (parts.size != 4) return false
+    val nums = parts.map { it.toIntOrNull() ?: return false }
+    if (nums[0] == 10) return true
+    if (nums[0] == 192 && nums[1] == 168) return true
+    if (nums[0] == 172 && nums[1] in 16..31) return true
+    // Tailscale and other CGNAT addresses.
+    return nums[0] == 100 && nums[1] in 64..127
+}
+
 class CloudStreamer(
     private val client: OkHttpClient,
     private val vault: KeyStoreVault,
@@ -96,6 +117,7 @@ class CloudStreamer(
         maxThoughtTokens: Int? = null,
         messagesJson: String? = null,
         toolsJson: String? = null,
+        returnPromptProgress: Boolean = false,
         onCallCreated: (Call) -> Unit = {},
         onCallFinished: () -> Unit = {},
         onTimeoutOrFailure: (() -> Unit)? = null,
@@ -177,6 +199,7 @@ class CloudStreamer(
             maxThoughtTokens = maxThoughtTokens,
             messagesJson = messagesJson,
             toolsJson = toolsJson,
+            returnPromptProgress = returnPromptProgress,
         )
 
         val reqBuilder = Request.Builder()
@@ -356,6 +379,23 @@ class CloudStreamer(
                                         }
 
                                         val delta = parseSseData(protocol, data)
+                                        val read = delta.promptRead
+                                        if (read != null && !firstTokenEmitted) {
+                                            val readDetail = InferenceStatusDetail.encode(
+                                                modality = modality.ifBlank { "TEXT_LLM" },
+                                                modelId = modelId,
+                                                read = "${read.processed}/${read.total}",
+                                            )
+                                            try {
+                                                // Code 5, not another warmup. Codes 0–4 are once
+                                                // per turn, and Spoke's silence window counts a beat.
+                                                callback.onStatusUpdate(
+                                                    InferenceStatus.WORKER_ALIVE,
+                                                    readDetail,
+                                                    (System.currentTimeMillis() - startTime).coerceAtLeast(0L),
+                                                )
+                                            } catch (_: Exception) {}
+                                        }
                                         if (delta.promptTokens > 0) promptTokens = delta.promptTokens
                                         if (delta.completionTokens > 0) totalTokens = delta.completionTokens
                                         if (delta.timings != null) serverTimings = delta.timings
@@ -975,6 +1015,7 @@ class CloudStreamer(
         maxThoughtTokens: Int? = null,
         messagesJson: String? = null,
         toolsJson: String? = null,
+        returnPromptProgress: Boolean = false,
     ): JSONObject {
         val isTts = modality.equals("TTS", ignoreCase = true) || modality.equals("TEXT_TO_SPEECH", ignoreCase = true)
         if (protocol == ApiProtocol.OPENAI_CHAT && isTts) {
@@ -995,6 +1036,7 @@ class CloudStreamer(
                 put("model", modelId)
                 put("stream", true)
                 put("stream_options", JSONObject().apply { put("include_usage", true) })
+                if (returnPromptProgress) put("return_progress", true)
                 val resolvedMessages = WebApiTools.messagesBody(messagesJson, prompt)
                 val messages = if (resolvedMessages != null) {
                     val array = JSONArray(resolvedMessages)
@@ -1413,7 +1455,23 @@ class CloudStreamer(
         val toolFragments: List<ToolFragment> = emptyList(),
         /** llama.cpp read and generation timings, when this event carried them. */
         val timings: WebApiTimings.Sample? = null,
+        /** llama.cpp prompt-read progress, when this event carried it. */
+        val promptRead: PromptRead? = null,
     )
+
+    /** Tokens evaluated so far over the prompt, from llama.cpp `prompt_progress`. */
+    internal data class PromptRead(val processed: Int, val total: Int, val timeMs: Long)
+
+    private fun promptReadOf(json: JSONObject): PromptRead? {
+        val progress = json.optJSONObject("prompt_progress") ?: return null
+        val total = progress.optInt("total", 0)
+        if (total <= 0) return null
+        return PromptRead(
+            processed = progress.optInt("processed", 0).coerceAtLeast(0),
+            total = total,
+            timeMs = progress.optLong("time_ms", 0L).coerceAtLeast(0L),
+        )
+    }
 
     internal fun parseSseData(protocol: ApiProtocol, data: String): ParsedTokenDelta = try {
         val json = JSONObject(data)
@@ -1457,6 +1515,7 @@ class CloudStreamer(
                     reasoning = reasoning,
                     contextTokens = contextTokens,
                     timings = WebApiTimings.sample(json),
+                    promptRead = promptReadOf(json),
                 )
             }
 

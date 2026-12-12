@@ -1731,6 +1731,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun applyDictationPartial(partial: String) {
         val anchor = dictationAnchor ?: return
         val inserted = anchor.apply(partial) ?: return
+        dictationAnchor = anchor.advanced(partial, inserted)
         composerField = TextFieldValue(inserted.text, selection = TextRange(inserted.cursor))
     }
 
@@ -1772,14 +1773,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun updateComposerField(value: TextFieldValue) {
         composerField = value
         pendingQuotes = org.bindx.chat.data.InlineQuoteCodec.reconcileQuotes(value.text, pendingQuotes)
-        // If the user places the cursor or edits text during dictation, update anchor
-        if (isDictating && dictationAnchor != null) {
+        // A keystroke during dictation must not treat the live transcript as text the user typed.
+        // Characters outside that span stay put. The next partial still replaces only the spoken words.
+        val anchor = dictationAnchor
+        if ((isDictating || isTranscribingDictation) && anchor != null) {
             dictationBaseField = value
-            dictationAnchor = DictationComposer.createAnchor(
-                value.text,
-                value.selection.start,
-                value.selection.end,
-            )
+            dictationAnchor = anchor.afterUserEdit(value.text, value.selection.start, value.selection.end)
         }
     }
 

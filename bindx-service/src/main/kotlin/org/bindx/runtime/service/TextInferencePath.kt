@@ -365,281 +365,288 @@ internal class TextInferencePath(
         callback.status?.onWarmup(modality, modelId)
             ?: callback.onStatusUpdate(InferenceStatus.WARMING_UP, statusDetail, 0L)
 
-        val bridge = cloudBridge ?: app.cloudGatewayBridge
-        var receivedFirstToken = false
-        var promptTokens = (request.prompt.length / 4).coerceAtLeast(1)
-        var streamedTokens = 0
-        var completionTokensFromStats = 0
-        var contextTokens = 0
-        var ttftMs = 0L
-        var finishReason = "STOP"
-        val responseBuilder = StringBuilder()
-        val bridgeCompletionSlot = CompletableDeferred<InferenceStats?>()
-
-        val bridgeCallback = object : IInferenceCallback.Stub() {
-            override fun onRoutingDecided(r: String?) {}
-
-            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {
-                val detail = detailMessage ?: statusDetail
-                callback.status?.forward(statusCode, detail, elapsedMillis)
-                    ?: callback.onStatusUpdate(statusCode, detail, elapsedMillis)
-            }
-
-            override fun onPrefill(prefillPromptTokens: Int, prefillElapsedMs: Long) {
-                if (prefillPromptTokens > 0) promptTokens = prefillPromptTokens
-                ttftMs = prefillElapsedMs
-                callback.onPrefill(promptTokens, prefillElapsedMs)
-            }
-
-            override fun onComplete(stats: InferenceStats) {
-                finishReason = stats.finishReason
-                if (stats.promptTokens > 0) promptTokens = stats.promptTokens
-                if (stats.completionTokens > 0) completionTokensFromStats = stats.completionTokens
-                if (stats.contextTokens > 0) contextTokens = stats.contextTokens
-                if (stats.ttftMs > 0L) ttftMs = stats.ttftMs
-                bridgeCompletionSlot.complete(stats)
-            }
-
-            override fun onError(errorCode: Int, errorMessage: String?) {
-                bridgeCompletionSlot.complete(null)
-                callback.onError(errorCode, errorMessage ?: "Cloud inference error")
-                app.appScope.launch(Dispatchers.IO) {
-                    app.invalidateModelIndex()
-                    app.syncIndexedModels(force = true)
-                }
-            }
-
-            override fun onConsentRequired(consentIntent: android.content.Intent) {}
-            override fun onParamsAcknowledged(ack: InferenceAck?) {}
-            override fun onDiffusionProgress(progress: DiffusionProgress?) {}
-            override fun onDiffusionPreview(preview: DiffusionPreview?) {}
-            override fun onImageGenerated(image: GeneratedImage?) {}
-            override fun onContextTokens(count: Int) {
-                if (count > 0) contextTokens = count
-                callback.onContextTokens(count)
-            }
-            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {
-                callback.onAudioChunk(pcm, sampleRate)
-            }
-
-            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
-        }
-
-        val readPipe = try {
-            bridge.streamInference(webApiRequest, bridgeCallback)
-        } catch (e: Exception) {
-            Log.e(tag, "Failed to streamInference across cloud bridge: ${e.message}", e)
-            null
-        }
-
-        if (readPipe == null) {
-            callback.onError(BindXError.ERROR_INTERNAL, "Cloud gateway service unavailable.")
-            app.appScope.launch(Dispatchers.IO) {
-                if (app.applyCloudFetchResult(bridge.fetchCloudModelsResult())) {
-                    app.invalidateModelIndex()
-                    app.notifySpokesCloudModelsChanged()
-                }
-            }
-            org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
-            org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
-            return
-        }
-
-        var attachmentUris: List<String> = emptyList()
+        // Prompt eval can sit with no token for longer than Spoke's 35s silence window.
+        // Code 5 is the beat that window already treats as alive, including while this call is open.
+        val alive = waitAlivePulse(callback, request, selectedModel, startTime)
         try {
-            if (request.writesInspectorRow() && request.frameMemories.isNotEmpty()) {
-                try {
-                    attachmentUris = org.bindx.runtime.privacy.AuditRetention.persistAttachedFrames(context, request.requestId, request.frameMemories)
-                } catch (e: Exception) {
-                    Log.w(tag, "Failed to persist attached frames for Web API audit: ${e.message}")
+            val bridge = cloudBridge ?: app.cloudGatewayBridge
+            var receivedFirstToken = false
+            var promptTokens = (request.prompt.length / 4).coerceAtLeast(1)
+            var streamedTokens = 0
+            var completionTokensFromStats = 0
+            var contextTokens = 0
+            var ttftMs = 0L
+            var finishReason = "STOP"
+            val responseBuilder = StringBuilder()
+            val bridgeCompletionSlot = CompletableDeferred<InferenceStats?>()
+
+            val bridgeCallback = object : IInferenceCallback.Stub() {
+                override fun onRoutingDecided(r: String?) {}
+
+                override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {
+                    val detail = detailMessage ?: statusDetail
+                    callback.status?.forward(statusCode, detail, elapsedMillis)
+                        ?: callback.onStatusUpdate(statusCode, detail, elapsedMillis)
                 }
+
+                override fun onPrefill(prefillPromptTokens: Int, prefillElapsedMs: Long) {
+                    if (prefillPromptTokens > 0) promptTokens = prefillPromptTokens
+                    ttftMs = prefillElapsedMs
+                    callback.onPrefill(promptTokens, prefillElapsedMs)
+                }
+
+                override fun onComplete(stats: InferenceStats) {
+                    finishReason = stats.finishReason
+                    if (stats.promptTokens > 0) promptTokens = stats.promptTokens
+                    if (stats.completionTokens > 0) completionTokensFromStats = stats.completionTokens
+                    if (stats.contextTokens > 0) contextTokens = stats.contextTokens
+                    if (stats.ttftMs > 0L) ttftMs = stats.ttftMs
+                    bridgeCompletionSlot.complete(stats)
+                }
+
+                override fun onError(errorCode: Int, errorMessage: String?) {
+                    bridgeCompletionSlot.complete(null)
+                    callback.onError(errorCode, errorMessage ?: "Cloud inference error")
+                    app.appScope.launch(Dispatchers.IO) {
+                        app.invalidateModelIndex()
+                        app.syncIndexedModels(force = true)
+                    }
+                }
+
+                override fun onConsentRequired(consentIntent: android.content.Intent) {}
+                override fun onParamsAcknowledged(ack: InferenceAck?) {}
+                override fun onDiffusionProgress(progress: DiffusionProgress?) {}
+                override fun onDiffusionPreview(preview: DiffusionPreview?) {}
+                override fun onImageGenerated(image: GeneratedImage?) {}
+                override fun onContextTokens(count: Int) {
+                    if (count > 0) contextTokens = count
+                    callback.onContextTokens(count)
+                }
+                override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {
+                    callback.onAudioChunk(pcm, sampleRate)
+                }
+
+                override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
             }
-            withContext(Dispatchers.IO) {
-                val input = TokenPipeHelper.openInputStream(readPipe)
-                val bis = if (input is java.io.BufferedInputStream) input else java.io.BufferedInputStream(input)
-                bis.mark(5)
-                val b0 = bis.read()
-                var isFramed = false
-                if (b0 != -1) {
-                    val b1 = bis.read()
-                    bis.read()
-                    bis.read()
-                    val tag = bis.read()
-                    bis.reset()
-                    if (b0 == 0 && b1 == 0 && tag in 1..4) {
-                        isFramed = true
+
+            val readPipe = try {
+                bridge.streamInference(webApiRequest, bridgeCallback)
+            } catch (e: Exception) {
+                Log.e(tag, "Failed to streamInference across cloud bridge: ${e.message}", e)
+                null
+            }
+
+            if (readPipe == null) {
+                callback.onError(BindXError.ERROR_INTERNAL, "Cloud gateway service unavailable.")
+                app.appScope.launch(Dispatchers.IO) {
+                    if (app.applyCloudFetchResult(bridge.fetchCloudModelsResult())) {
+                        app.invalidateModelIndex()
+                        app.notifySpokesCloudModelsChanged()
                     }
                 }
+                org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+                org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
+                return
+            }
 
-                if (isFramed) {
-                    while (isActive) {
-                        val frame = try {
-                            TokenPipeHelper.readNextFrame(bis)
-                        } catch (_: Exception) {
-                            break
-                        } ?: break
+            var attachmentUris: List<String> = emptyList()
+            try {
+                if (request.writesInspectorRow() && request.frameMemories.isNotEmpty()) {
+                    try {
+                        attachmentUris = org.bindx.runtime.privacy.AuditRetention.persistAttachedFrames(context, request.requestId, request.frameMemories)
+                    } catch (e: Exception) {
+                        Log.w(tag, "Failed to persist attached frames for Web API audit: ${e.message}")
+                    }
+                }
+                withContext(Dispatchers.IO) {
+                    val input = TokenPipeHelper.openInputStream(readPipe)
+                    val bis = if (input is java.io.BufferedInputStream) input else java.io.BufferedInputStream(input)
+                    bis.mark(5)
+                    val b0 = bis.read()
+                    var isFramed = false
+                    if (b0 != -1) {
+                        val b1 = bis.read()
+                        bis.read()
+                        bis.read()
+                        val tag = bis.read()
+                        bis.reset()
+                        if (b0 == 0 && b1 == 0 && tag in 1..4) {
+                            isFramed = true
+                        }
+                    }
 
-                        when (frame) {
-                            is TokenFrame.Chunk -> {
-                                if (!receivedFirstToken) {
-                                    receivedFirstToken = true
-                                    if (ttftMs == 0L) {
-                                        ttftMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
+                    if (isFramed) {
+                        while (isActive) {
+                            val frame = try {
+                                TokenPipeHelper.readNextFrame(bis)
+                            } catch (_: Exception) {
+                                break
+                            } ?: break
+
+                            when (frame) {
+                                is TokenFrame.Chunk -> {
+                                    if (!receivedFirstToken) {
+                                        receivedFirstToken = true
+                                        if (ttftMs == 0L) {
+                                            ttftMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
+                                        }
+                                        callback.onPrefill(promptTokens, ttftMs)
+                                        callback.status?.onFirstOutput(modality, modelId)
+                                            ?: callback.onStatusUpdate(
+                                                InferenceStatus.GENERATING,
+                                                statusDetail,
+                                                ttftMs,
+                                            )
                                     }
-                                    callback.onPrefill(promptTokens, ttftMs)
-                                    callback.status?.onFirstOutput(modality, modelId)
-                                        ?: callback.onStatusUpdate(
-                                            InferenceStatus.GENERATING,
-                                            statusDetail,
-                                            ttftMs,
-                                        )
+                                    streamedTokens++
+                                    responseBuilder.append(frame.text)
+                                    callback.onToken(frame.text)
                                 }
-                                streamedTokens++
-                                responseBuilder.append(frame.text)
-                                callback.onToken(frame.text)
-                            }
 
-                            is TokenFrame.Complete -> {
-                                if (frame.promptTokens > 0) promptTokens = frame.promptTokens
-                                if (frame.completionTokens > 0) completionTokensFromStats = frame.completionTokens
-                                finishReason = frame.finishReason
-                            }
+                                is TokenFrame.Complete -> {
+                                    if (frame.promptTokens > 0) promptTokens = frame.promptTokens
+                                    if (frame.completionTokens > 0) completionTokensFromStats = frame.completionTokens
+                                    finishReason = frame.finishReason
+                                }
 
-                            is TokenFrame.Error -> {
-                                callback.onError(frame.errorCode, frame.errorMessage)
-                                return@withContext
-                            }
+                                is TokenFrame.Error -> {
+                                    callback.onError(frame.errorCode, frame.errorMessage)
+                                    return@withContext
+                                }
 
-                            is TokenFrame.Flush -> {}
+                                is TokenFrame.Flush -> {}
+                            }
+                        }
+                    } else {
+                        val reader = java.io.InputStreamReader(bis, Charsets.UTF_8)
+                        val buf = CharArray(4096)
+                        while (isActive) {
+                            val read = reader.read(buf)
+                            if (read == -1) break
+                            val text = String(buf, 0, read)
+                            if (!receivedFirstToken) {
+                                receivedFirstToken = true
+                                if (ttftMs == 0L) {
+                                    ttftMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
+                                }
+                                callback.onPrefill(promptTokens, ttftMs)
+                                callback.status?.onFirstOutput(modality, modelId)
+                                    ?: callback.onStatusUpdate(
+                                        InferenceStatus.GENERATING,
+                                        statusDetail,
+                                        ttftMs,
+                                    )
+                            }
+                            streamedTokens++
+                            responseBuilder.append(text)
+                            callback.onToken(text)
                         }
                     }
-                } else {
-                    val reader = java.io.InputStreamReader(bis, Charsets.UTF_8)
-                    val buf = CharArray(4096)
-                    while (isActive) {
-                        val read = reader.read(buf)
-                        if (read == -1) break
-                        val text = String(buf, 0, read)
-                        if (!receivedFirstToken) {
-                            receivedFirstToken = true
-                            if (ttftMs == 0L) {
-                                ttftMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
-                            }
-                            callback.onPrefill(promptTokens, ttftMs)
-                            callback.status?.onFirstOutput(modality, modelId)
-                                ?: callback.onStatusUpdate(
-                                    InferenceStatus.GENERATING,
-                                    statusDetail,
-                                    ttftMs,
-                                )
-                        }
-                        streamedTokens++
-                        responseBuilder.append(text)
-                        callback.onToken(text)
-                    }
+                }
+            } finally {
+                TokenPipeHelper.closePipe(readPipe)
+                org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+                org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
+            }
+
+            val bridgeStats = try {
+                kotlinx.coroutines.withTimeoutOrNull(2000) {
+                    bridgeCompletionSlot.await()
+                }
+            } catch (_: Exception) {
+                null
+            }
+
+            val totalTokens = if (completionTokensFromStats > 0) completionTokensFromStats else streamedTokens
+            val durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
+            val reported = webApiReportedTurn(
+                bridge = bridgeStats,
+                promptTokens = promptTokens,
+                completionTokens = totalTokens,
+                daemonDurationMs = durationMs,
+                daemonTtftMs = ttftMs,
+            )
+            val generationMs = reported.generationMs
+            val reportedContext = bridgeStats?.contextTokens?.takeIf { it > 0 } ?: contextTokens
+            val toolCallsJson = bridgeStats?.toolCallsJson.orEmpty()
+            val reportedFinish = if (toolCallsJson.isNotBlank()) {
+                org.bindx.runtime.engine.EngineTurnCounts.FINISH_TOOL_CALL
+            } else {
+                finishReason
+            }
+            Log.i(
+                tag,
+                "CONTEXT_TURN_DAEMON source=webapi contextTokens=$reportedContext nCtx=$nCtx " +
+                    "promptTokens=${reported.promptTokens} completionTokens=${reported.completionTokens} " +
+                    "prefillMs=${reported.prefillMs} generationMs=$generationMs loadMs=${reported.loadMs} " +
+                    "apiTimings=${reported.apiTimings} modality=$modality model=$modelId " +
+                    "requestId=${request.requestId}",
+            )
+            callback.status?.onTerminal()
+            callback.onComplete(
+                finishReason = reportedFinish,
+                promptTokens = reported.promptTokens,
+                completionTokens = reported.completionTokens,
+                durationMs = durationMs,
+                loadMs = reported.loadMs,
+                ttftMs = ttftMs,
+                prefillMs = reported.prefillMs,
+                generationMs = generationMs,
+                contextTokens = reportedContext,
+                toolCallsJson = toolCallsJson,
+                apiTimings = reported.apiTimings,
+                loadedContextTokens = nCtx,
+                contextGrew = false,
+            )
+
+            // Hub Room audit logging parity (SEC-04.9, SEC-04.10)
+            if (request.writesInspectorRow()) {
+                try {
+                    val finalPrompt = org.bindx.runtime.privacy.AuditRetention.promptWithAttachments(request.prompt, attachmentUris)
+                    val canonicalSessionId = CanonicalSessionId.canonicalize(
+                        callingUid = android.os.Binder.getCallingUid(),
+                        packageName = appInfo.packageName,
+                        clientSessionId = request.sessionId,
+                    )
+                    val appliedParams = ModelPerfLog.appliedParamsJson(
+                        loadDurationMs = reported.loadMs,
+                        ttftMs = ttftMs,
+                        genDurationMs = generationMs,
+                        coldLoad = false,
+                        finishReason = finishReason,
+                        thoughtTier = effectiveThoughtTier,
+                        thoughtBudget = maxThoughtTokens,
+                        thoughtAppOverride = isThoughtAppOverride,
+                        apiTimings = reported.apiTimings,
+                    )
+                    val auditLog = InferenceAuditLog(
+                        requestId = request.requestId,
+                        sessionId = canonicalSessionId,
+                        packageName = appInfo.packageName,
+                        appName = appInfo.appName,
+                        modality = modality,
+                        promptText = finalPrompt,
+                        responseText = responseBuilder.toString(),
+                        systemPrompt = effectiveReq.systemPrompt,
+                        promptTokens = reported.promptTokens,
+                        completionTokens = reported.completionTokens,
+                        routeUsed = route,
+                        durationMs = reported.auditDurationMs,
+                        timestamp = startTime,
+                        appliedParamsJson = appliedParams,
+                        attachmentUri = attachmentUris.firstOrNull(),
+                        parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
+                        branchId = CanonicalSessionId.storedBranch(request.branchId),
+                        toolsJson = effectiveReq.toolsJson?.takeIf { it.isNotBlank() },
+                    )
+                    AuditCapture.commit(app, auditLog, insertAudit)
+                    recordAppTokens?.invoke(appInfo.packageName, modality, reported.completionTokens.toLong())
+                } catch (e: Exception) {
+                    Log.w(tag, "Failed to write audit log for Web API turn: ${e.message}")
                 }
             }
         } finally {
-            TokenPipeHelper.closePipe(readPipe)
-            org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
-            org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
-        }
-
-        val bridgeStats = try {
-            kotlinx.coroutines.withTimeoutOrNull(2000) {
-                bridgeCompletionSlot.await()
-            }
-        } catch (_: Exception) {
-            null
-        }
-
-        val totalTokens = if (completionTokensFromStats > 0) completionTokensFromStats else streamedTokens
-        val durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
-        val reported = webApiReportedTurn(
-            bridge = bridgeStats,
-            promptTokens = promptTokens,
-            completionTokens = totalTokens,
-            daemonDurationMs = durationMs,
-            daemonTtftMs = ttftMs,
-        )
-        val generationMs = reported.generationMs
-        val reportedContext = bridgeStats?.contextTokens?.takeIf { it > 0 } ?: contextTokens
-        val toolCallsJson = bridgeStats?.toolCallsJson.orEmpty()
-        val reportedFinish = if (toolCallsJson.isNotBlank()) {
-            org.bindx.runtime.engine.EngineTurnCounts.FINISH_TOOL_CALL
-        } else {
-            finishReason
-        }
-        Log.i(
-            tag,
-            "CONTEXT_TURN_DAEMON source=webapi contextTokens=$reportedContext nCtx=$nCtx " +
-                "promptTokens=${reported.promptTokens} completionTokens=${reported.completionTokens} " +
-                "prefillMs=${reported.prefillMs} generationMs=$generationMs loadMs=${reported.loadMs} " +
-                "apiTimings=${reported.apiTimings} modality=$modality model=$modelId " +
-                "requestId=${request.requestId}",
-        )
-        callback.status?.onTerminal()
-        callback.onComplete(
-            finishReason = reportedFinish,
-            promptTokens = reported.promptTokens,
-            completionTokens = reported.completionTokens,
-            durationMs = durationMs,
-            loadMs = reported.loadMs,
-            ttftMs = ttftMs,
-            prefillMs = reported.prefillMs,
-            generationMs = generationMs,
-            contextTokens = reportedContext,
-            toolCallsJson = toolCallsJson,
-            apiTimings = reported.apiTimings,
-            loadedContextTokens = nCtx,
-            contextGrew = false,
-        )
-
-        // Hub Room audit logging parity (SEC-04.9, SEC-04.10)
-        if (request.writesInspectorRow()) {
-            try {
-                val finalPrompt = org.bindx.runtime.privacy.AuditRetention.promptWithAttachments(request.prompt, attachmentUris)
-                val canonicalSessionId = CanonicalSessionId.canonicalize(
-                    callingUid = android.os.Binder.getCallingUid(),
-                    packageName = appInfo.packageName,
-                    clientSessionId = request.sessionId,
-                )
-                val appliedParams = ModelPerfLog.appliedParamsJson(
-                    loadDurationMs = reported.loadMs,
-                    ttftMs = ttftMs,
-                    genDurationMs = generationMs,
-                    coldLoad = false,
-                    finishReason = finishReason,
-                    thoughtTier = effectiveThoughtTier,
-                    thoughtBudget = maxThoughtTokens,
-                    thoughtAppOverride = isThoughtAppOverride,
-                    apiTimings = reported.apiTimings,
-                )
-                val auditLog = InferenceAuditLog(
-                    requestId = request.requestId,
-                    sessionId = canonicalSessionId,
-                    packageName = appInfo.packageName,
-                    appName = appInfo.appName,
-                    modality = modality,
-                    promptText = finalPrompt,
-                    responseText = responseBuilder.toString(),
-                    systemPrompt = effectiveReq.systemPrompt,
-                    promptTokens = reported.promptTokens,
-                    completionTokens = reported.completionTokens,
-                    routeUsed = route,
-                    durationMs = reported.auditDurationMs,
-                    timestamp = startTime,
-                    appliedParamsJson = appliedParams,
-                    attachmentUri = attachmentUris.firstOrNull(),
-                    parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
-                    branchId = CanonicalSessionId.storedBranch(request.branchId),
-                    toolsJson = effectiveReq.toolsJson?.takeIf { it.isNotBlank() },
-                )
-                AuditCapture.commit(app, auditLog, insertAudit)
-                recordAppTokens?.invoke(appInfo.packageName, modality, reported.completionTokens.toLong())
-            } catch (e: Exception) {
-                Log.w(tag, "Failed to write audit log for Web API turn: ${e.message}")
-            }
+            alive.close()
         }
     }
 

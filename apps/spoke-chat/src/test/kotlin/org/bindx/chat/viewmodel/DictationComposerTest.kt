@@ -94,4 +94,32 @@ class DictationComposerTest {
         val partial = anchor.apply("fast")
         assertEquals(DictationComposer.Inserted("the fast car", 8), partial)
     }
+
+    @Test
+    fun typingAfterTheLiveTranscriptDoesNotInsertItAgain() {
+        val started = DictationComposer.createAnchor("", 0, 0)
+        val partial = started.apply("I went to the store")
+        val live = started.advanced("I went to the store", partial!!)
+        val typed = live.afterUserEdit("I went to the store?", 18, 18)
+        assertEquals(DictationComposer.Inserted("I went to the store?", 19), typed.apply("I went to the store"))
+    }
+
+    @Test
+    fun aLaterPartialKeepsACharacterTypedAfterTheTranscript() {
+        val started = DictationComposer.createAnchor("", 0, 0)
+        val partial = started.apply("I went to the store")
+        val live = started.advanced("I went to the store", partial!!)
+        val typed = live.afterUserEdit("I went to the store?", 18, 18)
+        val longer = typed.apply("I went to the store today")
+        assertEquals(DictationComposer.Inserted("I went to the store today?", 25), longer)
+    }
+
+    @Test
+    fun editingInsideTheTranscriptDoesNotAppendTheSameSentence() {
+        val started = DictationComposer.createAnchor("", 0, 0)
+        val partial = started.apply("I went to the store")
+        val live = started.advanced("I went to the store", partial!!)
+        val edited = live.afterUserEdit("I went to the shop", 18, 18)
+        assertEquals(DictationComposer.Inserted("I went to the shop", 18), edited.apply("I went to the store"))
+    }
 }

@@ -118,15 +118,15 @@ void onStatusUpdate(int statusCode, String detailMessage, long elapsedMillis);
     ```
     v=1;modality=<MODALITY>;modelId=<ID>;swapFrom=<FROM_ID>;swapTo=<TO_ID>
     ```
-    All keys are mandatory and strictly ordered. When no cross-model swap occurs (the same modality, or only one swap side), `swapFrom` and `swapTo` remain empty. `elapsedMillis` is milliseconds since the request started.
+    All keys are mandatory and strictly ordered. When no cross-model swap occurs (the same modality, or only one swap side), `swapFrom` and `swapTo` remain empty. An optional `read` key may follow, percent-encoded `processed/total`, and is omitted when empty. `elapsedMillis` is milliseconds since the request started.
 
 #### IPC-01.2.1 Worker liveness heartbeat
 ###### req-ipc-01-2-1
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-2-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-IPC-001`](../TESTING.md#2-ipc-transport-test-cases-ipc)
-**Notes:** Code 5 repeats about every 10s during load, compile, prefill, thinking, and generate, including inside a long native call. Codes 0-4 stay once each. Does not change parking phase.
+**Notes:** Code 5 repeats about every 10s during load, compile, prefill, thinking, and generate, including inside a long native call. Codes 0-4 stay once each. Does not change parking phase. A Web API turn emits the same beat while its HTTP call is open, and a prompt-read report is that beat with `read`.
 **Summary:** Worker liveness heartbeat (`STATUS_WORKER_ALIVE`)
-*   **Worker liveness heartbeat ([`IPC-01.2.1`](#req-ipc-01-2-1)):** While a turn is non-terminal, the inference worker emits `STATUS_WORKER_ALIVE` (code `5`) about every 10s, including during native weight load, shader compile, prefill, thinking, and generate. The beat carries `elapsedMillis` since the request started and uses the same detail envelope. It is sent from a path that still runs when the engine thread is inside a long native call, so a live load is distinguishable from a hang. Spoke treats each beat as activity on its silence watchdog ([`SPOKE-01.8`](SPEC_SPOKE.md#req-spoke-01-8)). Code `5` does not change parking phase and must not demote `STATUS_GENERATING`.
+*   **Worker liveness heartbeat ([`IPC-01.2.1`](#req-ipc-01-2-1)):** While a turn is non-terminal, the inference worker emits `STATUS_WORKER_ALIVE` (code `5`) about every 10s, including during native weight load, shader compile, prefill, thinking, and generate. The beat carries `elapsedMillis` since the request started and uses the same detail envelope. It is sent from a path that still runs when the engine thread is inside a long native call, so a live load is distinguishable from a hang. Spoke treats each beat as activity on its silence watchdog ([`SPOKE-01.8`](SPEC_SPOKE.md#req-spoke-01-8)). Code `5` does not change parking phase and must not demote `STATUS_GENERATING`. A Web API turn has no local worker. While that HTTP call is open, the daemon emits this same beat about every 10s, and a server prompt-read report is a beat that carries `read` (`processed/total`).
 *   **Resident modalities:** `IBindXService.getResidentModalities()` (SDK: `BindXClient.getResidentModalities()`) returns the modalities with an engine loaded in a live Hub worker: `TEXT_LLM`, `TEXT_TO_IMAGE`, `STT`, `TTS`. Empty when nothing is loaded. A caller that is not approved gets a `SecurityException`. Spoke's parking strip polls it every 2 s while on screen and when a Hub phase starts or ends.
 
 ##### Typed Diffusion Events ([`IMG-01.2.1`](SPEC_IMAGE.md#req-img-01-2-1))

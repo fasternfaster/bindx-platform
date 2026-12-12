@@ -564,7 +564,7 @@ internal class InferenceStream(
                     System.currentTimeMillis(),
                 )
                 val timerChanged = aiNode.shiftBubbleTimer(marks)
-                val phaseChanged = aiNode.updateBubbleStatus(event.statusCode)
+                val phaseChanged = aiNode.updateBubbleStatus(event.statusCode, detail?.read)
                 if (timerChanged || phaseChanged) onDisplayRefresh()
             }
 

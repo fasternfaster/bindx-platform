@@ -307,12 +307,26 @@ object TurnPhases {
     }
 
     /** Hundredths of a second, truncated, as `1.23s`. */
-    /** Concrete engine phase string for the empty generating bubble (`SPOKE-02.11`). */
-    fun phaseStatusLabel(statusCode: Int): String? = when (statusCode) {
+    /** Shown while a Web API turn is waiting on the server to read the prompt. */
+    const val READING_PROMPT = "Reading prompt..."
+
+    /**
+     * Concrete engine phase string for the empty generating bubble (`SPOKE-02.11`).
+     * A Web API turn did not load a local engine. [InferenceStatus.WARMING_UP] on that turn is the
+     * server reading the prompt. [promptRead] is `processed/total` when the server reports it.
+     */
+    fun phaseStatusLabel(statusCode: Int, cloudTurn: Boolean = false, promptRead: String? = null): String? = when (statusCode) {
         InferenceStatus.LOADING_WEIGHTS -> "Loading model weights..."
         InferenceStatus.COMPILING_SHADERS -> "Compiling shaders..."
-        InferenceStatus.WARMING_UP -> "Warming up engine..."
+        InferenceStatus.WARMING_UP -> if (cloudTurn) readingPromptLabel(promptRead) else "Warming up engine..."
         else -> null
+    }
+
+    /** `Reading prompt...` or `Reading prompt... 120/480` when the server sent a count. */
+    fun readingPromptLabel(promptRead: String?): String {
+        val counts = promptRead?.trim().orEmpty()
+        if (counts.isEmpty() || !counts.matches(Regex("\\d+/\\d+"))) return READING_PROMPT
+        return "$READING_PROMPT $counts"
     }
 
     fun seconds(elapsedMs: Long): String {

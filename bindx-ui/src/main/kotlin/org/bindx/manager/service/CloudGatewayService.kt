@@ -38,6 +38,7 @@ import org.bindx.manager.cloud.WebApiAudioStream
 import org.bindx.manager.cloud.WebApiEndpoint
 import org.bindx.manager.cloud.WebApiModelFetcher
 import org.bindx.manager.cloud.WebApiRepository
+import org.bindx.manager.cloud.wantsPromptProgress
 import org.bindx.manager.cloud.WebApiTools
 import org.json.JSONArray
 import org.json.JSONObject
@@ -446,6 +447,11 @@ class CloudGatewayService : Service() {
                         request.prompt,
                     ),
                     toolsJson = request.toolsJson,
+                    returnPromptProgress = wantsPromptProgress(
+                        protocol,
+                        baseUrl,
+                        registeredModel?.extraMetadata?.get("chat_template"),
+                    ),
                     onCallCreated = { call -> activeCalls[request.requestId] = call },
                     onCallFinished = { activeCalls.remove(request.requestId) },
                     transcribe = request.silent && audios.isNotEmpty(),

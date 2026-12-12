@@ -7,6 +7,8 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -319,6 +321,70 @@ class WebApiNonEvictingLifecycleTest {
         // First status code should be WARMING_UP (3)
         assertEquals(InferenceStatus.WARMING_UP, emittedCodes.first())
         // Last status code should be IDLE (0)
+        assertEquals(InferenceStatus.IDLE, emittedCodes.last())
+    }
+
+    @Test
+    fun webApiTurnEmitsAHeartbeatWhileTheCallIsOpen() = runBlocking {
+        val app = mockk<BindXApplication>(relaxed = true)
+        val cloudBridge = mockk<CloudGatewayBridge>(relaxed = true)
+        val sawBeat = CountDownLatch(1)
+        val pipe = TokenPipeHelper.createPipe()
+        coEvery { cloudBridge.streamInference(any(), any()) } coAnswers {
+            assertTrue(sawBeat.await(5, TimeUnit.SECONDS))
+            val writer = TokenPipeHelper.openWriter(pipe[1])
+            writer.writeRaw("ok")
+            writer.close()
+            pipe[0]
+        }
+
+        val path = TextInferencePath(
+            context = mockk(relaxed = true),
+            app = app,
+            memory = mockk(relaxed = true),
+            activeJobs = ConcurrentHashMap<String, Job>(),
+            ttsWarm = TtsWarmState(),
+            cloudBridge = cloudBridge,
+            waitBeatIntervalMs = 20L,
+        )
+        val emittedCodes = java.util.Collections.synchronizedList(mutableListOf<Int>())
+        val clientPipe = TokenPipeHelper.createPipe()
+        val clientCallback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String?) {}
+            override fun onComplete(stats: InferenceStats) {}
+            override fun onError(errorCode: Int, errorMessage: String?) {}
+            override fun onConsentRequired(consentIntent: android.content.Intent) {}
+            override fun onParamsAcknowledged(ack: InferenceAck?) {}
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {
+                emittedCodes.add(statusCode)
+                if (statusCode == InferenceStatus.WORKER_ALIVE) sawBeat.countDown()
+            }
+            override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
+            override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
+            override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
+            override fun onContextTokens(contextTokens: Int) {}
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
+        }
+        val piped = PipedCallback(clientCallback, clientPipe[1])
+        piped.status = InferenceStatusNotifier(0L, clock = { 0L }) { code, detail, elapsed ->
+            piped.onStatusUpdate(code, detail, elapsed)
+        }
+        path.execute(
+            request = InferenceRequest(
+                requestId = "req-beat-1",
+                prompt = "a long prompt",
+                modality = Modality.TEXT_LLM,
+            ),
+            selectedModel = cloudModel(),
+            appInfo = appInfo(),
+            callback = piped,
+            startTime = 0L,
+            tokenWriteEnd = clientPipe[1],
+        )
+        assertEquals(InferenceStatus.WARMING_UP, emittedCodes.first())
+        assertTrue(emittedCodes.contains(InferenceStatus.WORKER_ALIVE))
         assertEquals(InferenceStatus.IDLE, emittedCodes.last())
     }
 
