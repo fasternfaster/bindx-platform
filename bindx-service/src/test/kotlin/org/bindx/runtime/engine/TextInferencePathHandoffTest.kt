@@ -117,7 +117,7 @@ class TextInferencePathHandoffTest {
             selectedModel = model(),
             appInfo = appInfo(),
             callback = piped,
-            startTime = 1L,
+            startTime = System.currentTimeMillis(),
             tokenWriteEnd = mockk(relaxed = true),
         )
         return order
