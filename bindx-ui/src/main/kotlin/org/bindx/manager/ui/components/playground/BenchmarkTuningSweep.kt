@@ -129,7 +129,7 @@ object BenchmarkTuningSweep {
                     tfMtpEnabled = true,
                     tfPrefillChunk = 64,
                 ),
-                "Max Speed (Fast 2b · 2G · C64)" to BenchmarkTuningProfile(
+                "Fast 2-bit (Experimental · 2G · C64)" to BenchmarkTuningProfile(
                     tfFastMode = true,
                     tfExpBits = 2,
                     moeCacheMib = 2048,

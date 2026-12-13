@@ -954,33 +954,30 @@ fun ModelTuningSheet(
                                     )
                                     if (modelFormat == "GGUF" || modelFormat == "TensorFold") {
                                         val isTensorFold = modelFormat == "TensorFold"
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Box(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                                TuningKnobLabel(
-                                                    title = "MoE expert streaming",
-                                                    valueText = if (isTensorFold) "On (TensorFold Vulkan)" else if (moeStreaming) "On" else "Off",
-                                                    help = if (isTensorFold) {
-                                                        "TensorFold Vulkan flash-streams routed MoE experts from storage and caches hot experts in GPU RAM."
-                                                    } else {
-                                                        "Lazy-mmap routed experts & Engram on storage; cache hot experts in GPU RAM (Vulkan)."
-                                                    },
+                                        if (!isTensorFold) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Box(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                                    CompactKnobHeader(
+                                                        title = "MoE expert streaming",
+                                                        infoText = "Lazy-mmap routed experts & Engram on storage; cache hot experts in GPU RAM (Vulkan).",
+                                                    )
+                                                }
+                                                CompactSwitch(
+                                                    checked = moeStreaming,
+                                                    onCheckedChange = { moeStreaming = it },
                                                 )
                                             }
-                                            CompactSwitch(
-                                                checked = if (isTensorFold) true else moeStreaming,
-                                                onCheckedChange = { if (!isTensorFold) moeStreaming = it },
-                                            )
                                         }
                                         if (moeStreaming || isTensorFold) {
                                             val moeEntry = rememberExactEntry()
-                                            TuningKnobLabel(
+                                            CompactKnobHeader(
                                                 title = "MoE expert cache",
+                                                infoText = "Bounded GPU cache for hot MoE experts (512–4096 MiB).",
                                                 valueText = "$moeCacheMib MiB",
-                                                help = "Bounded GPU cache for hot MoE experts (512–4096 MiB)",
                                                 onValueClick = {
                                                     val raw = moeEntry.takeBadgeTap(moeCacheMib.toString())
                                                     if (raw != null) {
@@ -1021,90 +1018,88 @@ fun ModelTuningSheet(
                                                 ),
                                             )
                                         }
-                                        if (isTensorFold) {
-                                            TuningKnobLabel(
-                                                title = "Inference precision",
-                                                valueText = if (tfFastMode) "Fast (4-bit)" else "Exact (8-bit)",
-                                                help = "Fast quantizes dense weights to 4-bit (TF_VK_Q4=1); Exact keeps native 8-bit dense weights (TF_VK_Q4=0).",
-                                            )
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                listOf(true to "Fast (4-bit)", false to "Exact (8-bit)").forEach { (fast, label) ->
-                                                    FilterChip(
-                                                        selected = tfFastMode == fast,
-                                                        onClick = { tfFastMode = fast },
-                                                        label = { Text(label) },
-                                                    )
-                                                }
-                                            }
-                                            TuningKnobLabel(
-                                                title = "Expert cache precision",
-                                                valueText = "$tfExpBits-bit",
-                                                help = "Transcodes cached experts in RAM (TF_VK_EXP_BITS). Lower bits fit more experts in cache.",
-                                            )
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                listOf(4, 3, 2).forEach { bits ->
-                                                    FilterChip(
-                                                        selected = tfExpBits == bits,
-                                                        onClick = { tfExpBits = bits },
-                                                        label = { Text("$bits-bit") },
-                                                    )
-                                                }
-                                            }
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Box(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                                    TuningKnobLabel(
-                                                        title = "MTP draft head",
-                                                        valueText = if (tfMtpEnabled) "On" else "Off",
-                                                        help = "Multi-token prediction speculative decode (TF_VK_MTP).",
-                                                    )
-                                                }
-                                                CompactSwitch(
-                                                    checked = tfMtpEnabled,
-                                                    onCheckedChange = { tfMtpEnabled = it },
+                                    }
+                                    ModelRamFootprintCard(ram)
+                                    if (modelFormat == "TensorFold") {
+                                        CompactKnobHeader(
+                                            title = "Inference precision",
+                                            infoText = "Fast quantizes dense weights to 4-bit (TF_VK_Q4=1); Exact keeps native 8-bit dense weights (TF_VK_Q4=0).",
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            listOf(true to "Fast (4-bit)", false to "Exact (8-bit)").forEach { (fast, label) ->
+                                                FilterChip(
+                                                    selected = tfFastMode == fast,
+                                                    onClick = { tfFastMode = fast },
+                                                    label = { Text(label) },
                                                 )
                                             }
-                                            TuningKnobLabel(
-                                                title = "Prefill chunk",
-                                                valueText = if (tfPrefillChunk == 0) "Off" else "$tfPrefillChunk tok",
-                                                help = "Layer-major prompt prefill chunk size (TF_VK_PREFILL_CHUNK).",
+                                        }
+                                        CompactKnobHeader(
+                                            title = "Expert cache precision",
+                                            infoText = "Transcodes cached experts in RAM (TF_VK_EXP_BITS). 4-bit preserves full reasoning quality; 2-bit is faster but experimental.",
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            listOf(4, 3, 2).forEach { bits ->
+                                                FilterChip(
+                                                    selected = tfExpBits == bits,
+                                                    onClick = { tfExpBits = bits },
+                                                    label = { Text("$bits-bit") },
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                                CompactKnobHeader(
+                                                    title = "MTP draft head",
+                                                    infoText = "Multi-token prediction speculative decode (TF_VK_MTP).",
+                                                )
+                                            }
+                                            CompactSwitch(
+                                                checked = tfMtpEnabled,
+                                                onCheckedChange = { tfMtpEnabled = it },
                                             )
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                listOf(0 to "Off", 32 to "32", 64 to "64", 128 to "128").forEach { (chunk, label) ->
-                                                    FilterChip(
-                                                        selected = tfPrefillChunk == chunk,
-                                                        onClick = { tfPrefillChunk = chunk },
-                                                        label = { Text(label) },
-                                                    )
-                                                }
+                                        }
+                                        CompactKnobHeader(
+                                            title = "Prefill chunk",
+                                            infoText = "Layer-major prompt prefill chunk size (TF_VK_PREFILL_CHUNK).",
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            listOf(0 to "Off", 32 to "32", 64 to "64", 128 to "128").forEach { (chunk, label) ->
+                                                FilterChip(
+                                                    selected = tfPrefillChunk == chunk,
+                                                    onClick = { tfPrefillChunk = chunk },
+                                                    label = { Text(label) },
+                                                )
                                             }
                                         }
                                     }
-                                    ModelRamFootprintCard(ram)
                                     ModelThreadKnob(
                                         threadCount = threadCount,
                                         onThreadCountChange = { threadCount = it },
                                         maxThreads = maxThreads,
                                         deviceDefaultThreads = deviceDefaultThreads,
                                     )
-                                    ModelAccelerationCards(
-                                        selected = selectedAccel,
-                                        onSelected = { selectedAccel = it },
-                                        modelFormat = modelFormat,
-                                        ggufGpuAvailable = ggufGpuAvailable,
-                                    )
+                                    if (modelFormat != "TensorFold") {
+                                        ModelAccelerationCards(
+                                            selected = selectedAccel,
+                                            onSelected = { selectedAccel = it },
+                                            modelFormat = modelFormat,
+                                            ggufGpuAvailable = ggufGpuAvailable,
+                                        )
+                                    }
                                     if (isVision) {
                                         ModelVisionAccelerationRow(
                                             selected = selectedVisionAccel,
@@ -1750,6 +1745,47 @@ internal fun ModelUnusedAccelerationCacheSection(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CompactKnobHeader(
+    title: String,
+    infoText: String,
+    valueText: String? = null,
+    onValueClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            org.bindx.runtime.common.ui.InfoIconButton(
+                title = title,
+                infoText = infoText,
+            )
+        }
+        if (valueText != null) {
+            Text(
+                text = valueText,
+                color = Color(0xFF00B0FF),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = if (onValueClick != null) Modifier.clickable(onClick = onValueClick) else Modifier,
+            )
         }
     }
 }

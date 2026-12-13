@@ -208,8 +208,62 @@ internal object ModelFolderInspector {
         val consumed = mutableSetOf<String>()
         val assets = mutableListOf<ModelAssetItem>()
 
+        val isTensorFoldPack =
+            modelFileName.equals("config.json", ignoreCase = true) &&
+                folderFiles.any {
+                    it.name.equals("model.safetensors.index.json", ignoreCase = true) ||
+                        it.name.equals("hf_quant_config.json", ignoreCase = true)
+                }
+
         // 1. Primary Weights
-        if (modelFileName != null) {
+        if (isTensorFoldPack) {
+            val weightShards = folderFiles.filter {
+                it.name.endsWith(".safetensors", ignoreCase = true) &&
+                    !it.name.equals("mtp_experts_nvfp4.safetensors", ignoreCase = true)
+            }
+            weightShards.forEach { consumed.add(it.name.lowercase()) }
+            val shardBytes = weightShards.sumOf { it.sizeBytes ?: 0L }.takeIf { it > 0L } ?: modelSizeBytes.takeIf { it > 0L }
+            assets.add(
+                ModelAssetItem(
+                    category = AssetCategory.WEIGHTS,
+                    roleLabel = "Primary Weights",
+                    fileName = "${weightShards.size.coerceAtLeast(1)} safetensors shards",
+                    sizeBytes = shardBytes,
+                    detail = "TensorFold NVFP4 MoE",
+                    status = AssetLoadStatus.LOADED,
+                ),
+            )
+            fileByLower["mtp_experts_nvfp4.safetensors"]?.let { mtpEntry ->
+                consumed.add(mtpEntry.name.lowercase())
+                assets.add(
+                    ModelAssetItem(
+                        category = AssetCategory.DRAFT,
+                        roleLabel = "MTP Draft Experts",
+                        fileName = mtpEntry.name,
+                        sizeBytes = mtpEntry.sizeBytes,
+                        status = AssetLoadStatus.LOADED,
+                    ),
+                )
+            }
+            listOf(
+                "config.json" to "Model Config",
+                "model.safetensors.index.json" to "Shard Index",
+                "hf_quant_config.json" to "Quant Config",
+            ).forEach { (cfgName, role) ->
+                fileByLower[cfgName]?.let { entry ->
+                    consumed.add(entry.name.lowercase())
+                    assets.add(
+                        ModelAssetItem(
+                            category = AssetCategory.CONFIG,
+                            roleLabel = role,
+                            fileName = entry.name,
+                            sizeBytes = entry.sizeBytes,
+                            status = AssetLoadStatus.LOADED,
+                        ),
+                    )
+                }
+            }
+        } else if (modelFileName != null) {
             consumed.add(modelFileName.lowercase())
             var shardCount = 1
             if (isDedicatedFolder) {

@@ -141,4 +141,42 @@ class TensorFoldRoutingTest {
         assertFalse(restored.tfMtpEnabled)
         assertEquals(64, restored.tfPrefillChunk)
     }
+
+    @Test
+    fun `ModelFolderInspector marks TensorFold shards and MTP experts as LOADED`() {
+        val summary = org.bindx.runtime.storage.ModelFolderInspector.classifyFolder(
+            modelFileName = "config.json",
+            modelSizeBytes = 47_386_974_943L,
+            modality = "TEXT_LLM",
+            hasSidecar = true,
+            isSidecarRequired = false,
+            pairedProjectorFileName = null,
+            pairedProjectorSizeBytes = null,
+            projectorInfo = null,
+            pairedDraftFileName = null,
+            pairedDraftSizeBytes = null,
+            folderDisplayPath = "Documents/LLM Models/Qwen4-35B-A3B-NVFP4",
+            isDedicatedFolder = true,
+            folderFiles = listOf(
+                org.bindx.runtime.storage.FolderFileEntry("config.json", 26_083L),
+                org.bindx.runtime.storage.FolderFileEntry("model.safetensors.index.json", 120_000L),
+                org.bindx.runtime.storage.FolderFileEntry("hf_quant_config.json", 19_278L),
+                org.bindx.runtime.storage.FolderFileEntry("model-00001-of-00011.safetensors", 4_300_000_000L),
+                org.bindx.runtime.storage.FolderFileEntry("model-00002-of-00011.safetensors", 4_300_000_000L),
+                org.bindx.runtime.storage.FolderFileEntry("mtp_experts_nvfp4.safetensors", 800_000_000L),
+                org.bindx.runtime.storage.FolderFileEntry("tokenizer.json", 13_000_000L),
+            ),
+            manifestJson = null,
+            voiceCount = 0,
+            voicesDirName = null,
+            socModel = "SM8750",
+        )
+        assertEquals("TensorFold Vulkan", summary.manifestEngine)
+        val weights = summary.assets.first { it.category == org.bindx.runtime.storage.AssetCategory.WEIGHTS }
+        assertEquals(org.bindx.runtime.storage.AssetLoadStatus.LOADED, weights.status)
+        assertEquals("2 safetensors shards", weights.fileName)
+        val mtp = summary.assets.first { it.category == org.bindx.runtime.storage.AssetCategory.DRAFT }
+        assertEquals(org.bindx.runtime.storage.AssetLoadStatus.LOADED, mtp.status)
+        assertFalse(summary.otherFiles.any { it.endsWith(".safetensors") })
+    }
 }

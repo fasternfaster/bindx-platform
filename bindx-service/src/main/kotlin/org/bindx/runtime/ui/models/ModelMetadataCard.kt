@@ -249,6 +249,23 @@ internal fun ModelMetadataCard(
                                 )
                             }
                         }
+                        if (folderSummary?.manifestEngine?.contains("TensorFold", ignoreCase = true) == true) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                SpecMetricTile(
+                                    label = "Acceleration",
+                                    value = "Vulkan GPU",
+                                    modifier = Modifier.weight(1f),
+                                )
+                                SpecMetricTile(
+                                    label = "MoE Streaming",
+                                    value = "Always On",
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
                     }
 
                     Row(
