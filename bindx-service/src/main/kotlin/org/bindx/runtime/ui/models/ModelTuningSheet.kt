@@ -846,7 +846,7 @@ fun ModelTuningSheet(
                                     }
                                     CompactKnobHeader(
                                         title = "Loop guard",
-                                        infoText = "Detects stuck reasoning or output loops and recovers cleanly (closes thinking to prompt a final answer, or stops a looping answer).\n\n• Off: No loop detection.\n• Balanced (default): Checks every 16 tokens for 8+ token cycles (3 repeats, or 2 repeats for long 32+ token cycles) plus periodic fuzzy checks. Ignores short stutters and formatting.\n• Strict: Checks every 8 tokens for 6+ token cycles (2 repeats for 16+ token cycles) with tighter fuzzy thresholds to cut off loops sooner.",
+                                        infoText = "Detects stuck reasoning or output loops and recovers cleanly. If triggered inside thinking, it terminates thinking immediately and adds a brief pause due to KV cache invalidation and re-prefilling before generating the final answer; if triggered in the answer, it stops cleanly.\n\n• Off: No loop detection.\n• Balanced (default): Checks every 16 tokens for 8+ token cycles (3 repeats, or 2 repeats for long 32+ token cycles) plus periodic fuzzy checks. Ignores short stutters and formatting.\n• Strict: Checks every 8 tokens for 6+ token cycles (2 repeats for 16+ token cycles) with tighter fuzzy thresholds to cut off loops sooner.",
                                     )
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
