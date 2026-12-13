@@ -64,7 +64,6 @@ internal class SafTensorFoldBridge(
         val rootDoc = resolvePackDocumentDir(uri) ?: return null
         val safeId = modelId.replace(Regex("[^a-zA-Z0-9._-]+"), "_").ifBlank { "tensorfold" }
         val stageDir = File(context.cacheDir, "tensorfold_saf/$safeId")
-        stageDir.deleteRecursively()
         stageDir.mkdirs()
 
         return try {
@@ -84,10 +83,26 @@ internal class SafTensorFoldBridge(
     }
 
     private fun resolvePackDocumentDir(uri: Uri): DocumentFile? {
-        val treeDoc = runCatching { DocumentFile.fromTreeUri(context, uri) }.getOrNull()
+        val docId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
+        if (!docId.isNullOrBlank()) {
+            val parentDocId = if (docId.endsWith(".json", ignoreCase = true) || docId.endsWith(".safetensors", ignoreCase = true)) {
+                docId.substringBeforeLast('/')
+            } else {
+                docId
+            }
+            val dirUri = runCatching { DocumentsContract.buildDocumentUriUsingTree(uri, parentDocId) }.getOrNull()
+            if (dirUri != null) {
+                DocumentFile.fromTreeUri(context, dirUri)?.takeIf { it.isDirectory }?.let { return it }
+            }
+        }
+        val treeId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+        val treeUri = if (!treeId.isNullOrBlank() && !uri.authority.isNullOrBlank()) {
+            DocumentsContract.buildTreeDocumentUri(uri.authority, treeId)
+        } else {
+            uri
+        }
+        val treeDoc = runCatching { DocumentFile.fromTreeUri(context, treeUri) }.getOrNull()
         if (treeDoc != null && treeDoc.isDirectory) {
-            val treeId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
-            val docId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
             if (!treeId.isNullOrBlank() && !docId.isNullOrBlank() && docId.startsWith(treeId)) {
                 val rel = docId.removePrefix(treeId).trimStart('/')
                 val relDir = if (rel.endsWith(".json", ignoreCase = true) || rel.endsWith(".safetensors", ignoreCase = true)) {
@@ -111,7 +126,11 @@ internal class SafTensorFoldBridge(
         }
         val doc = DocumentFile.fromSingleUri(context, uri)
         if (doc != null && doc.isDirectory) return doc
-        return doc?.parentFile
+        val parent = doc?.parentFile
+        if (parent == null) {
+            Log.w(TAG, "resolvePackDocumentDir returned null for $uri")
+        }
+        return parent
     }
 
     private fun stageDocumentDir(
@@ -130,10 +149,30 @@ internal class SafTensorFoldBridge(
                 }
                 continue
             }
-            val pfd = context.contentResolver.openFileDescriptor(child.uri, "r") ?: continue
-            openFds.add(pfd)
-            val linkPath = File(targetDir, name).absolutePath
-            Os.symlink("/proc/self/fd/${pfd.fd}", linkPath)
+            val targetFile = File(targetDir, name)
+            val isSymlink = runCatching {
+                android.system.OsConstants.S_ISLNK(Os.lstat(targetFile.absolutePath).st_mode)
+            }.getOrDefault(false)
+            if (isSymlink) {
+                targetFile.delete()
+            }
+            if (name.endsWith(".safetensors", ignoreCase = true)) {
+                if (targetFile.exists()) {
+                    targetFile.delete()
+                }
+                val pfd = context.contentResolver.openFileDescriptor(child.uri, "r") ?: continue
+                openFds.add(pfd)
+                Os.symlink("/proc/self/fd/${pfd.fd}", targetFile.absolutePath)
+            } else {
+                val expectedLen = child.length()
+                if (expectedLen <= 0L || !targetFile.isFile || targetFile.length() != expectedLen) {
+                    context.contentResolver.openInputStream(child.uri)?.use { input ->
+                        targetFile.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                }
+            }
         }
     }
 
