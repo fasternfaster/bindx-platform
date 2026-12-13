@@ -2,14 +2,18 @@ package org.bindx.runtime.engine.worker
 
 import android.util.Log
 import org.bindx.core.InferenceRequest
+import org.bindx.runtime.engine.AcceleratorTier
 import org.bindx.runtime.engine.AudioClip
 import org.bindx.runtime.engine.CompositeInferenceEngine
 import org.bindx.runtime.engine.EnginePrompt
+import org.bindx.runtime.engine.HardwareDelegateFault
+import org.bindx.runtime.engine.InferenceException
 import org.bindx.runtime.engine.LiteRtLlmEngine
 import org.bindx.runtime.engine.LlamaEngine
 import org.bindx.runtime.engine.SessionCache
 import org.bindx.runtime.engine.SessionSlotMemory
 import org.bindx.runtime.engine.SlotDecision
+import org.bindx.runtime.engine.TensorFoldEngine
 import org.bindx.runtime.engine.TokenListener
 import org.bindx.runtime.engine.VisionImage
 
@@ -37,6 +41,20 @@ internal fun WorkerTextTurn.generateSession(
     toolsJson: String? = null,
 ): Boolean {
     val sessionId = request.sessionId.orEmpty()
+    val tensorFold = engine.activeEngine as? TensorFoldEngine
+    if (tensorFold != null) {
+        val messagesJson = buildTensorFoldMessagesJson(prompt, system, chatMessagesJson)
+        try {
+            tensorFold.generateMessages(messagesJson, listener)
+            return true
+        } catch (e: InferenceException) {
+            if (e.message?.contains("rc=-2") == true) {
+                throw HardwareDelegateFault(AcceleratorTier.GPU, e.message ?: "TensorFold Vulkan initialization failed", e)
+            }
+            Log.e(tag, "TensorFold generation failed: ${e.message}", e)
+            return false
+        }
+    }
     val oneShot = SessionCache.isOneShot(sessionId)
     val permissible = permissibleBytes()
     val allowParkLite = SessionCache.keepParkedCopy(SessionCache.litertSlotBytes(spec.nCtx), permissible)

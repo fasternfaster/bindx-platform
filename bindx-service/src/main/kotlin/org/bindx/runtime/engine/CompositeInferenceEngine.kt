@@ -10,6 +10,7 @@ class CompositeInferenceEngine(
     val llamaEngine: LlamaEngine = LlamaEngine(context),
     val qnnEngine: QnnEngine = QnnEngine(context),
     val liteRtLlmEngine: LiteRtLlmEngine = LiteRtLlmEngine(context),
+    val tensorFoldEngine: TensorFoldEngine = TensorFoldEngine(context),
 ) : InferenceEngine {
     companion object {
         private const val TAG = "CompositeInference"
@@ -22,6 +23,7 @@ class CompositeInferenceEngine(
     val activeEngineName: String
         get() =
             when (activeEngine) {
+                tensorFoldEngine -> tensorFoldEngine.getActiveBackendName()
                 liteRtLlmEngine -> "LiteRT-LM (${liteRtLlmEngine.getActiveBackendName()})"
                 qnnEngine -> "QNN HTP NPU"
                 else -> "CPU"
@@ -34,11 +36,23 @@ class CompositeInferenceEngine(
     ): Boolean {
         // Drop the previous text graph before the new weights are mapped. QNN diffusion
         // stays when LoadPlanner says this peak fits beside it (TTS-03.2).
+        tensorFoldEngine.unload()
         liteRtLlmEngine.unload()
         llamaEngine.unload()
         releaseQnnBesideTextLoad(fileSize, params)
 
         val isSnapdragonFlagship = HardwareAssetMatrix.isSnapdragonFlagship()
+
+        if (params.modelFormat == ModelFormat.TENSORFOLD) {
+            Log.i(TAG, "Routing model to TensorFoldEngine (Vulkan)")
+            val loaded = tensorFoldEngine.loadModel(fd, fileSize, params)
+            if (loaded) {
+                activeEngine = tensorFoldEngine
+                return true
+            }
+            Log.e(TAG, "TensorFoldEngine loadModel failed.")
+            return false
+        }
 
         val isLiteRtBundle =
             params.modelFormat == ModelFormat.LITERT_BUNDLE ||
@@ -87,6 +101,7 @@ class CompositeInferenceEngine(
     }
 
     override fun unload() {
+        tensorFoldEngine.unload()
         liteRtLlmEngine.unload()
         qnnEngine.unloadLlm()
         llamaEngine.unload()

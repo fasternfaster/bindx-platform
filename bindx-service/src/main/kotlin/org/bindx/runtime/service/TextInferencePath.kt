@@ -975,7 +975,7 @@ internal class TextInferencePath(
         val swapFromModality = app.lifecycleManager.loadedModelModality
         val swapFromModelId = app.lifecycleManager.loadedModelId
         val modelId = selectedModel.modelId
-        val format = modelFormat(selectedModel.fileUriString)
+        val format = modelFormat(selectedModel)
         val isCoupledSpeech = usesSpeechLane(request, selectedModel)
         val skipSystemOverride = isCoupledSpeech ||
             request.executionMode == ExecutionMode.PRELOAD ||
@@ -1088,6 +1088,8 @@ internal class TextInferencePath(
 
             ModelFormat.QNN_SERIALIZED_BIN -> "QNN HTP NPU"
 
+            ModelFormat.TENSORFOLD -> "TensorFold Vulkan"
+
             // LlamaEngine uses GPU only for PREFER_GPU and HTP only for PREFER_NPU, and fails the load
             // when that device is missing. The native load log names the device. This label is the tier.
             ModelFormat.GGUF -> when (accelPref) {
@@ -1150,11 +1152,13 @@ internal class TextInferencePath(
         var resourceNote: String? = null
         // The peak plan runs only for a load. A resident model (LiteRT included: the worker keeps the engine and opens a
         // new conversation per turn) must not be planned again, or the plan can evict the very model this turn uses.
-        val moeCacheBytes = if (format == ModelFormat.GGUF && ModelTuningPrefs.resolveMoeStreaming(prefs, modelId, selectedModel.fileUriString)) {
-            ModelTuningPrefs.resolveMoeCacheMib(prefs, modelId).toLong() * 1024L * 1024L
-        } else {
-            0L
+        val moeCacheBytes = when {
+            format == ModelFormat.TENSORFOLD -> 2_500_000_000L
+            format == ModelFormat.GGUF && ModelTuningPrefs.resolveMoeStreaming(prefs, modelId, selectedModel.fileUriString) ->
+                ModelTuningPrefs.resolveMoeCacheMib(prefs, modelId).toLong() * 1024L * 1024L
+            else -> 0L
         }
+        val residentNonExpertBytes = if (format == ModelFormat.TENSORFOLD) 2_000_000_000L else 0L
         val peakInput = org.bindx.runtime.engine.PeakResourceInput(
             weightBytes = selectedModel.sizeBytes,
             accelerator = loadAccelerator(format, accelPref),
@@ -1171,6 +1175,7 @@ internal class TextInferencePath(
                 0L
             },
             moeCacheBytes = moeCacheBytes,
+            residentNonExpertWeightBytes = residentNonExpertBytes,
         )
         if (!isModelCurrent) {
             val fit = memory.planTextLoad(peakInput, ttsWarm.modelId)
@@ -1983,12 +1988,22 @@ internal class TextInferencePath(
         pref: org.bindx.runtime.engine.AccelerationPreference,
     ): org.bindx.runtime.engine.LoadAccelerator = org.bindx.runtime.engine.textLoadAccelerator(format, pref)
 
+    private fun modelFormat(model: LocalModelEntity): ModelFormat =
+        if (org.bindx.runtime.storage.TensorFoldPackPath.isTensorFoldModel(model)) {
+            ModelFormat.TENSORFOLD
+        } else {
+            modelFormat(model.fileUriString)
+        }
+
     private fun modelFormat(uri: String): ModelFormat = when {
         uri.endsWith(".litertlm", ignoreCase = true) || uri.endsWith(".tflite", ignoreCase = true) ->
             ModelFormat.LITERT_BUNDLE
 
         uri.endsWith(".bin", ignoreCase = true) || uri.endsWith(".serialized.bin", ignoreCase = true) ->
             ModelFormat.QNN_SERIALIZED_BIN
+
+        org.bindx.runtime.storage.TensorFoldPackPath.isTensorFoldUri(uri) ->
+            ModelFormat.TENSORFOLD
 
         else -> ModelFormat.GGUF
     }

@@ -262,6 +262,7 @@ object LoadPlanner {
 /** Accelerator a text or vision load will actually run, for the peak estimate. */
 fun textLoadAccelerator(format: ModelFormat, preference: AccelerationPreference): LoadAccelerator = when (format) {
     ModelFormat.QNN_SERIALIZED_BIN -> LoadAccelerator.NPU
+    ModelFormat.TENSORFOLD -> LoadAccelerator.GPU
 
     ModelFormat.LITERT_BUNDLE -> when (preference) {
         AccelerationPreference.CPU_ONLY -> LoadAccelerator.CPU

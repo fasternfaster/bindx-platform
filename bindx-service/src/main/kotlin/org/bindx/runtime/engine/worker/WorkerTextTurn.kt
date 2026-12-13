@@ -35,6 +35,7 @@ import org.bindx.runtime.engine.ModelFormat
 import org.bindx.runtime.engine.ModelPerfLog
 import org.bindx.runtime.engine.SessionCache
 import org.bindx.runtime.engine.SessionSlotMemory
+import org.bindx.runtime.engine.TensorFoldEngine
 import org.bindx.runtime.engine.TokenListener
 import org.bindx.runtime.engine.VisionImage
 import org.bindx.runtime.service.AdaptiveTokenMicroBatcher
@@ -42,6 +43,8 @@ import org.bindx.runtime.service.LargePromptFrame
 import org.bindx.runtime.service.VideoInGate
 import org.bindx.runtime.storage.Lfm3Family
 import org.bindx.runtime.storage.SafModelLoader
+import org.bindx.runtime.storage.TensorFoldPackPath
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal interface WorkerTurnEvents {
@@ -300,9 +303,11 @@ internal class WorkerTextTurn(
             val active = engine.activeEngine
             val activeLlama = active as? LlamaEngine
             val activeLiteRt = active as? LiteRtLlmEngine
+            val activeTensorFold = active as? TensorFoldEngine
             // Actual backend: LiteRT reports the cascade tier it landed on. llama.cpp PREFER_GPU
             // is whichever device find_gpu_device() selected (OpenCL, or Vulkan when that prop is set).
             val actualBackend = when {
+                activeTensorFold != null -> activeTensorFold.getActiveBackendName()
                 activeLiteRt != null -> activeLiteRt.getActiveBackendName()
                 activeLlama != null -> if (spec.acceleration == AccelerationPreference.PREFER_GPU.name) "Qualcomm Adreno GPU" else "CPU"
                 else -> ""
@@ -774,13 +779,29 @@ internal class WorkerTextTurn(
     }
 
     private fun load(engine: CompositeInferenceEngine, spec: WorkerLoadSpec): Boolean {
-        val uri = Uri.parse(spec.modelUri)
-        val fd = openModelFd(uri)
         val format = runCatching { ModelFormat.valueOf(spec.format) }.getOrDefault(ModelFormat.GGUF)
         val accel = runCatching { AccelerationPreference.valueOf(spec.acceleration) }
             .getOrDefault(AccelerationPreference.AUTO)
         val visionAccel = runCatching { AccelerationPreference.valueOf(spec.visionAcceleration) }
             .getOrDefault(if (format == ModelFormat.GGUF) AccelerationPreference.CPU_ONLY else AccelerationPreference.AUTO)
+        if (format == ModelFormat.TENSORFOLD) {
+            val dirPath = TensorFoldPackPath.directory(spec.modelUri) ?: spec.modelUri
+            val config = EngineConfig(
+                contextLength = spec.nCtx,
+                threadCount = spec.nThreads,
+                temperature = spec.temperature,
+                topP = spec.topP,
+                topK = spec.topK,
+                modelFormat = ModelFormat.TENSORFOLD,
+                modelUri = dirPath,
+                accelerationPreference = accel,
+                visionAccelerationPreference = visionAccel,
+                maxThoughtTokens = spec.maxThoughtTokens,
+            )
+            return engine.loadModel(-1, spec.sizeBytes, config)
+        }
+        val uri = Uri.parse(spec.modelUri)
+        val fd = openModelFd(uri)
         val config = EngineConfig(
             contextLength = spec.nCtx,
             threadCount = spec.nThreads,
@@ -796,6 +817,20 @@ internal class WorkerTextTurn(
             draftUri = if (format == ModelFormat.GGUF) spec.draftUri else null,
         )
         return engine.loadModel(fd, spec.sizeBytes, config)
+    }
+
+    internal fun buildTensorFoldMessagesJson(
+        prompt: String,
+        system: String?,
+        chatMessagesJson: String?,
+    ): String {
+        if (!chatMessagesJson.isNullOrBlank()) return chatMessagesJson
+        val arr = JSONArray()
+        if (!system.isNullOrBlank()) {
+            arr.put(JSONObject().put("role", "system").put("content", system))
+        }
+        arr.put(JSONObject().put("role", "user").put("content", prompt))
+        return arr.toString()
     }
 
     /** Total RAM minus headroom, or free RAM minus headroom when Android reports low memory. */
