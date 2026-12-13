@@ -65,7 +65,7 @@ graph TD
 
 #### SPOKE-01.2.3 Quote Selected Passage from Assistant Bubble
 ###### req-spoke-01-2-3
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-01-2-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-2-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Inline Quote action on selected assistant text; inserts compact removable quote token at cursor in composer without pasting raw text.
 **Summary:** Quote Selected Passage from Assistant Bubble
@@ -73,7 +73,7 @@ graph TD
 
 #### SPOKE-01.2.4 Speak Selected Text Passage
 ###### req-spoke-01-2-4
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-01-2-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-2-4) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Selection menu offers a speaker icon to synthesize and speak only the selected passage; uses the existing bubble bottom Stop control.
 **Summary:** Speak Selected Text Passage
@@ -81,7 +81,7 @@ graph TD
 
 #### SPOKE-01.2.5 Copy Formatted Markdown from Bubble Overflow
 ###### req-spoke-01-2-5
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-01-2-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-2-5) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Chat bubble overflow menu adds "Copy formatted" to copy raw Markdown formatting to the clipboard.
 **Summary:** Copy Formatted Markdown from Bubble Overflow
@@ -187,7 +187,7 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 
 #### SPOKE-02.1.1 Code Block Line Wrapping Option
 ###### req-spoke-02-1-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-1-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-1-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Optional line wrapping in code blocks so horizontal scrolling is optional.
 **Summary:** Code Block Line Wrapping Option
@@ -236,7 +236,7 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 
 #### SPOKE-02.12.1 Surface `generate_image` Output with Final Answer
 ###### req-spoke-02-12-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-12-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-12-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Generated images from `generate_image` render inline with the final answer in Default mode instead of staying hidden inside the collapsed Working/Worked disclosure.
 **Summary:** Surface `generate_image` Output with Final Answer
@@ -244,7 +244,7 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 
 #### SPOKE-02.12.2 Memory Written Card
 ###### req-spoke-02-12-2
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-12-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-12-2) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Shows a visible "Memory Written" card in the chat turn whenever memory is saved.
 **Summary:** Memory Written Card
@@ -260,7 +260,7 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 
 ### SPOKE-02.14 Shared Markdown Formatter: Broader Markdown, Block Math, HTML/SVG & Incremental Streaming Render
 ###### req-spoke-02-14
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-14) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-14) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Shared `:bindx-common` formatter: blockquotes, rules, task lists, nested lists, link-address confirmation, block math, HTML/SVG, and incremental tail-only streaming re-parse.
 **Summary:** Shared Markdown Formatter (Broader Markdown, Block Math, HTML/SVG & Incremental Streaming)
@@ -270,7 +270,7 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 
 #### SPOKE-02.14.1 Interactive Markdown Tables: Copy Icon & Column Sorting
 ###### req-spoke-02-14-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-14-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-14-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Markdown tables show a separate Copy icon and allow sorting by tapping column headers.
 **Summary:** Interactive Markdown Tables (Copy Icon & Column Sorting)
@@ -612,7 +612,7 @@ The Context Capacity popup dialog ([`ENG-16.3.5`](SPEC_ENG.md#req-eng-16-3-5)) v
 
 ## SPOKE-23 Auto-Dismiss On-Screen Keyboard on Screen Transitions
 ###### req-spoke-23
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-23) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-23) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Spoke Chat, BindX Manager, and BindX Runtime/Hub dismiss IME and clear focus when navigation hides the active text input.
 **Summary:** Auto-Dismiss On-Screen Keyboard (IME) on Screen Transitions
@@ -623,7 +623,7 @@ Spoke Chat, BindX Manager (`org.bindx.manager`), and BindX Runtime/Hub (`org.bin
 
 ## SPOKE-24 Cross-Conversation Search Tool (`search_all_chats`)
 ###### req-spoke-24
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-24) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-24) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Separate built-in tool from `search_chat`; default off; searches all local conversations client-side.
 **Summary:** Cross-Conversation Search Tool (`search_all_chats`)
@@ -634,7 +634,7 @@ Spoke Chat provides a separate built-in tool (`search_all_chats` / "Search all c
 
 ## SPOKE-25 Read-Only Phone-Data Tools (Contacts, Calendar)
 ###### req-spoke-25
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-25) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-25) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Decision 2026-12-08: SMS, Call Log, and Recent Photo Metadata (`READ_MEDIA_IMAGES`) omitted to preserve Play Store compliance. Default off; `ApprovalPolicy.ALWAYS_ASK` on every read.
 **Summary:** Read-Only Phone-Data Tools (Contacts, Calendar)
@@ -646,7 +646,7 @@ Spoke Chat provides opt-in, read-only client-side tools for querying local conta
 
 ## SPOKE-26 Chat Backup & Restore (ZIP)
 ###### req-spoke-26
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-26) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-26) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Settings → Chat tab SAF ZIP export/import; editable filename defaulting to `Spoke_Chat_Backup_<YYYY-MM-DD>.zip`.
 **Summary:** Chat Backup & Restore (ZIP)
@@ -658,7 +658,7 @@ Spoke Chat settings (Chat tab) provides local ZIP backup and restore for saved c
 
 ## SPOKE-27 Background Generation & Completion Notifications
 ###### req-spoke-27
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-27) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-27) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Decision 2026-12-08: Keeps `RT-01.4`/`RT-02` strict (`FINISH_IN_BACKGROUND` with no wake lock or daemon elevation); notifies on reply finish or user-input wait.
 **Summary:** Background Generation & Completion Notifications

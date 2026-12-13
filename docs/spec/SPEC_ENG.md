@@ -265,6 +265,46 @@ Inference engines are decoupled from the daemon: model weights are mapped direct
 **Summary:** Model Manager live query filters for ONNX text LLMs
 *   **Model Manager Marketplace Compatible Filters ([`ENG-01.8.5`](#req-eng-01-8-5)):** Updates Model Manager `ModalityCompatibility` to include ONNX queries (`pipeline_tag=text-generation&filter=onnx`) under `TEXT_LLM`. Recognizes repositories containing `model.onnx` and `genai_config.json` as compatible, allowing users to discover and download them directly from the Text tab.
 
+### ENG-01.9 TensorFold Vulkan Engine
+###### req-eng-01-9
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-9) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Isolated `:engine-tensorfold` module inside `:inference_worker` executing `libbindx_tensorfold.so` over Android Vulkan 1.3 for sharded Qwen 4 MoE NVFP4 checkpoints.
+**Summary:** In-worker TensorFold Vulkan 1.3 engine module (`:engine-tensorfold`) for sharded Qwen 4 MoE NVFP4 checkpoints.
+*   **TensorFold Vulkan Engine ([`ENG-01.9`](#req-eng-01-9)):** Isolated Gradle module `:engine-tensorfold` loaded inside `:inference_worker` (mirroring `:engine-litert`, [`ENG-01.3`](#req-eng-01-3)), executing `libbindx_tensorfold.so` (cross-compiled from Apache-2.0 `ashhart/TensorFold` via Zig + SPIR-V) over Android Vulkan 1.3 (`libvulkan.so`) with zero `INTERNET` permission ([`SEC-01`](SPEC_SEC.md#req-sec-01)). Supports streaming/paged execution of large sharded safetensors checkpoints (e.g., ~44–47 GB Qwen 4 MoE NVFP4) within mobile RAM residency ceilings ([`ENG-07`](SPEC_ENG.md#req-eng-07)).
+
+#### ENG-01.9.1 Native Zig Vulkan Shared Library & `:engine-tensorfold` Module
+###### req-eng-01-9-1
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-9-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Standalone Zig 0.17 + `glslang` cross-compile script producing `arm64-v8a` `libbindx_tensorfold.so` packaged in `:engine-tensorfold`.
+**Summary:** Native Zig Vulkan Shared Library & `:engine-tensorfold` Module
+*   **Native Zig Vulkan Shared Library ([`ENG-01.9.1`](#req-eng-01-9-1)):** A standalone Zig 0.17 + `glslang` cross-compile script produces `arm64-v8a` `libbindx_tensorfold.so` (patching `libvulkan.so.1` → `libvulkan.so` for Android and exporting a thin C ABI for `load`, `generate`, `cancel`, `unload`, and token accounting). Packaged in `:engine-tensorfold` implementing `InferenceEngine` so `:bindx-service` CMake/NDK builds do not require Zig.
+
+#### ENG-01.9.2 Sharded Safetensors / NVFP4 Model Discovery & Directory Handoff
+###### req-eng-01-9-2
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-9-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-003`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** `WeightFileInspector` and `ModelFormat.TENSORFOLD` detect sharded Qwen 4 MoE NVFP4 directories and pass directory access to `:inference_worker`.
+**Summary:** Sharded Safetensors / NVFP4 Model Discovery & Directory Handoff
+*   **Sharded Safetensors / NVFP4 Discovery ([`ENG-01.9.2`](#req-eng-01-9-2)):** Extends `WeightFileInspector` and `ModelFormat` (`TENSORFOLD`) to recognize multi-file HuggingFace safetensors directories containing `config.json` (`model_type: "qwen4_moe"` / `Qwen4MoeForConditionalGeneration`), `hf_quant_config.json` (`MIXED_PRECISION` / `NVFP4`), `model.safetensors.index.json` + `model-*-of-*.safetensors`, optional `mtp_experts_nvfp4.safetensors`, and `tokenizer.json` / `tokenizer-compat/` (`chat_template.jinja`), handing directory path/FDs to `:inference_worker`.
+
+#### ENG-01.9.3 Streaming Token Output, Cancellation & Worker Isolation
+###### req-eng-01-9-3
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-9-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Streams Lane 2 UTF-8 tokens, publishes `ENG-01.4` counts, honors `cancelInference`, and isolates Vulkan fence timeouts via `RT-04.4`.
+**Summary:** Streaming Token Output, Cancellation & Worker Isolation
+*   **Streaming, Cancellation & Isolation ([`ENG-01.9.3`](#req-eng-01-9-3)):** Streams generated UTF-8 tokens from `libbindx_tensorfold.so` over Lane 2 ([`IPC-02.3`](SPEC_IPC.md#req-ipc-02-3)), publishes runtime vocabulary counts ([`ENG-01.4`](#req-eng-01-4)), honors caller cancellation (`cancelInference`), respects thinking controls ([`ENG-01.3.6`](#req-eng-01-3-6)) where supported, and isolates Vulkan fence timeouts or driver exits inside `:inference_worker` via [`RT-04.4`](SPEC_RUNTIME.md#req-rt-04-4) worker recycling without terminating `org.bindx.runtime`.
+
+#### ENG-01.9.4 Hub Model Tuning Engine Selection & On-Device Verification
+###### req-eng-01-9-4
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-9-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Hub Model Tuning exposes TensorFold engine selection, enforces mutual residency eviction, and benchmarks Qwen 4 MoE NVFP4 on SM8750.
+**Summary:** Hub Model Tuning Engine Selection & On-Device Verification
+*   **Hub Tuning & SM8750 Verification ([`ENG-01.9.4`](#req-eng-01-9-4)):** Exposes TensorFold runtime/engine selection and status indicators in Hub Model Tuning for compatible checkpoints, enforces mutual residency eviction against `llama.cpp` and LiteRT inside `:inference_worker`, and verifies plain-text Qwen 4 MoE NVFP4 generation on Snapdragon 8 Elite (SM8750 / Adreno 830) measuring prefill/decode tok/s and peak RSS.
+
 ---
 
 ## ENG-02 Hardware Acceleration Backends

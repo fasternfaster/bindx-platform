@@ -38,7 +38,7 @@ Workloads are governed by three hard scheduling tiers:
 
 ### RT-01.4 Client-Selectable Inference Lifecycle
 ###### req-rt-01-4
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-rt-01-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-rt-01-4) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-ENG-009`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** One lifecycle mode per SDK request. Default `STOP_WHEN_BACKGROUNDED` holds the [`RT-02`](#req-rt-02) lease and cancels on swipe-away. `FINISH_IN_BACKGROUND` does not take the lease and does not work around the freezer.
 **Summary:** Client-Selectable Inference Lifecycle (stop when backgrounded vs finish in background)
