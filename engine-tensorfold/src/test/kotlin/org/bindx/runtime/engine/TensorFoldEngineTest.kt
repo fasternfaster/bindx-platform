@@ -43,4 +43,64 @@ class TensorFoldEngineTest {
         assertEquals("user", arr.getJSONObject(0).getString("role"))
         assertEquals("Hello Qwen", arr.getJSONObject(0).getString("content"))
     }
+
+    @Test
+    fun `turnTracker emits prefillBeat and contextBeat and preserves counts across continuation`() {
+        var clockMs = 1000L
+        val prefillEvents = mutableListOf<Pair<Int, Long>>()
+        val contextEvents = mutableListOf<Int>()
+        val tokensOut = mutableListOf<String>()
+
+        val tracker = TensorFoldEngine.TurnTracker(
+            promptTokens = 120,
+            priorCounts = null,
+            nowMs = { clockMs },
+            prefillBeat = { tokens, ms -> prefillEvents.add(tokens to ms) },
+            contextBeat = { count -> contextEvents.add(count) },
+            downstream = TokenListener { token ->
+                tokensOut.add(token)
+                true
+            },
+        )
+
+        // First token arrives after 2500ms prefill
+        clockMs = 3500L
+        assertTrue(tracker.onToken("Hello"))
+        clockMs = 3700L
+        assertTrue(tracker.onToken(" world"))
+        val firstCounts = tracker.finish()
+
+        assertEquals(listOf(120 to 2500L), prefillEvents)
+        assertTrue(contextEvents.isNotEmpty())
+        assertEquals(122, contextEvents.last())
+        assertEquals(120, firstCounts.promptTokens)
+        assertEquals(2, firstCounts.completionTokens)
+        assertEquals(122, firstCounts.contextTokens)
+        assertEquals(2500L, firstCounts.prefillMs)
+        assertEquals(listOf("Hello", " world"), tokensOut)
+
+        // Continuation pass (e.g., Loop Guard recovery): must not re-fire prefillBeat
+        val contContextEvents = mutableListOf<Int>()
+        clockMs = 4000L
+        val contTracker = TensorFoldEngine.TurnTracker(
+            promptTokens = 130,
+            priorCounts = firstCounts,
+            nowMs = { clockMs },
+            prefillBeat = { tokens, ms -> prefillEvents.add(tokens to ms) },
+            contextBeat = { count -> contContextEvents.add(count) },
+            downstream = TokenListener { true },
+        )
+        clockMs = 4300L
+        assertTrue(contTracker.onToken(" answer"))
+        clockMs = 4500L
+        assertTrue(contTracker.onToken("!"))
+        val mergedCounts = contTracker.finish()
+
+        assertEquals(1, prefillEvents.size)
+        assertEquals(120, mergedCounts.promptTokens)
+        assertEquals(2500L, mergedCounts.prefillMs)
+        assertEquals(4, mergedCounts.completionTokens)
+        assertEquals(124, mergedCounts.contextTokens)
+        assertEquals(124, contContextEvents.last())
+    }
 }

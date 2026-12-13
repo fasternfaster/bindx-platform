@@ -87,6 +87,7 @@ internal fun WorkerTextTurn.generateSession(
                             recoveryPrompt,
                             recoveryListener,
                             tuning.copy(maxTokens = minOf(tuning.maxTokens, 256)),
+                            continuation = true,
                         )
                     }
                 } else {

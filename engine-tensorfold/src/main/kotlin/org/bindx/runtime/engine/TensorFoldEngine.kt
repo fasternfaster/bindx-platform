@@ -105,6 +105,67 @@ class TensorFoldEngine(
         }
     }
 
+    /** Tracks prefill duration, streamed token count, and throttled context beats for one TensorFold call. */
+    internal class TurnTracker(
+        private val promptTokens: Int,
+        private val priorCounts: EngineTurnCounts? = null,
+        private val nowMs: () -> Long = System::currentTimeMillis,
+        private val prefillBeat: ((Int, Long) -> Unit)? = null,
+        private val contextBeat: ((Int) -> Unit)? = null,
+        private val downstream: TokenListener,
+    ) : TokenListener {
+        private val startedAt = nowMs()
+        private var firstTokenMs = -1L
+        private var completionPieces = 0
+        private val beat = ContextTokenBeat(nowMs = nowMs)
+
+        override fun onToken(token: String): Boolean {
+            if (token.isNotEmpty()) {
+                if (firstTokenMs < 0L) {
+                    firstTokenMs = (nowMs() - startedAt).coerceAtLeast(1L)
+                    if (priorCounts == null) {
+                        prefillBeat?.invoke(promptTokens, firstTokenMs)
+                        beat.forceNext()
+                    }
+                }
+                completionPieces++
+                val currentContext = (priorCounts?.contextTokens ?: promptTokens) + completionPieces
+                beat.observe(currentContext)?.let { contextBeat?.invoke(it) }
+            }
+            return downstream.onToken(token)
+        }
+
+        fun finish(): EngineTurnCounts {
+            return if (priorCounts == null) {
+                val prefillMs = if (firstTokenMs > 0L) firstTokenMs else (nowMs() - startedAt).coerceAtLeast(1L)
+                val totalContext = promptTokens + completionPieces
+                beat.finish(totalContext)?.let { contextBeat?.invoke(it) }
+                EngineTurnCounts(
+                    promptTokens = promptTokens,
+                    completionTokens = completionPieces,
+                    contextTokens = totalContext,
+                    prefillMs = prefillMs,
+                )
+            } else {
+                val totalCompletion = priorCounts.completionTokens + completionPieces
+                val totalContext = priorCounts.contextTokens + completionPieces
+                beat.finish(totalContext)?.let { contextBeat?.invoke(it) }
+                priorCounts.copy(
+                    completionTokens = totalCompletion,
+                    contextTokens = totalContext,
+                )
+            }
+        }
+    }
+
+    var contextBeat: ((Int) -> Unit)? = null
+    var prefillBeat: ((Int, Long) -> Unit)? = null
+
+    @Volatile
+    private var turnCounts: EngineTurnCounts? = null
+
+    fun takeTurnCounts(): EngineTurnCounts? = turnCounts.also { turnCounts = null }
+
     @Volatile
     private var loadedModelDir: String? = null
 
@@ -197,7 +258,16 @@ class TensorFoldEngine(
         tuning: TensorFoldTuning = TensorFoldTuning(),
     ) {
         val dir = loadedModelDir ?: throw InferenceException("TensorFoldEngine is not loaded.")
-        val bridge = Utf8DeltaBridge(callback) { stop() }
+        turnCounts = null
+        val estPromptTokens = (messagesJson.length / 4).coerceAtLeast(1)
+        val tracker = TurnTracker(
+            promptTokens = estPromptTokens,
+            priorCounts = null,
+            prefillBeat = prefillBeat,
+            contextBeat = contextBeat,
+            downstream = callback,
+        )
+        val bridge = Utf8DeltaBridge(tracker) { stop() }
         val rc = nativeGenerateMessages(
             dir,
             messagesJson.toByteArray(Charsets.UTF_8),
@@ -210,6 +280,7 @@ class TensorFoldEngine(
             tuning.prefillChunk,
         )
         bridge.flushRemaining()
+        turnCounts = tracker.finish()
         if (rc == -2) {
             throw InferenceException("TensorFold Vulkan initialization or allocation failed (rc=-2).")
         } else if (rc != 0) {
@@ -221,9 +292,22 @@ class TensorFoldEngine(
         renderedPrompt: String,
         callback: TokenListener,
         tuning: TensorFoldTuning = TensorFoldTuning(maxTokens = 1024),
+        continuation: Boolean = false,
     ) {
         val dir = loadedModelDir ?: throw InferenceException("TensorFoldEngine is not loaded.")
-        val bridge = Utf8DeltaBridge(callback) { stop() }
+        val prior = if (continuation) turnCounts else null
+        if (!continuation) {
+            turnCounts = null
+        }
+        val estPromptTokens = (renderedPrompt.length / 4).coerceAtLeast(1)
+        val tracker = TurnTracker(
+            promptTokens = estPromptTokens,
+            priorCounts = prior,
+            prefillBeat = prefillBeat,
+            contextBeat = contextBeat,
+            downstream = callback,
+        )
+        val bridge = Utf8DeltaBridge(tracker) { stop() }
         val rc = nativeGenerateRaw(
             dir,
             renderedPrompt.toByteArray(Charsets.UTF_8),
@@ -236,6 +320,7 @@ class TensorFoldEngine(
             tuning.prefillChunk,
         )
         bridge.flushRemaining()
+        turnCounts = tracker.finish()
         if (rc == -2) {
             throw InferenceException("TensorFold Vulkan initialization or allocation failed (rc=-2).")
         } else if (rc != 0) {
@@ -253,6 +338,7 @@ class TensorFoldEngine(
         stop()
         loadedModelDir = null
         activeConfig = null
+        turnCounts = null
     }
 
     override fun isReady(): Boolean = loadedModelDir != null && isAvailable()

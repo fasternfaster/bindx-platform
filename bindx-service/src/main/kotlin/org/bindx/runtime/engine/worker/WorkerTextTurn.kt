@@ -445,6 +445,8 @@ internal class WorkerTextTurn(
             activeLlama?.audioChunkBeat = { pcm, rate -> events.onAudioChunk(pcm, rate) }
             activeLiteRt?.contextBeat = { count -> events.onContextTokens(count) }
             activeLiteRt?.prefillBeat = { tokens, ms -> events.onPrefill(tokens, ms) }
+            activeTensorFold?.contextBeat = { count -> events.onContextTokens(count) }
+            activeTensorFold?.prefillBeat = { tokens, ms -> events.onPrefill(tokens, ms) }
             val toClient = TokenListener { token ->
                 // A cancelled job (the client cancelled the call) stops generation at the next token.
                 if (isCancelled()) return@TokenListener false
@@ -527,6 +529,8 @@ internal class WorkerTextTurn(
                 activeLlama?.prefillBeat = null
                 activeLiteRt?.contextBeat = null
                 activeLiteRt?.prefillBeat = null
+                activeTensorFold?.contextBeat = null
+                activeTensorFold?.prefillBeat = null
             }
             // Vulkan on this Adreno throws during decode (device lost or a shader that will not
             // compile). That used to abort the worker. Catching it leaves the process up; reload
@@ -606,6 +610,7 @@ internal class WorkerTextTurn(
             val counts = when {
                 activeLlama != null -> activeLlama.takeTurnCounts()
                 activeLiteRt != null -> activeLiteRt.takeTurnCounts()
+                activeTensorFold != null -> activeTensorFold.takeTurnCounts()
                 else -> null
             }
             val toolCalls = counts?.toolCallsJson.orEmpty()
