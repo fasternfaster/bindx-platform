@@ -2300,6 +2300,158 @@
           "hardware_target": "NPU_HTP"
         }
       }
+    },
+    {
+      "id": "qwen4-35b-a3b-nvfp4",
+      "name": "Qwen 4 35B-A3B (NVFP4)",
+      "modality": "TEXT_LLM",
+      "tier": "LARGE",
+      "size_text": "44.0 GB",
+      "description": "Alibaba's 35B Mixture-of-Experts model (~3B active parameters per token) in NVFP4 safetensors format. Runs on-device via BindX's TensorFold Vulkan engine with bounded expert-streaming RAM (~6 GB RSS) and supports reasoning and tool calling.",
+      "download_url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/model-00001-of-00011.safetensors",
+      "hf_repo": "RadixArk/Qwen4-35B-A3B-NVFP4",
+      "verified_context": 32768,
+      "benchmarks": {
+        "SM8750": {
+          "tokens_per_sec": 5.9,
+          "device": "Galaxy S25 (SM8750 TensorFold Vulkan)",
+          "notes": "Fast 4b mode, 4-bit expert cache, 2 GB cache, ~6.0 GB PSS",
+          "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
+        }
+      },
+      "package": {
+        "files": [
+          {
+            "path": "model-00001-of-00011.safetensors",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/model-00001-of-00011.safetensors",
+            "size_bytes": 4320101152,
+            "sha256": "566336d97ebfd9aeb83093cf024d40a73240790201dc6c4010e3aa442f189f63"
+          },
+          {
+            "path": "model-00002-of-00011.safetensors",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/model-00002-of-00011.safetensors",
+            "size_bytes": 4320101160,
+            "sha256": "8cb0444328c504137fca8ade50c3b4a9f6220cdd94c4a41e25a0bd77d30d5ab5"
+          },
+          {
+            "path": "model-00003-of-00011.safetensors",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/model-00003-of-00011.safetensors",
+            "size_bytes": 4320101160,
+            "sha256": "af172e98b6e71431dcaf0ce3c54c418af3b5771703d15d6bb11c19e52de9d35a"
+          },
+          {
+            "path": "model-00004-of-00011.safetensors",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/model-00004-of-00011.safetensors",
+            "size_bytes": 4320101168,
+            "sha256": "082608a9178ef1ef898637e4efcdf538db94a22257f704cc9d359254e13950f3"
+          },
+          {
+            "path": "model-00005-of-00011.safetensors",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/model-00005-of-00011.safetensors",
+            "size_bytes": 3200074952,
+            "sha256": "8fbb9547980711d6650a4711561d72df9495c657912726d5c567cf24070a970b"
+          },
+          {
+            "path": "model-00006-of-00011.safetensors",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/model-00006-of-00011.safetensors",
+            "size_bytes": 5001858732,
+            "sha256": "ffb28872f4e6b7ded5d607543b3efe7a2e4227997cd6688b8d3a22da18c4899f"
+          },
+          {
+            "path": "model-00007-of-00011.safetensors",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/model-00007-of-00011.safetensors",
+            "size_bytes": 5003655704,
+            "sha256": "a9c6ee89bdf9226257a667c6dde66d8a9ae981f1ae8282a8c8937439642b5bd3"
+          },
+          {
+            "path": "model-00008-of-00011.safetensors",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/model-00008-of-00011.safetensors",
+            "size_bytes": 4985053736,
+            "sha256": "44312db528b88f06f84f33a2b18a5c8635ecbfa9d56fbfb10ab4474d2564239d"
+          },
+          {
+            "path": "model-00009-of-00011.safetensors",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/model-00009-of-00011.safetensors",
+            "size_bytes": 5003360472,
+            "sha256": "268bd47f06b70c160ecd70a151e2ed5cc18c30af3c3b3f939b7841445fc8a307"
+          },
+          {
+            "path": "model-00010-of-00011.safetensors",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/model-00010-of-00011.safetensors",
+            "size_bytes": 4783456968,
+            "sha256": "090252248c2837f16c172572f091256ec74f6af20f6911c111b66f9273f3168e"
+          },
+          {
+            "path": "model-00011-of-00011.safetensors",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/model-00011-of-00011.safetensors",
+            "size_bytes": 1620050576,
+            "sha256": "367f88bb517355a26207ba4414cec3eca215340f5c0816bf7f2e21a9f29dade5"
+          },
+          {
+            "path": "model.safetensors.index.json",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/model.safetensors.index.json",
+            "size_bytes": 13708825,
+            "sha256": "d9a3a102b669ec1be69fb9fd532e4f8dab63a6505240c677ae3a276ab215294c"
+          },
+          {
+            "path": "config.json",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/config.json",
+            "size_bytes": 26083
+          },
+          {
+            "path": "configuration.json",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/configuration.json",
+            "size_bytes": 29
+          },
+          {
+            "path": "generation_config.json",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/generation_config.json",
+            "size_bytes": 201
+          },
+          {
+            "path": "hf_quant_config.json",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/hf_quant_config.json",
+            "size_bytes": 19278
+          },
+          {
+            "path": "tokenizer_config.json",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/tokenizer_config.json",
+            "size_bytes": 7334
+          },
+          {
+            "path": "tiktoken.model",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/tiktoken.model",
+            "size_bytes": 4827458,
+            "sha256": "0962a705e31bbe4a227efd28017240ad97378a5aeb16ea0fa0b818048dda7315"
+          },
+          {
+            "path": "tokenizer.json",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/tokenizer-compat/tokenizer.json",
+            "size_bytes": 13305274,
+            "sha256": "acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e"
+          },
+          {
+            "path": "tokenizer-compat/chat_template.jinja",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/tokenizer-compat/chat_template.jinja",
+            "size_bytes": 11897
+          },
+          {
+            "path": "tokenizer-compat/tokenizer_config.json",
+            "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4/resolve/main/tokenizer-compat/tokenizer_config.json",
+            "size_bytes": 8645
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "qwen4-35b-a3b-nvfp4",
+          "display_name": "Qwen 4 35B-A3B (NVFP4)",
+          "modality": "TEXT_LLM",
+          "tier": "LARGE",
+          "engine": "TENSORFOLD",
+          "context_window": 32768,
+          "hf_repo": "RadixArk/Qwen4-35B-A3B-NVFP4"
+        }
+      }
     }
   ]
 }
