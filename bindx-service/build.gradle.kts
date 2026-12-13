@@ -187,6 +187,8 @@ val bindxDeclaredNativeLibs = mapOf(
         "liblitertlm_jni.so",
         "libLiteRtCompilerPlugin_Qualcomm.so",
         "libLiteRtDispatch_Qualcomm.so",
+        "libtensorfold_vulkan.so",
+        "libbindx_tensorfold_jni.so",
         "libandroidx.graphics.path.so",
     ),
     "x86_64" to setOf(
@@ -199,6 +201,7 @@ val bindxDeclaredNativeLibs = mapOf(
         "libonnxruntime.so",
         "libonnxruntime4j_jni.so",
         "liblitertlm_jni.so",
+        "libbindx_tensorfold_jni.so",
         "libandroidx.graphics.path.so",
     ),
 )
@@ -305,6 +308,7 @@ dependencies {
     // Runtime Submodules & Engines
     implementation(project(":bindx-common"))
     implementation(project(":engine-litert"))
+    implementation(project(":engine-tensorfold"))
 
     // Testing
     testImplementation(libs.junit)

@@ -23,6 +23,7 @@ enum class ModelFormat {
     QNN_SERIALIZED_BIN,
     GENIE_BUNDLE,
     LITERT_BUNDLE,
+    TENSORFOLD,
 }
 
 enum class AccelerationPreference {

@@ -55,6 +55,7 @@ includeBuild("../bindx-open") {
 include(":bindx-common")
 include(":audio-duplex")
 include(":engine-litert")
+include(":engine-tensorfold")
 
 // Standalone Android Applications
 include(":bindx-service")
