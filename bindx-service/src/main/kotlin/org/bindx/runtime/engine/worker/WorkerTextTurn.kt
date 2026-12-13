@@ -466,14 +466,16 @@ internal class WorkerTextTurn(
                 org.bindx.runtime.common.LoopGuardMode.fromStored(spec.loopGuardMode),
             )
             val listener = TokenListener { token ->
-                val hit = loopGuard.onToken(token)
-                if (hit != null) {
-                    Log.w(
-                        tag,
-                        "LOOP_GUARD_TRIGGERED kind=${hit.kind} period=${hit.periodTokens} " +
-                            "inThinking=${hit.inThinking} detail=${hit.detail}",
-                    )
-                    return@TokenListener false
+                if (!loopGuard.recoveredFromThinking) {
+                    val hit = loopGuard.onToken(token)
+                    if (hit != null) {
+                        Log.w(
+                            tag,
+                            "LOOP_GUARD_TRIGGERED kind=${hit.kind} period=${hit.periodTokens} " +
+                                "inThinking=${hit.inThinking} detail=${hit.detail}",
+                        )
+                        return@TokenListener false
+                    }
                 }
                 baseListener.onToken(token)
             }

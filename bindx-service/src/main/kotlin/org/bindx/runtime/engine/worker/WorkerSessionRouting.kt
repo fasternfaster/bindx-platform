@@ -71,7 +71,8 @@ internal fun WorkerTextTurn.generateSession(
                     if (hit != null && hit.inThinking) {
                         loopGuard.recoveredFromThinking = true
                         val cleanThought = loopGuard.cleanThoughtPrefix()
-                        listener.onToken("\n</think>\n")
+                        val notice = "\n\n[Loop detected — stopping repetitive thought and answering now.]\n"
+                        listener.onToken("$notice</think>\n")
                         val answerGuard = org.bindx.runtime.common.LoopGuard(loopGuard.mode)
                         val recoveryListener = TokenListener { token ->
                             val answerHit = answerGuard.onToken(token)
@@ -81,7 +82,7 @@ internal fun WorkerTextTurn.generateSession(
                             }
                             listener.onToken(token)
                         }
-                        val recoveryPrompt = "$rawPrompt$cleanThought\n</think>\n"
+                        val recoveryPrompt = "$rawPrompt$cleanThought$notice</think>\n"
                         tensorFold.generateRaw(
                             recoveryPrompt,
                             recoveryListener,
